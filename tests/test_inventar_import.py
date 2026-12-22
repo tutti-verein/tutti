@@ -1117,11 +1117,24 @@ def test_deleting_an_imported_item_removes_its_loans(db_session, group):
         ("1.234,50 €", "1234.50"),
         ("12.500", "12500"),
         ("12.50", "12.50"),
+        ("0.500", "0.50"),
+        # Other text behind the amount, also with dots
+        ("547,00.", "547.00"),
+        ("547,00 01.02.2024", "547.00"),
+        ("49,-", "49.00"),
+        # How a number cell with three decimals arrives, see table_import
+        ("53.3930", "53.39"),
     ],
 )
 def test_amount_reads_a_dot_before_three_digits_as_thousands(text, expected):
     """A dot between groups of three digits is a thousands separator, "12.50" are cents."""
     assert _amount(text, "Betrag") == Decimal(expected)
+
+
+def test_amount_refuses_the_english_notation():
+    """ "1,234.50" is refused instead of being stored as 1.23."""
+    with pytest.raises(ValueError, match="kein Betrag"):
+        _amount("1,234.50", "Betrag")
 
 
 @pytest.mark.parametrize(

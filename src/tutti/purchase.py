@@ -15,6 +15,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import BinaryIO, Protocol
 
+from tutti.amounts import plain_amount
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store, staging_path
@@ -94,17 +95,31 @@ class StoredReceipt:
 def parse_cost(text: str) -> Decimal | None:
     """Reads an amount in euros as typed in German or English notation.
 
-    :param text: ``12,50``, ``1.234,50``, ``12.50 €`` or empty.
+    :param text: ``12,50``, ``1.234,50``, ``1.000``, ``12.50 €`` or empty.
     :return: The amount with two decimals, ``None`` when empty.
     :raises PurchaseError: When it is no amount, negative or too large.
     """
-    value = text.replace("€", "").replace(" ", "").replace(" ", "").strip()
+    value = plain_amount(text)
     if not value:
         return None
-    if "," in value:
-        value = value.replace(".", "").replace(",", ".")
     try:
-        amount = Decimal(value).quantize(Decimal("0.01"))
+        amount = Decimal(value)
+    except InvalidOperation as error:
+        raise PurchaseError(
+            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.")
+        ) from error
+    return check_cost(amount)
+
+
+def check_cost(amount: Decimal) -> Decimal:
+    """Checks a cost and rounds it to cents.
+
+    :param amount: The amount as a number, from :func:`parse_cost` or the API.
+    :return: The amount with two decimals.
+    :raises PurchaseError: When it is no finite number, negative or too large.
+    """
+    try:
+        amount = amount.quantize(Decimal("0.01"))
     except InvalidOperation as error:
         raise PurchaseError(
             _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.")
@@ -191,7 +206,7 @@ def parse_purchase(
     if day is not None and day > today():
         raise PurchaseError(_("Das Kaufdatum liegt in der Zukunft."))
     if isinstance(purchase_cost, Decimal):
-        cost = parse_cost(str(purchase_cost))
+        cost = check_cost(purchase_cost)
     else:
         cost = parse_cost(purchase_cost or "")
     shop = _text(purchase_shop, _("Der Shop"))

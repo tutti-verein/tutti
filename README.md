@@ -39,6 +39,7 @@ Die Schritte stehen auf der Website unter [Selbst hosten](https://tutti-verein.a
 - [Sicherung und Updates](docs/sicherung-und-updates.md): Sicherung, Zurückspielen, Updates
 - [Konfiguration](docs/konfiguration.md): alle Umgebungsvariablen
 - [Anmeldung einrichten](docs/anmeldung.md): PocketID, Microsoft Entra ID, Authentik, Authelia
+- [Datenschutz für Betreiber](docs/datenschutz.md): Verschlüsselung, Maßnahmen, Löschfristen, Backups, Datenpannen
 - [Rollen und Rechte](docs/rollen-und-rechte.md), [Metriken und Logs](docs/metriken-und-logs.md), [Profilbilder und Bild-Fallback](docs/profilbilder.md)
 - [API](docs/api/README.md) für die nativen Apps und [API anmelden](docs/api-anmelden.md)
 

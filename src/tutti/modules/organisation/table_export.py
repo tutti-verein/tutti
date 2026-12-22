@@ -463,6 +463,7 @@ ORG_PEOPLE_SCHEMA = TableSchema(
         ExportColumn("note", "Notiz", _TEXT),
         ExportColumn("membership_id", "Mitgliedschaft-ID", _ID),
         ExportColumn("membership_name", "Mitgliedschaft", _TEXT),
+        ExportColumn("register_person_id", "Mitgliederkartei-ID", _ID),
         ExportColumn("archived", "Archiviert", _BOOL),
         ExportColumn("created_at", "Angelegt am", _DATETIME),
         ExportColumn("updated_at", "Geändert am", _DATETIME),
@@ -1273,6 +1274,7 @@ def _helper_and_shift_tables(rows: dict[Any, list[Any]], look: _Lookup) -> list[
             "affiliation": p.affiliation,
             "note": p.note,
             **_ref("membership", p.membership_id, names.person(p.membership_id, None)),
+            "register_person_id": p.register_person_id,
             "archived": p.archived,
             **stamps(p),
         }

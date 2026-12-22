@@ -91,6 +91,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.noten.folder.api import router as folder_api_router
     from tutti.modules.noten.forscore_sync.api import router as forscore_sync_api_router
     from tutti.modules.noten.label_api import router as label_api_router
+    from tutti.modules.noten.overview_api import router as overview_api_router
     from tutti.modules.noten.records_api import router as records_api_router
     from tutti.modules.noten.stock_import.api import router as stock_import_api_router
     from tutti.modules.noten.sync.api import router as sync_api_router
@@ -98,6 +99,7 @@ def _load_api_routers() -> list[APIRouter]:
     return [
         # Before the score routes, which would take /scores/labels for a score set id
         label_api_router,
+        overview_api_router,
         api_router,
         records_api_router,
         folder_api_router,

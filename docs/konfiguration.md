@@ -1,6 +1,6 @@
 # Konfiguration
 
-Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die Tabelle nennt die Variablen der Beispiel-Compose. Die Compose setzt daraus `DATABASE_URL` für den Container, `DATA_DIR` ist im Image `/data`.
+Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die Tabelle nennt die Variablen der Beispiel-Compose. Die Compose setzt daraus `DATABASE_URL` für den Container, `DATA_DIR` ist im Image `/data`. `DATABASE_URL` darf auch eine einfache URI `postgresql://…` oder `postgres://…` sein (etwa aus dem Secret von CloudNativePG), die App ergänzt dann den Treiber psycopg.
 
 | Variable | Bedeutung |
 |---|---|
@@ -9,6 +9,8 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `PLAY_STORE_URL` | Store-Seite der nativen App bei Google Play, wie `APP_STORE_URL`. Leer (Standard) lässt den Link weg |
 | `SECRET_KEY` | Signiert die Sessions, erzeugen mit `openssl rand -hex 32` |
 | `SECRET_KEY_PREVIOUS` | Nur während eines Schlüsselwechsels: der bisherige `SECRET_KEY`. Sitzungen damit bleiben gültig und werden mit dem neuen Schlüssel neu signiert, siehe [Secrets rotieren](betrieb.md#secrets-rotieren) |
+| `DATA_ENCRYPTION_KEY` | Schlüssel für alle sensiblen Daten, die Tutti verschlüsselt speichert (heute die IBAN der Mitglieder, #719; ein Schlüssel für alle Module), erzeugt mit `python -m tutti.data_crypto new` oder vorab ohne Container mit `openssl rand -base64 32 \| tr '+/' '-_'` (nicht `openssl rand -hex 32`, das ist kein gültiger Schlüssel, siehe [Datenschutz](datenschutz.md#schlüssel-data_encryption_key-vor-dem-ersten-start-erzeugen)). Ohne Schlüssel läuft Tutti, die verschlüsselten Daten (etwa die Bankdaten) sind aber gesperrt. **Geheim, geht der Schlüssel verloren, sind die verschlüsselten Daten unlesbar.** Wechsel siehe [Secrets rotieren](betrieb.md#secrets-rotieren) |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | Nur während eines Schlüsselwechsels: der bisherige `DATA_ENCRYPTION_KEY`, bis `data_crypto rekey` alle verschlüsselten Daten neu verschlüsselt hat |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Datenbank. Das Passwort landet in einer URL, also nur URL-sichere Zeichen verwenden |
 | `POSTGRES_VERSION` | Tag von `pgautoupgrade/pgautoupgrade`, Standard `19-alpine`. Ein höherer Major aktualisiert die Datenbank beim Start, siehe [Postgres aktualisieren](sicherung-und-updates.md#postgres) |
 | `TUTTI_DB_DIR` | Hostpfad der Datenbank |
@@ -74,6 +76,21 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `SMTP_TIMEOUT` | Wartezeit auf den Relay in Sekunden, Standard `10` |
 | `SMTP_VERIFY_TLS` | `true` (Standard) prüft das Zertifikat des Relays. `false` nimmt auch selbst signierte Zertifikate, nur im vertrauenswürdigen Netz: Die Verbindung ist dann verschlüsselt, der Relay aber nicht geprüft |
 | `SOURCE_URL` | Adresse des Quellcodes (AGPL). Sie steht im Fenster „Was ist neu“ (Version unter dem Benutzerblock der Sidebar) und unter Verwaltung → Allgemein, ebenso die Links zum Changelog und zur Lizenz. Das veröffentlichte Image setzt sie beim Build, ohne sie fehlen diese Links |
+
+Nur mit der laufenden Sicherung der Datenbank ([compose.backup.yaml](../compose.backup.yaml), siehe [Laufende Sicherung mit WAL-G](sicherung-und-updates.md#laufende-sicherung-mit-wal-g)), die App selbst liest sie nicht:
+
+| Variable | Bedeutung |
+|---|---|
+| `WALG_S3_PREFIX` | Bucket und Pfad dieser Datenbank, z. B. `s3://backups/tutti-pg18`. Ein neues Postgres-Major bekommt einen neuen Pfad |
+| `WALG_S3_ENDPOINT`, `WALG_S3_REGION` | Adresse eines selbst betriebenen Speichers (MinIO, Garage) und Region, Standard `us-east-1`. Leer nutzt AWS |
+| `WALG_S3_FORCE_PATH_STYLE` | `true` (Standard): Adressen der Form `<endpoint>/<bucket>`, wie sie die meisten selbst betriebenen Speicher brauchen |
+| `WALG_S3_ACCESS_KEY_ID`, `WALG_S3_SECRET_ACCESS_KEY` | Zugang nur für diesen Bucket, der Schlüssel **nur** in `.env.local` oder als Secret |
+| `WALG_COMPRESSION_METHOD` | `zstd` (Standard) oder `lz4` |
+| `WALG_BACKUP_INTERVAL_HOURS` | Stunden zwischen zwei Vollsicherungen, Standard `24` |
+| `WALG_RETAIN_FULL` | Vollsicherungen, die bleiben, Standard `7`. Zurückspielen geht auf jeden Zeitpunkt seit der ältesten |
+| `WALG_ARCHIVE_TIMEOUT` | Sekunden, nach denen ein WAL-Segment auch halb voll archiviert wird, Standard `60`. So viel geht höchstens verloren |
+| `WALG_PG_USER` | Besitzer des Datenverzeichnisses, unter dem Sicherung und Prüfung laufen: `70:70` (Standard) für die `-alpine`-Images von Postgres, `999:999` für `-debian` |
+| `WALG_RESTORE_PG_MAJOR`, `WALG_RESTORE_BACKUP`, `WALG_RESTORE_TARGET_TIME` | Nur beim Zurückspielen: Postgres-Major (Standard `19`, wie `POSTGRES_VERSION`), Vollsicherung (`LATEST` oder ein Name aus `wal-g backup-list`) und Zeitpunkt, bis zu dem das WAL eingespielt wird (leer: alles) |
 
 ## E-Mail-Versand
 

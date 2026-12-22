@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the roles that functions of the card index give (#714).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Kommt aus der Mitgliederverwaltung."
+msgstr "Comes from the member administration."
+
+msgid "{role} (aus Funktion {function})"
+msgstr "{role} (from function {function})"
+
+msgid "Rolle aus Funktion vergeben"
+msgstr "Role given by a function"
+
+msgid "Rolle aus Funktion entzogen"
+msgstr "Role taken away by a function"
+
+msgid "Diese Rolle kommt aus der Mitgliederverwaltung (Funktion). Sie endet mit der Funktion."
+msgstr "This role comes from the member administration (a function). It ends with the function."
+
+msgid "Die Rolle „{role}“ bleibt in {group}, weil sonst niemand mehr Rollen und Rechte verwalten könnte."
+msgstr "The role “{role}” stays in {group} because otherwise nobody could manage roles and permissions any more."
+
+msgid "Deine Mitgliedschaft kommt aus der Mitgliederverwaltung, bitte wende dich an den Mitgliederwart."
+msgstr "Your membership comes from the member administration, please contact the member administrator."
+
+msgid "aus Mitgliederverwaltung"
+msgstr "from member administration"
+
+msgid "kommt aus einer Funktion in der Mitgliederverwaltung"
+msgstr "comes from a function in the member administration"
+
+msgid "Kommt aus der Mitgliederverwaltung"
+msgstr "Comes from the member administration"
+
+msgid "gibt Rolle %(role)s in %(group)s"
+msgstr "gives role %(role)s in %(group)s"

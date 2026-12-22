@@ -91,10 +91,13 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.inventar.lists_api import router as lists_router
     from tutti.modules.inventar.loans_api import router as loans_router
     from tutti.modules.inventar.maintenance_api import router as maintenance_router
+    from tutti.modules.inventar.overview_api import router as overview_router
     from tutti.modules.inventar.sizes_api import router as sizes_router
     from tutti.modules.inventar.sync_api import router as sync_router
 
     return [
+        # The fixed path /overview first, like every route that a later {…} could take
+        overview_router,
         router,
         items_router,
         attachments_router,

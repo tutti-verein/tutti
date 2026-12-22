@@ -1,0 +1,244 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the master sheet (#711), only included for whoever may edit: "Bearbeiten" (master data), "Kontakte"
+   (repeatable lines, static/js/register-contacts.js), "Löschen", "Foto" and "Eigene Felder" (#716, ``field_rows``). Plain Bootstrap modals; a refused entry opens
+   the dialog again with the values (modal-retry.js). Receives ``person``, ``name``, ``base``, ``sheet``,
+   ``contact_labels``, ``sharing_labels``, ``scope_labels`` and ``contact_rows`` (contacts plus one empty line). #}
+{% macro text(field, label, value, wide=false, kind="text", maxlength=120, autofocus=false) %}
+<div class="{{ 'col-12' if wide else 'col-12 col-sm-6' }}">
+  <label class="form-label" for="edit-{{ field }}">{{ label }}</label>
+  <input class="form-control" type="{{ kind }}" id="edit-{{ field }}" name="{{ field }}" value="{{ value }}"{% if kind == "text" %} maxlength="{{ maxlength }}"{% endif %}{% if autofocus %} autofocus{% endif %}>
+</div>
+{% endmacro %}
+{% macro line(contact) %}
+<div class="border rounded p-2 mb-2 nw-contact-line" data-contact-row>
+  <div class="row g-2">
+    <div class="col-6 col-md-3">
+      <label class="form-label">{{ _("Art") }}
+        <select class="form-select" name="contact_kind">
+          {% for key, label in contact_labels.items() %}<option value="{{ key.value }}"{% if contact and contact.kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label">{{ _("Zuordnung") }}
+        <select class="form-select" name="contact_scope">
+          {% for key, label in scope_labels.items() %}<option value="{{ key.value }}"{% if contact and contact.scope == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label">{{ _("Wert") }}
+        <input class="form-control" name="contact_value" maxlength="255" value="{{ contact.value if contact else '' }}">
+      </label>
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label">{{ _("Bemerkung") }}
+        <input class="form-control" name="contact_remark" maxlength="255" value="{{ contact.remark if contact else '' }}">
+      </label>
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label">{{ _("Weitergabe") }}
+        <select class="form-select" name="contact_sharing">
+          {% for key, label in sharing_labels.items() %}<option value="{{ key.value }}"{% if contact and contact.sharing == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+  </div>
+  <div class="nw-actions nw-actions-flat mt-2">
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-contact-up aria-label="{{ _('Nach oben') }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-contact-down aria-label="{{ _('Nach unten') }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-danger nw-icon-btn" data-contact-remove aria-label="{{ _('Zeile entfernen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+  </div>
+</div>
+{% endmacro %}
+
+<div class="modal fade" id="edit-modal" tabindex="-1" aria-labelledby="edit-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/edit">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-title">{{ _("Stammdaten bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          {{ text("member_number", _("Mitgliedsnummer"), person.member_number, maxlength=32, autofocus=true) }}
+          {{ text("salutation", _("Anrede"), person.salutation, maxlength=64) }}
+          {{ text("first_name", _("Vorname"), person.first_name) }}
+          {{ text("last_name", _("Nachname"), person.last_name) }}
+          {{ text("birth_name", _("Geburtsname"), person.birth_name) }}
+          {{ text("birth_date", _("Geburtsdatum"), person.birth_date.isoformat() if person.birth_date else "", kind="date") }}
+          {{ text("birth_place", _("Geburtsort"), person.birth_place) }}
+          {{ text("marital_status", _("Familienstand"), person.marital_status, maxlength=64) }}
+          {{ text("wedding_date", _("Hochzeitsdatum"), person.wedding_date.isoformat() if person.wedding_date else "", kind="date") }}
+          {{ text("occupation", _("Beruf"), person.occupation) }}
+          {{ text("street", _("Straße"), person.street, wide=true, maxlength=200) }}
+          {{ text("postal_code", _("Postleitzahl"), person.postal_code, maxlength=32) }}
+          {{ text("city", _("Ort"), person.city) }}
+          {{ text("district", _("Ortsteil"), person.district) }}
+          {{ text("country", _("Land"), person.country) }}
+          {{ text("remark", _("Kurznotiz"), person.remark, wide=true, maxlength=255) }}
+          <div class="col-12">
+            <label class="form-label" for="edit-memo">{{ _("Notizen") }}</label>
+            <textarea class="form-control" id="edit-memo" name="memo" rows="4">{{ person.memo }}</textarea>
+          </div>
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="edit-gema_free" name="gema_free" value="1"{% if person.gema_free %} checked{% endif %}>
+              <label class="form-check-label" for="edit-gema_free">{{ _("GEMA-frei") }}</label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="contacts-modal" tabindex="-1" aria-labelledby="contacts-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/contacts">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="contacts-title">{{ _("Kontakte bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Zeilen ohne Wert werden nicht gespeichert. Die Reihenfolge der Zeilen ist die Reihenfolge auf dem Stammblatt.") }}</p>
+        <div data-contact-rows>
+          {% for contact in contact_rows %}{{ line(contact) }}{% endfor %}
+        </div>
+        <template data-contact-template>{{ line(none) }}</template>
+        <button type="button" class="btn btn-outline-secondary" data-contact-add><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Zeile hinzufügen") }}</button>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="delete-modal" tabindex="-1" aria-labelledby="delete-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-title">{{ _("Mitglied löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("„%(name)s“ mit allen Angaben, Kontakten und dem Verlauf endgültig löschen? Das ist nur für Fehleingaben gedacht.", name=name or person.member_number) }}</p>
+        <p class="nw-muted mb-0">{{ _("Wer den Verein verlassen hat, bekommt stattdessen den Status „Ausgetreten“.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="consents-modal" tabindex="-1" aria-labelledby="consents-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/consents">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="consents-title">{{ _("Einwilligungen bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Für eine Einwilligung auf Papier. Die Änderung wird mit Datum und deinem Namen gespeichert.") }}</p>
+        {% for row in consents %}
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="consent-{{ row.kind.value }}" name="consent" value="{{ row.kind.value }}"{% if row.granted %} checked{% endif %}>
+          <label class="form-check-label" for="consent-{{ row.kind.value }}">{{ consent_labels[row.kind] }}</label>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Photo (#716): upload (multipart) and, when the card index holds one, delete; the picture is shrunk to 256 pixels on the server #}
+<div class="modal fade" id="photo-modal" tabindex="-1" aria-labelledby="photo-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="photo-title">{{ _("Foto") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <form method="post" action="{{ base }}/{{ person.id }}/photo" enctype="multipart/form-data" id="photo-form">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="photo-file">{{ _("Foto hochladen") }}</label>
+          <input class="form-control" id="photo-file" name="photo" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="photo-help">
+          <div class="form-text" id="photo-help">{{ _("PNG, JPEG oder WebP, höchstens 1 MB. Tutti verkleinert das Bild auf höchstens 256 Pixel und speichert es nur auf diesem Server. Andere Mitglieder sehen es nur mit der Einwilligung „Foto in Tutti“.") }}</div>
+        </form>
+        {% if person.photo_key %}
+        <form method="post" action="{{ base }}/{{ person.id }}/photo/delete" class="mt-3" data-nw-no-retry>
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Foto entfernen") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" form="photo-form"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Custom fields (#716): one input per field the keeper may see, named field_<id>; an empty entry removes the value #}
+{% if field_rows %}
+<div class="modal fade" id="fields-modal" tabindex="-1" aria-labelledby="fields-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/fields">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="fields-title">{{ _("Eigene Felder bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        {% for row in field_rows %}
+        {% set field = row.field %}
+        {% set input_id = "field-" ~ field.id %}
+        <div class="mb-3">
+          <label class="form-label" for="{{ input_id }}">{{ field.name }}{% if field.visibility.value == "bearbeiten" %} <i class="bi bi-lock" title="{{ _('Nur Bearbeiter sehen diesen Wert') }}" aria-hidden="true"></i>{% endif %}</label>
+          {% if field.kind.value == "bool" %}
+          <select class="form-select" id="{{ input_id }}" name="field_{{ field.id }}">
+            <option value=""></option>
+            <option value="1"{% if row.value == "1" %} selected{% endif %}>{{ _("ja") }}</option>
+            <option value="0"{% if row.value == "0" %} selected{% endif %}>{{ _("nein") }}</option>
+          </select>
+          {% elif field.kind.value == "choice" %}
+          <select class="form-select" id="{{ input_id }}" name="field_{{ field.id }}">
+            <option value=""></option>
+            {% for option in field.choices %}<option value="{{ option }}"{% if row.value == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+          </select>
+          {% elif field.kind.value == "date" %}
+          <input class="form-control" id="{{ input_id }}" name="field_{{ field.id }}" type="date" value="{{ row.value or '' }}">
+          {% elif field.kind.value == "number" %}
+          <input class="form-control" id="{{ input_id }}" name="field_{{ field.id }}" type="text" inputmode="decimal" value="{{ row.value or '' }}" maxlength="40">
+          {% else %}
+          <input class="form-control" id="{{ input_id }}" name="field_{{ field.id }}" type="text" value="{{ row.value or '' }}" maxlength="500">
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}

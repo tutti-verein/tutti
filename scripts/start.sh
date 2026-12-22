@@ -1,9 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Entrypoint of the container. One image, three roles:
+# Entrypoint of the container. One image, five roles:
 #   start.sh [web]   brings the schema up to date (MIGRATE_ON_START), then serves the app
 #   start.sh worker  processes the import queue (python -m tutti.worker), no web server
 #   start.sh migrate runs the migrations once and exits, for setups with several instances
+#   start.sh mcp     serves the MCP server for AI assistants (python -m tutti.mcp_server, #378)
+#   start.sh check   checks a database restored from a backup and exits (python -m
+#                    tutti.restore_check, #142); further arguments go to that module
 set -eu
 
 role="${1:-web}"
@@ -14,6 +17,10 @@ case "$role" in
     ;;
   worker)
     exec python -m tutti.worker
+    ;;
+  check)
+    shift
+    exec python -m tutti.restore_check "$@"
     ;;
   mcp)
     # MCP server for AI assistants (#378, #457) on port 8000, checks the members' access tokens
@@ -34,7 +41,7 @@ case "$role" in
       --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}"
     ;;
   *)
-    echo "Unknown role '$role', expected web, worker, mcp or migrate" >&2
+    echo "Unknown role '$role', expected web, worker, mcp, migrate or check" >&2
     exit 64
     ;;
 esac

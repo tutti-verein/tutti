@@ -175,6 +175,7 @@ def test_history_maintenance_and_parts(
                 **GROUP,
                 "item_id": str(case.id),
                 "data": {"kind": "repair", "description": "Schloss"},
+                "dry_run": False,
             },
         )
         listed = run(client, idp, "list_item_maintenance", {**GROUP, "item": case.number})
@@ -182,14 +183,14 @@ def test_history_maintenance_and_parts(
             client,
             idp,
             "delete_maintenance",
-            {**GROUP, "maintenance_id": record["id"], "item": case.number},
+            {**GROUP, "maintenance_id": record["maintenance"]["id"], "item": case.number},
         )
         assert count_of(db_session, InventoryMaintenance) == 1
         run(
             client,
             idp,
             "delete_maintenance",
-            {**GROUP, "maintenance_id": record["id"], "dry_run": False},
+            {**GROUP, "maintenance_id": record["maintenance"]["id"], "dry_run": False},
         )
         reservations = run(client, idp, "list_item_reservations", {**GROUP, "item": case.number})
         candidates = run(client, idp, "list_item_part_candidates", {**GROUP, "item": case.number})
@@ -207,7 +208,9 @@ def test_history_maintenance_and_parts(
         )
         attachments = run(client, idp, "list_item_attachments", {**GROUP, "item": case.number})
     assert "Griff repariert" in str(events)
-    assert [r["id"] for r in listed["records"]] == [record["id"]] and planned["written"] is False
+    assert [r["id"] for r in listed["records"]] == [record["maintenance"]["id"]] and planned[
+        "written"
+    ] is False
     assert count_of(db_session, InventoryMaintenance) == 0
     assert reservations["count"] == 0 and attachments["count"] == 0
     assert drum.number in str(candidates) and dry["written"] is False

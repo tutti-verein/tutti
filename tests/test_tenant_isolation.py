@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from tests.conftest import SharedApp, build_settings, module_data_session
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import iter_routes, log_in
+from tests.helpers import iter_routes, log_in, sent_to_login
 from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects, store_sample_files
 from tutti.access import RequirePermission, require_admin
 from tutti.config import Settings
@@ -91,7 +91,10 @@ ROUTES_OUTSIDE_GROUPS = {
     "/admin/groups",
     "/admin/groups/new",
     "/admin/instruments",
+    "/admin/instruments/order",
     "/admin/instruments/{instrument_id}/delete",
+    "/admin/instruments/{instrument_id}/edit",
+    "/admin/instruments/{instrument_id}/move",
     "/admin/instruments/{instrument_id}/rename",
     "/admin/instruments/{instrument_id}/synonyms",
     "/admin/instruments/{instrument_id}/synonyms/{synonym_id}/delete",
@@ -118,6 +121,9 @@ ROUTES_OUTSIDE_GROUPS = {
     "/me/avatar/delete",
     # Own onboarding state of the user (#534), nothing about groups
     "/me/onboarding",
+    # Claim page of the personal access link of the card index (#713): the token is the key, the
+    # route needs a login and answers 404 for any token that does not work (link_routes.py)
+    "/register/link/{token}",
     "/s/{token}",
     "/s/{token}/design.css",
     "/s/{token}/heading-font",
@@ -496,9 +502,9 @@ def test_anonymous_visitor_is_sent_to_login(
 
     response = client.get(url, follow_redirects=False)
 
-    # The interim page (#589) forwards to the login via meta refresh instead of a redirect
+    # The interim page (#589) forwards to the login by script instead of a redirect
     assert response.status_code == 200
-    assert 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
+    assert sent_to_login(response)
 
 
 @pytest.mark.parametrize("case", [case for case in CASES if case.is_restricted], ids=str)
@@ -543,6 +549,8 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/calendar",
     # The personal layout of the overview (#672) lives on the own membership
     "/g/{slug}/overview/edit",
+    # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show
+    "/g/{slug}/register/me",
 )
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
@@ -554,6 +562,12 @@ ROUTES_WITHOUT_DATA = {
     "/g/{slug}/committee/meetings/{meeting_id}/verify",
     # The sample general meeting is not closed, the minutes PDF for members exists only then (#755)
     "/g/{slug}/committee/assemblies/{meeting_id}/minutes.pdf",
+    # The sample person of the card index has no photo (#716)
+    "/g/{slug}/register/people/{person_id}/photo",
+    # The sample honour of a person has no certificate (#717)
+    "/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate",
+    # The sample qualification of a person has no proof (#718)
+    "/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof",
     "/g/{slug}/logo",
     "/g/{slug}/heading-font",
     "/g/{slug}/members/{membership_id}/avatar",
@@ -703,9 +717,9 @@ def test_anonymous_visitor_is_sent_to_login_from_the_app_administration(
     """
     response = client.get(case.path, follow_redirects=False)
 
-    # The interim page (#589) forwards to the login via meta refresh instead of a redirect
+    # The interim page (#589) forwards to the login by script instead of a redirect
     assert response.status_code == 200
-    assert 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
+    assert sent_to_login(response)
 
 
 def test_module_client_starts_on_the_build_state_of_the_app(

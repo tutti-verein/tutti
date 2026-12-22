@@ -338,6 +338,36 @@ def test_assistant_lock_names_the_reason(
     assert "403" in error_text(result) and "KI-Assistent" in error_text(result)
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "/members/candidates", None),
+        ("POST", "/members", {"user_id": str(uuid.uuid4())}),
+        ("DELETE", "/members/{member}", None),
+        ("PUT", "/roles/{role}/members/{member}", None),
+        ("DELETE", "/roles/{role}/members/{member}", None),
+        ("POST", "/leave", None),
+    ],
+)
+def test_assistant_cannot_change_memberships(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    method: str,
+    path: str,
+    body: dict | None,
+) -> None:
+    """Taking in, removing, role changes and leaving stay with a person (403, #919)."""
+    group, _user = owner_setup(db_session)
+    member = db_session.scalars(select(Membership).where(Membership.group_id == group.id)).first()
+    role = db_session.scalars(select(GroupRole).where(GroupRole.group_id == group.id)).first()
+    path = path.format(member=member.id, role=role.id)
+    with mcp_client(app, settings, db_session, idp) as client:
+        result = api(client, idp, method, path, body=body)
+    assert "403" in error_text(result) and "KI-Assistent" in error_text(result)
+
+
 USER = McpUser(uuid.uuid4(), "Mitglied")
 ACCOUNT = "/api/v1/accounts/0d7e1c3a-6b1f-4c52-9a58-3f2d1e5b7a90"
 
@@ -355,7 +385,9 @@ ACCOUNT = "/api/v1/accounts/0d7e1c3a-6b1f-4c52-9a58-3f2d1e5b7a90"
         ("DELETE", f"{ACCOUNT}/exports"),
         ("POST", f"{ACCOUNT}/stats"),
         ("GET", "/api/v1/me/calendar\n"),
-        ("GET", "/api/v1/me"),
+        ("DELETE", "/api/v1/me"),
+        ("PUT", "/api/v1/me"),
+        ("PATCH", "/api/v1/me/avatar"),
     ],
 )
 def test_gateway_refuses_user_routes_the_tools_do_not_use(method: str, path: str) -> None:
@@ -363,3 +395,95 @@ def test_gateway_refuses_user_routes_the_tools_do_not_use(method: str, path: str
     gateway = ApiGateway(FastAPI())
     with pytest.raises(GatewayError, match="nicht erlaubt"):
         asyncio.run(gateway.call_user(USER, method, path))
+
+
+def test_group_settings_tools_merge_plan_and_write(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The settings tools read, plan by default and write with ``dry_run=false`` (#918)."""
+    group, _user = owner_setup(db_session)
+    with mcp_client(app, settings, db_session, idp) as client:
+        current = run(client, idp, "get_group_settings", GROUP)
+        planned = run(client, idp, "update_group_settings", {**GROUP, "name": "Neuer Name"})
+        assert db_session.get(type(group), group.id).name == current["name"]
+        written = run(
+            client,
+            idp,
+            "update_group_settings",
+            {**GROUP, "print_accent_color": "#102030", "dry_run": False},
+        )
+        bad = call_tool(
+            client,
+            token(idp),
+            "update_group_settings",
+            {**GROUP, "print_font": "comic", "dry_run": False},
+        )
+    # Fields left out keep the stored value in the plan and in the write
+    assert planned["written"] is False and planned["would_set"]["name"] == "Neuer Name"
+    assert planned["would_set"]["print_primary_color"] == current["print_primary_color"]
+    assert written["written"] is True and written["settings"]["name"] == current["name"]
+    assert written["settings"]["print_accent_color"] == "#102030"
+    assert "422" in error_text(bad)
+
+
+def test_group_modules_tool_plans_the_difference_and_checks_keys(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run names what gets switched on and off, an unknown key is 422 even then."""
+    group, _user = owner_setup(db_session)
+    group.enabled_modules = ["noten", "inventar"]
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as client:
+        planned = run(
+            client, idp, "set_group_modules", {**GROUP, "modules": ["inventar", "organisation"]}
+        )
+        unknown = call_tool(client, token(idp), "set_group_modules", {**GROUP, "modules": ["x"]})
+        written = run(
+            client,
+            idp,
+            "set_group_modules",
+            {**GROUP, "modules": ["inventar", "organisation"], "dry_run": False},
+        )
+    assert planned["would_enable"] == ["organisation"] and planned["would_disable"] == ["noten"]
+    assert "422" in error_text(unknown)
+    enabled = {m["key"] for m in written["settings"]["modules"] if m["enabled"]}
+    assert enabled == {"inventar", "organisation"}
+
+
+def test_group_slug_and_deletion_tools_plan_first(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Slug, logo and heading font only change with ``dry_run=false``; a member gets 403."""
+    group, _user = owner_setup(db_session)
+    with mcp_client(app, settings, db_session, idp) as client:
+        slug_plan = run(client, idp, "set_group_slug", {**GROUP, "slug": "neu"})
+        logo_plan = run(client, idp, "delete_group_logo", GROUP)
+        font_plan = run(client, idp, "delete_group_heading_font", GROUP)
+        assert db_session.get(type(group), group.id).slug == "beispielstadt"
+        slug = run(client, idp, "set_group_slug", {**GROUP, "slug": "neu", "dry_run": False})
+        logo = run(client, idp, "delete_group_logo", {"group": "neu", "dry_run": False})
+        font = run(client, idp, "delete_group_heading_font", {"group": "neu", "dry_run": False})
+    assert slug_plan["would_set_slug"] == "neu" and slug_plan["written"] is False
+    assert logo_plan["written"] is False and font_plan["written"] is False
+    assert slug["settings"]["slug"] == "neu"
+    assert logo["written"] is True and font["written"] is True
+
+
+def test_group_settings_tools_refuse_a_plain_member(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A member without ``gruppe.verwalten`` gets 403 for reading and for every dry run."""
+    member(db_session, make_group(db_session, "beispielstadt"))
+    with mcp_client(app, settings, db_session, idp) as client:
+        results = [
+            call_tool(client, token(idp), name, {**GROUP, **extra})
+            for name, extra in [
+                ("get_group_settings", {}),
+                ("update_group_settings", {"name": "X"}),
+                ("set_group_slug", {"slug": "x"}),
+                ("set_group_modules", {"modules": []}),
+                ("delete_group_logo", {}),
+                ("delete_group_heading_font", {}),
+            ]
+        ]
+    assert all("403" in error_text(result) for result in results)

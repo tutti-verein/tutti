@@ -1,0 +1,166 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Honours falling due in a year (due_page in honour_routes.py, #717): who reaches an honour on 31 December, what is
+   planned, the order list as CSV, the "Laudatio-Spickzettel" as PDF and the topic for the committee. Receives ``ctx``,
+   ``result`` (DueResult), ``groups`` (the due entries by honour), ``year``, ``base``, ``catalogue_url``,
+   ``has_catalogue``, ``can_write``, ``can_topic``, ``topic_confidential``, ``people_names`` (name by person id for the planned ones), ``issuer_labels`` and ``today``. The boxes of the rows belong to
+   the form of their section (``form="due-form"`` and ``form="planned-form"``), register-honours.js counts them and
+   enables the buttons while something is checked. "Als verliehen eintragen" asks for the day in a modal whose fields
+   belong to the same form. #}
+{% extends "group_base.html" %}
+{% block scripts %}{% if can_write %}<script src="{{ url_for('static', path='js/register-honours.js') }}" defer></script>{% endif %}{% endblock %}
+{% macro person_line(entry) %}
+{% set person = entry.person %}
+<span class="nw-grow">
+  <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person.id }}">{{ person.first_name }} {{ person.last_name }}</a></strong>
+  <small>
+    #{{ person.member_number }}
+    · {{ _("%(years)s Jahre", years=("%.1f" | format(entry.years_display)).replace(".", ",")) }}
+    {% if entry.joined %}· {{ _("Eintritt %(day)s", day=entry.joined.strftime("%d.%m.%Y")) }}{% endif %}
+  </small>
+</span>
+{% endmacro %}
+{# The dialog "Als verliehen eintragen" of one form #}
+{% macro award_modal(modal_id, form_id) %}
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="{{ modal_id }}-title">{{ _("Als verliehen eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Gilt für alle ausgewählten Personen dieser Liste.") }}</p>
+        <label class="form-label" for="{{ modal_id }}-day">{{ _("Verliehen am") }}</label>
+        <input class="form-control" type="date" id="{{ modal_id }}-day" name="awarded_on" form="{{ form_id }}" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
+        <label class="form-label mt-3" for="{{ modal_id }}-occasion">{{ _("Anlass") }}</label>
+        <input class="form-control" id="{{ modal_id }}-occasion" name="occasion" form="{{ form_id }}" maxlength="200" list="honour-occasions" placeholder="{{ _('Zum Beispiel Jahreskonzert') }}">
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" form="{{ form_id }}" formaction="{{ base }}/award">{{ _("Eintragen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Ehrungen %(year)s", year=year) }}</h1>
+    <p>{{ _("Wer am 31.12.%(year)s die Jahre einer Ehrung erreicht (volle Kalenderjahre).", year=year) }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/due.csv?year={{ year }}"><i class="bi bi-filetype-csv" aria-hidden="true"></i> {{ _("Bestellliste (CSV)") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/laudatio.pdf?year={{ year }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Laudatio-Spickzettel (PDF)") }}</a>
+    {% if can_topic %}
+    <form method="post" action="{{ base }}/topic">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="year" value="{{ year }}">
+      <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-journal-plus" aria-hidden="true"></i> {{ _("Als vertrauliches Thema für den Ausschuss vormerken") if topic_confidential else _("Als Thema für den Ausschuss vormerken") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<form class="mb-3" method="get" action="{{ base }}" role="search" aria-label="{{ _('Jahr') }}" data-nw-no-retry>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="honour-year">{{ _("Jahr") }}</label>
+      <input class="form-control" type="number" id="honour-year" name="year" value="{{ year }}" min="1900" max="2200" required>
+    </div>
+    <div class="col-auto d-flex gap-2">
+      <button type="submit" class="btn btn-outline-secondary">{{ _("Anzeigen") }}</button>
+      <a class="btn btn-outline-secondary" href="{{ base }}?year={{ year - 1 }}" aria-label="{{ _('Vorheriges Jahr') }}"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+      <a class="btn btn-outline-secondary" href="{{ base }}?year={{ year + 1 }}" aria-label="{{ _('Nächstes Jahr') }}"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    </div>
+  </div>
+</form>
+
+{% if not has_catalogue %}
+<div class="alert alert-info">
+  {{ _("Der Ehrungskatalog ist noch leer.") }}
+  {% if ctx.can("mitglieder.einrichten") %}<a href="{{ catalogue_url }}">{{ _("Ehrungskatalog einrichten") }}</a>{% else %}{{ _("Wer die Kartei einrichten darf, legt ihn in der Verwaltung an.") }}{% endif %}
+</div>
+{% endif %}
+
+{# Due #}
+<section class="nw-section" aria-labelledby="due-heading">
+  <h2 id="due-heading">{{ _("Fällig") }}</h2>
+  {% if groups %}
+  <form id="due-form" method="post" action="{{ base }}/plan" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="year" value="{{ year }}">
+  </form>
+  {% if can_write %}
+  <div class="nw-bulk-bar" data-pick-bar data-form="due-form">
+    <label class="nw-list-filter-check"><input class="form-check-input" type="checkbox" data-pick-all> {{ _("Alle auswählen") }}</label>
+    <span class="nw-count" data-pick-count data-text="{{ _('{n} ausgewählt') }}" aria-live="polite"></span>
+    <div class="nw-actions">
+      <button type="submit" form="due-form" class="btn btn-outline-secondary" data-pick-needed disabled><i class="bi bi-calendar-check" aria-hidden="true"></i> {{ _("Als vorgesehen markieren") }}</button>
+      <button type="button" class="btn btn-primary" data-pick-needed data-bs-toggle="modal" data-bs-target="#award-due-modal" disabled><i class="bi bi-award" aria-hidden="true"></i> {{ _("Als verliehen eintragen") }}</button>
+    </div>
+  </div>
+  {% endif %}
+  {% for honour, entries in groups %}
+  <h3 class="fs-6 mt-3">{{ honour.name }}
+    <span class="nw-badge ms-1">{{ issuer_labels[honour.issuer] }}</span>
+    <span class="nw-badge ms-1">{{ _("%(years)s Jahre", years=honour.years) }}</span>
+  </h3>
+  <ul class="nw-list">
+    {% for entry in entries %}
+    <li class="nw-row{% if can_write %} nw-list-pick{% endif %}">
+      {% if can_write %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="pick" value="{{ entry.person.id }}:{{ honour.id }}" form="due-form" aria-label="{{ _('%(name)s auswählen', name=entry.person.first_name ~ ' ' ~ entry.person.last_name) }}"></label>{% endif %}
+      {{ person_line(entry) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% else %}
+  <p class="nw-muted">{{ _("Für %(year)s ist keine Ehrung fällig.", year=year) }}</p>
+  {% endif %}
+</section>
+
+{# Planned #}
+<section class="nw-section" aria-labelledby="planned-heading">
+  <h2 id="planned-heading">{{ _("Vorgesehen für %(year)s", year=year) }}</h2>
+  {% if result.planned %}
+  <form id="planned-form" method="post" action="{{ base }}/unplan" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="year" value="{{ year }}">
+  </form>
+  {% if can_write %}
+  <div class="nw-bulk-bar" data-pick-bar data-form="planned-form">
+    <label class="nw-list-filter-check"><input class="form-check-input" type="checkbox" data-pick-all> {{ _("Alle auswählen") }}</label>
+    <span class="nw-count" data-pick-count data-text="{{ _('{n} ausgewählt') }}" aria-live="polite"></span>
+    <div class="nw-actions">
+      <button type="submit" form="planned-form" class="btn btn-outline-secondary" data-pick-needed disabled><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Nicht mehr vorgesehen") }}</button>
+      <button type="button" class="btn btn-primary" data-pick-needed data-bs-toggle="modal" data-bs-target="#award-planned-modal" disabled><i class="bi bi-award" aria-hidden="true"></i> {{ _("Als verliehen eintragen") }}</button>
+    </div>
+  </div>
+  {% endif %}
+  <ul class="nw-list">
+    {% for item in result.planned %}
+    {% set person_id = item.entry.person_id %}
+    <li class="nw-row{% if can_write %} nw-list-pick{% endif %}">
+      {% if can_write %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="pick" value="{{ person_id }}:{{ item.honour.id }}" form="planned-form" aria-label="{{ _('%(name)s auswählen', name=item.honour.name) }}"></label>{% endif %}
+      <span class="nw-grow">
+        <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person_id }}">{{ people_names[person_id] }}</a></strong>
+        <small>{{ item.honour.name }}{% if item.entry.occasion %} · {{ item.entry.occasion }}{% endif %}</small>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Für %(year)s ist noch nichts vorgesehen.", year=year) }}</p>
+  {% endif %}
+</section>
+
+{% if can_write %}
+{{ award_modal("award-due-modal", "due-form") }}
+{{ award_modal("award-planned-modal", "planned-form") }}
+<datalist id="honour-occasions">
+  <option value="{{ _('Jahreskonzert') }}">
+  <option value="{{ _('Generalversammlung') }}">
+</datalist>
+{% endif %}
+{% endblock %}

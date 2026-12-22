@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import log_in, rights_of_every_role
 from tutti.config import Settings
 from tutti.groups.roles import standard_role, sync_standard_roles
 from tutti.models import Group, Role, RolePermission
@@ -119,7 +119,10 @@ def test_standard_roles_hold_the_inventory_permissions_after_sync(
     sync_standard_roles(db_session)
     db_session.expire_all()
 
-    assert standard_role(db_session, group.id, "inventar").permission_keys == INVENTORY_PERMISSIONS
+    assert (
+        standard_role(db_session, group.id, "inventar").permission_keys - rights_of_every_role()
+        == INVENTORY_PERMISSIONS
+    )
     assert not (
         standard_role(db_session, group.id, Role.EDITOR).permission_keys & INVENTORY_PERMISSIONS
     )

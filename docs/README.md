@@ -8,6 +8,7 @@ Hier steht, wie Tutti eingerichtet, betrieben und weiterentwickelt wird. Das [RE
 - [Betrieb mit Docker](betrieb.md): Compose, Secrets rotieren, mehrere Instanzen, Demo-Installation, Image und Releases
 - [Aufbau und optionale Komponenten](komponenten.md): was Pflicht ist und welche optionalen Teile es gibt (Valkey, MCP-Server, mehrere Instanzen, Metriken, Bilderkennung), jeweils mit Beispiel
 - [Sicherung und Updates](sicherung-und-updates.md): was gesichert wird, Zurückspielen, Updates von Tutti, Postgres und Valkey, Zeitplan
+- [Datenschutz für Betreiber](datenschutz.md): was verschlüsselt ist, Vorlagen für Maßnahmen und Verzeichnis der Verarbeitungstätigkeiten, Löschfristen, Backups verschlüsseln, Meldeweg bei Datenpannen
 - [Tabellenexport](export.md): was der Kontoexport als XLSX und CSV enthält, Format und alle Spalten
 - [Konfiguration](konfiguration.md): alle Umgebungsvariablen
 - [Anmeldung einrichten](anmeldung.md): PocketID, Microsoft Entra ID, Authentik und Authelia

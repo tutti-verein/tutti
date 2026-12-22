@@ -1,0 +1,100 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the four histories on the master sheet (#712), only included for whoever may edit. One dialog per history
+   (id period-<key>-modal) serves "Hinzufügen", "Wechsel" and "Bearbeiten": static/js/register-periods.js sets the mode
+   (data-mode of the button), the address, the title and the values from the data attributes of the button that opened
+   it, and shows only the fields marked data-only for that mode. A refused entry opens the dialog again with its values
+   (modal-retry.js). One more dialog confirms deleting a period; its address is set by the script from the button, the form has none of its own. Receives ``person``, ``base``, ``today``,
+   ``options`` (values by history key, archived ones included and flagged, the instrument catalog for ``instruments``) and ``running`` (the periods that run
+   today by history key, for the choice of what a switch ends). #}
+{% macro period_modal(key, label, options, running) %}
+{% set ref = "instrument_id" if key == "instruments" else "value_id" %}
+<div class="modal fade" id="period-{{ key }}-modal" tabindex="-1" aria-labelledby="period-{{ key }}-title" aria-hidden="true" data-period-modal data-kind="{{ key }}" data-today="{{ today.isoformat() }}">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/periods/{{ key }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="period-{{ key }}-title">{{ label }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label" for="period-{{ key }}-ref">{{ label }}</label>
+            <select class="form-select" id="period-{{ key }}-ref" name="{{ ref }}" required autofocus>
+              <option value="">{{ _("Bitte wählen") }}</option>
+              {# Archived values are only for editing a period that already has one (register-periods.js enables them then) #}
+              {% for option in options %}<option value="{{ option.id }}"{% if key == "status" %} data-counts-default="{{ "" if option.name|lower in non_member_statuses else "1" }}"{% endif %}{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-sm-6" data-only="add edit">
+            <label class="form-label" for="period-{{ key }}-from">{{ _("Von") }}</label>
+            <input class="form-control" type="date" id="period-{{ key }}-from" name="valid_from">
+          </div>
+          <div class="col-12 col-sm-6" data-only="add edit">
+            <label class="form-label" for="period-{{ key }}-to">{{ _("Bis") }}</label>
+            <input class="form-control" type="date" id="period-{{ key }}-to" name="valid_to">
+          </div>
+          <div class="col-12" data-only="switch" hidden>
+            <label class="form-label" for="period-{{ key }}-on">{{ _("Stichtag") }}</label>
+            <input class="form-control" type="date" id="period-{{ key }}-on" name="on" aria-describedby="period-{{ key }}-on-hint">
+            <div class="form-text" id="period-{{ key }}-on-hint">{{ _("Der laufende Zeitraum endet am Vortag, der neue beginnt am Stichtag.") }}</div>
+          </div>
+          <div class="col-12" data-only="switch" hidden>
+            <label class="form-label" for="period-{{ key }}-end">{{ _("Zu beendender Zeitraum") }}</label>
+            <select class="form-select" id="period-{{ key }}-end" name="period_id">
+              <option value="">{{ _("Der laufende") }}</option>
+              {% for row in running %}<option value="{{ row.id }}">{{ row.name }}{% if row.valid_from %} ({{ _("seit %(date)s", date=row.valid_from.strftime("%d.%m.%Y")) }}){% endif %}</option>{% endfor %}
+            </select>
+          </div>
+          {% if key == "status" %}
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="period-{{ key }}-honours" name="counts_for_honours" value="1" checked>
+              <label class="form-check-label" for="period-{{ key }}-honours">{{ _("Zählt für Ehrungen") }}</label>
+            </div>
+          </div>
+          {% endif %}
+          {% if key == "instruments" %}
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="period-{{ key }}-rank">{{ _("Rang (1 = Hauptinstrument)") }}</label>
+            <input class="form-control" type="number" min="1" max="99" id="period-{{ key }}-rank" name="rank">
+          </div>
+          {% endif %}
+          <div class="col-12">
+            <label class="form-label" for="period-{{ key }}-remark">{{ _("Bemerkung") }}</label>
+            <input class="form-control" id="period-{{ key }}-remark" name="remark" maxlength="255">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+{{ period_modal("status", _("Status"), options.status, running.status) }}
+{{ period_modal("areas", _("Bereich"), options.areas, running.areas) }}
+{{ period_modal("functions", _("Funktion"), options.functions, running.functions) }}
+{{ period_modal("instruments", _("Instrument"), options.instruments, running.instruments) }}
+
+<div class="modal fade" id="period-delete-modal" tabindex="-1" aria-labelledby="period-delete-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="period-delete-title">{{ _("Eintrag löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{{ _("Diesen Eintrag endgültig löschen?") }} <strong data-period-delete-name></strong></p>
+        <p class="nw-muted mt-2 mb-0">{{ _("Wer nur gewechselt hat, braucht ein Ende statt des Löschens: Wähle „Bearbeiten“ und trage das Enddatum ein.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

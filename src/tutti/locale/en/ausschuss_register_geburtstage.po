@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the round birthdays from the member records on the birthday page of the
+# committee (#721).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Runde Geburtstage aus der Mitgliederverwaltung"
+msgstr "Round birthdays from the member records"
+
+msgid "Nur Mitglieder, die der Weitergabe ihres Geburtstags zugestimmt haben. Übernehmen legt einen Geburtstag an, bei dem Geschenk, Ständchen und Besuch festgehalten werden, das Geburtsjahr wird nicht gespeichert."
+msgstr "Only members who agreed to share their birthday. Taking one over creates a birthday that keeps gift, serenade and visit; the year of birth is not stored."
+
+msgid "Schon angelegt"
+msgstr "Already created"

@@ -1,0 +1,58 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Besetzung: people of the card index by instrument (lineup_page in lineup_routes.py, #721). Receives ``ctx``, ``rows``
+   (LineupRow: instrument, total, main, without_login), ``on`` (the day), ``total`` and ``base``. Each instrument leads to
+   the member list filtered by it. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Besetzung") }}</h1>
+    <p>{{ _("Wer welches Instrument spielt, am Stichtag %(day)s. Mitglieder ohne Login zählen mit.", day=on.strftime("%d.%m.%Y")) }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zur Mitgliederliste") }}</a>
+  </div>
+</div>
+
+<form class="mb-3" method="get" action="{{ base }}/lineup">
+  <div class="row g-2 align-items-end">
+    <div class="col-8 col-md-3">
+      <label class="form-label" for="lineup-on">{{ _("Stichtag") }}</label>
+      <input class="form-control" type="date" id="lineup-on" name="on" value="{{ on.isoformat() }}">
+    </div>
+    <div class="col-4 col-md-auto"><button class="btn btn-outline-secondary w-100">{{ _("Anzeigen") }}</button></div>
+  </div>
+</form>
+
+{% if rows %}
+<div class="nw-table">
+  <table class="table mb-0">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("Instrument") }}</th>
+        <th scope="col" class="text-end">{{ _("Personen") }}</th>
+        <th scope="col" class="text-end">{{ _("Hauptinstrument") }}</th>
+        <th scope="col" class="text-end">{{ _("Ohne Login") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><a class="fw-semibold" href="{{ base }}/people?instrument={{ row.instrument.id }}&amp;on={{ on.isoformat() }}">{{ row.instrument.name }}</a></td>
+        <td class="text-end">{{ row.total }}</td>
+        <td class="text-end">{{ row.main }}</td>
+        <td class="text-end">{{ row.without_login }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="nw-muted mt-2">{{ _("Wer mehrere Instrumente spielt, zählt bei jedem. Externe Personen sind nicht dabei.") }}</p>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-music-note-beamed" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Instrumente in der Kartei.") }}</strong>
+  <p>{{ _("Trage die Instrumente am Stammblatt einer Person ein.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

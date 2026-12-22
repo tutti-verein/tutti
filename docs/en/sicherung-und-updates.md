@@ -66,6 +66,48 @@ Check:
 - The tool reports errors by email or notification; otherwise a silent failure only shows up in an emergency.
 - At least once a quarter, a trial restore into a separate installation with its own database, its own data directory, and its own address, never over the real data.
 
+## Continuous backup with WAL-G
+
+The nightly dump loses up to a day in an emergency. Anyone who wants to lose less adds a continuous backup of the database with [WAL-G](https://github.com/wal-g/wal-g) through [compose.backup.yaml](../../compose.backup.yaml). It writes to an S3-compatible store (such as MinIO, Garage, or a provider), preferably on another device than the database:
+
+- The database puts every finished WAL segment into the store at once, after `WALG_ARCHIVE_TIMEOUT` seconds at the latest (default 60). That is the most that is lost if the server fails.
+- The `walg-backup` service takes a full backup every `WALG_BACKUP_INTERVAL_HOURS` hours and keeps the last `WALG_RETAIN_FULL` (default 7) together with the WAL in between. A restore can then go to any point in time since the oldest full backup. After a restart it waits for the rest of the interval; with no backup in the store it backs up at once.
+
+WAL-G does not back up the files under `TUTTI_DATA_DIR`; the nightly procedure above stays for that. The dump is best kept running as well: it is independent of WAL-G and can be imported into any newer Postgres.
+
+All commands need both compose files and both env files, otherwise Compose aborts because of missing required values. Below, `dc` stands for that:
+
+```bash
+alias dc='docker compose -f compose.yaml -f compose.backup.yaml --env-file .env --env-file .env.local'
+```
+
+Set up:
+
+1. Create a bucket in the store and a credential for this bucket only. WAL-G does not create a bucket.
+2. Set the `WALG_*` variables from [.env.example](../../.env.example) in `.env` and put the secret key into `.env.local` as `WALG_S3_SECRET_ACCESS_KEY` (original in the password manager). `WALG_S3_PREFIX` names the bucket and path, for example `s3://backups/tutti-pg18`.
+3. Start. `--build` builds the small image with WAL-G from `deploy/walg/`; nothing is downloaded:
+
+   ```bash
+   dc up -d --build
+   ```
+
+4. Check: `dc logs walg-backup` shows the first full backup and the list from `wal-g backup-list`. The database log shows no errors from `archive_command`.
+
+WAL-G does not encrypt here. The store should therefore be in your own hands or encrypt on the server side, and the credential is for this bucket only. If archiving fails (store gone, wrong credential), Postgres keeps the WAL and keeps trying. The space under `TUTTI_DB_DIR` then grows, so the logs of `db` and `walg-backup` belong in monitoring.
+
+A new Postgres major version gets a new `WALG_S3_PREFIX` (for example `…/tutti-pg19`), because the old full backups do not fit the new major. After the upgrade, `walg-backup` takes the first full backup in the new path on restart. Delete the old path only once the new backup has been verified.
+
+### Verify the restore
+
+A backup that has never been restored is not a backup. The check restores the latest full backup with all WAL into a database of its own next to the real one (volume `restore-check-data`) and counts accounts, groups, users, score sets, and items there:
+
+```bash
+dc --profile restore-check run --rm restore-check
+dc --profile restore-check rm -sf restore-check-db
+```
+
+The exit code is 0 if everything is there, 1 if tables are missing or there is no group, and 2 if the database was not reachable. The output names the numbers and the latest event in the log, which shows how current the backup is. The database of its own writes nothing to the store. Afterwards the volume `restore-check-data` holds a complete copy of the database; the next check empties it first. Anyone who does not want to leave it there deletes it with `docker volume rm <project>_restore-check-data`. Run it once a month, for example with cron, and send the message for an exit code other than 0 to the same place as the messages of the rest of the backup.
+
 ## Restore
 
 1. Stop the `tutti` and `worker` services; the database keeps running.
@@ -79,6 +121,23 @@ Check:
 4. Use the same or a newer image than when backing up. Migrations only run forward on start. An older image does not know the newer migrations in the backup and aborts on start (`MIGRATE_ON_START=true`, default). With `MIGRATE_ON_START=false` it starts and reports ready under `/health/ready`, but relies on the newer migrations not having removed anything it needs. This is only guaranteed within expand/contract, so never put an older image on a newer backup.
 5. Restart or flush Valkey (`docker compose exec valkey valkey-cli FLUSHDB`), because the permission version numbers can fall back while permissions are still in the cache.
 6. Start the app and check `/health/ready`, sign in, and open a part.
+
+### To a point in time with WAL-G
+
+With the continuous backup, the database can be restored to a point in time, for example to just before an accidental deletion. The files stay as they are: parts uploaded after that point no longer have a row and do not matter, and deleted files come from the backup of the files.
+
+1. Stop the stack (`dc down`).
+2. Move the data directory aside, do not delete it. It belongs to the database user, so on Linux use `sudo`: `sudo mv <TUTTI_DB_DIR>/<major>/docker <TUTTI_DB_DIR>/<major>/docker.old`. `<major>` is the major version of `POSTGRES_VERSION` (default 19) and must match `WALG_RESTORE_PG_MAJOR`. With Docker Desktop on a Mac the files belong to your own user, so `mv` works without `sudo` (checked with Docker Desktop on Apple Silicon). The script only writes into an empty directory, creates it again, and hands it to `WALG_PG_USER`.
+3. Set the point in time in `.env`, for example `WALG_RESTORE_TARGET_TIME=2026-11-30 14:05:00+01`. Empty restores everything archived. `WALG_RESTORE_BACKUP` stays `LATEST` unless the point in time is before the latest full backup: then enter the name of the matching full backup from `wal-g backup-list` (in the log of `walg-backup`).
+4. Fetch the full backup:
+
+   ```bash
+   dc --profile restore run --rm walg-restore
+   ```
+
+5. Start only the database (`dc up -d db`). It replays the WAL up to the point in time and then accepts writes again. The log names `recovery stopping before …` and `database system is ready to accept connections`. If the point in time is after the last archived WAL, Postgres aborts with `recovery ended before configured recovery target was reached` and restarts over and over: then run `dc stop db`, set the point in time earlier or empty, change `recovery_target_time` in `<TUTTI_DB_DIR>/<major>/docker/postgresql.auto.conf` accordingly (on Linux with `sudo`), and start `db` again.
+6. Empty `WALG_RESTORE_TARGET_TIME` in `.env` again and take a new full backup at once, because the database now runs on a new timeline: `dc run --rm -e WALG_BACKUP_ONCE=true walg-backup`. Then continue as above from step 5 (flush Valkey, `dc up -d`, check).
+7. Delete `docker.old` only when everything has been checked.
 
 ## Updates
 
@@ -136,7 +195,7 @@ For a new major version, a higher value in `POSTGRES_VERSION` is enough. On star
 
    The stack is stopped while the run lasts; the duration depends on the size of the database.
 
-5. **Start.** Set `POSTGRES_VERSION=19-<variant>` in `.env` (or use the default) and run `docker compose up -d`.
+5. **Start.** Set `POSTGRES_VERSION=19-<variant>` in `.env` (or use the default) and run `docker compose up -d`. With the continuous backup, first set `WALG_S3_PREFIX` to a new path as well (see [Continuous backup with WAL-G](#continuous-backup-with-wal-g)).
 
 6. **Check.**
    - All services are running, `/health/ready` answers, sign-in works, the log of the `db` and `tutti` services has no errors.

@@ -28,7 +28,12 @@ from tutti.admin.group_routes import router as group_admin_router
 from tutti.admin.quota_routes import router as quota_admin_router
 from tutti.admin.role_routes import router as role_admin_router
 from tutti.api.accounts import router as api_accounts_router
+from tutti.api.app_admin import router as api_app_admin_router
 from tutti.api.groups import router as api_groups_router
+from tutti.api.instruments import admin_router as api_admin_instruments_router
+from tutti.api.instruments import router as api_instruments_router
+from tutti.api.module_export import router as api_module_export_router
+from tutti.api.profile import router as api_profile_router
 from tutti.api.routes import router as api_router
 from tutti.api.tokens import TokenVerifier
 from tutti.app_setup import router as app_setup_router
@@ -42,6 +47,7 @@ from tutti.calendar_feed.api import router as api_calendar_router
 from tutti.calendar_feed.routes import feed_router as calendar_feed_router
 from tutti.calendar_feed.routes import page_router as calendar_page_router
 from tutti.config import Settings, get_settings
+from tutti.data_crypto import warn_about_invalid_keys
 from tutti.db import DbSession, make_engine
 from tutti.db_outage import RetryReadsMiddleware, database_unavailable
 from tutti.demo.reset import prepare_demo, start_reset_worker
@@ -224,6 +230,15 @@ ALL_ROUTERS = [
     api_router,
     api_groups_router,
     api_accounts_router,
+    # Start group and own instruments of the profile (#922)
+    api_profile_router,
+    # The app administration for app admins: accounts, groups, quotas, catalog (#921)
+    api_app_admin_router,
+    # The shared instrument list: the group and the app admin (#920)
+    api_instruments_router,
+    api_admin_instruments_router,
+    # The export of a single module of a group (#924)
+    api_module_export_router,
     suggest_router,
     api_suggest_router,
     # Before the loan routers, whose {loan_id} would read "people" or "batch" as an id (#433,
@@ -296,6 +311,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         :return: Iterator that yields while the app serves requests.
         """
         warn_about_retired_settings()
+        warn_about_invalid_keys(application.state.settings)
         warn_about_app_login(
             application.state.settings.oidc_provider,
             application.state.settings.oidc_api_audience,

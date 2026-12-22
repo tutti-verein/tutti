@@ -13,10 +13,12 @@ from functools import cache
 
 from tutti.palette import ACCENTS, Accent, accent_by_key
 
-# Neutral tokens: background, raised surfaces, hover, borders and text, light and dark
+# Neutral tokens: background, raised surfaces, hover, borders and text, light and dark. "surface" is
+# the tone of the sidebar and of every box (#901), between bg-2 and bg-3 (accent text stays legible)
 NEUTRAL_LIGHT = {
     "bg": "#ffffff",
     "bg-2": "#f5f5f4",
+    "surface": "#f3f2f0",
     "bg-3": "#ebeae8",
     "border": "#dcdad6",
     "text": "#1c1b1a",
@@ -25,6 +27,7 @@ NEUTRAL_LIGHT = {
 NEUTRAL_DARK = {
     "bg": "#161615",
     "bg-2": "#1f1f1d",
+    "surface": "#232321",
     "bg-3": "#2a2927",
     "border": "#3b3a37",
     "text": "#ecebe9",

@@ -145,6 +145,24 @@ def photo_jpeg(label: str, colour: tuple[int, int, int]) -> bytes:
     return buffer.getvalue()
 
 
+def portrait_jpeg(initials: str, colour: tuple[int, int, int]) -> bytes:
+    """Draws a portrait stand-in for a person of the card index (#716): head, shoulders, initials.
+
+    :param initials: Up to two letters shown on the chest, e.g. the initials of an invented person.
+    :param colour: Background colour as RGB.
+    :return: JPEG bytes, 256 x 256 pixels, no real face.
+    """
+    picture = Image.new("RGB", (256, 256), colour)
+    draw = ImageDraw.Draw(picture)
+    darker = tuple(max(0, value - 70) for value in colour)
+    draw.ellipse((78, 40, 178, 150), fill=darker)
+    draw.ellipse((28, 150, 228, 330), fill=darker)
+    draw.text((128, 205), initials, fill=(245, 245, 245), font_size=44, anchor="mm")
+    buffer = io.BytesIO()
+    picture.save(buffer, "JPEG", quality=80)
+    return buffer.getvalue()
+
+
 def forscore_export(lines: list[dict], files: list[tuple[str, dict, bytes]]) -> bytes:
     """Packs a forScore setlist export (``.4ss``) like forScore writes it (#390).
 

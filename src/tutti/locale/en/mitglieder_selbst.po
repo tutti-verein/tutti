@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the own master sheet "Meine Daten", the consents and the notices of changed data (#715).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Geänderte Daten"
+msgstr "Changed data"
+
+msgid "Meine Daten"
+msgstr "My data"
+
+msgid "Deine Angaben im Verein: Anschrift, Kontakte und Einwilligungen."
+msgstr "Your details in the club: address, contacts and consents."
+
+msgid "Einwilligung"
+msgstr "Consent"
+
+msgid "Als erledigt markiert."
+msgstr "Marked as done."
+
+msgid "Foto auf der Website"
+msgstr "Photo on the website"
+
+msgid "Foto in Tutti"
+msgstr "Photo in Tutti"
+
+msgid "Weitergabe an Verband"
+msgstr "Passing on to the association"
+
+msgid "Geburtstag in Listen"
+msgstr "Birthday in lists"
+
+msgid "Weitergabe der Kontakte"
+msgstr "Sharing of the contacts"
+
+msgid "Einwilligung Foto auf der Website"
+msgstr "Consent photo on the website"
+
+msgid "Einwilligung Foto in Tutti"
+msgstr "Consent photo in Tutti"
+
+msgid "Einwilligung Weitergabe an Verband"
+msgstr "Consent passing on to the association"
+
+msgid "Einwilligung Geburtstag in Listen"
+msgstr "Consent birthday in lists"
+
+msgid "Der Text ist zu lang (höchstens %(max)d Zeichen)."
+msgstr "The text is too long (at most %(max)d characters)."
+
+msgid "Kontakt hinzugefügt."
+msgstr "Contact added."
+
+msgid "Kontakt gelöscht."
+msgstr "Contact deleted."
+
+msgid "Geburtstag"
+msgstr "Birthday"
+
+msgid "Geburtstag %(date)s"
+msgstr "Birthday %(date)s"
+
+msgid "widerrufen am %(date)s"
+msgstr "withdrawn on %(date)s"
+
+msgid "nie erteilt"
+msgstr "never given"
+
+msgid "erteilt"
+msgstr "given"
+
+msgid "nicht erteilt"
+msgstr "not given"
+
+msgid "Diesen Kontakt löschen?"
+msgstr "Delete this contact?"
+
+msgid "Anschrift bearbeiten"
+msgstr "Edit address"
+
+msgid "Einwilligungen bearbeiten"
+msgstr "Edit consents"
+
+msgid "Du kannst jede Einwilligung jederzeit widerrufen. Datum und Änderung werden gespeichert."
+msgstr "You can withdraw any consent at any time. The date and the change are stored."
+
+msgid "Kontakt hinzufügen"
+msgstr "Add contact"
+
+msgid "Für eine Einwilligung auf Papier. Die Änderung wird mit Datum und deinem Namen gespeichert."
+msgstr "For a consent on paper. The change is stored with the date and your name."
+
+msgid "Das haben Mitglieder an ihren eigenen Angaben geändert. Die Werte stehen auf dem Stammblatt, hier steht nur, was sich geändert hat."
+msgstr "This is what members changed in their own details. The values are on the master sheet, this list only says what changed."
+
+msgid "Keine offenen Änderungen."
+msgstr "No open changes."
+
+msgid "Sobald ein Mitglied etwas an seinen Angaben ändert, steht es hier."
+msgstr "As soon as a member changes something in their details, it shows up here."
+
+msgid "Was Mitglieder an ihren eigenen Angaben geändert haben."
+msgstr "What members changed in their own details."
+
+msgid "Offene Änderungen"
+msgstr "Open changes"
+
+msgid "Bankverbindung"
+msgstr "Bank details"
+
+msgid "Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage."
+msgstr "You keep your address, contacts and consents up to date yourself. The membership secretary sees that you changed something. Everything else, such as name, date of birth and status, is changed by the membership secretary on request."
+
+msgid "Noch keine Anschrift eingetragen."
+msgstr "No address entered yet."
+
+msgid "Noch keine Kontakte eingetragen."
+msgstr "No contacts entered yet."
+
+msgid "Bei „Weitergabe“ legst du fest, wer den Kontakt sehen darf: nur der Vorstand, der eigene Verein oder auch der Verband."
+msgstr "“Sharing” decides who may see the contact: the board only, your own club or the association as well."
+
+msgid "Einwilligungen"
+msgstr "Consents"
+
+msgid "Mitgliedschaft"
+msgstr "Membership"
+
+msgid "Aktiv seit"
+msgstr "Active since"
+
+msgid "Was Mitglieder an ihrem eigenen Stammblatt geändert haben."
+msgstr "What members changed on their own record."

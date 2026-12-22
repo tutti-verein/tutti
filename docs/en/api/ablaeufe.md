@@ -95,7 +95,7 @@ Only for music librarians and only if the group has switched on the module `impo
    - Prefill title, composer, and arranger with the suggestions, offer `target_score_sets` and `suggested_piece_id` as the target selection (“add to existing score set”, “to existing piece”, “new piece”), plus a search across all score sets of the group (`GET /g/{slug}/scores?q=…`) so that a score set that the recognition did not suggest can also be chosen
    - For `forscore`, show the details from forScore (key, time signature, tempo, duration, genre, keywords, difficulty). `suggested_piece_id` and `target_score_sets` are fresh on every call; the review of the next part finds the piece of the first
    - On a correction, offer the music librarian “Remember as synonym”, prefilled with the first line of `header_text`
-4. **Confirm:** `POST …/confirm` with everything that applies after the review. On `201` the score set is created (`score_set_id`) and the job deleted. On `400` the app shows `detail` and the music librarian corrects; nothing was saved and the job remains.
+4. **Confirm:** `POST …/confirm` with everything that applies after the review. On `201` the score set is created (`score_set_id`) and the job deleted. The lineup is brought up to date: a new score set gets it from the parts; an existing one with a lineup (`target_score_set_id`) gains new lines and the parts the new files bring, existing lines stay as they are or only grow (gaps are not filled), and a set without a lineup stays without one. On `400` the app shows `detail` and the music librarian corrects; nothing was saved and the job remains.
 5. **Cancel:** `DELETE …/{job_id}` discards the job; until then nothing is saved.
 
 A job stays around until it is confirmed or deleted. The app shows open jobs via `GET /g/{slug}/imports`.
@@ -491,6 +491,18 @@ The app keeps the committee of the group available offline (#601): meetings with
 
 Writing stays online with the existing routes: the app may queue ticking off tasks, submitting topics and reporting attendance without a network and send them later, see [Ticking off a task](#ticking-off-a-task) and [Preparing a meeting](#preparing-a-meeting).
 
+## Syncing the card index offline
+
+The app keeps the card index of the club offline (#726): the people as whole master sheets. Bank data, fees, honours, qualifications and relations are not part of it and stay online. The flow is the same as for the committee.
+
+1. **Full sync:** `GET /g/{slug}/register/sync` without `since`. While `has_more` is true, continue at once with `since=<cursor>`. After the last page the app deletes all local people that the full sync did not name, and stores the last `cursor`.
+2. **Delta:** `GET …/register/sync?since=<cursor>`, page by page until `has_more` is false. Each person in the answer replaces the stored state entirely, `deleted` removes people.
+3. **`410` with `cursor_expired`:** The cursor is too old (90 days), unreadable, from the future, or the rights of the group changed. The app starts again with the full sync.
+4. **`403` or `404`:** If `mitglieder.lesen` is missing or the module is off in the group, the app deletes the local card index and no longer shows it.
+5. **One club, one card index:** The card index belongs to the club. If the app has several groups of the same club with the module, it keeps the card index only once; the cursor, however, belongs to the group it was issued in.
+6. **Not offline:** `memo` and `access_link` never come (always `null`). Fields with visibility `bearbeiten` and photos of people who have not shared them only with `mitglieder.bearbeiten`. The app loads photos one by one via `GET …/people/{person_id}/photo`.
+7. **Derived values:** `age`, `minor`, `main_status`, `current` and `active_years` refer to the day of the answer; the app recalculates them itself when needed.
+
 ## Subscribing to the calendar
 
 Tasks, shifts and event days in the calendar of the phone (#604). The app offers it when `GET /server` lists the key `calendar_feed` in `features`.
@@ -512,6 +524,17 @@ For owners of an account (`GET /accounts`):
 3. On `done`, `GET …/exports/{export_id}/download` downloads the ZIP. It is available for seven days (`expires_at`); afterwards the server responds `404` and the app starts a new export.
 
 The ZIP contains `export.json` (everything the import needs, format `tutti-account-export`, version 3, per group with the inventory under `modules.inventar` the planning under `modules.organisation` and the committee under `modules.ausschuss`), CSV tables under `metadata/` (including `inventar.csv`, `organisation.csv`, `ausschuss.csv` and `ausschuss-beschluesse.csv` with number, result and replacements of all decisions), and the PDFs under `files/<gruppe>/<notensatz>/`. The export also contains the confidential items of the committee, so it stays reserved for the owners of the account; the deletion records of the sync are not part of it. The import into another installation runs via the administration on the web.
+
+## Exporting a part of the group
+
+For members with the setup and read permission of a part (#924):
+
+1. `GET /g/{slug}/export` names the parts the member may export (`key`, `name`). If the list is empty, the app hides the export.
+2. `POST /g/{slug}/export/{module}` with the `key` starts the export; the response is `202` with `state` = `queued`. If one is already running for this part, the server answers `409`.
+3. The app queries `GET /g/{slug}/export/{module}` every few seconds until the job is `done` or `failed` (`error` gives the reason).
+4. On `done`, `GET …/export/{module}/{module_export_id}/download` downloads the ZIP. It is available for seven days (`expires_at`); afterwards the server responds `404` and the app starts a new export.
+
+The ZIP contains only what the member may read. Exports that someone with more permissions started do not appear in their list.
 
 ## Scanning a QR code
 

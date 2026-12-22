@@ -11,22 +11,26 @@ assistant knows that "Klarinette in B" means the clarinet in B.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from tutti.db import DbSession
+from tutti.groups.accounts import accounts_visible
 from tutti.i18n import N_, _
-from tutti.models import Instrument, InstrumentSynonym
+from tutti.models import Instrument, InstrumentSection, InstrumentSynonym
 from tutti.parts import split_tuned_name
 
 # Marked with N_ and translated where raised: the texts are module constants
 INSTRUMENT_EXISTS = N_("Dieses Instrument gibt es schon.")
 INSTRUMENT_IN_USE = N_("Dieses Instrument wird noch verwendet.")
+INSTRUMENTS_BY_APP_ADMIN = N_("Die Instrumentenliste pflegt der App-Admin.")
+ORDER_UNKNOWN = N_("Die Reihenfolge nennt ein Instrument, das es nicht gibt.")
 SYNONYM_TAKEN = N_("Dieses Synonym ist schon vergeben.")
 TUNED_NAME = N_(
     "Die Stimmung gehört zur Stimme, nicht zum Instrument. Lege „{name}“ an und gib die Stimmung "
@@ -82,6 +86,34 @@ InstrumentByPath = Annotated[Instrument, Depends(get_instrument)]
 SynonymByPath = Annotated[InstrumentSynonym, Depends(get_synonym)]
 
 
+def refuse_shared_list(db: Session) -> None:
+    """Lets only the app admin change the shared instrument list once accounts are visible.
+
+    The list belongs to every account of the installation, so with several of them a group may
+    only add synonyms of its own (web and API alike).
+
+    :param db: Database session.
+    :raises HTTPException: 403 when the installation has several accounts.
+    """
+    if accounts_visible(db):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(INSTRUMENTS_BY_APP_ADMIN))
+
+
+def visible_synonyms(
+    instrument: Instrument, account_id: uuid.UUID | None
+) -> list[InstrumentSynonym]:
+    """Picks the synonyms of an instrument that count for one account.
+
+    A group sees the standard synonyms and those of its own account, never those of another
+    account; the app admin (``account_id`` ``None``) sees only the standard ones.
+
+    :param instrument: The instrument, its synonyms loaded.
+    :param account_id: Account of the group, ``None`` for the app administration.
+    :return: The synonyms in the order of the relationship (alphabetical).
+    """
+    return [item for item in instrument.synonyms if item.account_id in (None, account_id)]
+
+
 def list_instruments(db: Session) -> Sequence[Instrument]:
     """Lists all instruments with their synonyms in score order.
 
@@ -95,18 +127,25 @@ def list_instruments(db: Session) -> Sequence[Instrument]:
     ).all()
 
 
-def commit_or_reject(db: Session, message: str) -> None:
-    """Commits and turns a violated unique or foreign key constraint into a 400.
+@contextmanager
+def commit_or_reject(db: Session, message: str) -> Iterator[None]:
+    """Applies the changes made in the block and commits, turning a violated constraint into a 400.
 
-    :param db: Database session with pending changes.
+    The block runs inside a savepoint, so a refusal undoes only these changes. A full rollback
+    would expire every object of the session, and rendering the error page would then reload the
+    user on a detached instance and fail with a 500. The changes must be made inside the block:
+    opening a savepoint flushes what is pending, and a failure there could not be undone.
+
+    :param db: Database session.
     :param message: Text of the error page when the database refuses the change.
-    :raises HTTPException: 400 with the message after a rollback.
+    :raises HTTPException: 400 with the message; the outer transaction stays usable.
     """
     try:
-        db.commit()
+        with db.begin_nested():
+            yield
     except IntegrityError as error:
-        db.rollback()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, _(message)) from error
+    db.commit()
 
 
 def _spelling_in_use(db: Session, text: str) -> bool:
@@ -129,19 +168,128 @@ def _spelling_in_use(db: Session, text: str) -> bool:
     )
 
 
-def add_instrument(db: Session, name: str) -> None:
-    """Adds an instrument at the end of the list.
+def add_instrument(
+    db: Session,
+    name: str,
+    section: InstrumentSection = InstrumentSection.SONSTIGES,
+    after: str = "",
+) -> Instrument:
+    """Adds an instrument at a place of the list (#904).
 
     :param db: Database session.
     :param name: Name of the instrument.
-    :raises HTTPException: 400 when the name already exists or carries a tuning.
+    :param section: Register section of the new instrument.
+    :param after: Where it goes: empty for after the last instrument of the same section (at the
+        end when the section is still empty), ``start`` for the top, otherwise the id of the
+        instrument it follows.
+    :return: The new instrument.
+    :raises HTTPException: 400 when the name already exists or carries a tuning, 404 when the
+        instrument it should follow does not exist.
     """
     _refuse_tuned_name(name)
     if _spelling_in_use(db, name):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
-    highest_sort_order = db.scalar(select(func.max(Instrument.sort_order))) or 0
-    db.add(Instrument(name=name.strip(), sort_order=highest_sort_order + 10))
-    commit_or_reject(db, INSTRUMENT_EXISTS)
+    ordered = list(
+        db.scalars(
+            select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
+        )
+    )
+    new = Instrument(name=name.strip(), sort_order=0, section=section)
+    if after == "start":
+        position = 0
+    elif after:
+        try:
+            follows = uuid.UUID(after)
+        except ValueError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+        index = next((i for i, item in enumerate(ordered) if item.id == follows), None)
+        if index is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        position = index + 1
+    else:
+        same = [i for i, item in enumerate(ordered) if item.section == section]
+        position = same[-1] + 1 if same else len(ordered)
+    with commit_or_reject(db, INSTRUMENT_EXISTS):
+        ordered.insert(position, new)
+        db.add(new)
+        _renumber(ordered)
+    return new
+
+
+def _locked_instruments() -> Select[tuple[Instrument]]:
+    """Builds the query for the whole list in score order, locking the rows.
+
+    The lock keeps two concurrent reorders or inserts from renumbering the same rows (#904).
+
+    :return: Select of all instruments ordered by ``sort_order`` and name, ``FOR UPDATE``.
+    """
+    return select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
+
+
+def _renumber(ordered: Sequence[Instrument]) -> None:
+    """Gives the instruments ``sort_order`` 10, 20, 30 ... in the given order.
+
+    :param ordered: All instruments in their new order.
+    """
+    for position, item in enumerate(ordered, start=1):
+        item.sort_order = position * 10
+
+
+def reorder_instruments(db: Session, ids: Sequence[uuid.UUID]) -> None:
+    """Saves a new order of the list in one transaction (#904).
+
+    The instruments named come first in that order; instruments missing from ``ids`` (added in
+    the meantime by someone else) keep their relative order behind them.
+
+    :param db: Database session.
+    :param ids: Instrument ids in the wanted order.
+    :raises HTTPException: 400 when an id names no instrument or is given twice.
+    """
+    current = list(
+        db.scalars(
+            select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
+        )
+    )
+    by_id = {item.id: item for item in current}
+    if len(set(ids)) != len(ids) or any(item_id not in by_id for item_id in ids):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ORDER_UNKNOWN))
+    named = set(ids)
+    _renumber([by_id[item_id] for item_id in ids] + [i for i in current if i.id not in named])
+    db.commit()
+
+
+def move_instrument(db: Session, instrument: Instrument, direction: str) -> None:
+    """Moves an instrument one place up or down; the first and last stay where they are.
+
+    :param db: Database session.
+    :param instrument: Instrument to move.
+    :param direction: ``up`` or ``down``.
+    :raises HTTPException: 400 for any other direction.
+    """
+    if direction not in ("up", "down"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST)
+    ordered = list(
+        db.scalars(
+            select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
+        )
+    )
+    index = ordered.index(instrument)
+    target = index - 1 if direction == "up" else index + 1
+    if 0 <= target < len(ordered):
+        ordered[index], ordered[target] = ordered[target], ordered[index]
+    _renumber(ordered)
+    db.commit()
+
+
+def update_instrument(db: Session, instrument: Instrument, section: InstrumentSection) -> None:
+    """Changes the register section of an instrument.
+
+    :param db: Database session.
+    :param instrument: Instrument to change.
+    :param section: New register section.
+    """
+    instrument.section = section
+    db.commit()
 
 
 def add_synonym(
@@ -172,15 +320,15 @@ def add_synonym(
     if taken is not None or name_clash is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, _(SYNONYM_TAKEN))
     split = split_tuned_name(text)
-    db.add(
-        InstrumentSynonym(
-            instrument_id=instrument.id,
-            synonym=text,
-            account_id=account_id,
-            tuning=split[1] if split else None,
+    with commit_or_reject(db, SYNONYM_TAKEN):
+        db.add(
+            InstrumentSynonym(
+                instrument_id=instrument.id,
+                synonym=text,
+                account_id=account_id,
+                tuning=split[1] if split else None,
+            )
         )
-    )
-    commit_or_reject(db, SYNONYM_TAKEN)
 
 
 def rename_instrument(db: Session, instrument: Instrument, name: str) -> None:
@@ -194,8 +342,8 @@ def rename_instrument(db: Session, instrument: Instrument, name: str) -> None:
     _refuse_tuned_name(name)
     if name.strip().lower() != instrument.name.lower() and _spelling_in_use(db, name):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
-    instrument.name = name.strip()
-    commit_or_reject(db, INSTRUMENT_EXISTS)
+    with commit_or_reject(db, INSTRUMENT_EXISTS):
+        instrument.name = name.strip()
 
 
 def delete_instrument(db: Session, instrument: Instrument) -> None:
@@ -205,8 +353,8 @@ def delete_instrument(db: Session, instrument: Instrument) -> None:
     :param instrument: Instrument to delete.
     :raises HTTPException: 400 when the instrument is still in use.
     """
-    db.delete(instrument)
-    commit_or_reject(db, INSTRUMENT_IN_USE)
+    with commit_or_reject(db, INSTRUMENT_IN_USE):
+        db.delete(instrument)
 
 
 def delete_synonym(db: Session, synonym: InstrumentSynonym) -> None:

@@ -48,7 +48,7 @@ from tutti.history.service import anonymise_recipients, record_event
 from tutti.i18n import N_, _, _l
 from tutti.loans.kinds import LoanKind, LoanObject, Stock
 from tutti.loans.terms import object_terms, terms_digest, terms_scope_key
-from tutti.models import Group, Loan, Membership, RecipientKind, User
+from tutti.models import Group, Loan, Membership, RecipientKind, RegisterPerson, User
 from tutti.models.base import utc_now
 from tutti.stats.daily import bump
 from tutti.stats.figures import StatFigure
@@ -227,6 +227,29 @@ def history_group(db: Session, ctx: GroupContext, kind: str, object_id: uuid.UUI
             if loan_kind.key == kind and loan_kind.owner_of is not None:
                 return loan_kind.owner_of(db, object_id) or ctx.group.id
     return ctx.group.id
+
+
+def open_loan_by_id(
+    db: Session, group_id: uuid.UUID, kind: str, loan_id: uuid.UUID | None
+) -> Loan | None:
+    """Checks that an id, for instance from the address of a page, names an open loan of a group.
+
+    :param db: Database session.
+    :param group_id: The group; loans of other groups are never found.
+    :param kind: Kind of the loan.
+    :param loan_id: The id, may be anything, ``None`` when none was sent.
+    :return: The loan, ``None`` when the id names no open loan of this kind in the group.
+    """
+    if loan_id is None:
+        return None
+    return db.scalar(
+        select(Loan).where(
+            Loan.id == loan_id,
+            Loan.group_id == group_id,
+            Loan.kind == kind,
+            Loan.returned_on.is_(None),
+        )
+    )
 
 
 def open_loan(db: Session, group_id: uuid.UUID, kind: str, object_id: uuid.UUID) -> Loan | None:
@@ -557,6 +580,65 @@ def chosen_recipient(
     return name, recipient_kind, found
 
 
+UNKNOWN_REGISTER_PERSON = N_("Diese Person steht nicht in der Mitgliederkartei.")
+# Key of the module of the member records in ``Group.enabled_modules`` (#721)
+REGISTER_MODULE = "mitglieder"
+# Permission to read the member records; without it the records are neither suggested nor matched
+REGISTER_READ = "mitglieder.lesen"
+
+
+def _register_name(person: RegisterPerson) -> str:
+    """Gives the name of a person of the member records.
+
+    :param person: The person.
+    :return: First and last name, cut to the longest name of a recipient.
+    """
+    name = " ".join(part for part in (person.first_name, person.last_name) if part)
+    return name[:MAX_NAME_LENGTH]
+
+
+def register_recipient(
+    db: Session, group: Group, person_id: uuid.UUID
+) -> tuple[str, RecipientKind, uuid.UUID]:
+    """Takes a person of the member records as recipient (#721).
+
+    :param db: Database session.
+    :param group: The lending group; its account holds the records and the module must be on.
+    :param person_id: The person, chosen by id.
+    :return: Name to store, ``REGISTER`` and the person.
+    :raises LoanError: For a person of another club or while the module is off (one neutral
+        message for both).
+    """
+    person = db.get(RegisterPerson, person_id) if REGISTER_MODULE in group.enabled_modules else None
+    if person is None or person.account_id != group.account_id:
+        raise LoanError(_(UNKNOWN_REGISTER_PERSON))
+    return _register_name(person), RecipientKind.REGISTER, person.id
+
+
+def register_match(db: Session, group: Group, name: str) -> uuid.UUID | None:
+    """Finds the one person of the member records who has a typed name.
+
+    :param db: Database session.
+    :param group: The lending group.
+    :param name: Name as typed.
+    :return: The person when the module is on and exactly one person has this name (case
+        ignored, first and last name in either order of typing as ``First Last``), else ``None``.
+    """
+    if REGISTER_MODULE not in group.enabled_modules:
+        return None
+    full = func.lower(
+        func.trim(func.concat(RegisterPerson.first_name, " ", RegisterPerson.last_name))
+    )
+    found = db.scalars(
+        select(RegisterPerson.id)
+        .where(
+            RegisterPerson.account_id == group.account_id, full == " ".join(name.lower().split())
+        )
+        .limit(2)
+    ).all()
+    return found[0] if len(found) == 1 else None
+
+
 def issue_loan(
     db: Session,
     ctx: GroupContext,
@@ -565,6 +647,7 @@ def issue_loan(
     *,
     recipient: str,
     membership_id: uuid.UUID | None = None,
+    register_person_id: uuid.UUID | None = None,
     contact: str | None = None,
     issued_on: date | None = None,
     due_on: date | None = None,
@@ -582,6 +665,8 @@ def issue_loan(
     :param recipient: Name of the recipient, a member or free text; ignored with a membership.
     :param membership_id: The member who gets it, chosen directly (#435, ``chosen_recipient``);
         ``None`` reads the member from the name.
+    :param register_person_id: A person of the member records who gets it (#721), e.g. a child
+        without login; without a member or id a typed name that exactly one person has is taken.
     :param contact: How to reach a recipient without account.
     :param issued_on: Day of issue, today by default.
     :param due_on: Planned return, optional.
@@ -601,7 +686,18 @@ def issue_loan(
     # Imported here: reservations builds on the errors of this module
     from tutti.loans.reservations import check_issue, overridden_data
 
-    name, recipient_kind, member_id = chosen_recipient(db, ctx.group, recipient, membership_id)
+    register_id: uuid.UUID | None = None
+    if register_person_id is not None:
+        if not ctx.can(REGISTER_READ):
+            raise LoanError(_(UNKNOWN_REGISTER_PERSON))
+        name, recipient_kind, register_id = register_recipient(db, ctx.group, register_person_id)
+        member_id = None
+    else:
+        name, recipient_kind, member_id = chosen_recipient(db, ctx.group, recipient, membership_id)
+        if recipient_kind == RecipientKind.TEXT and ctx.can(REGISTER_READ):
+            register_id = register_match(db, ctx.group, name)
+            if register_id is not None:
+                recipient_kind = RecipientKind.REGISTER
     condition_out = _condition(condition)
     refused = kind.check(db, ctx.group.id, object_id) if kind.check is not None else None
     if refused:
@@ -649,6 +745,7 @@ def issue_loan(
         object_id=object_id,
         recipient_kind=recipient_kind,
         recipient_membership_id=member_id,
+        recipient_register_person_id=register_id,
         recipient_name=name,
         recipient_contact=_clean(contact, N_("Der Kontakt"))
         if recipient_kind == RecipientKind.TEXT
@@ -697,6 +794,7 @@ def record_loan(
     contact: str | None = None,
     quantity: int = 1,
     stock: bool = False,
+    register_person_id: uuid.UUID | None = None,
 ) -> Loan:
     """Writes a loan that happened already, with its own dates, for imports of old lists.
 
@@ -719,6 +817,8 @@ def record_loan(
     :param contact: How to reach a free-text recipient.
     :param quantity: Units that went out (#483), 1 for a single object.
     :param stock: Whether the object is a stock; the caller checked the quantity against it.
+    :param register_person_id: Person of the member records who has it (#721), the caller checked
+        the club; wins over ``membership_id``.
     :return: The new loan; a second open loan of a single object fails at the unique index.
     """
     loan = Loan(
@@ -726,8 +826,15 @@ def record_loan(
         group_id=group_id,
         kind=kind,
         object_id=object_id,
-        recipient_kind=RecipientKind.MEMBER if membership_id else RecipientKind.TEXT,
-        recipient_membership_id=membership_id,
+        recipient_kind=(
+            RecipientKind.REGISTER
+            if register_person_id
+            else RecipientKind.MEMBER
+            if membership_id
+            else RecipientKind.TEXT
+        ),
+        recipient_membership_id=None if register_person_id else membership_id,
+        recipient_register_person_id=register_person_id,
         recipient_name=recipient,
         recipient_contact=contact,
         issued_on=issued_on,
@@ -873,6 +980,7 @@ def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
         object_id=loan.object_id,
         recipient_kind=loan.recipient_kind,
         recipient_membership_id=loan.recipient_membership_id,
+        recipient_register_person_id=loan.recipient_register_person_id,
         recipient_name=loan.recipient_name,
         recipient_contact=loan.recipient_contact,
         issued_on=loan.issued_on,
@@ -1192,6 +1300,7 @@ def issue_companions(
                     kind,
                     object_id,
                     recipient=loan.recipient_name,
+                    register_person_id=loan.recipient_register_person_id,
                     contact=loan.recipient_contact,
                     issued_on=loan.issued_on,
                     due_on=loan.due_on,
@@ -1228,6 +1337,8 @@ def companion_loans(
     )
     if loan.recipient_membership_id is not None:
         query = query.where(Loan.recipient_membership_id == loan.recipient_membership_id)
+    if loan.recipient_register_person_id is not None:
+        query = query.where(Loan.recipient_register_person_id == loan.recipient_register_person_id)
     if lock:
         query = query.with_for_update()
     by_object = {found.object_id: found for found in db.scalars(query)}
@@ -1511,6 +1622,41 @@ def summarise_open_loans(
     )
 
 
+def own_open_loans(db: Session, ctx: GroupContext) -> OpenLoansSummary:
+    """Lists what the member asking still has of the group, before they leave (#424).
+
+    The names of their own objects of a kind need its ``LoanKind.own_permission`` (scores
+    ``noten.lesen``, inventory ``inventar.eigene``, so the group decides as for "Meine
+    Ausrüstung"); without it the member sees only the number. Leaving stays possible either way.
+
+    :param db: Database session of the request.
+    :param ctx: Group context of a member.
+    :return: Open loans by kind, empty for an app admin without membership.
+    """
+    if not ctx.is_member:
+        return OpenLoansSummary(kinds=())
+    return summarise_open_loans(
+        open_loans_of_member(db, ctx.group, ctx.membership),
+        lambda kind: kind.own_permission is None or ctx.can(kind.own_permission),
+    )
+
+
+def removal_summary(db: Session, ctx: GroupContext, member: Membership) -> OpenLoansSummary:
+    """Collects what a member still has of the group, as far as the admin may see it (#424).
+
+    Removing needs only ``gruppe.verwalten``; the objects of a kind are named only to those who
+    may see who has them (``LoanKind.permission``), the others learn only the number.
+
+    :param db: Database session of the request.
+    :param ctx: Group context of the admin who removes the member.
+    :param member: Membership to remove.
+    :return: Open loans by kind.
+    """
+    return summarise_open_loans(
+        open_loans_of_member(db, ctx.group, member), lambda kind: ctx.can(kind.permission)
+    )
+
+
 def open_loan_counts(db: Session, group: Group) -> dict[uuid.UUID, int]:
     """Counts the open loans of the group per member, for the member list (#424).
 
@@ -1534,14 +1680,19 @@ def open_loan_counts(db: Session, group: Group) -> dict[uuid.UUID, int]:
     return {membership_id: count for membership_id, count in rows}
 
 
-def recipient_suggestions(db: Session, group: Group, text: str, limit: int) -> list[Suggestion]:
+def recipient_suggestions(
+    db: Session, group: Group, text: str, limit: int, with_register: bool = False
+) -> list[Suggestion]:
     """Suggests recipients: members of the group and earlier free-text recipients.
 
     :param db: Database session.
     :param group: The group.
     :param text: Text typed so far.
     :param limit: Most suggestions.
-    :return: Members first, then earlier recipients, each by name; anonymised names are left out.
+    :param with_register: Whether to offer people of the member records (#721); the caller
+        passes ``True`` only for somebody who may read them.
+    :return: Members first, then people of the member records (#721), then earlier recipients,
+        each by name; anonymised names are left out.
     """
     pattern = text.strip()
     members = (
@@ -1557,8 +1708,19 @@ def recipient_suggestions(db: Session, group: Group, text: str, limit: int) -> l
     if pattern:
         members = members.where(User.display_name.icontains(pattern, autoescape=True))
         earlier = earlier.where(Loan.recipient_name.icontains(pattern, autoescape=True))
+    queries = [members.group_by(User.display_name)]
+    if REGISTER_MODULE in group.enabled_modules and with_register:
+        # People of the member records, also those without a login (#721)
+        name = func.trim(func.concat(RegisterPerson.first_name, " ", RegisterPerson.last_name))
+        register = select(name.label("value"), func.count().label("count")).where(
+            RegisterPerson.account_id == group.account_id
+        )
+        if pattern:
+            register = register.where(name.icontains(pattern, autoescape=True))
+        queries.append(register.group_by(name))
+    queries.append(earlier.group_by(Loan.recipient_name))
     found: dict[str, int] = {}
-    for query in (members.group_by(User.display_name), earlier.group_by(Loan.recipient_name)):
+    for query in queries:
         for value, count in db.execute(query.order_by(func.lower(query.selected_columns[0]))):
             if value not in found and len(found) < limit:
                 found[value] = count
@@ -1599,7 +1761,7 @@ def anonymise_object(connection: Connection, kind: str, object_id: uuid.UUID) ->
         .where(
             table.c.kind == kind,
             table.c.object_id == object_id,
-            table.c.recipient_kind == RecipientKind.TEXT.value,
+            table.c.recipient_kind.in_((RecipientKind.TEXT.value, RecipientKind.REGISTER.value)),
         )
         .values(recipient_name=ANONYMOUS, recipient_contact=None, note=None)
     )

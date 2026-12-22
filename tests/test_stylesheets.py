@@ -130,3 +130,81 @@ def test_print_scroll_container_scrolls_only_on_narrow_screens() -> None:
     assert "overflow-x: auto" in rule.group(1)
     # The sheet itself must not clip, otherwise the head of the sheet scrolls away with the table
     assert not re.search(r"\.shift-sheet[^{]*\{[^}]*overflow", css)
+
+
+def test_boxes_use_the_surface_token_and_no_undefined_background_token() -> None:
+    """Cards, the sidebar and Bootstrap boxes share --nw-surface (#901); --nw-bg-1 is undefined."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+
+    assert "--nw-bg-1" not in css
+    assert re.search(r"\.nw-card \{[^}]*background: var\(--nw-surface\)", css)
+    assert re.search(r"\.nw-sidebar \{[^}]*background: var\(--nw-surface\)", css)
+    assert "--bs-card-bg: var(--nw-surface)" in css
+
+
+def test_facts_and_the_other_framed_boxes_use_the_surface_token() -> None:
+    """Every framed box draws --nw-surface, none shows the bare page tone (#901)."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+
+    for selector in (
+        r"\.nw-facts",
+        r"\.nw-table",
+        r"\.nw-empty",
+        r"\.nw-changes",
+        r"\.nw-role-choice",
+        r"\.nw-checks-scroll",
+        r"\.nw-list",
+        r"\.table-responsive",
+    ):
+        assert re.search(selector + r" \{[^}]*background: var\(--nw-surface\)", css), selector
+    # Plain tables take the tone of the box they sit in, not Bootstrap's body background
+    assert re.search(r"(?m)^\.table \{ --bs-table-bg: transparent; \}", css)
+
+
+def test_outline_and_link_buttons_in_boxes_get_the_page_background() -> None:
+    """Buttons inside a box contrast with it through --nw-bg; hover keeps its own fill (#901)."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+
+    rule = re.search(
+        r":is\(\.nw-card, \.card, \.nw-facts,[^{]*\)\s*"
+        r":is\(\.btn-outline-primary[^{]*\) \{([^}]*)\}",
+        css,
+    )
+    assert rule is not None
+    assert "--bs-btn-bg: var(--nw-bg);" in rule.group(1)
+    # Only the resting background: the hover fill must not be overwritten
+    assert "hover-bg" not in rule.group(1)
+    for container in (".nw-card", ".nw-facts", ".nw-table", ".nw-list", ".modal-content"):
+        assert container in rule.group(0)
+    # Filled buttons keep their colour: none of them is in the selector
+    assert "btn-primary" not in rule.group(0).replace("btn-outline-primary", "")
+
+
+def test_nested_boxes_take_the_page_tone_and_scroll_tables_are_boxes() -> None:
+    """A box inside a card gets --nw-bg; .table-responsive is framed like .nw-table (#901)."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+
+    assert re.search(r"\.nw-figure, \.nw-chart[^{]*\) \{ background: var\(--nw-bg\); \}", css)
+    assert re.search(
+        r"(?m)^\.table-responsive \{[^}]*border: 1px solid[^}]*background: var\(--nw-surface\)", css
+    )
+    assert re.search(r"\.nw-att-tile \{[^}]*background: var\(--nw-surface\)", css)
+
+
+def test_scroll_tables_tint_only_the_header_row() -> None:
+    """Row headers match the data cells, only the thead is tinted (#901)."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+
+    assert re.search(r"\.table-responsive thead th \{ background: var\(--nw-bg-3\)", css)
+    assert re.search(r"\.table-responsive tbody th \{ background: transparent", css)
+    assert ".table-responsive th {" not in css
+
+
+def test_dark_outline_secondary_border_is_the_muted_text_colour() -> None:
+    """The 1.6:1 hairline vanishes on the dark page, so the border is muted text (#901)."""
+    css = (STATIC / "css" / "layout.css").read_text(encoding="utf-8")
+    rule = re.search(r"\[data-bs-theme=dark\] \.btn-outline-secondary \{([^}]*)\}", css)
+
+    assert rule is not None
+    assert "--bs-btn-border-color: var(--nw-text-muted)" in rule.group(1)
+    assert "--bs-btn-disabled-border-color: var(--nw-text-muted)" in rule.group(1)

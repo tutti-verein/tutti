@@ -265,6 +265,31 @@ def settled_at(meeting: CommitteeMeeting) -> datetime:
     return datetime.combine(meeting.day, time(12), tzinfo=UTC)
 
 
+def appointments_item_id(db: Session, meeting: CommitteeMeeting) -> uuid.UUID | None:
+    """Finds the item that a task made out of an appointment hangs at.
+
+    That is the first item that is not confidential in the first section with the building block
+    of appointments (#597).
+
+    :param db: Database session.
+    :param meeting: The meeting.
+    :return: The id of the item, ``None`` when no section with the block has one.
+    """
+    from tutti.modules.ausschuss.snapshot import BLOCK_APPOINTMENTS
+
+    return db.scalar(
+        select(CommitteeItem.id)
+        .join(CommitteeSection, CommitteeSection.id == CommitteeItem.section_id)
+        .where(
+            CommitteeSection.meeting_id == meeting.id,
+            CommitteeSection.blocks.contains([BLOCK_APPOINTMENTS]),
+            CommitteeItem.confidential.is_(False),
+        )
+        .order_by(CommitteeSection.position, CommitteeItem.position, CommitteeItem.id)
+        .limit(1)
+    )
+
+
 def create_task(
     db: Session,
     group: Group,

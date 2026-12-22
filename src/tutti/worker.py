@@ -66,11 +66,12 @@ def run(settings: Settings, stop: threading.Event) -> None:
     import tutti.main  # noqa: F401
     from tutti.modules.ausschuss.reminders import ReminderWorker
     from tutti.modules.importer.service import ImportWorker, stop_workers
+    from tutti.modules.mitglieder.sync_worker import RegisterSyncWorker
     from tutti.modules.noten.folder.jobs import ExportWorker
 
     engine = make_engine(settings.database_url)
     factory = sessionmaker(engine, expire_on_commit=False)
-    workers: list[ImportWorker | ExportWorker | ReminderWorker] = [
+    workers: list[ImportWorker | ExportWorker | ReminderWorker | RegisterSyncWorker] = [
         ImportWorker(factory, settings, on_round=touch_heartbeat)
         for _ in range(max(settings.import_worker_threads, 1))
     ]
@@ -78,6 +79,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
     workers.append(ExportWorker(factory, settings, on_round=touch_heartbeat))
     # Reminder mail before committee meetings (#842), one round every few minutes
     workers.append(ReminderWorker(factory, settings))
+    # Memberships follow the card index by the calendar (#713), one round per hour
+    workers.append(RegisterSyncWorker(factory, settings))
     for worker in workers:
         worker.start()
     logger.info("Import worker started with %s thread(s)", len(workers))

@@ -32,6 +32,10 @@ x-tutti: &tutti
     SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
     # Former key during a rotation, from .env.local; empty outside a rotation
     SECRET_KEY_PREVIOUS: ${SECRET_KEY_PREVIOUS:-}
+    # Key for all encrypted sensitive data (e.g. IBANs), from .env.local; empty locks that data
+    DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+    # Former encryption key during a rotation, from .env.local; empty outside a rotation
+    DATA_ENCRYPTION_KEY_PREVIOUS: ${DATA_ENCRYPTION_KEY_PREVIOUS:-}
     # pocketid, authentik, authelia, entra or generic: fills scopes and claims, checks the issuer
     OIDC_PROVIDER: ${OIDC_PROVIDER:-pocketid}
     OIDC_ISSUER: ${OIDC_ISSUER}

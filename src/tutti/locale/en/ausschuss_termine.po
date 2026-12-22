@@ -113,6 +113,10 @@ msgstr "Date deleted."
 msgid "Geburtstag angelegt."
 msgstr "Birthday added."
 
+#: modules/ausschuss/appointments_api.py
+msgid "Dieser Geburtstag steht schon in der Liste."
+msgstr "This birthday is already in the list."
+
 msgid "Geburtstag gespeichert."
 msgstr "Birthday saved."
 

@@ -1579,6 +1579,15 @@ msgstr "played"
 msgid "Diese Farbe gibt es nicht."
 msgstr "This color does not exist."
 
+msgid "Diesen Farbmodus gibt es nicht."
+msgstr "This color mode does not exist."
+
+msgid "Diese Sprache gibt es nicht."
+msgstr "This language does not exist."
+
+msgid "Die Akzentfarbe lässt sich nicht zurücknehmen."
+msgstr "The accent color cannot be taken back."
+
 msgid "Farbe gespeichert."
 msgstr "Color saved."
 
@@ -1682,8 +1691,8 @@ msgstr "Sign in"
 msgid "Weiter zur Anmeldung"
 msgstr "On to the sign-in"
 
-msgid "Du wirst zur Anmeldung weitergeleitet."
-msgstr "You are being forwarded to the sign-in."
+msgid "Melde dich an, um die Seite zu sehen."
+msgstr "Sign in to see the page."
 
 #: modules/__init__.py (overview area)
 msgid "Weiteres"
@@ -1768,3 +1777,24 @@ msgstr "Changing roles and permissions"
 
 msgid "Das Ändern der Rollen eines Mitglieds"
 msgstr "Changing the roles of a member"
+
+msgid "Das Aufnehmen von Mitgliedern"
+msgstr "Taking in members"
+
+msgid "Rollen vergibt nur ein Besitzer."
+msgstr "Only an owner assigns roles."
+
+msgid "Das Entfernen von Mitgliedern"
+msgstr "Removing members"
+
+msgid "Das Mitglied hat noch %(what)s."
+msgstr "The member still has %(what)s."
+
+msgid "Das Verlassen der Gruppe"
+msgstr "Leaving the group"
+
+msgid "Das Konto enthält diese Module nicht: %(modules)s"
+msgstr "The account does not include these modules: %(modules)s"
+
+msgid "Unbekanntes Modul."
+msgstr "Unknown module."

@@ -296,6 +296,12 @@
     window.bootstrap.Toast.getOrCreateInstance(toast).show();
   }
 
+  /** The form of the dialog that was sent: the one with that action, else the first (dialogs with one form). */
+  function formOf(modal, action) {
+    const forms = Array.prototype.slice.call(modal.querySelectorAll("form"));
+    return forms.find(function (form) { return form.getAttribute("action") === action; }) || forms[0] || null;
+  }
+
   function restore(modal, form, entry, errors) {
     // The action may have been set by the script of the page (one dialog for many rows)
     if (sameOrigin(entry.action)) { form.setAttribute("action", entry.action); }
@@ -351,7 +357,7 @@
     const errors = entry.errors || toasts.map(readToast);
     if (errors.length === 0) { return; }
     const modal = document.getElementById(entry.modal);
-    const form = modal ? modal.querySelector("form") : null;
+    const form = modal ? formOf(modal, entry.action) : null;
     if (!form) {
       // No dialog to show it in: the message must not get lost on the way back from the error page
       if (entry.errors) { entry.errors.forEach(function (error) { showToast(error.message); }); }

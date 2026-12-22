@@ -1097,3 +1097,29 @@ def test_locustfile_committee_user_opens_the_offices_through_page_and_api() -> N
     assert 'f"/api/v1/g/{self.slug}/committee/{part}"' in text
     assert '"elections-due", "offices/hints", "offices/history"' in text
     assert '("rubrics", "templates", "seats", "offices")' in text
+
+
+def test_locustfile_committee_user_opens_both_routes_of_the_member_records() -> None:
+    """The committee Locust user reads the start page and the API route of the register (#708)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert '"/g/[slug]/register"' in text
+    assert '"/api/v1/g/[slug]/register"' in text
+
+
+def test_locustfile_user_loads_fields_filter_and_photo_of_the_member_records() -> None:
+    """A Locust task reads the custom fields, filters by one and loads a photo (#716)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert '"/api/v1/g/[slug]/register/fields"' in text
+    assert '"field_value": choice["choices"][0]' in text
+    assert '"/api/v1/g/[slug]/register/people/[person_id]/photo"' in text
+
+
+def test_locustfile_user_reads_relations_and_the_people_a_guardian_maintains() -> None:
+    """A Locust task lists minors without a guardian, their relations and ``/me/people`` (#716)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert '"unguarded": "true"' in text
+    assert '"/api/v1/g/[slug]/register/people/[person_id]/relations"' in text
+    assert '"/api/v1/g/[slug]/register/me/people"' in text

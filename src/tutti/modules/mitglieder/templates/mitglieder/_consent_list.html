@@ -1,0 +1,15 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The consents of a person with state, date and author (#715), on "Meine Daten" and on the master sheet. Receives
+   ``consents`` (ConsentRow list; "Meine Daten" passes ``own.consents``) and ``consent_labels``. #}
+{% set rows = consents if consents is defined else own.consents %}
+<ul class="nw-list">
+  {% for row in rows %}
+  <li class="nw-row">
+    <div class="nw-grow">
+      <strong>{{ consent_labels[row.kind] }}</strong>
+      <small>{% if row.changed_at %}{{ _("seit %(date)s", date=row.changed_at | date_de) if row.granted else _("widerrufen am %(date)s", date=row.changed_at | date_de) }}{% if row.changed_by_name %} · {{ row.changed_by_name }}{% endif %}{% else %}{{ _("nie erteilt") }}{% endif %}</small>
+    </div>
+    <span class="nw-badge {{ 'nw-badge-ok' if row.granted else '' }}">{{ _("erteilt") if row.granted else _("nicht erteilt") }}</span>
+  </li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,134 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the sections "Qualifikationen" and "Ausbilder-Angaben" of the sheet (#718), only included for whoever may
+   edit: "Qualifikation eintragen", one "bearbeiten" and one "entfernen" per entry and "Ausbilder-Angaben". Receives
+   ``person``, ``base``, ``qualifications`` (pairs of QualificationEntry and its state), ``qualification_choices`` (the
+   values that can be given), ``teacher`` (row or none), ``can_fees`` and ``today``. The forms of qualifications are
+   multipart because of the proof. A refused entry opens its dialog again (modal-retry.js). #}
+{% macro fields(prefix, found) %}
+{% set entry = found.entry if found else none %}
+{% if not found %}
+<label class="form-label" for="{{ prefix }}-kind">{{ _("Qualifikation") }}</label>
+<select class="form-select" id="{{ prefix }}-kind" name="kind_value_id" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for value in qualification_choices %}<option value="{{ value.id }}">{{ value.name }}</option>{% endfor %}
+</select>
+{% else %}
+<p class="fw-semibold mb-0">{{ found.kind.name }}</p>
+{% endif %}
+<div class="row g-2 mt-0">
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-obtained">{{ _("Erworben am") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-obtained" name="obtained_on" required max="{{ today.isoformat() }}" value="{{ entry.obtained_on.isoformat() if entry else '' }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-valid-to">{{ _("Gültig bis") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-valid-to" name="valid_to" value="{{ entry.valid_to.isoformat() if entry and entry.valid_to else '' }}">
+  </div>
+</div>
+<div class="form-text">{{ _("Ohne „Gültig bis“ läuft der Nachweis nie ab. Beim erweiterten Führungszeugnis trägst du nur den Tag der Einsicht ein, keine Datei.") }}</div>
+<label class="form-label mt-3" for="{{ prefix }}-remark">{{ _("Bemerkung") }}</label>
+<input class="form-control" id="{{ prefix }}-remark" name="remark" maxlength="255" value="{{ entry.remark if entry else '' }}">
+<label class="form-label mt-3" for="{{ prefix }}-proof">{{ _("Nachweis") }}</label>
+<input class="form-control" type="file" id="{{ prefix }}-proof" name="proof" accept="application/pdf,image/png,image/jpeg,image/webp,image/heic">
+<div class="form-text">{{ _("PDF oder Bild, höchstens 10 MB. Eine neue Datei ersetzt die vorhandene.") }}</div>
+{% if entry and entry.proof_key %}
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-remove" name="remove_proof" value="1">
+  <label class="form-check-label" for="{{ prefix }}-remove">{{ _("Vorhandenen Nachweis „%(name)s“ entfernen", name=entry.proof_name) }}</label>
+</div>
+{% endif %}
+{% endmacro %}
+
+<div class="modal fade" id="qualification-add-modal" tabindex="-1" aria-labelledby="qualification-add-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/qualifications" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="qualification-add-title">{{ _("Qualifikation eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("qualification-add", none) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for found, state in qualifications %}
+<div class="modal fade" id="qualification-edit-{{ found.entry.id }}" tabindex="-1" aria-labelledby="qualification-edit-title-{{ found.entry.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/qualifications/{{ found.entry.id }}" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="qualification-edit-title-{{ found.entry.id }}">{{ _("Qualifikation bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("qualification-edit-" ~ found.entry.id, found) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="qualification-delete-{{ found.entry.id }}" tabindex="-1" aria-labelledby="qualification-delete-title-{{ found.entry.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/qualifications/{{ found.entry.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="qualification-delete-title-{{ found.entry.id }}">{{ _("Qualifikation entfernen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold mb-0">{{ found.kind.name }}</p>
+        <p class="mb-0">{{ _("Die Qualifikation wirklich entfernen? Ein hochgeladener Nachweis wird mit gelöscht.") }}</p>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Entfernen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+
+<div class="modal fade" id="teacher-modal" tabindex="-1" aria-labelledby="teacher-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/teacher">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="teacher-title">{{ _("Ausbilder-Angaben") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="teacher-instruments">{{ _("Unterrichtete Instrumente") }}</label>
+        <input class="form-control" id="teacher-instruments" name="instruments" maxlength="255" value="{{ teacher.instruments if teacher else '' }}" placeholder="{{ _('Zum Beispiel Trompete, Horn') }}">
+        <div class="row g-2 mt-0">
+          <div class="col-6">
+            <label class="form-label mt-3" for="teacher-students">{{ _("Schüler") }}</label>
+            <input class="form-control" type="number" min="0" max="10000" id="teacher-students" name="students" value="{{ teacher.students if teacher and teacher.students is not none else '' }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label mt-3" for="teacher-hours">{{ _("Wochenstunden") }}</label>
+            <input class="form-control" type="text" inputmode="decimal" id="teacher-hours" name="weekly_hours" maxlength="10" value="{{ ('%g' | format(teacher.weekly_hours)).replace('.', ',') if teacher and teacher.weekly_hours is not none else '' }}">
+          </div>
+        </div>
+        {% if can_fees %}
+        <label class="form-label mt-3" for="teacher-rate">{{ _("Stundensatz in Euro") }}</label>
+        <input class="form-control" type="text" inputmode="decimal" id="teacher-rate" name="hourly_rate" maxlength="12" value="{{ ('%.2f' | format(teacher.hourly_rate)).replace('.', ',') if teacher and teacher.hourly_rate is not none else '' }}">
+        <div class="form-text">{{ _("Gehört zu den Beiträgen: nur sichtbar und änderbar mit dem Recht „Beiträge verwalten“.") }}</div>
+        {% endif %}
+        <label class="form-label mt-3" for="teacher-remark">{{ _("Bemerkung") }}</label>
+        <input class="form-control" id="teacher-remark" name="remark" maxlength="255" value="{{ teacher.remark if teacher else '' }}">
+        <div class="form-text">{{ _("Die Schüler selbst legst du als Beziehung am Stammblatt an, falls du das möchtest.") }}</div>
+      </div>
+      <div class="modal-footer nw-actions">
+        {% if teacher %}<button type="submit" class="btn btn-outline-danger me-auto" formaction="{{ base }}/{{ person.id }}/teacher/delete" formnovalidate>{{ _("Angaben löschen") }}</button>{% endif %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

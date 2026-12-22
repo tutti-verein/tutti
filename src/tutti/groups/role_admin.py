@@ -22,8 +22,10 @@ from tutti.models import (
     Group,
     GroupRole,
     Membership,
+    MembershipSource,
     RoleAuditEntry,
     RolePermission,
+    RoleSource,
     User,
     membership_roles,
 )
@@ -40,6 +42,8 @@ MAX_NAME_LENGTH = 60
 ROLES_DETAIL = N_("Rollen: {names}")
 NO_PERMISSIONS = N_("keine Berechtigungen")
 UNCHANGED = N_("unverändert")
+# A role the card index gave or took away with a function (#714)
+ROLE_FROM_FUNCTION = N_("{role} (aus Funktion {function})")
 RENAMED = N_("umbenannt von „{name}“")
 ADDED = N_("hinzu: {keys}")
 REMOVED = N_("entfernt: {keys}")
@@ -51,6 +55,12 @@ ACTION_LABELS = {
     "member.add": N_("Mitglied hinzugefügt"),
     "member.roles": N_("Rollen geändert"),
     "member.remove": N_("Mitglied entfernt"),
+    # Roles a function of the card index gave or took away (#714)
+    "member.role_added": N_("Rolle aus Funktion vergeben"),
+    "member.role_removed": N_("Rolle aus Funktion entzogen"),
+    # Card index of the club (#713): a login is linked to a record or the link is cut
+    "register.link": N_("Anmeldung verknüpft"),
+    "register.unlink": N_("Verknüpfung der Anmeldung gelöst"),
 }
 # Between the changes of one entry of ``role.update``, and between names and keys in a list
 CHANGE_SEPARATOR = "; "
@@ -68,6 +78,9 @@ class RoleProblem(StrEnum):
     LAST_OWNER = "last_owner"
     NO_ROLE = "no_role"
     UNKNOWN_ROLE = "unknown_role"
+    REGISTER_ROLE = "register_role"
+    REGISTER_MEMBER = "register_member"
+    REGISTER_LEAVE = "register_leave"
 
 
 MESSAGES = {
@@ -83,6 +96,14 @@ MESSAGES = {
     ),
     RoleProblem.NO_ROLE: N_("Ein Mitglied braucht mindestens eine Rolle."),
     RoleProblem.UNKNOWN_ROLE: N_("Unbekannte Rolle."),
+    RoleProblem.REGISTER_ROLE: N_(
+        "Diese Rolle kommt aus der Mitgliederverwaltung (Funktion). Sie endet mit der Funktion."
+    ),
+    RoleProblem.REGISTER_MEMBER: N_("Kommt aus der Mitgliederverwaltung."),
+    RoleProblem.REGISTER_LEAVE: N_(
+        "Deine Mitgliedschaft kommt aus der Mitgliederverwaltung, "
+        "bitte wende dich an den Mitgliederwart."
+    ),
 }
 
 
@@ -425,8 +446,9 @@ def set_member_roles(
     :param membership: Member whose roles change.
     :param role_ids: Ids of the roles the member holds from now on.
     :param actor: Who changes it.
-    :raises RoleError: for no role at all, a role of another group, or when the change would
-        leave the group without an owner.
+    :raises RoleError: for no role at all, a role of another group, a role that comes from a
+        function of the card index (it ends with the function), or when the change would leave
+        the group without an owner.
     """
     lock_group(db, group)
     wanted = set(role_ids)
@@ -435,6 +457,9 @@ def set_member_roles(
     roles = {role.id: role for role in list_roles(db, group)}
     if not wanted <= roles.keys():
         raise RoleError(RoleProblem.UNKNOWN_ROLE)
+    # A role a function gave stays until the function ends (#714); the sync would add it back
+    if not register_roles_of(db, [membership.id]).get(membership.id, set()) <= wanted:
+        raise RoleError(RoleProblem.REGISTER_ROLE)
     if would_lose_last_owner(db, group, member_roles={membership.id: wanted}):
         raise RoleError(RoleProblem.LAST_OWNER)
     membership.roles = [roles[role_id] for role_id in wanted]
@@ -499,6 +524,30 @@ def remove_role_member(
     return True
 
 
+def register_roles_of(
+    db: Session, membership_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Finds the roles members hold because of a function of the card index (#714).
+
+    :param db: Database session.
+    :param membership_ids: Memberships to look at.
+    :return: Role ids with ``source = register`` by membership id; members without one are missing.
+    """
+    ids = list(membership_ids)
+    found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    if not ids:
+        return found
+    rows = db.execute(
+        select(membership_roles.c.membership_id, membership_roles.c.role_id).where(
+            membership_roles.c.membership_id.in_(ids),
+            membership_roles.c.source == RoleSource.REGISTER,
+        )
+    )
+    for membership_id, role_id in rows:
+        found.setdefault(membership_id, set()).add(role_id)
+    return found
+
+
 def role_members(db: Session, group: Group, role: GroupRole) -> Sequence[Membership]:
     """Lists the members holding a role, sorted by name.
 
@@ -515,6 +564,29 @@ def role_members(db: Session, group: Group, role: GroupRole) -> Sequence[Members
         .options(selectinload(Membership.user), selectinload(Membership.roles))
         .order_by(User.display_name.collate("german"))
     ).all()
+
+
+def check_manual_leaving(membership: Membership) -> None:
+    """Refuses leaving a group whose membership the card index keeps (#714).
+
+    :param membership: Own membership of the user who wants to leave.
+    :raises RoleError: for a membership with ``source = register``.
+    """
+    if membership.source == MembershipSource.REGISTER:
+        raise RoleError(RoleProblem.REGISTER_LEAVE)
+
+
+def check_manual_removal(membership: Membership) -> None:
+    """Refuses removing a member the card index keeps (#714).
+
+    In a group with the module "Mitgliederverwaltung" the area periods decide who belongs to the
+    group; the sync would take a removed member in again. The way out is the area period.
+
+    :param membership: Member about to be removed by hand.
+    :raises RoleError: for a membership with ``source = register``.
+    """
+    if membership.source == MembershipSource.REGISTER:
+        raise RoleError(RoleProblem.REGISTER_MEMBER)
 
 
 def check_member_removal(db: Session, group: Group, membership: Membership) -> None:
@@ -592,6 +664,7 @@ def _data_text(action: str, data: dict[str, Any]) -> str | None:
 
     :param action: Action of the entry.
     :param data: ``detail_data`` of the entry: ``roles`` for ``member.add`` and ``member.roles``,
+        ``role`` and ``function`` (name) for ``member.role_added`` and ``member.role_removed``,
         ``permissions`` for ``role.create``, ``renamed_from``, ``added`` and ``removed`` for
         ``role.update``.
     :return: The text, ``None`` for an action without detail or values of the wrong shape.
@@ -602,6 +675,13 @@ def _data_text(action: str, data: dict[str, Any]) -> str | None:
             return None
         return shown(ROLES_DETAIL).format(
             names=LIST_SEPARATOR.join(_role_name(str(name)) for name in names)
+        )
+    if action in ("member.role_added", "member.role_removed"):
+        role, function = data.get("role"), data.get("function")
+        if role is None:
+            return None
+        return shown(ROLE_FROM_FUNCTION).format(
+            role=_role_name(str(role)), function=function if function is not None else ""
         )
     if action == "role.create":
         keys = data.get("permissions")

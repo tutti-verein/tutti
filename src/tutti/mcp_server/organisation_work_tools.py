@@ -296,6 +296,27 @@ def register_organisation_work_tools(server: MCPServer, call: CallApi, require: 
 
     # --- Feedback --------------------------------------------------------------------------
 
+    @server.tool(annotations=WRITE)
+    async def unmerge_feedback(
+        ctx: Context,
+        feedback_id: FeedbackIdArg,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Take a feedback entry out of the entry it was merged into, so it is listed on its own
+        again (needs organisation.feedback or the project lead). An entry that is not merged
+        stays as it is. With dry_run=true (default) it only names the entry and its target."""
+        current = await call(ctx, group, "GET", f"{BASE}/feedback/{feedback_id}")
+        keys = ("text", "status", "author_name")
+        if dry_run:
+            return planned(
+                would_unmerge=named(current, *keys),
+                merged_into=current.get("merged_into_id"),
+                hint="Der Eintrag erscheint wieder einzeln in der Liste.",
+            )
+        entry = await call(ctx, group, "POST", f"{BASE}/feedback/{feedback_id}/unmerge")
+        return done(feedback=named(entry, *keys))
+
     @server.tool(annotations=DELETE)
     async def delete_feedback(
         ctx: Context,

@@ -225,15 +225,25 @@
 {# Agenda #}
 <section class="nw-section" id="tagesordnung">
   <h2>{{ _("Tagesordnung") }}</h2>
+  <div class="nw-agenda-layout">
   {% if view.numbers %}
-  <nav aria-label="{{ _("Punkte der Tagesordnung") }}" class="mb-3">
+  {% set done_total = namespace(count=0) %}
+  {% for entry in page.sections %}{% for agenda in entry.items %}{% if agenda.item.result %}{% set done_total.count = done_total.count + 1 %}{% endif %}{% endfor %}{% endfor %}
+  <nav aria-label="{{ _("Punkte der Tagesordnung") }}" class="nw-agenda-outline mb-3">
+    {% if writing %}
+    <p class="nw-agenda-progress mb-2" data-progress data-progress-text="{{ _("%(done)s von %(total)s Punkten mit Ergebnis", done="{done}", total="{total}") }}">
+      <span data-progress-label>{{ _("%(done)s von %(total)s Punkten mit Ergebnis", done=done_total.count, total=view.numbers|length) }}</span>
+      <progress class="nw-progress" max="{{ view.numbers|length }}" value="{{ done_total.count }}" data-progress-bar aria-hidden="true"></progress>
+    </p>
+    {% endif %}
     <ol class="nw-jumpbar">
       {% for entry in page.sections %}{% for agenda in entry.items %}
-      <li><a class="btn btn-outline-secondary" href="#item-{{ agenda.item.id }}" data-jump="{{ agenda.item.id }}"{% if agenda.item.result %} data-done{% endif %} title="{{ agenda.item.title }}"><span class="nw-jump-dot" aria-hidden="true"></span>{{ agenda.number }}<span class="visually-hidden"> {{ agenda.item.title }}</span></a></li>
+      <li><a class="btn btn-outline-secondary" href="#item-{{ agenda.item.id }}" data-jump="{{ agenda.item.id }}"{% if agenda.item.result %} data-done{% endif %} title="{{ agenda.item.title }}"><span class="nw-jump-dot" aria-hidden="true"></span><span class="nw-jump-number">{{ agenda.number }}</span><span class="nw-jump-title">{{ agenda.item.title }}</span></a></li>
       {% endfor %}{% endfor %}
     </ol>
   </nav>
   {% endif %}
+  <div class="nw-agenda-items">
   {% for entry in page.sections %}
   {% if entry.items or entry.section.blocks %}
   <h3 class="fs-5 mt-3">{{ entry.section.name }}</h3>
@@ -248,6 +258,7 @@
         {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}</h4>
       {% if writing %}<small class="nw-muted" data-item-status aria-live="polite"></small>{% endif %}
     </div>
+    {% if page.responsibles.get(item.id) %}<small class="d-block nw-muted mb-2"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zuständig") }}: {{ page.responsibles[item.id]|join(", ") }}</small>{% endif %}
     {% if item.preparation %}
     <div class="nw-prep"><small class="d-block nw-muted">{{ _("Vorbereitung") }}</small>{{ item.preparation|markdown(text_linker(bylaw_links, meeting.day)) }}</div>
     {% endif %}
@@ -287,7 +298,8 @@
       <div class="nw-actions mt-3">
         {% if following %}<a class="btn btn-outline-secondary" href="#item-{{ following }}">{{ _("Nächster Punkt") }} <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
         {% else %}<a class="btn btn-outline-secondary" href="#abschluss">{{ _("Zum Abschluss") }} <i class="bi bi-arrow-down" aria-hidden="true"></i></a>{% endif %}
-        <button type="submit" class="btn btn-primary" data-save>{{ _("Speichern") }}</button>
+        <button type="submit" class="btn btn-outline-secondary" data-save>{{ _("Speichern") }}</button>
+        <button type="submit" class="btn btn-primary" name="next" value="1" data-save data-save-next>{{ _("Speichern und weiter") }} <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
       </div>
     </form>
     {% else %}
@@ -303,6 +315,8 @@
   {% else %}
   <div class="nw-empty"><i class="bi bi-list-ol" aria-hidden="true"></i><strong>{{ _("Noch keine Punkte.") }}</strong></div>
   {% endfor %}
+  </div>
+  </div>
   {% if writing and page.sections %}
   <div class="nw-actions">
     <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#new-item-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuer Punkt") }}</button>

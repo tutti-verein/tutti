@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # Former SECRET_KEY during a rotation: sessions signed with it stay valid and are re-signed
     # with SECRET_KEY on the next response. Remove it once the sessions have moved over.
     secret_key_previous: SecretStr = SecretStr("")
+    # Key for all sensitive data stored encrypted (today the IBANs of the member records, #719;
+    # one key for every module). Fernet key, generate with `python -m tutti.data_crypto new`.
+    # Empty: Tutti runs, only the encrypted data (e.g. bank data) stay locked. For a rotation the
+    # former key goes to DATA_ENCRYPTION_KEY_PREVIOUS and `python -m tutti.data_crypto rekey`
+    # encrypts everything with the new one.
+    data_encryption_key: SecretStr = SecretStr("")
+    data_encryption_key_previous: SecretStr = SecretStr("")
     data_dir: Path
     # Where uploaded files live: "local" (default) below DATA_DIR, or "s3" in an S3-compatible
     # bucket that several instances share. DATA_DIR then only holds staging and caches.

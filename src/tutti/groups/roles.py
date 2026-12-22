@@ -7,9 +7,11 @@ Every group has these ready-made roles:
   tasks (``organisation.eigene``, #441),
 - "Vorstand" runs the group (settings, members, roles: the permissions of the core) and holds
   every permission of every module as well, so it sees and changes everything,
-- "Ausschuss" (#658) holds every permission of every module like the board, but none of the
-  group administration (``gruppe.*``): no settings, design, members or roles,
-- one role per module with every permission of that module, e.g. "Notenwart" for the score
+- "Ausschuss" (#658) holds every permission of every module like the board (but only reading in the
+  member records, ``Permission.for_committee``, #708: reading and the own sheet), but none of
+  the group administration (``gruppe.*``): no settings, design, members or roles,
+- one role per module with every permission of that module (minus ``ModuleRole.without``: the
+  "Mitgliederwart" lacks ``mitglieder.beitraege``), e.g. "Notenwart" for the score
   archive and its import, "Inventarwart" for the inventory, "Organisation" for projects and
   events
   (``ModuleSpec.role``).
@@ -67,12 +69,21 @@ def standard_roles() -> dict[str, tuple[str, frozenset[str]]]:
         # the group: whatever is not a core permission is a module permission (#658)
         COMMITTEE_KEY: (
             N_("Ausschuss"),
-            frozenset(permission.key for permission in all_permissions())
-            - frozenset(permission.key for permission in CORE_PERMISSIONS),
+            frozenset(
+                permission.key
+                for permission in all_permissions()
+                if permission.for_committee
+                and permission.key not in {core.key for core in CORE_PERMISSIONS}
+            ),
         ),
     }
     roles.update(module_roles())
-    return roles
+    # Personal rights every linked member needs, whatever level or module role they hold: the
+    # editor replaces "Mitglied" (``set_standard_role``), so it must not lose them (#715)
+    everyone = frozenset(
+        permission.key for permission in all_permissions() if permission.for_every_role
+    )
+    return {key: (name, held | everyone) for key, (name, held) in roles.items()}
 
 
 def standard_permissions(key: str) -> frozenset[str]:

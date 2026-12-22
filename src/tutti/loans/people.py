@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.groups.membership import membership_of_group
 from tutti.i18n import _
 from tutti.loans.kinds import LoanKind
 from tutti.loans.service import PAGE_SIZE, LoanRow, group_loans, loan_kinds
@@ -48,12 +49,14 @@ class Recipient:
     :param membership_id: The membership of a current member, ``None`` otherwise.
     :param name: Name to show: the current display name of a member, else the stored name.
     :param contact: Stored contact of a free-text recipient, ``None`` for members.
+    :param register_person_id: Person of the member records (#721) the loans went to, if known.
     """
 
     kind: RecipientKind
     membership_id: uuid.UUID | None
     name: str
     contact: str | None = None
+    register_person_id: uuid.UUID | None = None
 
     @property
     def member_left(self) -> bool:
@@ -71,6 +74,8 @@ class Recipient:
         """
         if self.membership_id is not None:
             return Loan.recipient_membership_id == self.membership_id
+        if self.register_person_id is not None:
+            return Loan.recipient_register_person_id == self.register_person_id
         return and_(
             Loan.recipient_membership_id.is_(None),
             Loan.recipient_kind == self.kind,
@@ -87,7 +92,23 @@ class Recipient:
         """
         if loan.recipient_membership_id is not None:
             return cls(RecipientKind.MEMBER, loan.recipient_membership_id, loan.recipient_name)
-        return cls(loan.recipient_kind, None, loan.recipient_name, loan.recipient_contact)
+        return cls(
+            loan.recipient_kind,
+            None,
+            loan.recipient_name,
+            loan.recipient_contact,
+            loan.recipient_register_person_id,
+        )
+
+    @classmethod
+    def of_register_person(cls, person_id: uuid.UUID, name: str) -> "Recipient":
+        """Names a person of the member records as a recipient (#721).
+
+        :param person_id: The person, already checked against the account.
+        :param name: Name to show.
+        :return: The person.
+        """
+        return cls(RecipientKind.REGISTER, None, name, None, person_id)
 
     @classmethod
     def of_membership(cls, membership: Membership) -> "Recipient":
@@ -137,11 +158,7 @@ def membership_in_group(db: Session, ctx: GroupContext, membership_id: uuid.UUID
     :return: The membership.
     :raises HTTPException: 404 when it belongs to another group or does not exist.
     """
-    found = db.scalar(
-        select(Membership).where(
-            Membership.id == membership_id, Membership.group_id == ctx.group.id
-        )
-    )
+    found = membership_of_group(db, ctx.group.id, membership_id)
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     return found
@@ -197,6 +214,7 @@ def recipients(
     text_kind = case((is_text, Loan.recipient_kind))
     text_name = case((is_text, Loan.recipient_name))
     text_contact = case((is_text, Loan.recipient_contact))
+    register_id = case((is_text, Loan.recipient_register_person_id))
     shown = func.coalesce(User.display_name, Loan.recipient_name)
     late = Loan.due_on < today()
     waiting = and_(
@@ -215,6 +233,7 @@ def recipients(
             text_kind.label("text_kind"),
             text_name.label("text_name"),
             text_contact.label("text_contact"),
+            register_id.label("register_id"),
             User.display_name,
             func.count().label("open"),
             overdue_count.label("overdue"),
@@ -234,6 +253,7 @@ def recipients(
             text_kind,
             text_name,
             text_contact,
+            register_id,
             User.display_name,
         )
     )
@@ -247,6 +267,7 @@ def recipients(
             func.lower(func.coalesce(User.display_name, text_name)),
             Loan.recipient_membership_id,
             text_contact.nulls_first(),
+            register_id.nulls_first(),
             text_kind,
             # Names that differ only in case keep a fixed order across pages
             func.coalesce(User.display_name, text_name),
@@ -262,7 +283,13 @@ def recipients(
                 found.display_name,
             )
             if found.recipient_membership_id is not None
-            else Recipient(found.text_kind, None, found.text_name, found.text_contact),
+            else Recipient(
+                found.text_kind,
+                None,
+                found.text_name,
+                found.text_contact,
+                found.register_id,
+            ),
             open=found.open,
             overdue=found.overdue,
             unconfirmed=found.unconfirmed,

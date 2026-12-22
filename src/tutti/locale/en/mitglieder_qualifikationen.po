@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the qualifications and the teacher data of the member records (#718): the
+# history fields, the checks of an entry and of the teacher data, the page "Qualifikationen" and
+# the sections and dialogs of the sheet.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Qualifikationen"
+msgstr "Qualifications"
+
+msgid "Qualifikation"
+msgstr "Qualification"
+
+msgid "Ausbilder-Angaben"
+msgstr "Teacher data"
+
+msgid "Abzeichen, Kurse und Nachweise der Mitglieder, ablaufende zuerst."
+msgstr "Badges, courses and proofs of the members, the ones ending soon first."
+
+msgid "Bitte wähle eine Qualifikation."
+msgstr "Please choose a qualification."
+
+msgid "Qualifikation eingetragen."
+msgstr "Qualification entered."
+
+msgid "Qualifikation entfernt."
+msgstr "Qualification removed."
+
+msgid "Ausbilder-Angaben entfernt."
+msgstr "Teacher data removed."
+
+msgid "gültig"
+msgstr "valid"
+
+msgid "läuft bald ab"
+msgstr "ends soon"
+
+msgid "erneuert"
+msgstr "renewed"
+
+msgid "Das Datum fehlt."
+msgstr "The date is missing."
+
+msgid "Das Ende darf nicht vor dem Datum liegen."
+msgstr "The end must not lie before the date."
+
+msgid "Diese Qualifikation ist archiviert."
+msgstr "This qualification is archived."
+
+msgid "Das ist keine Zahl."
+msgstr "This is not a number."
+
+msgid "Die Zahl ist nicht möglich."
+msgstr "This number is not possible."
+
+msgid "Höchstens %(n)d Nachkommastellen."
+msgstr "At most %(n)d decimal places."
+
+msgid "%(n)d Schüler"
+msgstr "%(n)d students"
+
+msgid "%(h)s Wochenstunden"
+msgstr "%(h)s hours per week"
+
+msgid "angelegt"
+msgstr "created"
+
+msgid "Den Stundensatz darf nur ändern, wer die Beiträge verwaltet."
+msgstr "Only whoever manages the fees may change the hourly rate."
+
+msgid "Stundensatz geändert"
+msgstr "hourly rate changed"
+
+msgid "Unterrichtete Instrumente"
+msgstr "Instruments taught"
+
+msgid "Zum Beispiel Trompete, Horn"
+msgstr "For example trumpet, horn"
+
+msgid "Schüler"
+msgstr "Students"
+
+msgid "Wochenstunden"
+msgstr "Hours per week"
+
+msgid "Stundensatz"
+msgstr "Hourly rate"
+
+msgid "Stundensatz in Euro"
+msgstr "Hourly rate in euros"
+
+msgid "Gehört zu den Beiträgen: nur sichtbar und änderbar mit dem Recht „Beiträge verwalten“."
+msgstr "Part of the fees: visible and changeable only with the right to manage fees."
+
+msgid "Die Schüler selbst legst du als Beziehung am Stammblatt an, falls du das möchtest."
+msgstr "If you like, enter the students themselves as a relation on the sheet."
+
+msgid "Angaben löschen"
+msgstr "Delete data"
+
+msgid "Erworben am"
+msgstr "Earned on"
+
+msgid "Gültig bis"
+msgstr "Valid until"
+
+msgid "Ohne „Gültig bis“ läuft der Nachweis nie ab. Beim erweiterten Führungszeugnis trägst du nur den Tag der Einsicht ein, keine Datei."
+msgstr "Without “Valid until” the proof never expires. For the extended certificate of good conduct enter only the day it was inspected, no file."
+
+msgid "Nachweis"
+msgstr "Proof"
+
+msgid "Vorhandenen Nachweis „%(name)s“ entfernen"
+msgstr "Remove the existing proof “%(name)s”"
+
+msgid "Qualifikation eintragen"
+msgstr "Enter qualification"
+
+msgid "Qualifikation bearbeiten"
+msgstr "Edit qualification"
+
+msgid "Qualifikation entfernen"
+msgstr "Remove qualification"
+
+msgid "Die Qualifikation wirklich entfernen? Ein hochgeladener Nachweis wird mit gelöscht."
+msgstr "Really remove the qualification? An uploaded proof is deleted with it."
+
+msgid "Noch keine Qualifikationen eingetragen."
+msgstr "No qualifications entered yet."
+
+msgid "Die Liste der Qualifikationen ist leer. Wer die Kartei einrichten darf, legt sie in der Verwaltung unter „Wertelisten“ an."
+msgstr "The list of qualifications is empty. Whoever may set up the card index creates it in the administration under “Value lists”."
+
+msgid "Keine Angaben. Nur für Personen, die im Verein unterrichten."
+msgstr "No data. Only for people who teach in the club."
+
+msgid "Abzeichen, Kurse und Nachweise der Mitglieder. „Läuft bald ab“ heißt: das Ende liegt in den nächsten %(days)s Tagen. Ein Eintrag, den ein neuerer derselben Qualifikation ersetzt, mahnt nicht, ebenso wenig ausgetretene oder verstorbene Personen."
+msgstr "Badges, courses and proofs of the members. “Ends soon” means the end lies within the next %(days)s days. An entry that a newer one of the same qualification replaced does not warn, nor do people who left or died."
+
+msgid "Suche nach Name oder Nummer"
+msgstr "Search by name or number"
+
+msgid "noch %(num)s Tag"
+msgid_plural "noch %(num)s Tage"
+msgstr[0] "%(num)s day left"
+msgstr[1] "%(num)s days left"
+
+msgid "seit %(num)s Tag"
+msgid_plural "seit %(num)s Tagen"
+msgstr[0] "for %(num)s day"
+msgstr[1] "for %(num)s days"
+
+msgid "ohne Ablauf"
+msgstr "no expiry"
+
+msgid "Keine Einträge für diesen Filter."
+msgstr "No entries for this filter."
+
+msgid "Noch keine Qualifikationen eingetragen. Sie entstehen am Stammblatt jeder Person."
+msgstr "No qualifications entered yet. They are entered on the sheet of each person."

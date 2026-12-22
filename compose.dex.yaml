@@ -1,0 +1,27 @@
+# The identity provider shared by all development environments (#768): one Dex for every
+# worktree, started once under the fixed project name "tutti-dex" (make dex, or by any
+# environment through scripts/dev-env.sh). Each environment has its own Postgres and app, see
+# compose.dev.yaml. Dex is for development only; its test users are listed in dev/dex.yaml.
+name: tutti-dex
+
+services:
+  dex:
+    # Dex publishes only full versions, no minor tags
+    image: ghcr.io/dexidp/dex:${DEX_VERSION:-v2.46.1}
+    restart: unless-stopped
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    # Published on localhost only: the browser and the app on the host talk to it as
+    # http://localhost:5556/dex (the issuer in dev/dex.yaml)
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - type: bind
+        source: ./dev/dex.yaml
+        target: /etc/dex/config.yaml
+        read_only: true
+    networks:
+      - dex
+
+networks:
+  dex:
+    driver: bridge

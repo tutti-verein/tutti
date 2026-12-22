@@ -30,7 +30,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from starlette.routing import BaseRoute
@@ -38,6 +38,7 @@ from starlette.routing import BaseRoute
 from tutti.config import Settings
 from tutti.db import get_db
 from tutti.main import apply_settings, create_app
+from tutti.schema import upgrade_to_head
 
 REPOSITORY_ROOT = Path(__file__).parent.parent
 DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://tutti:tutti@localhost:5433/tutti_test"
@@ -106,6 +107,136 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
+# Template databases already built in this process, by name. The migration tests start from an
+# empty database and migrate it to the revision before theirs, which takes seconds; the tests of
+# one file all start at the same revision, so that state is built once and copied (#891).
+_MIGRATION_TEMPLATES: set[str] = set()
+
+
+def _is_empty(url: str) -> bool:
+    """Tells whether a database has no Alembic version table yet.
+
+    :param url: URL of the database.
+    :return: ``True`` for a database no migration has touched.
+    """
+    probe = create_engine(url)
+    try:
+        with probe.connect() as connection:
+            return not inspect(connection).has_table("alembic_version")
+    finally:
+        probe.dispose()
+
+
+def clone_database(target: str, template: str) -> None:
+    """Replaces a database by a copy of another one.
+
+    Both are on the same server. The template must have no open connection, the target loses its
+    connections. Like ``recreate_database`` the copy commits without waiting for the disk.
+
+    :param target: URL of the database to replace.
+    :param template: URL of the database to copy.
+    """
+    target_url = make_url(target)
+    template_url = make_url(template)
+    maintenance = create_engine(target_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with maintenance.connect() as connection:
+        connection.execute(text(f'DROP DATABASE IF EXISTS "{target_url.database}" WITH (FORCE)'))
+        connection.execute(
+            text(f'CREATE DATABASE "{target_url.database}" TEMPLATE "{template_url.database}"')
+        )
+        connection.execute(
+            text(f'ALTER DATABASE "{target_url.database}" SET synchronous_commit = off')
+        )
+    maintenance.dispose()
+
+
+def recreate_migrated_database(database_url: str, own: str) -> None:
+    """Gives ``own`` a fresh schema at the newest revision, copied from a template (#891).
+
+    Building the schema from the migrations takes about 6 seconds; the template is built once per
+    test file next to the test database and every call copies it. For tests that need a database of
+    their own because they drop or rebuild the schema.
+
+    :param database_url: URL of the test database of the worker, names the template.
+    :param own: URL of the database to replace.
+    """
+    base = make_url(database_url)
+    template_url = base.set(database=f"{base.database}_head")
+    template = template_url.render_as_string(hide_password=False)
+    if template_url.database not in _MIGRATION_TEMPLATES:
+        recreate_database(template)
+        upgrade_to_head(template)
+        _MIGRATION_TEMPLATES.add(template_url.database)
+    clone_database(own, template)
+
+
+@pytest.fixture(autouse=True)
+def cached_migration_start(request: pytest.FixtureRequest) -> None:
+    """Lets a migration test start from a copy of an already migrated database (#891).
+
+    Only for the files ``test_migration_*``. ``command.upgrade(config, "<revision>")`` on an
+    empty database builds that state once per file in a template database named after the
+    test database, and copies it for this and every later test. Anything else (``head``, a
+    database with data, a downgrade) goes to Alembic unchanged. The copy needs the target
+    database free of connections, which holds because these tests migrate first.
+
+    :param request: The running test; ``monkeypatch`` replaces ``command.upgrade`` for it and is
+        only requested here, so no other test gets it (and its late undo) without asking.
+    """
+    if not request.node.path.stem.startswith("test_migration_"):
+        return
+    monkeypatch = request.getfixturevalue("monkeypatch")
+    real_upgrade = command.upgrade
+
+    def upgrade(config: Config, revision: str, *args: Any, **kwargs: Any) -> None:
+        """Calls Alembic, or copies the template of the revision into an empty database.
+
+        :param config: Alembic config of the test database.
+        :param revision: Target revision.
+        """
+        raw = config.get_main_option("sqlalchemy.url") or ""
+        target_url = make_url(raw.replace("%%", "%"))
+        target = target_url.render_as_string(hide_password=False)
+        if revision == "head" or args or kwargs or not _is_empty(target):
+            real_upgrade(config, revision, *args, **kwargs)
+            return
+        template_url = target_url.set(database=f"{target_url.database}_t{revision}")
+        template = template_url.render_as_string(hide_password=False)
+        if template_url.database not in _MIGRATION_TEMPLATES:
+            recreate_database(template)
+            built = Config(REPOSITORY_ROOT / "alembic.ini")
+            built.set_main_option("script_location", str(REPOSITORY_ROOT / "alembic"))
+            built.set_main_option("sqlalchemy.url", template.replace("%", "%%"))
+            real_upgrade(built, revision)
+            _MIGRATION_TEMPLATES.add(template_url.database)
+        clone_database(target, template)
+
+    monkeypatch.setattr(command, "upgrade", upgrade)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def drop_migration_templates(database_url: str) -> Iterator[None]:
+    """Drops the template databases a test file built once its tests are through (#891).
+
+    Each file starts at a revision of its own, so its template is of no use to the next one and
+    would only fill the disk of the test server until the end of the run.
+
+    :param database_url: URL of the test database, only for the server.
+    :return: Iterator that cleans up after the module.
+    """
+    yield
+    if not _MIGRATION_TEMPLATES:
+        return
+    maintenance = create_engine(
+        make_url(database_url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    with maintenance.connect() as connection:
+        for name in _MIGRATION_TEMPLATES:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    maintenance.dispose()
+    _MIGRATION_TEMPLATES.clear()
+
+
 def open_session(connection: Connection) -> Session:
     """Opens a session whose commits only release savepoints inside the transaction of a connection.
 
@@ -127,6 +258,9 @@ SPLIT_MODULE_GROUPS = {"test_api_isolation": 4, "test_tenant_isolation": 4}
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Splits the tests of the huge ``module_data`` modules into xdist groups.
 
+    The tests of each ``test_migration_*`` file form a group of their own, see
+    ``cached_migration_start``.
+
     ``--dist loadgroup`` (pyproject.toml) keeps the tests of one group on one worker. Small
     ``module_data`` modules mark themselves with ``xdist_group`` (one group per module); the modules
     in ``SPLIT_MODULE_GROUPS`` get a group per hash bucket here. The hash of the test id is stable,
@@ -141,6 +275,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if buckets is not None:
             bucket = zlib.crc32(item.nodeid.encode()) % buckets
             item.add_marker(pytest.mark.xdist_group(f"{module}-{bucket}"))
+        elif module.startswith("test_migration_"):
+            # The tests of one migration file share the database copied from a template, so they
+            # belong on one worker (``cached_migration_start``, #891)
+            item.add_marker(pytest.mark.xdist_group(module))
 
 
 @pytest.fixture(scope="module")

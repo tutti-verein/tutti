@@ -20,12 +20,14 @@ from pydantic import BaseModel, Field
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.history.api import add_event_routes
 from tutti.i18n import _
 from tutti.models import PlanningMilestone, PlanningProject, ProjectKind, ProjectStatus
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
     MAX_NAME,
+    PROJECT_KIND,
     STATUS_FILTERS,
     Person,
     PlanningError,
@@ -401,3 +403,15 @@ def delete_project_api(
     delete_project(db, project, file_store(request.app.state.settings))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- History of projects (#923) --------------------------------------------------------------
+
+add_event_routes(
+    router,
+    path="/projects/{project_id}",
+    kind_key=PROJECT_KIND,
+    loader=ProjectByPath,
+    name="project",
+    label="a project",
+)

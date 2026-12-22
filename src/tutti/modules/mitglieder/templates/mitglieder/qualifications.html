@@ -1,0 +1,67 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Qualifications of the club (overview_page in qualification_routes.py, #718): a filter by qualification, state and
+   name, then one row per entry, the ones ending soonest first. Receives ``ctx``, ``rows`` (QualificationRow),
+   ``kinds`` (the qualification list, archived ones included), ``kind_id``, ``state``, ``q``, ``state_labels``,
+   ``filter_states``, ``expiring_days`` and ``people_path``. A plain GET form like the other lists (list-filter.js marks
+   pending changes). #}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% set badge = {"valid": "nw-badge-ok", "expiring": "nw-badge-warn", "expired": "nw-badge-danger", "superseded": "nw-badge-muted"} %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Qualifikationen") }}</h1>
+    <p>{{ _("Abzeichen, Kurse und Nachweise der Mitglieder. „Läuft bald ab“ heißt: das Ende liegt in den nächsten %(days)s Tagen. Ein Eintrag, den ein neuerer derselben Qualifikation ersetzt, mahnt nicht, ebenso wenig ausgetretene oder verstorbene Personen.", days=expiring_days) }}</p>
+  </div>
+</div>
+
+<form class="mb-3" method="get" action="/g/{{ ctx.group.slug }}/register/qualifications" role="search" aria-label="{{ _('Filter') }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="qual-search">{{ _("Suche nach Name oder Nummer") }}</label>
+      <input class="form-control" type="search" id="qual-search" name="q" value="{{ q }}" maxlength="100">
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="qual-kind">{{ _("Qualifikation") }}</label>
+      <select class="form-select" id="qual-kind" name="kind">
+        <option value="">{{ _("Alle") }}</option>
+        {% for value in kinds %}<option value="{{ value.id }}"{% if value.id == kind_id %} selected{% endif %}>{{ value.name }}{% if value.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="qual-state">{{ _("Stand") }}</label>
+      <select class="form-select" id="qual-state" name="state">
+        <option value="">{{ _("Alle") }}</option>
+        {% for each in filter_states %}<option value="{{ each.value }}"{% if each.value == state %} selected{% endif %}>{{ state_labels[each] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto nw-actions">
+      <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-funnel" aria-hidden="true"></i> {{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+{% if rows %}
+<ul class="nw-list" aria-label="{{ _('Qualifikationen') }}">
+  {% for row in rows %}
+  <li class="nw-row">
+    <div class="nw-grow">
+      <strong><a href="{{ people_path }}/{{ row.person.id }}#qualifikationen">{{ row.person.first_name }} {{ row.person.last_name }}</a></strong>
+      <small class="nw-muted">#{{ row.person.member_number }}</small>
+      <span class="nw-badge {{ badge[row.state.value] }} ms-1">{{ state_labels[row.state] }}</span>
+      <small class="d-block">{{ row.kind.name }}</small>
+      <small class="d-block nw-muted">
+        {{ row.entry.obtained_on.strftime("%d.%m.%Y") }}
+        {% if row.entry.valid_to %}– {{ row.entry.valid_to.strftime("%d.%m.%Y") }}
+          {% if row.state.value == "expiring" %}· {{ ngettext("noch %(num)s Tag", "noch %(num)s Tage", row.days_left) }}{% elif row.state.value == "expired" %}· {{ ngettext("seit %(num)s Tag", "seit %(num)s Tagen", -row.days_left) }}{% endif %}
+        {% else %}· {{ _("ohne Ablauf") }}{% endif %}
+        {% if row.entry.remark %} · {{ row.entry.remark }}{% endif %}
+      </small>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="nw-muted">{% if q or kind_id or state %}{{ _("Keine Einträge für diesen Filter.") }}{% else %}{{ _("Noch keine Qualifikationen eingetragen. Sie entstehen am Stammblatt jeder Person.") }}{% endif %}</p>
+{% endif %}
+{% endblock %}

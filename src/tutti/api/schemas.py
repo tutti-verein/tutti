@@ -101,6 +101,10 @@ class OverviewPreferencesIn(BaseModel):
 class GroupInfo(BaseModel):
     """A group of the user with their role and the modules the group uses."""
 
+    id: uuid.UUID = Field(
+        description="Id of the group, for requests that name a group by id (e.g. the recipient of "
+        "an inventory share)"
+    )
     slug: str = Field(description="Short name of the group, part of every group path")
     name: str
     role: Role = Field(
@@ -182,6 +186,21 @@ class Me(BaseModel):
         description="App admin; holds every permission in every group of the instance"
     )
     accent: str = Field(description="Key of the accent color: petrol, red, orange, yellow, ...")
+    color_mode: str | None = Field(
+        None,
+        description="Own color mode of the interface: `light`, `dark` or `system`; `null` while "
+        "the user has not chosen (the device decides)",
+    )
+    language: str | None = Field(
+        None,
+        description="Own language of the web pages: `de` or `en`; `null` follows the browser. "
+        "The API itself answers in the language of `Accept-Language`",
+    )
+    start_group: str | None = Field(
+        None,
+        description="Slug of the group the start page opens right away, `null` shows the list "
+        "of groups",
+    )
     avatar_url: str | None = Field(
         description="Path of the profile picture (needs the token), `null` shows initials"
     )
@@ -197,6 +216,24 @@ class Me(BaseModel):
         "the folder page",
     )
     groups: list[GroupInfo]
+
+
+class MePatch(BaseModel):
+    """Personal settings of the signed-in user, changed with ``PATCH /api/v1/me`` (#922).
+
+    Only the fields that are sent change. An explicit `null` takes a choice back: `color_mode`
+    then follows the device, `language` follows the browser. The accent cannot be taken back.
+    """
+
+    accent: str | None = Field(
+        None, description="Key of an accent of the palette, see `GET /api/v1/me`"
+    )
+    color_mode: Literal["light", "dark", "system"] | None = Field(
+        None, description="`light`, `dark` or `system`; `null` takes the choice back"
+    )
+    language: Literal["de", "en"] | None = Field(
+        None, description="`de` or `en`; `null` lets the browser decide again"
+    )
 
 
 class PermissionOut(BaseModel):
@@ -235,6 +272,12 @@ class MemberOut(BaseModel):
     display_name: str
     email: str | None
     role_ids: list[uuid.UUID] = Field(description="Ids of the roles the member holds")
+    register_role_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        description="The part of `role_ids` the card index gave because a function runs "
+        "(source `register`); they end with the function and cannot be taken away by hand. "
+        "All others are `manual`",
+    )
     # Still required in the schema: generated v1 clients keep the field as it was
     from_oidc: Literal[False] = Field(
         description="Always `false`: memberships are kept in the app, the IdP grants none. "
@@ -255,8 +298,8 @@ class RoleLogEntry(BaseModel):
     actor: str = Field(description="Display name of the user who changed it, at that time")
     action: str = Field(
         description=(
-            "`role.create`, `role.update`, `role.delete`, `member.add`, `member.roles` "
-            "or `member.remove`"
+            "`role.create`, `role.update`, `role.delete`, `member.add`, `member.roles`, "
+            "`member.remove`, `register.link` or `register.unlink`"
         )
     )
     subject: str = Field(description="Name of the role or of the member concerned")
@@ -462,4 +505,98 @@ class ServerInfo(BaseModel):
     )
     default_language: str = Field(
         description="Language for clients that ask for none of `languages` (`DEFAULT_LANGUAGE`)"
+    )
+
+
+class MemberCandidateOut(BaseModel):
+    """A signed-in user the group may take in (#919)."""
+
+    id: uuid.UUID = Field(description="Id of the user, `user_id` of `POST /members`")
+    display_name: str
+    email: str | None
+
+
+class MemberAddInput(BaseModel):
+    """Takes a signed-in user into the group (#919)."""
+
+    user_id: uuid.UUID = Field(description="A user of `GET /members/candidates`")
+    role_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        description="Roles the member gets, only for a caller with `gruppe.rollen` (else 403); "
+        "left out the member starts as `Mitglied`",
+    )
+
+
+class OpenLoansOut(BaseModel):
+    """What a member still has of the group (#424, #919)."""
+
+    total: int = Field(description="Number of open loans over all kinds")
+    phrase: str = Field(description="The numbers by kind as one sentence part, empty without")
+
+
+class LeaveOut(BaseModel):
+    """Answer of leaving a group (#919)."""
+
+    open_loans: OpenLoansOut = Field(
+        description="What the member still has to give back; leaving works anyway"
+    )
+
+
+class GroupSettingsIn(BaseModel):
+    """Name and print design of a group, as under Administration → General (#918)."""
+
+    name: str = Field(min_length=1, description="Display name of the group")
+    print_primary_color: str = Field(description="Primary color of printouts as `#rrggbb`")
+    print_accent_color: str = Field(description="Accent color of printouts as `#rrggbb`")
+    print_font: str = Field(description="Font of printouts, a key of `print_fonts` of the settings")
+
+
+class GroupSlugIn(BaseModel):
+    """The new short name of a group (#918)."""
+
+    slug: str = Field(
+        max_length=100,
+        description="New short name, normalised like at creation; the old address redirects",
+    )
+
+
+class GroupModulesIn(BaseModel):
+    """The modules a group switches on (#918)."""
+
+    modules: list[str] = Field(
+        max_length=50,
+        description="Keys of the modules that are on afterwards; modules left out are off, "
+        "their data stays",
+    )
+
+
+class GroupModuleSwitchOut(BaseModel):
+    """A module with its state in a group (#918)."""
+
+    key: str
+    label: str = Field(description="Name of the module in the interface")
+    enabled: bool = Field(description="Switched on for the group")
+    available: bool = Field(
+        description="The quota profile of the account includes the module; one that is not cannot "
+        "be switched on"
+    )
+
+
+class GroupSettingsOut(BaseModel):
+    """All settings of a group under Administration → General (#918)."""
+
+    name: str
+    slug: str
+    print_primary_color: str = Field(description="`#rrggbb`")
+    print_accent_color: str = Field(description="`#rrggbb`")
+    print_font: str = Field(description="Key of the print font, one of `print_fonts`")
+    print_fonts: list[str] = Field(description="Keys of the print fonts the group may choose")
+    modules: list[GroupModuleSwitchOut] = Field(description="Every module, in default order")
+    logo_name: str | None = Field(
+        description="Name of the uploaded logo file, empty without logo or when unknown"
+    )
+    has_logo: bool
+    logo_uploaded_at: datetime | None = Field(description="When the logo was uploaded")
+    heading_font_name: str | None = Field(
+        description="Display name of the heading font of printouts, empty without one"
     )

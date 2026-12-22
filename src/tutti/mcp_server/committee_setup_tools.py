@@ -402,6 +402,20 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         answer = await write(ctx, group, "POST", "/seats/order", {"ids": [str(i) for i in ids]})
         return done(seats=[named(each) for each in answer])
 
+    @server.tool(annotations=WRITE)
+    async def order_committee_offices(
+        ctx: Context, ids: OrderArg, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> dict[str, Any]:
+        """Sort the offices (Ämter): the listed ones come first, the rest follows in its old
+        order (needs ausschuss.vorlagen). With dry_run=true (default) it shows the new order."""
+        await require(ctx, group, "ausschuss.vorlagen")
+        rows = await get(ctx, group, "/offices")
+        order = order_plan(rows, ids)
+        if dry_run:
+            return planned(would_order=order)
+        answer = await write(ctx, group, "POST", "/offices/order", {"ids": [str(i) for i in ids]})
+        return done(offices=[named(each) for each in answer])
+
     # --- Rubrics ----------------------------------------------------------------------------
 
     @server.tool(annotations=READ)

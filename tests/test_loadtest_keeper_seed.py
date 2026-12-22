@@ -199,3 +199,12 @@ def test_seed_creates_exactly_the_wanted_items(db_session: Session, settings: Se
     # The reserved parts (#435) and the stocks (#483) of Locust come on top
     total = db_session.scalar(select(func.count()).select_from(InventoryItem))
     assert total == size.items + size.reserved + size.stocks
+
+
+def test_seed_writes_the_card_index_of_the_keeper_group(db_session: Session) -> None:
+    """The size with few members still writes ``register`` people for the account (#709)."""
+    from tutti.models import RegisterPerson
+
+    total = db_session.scalar(select(func.count()).select_from(RegisterPerson))
+
+    assert total == KEEPER.register

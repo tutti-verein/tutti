@@ -61,7 +61,7 @@ def _loan_recipients(db: Session, ctx: GroupContext, text: str, limit: int) -> l
     :param limit: Most suggestions.
     :return: The suggestions.
     """
-    return recipient_suggestions(db, ctx.group, text, limit)
+    return recipient_suggestions(db, ctx.group, text, limit, ctx.can("mitglieder.lesen"))
 
 
 def _providers(db: Session, ctx: GroupContext, text: str, limit: int) -> list[Suggestion]:

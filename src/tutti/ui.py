@@ -5,8 +5,10 @@ The accent is chosen by each user under "Mein Profil" from the fixed palette and
 user, so it is the same on every device. Without a choice the ``ACCENT`` of the installation
 applies.
 
-The color mode (light, dark or system) lives in a cookie. The base layout reads it on the server
-and sets ``data-bs-theme`` on ``<html>``, so pages do not flash light before a script runs. For
+The color mode (light, dark or system) is stored at the user like the accent (#922), so it holds
+on every device. A cookie mirrors the choice for pages without a login and for the first login on
+a device (``preferences.adopt_device_choices``). The base layout reads the mode on the server and
+sets ``data-bs-theme`` on ``<html>``, so pages do not flash light before a script runs. For
 "system" a small external script (``static/js/theme.js``) follows ``prefers-color-scheme``.
 
 Favicon and touch icons are static files per accent under ``static/icons/<accent>/``, built by
@@ -21,17 +23,29 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from tutti.auth.session import CurrentUser, safe_next_path
+from tutti.auth.session import CurrentUser, OptionalUser, safe_next_path
 from tutti.db import DbSession
 from tutti.flash import flash
-from tutti.i18n import LANGUAGE_COOKIE, LANGUAGE_MAX_AGE_SECONDS, SUPPORTED, _
+from tutti.i18n import LANGUAGE_COOKIE, LANGUAGE_MAX_AGE_SECONDS, SUPPORTED, _, current_language
 from tutti.palette import ACCENTS, accent_by_key
+from tutti.preferences import (
+    COLOR_MODE_COOKIE,
+    COLOR_MODES,
+    DEFAULT_COLOR_MODE,
+    InvalidPreferenceError,
+)
+from tutti.preferences import (
+    set_accent as store_accent,
+)
+from tutti.preferences import (
+    set_color_mode as store_color_mode,
+)
+from tutti.preferences import (
+    set_language as store_language,
+)
 from tutti.static_assets import REVALIDATE, STATIC_DIR, versioned_static_url
 from tutti.theme import NEUTRAL_LIGHT, theme_css
 
-COLOR_MODE_COOKIE = "tutti_color_mode"
-COLOR_MODES = ("light", "dark", "system")
-DEFAULT_COLOR_MODE = "system"
 # Icons of the manifest: file name in static/icons/<accent>/ and edge length
 MANIFEST_ICONS = (("icon-192.png", 192), ("icon-512.png", 512))
 # One year: the choice is a preference, not a secret, and should survive the 24 hour session
@@ -40,12 +54,29 @@ COLOR_MODE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
 router = APIRouter()
 
 
-def color_mode(request: Request) -> str:
-    """Reads the color mode of the viewer from the cookie.
+def keeps_choices_at_user(request: Request) -> bool:
+    """Tells whether color mode and language are stored at the account.
+
+    The demo has a few shared users, so a choice there must not reach the next visitor; the
+    cookie of the device keeps it.
 
     :param request: Current request.
-    :return: ``light``, ``dark`` or ``system``; unknown values fall back to ``system``.
+    :return: ``False`` in a demo installation.
     """
+    return not request.app.state.settings.demo_mode
+
+
+def color_mode(request: Request) -> str:
+    """Returns the color mode of the viewer: the own choice, else the cookie of the device.
+
+    :param request: Current request.
+    :return: ``light``, ``dark`` or ``system``; unknown values fall back to the next source and
+        in the end to ``system``.
+    """
+    user = getattr(request.state, "user", None)
+    chosen = getattr(user, "color_mode", None)
+    if chosen in COLOR_MODES:
+        return chosen
     value = request.cookies.get(COLOR_MODE_COOKIE, DEFAULT_COLOR_MODE)
     return value if value in COLOR_MODES else DEFAULT_COLOR_MODE
 
@@ -73,7 +104,8 @@ def link_preview(request: Request) -> dict[str, str]:
 
     :param request: Current request; only its path and the settings are used.
     :return: ``site_name``, ``description`` (translated), ``image`` (the 512 px icon in the
-        accent of the installation) and ``url``, all absolute through ``BASE_URL``.
+        accent of the installation) and ``url``, all absolute through ``BASE_URL``, and ``locale``
+        (the language of the request as Open Graph writes it).
     """
     settings = request.app.state.settings
     base_url = settings.base_url.rstrip("/")
@@ -90,6 +122,7 @@ def link_preview(request: Request) -> dict[str, str]:
         ),
         "image": f"{base_url}{icon}",
         "url": f"{base_url}{request.url.path}",
+        "locale": "de_DE" if current_language() == "de" else "en_US",
     }
 
 
@@ -159,7 +192,7 @@ def web_manifest(key: str, request: Request) -> Response:
         "scope": "/",
         "display": "standalone",
         "background_color": NEUTRAL_LIGHT["bg"],
-        "theme_color": NEUTRAL_LIGHT["bg-2"],
+        "theme_color": NEUTRAL_LIGHT["surface"],
         "icons": [
             {
                 "src": versioned_static_url(
@@ -177,15 +210,27 @@ def web_manifest(key: str, request: Request) -> Response:
 
 @router.post("/color-mode")
 def set_color_mode(
+    request: Request,
+    user: OptionalUser,
+    db: DbSession,
     mode: Annotated[Literal["light", "dark", "system"], Form()],
     next_path: Annotated[str, Form(alias="next")] = "/",
 ) -> RedirectResponse:
-    """Stores the chosen color mode in a cookie and returns to the page it was chosen on.
+    """Stores the chosen color mode and returns to the page it was chosen on.
 
+    A logged-in user keeps the choice at the account, so it holds on every device. The cookie is
+    written in any case: pages without a login read it.
+
+    :param request: Current request.
+    :param user: Logged-in user, if any.
+    :param db: Database session of the request.
     :param mode: ``light``, ``dark`` or ``system``.
     :param next_path: Local path to return to.
     :return: Redirect back to the page.
     """
+    if user is not None and keeps_choices_at_user(request):
+        store_color_mode(user, mode)
+        db.commit()
     response = RedirectResponse(safe_next_path(next_path), status_code=status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         COLOR_MODE_COOKIE,
@@ -199,18 +244,28 @@ def set_color_mode(
 
 @router.post("/language")
 def set_language(
+    request: Request,
+    user: OptionalUser,
+    db: DbSession,
     language: Annotated[Literal["auto", "de", "en"], Form()],
     next_path: Annotated[str, Form(alias="next")] = "/",
 ) -> RedirectResponse:
-    """Stores the language chosen in the user menu in a cookie (#559).
+    """Stores the language chosen in the user menu (#559, #922).
 
-    "auto" removes the cookie, the browser's language then decides again (see ``tutti.i18n``).
-    A cookie and not the account, like the color mode: the choice also holds on the login page.
+    "auto" lets the browser's language decide again. A logged-in user keeps the choice at the
+    account, so it holds on every device; the cookie is written in any case (login page, share
+    links) and "auto" removes it.
 
+    :param request: Current request.
+    :param user: Logged-in user, if any.
+    :param db: Database session of the request.
     :param language: ``auto``, ``de`` or ``en``.
     :param next_path: Local path to return to.
     :return: Redirect back to the page.
     """
+    if user is not None and keeps_choices_at_user(request):
+        store_language(user, None if language == "auto" else language)
+        db.commit()
     response = RedirectResponse(safe_next_path(next_path), status_code=status.HTTP_303_SEE_OTHER)
     if language == "auto":
         response.delete_cookie(LANGUAGE_COOKIE, httponly=True, samesite="lax")
@@ -226,11 +281,15 @@ def set_language(
 
 
 def language_choice(request: Request) -> str:
-    """Reads what the user chose in the language menu.
+    """Reads what the viewer chose in the language menu: the own choice, else the cookie.
 
     :param request: Current request.
     :return: ``de`` or ``en``, or ``auto`` when the browser decides.
     """
+    user = getattr(request.state, "user", None)
+    chosen = getattr(user, "language", None)
+    if chosen in SUPPORTED:
+        return chosen
     value = request.cookies.get(LANGUAGE_COOKIE, "auto")
     return value if value in SUPPORTED else "auto"
 
@@ -253,9 +312,10 @@ def set_accent(
     :return: Redirect back to the page.
     :raises HTTPException: 400 when the key is not in the palette.
     """
-    if accent not in {entry.key for entry in ACCENTS}:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Diese Farbe gibt es nicht."))
-    user.accent = accent
+    try:
+        store_accent(user, accent)
+    except InvalidPreferenceError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     db.commit()
     flash(request, _("Farbe gespeichert."))
     return RedirectResponse(safe_next_path(next_path), status_code=status.HTTP_303_SEE_OTHER)

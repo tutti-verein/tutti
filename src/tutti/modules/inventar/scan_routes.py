@@ -23,7 +23,6 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
@@ -35,7 +34,7 @@ from tutti.i18n import N_, _, ngettext
 from tutti.loans.kinds import LoanKind
 from tutti.loans.reservations import IssueNotice, issue_notice
 from tutti.loans.routes import aligned, parse_day, parse_quantity
-from tutti.loans.service import LoanError, loan_kind_for
+from tutti.loans.service import LoanError, loan_kind_for, open_loan_by_id
 from tutti.models import ItemCondition, Loan
 from tutti.modules.inventar.access import InventoryIssueAccess
 from tutti.modules.inventar.batch import (
@@ -130,16 +129,8 @@ def _open_item_loan(db: Session, ctx: GroupContext, loan_id: uuid.UUID | None) -
     :param loan_id: Id from the query, may be anything.
     :return: The id when it names an open issue of an item by this group, else ``None``.
     """
-    if loan_id is None:
-        return None
-    return db.scalar(
-        select(Loan.id).where(
-            Loan.id == loan_id,
-            Loan.group_id == ctx.group.id,
-            Loan.kind == ITEM_LOAN_KIND,
-            Loan.returned_on.is_(None),
-        )
-    )
+    loan = open_loan_by_id(db, ctx.group.id, ITEM_LOAN_KIND, loan_id)
+    return loan.id if loan is not None else None
 
 
 def _mode(value: str) -> str:

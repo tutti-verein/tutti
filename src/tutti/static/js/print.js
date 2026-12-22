@@ -29,6 +29,20 @@
  * not fit, one column at that size continues on a further page. The rows are split into two
  * tables at a balanced boundary computed here, never between a heading and its first piece, and
  * every row stays whole. The head of the table is repeated in the second column.
+ *
+ * Print cycle (#895): Safari on the Mac sometimes printed a blank sheet because "resize", the
+ * loading of fonts or an early "afterprint" rebuilt the columns and the sheet while the print
+ * preview was open. So a print computes the arrangement exactly once (on the click, or on the
+ * first "beforeprint" for Cmd+P and the browser menu) and holds it: "resize" and fonts are ignored
+ * while it is held. The hold ends at the first real user action on the page after "afterprint"
+ * (pointer, key, wheel, touch, window focus), never on a timer: Safari fires "afterprint" early and
+ * reports the print media query as matching only briefly, so any timer or media query can fire
+ * while the dialog is still open, whereas the page gets no user input while the dialog is open.
+ * Only then a phone gets its one-column screen layout back. A wide screen shows the print layout
+ * on screen anyway, so nothing is rebuilt or measured again there. A click locks the button until
+ * "afterprint" or the next user action (so that a blocked print cannot lock it for good). If a click
+ * began the hold and the next user action comes without any "beforeprint", the print never
+ * happened (Safari blocked it) and the hold ends there as well.
  */
 // Printable area of the setlist on A4 portrait (@page in print.css: margin 16mm 16mm 18mm): 297 - 16 - 18 = 263 mm
 // high and 210 - 16 - 16 = 178 mm wide. The width is given by the template as data-fit-width, see above.
@@ -227,34 +241,131 @@ function fitBlock(content) {
   }
 }
 
-document.querySelector("[data-print]")?.addEventListener("click", () => window.print());
-
 const blocks = [...document.querySelectorAll("[data-fit]")];
-if (blocks.length) {
-  // On a phone the sheet is not as wide as the paper and its height says nothing about the
-  // printed page, so the sheet is measured there only right before printing
-  const sheetIsWide = window.matchMedia("(min-width: 801px)");
-  const refit = () => blocks.forEach(fitToPage);
-  const refitOnScreen = () => {
-    if (sheetIsWide.matches) {
-      refit();
-    } else {
-      // A phone shows the list in one column
-      blocks.forEach(restoreColumns);
-    }
+// On a phone the sheet is not as wide as the paper and its height says nothing about the
+// printed page, so the sheet is measured there only right before printing
+const sheetIsWide = window.matchMedia("(min-width: 801px)");
+const USER_ACTIONS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "focus"];
+// True from the click or "beforeprint" until the first user action after "afterprint"
+let holding = false;
+// True once the print arrangement was computed for the current hold
+let laidOut = false;
+// True from a click until "afterprint" or the next user action
+let clickLocked = false;
+// True while the hold was begun by a click and no "beforeprint" has come yet
+let awaitingBeforePrint = false;
+let cancelHoldRelease = () => {};
+let cancelClickRelease = () => {};
+
+/**
+ * Calls a function once at the next user action on the page.
+ *
+ * @param {Function} callback Called once, at the first of the user actions.
+ * @returns {Function} Cancels the wait.
+ */
+function onceOnUserAction(callback) {
+  const controller = new AbortController();
+  const handler = () => {
+    controller.abort();
+    callback();
   };
+  USER_ACTIONS.forEach((name) =>
+    window.addEventListener(name, handler, { capture: true, signal: controller.signal }),
+  );
+  return () => controller.abort();
+}
+
+/**
+ * Computes the print arrangement once per hold; later calls do nothing.
+ */
+function layoutForPrint() {
+  cancelHoldRelease();
+  holding = true;
+  if (!laidOut && blocks.length) {
+    blocks.forEach(fitToPage);
+  }
+  laidOut = true;
+}
+
+/**
+ * Ends the hold; a phone gets the one-column screen layout back, a wide screen keeps its layout.
+ */
+function releaseHold() {
+  cancelHoldRelease();
+  awaitingBeforePrint = false;
+  holding = false;
+  laidOut = false;
+  if (!sheetIsWide.matches) {
+    blocks.forEach(restoreColumns);
+    blocks.forEach((block) => block.style.setProperty("--fit-zoom", "1"));
+  }
+}
+
+/**
+ * Lifts the click lock, so that the button prints again.
+ */
+function releaseClickLock() {
+  cancelClickRelease();
+  clickLocked = false;
+}
+
+document.querySelector("[data-print]")?.addEventListener("click", () => {
+  // A second click before "beforeprint"/"afterprint" would start a second print (Safari even
+  // blocks it as automatic printing)
+  if (clickLocked) {
+    return;
+  }
+  clickLocked = true;
+  awaitingBeforePrint = !holding;
+  layoutForPrint();
+  // Registered after this click, so the user action that caused it does not lift the lock again
+  setTimeout(() => {
+    if (clickLocked) {
+      cancelClickRelease = onceOnUserAction(() => {
+        releaseClickLock();
+        // No "beforeprint" until the user is back: Safari blocked the print or it never happened
+        if (awaitingBeforePrint) {
+          releaseHold();
+        }
+      });
+    }
+  }, 0);
+  window.print();
+});
+
+/**
+ * Re-measures the screen layout; ignored while a print is held.
+ */
+function refitOnScreen() {
+  // Safari fires "resize" and loads fonts while the print preview is open; rebuilding the
+  // columns and the sheet then leaves a blank page (#895)
+  if (holding) {
+    return;
+  }
+  if (sheetIsWide.matches) {
+    blocks.forEach(fitToPage);
+  } else {
+    // A phone shows the list in one column
+    blocks.forEach(restoreColumns);
+  }
+}
+
+if (blocks.length) {
   refitOnScreen();
   // Fonts of the group load after the first layout and change the line heights
   document.fonts?.ready.then(refitOnScreen);
-  window.addEventListener("beforeprint", refit);
-  // The print layout of a phone (two columns, zoom) must not stay on the screen afterwards
-  window.addEventListener("afterprint", () => {
-    if (sheetIsWide.matches) {
-      refitOnScreen();
-    } else {
-      blocks.forEach(restoreColumns);
-      blocks.forEach((block) => block.style.setProperty("--fit-zoom", "1"));
-    }
-  });
   window.addEventListener("resize", refitOnScreen);
 }
+
+window.addEventListener("beforeprint", () => {
+  // Also covers Cmd+P and the browser menu; a repeated beforeprint keeps the layout
+  awaitingBeforePrint = false;
+  layoutForPrint();
+});
+window.addEventListener("afterprint", () => {
+  releaseClickLock();
+  if (holding) {
+    cancelHoldRelease();
+    cancelHoldRelease = onceOnUserAction(releaseHold);
+  }
+});

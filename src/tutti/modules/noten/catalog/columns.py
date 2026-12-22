@@ -73,6 +73,19 @@ def normalize_column_keys(keys: Iterable[str]) -> list[str]:
     return [key for key in COLUMN_KEYS if key in wanted]
 
 
+def store_score_columns(user: User, keys: Iterable[str] | None) -> list[str] | None:
+    """Stores the fields the user wants in the score list, valid in all groups (#922).
+
+    The caller commits. Unknown keys are dropped. An empty list is a choice (title only).
+
+    :param user: The user.
+    :param keys: Keys as submitted, or ``None`` to go back to the default.
+    :return: What is stored: the known keys in column order, ``None`` for the default.
+    """
+    user.score_columns = None if keys is None else normalize_column_keys(keys)
+    return user.score_columns
+
+
 def columns_of(user: User | None) -> list[ScoreColumn]:
     """Returns the columns the list shows for a user.
 

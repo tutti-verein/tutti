@@ -16,6 +16,7 @@ from tests.test_score_files import instrument_named, make_pdf, upload
 from tutti.config import Settings
 from tutti.models import (
     Group,
+    Instrument,
     Role,
     ScoreFile,
     ScoreFileRole,
@@ -29,6 +30,7 @@ from tutti.modules.noten.scores.lineup import (
     lineup_from_files,
     lineup_gaps,
     lineup_status,
+    merge_lineup_from_files,
     parse_parts,
     parts_from_count,
     parts_overview,
@@ -875,3 +877,272 @@ def test_status_hint_is_only_for_editors(
     page = client.get(f"{BASE}/{score_set.id}?voices=all").text
 
     assert "Der Status wird aus der Besetzung berechnet" not in page
+
+
+# --- merging the lineup with new files (#903) ----------------------------------------------
+
+
+def shape(lines: list[LineupInput], db: Session) -> list[tuple[str, str | None, list[str]]]:
+    """Describes lineup lines by instrument name for comparison.
+
+    :param lines: The lines.
+    :param db: Database session.
+    :return: Name, tuning and parts of each line.
+    """
+    names = {i.id: i.name for i in db.scalars(select(Instrument))}
+    return [(names[line.instrument_id], line.tuning, list(line.parts)) for line in lines]
+
+
+def test_merge_adds_missing_lines_and_parts_and_keeps_the_rest(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    lineup(db_session, score_set, ("Flügelhorn", 1), ("Tuba", 2))
+    for number in (1, 2, 3):
+        add_file(db_session, score_set, "Trompete", number, "B")
+    add_file(db_session, score_set, "Flügelhorn", 1, "B")
+    add_file(db_session, score_set, "Flügelhorn", 2, "B")
+
+    merged = merge_lineup_from_files(score_set, score_set.files)
+
+    # The order is the one of a score (instrument sort order), here only the content counts
+    assert sorted(shape(merged, db_session)) == [
+        ("Flügelhorn", "B", ["1", "2"]),
+        ("Trompete", "B", ["1", "2", "3"]),
+        ("Tuba", "B", ["1", "2"]),
+    ]
+
+
+def test_merge_never_shrinks_a_line(db_session: Session, score_set: ScoreSet) -> None:
+    lineup(db_session, score_set, ("Trompete", 4))
+    add_file(db_session, score_set, "Trompete", 1, "B")
+
+    merged = merge_lineup_from_files(score_set, score_set.files)
+
+    assert shape(merged, db_session) == [("Trompete", "B", ["1", "2", "3", "4"])]
+
+
+def test_merge_matches_a_file_without_tuning_to_the_line_with_one(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 1))
+    add_file(db_session, score_set, "Trompete", 2, None)
+
+    merged = merge_lineup_from_files(score_set, score_set.files)
+
+    assert shape(merged, db_session) == [("Trompete", "B", ["1", "2"])]
+
+
+def test_merge_with_new_files_leaves_other_rows_and_gaps_alone(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    set_lineup(
+        db_session,
+        score_set,
+        [LineupInput(instrument_named(db_session, "Klarinette").id, "B", ("1", "3"))],
+    )
+    old = [add_file(db_session, score_set, "Klarinette", n, "B") for n in (1, 3)]
+    new = add_file(db_session, score_set, "Tuba", 1, "B")
+    solo = add_file(db_session, score_set, "Fagott", "Solo", None)
+    assert old
+
+    merged = merge_lineup_from_files(score_set, [new, solo])
+
+    assert sorted(shape(merged, db_session)) == [
+        ("Fagott", None, ["Solo"]),
+        ("Klarinette", "B", ["1", "3"]),
+        ("Tuba", "B", []),
+    ]
+
+
+def test_merge_grows_only_the_exact_row_of_a_tuned_file(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    trompete = instrument_named(db_session, "Trompete").id
+    set_lineup(
+        db_session,
+        score_set,
+        [LineupInput(trompete, "B", ("1",)), LineupInput(trompete, None, ("1",))],
+    )
+    new = add_file(db_session, score_set, "Trompete", 2, "B")
+
+    merged = merge_lineup_from_files(score_set, [new])
+
+    assert sorted(shape(merged, db_session), key=lambda row: row[1] or "") == [
+        ("Trompete", None, []),
+        ("Trompete", "B", ["1", "2"]),
+    ]
+
+
+def test_merge_gives_a_file_without_tuning_to_every_matching_row(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    trompete = instrument_named(db_session, "Trompete").id
+    set_lineup(
+        db_session,
+        score_set,
+        [LineupInput(trompete, "B", ("1",)), LineupInput(trompete, "Es", ("1",))],
+    )
+    new = add_file(db_session, score_set, "Trompete", 2, None)
+
+    merged = merge_lineup_from_files(score_set, [new])
+
+    assert sorted(shape(merged, db_session), key=lambda row: row[1] or "") == [
+        ("Trompete", "B", ["1", "2"]),
+        ("Trompete", "Es", ["1", "2"]),
+    ]
+
+
+def test_merge_leaves_a_row_of_one_unnamed_part_alone_for_a_named_part(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    set_lineup(
+        db_session, score_set, [LineupInput(instrument_named(db_session, "Tuba").id, "B", ())]
+    )
+    named = add_file(db_session, score_set, "Tuba", "Solo", "B")
+
+    merged = merge_lineup_from_files(score_set, [named])
+
+    assert shape(merged, db_session) == [("Tuba", "B", [])]
+
+
+# --- big lineups: sections, filter and compact part rows (#904) -----------------------------
+
+# Twelve lines in three register sections (the big-lineup threshold); no score among them
+BIG_LINES = (
+    ("Flöte", 1),
+    ("Oboe", 1),
+    ("Fagott", 1),
+    ("Klarinette", 2),
+    ("Trompete", 2),
+    ("Posaune", 2),
+    ("Tuba", 1),
+    ("Schlagwerk", 1),
+    ("Pauken", 1),
+    ("Piccolo", 1),
+    ("Horn", 2),
+    ("Altsaxophon", 1),
+)
+
+
+def fill_big_lineup(db: Session, score_set: ScoreSet, *, skip: str | None = None) -> None:
+    """Sets a lineup of twelve lines and gives each of its parts a file, except one instrument.
+
+    :param db: Database session.
+    :param score_set: The score set.
+    :param skip: Instrument whose files are left out, so its line is incomplete.
+    """
+    lineup(db, score_set, *BIG_LINES)
+    for name, count in BIG_LINES:
+        if name == skip:
+            continue
+        # A line of one part has no part names, its one file carries none either
+        for part in parts_from_count(count) or [None]:
+            add_file(db, score_set, name, part, "B")
+
+
+def test_overview_sections_follow_the_order_of_the_registers(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    fill_big_lineup(db_session, score_set)
+
+    overview = parts_overview(score_set, score_set.files, [])
+
+    assert overview.is_big
+    assert [s.section.value for s in overview.sections] == ["holz", "blech", "schlagwerk"]
+    assert [g.title for g in overview.sections[0].groups][:2] == ["Piccolo in B", "Flöte in B"]
+    # Every group is in exactly one section
+    assert sum(len(s.groups) for s in overview.sections) == len(overview.groups)
+
+
+def test_the_threshold_is_twelve_lineup_rows(db_session: Session, score_set: ScoreSet) -> None:
+    lineup(db_session, score_set, *BIG_LINES[:11])
+    eleven = parts_overview(score_set, score_set.files, [])
+    lineup(db_session, score_set, *BIG_LINES)
+    twelve = parts_overview(score_set, score_set.files, [])
+
+    assert not eleven.is_big and twelve.is_big
+
+
+def test_the_section_heading_counts_lineup_lines_not_loose_files(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    fill_big_lineup(db_session, score_set)
+    # A file of an instrument outside the lineup lands in the group "Sonstiges", which is no line
+    add_file(db_session, score_set, "Bassklarinette", None, "B")
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert "Holz <small>6 Zeilen</small>" in page
+    # The section of the loose files has no lineup line, so it shows no count
+    assert "Sonstiges</h3>" in page
+
+
+def test_a_small_lineup_stays_flat(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 2), ("Tuba", 1))
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert "nw-parts-section" not in page
+    assert "data-parts-filter" not in page and "parts-filter.js" not in page
+    assert page.count('class="nw-list nw-parts"') == 1
+
+
+def test_a_big_lineup_shows_sections_filter_and_folds_the_complete_ones(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    fill_big_lineup(db_session, score_set, skip="Posaune")
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    headings = [page.index(f"{label} <small>") for label in ("Holz", "Blech", "Schlagwerk")]
+    assert headings == sorted(headings)
+    assert "Partitur/Direktion <small>" not in page
+    # The filter is hidden until the script shows it, so without JavaScript every row stays visible
+    assert "data-parts-filter hidden" in page and "js/parts-filter.js" in page
+    assert "data-bs-popper-config" in page
+    # Only the brass section has a gap and is open; woodwinds and percussion are folded
+    assert page.count('<details class="nw-parts-section" open') == 1
+    assert page.count('<details class="nw-parts-section" data-parts-section>') == 2
+    assert "1 unvollständig" in page
+    assert "vollständig</span>" in page
+
+
+def test_part_rows_keep_their_actions_in_a_menu_that_posts_to_the_same_routes(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    fill_big_lineup(db_session, score_set)
+    log_in(client, editor, settings)
+    file_id = score_set.files[0].id
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert f'href="{BASE}/{score_set.id}/files/{file_id}?disposition=inline"' in page
+    assert f'<a class="dropdown-item" href="{BASE}/{score_set.id}/files/{file_id}">' in page
+    assert f'data-bs-target="#edit-file-{file_id}"' in page and f'id="edit-file-{file_id}"' in page
+    assert f'action="{BASE}/{score_set.id}/files/{file_id}/delete"' in page
+    assert f'action="{BASE}/{score_set.id}/files/{file_id}/edit"' in page
+    assert "More actions" not in page  # German page, the label names the part
+    assert "Weitere Aktionen für" in page
+
+
+def test_a_member_sees_view_and_download_but_no_edit_or_delete(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, score_set: ScoreSet
+) -> None:
+    fill_big_lineup(db_session, score_set)
+    member = make_user(db_session, "Mia")
+    add_member(db_session, group, member, Role.MEMBER)
+    log_in(client, member, settings)
+    file_id = score_set.files[0].id
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert "?disposition=inline" in page
+    assert f'<a class="dropdown-item" href="{BASE}/{score_set.id}/files/{file_id}">' in page
+    assert f"/files/{file_id}/delete" not in page
+    assert 'data-bs-target="#edit-file-' not in page
+    assert "Aus der Besetzung entfernen" not in page

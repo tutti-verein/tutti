@@ -419,6 +419,16 @@ def test_birthdays_forms_tick_and_delete(writer: TestClient, db_session: Session
     assert db_session.scalar(select(CommitteeBirthday)) is None
 
 
+def test_a_thousands_dot_in_the_amount_of_a_gift(writer: TestClient, db_session: Session) -> None:
+    """A dot between the thousands is read right, with and without a comma (#1013)."""
+    for name, amount in (("Eins", "1.000"), ("Zwei", "1.234,50")):
+        writer.post(BIRTHDAYS, data={"name": name, "day": "2027-08-01", "gift_amount": amount})
+    stored = {
+        row.name: str(row.gift_amount) for row in db_session.scalars(select(CommitteeBirthday))
+    }
+    assert stored == {"Eins": "1000.00", "Zwei": "1234.50"}
+
+
 def test_refused_birthdays_save_nothing(writer: TestClient, db_session: Session) -> None:
     """A missing name or day, a wrong age, amount, kind or serenade are refused."""
     for data in (

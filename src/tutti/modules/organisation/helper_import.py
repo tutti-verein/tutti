@@ -37,7 +37,7 @@ from tutti.modules.organisation.helpers import (
     split_name,
 )
 from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
-from tutti.table_import import Table, normalize_header
+from tutti.table_import import ImportFileError, Table, normalize_header
 from tutti.value_lists import CIRCLE, MAX_LENGTH, extend_list, find_value
 
 # Fields of the mapping form, in its order
@@ -102,6 +102,37 @@ def suggest_mapping(headers: Sequence[str]) -> Mapping:
     # "Name" next to first and last name is mostly the full name again
     if "name" in mapping and "last_name" in mapping:
         del mapping["name"]
+    return mapping
+
+
+def resolve_mapping(headers: Sequence[str], raw: dict[str, object]) -> Mapping:
+    """Reads a mapping given by an API client: column index or header name per field.
+
+    :param headers: Headers of the table.
+    :param raw: Field key mapped to an index or a header name; empty values leave a field out.
+    :return: Field key mapped to the column index.
+    :raises ImportFileError: for an unknown field or column.
+    """
+    mapping: Mapping = {}
+    for key, column in raw.items():
+        if key not in FIELDS:
+            raise ImportFileError(_("Unbekanntes Feld „{key}“.").format(key=key))
+        if column in (None, ""):
+            continue
+        if isinstance(column, bool) or not isinstance(column, int | str):
+            raise ImportFileError(_("Ungültige Spalte für „{key}“.").format(key=key))
+        if isinstance(column, int):
+            index = column
+        else:
+            matches = [i for i, header in enumerate(headers) if header == column]
+            if not matches:
+                raise ImportFileError(
+                    _("Die Spalte „{column}“ gibt es nicht.").format(column=column)
+                )
+            index = matches[0]
+        if not 0 <= index < len(headers):
+            raise ImportFileError(_("Die Spalte für „{key}“ gibt es nicht.").format(key=key))
+        mapping[key] = index
     return mapping
 
 
@@ -349,3 +380,19 @@ def apply_import(db: Session, group: Group, report: ImportReport) -> ImportOutco
         for status, ids in by_status.items():
             requests += len(add_requests(db, group, report.project, ids, status))
     return ImportOutcome(created, requests, skipped)
+
+
+def import_report(db: Session, group: Group, report: ImportReport) -> ImportOutcome:
+    """Writes a report, refusing one that would change nothing.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the card index.
+    :param report: Report of ``analyze``.
+    :return: What was written.
+    :raises PlanningError: when no row changes anything.
+    """
+    if report.importable == 0:
+        raise PlanningError(
+            _("Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise.")
+        )
+    return apply_import(db, group, report)

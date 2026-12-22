@@ -45,10 +45,16 @@ def test_committee_holds_every_module_permission_and_no_group_right() -> None:
 
     held = standard_permissions(COMMITTEE_KEY)
 
-    assert held == module_keys
+    assert held == module_keys - {
+        p.key for module in MODULES for p in module.permissions if not p.for_committee
+    }
     assert not held & core_keys
     assert not any(key.startswith("gruppe.") for key in held)
     assert {"inventar.freigeben", "import.verwenden", "organisation.schichten"} <= held
+    # The member records keep their write, fee and setup rights from the committee (#708), but it
+    # reads and keeps its own master sheet like every member
+    assert {"mitglieder.lesen", "mitglieder.selbst"} <= held
+    assert not held & {"mitglieder.bearbeiten", "mitglieder.beitraege", "mitglieder.einrichten"}
 
 
 def test_committee_gets_the_rights_of_a_module_added_later(
@@ -134,7 +140,7 @@ def test_committee_member_may_use_every_module(db_session: Session) -> None:
     ctx = load_group_context(slug, user, db_session)
 
     for module in MODULES:
-        assert {p.key for p in module.permissions} <= ctx.permissions
+        assert {p.key for p in module.permissions if p.for_committee} <= ctx.permissions
     assert not ctx.can(GROUP_ADMIN) and not ctx.can(ROLES_ADMIN)
     sections = group_admin_sections(ctx, f"/g/{slug}/admin")
     assert "group" not in [section.key for section in sections]

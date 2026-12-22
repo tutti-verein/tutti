@@ -13,7 +13,7 @@ committee only).
 
 import uuid
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 
@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.amounts import plain_amount
 from tutti.auth.session import safe_next_path
 from tutti.clock import today
 from tutti.db import DbSession
@@ -73,6 +74,12 @@ from tutti.modules.ausschuss.birthdays import (
 from tutti.modules.ausschuss.birthdays import values_from as birthday_values_from
 from tutti.modules.ausschuss.common import CommitteeError
 from tutti.modules.ausschuss.loading import appointment_in_group, birthday_in_group
+from tutti.modules.ausschuss.register_birthdays import (
+    REGISTER_AHEAD_DAYS,
+    REGISTER_READ,
+    register_birthdays,
+    take_register_birthday,
+)
 from tutti.modules.ausschuss.setup_forms import (
     committee_path,
     parse_date,
@@ -267,7 +274,7 @@ def birthday_values(form: BirthdayForm) -> BirthdayValues:
     amount = None
     if form.gift_amount.strip():
         try:
-            amount = Decimal(form.gift_amount.strip().replace(",", "."))
+            amount = Decimal(plain_amount(form.gift_amount))
         except InvalidOperation:
             raise CommitteeError(_("Der Betrag ist nicht gültig."), "gift_amount") from None
         if not amount.is_finite():
@@ -501,11 +508,18 @@ def list_birthdays_page(
         last=day + timedelta(days=QUARTER_DAYS) if period == QUARTER else None,
     )
     rows = [birthday_row(b) for b in listed]
+    # Round birthdays of the card index (#721): only for those who may read it, nothing is stored
+    from_register = (
+        register_birthdays(db, ctx.group, day, day + timedelta(days=REGISTER_AHEAD_DAYS))
+        if ctx.can(REGISTER_READ)
+        else []
+    )
     return templates.TemplateResponse(
         request,
         "ausschuss/birthdays.html",
         {
             "ctx": ctx,
+            "from_register": from_register,
             "upcoming": [r for r in rows if r.day >= day],
             "past": [r for r in rows if r.day < day][::-1],
             "total": len(rows),
@@ -519,6 +533,44 @@ def list_birthdays_page(
             "today": day,
         },
     )
+
+
+@router.post("/birthdays/from-register", response_model=None)
+def take_register_birthday_route(
+    request: Request,
+    ctx: CommitteeWriteAccess,
+    db: DbSession,
+    person_id: Annotated[uuid.UUID, Form()],
+    day: Annotated[date, Form()],
+) -> RedirectResponse:
+    """Takes a round birthday of the card index over as a birthday of the committee (#721).
+
+    The birthday is computed again from the record, so only what the page offered can be taken:
+    the person must have consented and be a member, the day must be one of their round
+    birthdays. The year of birth is not copied.
+
+    :param request: Current request.
+    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param db: Database session of the request.
+    :param person_id: The record.
+    :param day: The day of the birthday.
+    :return: Redirect to the page, with a toast (red when the committee refuses a value).
+    :raises HTTPException: 404 without ``mitglieder.lesen``, with the module off or when the
+        record has no such birthday.
+    """
+    if not ctx.can(REGISTER_READ):
+        raise not_found()
+    try:
+        take_register_birthday(db, ctx.group, person_id, day)
+    except LookupError:
+        raise not_found() from None
+    except CommitteeError as error:
+        db.rollback()
+        flash(request, str(error), "danger", refused=False)
+        return redirect_to(birthdays_page(ctx))
+    db.commit()
+    flash(request, _("Geburtstag angelegt."))
+    return redirect_to(birthdays_page(ctx))
 
 
 @router.post("/birthdays", response_model=None)

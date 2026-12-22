@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.account import Account
-from tutti.models.base import Base, utc_now
+from tutti.models.base import Base, string_enum, utc_now
 from tutti.models.instrument import Instrument
 from tutti.models.user import User
 from tutti.parts import describe
@@ -42,6 +42,30 @@ class Role(StrEnum):
 
 
 ASSIGNABLE_ROLES = (Role.MEMBER, Role.EDITOR)
+
+
+class MembershipSource(StrEnum):
+    """Where a membership comes from (#713).
+
+    ``manual`` is taken in by the board (the way of every group without the module
+    "Mitgliederverwaltung"), ``register`` is kept by the card index: it follows the running area
+    periods of a linked person and ends with them. The sync never touches a manual membership.
+    """
+
+    MANUAL = "manual"
+    REGISTER = "register"
+
+
+class RoleSource(StrEnum):
+    """Where a role of a membership comes from (#714).
+
+    ``manual`` is given by the board by hand, ``register`` by a running function of the card
+    index (``RegisterValue.role_id``): it goes away when the function ends. A role that is held
+    both ways stays ``manual``.
+    """
+
+    MANUAL = "manual"
+    REGISTER = "register"
 
 
 class Group(Base):
@@ -189,12 +213,21 @@ class RoleAuditEntry(Base):
     detail_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
-# Roles a membership holds; the permissions of all of them add up
+# Roles a membership holds; the permissions of all of them add up. ``source`` is part of the row,
+# not of the key (#714): the sync of the card index only adds and removes ``register`` rows, and
+# the ORM relationship ``Membership.roles`` leaves rows it does not change as they are.
 membership_roles = Table(
     "membership_roles",
     Base.metadata,
     Column("membership_id", ForeignKey("memberships.id", ondelete="CASCADE"), primary_key=True),
     Column("role_id", ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "source",
+        string_enum(RoleSource),
+        default=RoleSource.MANUAL,
+        server_default="manual",
+        nullable=False,
+    ),
 )
 
 
@@ -219,6 +252,13 @@ class Membership(Base):
     # travels as a whole (page, API); lists of stable keys, never labels or paths, so a renamed or
     # removed tile does no harm. Format and merge rule: ``tutti.overview_prefs``.
     overview_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # Who keeps the membership (#713): the board by hand, or the card index of the club, which
+    # adds and ends it with the area periods of the linked person (``membership_sync.py``)
+    source: Mapped[MembershipSource] = mapped_column(
+        string_enum(MembershipSource),
+        default=MembershipSource.MANUAL,
+        server_default="manual",
+    )
 
     user: Mapped[User] = relationship()
     group: Mapped[Group] = relationship()

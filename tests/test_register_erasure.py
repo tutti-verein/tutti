@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Tests of the retention periods and the erasure of leavers (#724, part 2).
+
+A person who left is due once the period of the club is over; erasing clears the personal data,
+also in the history of the object, and keeps the chronicle when the club wants it. All people are
+invented.
+"""
+
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tests.factories import add_member, make_user
+from tests.helpers import log_in
+from tests.register_link_helpers import keeper_context, make_club, make_person
+from tests.test_register_leaving import status_value
+from tutti.config import Settings
+from tutti.history.service import record_event
+from tutti.models import (
+    Account,
+    Group,
+    ObjectEvent,
+    RegisterContact,
+    RegisterPerson,
+    Role,
+)
+from tutti.modules.mitglieder import erasure, periods
+from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.people import RegisterPersonError
+
+LEFT = date(2024, 1, 1)
+LATER = date(2026, 12, 18)
+
+
+def leave(db: Session, group: Group, person: RegisterPerson, status: str, day: date) -> None:
+    """Gives a person a leaving status from a day.
+
+    :param db: Database session.
+    :param group: The group of the club.
+    :param person: The person.
+    :param status: Name of the status.
+    :param day: First day of the status.
+    """
+    value = status_value(db, group.account_id, status)
+    periods.add_period(
+        db, keeper_context(db, group), person, "status", ref_id=value.id, valid_from=day
+    )
+    db.commit()
+
+
+def test_due_follows_the_retention_periods(db_session: Session) -> None:
+    """Left people are due after 24 months, the deceased only when a period is set."""
+    (group,) = make_club(db_session, "beispiel")
+    gone = make_person(db_session, group.account, "1", "Gegangen")
+    dead = make_person(db_session, group.account, "2", "Verstorben")
+    recent = make_person(db_session, group.account, "3", "Neu")
+    leave(db_session, group, gone, "Ausgetreten", LEFT)
+    leave(db_session, group, dead, "Verstorben", LEFT)
+    leave(db_session, group, recent, "Ausgetreten", date(2026, 6, 1))
+
+    due = erasure.due_people(db_session, group.account_id, LATER)
+    assert [entry.person.last_name for entry in due] == ["Gegangen"]
+    assert due[0].due_on == date(2026, 1, 1)
+
+    erasure.set_retention(db_session, group.account_id, 24, 12, True)
+    names = [e.person.last_name for e in erasure.due_people(db_session, group.account_id, LATER)]
+    assert names == ["Verstorben", "Gegangen"]
+    assert erasure.due_people(db_session, group.account_id, date(2024, 12, 1)) == []
+
+
+def test_retention_is_validated(db_session: Session) -> None:
+    """Periods outside the allowed range are refused with the field named."""
+    (group,) = make_club(db_session, "beispiel")
+    with pytest.raises(RegisterPersonError) as error:
+        erasure.set_retention(db_session, group.account_id, 0, None, True)
+    assert error.value.field == "left_months"
+    with pytest.raises(RegisterPersonError) as error:
+        erasure.set_retention(db_session, group.account_id, 24, 5000, True)
+    assert error.value.field == "deceased_months"
+
+
+def test_erase_clears_data_and_history(db_session: Session, settings: Settings) -> None:
+    """After the erasure the fields are gone, also from the history; the chronicle stays."""
+    (group,) = make_club(db_session, "beispiel")
+    ctx = keeper_context(db_session, group)
+    person = make_person(db_session, group.account, "7", "Gegangen")
+    person.street = "Hauptstraße 5"
+    person.memo = "Allergie gegen Nüsse"
+    person.birth_date = date(1980, 5, 5)
+    db_session.add(RegisterContact(person_id=person.id, kind="email", value="x@example.org"))
+    db_session.flush()
+    record_event(
+        db_session,
+        group_id=group.id,
+        kind=PERSON_KIND,
+        object_id=person.id,
+        event="updated",
+        data={"street": ["Alt 1", "Hauptstraße 5"], "first_name": ["A", "B"]},
+    )
+    leave(db_session, group, person, "Ausgetreten", LEFT)
+
+    erasure.erase_person(db_session, ctx, person, settings)
+    db_session.commit()
+
+    db_session.refresh(person)
+    assert (person.street, person.memo, person.birth_date) == ("", "", None)
+    assert person.member_number == "7"
+    assert person.last_name == "Gegangen"
+    assert person.erased_on is not None
+    assert not db_session.scalars(select(RegisterContact)).all()
+    dump = str([e.data for e in db_session.scalars(select(ObjectEvent))])
+    assert "Hauptstraße" not in dump
+    assert "Alt 1" not in dump
+    assert erasure.due_people(db_session, group.account_id, LATER) == []
+
+
+def test_erase_refuses_a_person_not_due(db_session: Session, settings: Settings) -> None:
+    """A person still within the period cannot be erased."""
+    (group,) = make_club(db_session, "beispiel")
+    person = make_person(db_session, group.account, "1")
+    with pytest.raises(RegisterPersonError) as error:
+        erasure.erase_person(db_session, keeper_context(db_session, group), person, settings)
+    assert error.value.status == 409
+
+
+def test_without_chronicle_the_record_goes(db_session: Session, settings: Settings) -> None:
+    """With the chronicle off the whole record is deleted."""
+    (group,) = make_club(db_session, "beispiel")
+    erasure.set_retention(db_session, group.account_id, 24, None, False)
+    person = make_person(db_session, group.account, "1", "Gegangen")
+    leave(db_session, group, person, "Ausgetreten", LEFT)
+    person_id = person.id
+    record_event(
+        db_session,
+        group_id=group.id,
+        kind=PERSON_KIND,
+        object_id=person_id,
+        event="updated",
+        data={"city": ["Alt", "Neustadt"]},
+    )
+    erasure.erase_person(db_session, keeper_context(db_session, group), person, settings)
+    db_session.commit()
+    assert db_session.get(RegisterPerson, person_id) is None
+    assert "Neustadt" not in str([e.data for e in db_session.scalars(select(ObjectEvent))])
+
+
+def _setup_client(db: Session, group: Group, client: TestClient, settings: Settings) -> None:
+    """Signs in a keeper with the setup right.
+
+    :param db: Database session.
+    :param group: The group.
+    :param client: Test client.
+    :param settings: Settings of the app.
+    """
+    user = make_user(db, "Mia Wart")
+    add_member(db, group, user, Role.MEMBER, extra_roles=("mitglieder",))
+    log_in(client, user, settings)
+
+
+def test_privacy_page_lists_and_erases(
+    client: TestClient, db_session: Session, settings: Settings
+) -> None:
+    """The page lists a due person, the start page hints at it, the button erases."""
+    (group,) = make_club(db_session, "kapelle")
+    person = make_person(db_session, group.account, "9", "Gegangen")
+    person.street = "Hauptstraße 5"
+    leave(db_session, group, person, "Ausgetreten", LEFT)
+    _setup_client(db_session, group, client, settings)
+
+    assert "Datenschutz" in client.get("/g/kapelle/register").text
+    page = client.get("/g/kapelle/register/privacy")
+    assert page.status_code == 200
+    assert "Gegangen" in page.text
+
+    saved = client.post(
+        "/g/kapelle/register/privacy/settings",
+        data={"left_months": "36", "deceased_months": "", "keep_chronicle": "1"},
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    assert erasure.retention(db_session, group.account_id).left_months == 36
+    assert erasure.due_people(db_session, group.account_id, LATER) == []
+    client.post(
+        "/g/kapelle/register/privacy/settings",
+        data={"left_months": "24", "deceased_months": "", "keep_chronicle": "1"},
+    )
+
+    done = client.post(f"/g/kapelle/register/privacy/{person.id}/erase", follow_redirects=False)
+    assert done.status_code == 303
+    db_session.expire_all()
+    assert db_session.get(RegisterPerson, person.id).street == ""
+
+
+def test_privacy_needs_the_setup_right_and_the_club(
+    client: TestClient, db_session: Session, settings: Settings
+) -> None:
+    """A reader gets 403, a person of another club 404."""
+    (group,) = make_club(db_session, "kapelle")
+    foreign = Account(name="Anderer Verein")
+    db_session.add(foreign)
+    db_session.flush()
+    stranger = make_person(db_session, foreign, "1", "Fremd")
+    user = make_user(db_session, "Lena Leser")
+    add_member(db_session, group, user, Role.MEMBER, extra_roles=())
+    log_in(client, user, settings)
+    assert client.get("/g/kapelle/register/privacy").status_code == 403
+    assert (
+        client.post("/g/kapelle/register/privacy/settings", data={"left_months": "6"}).status_code
+        == 403
+    )
+
+    _setup_client(db_session, group, client, settings)
+    assert client.post(f"/g/kapelle/register/privacy/{stranger.id}/erase").status_code == 404

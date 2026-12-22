@@ -1,0 +1,195 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Value lists of the member records in the administration (#710, list_values_page in value_routes.py). Receives ``kind`` and ``kinds`` (tabs), ``rows`` (ValueRow in order), ``base``, ``groups``, ``group_names`` (id to name), ``role_choices`` (pairs of group and its roles), ``linkable_role_ids`` (roles the user may link; the role a value has now stays selectable) and ``role_labels`` (id to "Group: Role"). Forms are modals (#760); sorting is up and down buttons. #}
+{% extends "admin/group_base.html" %}
+{% set kind_labels = {"status": _("Status"), "area": _("Bereiche"), "function": _("Funktionen"), "qualification": _("Qualifikationen"), "relation": _("Beziehungsarten")} %}
+{% set kind_one = {"status": _("Status"), "area": _("Bereich"), "function": _("Funktion"), "qualification": _("Qualifikation"), "relation": _("Beziehungsart")} %}
+{% block admin_title %}{{ _("Wertelisten") }}{% endblock %}
+{% macro link_select(row_id, value) %}
+  {% if kind.value == "area" %}
+  <label class="form-label mt-3" for="values-group-{{ row_id }}">{{ _("Gruppe (optional)") }}</label>
+  <select class="form-select" id="values-group-{{ row_id }}" name="group_id">
+    <option value="">{{ _("Keine Gruppe") }}</option>
+    {% for group in groups %}
+    <option value="{{ group.id }}" {% if value and value.group_id == group.id %}selected{% endif %}>{{ group.name }}</option>
+    {% endfor %}
+  </select>
+  <div class="form-text">{{ _("Wer in diesem Bereich ist, gehört zu dieser Gruppe.") }}</div>
+  {% elif kind.value == "function" %}
+  <label class="form-label mt-3" for="values-role-{{ row_id }}">{{ _("Rolle (optional)") }}</label>
+  <select class="form-select" id="values-role-{{ row_id }}" name="role_id">
+    <option value="">{{ _("Keine Rolle") }}</option>
+    {% for group, roles in role_choices %}
+    {% set shown = roles | selectattr("id", "in", linkable_role_ids) | list %}
+    {% set current = (roles | selectattr("id", "equalto", value.role_id) | list) if value else [] %}
+    {% if shown or current %}
+    <optgroup label="{{ group.name }}">
+      {% for role in roles if role.id in linkable_role_ids or (value and value.role_id == role.id) %}
+      <option value="{{ role.id }}" {% if value and value.role_id == role.id %}selected{% endif %}>{{ role.name }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endif %}
+    {% endfor %}
+  </select>
+  <div class="form-text">{{ _("Solange die Funktion läuft, hat das Mitglied diese Rolle.") }}</div>
+  {% elif kind.value == "relation" %}
+  <label class="form-label mt-3" for="values-reverse-{{ row_id }}">{{ _("Name von der anderen Seite (optional)") }}</label>
+  <input class="form-control" id="values-reverse-{{ row_id }}" name="reverse_name" maxlength="120" value="{{ value.reverse_name if value else '' }}">
+  <div class="form-text">{{ _("Der Name oben sagt, was Person A für Person B ist („Elternteil“), dieser, was B für A ist („Kind“). Leer heißt: beide Seiten heißen gleich („Geschwister“).") }}</div>
+  <div class="form-check mt-3">
+    <input class="form-check-input" type="checkbox" id="values-guardian-{{ row_id }}" name="guardian" value="1" {% if value and value.guardian %}checked{% endif %}>
+    <label class="form-check-label" for="values-guardian-{{ row_id }}">{{ _("Person A ist erziehungsberechtigt") }}</label>
+  </div>
+  <div class="form-text">{{ _("Wer erziehungsberechtigt ist, pflegt die Daten eines minderjährigen Kindes ohne eigene Anmeldung unter „Meine Daten“.") }}</div>
+  {% endif %}
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Wertelisten") }}</h1>
+    <p>{{ _("Die Auswahllisten der Mitgliederkartei. Sie gelten für den ganzen Verein. Umbenennen gilt auch für bestehende Einträge, Archivieren blendet nur für neue Auswahlen aus. Die Reihenfolge der Status bestimmt den Hauptstatus.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-value-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Eintrag hinzufügen") }}</button>
+  </div>
+</div>
+
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  {% for each in kinds %}
+  <li class="nav-item">
+    <a class="nav-link {% if each == kind %}active{% endif %}" {% if each == kind %}aria-current="page"{% endif %} href="{{ base }}?kind={{ each.value }}">{{ kind_labels[each.value] }}</a>
+  </li>
+  {% endfor %}
+</ul>
+
+<ol class="nw-list">
+  {% for row in rows %}
+  {% set item = row.value %}
+  <li class="nw-row nw-setup-row" id="value-{{ item.id }}">
+    <div class="nw-grow {% if item.archived %}nw-muted{% endif %}">
+      <strong>{{ item.name }}</strong>
+      {% if item.archived %}<span class="badge text-bg-secondary ms-1">{{ _("Archiviert") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {% if row.usage %}{{ ngettext("%(num)s Verwendung", "%(num)s Verwendungen", row.usage) }}{% else %}{{ _("Noch nicht verwendet") }}{% endif %}
+      </small>
+      {% if item.kind.value == "relation" %}
+      <small class="d-block nw-muted">{{ item.name }}{% if item.reverse_name %} ↔ {{ item.reverse_name }}{% endif %}{% if item.guardian %} · <i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("erziehungsberechtigt") }}{% endif %}</small>
+      {% endif %}
+      {% if item.group_id and item.group_id in group_names %}
+      <small class="d-block nw-muted"><i class="bi bi-people" aria-hidden="true"></i> {{ group_names[item.group_id] }}</small>
+      {% endif %}
+      {% if item.role_id and item.role_id in role_labels %}
+      <small class="d-block nw-muted"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ role_labels[item.role_id] }}</small>
+      {% endif %}
+      {% if row.usage %}
+      <small class="d-block nw-muted">{{ _("Wird benutzt, archiviere den Eintrag statt ihn zu löschen.") }}</small>
+      {% endif %}
+    </div>
+    <div class="nw-setup-row-actions">
+      {% if loop.first %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="up">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=item.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      {% if loop.last %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="down">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=item.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-value-{{ item.id }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <form method="post" action="{{ base }}/{{ item.id }}/archive">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="archived" value="{{ '0' if item.archived else '1' }}">
+        {% if item.archived %}
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s wiederherstellen", name=item.name) }}" title="{{ _("Wiederherstellen") }}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+        {% else %}
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s archivieren", name=item.name) }}" title="{{ _("Archivieren") }}"><i class="bi bi-archive" aria-hidden="true"></i></button>
+        {% endif %}
+      </form>
+      {% if row.usage %}
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" disabled tabindex="-1" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Wird benutzt, archiviere den Eintrag statt ihn zu löschen.") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      {% else %}
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#delete-value-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      {% endif %}
+    </div>
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Einträge.") }}</span></li>
+  {% endfor %}
+</ol>
+
+{# New value #}
+<div class="modal fade" id="new-value-modal" tabindex="-1" aria-labelledby="new-value-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="kind" value="{{ kind.value }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-value-title">{{ _("Eintrag hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="new-value-name">{{ _("Name") }}</label>
+        <input class="form-control" id="new-value-name" name="name" maxlength="120" required autofocus>
+        {{ link_select("new", none) }}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit dialog and, where deleting is possible, one delete dialog per value #}
+{% for row in rows %}
+{% set item = row.value %}
+<div class="modal fade" id="edit-value-{{ item.id }}" tabindex="-1" aria-labelledby="edit-value-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-value-title-{{ item.id }}">{{ _("Eintrag bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="edit-value-name-{{ item.id }}">{{ _("Name") }}</label>
+        <input class="form-control" id="edit-value-name-{{ item.id }}" name="name" value="{{ item.name }}" maxlength="120" required autofocus>
+        {{ link_select(item.id, item) }}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% if not row.usage %}
+<div class="modal fade" id="delete-value-{{ item.id }}" tabindex="-1" aria-labelledby="delete-value-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-value-title-{{ item.id }}">{{ _("Eintrag löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{{ _("„%(name)s“ wirklich löschen?", name=item.name) }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endblock %}

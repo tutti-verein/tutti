@@ -1546,3 +1546,22 @@ def test_export_with_a_size_label_from_before_512_still_imports(
     assert category.size_options == ["48", "50"]
     assert not hasattr(category, "size_label")
     assert not any("size_label" in note for note in notes)
+
+
+def test_importing_a_group_runs_the_enable_hooks(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """A group imported with the module Mitgliederverwaltung gets its default value lists."""
+    from tutti.models import RegisterValue
+
+    account, _notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "enabled_modules": ["mitglieder"]}],
+    )
+
+    names = set(
+        db_session.scalars(select(RegisterValue.name).where(RegisterValue.account_id == account.id))
+    )
+    assert {"Aktiv", "Neu"} <= names

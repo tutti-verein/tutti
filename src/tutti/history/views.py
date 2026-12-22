@@ -9,6 +9,7 @@ their dates, recipient, contact, condition and note are left out.
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -197,6 +198,7 @@ def render_history(
     event: str | None = None,
     page: int = 1,
     per_page: str = "",
+    group_ids: Collection[uuid.UUID] | None = None,
 ) -> HTMLResponse:
     """Renders the partial "Verlauf" of an object, for htmx and for a first load.
 
@@ -210,6 +212,8 @@ def render_history(
     :param page: Page from 1.
     :param per_page: Events per page as sent by the form, one of ``WEB_PAGE_SIZES``; anything else
         gives ``WEB_PAGE_SIZE``.
+    :param group_ids: Groups whose events are shown, see ``events_page``; ``None`` for the group of
+        the request.
     :return: The rendered part.
     """
     events = kind.all_events()
@@ -217,7 +221,14 @@ def render_history(
     # Compared as text, so no odd digits or huge numbers ever reach int()
     size = int(per_page) if per_page in {str(size) for size in WEB_PAGE_SIZES} else WEB_PAGE_SIZE
     history = events_page(
-        db, ctx.group.id, kind.key, object_id, event=chosen, page=page, page_size=size
+        db,
+        ctx.group.id,
+        kind.key,
+        object_id,
+        event=chosen,
+        page=page,
+        page_size=size,
+        group_ids=group_ids,
     )
     show_recipients = may_see_recipients(ctx, kind)
     history = replace(

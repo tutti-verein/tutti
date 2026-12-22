@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Verification before a change is handed over (#774).
 #
-#   sh scripts/verify.sh                full check: make services, make lint, whole test suite
+#   sh scripts/verify.sh                full check: start the environment, make lint, whole test suite
 #   sh scripts/verify.sh --quick        changed files only: ruff plus the tests that belong to them
 #   sh scripts/verify.sh --quick --list print the selection and run nothing (tests/test_verify_script.py)
 #
@@ -58,8 +58,8 @@ worker_count() {
   return 0
 }
 
-# Starts the Postgres services with make, unless they come from outside (TEST_DATABASE_URL set)
-# or Docker is missing; in both cases a note on stderr says why nothing was started.
+# Starts the Postgres of this worktree's environment (scripts/dev-env.sh), unless it comes from
+# outside (TEST_DATABASE_URL set) or Docker is missing; in both cases a note on stderr says why nothing was started.
 start_services() {
   if [ -n "${TEST_DATABASE_URL:-}" ]; then
     echo "verify: TEST_DATABASE_URL is set, not starting services" >&2
@@ -70,6 +70,10 @@ start_services() {
     return 0
   fi
   make services
+  # The environment of this worktree: its Postgres port and test database name (#768)
+  if [ -f scripts/dev-env.sh ]; then
+    eval "$(cat ".data/$(sh scripts/dev-env.sh name)/env")"
+  fi
   return 0
 }
 

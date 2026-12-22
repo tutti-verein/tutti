@@ -17,14 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
-from tutti.models import CommitteeItem, CommitteeSection, CommitteeTask, CommitteeTaskStatus
+from tutti.models import CommitteeTask, CommitteeTaskStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, CommitteeWriteAccess
 from tutti.modules.ausschuss.appointment_routes import back_to
 from tutti.modules.ausschuss.common import CommitteeError, Person
@@ -36,6 +35,7 @@ from tutti.modules.ausschuss.tasks import (
     TASK_STATUS_LABELS,
     AssigneeValues,
     TaskValues,
+    appointments_item_id,
     create_task,
     delete_task,
     set_task_status,
@@ -282,24 +282,13 @@ def task_from_appointment_route(
     :raises HTTPException: 404 for an appointment of another group.
     """
     from tutti.modules.ausschuss.appointment_views import task_title_for
-    from tutti.modules.ausschuss.snapshot import BLOCK_APPOINTMENTS
 
     target = back_to(ctx, form.return_to, meeting_path(ctx, meeting))
     try:
         appointment = appointment_in_group(db, ctx.group, appointment_id)
     except LookupError:
         raise not_found() from None
-    item_id = db.scalar(
-        select(CommitteeItem.id)
-        .join(CommitteeSection, CommitteeSection.id == CommitteeItem.section_id)
-        .where(
-            CommitteeSection.meeting_id == meeting.id,
-            CommitteeSection.blocks.contains([BLOCK_APPOINTMENTS]),
-            CommitteeItem.confidential.is_(False),
-        )
-        .order_by(CommitteeSection.position, CommitteeItem.position, CommitteeItem.id)
-        .limit(1)
-    )
+    item_id = appointments_item_id(db, meeting)
     try:
         create_task(
             db,

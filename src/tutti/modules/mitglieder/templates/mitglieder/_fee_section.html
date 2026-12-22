@@ -1,0 +1,58 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Section "Beiträge und Bankdaten" of the master sheet (#719), only included with the fees right (can_fees). Receives
+   ``person``, ``base``, ``fee_rows`` (PersonFeeRow), ``bank`` (RegisterBankAccount or none), ``bank_available`` (the key of
+   the bank data is set), ``mandate_state`` (MandateState), ``mandate_labels``, ``method_labels``, ``rhythm_labels`` and
+   ``fee_suggested`` (kinds that suit by age or status). The IBAN is never rendered, only its hint. #}
+<section class="nw-section" id="beitraege" aria-labelledby="fees-heading">
+  <div class="nw-section-head">
+    <h2 id="fees-heading">{{ _("Beiträge und Bankdaten") }}</h2>
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#fee-add-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Beitrag hinzufügen") }}</button>
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#bank-modal"><i class="bi bi-bank" aria-hidden="true"></i> {{ _("Bankdaten") }}</button>
+    </div>
+  </div>
+  {% if fee_suggested and not fee_rows %}
+  <p class="nw-muted small">{{ _("Passend nach Alter oder Status: %(names)s", names=fee_suggested | map(attribute="name") | join(", ")) }}</p>
+  {% endif %}
+  {% if fee_rows %}
+  <ul class="nw-list">
+    {% for row in fee_rows %}
+    {% set entry = row.entry %}
+    <li class="nw-row" id="fee-{{ entry.id }}">
+      <div class="nw-grow">
+        <strong>{{ row.kind.name }}</strong>
+        {% if entry.exempt %}<span class="nw-badge ms-1">{{ _("beitragsfrei") }}</span>{% endif %}
+        <small class="d-block nw-muted">
+          {{ ("%.2f" | format(row.amount)).replace(".", ",") }} € · {{ rhythm_labels[row.kind.rhythm] }}
+          · {{ entry.valid_from.strftime("%d.%m.%Y") }}{% if entry.valid_to %} – {{ entry.valid_to.strftime("%d.%m.%Y") }}{% else %} {{ _("laufend") }}{% endif %}
+          {% if row.payer %} · {{ _("zahlt: %(name)s", name=row.payer.first_name ~ " " ~ row.payer.last_name) }}{% endif %}
+          {% if entry.remark %} · {{ entry.remark }}{% endif %}
+        </small>
+      </div>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#fee-edit-{{ entry.id }}" aria-label="{{ _('%(name)s bearbeiten', name=row.kind.name) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#fee-delete-{{ entry.id }}" aria-label="{{ _('%(name)s entfernen', name=row.kind.name) }}" title="{{ _('Entfernen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Beiträge zugeordnet.") }}</p>
+  {% endif %}
+  <h3 class="fs-6 mt-3">{{ _("Bankdaten") }}</h3>
+  {% if not bank_available %}
+  <div class="alert alert-warning" role="alert"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Die Bankdaten sind gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY. Die Zahlungsart lässt sich ändern, die IBAN nicht.") }}</div>
+  {% endif %}
+  {% if bank %}
+  <dl class="nw-facts nw-facts-stacked">
+    {{ fact(_("Zahlungsart"), method_labels[bank.payment_method]) }}
+    {{ fact(_("IBAN"), bank.iban_hint if bank.iban_token else "") }}
+    {{ fact(_("BIC"), bank.bic) }}
+    {{ fact(_("Kontoinhaber"), bank.holder_name) }}
+    {{ fact(_("Mandatsreferenz"), bank.mandate_reference or "") }}
+    {{ fact(_("Mandat unterschrieben"), bank.mandate_date.strftime("%d.%m.%Y") if bank.mandate_date else "") }}
+    {{ fact(_("Mandat zuletzt benutzt"), bank.mandate_last_used.strftime("%d.%m.%Y") if bank.mandate_last_used else "") }}
+    {{ fact(_("Mandat"), mandate_labels[mandate_state]) }}
+  </dl>
+  {% else %}
+  <p class="nw-muted">{{ _("Keine Bankdaten gespeichert.") }}</p>
+  {% endif %}
+</section>

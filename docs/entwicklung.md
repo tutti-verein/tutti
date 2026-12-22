@@ -7,7 +7,7 @@ cp .env.example .env
 make dev
 ```
 
-`make dev` startet Postgres und Dex in Docker, führt die Migrationen aus und startet die App auf <http://localhost:8000>. Dex ersetzt lokal PocketID, die Testnutzer und ihre Gruppen stehen in [dev/dex.yaml](../dev/dex.yaml). `admin@tutti.test` ist App-Admin und nach `make seed` in allen Demo-Gruppen Mitglied (Beispielstadt, Musterhausen und die englische Exampleton Community Band), `editor@tutti.test` ist Notenwart in der Stadtkapelle Beispielstadt.
+`make dev` startet Postgres und Dex in Docker, führt die Migrationen aus und startet die App auf <http://localhost:8000> (ist der Port belegt, nimmt es den nächsten freien bis 8019 und nennt ihn beim Start, siehe [Mehrere Umgebungen](#mehrere-umgebungen-je-worktree)). Dex ersetzt lokal PocketID, die Testnutzer und ihre Gruppen stehen in [dev/dex.yaml](../dev/dex.yaml). `admin@tutti.test` ist App-Admin und nach `make seed` in allen Demo-Gruppen Mitglied (Beispielstadt, Musterhausen und die englische Exampleton Community Band), `editor@tutti.test` ist Notenwart in der Stadtkapelle Beispielstadt.
 
 | Befehl | Zweck |
 |---|---|
@@ -18,6 +18,7 @@ make dev
 | `sh scripts/verify.sh` | Vollständige Prüfung: Dienste starten, `make lint`, ganze Suite parallel |
 | `sh scripts/verify.sh --quick` | Schnelle Prüfung: ruff auf den geänderten Python-Dateien und nur die dazugehörigen Tests; bei Änderungen an Test-Helfern, Modellen, Konfiguration oder Abhängigkeiten zusätzlich ein kleiner fester Rauchtest (`tests/test_app.py`, bei einem Modell auch die Tests seines Moduls), nie die ganze Suite (`--list` zeigt nur die Auswahl). Dienste startet das Skript nur ohne `TEST_DATABASE_URL` und mit Docker, die Worker-Zahl setzt `VERIFY_WORKERS` (Standard: bis 8, im Container höchstens 2) |
 | `make api-schema` | OpenAPI-Schema der API neu erzeugen |
+| `make down` / `make clean` | Postgres dieser Umgebung stoppen, Daten bleiben / dazu die Daten unter `.data/<umgebung>/` löschen (Dex läuft weiter) |
 
 Die Tests legen ihre Datenbank aus `template0` an. Sie laufen deshalb auch auf einem alten lokalen Datenverzeichnis, das noch mit dem Debian-Image angelegt wurde und jetzt im Alpine-Image läuft. Die Dev-Datenbank selbst sortiert Text danach unter Umständen anders, `ALTER DATABASE … REFRESH COLLATION VERSION` beseitigt die Warnung. Ein frisches Datenverzeichnis mit `make seed` ist der sichere Weg.
 
@@ -34,6 +35,22 @@ Entwickelt wird in einem privaten Repository nach Git Flow (`feature/*` von `dev
 Die Release-Notes gruppiert `scripts/release_notes.sh` nach den Labels des Pull Requests (ersatzweise des verknüpften Issues): `Compat/Breaking`, `Kind/Security`, `Kind/Feature`, `Kind/Enhancement`, `Kind/Bug`, `Kind/Documentation`, `Kind/Testing`. Ohne Label landet eine Änderung unter „Other“. Setze deshalb `Kind/*` und bei nicht rückwärtskompatiblen Änderungen `Compat/Breaking`; bei Letzterem nennen die Release-Notes des privaten Repositorys zusätzlich den ersten Absatz der PR-Beschreibung (unter „Warum“), auf GitHub steht nur der Titel.
 
 Echte Noten gehören nicht in dieses Repository, sie sind urheberrechtlich geschützt. Tests arbeiten mit synthetischen PDFs, Beispiele mit erfundenen Vereinen. Neue Abhängigkeiten müssen AGPL-kompatibel sein, `make lint` prüft das gegen [scripts/lint.sh](../scripts/lint.sh).
+
+## Mehrere Umgebungen je Worktree
+
+Jeder Worktree ist eine eigene Umgebung (#768), so stören sich parallele Läufe nicht (mehrere Agents, `make dev`, `make test` und `make screenshots` gleichzeitig). Den Namen liefert `TUTTI_ENV`, sonst der Ordnername des Worktrees (`sh scripts/dev-env.sh name` zeigt ihn). `make dev`, `seed`, `migrate`, `test` und `screenshots` rufen dafür `scripts/dev-env.sh run` auf, das fehlende Teile startet und die Werte setzt:
+
+- **Postgres je Umgebung:** eigenes Compose-Projekt `tutti-<umgebung>` mit eigenem Netz, eigene Daten unter `.data/<umgebung>/pgdata` (Uploads unter `.data/<umgebung>/pdfs`). Der Host-Port wird von Docker frei vergeben (`127.0.0.1::5432`) und mit `docker compose port db 5432` gelesen, `DATABASE_URL` zeigt darauf. Das Netz ist ein eigenes Bridge-Netz und nicht `internal`, weil ein veröffentlichter Port an einem internen Netz nicht vom Host erreichbar wäre; erreichbar ist der Port nur über 127.0.0.1.
+- **Test-Datenbank mit dem Namen der Umgebung:** `TEST_DATABASE_URL` endet auf `<POSTGRES_DB>_test_<umgebung>` (die xdist-Worker hängen `_gw0` … an), zwei Läufe gegen denselben Postgres löschen sich nicht.
+- **App je Umgebung:** der erste freie Port von 8000 bis 8019 (`APP_PORT`, `BASE_URL`), er bleibt in `.data/<umgebung>/app-port` stehen.
+- **Dex geteilt:** ein Stack `tutti-dex` (`compose.dex.yaml`, Port 5556), von der ersten Umgebung gestartet und von allen genutzt. `dev/dex.yaml` führt für jeden App-Port von 8000 bis 8019 eine Callback-URL auf, ein Login geht in jeder Umgebung. `make dex` startet ihn allein, `sh scripts/dev-env.sh dex-down` beendet ihn für alle. Ein laufender Dex wird nie neu erzeugt (er hält Sitzungen im Speicher); nach einer Änderung an `dev/dex.yaml` oder wenn der Worktree gelöscht wurde, der ihn gestartet hat, hilft `dex-down` und ein neuer Start.
+- **Aufräumen:** `make down` stoppt nur den Postgres dieser Umgebung, `make clean` löscht zusätzlich ihre Daten. Die Werte der Umgebung stehen in `.data/<umgebung>/env` und gehen einer `.env` vor.
+
+**Mehrere Umgebungen im selben Browser:** Cookies gelten je Host und nicht je Port, alle Umgebungen laufen auf `localhost`. Ein Login in einer zweiten Umgebung ersetzt die Sitzung der ersten. Wer in zwei Umgebungen gleichzeitig angemeldet sein will, nimmt je Umgebung ein eigenes Browser-Profil oder ein privates Fenster.
+
+**Umstieg von der alten Einrichtung:** Ein noch laufender alter Stack (Projekt `tutti`, Port 5433, Dex auf 5556) hält Ports belegt: vorher `docker compose -f compose.yaml -f compose.dev.yaml down`. Die alten Daten unter `.data/pgdata` nutzt keine Umgebung mehr (ein frisches `make seed` legt sie neu an, oder das Verzeichnis nach `.data/<umgebung>/pgdata` verschieben). Auf Port 5433 lauscht nichts mehr: `uv run pytest` ohne `make test` braucht `TEST_DATABASE_URL`, etwa aus `.data/<umgebung>/env`.
+
+`sh scripts/verify.sh` startet die Umgebung des Worktrees ebenfalls (nur ohne gesetzte `TEST_DATABASE_URL`). Die CI bleibt unverändert, sie hat ihren eigenen Postgres.
 
 ## Trefferquote der Stimmenerkennung messen
 
@@ -111,12 +128,29 @@ make screenshots ARGS="--only noten"  # einzelne Motive
 
 Das Skript `scripts/screenshots.py` legt eine Wegwerf-Datenbank auf dem Postgres aus `TEST_DATABASE_URL` an (oder `--database-url`, `DATABASE_URL` wird nie benutzt), seedet die erfundenen Gruppen, startet die App und nimmt jedes Motiv hell und dunkel auf. Voraussetzungen: uv und ein vorhandenes Chromium (Pfad in `CHROMIUM`, sonst auf dem `PATH` oder unter `PLAYWRIGHT_BROWSERS_PATH`), Playwright selbst kommt über die Gruppe `screenshots`. Die Motive stehen in `MOTIFS`, ein neues Motiv braucht dort einen Eintrag und das Bild. Wer eine abgebildete Seite oder die Seitenleiste ändert, nimmt die Bilder im selben PR neu auf.
 
+Den Speicher eines Browser-Tabs (JS-Heap, DOM-Knoten, Listener, Wachstum über viele Seitenwechsel und htmx-Tausche) misst `scripts/measure_browser_memory.py`, dieselbe Messung mit Grenzen ist `tests/test_browser_memory.py` (`uv run --group screenshots pytest tests/test_browser_memory.py`, ohne Playwright übersprungen). Verfahren, Messwerte und Grenzen: [Speicher eines Browser-Tabs](architektur/browser-speicher.md).
+
 ## Tests
 
-Tests laufen gegen Postgres: `TEST_DATABASE_URL` (im Sitzungs-Container gesetzt), sonst die Datenbank aus
-`make dev`. Jeder xdist-Worker bekommt eine eigene Datenbank (`<name>_gw0` …), jeder Test eine Transaktion, die
+Tests laufen gegen Postgres: `TEST_DATABASE_URL` (im Sitzungs-Container gesetzt), sonst die Datenbank der
+Umgebung des Worktrees (`make test`, siehe [Mehrere Umgebungen](#mehrere-umgebungen-je-worktree)). Jeder xdist-Worker bekommt eine eigene Datenbank (`<name>_gw0` …), jeder Test eine Transaktion, die
 zurückgerollt wird. Tesseract fehlt im Sitzungs-Container, dort prüft ein Ersatz-Leser die Logik, die Tests mit
 dem echten Programm werden übersprungen.
+
+**Browser-Tests laufen nur lokal (#892).** Die Tests mit Playwright und Chromium (`tests/test_*_browser.py`,
+`tests/test_browser_memory.py`: Buttons auf dem Handy, Druckspalten, Protokoll, Modal-Wiederholung, Speicher eines
+Tabs) werden in der CI übersprungen, ihre Meldung lautet „Playwright is not installed (dependency group
+screenshots)“. Das ist bewusst so entschieden: Der Testjob installiert die Gruppe `screenshots` nicht, und das
+Job-Image hat kein Chromium. Ein eigener Job würde Image, Laufzeit und Last der Runner erhöhen. Wer die Oberfläche
+ändert, die diese Tests prüfen, lässt sie deshalb vor dem PR lokal laufen und nennt das Ergebnis im PR:
+
+```sh
+uv run --group screenshots pytest -q tests/*_browser.py tests/test_browser_memory.py
+```
+
+Voraussetzung ist ein vorhandenes Chromium (Pfad in `CHROMIUM`, sonst auf dem `PATH` oder unter
+`PLAYWRIGHT_BROWSERS_PATH`, wie bei den [Screenshots](#screenshots)). Im Sitzungs-Container ist es vorhanden. Ohne
+Chromium bleiben die Tests übersprungen und melden keinen Fehler.
 
 Helfer für Tests: Fixtures `db_session`, `settings`, `app`, `client` in `tests/conftest.py`; Fabriken
 `make_user`, `make_group`, `add_member(…, Role.EDITOR)` (gibt standardmäßig alle Standardrollen, `extra_roles=()` nur Notenwart, `extra_roles=("board",)` Vorstand), `make_score_set`, `make_setlist`, `add_piece_entry`, `make_inventory_item(db, group, name, area=…, number=…, quantity=…, details=…)` in
@@ -178,7 +212,7 @@ Die Suite wächst mit jedem Modul, und die CI wartet auf sie (der CI-Job `test`)
 **Auslöser.** Eine Analyse ist fällig, wenn eines von beidem eintritt, je nachdem, was zuerst kommt:
 
 - seit der letzten Analyse sind 250 oder mehr Testfunktionen dazugekommen, oder
-- der pytest-Schritt im Job `test` läuft länger als 10 Minuten (die CI gibt dann die Warnung `pytest took … s` aus, der Lauf bleibt grün).
+- der pytest-Schritt im Job `test` läuft länger als 15 Minuten (900 s). Das ist die eigene Grenze dieses Repos seit #891: Auch nach der Analyse liegt die Suite über den allgemeinen 10 Minuten. Die CI warnt noch ab 600 s mit `pytest took … s` (#1002), der Lauf bleibt grün.
 
 **Zählen.** Die Zahl der Testfunktionen ermittelt dieser Befehl im Repo-Stamm, er zählt synchrone und asynchrone Funktionen:
 
@@ -190,13 +224,22 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 | Wert | Stand der letzten Analyse |
 |---|---|
-| Datum | 14.12.2026 (Analyse #781) |
-| Testfunktionen | 6.398 in 325 Dateien unter `tests/` |
-| Gesammelte Tests (mit Parametrisierung) | 17.441 (17.360 bestanden, 81 übersprungen) |
-| Laufzeit des Jobs `test` | pytest 524 s (8:44 Minuten) mit 8 Workern in der CI (Lauf auf PR #880); vor der Analyse 655 bis 708 s, mit Warnung über 10 Minuten |
-| Langsamste Tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` rund 50 s; Aufbau des Demo-Seeds in `test_seed.py` rund 37 s (einmal je Lauf); drei Tests in `test_factory_reset.py` je 15 bis 17 s; Aufbau in `test_loadtest_small_seed.py` rund 16 s; `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` und `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` je rund 14,5 s; Aufbau der Welt der Routen-Sweeps rund 15 s je Gruppe |
+| Datum | 21.12.2026 (Analyse #891) |
+| Testfunktionen | 7.316 in 414 Dateien unter `tests/` |
+| Gesammelte Tests (mit Parametrisierung) | 21.160 (21.064 bestanden, 96 übersprungen) |
+| Laufzeit des Jobs `test` | pytest 699 s (11:39 Minuten) mit 8 Workern in der CI, Job 13:32 Minuten (Lauf auf PR #1000 ohne parallele Last); vor der Analyse 733 bis 843 s. Laufen zwei Jobs gleichzeitig, dauert es auch danach über 800 s |
+| Langsamste Tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` rund 44 s; Aufbau des Demo-Seeds in `test_seed.py` rund 34 s (einmal je Lauf); drei Tests in `test_factory_reset.py` je 10 bis 18 s (Neuaufbau des Schemas gehört zum Test); Aufbau der Welt der Routen-Sweeps rund 15 s je Gruppe; `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` 16 s, `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` 14 s; Aufbau in `test_loadtest_small_seed.py` 11 s (lokale Messung mit 2 Workern unter Last, Zeiten daher höher als in der CI) |
 
 **Ergebnis der Analyse #781.** Die Laufzeit sank durch fünf Änderungen: Der Seed entsteht in den Tests nur noch einmal (#876), die Routen-Sweeps teilen sich eine App mit zwischengespeichertem Schlüssel statt je Test eine neue (#877), PDFs nutzen gemessene Schriftbreiten (#878), die Testdatenbanken laufen mit `synchronous_commit = off` (#879), und xdist-Gruppen verteilen die Arbeit mit `--dist loadgroup` (#880). Gruppen brauchen pytest-xdist ab 3.9: Mit 3.8 hängte xdist die Gruppe an ein Attribut, das pytest 9 nicht mehr liest, und verteilte jede Gruppe wieder auf alle Worker.
+
+**Ergebnis der Analyse #891.** Die Messung (21.033 Tests, `--durations=80`) zeigt keinen einzelnen Ausreißer: Die 80 langsamsten Aufrufe machen rund 700 s von rund 4.000 CPU-Sekunden aus. Die Zeit verteilt sich auf 21.000 Tests, deshalb wächst die Laufzeit mit der Zahl der Tests (rund 0,04 s je Test bei 8 Workern). Gefunden und behoben wurden vier Wiederholungen derselben Arbeit. Der Gewinn in der CI ist klein (699 s statt mindestens 733 s) und liegt unter der Schwankung durch parallele Läufe:
+
+- **Migrationstests.** Jeder der rund 50 Tests in `test_migration_*.py` migrierte eine leere Datenbank bis zur Revision davor (5 bis 6 s). Jetzt baut der erste Test einer Datei diesen Stand einmal als Vorlage-Datenbank, alle weiteren kopieren sie (unter 1 s). Die Tests einer Datei laufen dazu in einer xdist-Gruppe auf einem Worker (`cached_migration_start` in `tests/conftest.py`).
+- **Tests mit eigener Datenbank.** `test_factory_reset.py` migrierte für fünf Tests je eine neue Datenbank auf den neuesten Stand (6 s). Jetzt kopiert `recreate_migrated_database` eine einmal gebaute Vorlage, die fünf Tests laufen dazu in einer xdist-Gruppe. Jede Datei löscht ihre Vorlagen am Ende (`drop_migration_templates`).
+- **OpenAPI-Schema.** Fünf Tests in drei Dateien erzeugten je das Schema der App (6 bis 8 s), weil der Cache der App vor jedem Test zurückgesetzt wird. `openapi_paths` in `tests/test_mcp_api_coverage.py` baut es einmal, die fünf Tests laufen dazu in einer xdist-Gruppe.
+- **Übersetzungen.** Die zwei Katalog-Tests in `test_i18n.py` lasen je das ganze Paket (8 s), jetzt teilen sie das Ergebnis, auch sie in einer xdist-Gruppe.
+
+Nicht geändert: Die langsamsten Einzeltests (`test_demo`, Aufbau des Seeds, Neuaufbau in `test_factory_reset`) prüfen genau den teuren Weg, ein Ersatz würde Abdeckung kosten. Die CI braucht außerdem rund zwei Minuten zwischen Lint und der ersten pytest-Ausgabe, die das Log nicht zuordnet (Forgejo markiert keine Schritte). Vermutlich sind es der Start der 8 Worker mit je eigener Sammlung der 21.000 Tests (lokal rund 11 s je Worker) und der Aufbau je einer Datenbank; ob das stimmt, lässt sich nur mit Zeitstempeln im Workflow prüfen. Der größere Hebel ist vermutlich die Zahl der Worker: Die 8 stammen aus einer Messung mit 1.433 Tests, der Runner hat 32 CPUs (beides #1002).
 
 **Inhalt der Analyse.**
 

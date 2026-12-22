@@ -36,9 +36,21 @@ API_GROUP_PREFIX = "/api/v1/g/{slug}"
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file or receipt, no rendered page)
 ROUTES_WITHOUT_DATA = {
+    # The sample export of one module has no ZIP in the store (#924)
+    "/api/v1/g/{slug}/export/{module}/{module_export_id}/download",
+    # The sample synonym is a standard one; a group deletes only synonyms of its own account (#920)
+    "/api/v1/g/{slug}/instruments/{instrument_id}/synonyms/{synonym_id}",
     # Signing and verifying (#756) need closed minutes, as on the web; the sample meeting is not
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures",
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/verify",
+    # The members get the minutes PDF of a general meeting only once they are closed (#971)
+    "/api/v1/g/{slug}/committee/assemblies/{meeting_id}/minutes.pdf",
+    # The sample person of the card index has no photo (#716)
+    "/api/v1/g/{slug}/register/people/{person_id}/photo",
+    # The sample honour has no certificate in the store (#717)
+    "/api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate",
+    # The sample qualification has no proof in the store (#718)
+    "/api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof",
     "/api/v1/g/{slug}/scores/{score_set_id}/files/{file_id}",
     "/api/v1/g/{slug}/scores/{score_set_id}/receipt",
     "/api/v1/g/{slug}/imports/{job_id}/pages/{page}/preview.png",
@@ -74,6 +86,14 @@ MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/overview/preferences",
     # Own answer to a committee meeting (#594): the entry hangs on the membership
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me",
+    # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show
+    "/api/v1/g/{slug}/register/me",
+    # Leaving the group (#919): only a real member can leave
+    "/api/v1/g/{slug}/leave",
+    # Personal settings (#922): start group, own instruments and score columns hang on the user
+    # and the own membership, the recording links of the folder on the user
+    "/api/v1/g/{slug}/profile",
+    "/api/v1/g/{slug}/folder/recordings",
 )
 API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/ping",
@@ -95,6 +115,28 @@ API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/me/calendar",
     "/api/v1/me/calendar/kinds",
     "/api/v1/accounts",
+    # The shared instrument list for the app admin (#920): 403 for everyone else
+    "/api/v1/admin/instruments",
+    "/api/v1/admin/instruments/order",
+    "/api/v1/admin/instruments/{instrument_id}",
+    "/api/v1/admin/instruments/{instrument_id}/move",
+    "/api/v1/admin/instruments/{instrument_id}/synonyms",
+    "/api/v1/admin/instruments/{instrument_id}/synonyms/{synonym_id}",
+    # The app administration (#921): accounts, groups, quotas, catalog; 403 for everyone else
+    "/api/v1/admin/accounts",
+    "/api/v1/admin/accounts/import",
+    "/api/v1/admin/accounts/{account_id}",
+    "/api/v1/admin/accounts/{account_id}/groups",
+    "/api/v1/admin/accounts/{account_id}/owners",
+    "/api/v1/admin/accounts/{account_id}/owners/{user_id}",
+    "/api/v1/admin/accounts/{account_id}/quota",
+    "/api/v1/admin/groups",
+    "/api/v1/admin/stats",
+    "/api/v1/admin/general",
+    "/api/v1/admin/quota-profiles",
+    "/api/v1/admin/quota-profiles/{profile_id}",
+    "/api/v1/admin/catalog",
+    "/api/v1/admin/catalog/{piece_id}",
     "/api/v1/accounts/{account_id}/stats",
     "/api/v1/accounts/{account_id}/exports",
     "/api/v1/accounts/{account_id}/exports/{export_id}/download",
@@ -105,6 +147,11 @@ API_ROUTES_OUTSIDE_GROUPS = {
 # (the shop list, ``modules.may_manage_shops``); a plain member gets the listed status
 API_ROUTES_WITH_CUSTOM_CHECK = {
     ("PUT", "/api/v1/g/{slug}/shops"): 403,
+    # The export of a part asks for the setup right of that module (#924), looked up by the key
+    # in the path; a plain member holds none
+    ("GET", "/api/v1/g/{slug}/export/{module}"): 403,
+    ("POST", "/api/v1/g/{slug}/export/{module}"): 403,
+    ("GET", "/api/v1/g/{slug}/export/{module}/{module_export_id}/download"): 403,
 }
 
 

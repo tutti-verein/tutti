@@ -1,0 +1,62 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Migration as a Helm hook: runs "alembic upgrade head" once before install and before every
+upgrade, before Helm touches the Deployments. A failed migration stops the upgrade and the old
+pods keep running. Hook objects are not part of the release, so the job uses the default
+ServiceAccount without a token instead of the one the chart creates later.
+*/ -}}
+{{- if .Values.migration.enabled }}
+{{- include "tutti.validate" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "tutti.fullname" . }}-migrate
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    # The previous job goes before a new one starts; a successful one is removed at once, a
+    # failed one stays for "kubectl logs"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "tutti.selectorLabels" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      # A failed run is retried as a new pod (backoffLimit), so its log stays readable
+      restartPolicy: Never
+      # Alembic needs no Kubernetes API
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "tutti.image" . }}
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          command: ["sh", "scripts/start.sh", "migrate"]
+          env:
+            {{- include "tutti.env" (dict "root" . "importWorker" false) | nindent 12 }}
+          envFrom:
+            {{- include "tutti.envFrom" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

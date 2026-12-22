@@ -1,0 +1,42 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Log of the access to bank data (bank_log_page in privacy_routes.py, #724). Receives ``base`` and ``log``
+   (bank_log.LogPage). It shows who, which person (by number), what and when; never a bank value. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Zugriffe auf Bankdaten") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Zugriffe auf Bankdaten") }}</h1>
+    <p>{{ _("Wer die Bankdaten einer Person angesehen, geändert oder in eine Auskunft übernommen hat. Die Daten selbst stehen hier nicht.") }}</p>
+  </div>
+</div>
+
+{% if log.rows %}
+<ol class="nw-list">
+  {% for row in log.rows %}
+  <li class="nw-row">
+    <div class="nw-grow">
+      <strong>{{ row.user_name or _("Unbekannt") }}</strong>
+      <small class="d-block nw-muted">
+        {% if row.action == "view" %}{{ _("hat die Bankdaten angesehen") }}{% elif row.action == "change" %}{{ _("hat die Bankdaten geändert") }}{% elif row.action == "delete" %}{{ _("hat die Bankdaten gelöscht") }}{% else %}{{ _("hat die Bankdaten in eine Auskunft übernommen") }}{% endif %}
+        {% if row.member_number %}· {{ _("Mitglied Nr. %(number)s", number=row.member_number) }} {% endif %}· {{ row.at | datetime_de }}
+      </small>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% if log.pages > 1 %}
+<nav class="nw-actions" aria-label="{{ _('Seiten') }}">
+  {% if log.page > 1 %}<a class="btn btn-outline-secondary" href="{{ base }}?page={{ log.page - 1 }}">{{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-muted">{{ _("Seite %(page)s von %(pages)s", page=log.page, pages=log.pages) }}</span>
+  {% if log.page < log.pages %}<a class="btn btn-outline-secondary" href="{{ base }}?page={{ log.page + 1 }}">{{ _("Weiter") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-journal-text" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Zugriffe.") }}</strong>
+  <p>{{ _("Sobald jemand Bankdaten ansieht oder ändert, steht es hier.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

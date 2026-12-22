@@ -15,7 +15,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from tests.factories import make_committee_item, make_committee_meeting, make_group
+from tests.factories import (
+    make_committee_item,
+    make_committee_meeting,
+    make_committee_topic,
+    make_group,
+)
 from tests.test_ausschuss_meeting_pages import (
     SECRET,
     sign_in,
@@ -33,6 +38,7 @@ from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, RELEASE, WRITE
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.items import save_result
 from tutti.modules.ausschuss.meetings import add_section
+from tutti.modules.ausschuss.responsibles import set_topic_responsibles
 from tutti.modules.ausschuss.tasks import TaskValues, create_task
 
 BASE = "/g/beispiel/committee/meetings"
@@ -540,3 +546,116 @@ def test_page_of_a_meeting_without_items_answers_200(
     db_session.commit()
     sign_in(client, settings, db_session, group, READ, WRITE)
     assert client.get(f"{BASE}/{empty.id}/minutes").status_code == 200
+
+
+def three_items(db: Session, group: Group) -> tuple[CommitteeMeeting, list[CommitteeItem]]:
+    """Creates a running meeting with three items in one section.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: The meeting and its items in order.
+    """
+    meeting = make_committee_meeting(db, group, date(2027, 6, 9), title="Sitzung Juni")
+    section = add_section(db, group, meeting, name="Vorstand")
+    items = [make_committee_item(db, group, section, title) for title in ("Eins", "Zwei", "Drei")]
+    meeting.status = MeetingStatus.RUNNING
+    db.commit()
+    return meeting, items
+
+
+def test_page_shows_progress_outline_and_save_and_continue(
+    writer: TestClient, db_session: Session, group: Group
+) -> None:
+    """The running page counts the items with a result and offers "Speichern und weiter" (#946)."""
+    meeting, items = three_items(db_session, group)
+    save_result(
+        db_session, group, items[0], "Erledigt.", items[0].version, None, can_confidential=False
+    )
+    db_session.commit()
+    page = writer.get(f"{BASE}/{meeting.id}/minutes").text
+    assert "1 von 3 Punkten mit Ergebnis" in page
+    assert page.count("data-save-next") == 3
+    assert "Speichern und weiter" in page
+    assert page.count("data-done") == 1
+
+
+def test_save_and_continue_without_javascript_goes_to_the_next_open_item(
+    writer: TestClient, db_session: Session, group: Group
+) -> None:
+    """The redirect skips items that already have a result and ends at the closing section."""
+    meeting, items = three_items(db_session, group)
+    save_result(
+        db_session, group, items[1], "Schon da.", items[1].version, None, can_confidential=False
+    )
+    db_session.commit()
+    url = f"{BASE}/{meeting.id}/minutes/items/{items[0].id}"
+    first = writer.post(
+        url,
+        data={"result": "A", "version": str(items[0].version), "next": "1"},
+        follow_redirects=False,
+    )
+    assert first.status_code == 303
+    assert first.headers["location"].endswith(f"#item-{items[2].id}")
+
+    db_session.expire_all()
+    last = writer.post(
+        f"{BASE}/{meeting.id}/minutes/items/{items[2].id}",
+        data={"result": "C", "version": str(items[2].version), "next": "1"},
+        follow_redirects=False,
+    )
+    assert last.headers["location"].endswith("#abschluss")
+
+
+def test_plain_save_stays_on_the_item(
+    writer: TestClient, db_session: Session, group: Group
+) -> None:
+    """Without ``next`` the redirect points at the saved item."""
+    meeting, items = three_items(db_session, group)
+    answer = writer.post(
+        f"{BASE}/{meeting.id}/minutes/items/{items[0].id}",
+        data={"result": "A", "version": str(items[0].version)},
+        follow_redirects=False,
+    )
+    assert answer.headers["location"].endswith(f"#item-{items[0].id}")
+
+
+def test_responsibles_of_the_topic_show_on_the_meeting_and_the_minutes(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Who is responsible for the topic of an item shows next to the item (#946)."""
+    member = sign_in(client, settings, db_session, group, READ, WRITE)
+    meeting, items = three_items(db_session, group)
+    topic = make_committee_topic(db_session, group, "Probenraum")
+    set_topic_responsibles(db_session, group, topic, [member.id])
+    items[0].topic_id = topic.id
+    db_session.commit()
+    for path in (f"{BASE}/{meeting.id}", f"{BASE}/{meeting.id}/minutes"):
+        text = client.get(path).text
+        assert text.count("Zuständig: Person") == 1, path
+
+
+def test_save_and_continue_skips_confidential_items_and_hides_their_responsibles(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Without the right the redirect never points at a confidential item or its topic's people."""
+    member = sign_in(client, settings, db_session, group, READ, WRITE)
+    meeting, items = three_items(db_session, group)
+    section = db_session.get(CommitteeSection, items[0].section_id)
+    secret = make_committee_item(db_session, group, section, "Geheim", confidential=True)
+    topic = make_committee_topic(db_session, group, "Vertrauliches", confidential=True)
+    set_topic_responsibles(db_session, group, topic, [member.id])
+    secret.topic_id = topic.id
+    db_session.commit()
+    # Move the confidential item between the first and the second one
+    db_session.execute(
+        update(CommitteeItem).where(CommitteeItem.id == secret.id).values(position=1)
+    )
+    db_session.commit()
+    answer = client.post(
+        f"{BASE}/{meeting.id}/minutes/items/{items[0].id}",
+        data={"result": "A", "version": str(items[0].version), "next": "1"},
+        follow_redirects=False,
+    )
+    assert str(secret.id) not in answer.headers["location"]
+    assert answer.headers["location"].endswith(f"#item-{items[1].id}")
+    assert "Zuständig: Person" not in client.get(f"{BASE}/{meeting.id}/minutes").text

@@ -69,7 +69,7 @@ def register_import_tools(server: MCPServer, call: CallApi) -> None:
         the parts to an existing score set, and the parts with instrument_id, part, tuning and
         pages (discard drops one). Take the values from review_import. Nothing is saved on an
         error: 400 for invalid input or a taken archive number, 409 while the job is not
-        finished."""
+        finished. Confirming also completes the lineup of the score set with the new parts."""
         review = await call(ctx, group, "GET", f"{BASE}/{job_id}/review")
         body = dump(data)
         if dry_run:

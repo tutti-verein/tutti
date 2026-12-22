@@ -16,6 +16,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /links/{code}/qr` | Mitglied mit Recht der Art | Modul der Art |
 | `GET /labels/layouts` | angemeldet | Kern |
 | `GET /me` | angemeldet | Kern |
+| `PATCH /me` | angemeldet | Kern |
 | `GET /me/avatar` | angemeldet | Kern |
 | `PUT /me/avatar` | angemeldet | Kern |
 | `DELETE /me/avatar` | angemeldet | Kern |
@@ -25,6 +26,12 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `PUT /me/calendar/kinds` | angemeldet | Kern |
 | `DELETE /me/calendar` | angemeldet | Kern |
 | `GET /g/{slug}/ping` | Mitglied | Kern |
+| `PUT /g/{slug}/profile/start-group` | Mitglied | Kern |
+| `GET /g/{slug}/profile/instruments` | Mitglied | Kern |
+| `POST /g/{slug}/profile/instruments` | Mitglied | Kern |
+| `GET /g/{slug}/profile/instruments/options` | Mitglied | Kern |
+| `DELETE /g/{slug}/profile/instruments/{member_instrument_id}` | Mitglied | Kern |
+| `PUT /g/{slug}/profile/columns` | Mitglied | noten |
 | `GET /g/{slug}/overview` | Mitglied | Kern |
 | `GET /g/{slug}/mine/tasks` | Mitglied (404, wenn kein Modul Aufgaben gibt) | Kern |
 | `PUT /g/{slug}/overview/preferences` | Mitglied | Kern |
@@ -33,11 +40,59 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `POST /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Konto-Besitzer | Kern |
+| `GET /g/{slug}/export` | Mitglied mit Einrichtungs- und Leserecht eines Teils | Kern |
+| `GET /g/{slug}/export/{module}` | Mitglied mit Einrichtungs- und Leserecht des Teils | Teil `{module}` |
+| `POST /g/{slug}/export/{module}` | Mitglied mit Einrichtungs- und Leserecht des Teils | Teil `{module}` |
+| `GET /g/{slug}/export/{module}/{module_export_id}/download` | Mitglied mit Einrichtungs- und Leserecht des Teils | Teil `{module}` |
 | `PUT /g/{slug}/modules/order` | Gruppenverwalter | Kern |
 | `DELETE /g/{slug}/modules/order` | Gruppenverwalter | Kern |
+| `GET /g/{slug}/settings` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/settings` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/settings/slug` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/settings/modules` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/settings/logo` | Gruppenverwalter | Kern |
+| `DELETE /g/{slug}/settings/logo` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/settings/heading-font` | Gruppenverwalter | Kern |
+| `DELETE /g/{slug}/settings/heading-font` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/usage` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/stats` | Gruppenverwalter oder Mitglied mit Schreibrecht in einem Modul | Kern |
 | `GET /accounts/{account_id}/stats` | Konto-Besitzer | Kern |
+| `GET /g/{slug}/instruments` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `POST /g/{slug}/instruments` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `PUT /g/{slug}/instruments/order` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `POST /g/{slug}/instruments/{instrument_id}/move` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `PATCH /g/{slug}/instruments/{instrument_id}` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `POST /g/{slug}/instruments/{instrument_id}/synonyms` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `DELETE /g/{slug}/instruments/{instrument_id}/synonyms/{synonym_id}` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `GET /admin/instruments` | App-Admin | Kern |
+| `POST /admin/instruments` | App-Admin | Kern |
+| `PUT /admin/instruments/order` | App-Admin | Kern |
+| `POST /admin/instruments/{instrument_id}/move` | App-Admin | Kern |
+| `PATCH /admin/instruments/{instrument_id}` | App-Admin | Kern |
+| `DELETE /admin/instruments/{instrument_id}` | App-Admin | Kern |
+| `POST /admin/instruments/{instrument_id}/synonyms` | App-Admin | Kern |
+| `DELETE /admin/instruments/{instrument_id}/synonyms/{synonym_id}` | App-Admin | Kern |
+| `GET /admin/accounts` | App-Admin | Kern |
+| `GET /admin/accounts/{account_id}` | App-Admin | Kern |
+| `GET /admin/groups` | App-Admin | Kern |
+| `GET /admin/stats` | App-Admin | Kern |
+| `GET /admin/general` | App-Admin | Kern |
+| `POST /admin/accounts` | App-Admin | Kern |
+| `POST /admin/accounts/import` | App-Admin | Kern |
+| `PATCH /admin/accounts/{account_id}` | App-Admin | Kern |
+| `POST /admin/accounts/{account_id}/groups` | App-Admin | Kern |
+| `POST /admin/accounts/{account_id}/owners` | App-Admin | Kern |
+| `DELETE /admin/accounts/{account_id}/owners/{user_id}` | App-Admin | Kern |
+| `PUT /admin/accounts/{account_id}/quota` | App-Admin | Kern |
+| `POST /admin/groups` | App-Admin | Kern |
+| `GET /admin/quota-profiles` | App-Admin | Kern |
+| `POST /admin/quota-profiles` | App-Admin | Kern |
+| `PUT /admin/quota-profiles/{profile_id}` | App-Admin | Kern |
+| `DELETE /admin/quota-profiles/{profile_id}` | App-Admin | Kern |
+| `GET /admin/catalog` | App-Admin | Kern |
+| `POST /admin/catalog` | App-Admin | Kern |
+| `PUT /admin/catalog/{piece_id}` | App-Admin | Kern |
+| `DELETE /admin/catalog/{piece_id}` | App-Admin | Kern |
 | `GET /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/batch` | Mitglied mit Ausleihrecht der Art | Kern |
@@ -50,6 +105,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/loans/{loan_id}/extend` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/return` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/write-off` | Mitglied mit Ausleihrecht und dem Recht, das Objekt zu ändern | Kern |
+| `GET /g/{slug}/loans/{loan_id}/handover` | Mitglied mit Ausleihrecht der Art | Kern |
+| `POST /g/{slug}/loans/{loan_id}/handover` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loans/{loan_id}/slip` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loans/{loan_id}/receipt` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loan-terms` | Mitglied | Kern |
@@ -66,6 +123,13 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/roles/log` | Besitzer | Kern |
 | `GET /g/{slug}/members` | Besitzer | Kern |
 | `PUT /g/{slug}/members/{membership_id}/roles` | Besitzer | Kern |
+| `GET /g/{slug}/members/candidates` | Gruppenverwalter | Kern |
+| `POST /g/{slug}/members` | Gruppenverwalter (Rollen nur Besitzer) | Kern |
+| `DELETE /g/{slug}/members/{membership_id}` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/roles/{role_id}/members/{membership_id}` | Besitzer | Kern |
+| `DELETE /g/{slug}/roles/{role_id}/members/{membership_id}` | Besitzer | Kern |
+| `POST /g/{slug}/leave` | Mitglied | Kern |
+| `GET /g/{slug}/music/overview` | Mitglied mit `noten.lesen` | noten |
 | `GET /g/{slug}/scores` | Mitglied | noten |
 | `POST /g/{slug}/scores` | Notenwart | noten |
 | `POST /g/{slug}/scores/labels` | Notenwart | noten |
@@ -102,10 +166,16 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `PUT /g/{slug}/setlists/{setlist_id}` | Notenwart | noten |
 | `PUT /g/{slug}/setlists/{setlist_id}/recordings` | Notenwart | noten |
 | `DELETE /g/{slug}/setlists/{setlist_id}` | Notenwart | noten |
+| `GET /g/{slug}/setlists/{setlist_id}/share` | Notenwart | noten |
+| `PUT /g/{slug}/setlists/{setlist_id}/share` | Notenwart | noten |
+| `DELETE /g/{slug}/setlists/{setlist_id}/share` | Notenwart | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/played` | Notenwart | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/reopen` | Notenwart | noten |
+| `GET /g/{slug}/setlists/{setlist_id}/events` | Mitglied | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/events` | Notenwart | noten |
 | `GET /g/{slug}/setlists/{setlist_id}/gema.csv` | Notenwart | noten |
 | `GET /g/{slug}/setlists/{setlist_id}/toc` | Mitglied | noten |
+| `PUT /g/{slug}/folder/recordings` | Mitglied | noten |
 | `GET /g/{slug}/folder/{setlist_id}` | Mitglied | noten |
 | `GET /g/{slug}/folder/{setlist_id}/parts` | `noten.schreiben` | noten |
 | `GET /g/{slug}/folder/{setlist_id}/download` | Mitglied | noten |
@@ -123,6 +193,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/imports/{job_id}/review` | Notenwart | import |
 | `GET /g/{slug}/imports/{job_id}/pages/{page}/preview.png` | Notenwart | import |
 | `POST /g/{slug}/imports/{job_id}/confirm` | Notenwart | import |
+| `GET /g/{slug}/inventory/overview` | Mitglied mit `inventar.lesen` | inventar |
 | `GET /g/{slug}/inventory/items` | Mitglied mit `inventar.lesen` | inventar |
 | `GET /g/{slug}/inventory/items/by-number/{inventory_number}` | Mitglied mit `inventar.lesen` | inventar |
 | `GET /g/{slug}/inventory/export` | Mitglied mit `inventar.lesen` | inventar |
@@ -174,11 +245,14 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/inventory/import/analyze` | Mitglied mit `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/import/apply` | Mitglied mit `inventar.schreiben` | inventar |
 | `GET /g/{slug}/organisation/members` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/overview` | Mitglied mit `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/projects` | Mitglied mit `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects` | Mitglied mit `organisation.schreiben` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.lesen` | organisation |
 | `PATCH /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
 | `DELETE /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/events` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/events` | Mitglied mit `organisation.schreiben` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/committee` | Mitglied mit `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.schreiben` | organisation |
@@ -190,6 +264,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.lesen` | organisation |
 | `PATCH /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.schreiben` | organisation |
 | `DELETE /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/tasks/{task_id}/events` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/tasks/{task_id}/events` | Mitglied mit `organisation.schreiben` | organisation |
 | `POST /g/{slug}/organisation/tasks/{task_id}/done` | Mitglied mit `organisation.schreiben` | organisation |
 | `POST /g/{slug}/organisation/tasks/{task_id}/notes` | Mitglied mit `organisation.schreiben` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/milestones` | Mitglied mit `organisation.lesen` | organisation |
@@ -234,11 +310,15 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/organisation/helpers` | Mitglied mit `organisation.helfer` | organisation |
 | `POST /g/{slug}/organisation/helpers` | Mitglied mit `organisation.helfer` | organisation |
 | `POST /g/{slug}/organisation/helpers/from-members` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/register-candidates` | Mitglied mit `organisation.helfer` | organisation (und mitglieder) |
+| `POST /g/{slug}/organisation/helpers/from-register` | Mitglied mit `organisation.helfer` | organisation (und mitglieder) |
+| `POST /g/{slug}/organisation/helpers/import` | Mitglied mit `organisation.helfer` | organisation |
 | `GET /g/{slug}/organisation/helpers/settings` | Mitglied mit `organisation.helfer` | organisation |
 | `PATCH /g/{slug}/organisation/helpers/settings` | Mitglied mit `organisation.helfer` | organisation |
 | `GET /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
 | `PATCH /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
 | `DELETE /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `PUT /g/{slug}/organisation/helpers/{helper_id}/register-person` | Mitglied mit `organisation.helfer` | organisation (und mitglieder) |
 | `GET /g/{slug}/organisation/helpers/{helper_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
@@ -261,6 +341,10 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `DELETE /g/{slug}/organisation/shift-areas/{shift_area_id}` | Mitglied mit `organisation.schichten` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/info-sheet` | Mitglied mit `organisation.schichten` | organisation |
 | `PUT /g/{slug}/organisation/projects/{project_id}/info-sheet` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/projects/{project_id}/info-sheet` | Mitglied mit `organisation.schichten` | organisation |
+| `GET /g/{slug}/organisation/print-templates` | Mitglied mit `organisation.schichten` | organisation |
+| `PUT /g/{slug}/organisation/print-templates/{print_kind}` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/print-templates/{print_kind}` | Mitglied mit `organisation.schichten` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/info-sheets.pdf` | Mitglied mit `organisation.schichten` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/shift-plan/shifts` | Mitglied mit `organisation.schichten` | organisation |
 | `PATCH /g/{slug}/organisation/shifts/{shift_id}` | Mitglied mit `organisation.schichten` | organisation |
@@ -313,11 +397,15 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PATCH /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `DELETE /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/rubrics/{rubric_id}/events` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics/{rubric_id}/events` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/templates` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `POST /g/{slug}/committee/templates` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PATCH /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `DELETE /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/templates/{committee_template_id}/events` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/templates/{committee_template_id}/events` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `POST /g/{slug}/committee/templates/{committee_template_id}/copy` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `POST /g/{slug}/committee/templates/general-assembly-default` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/seats` | Mitglied mit `ausschuss.lesen` | ausschuss |
@@ -326,13 +414,18 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PATCH /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `DELETE /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/seats/{seat_id}/events` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/seats/{seat_id}/events` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/offices` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `POST /g/{slug}/committee/offices` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/offices/order` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `POST /g/{slug}/committee/offices/defaults` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/offices/history` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/offices/hints` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PATCH /g/{slug}/committee/offices/{office_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `DELETE /g/{slug}/committee/offices/{office_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/offices/{office_id}/events` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/offices/{office_id}/events` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/elections-due` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/office-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PUT /g/{slug}/committee/office-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
@@ -343,9 +436,13 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PATCH /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.freigeben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/events` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/events` | Mitglied mit `ausschuss.freigeben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/cancel` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/reinstate` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/save-as-template` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/sections` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/meetings/{meeting_id}/sections/{section_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/items` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `PATCH /g/{slug}/committee/items/{committee_item_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/items/{committee_item_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
@@ -366,6 +463,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/committee/meetings/{meeting_id}/status` | Mitglied mit `ausschuss.schreiben` (Abschluss und Wieder öffnen: `ausschuss.freigeben`) | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/checks` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/assembly` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/invitation` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/invitation.pdf` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/elections` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/elections` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/elections/prepare` | Mitglied mit `ausschuss.schreiben` | ausschuss |
@@ -390,6 +489,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `DELETE /g/{slug}/committee/appointments/{appointment_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `GET /g/{slug}/committee/birthdays` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `POST /g/{slug}/committee/birthdays` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/birthdays/register` | Mitglied mit `ausschuss.schreiben` und `mitglieder.lesen` | ausschuss |
+| `POST /g/{slug}/committee/birthdays/from-register` | wie `GET …/register` | ausschuss |
 | `PATCH /g/{slug}/committee/birthdays/{birthday_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/birthdays/{birthday_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `GET /g/{slug}/committee/tasks` | Mitglied mit `ausschuss.lesen` | ausschuss |
@@ -442,6 +543,115 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/committee/sync` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/assemblies` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/assemblies/{meeting_id}` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies/{meeting_id}/invitation` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies/{meeting_id}/invitation.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies/{meeting_id}/minutes.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/register` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/values` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/values` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `PUT /g/{slug}/register/values/order` | wie `POST` | mitglieder |
+| `PATCH /g/{slug}/register/values/{value_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/values/{value_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/fields` | Mitglied mit `mitglieder.lesen`; Felder mit Sichtbarkeit `bearbeiten` nur mit `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/fields` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `PUT /g/{slug}/register/fields/order` | wie `POST` | mitglieder |
+| `PATCH /g/{slug}/register/fields/{field_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/fields/{field_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/people` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/people` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}` | Mitglied mit `mitglieder.lesen`; `memo` nur mit `mitglieder.bearbeiten` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/sync` | Mitglied mit `mitglieder.lesen`; Felder mit Sichtbarkeit `bearbeiten` und nicht freigegebene Fotos nur mit `mitglieder.bearbeiten` | mitglieder |
+| `GET /g/{slug}/register/upcoming` | Mitglied mit `mitglieder.lesen`; Mandate nur mit `mitglieder.beitraege`, offene Hinweise nur mit `mitglieder.bearbeiten`, Löschfristen nur mit `mitglieder.einrichten` | mitglieder |
+| `GET /g/{slug}/register/lists/{list_kind}` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/privacy` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `PUT /g/{slug}/register/privacy` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `POST /g/{slug}/register/privacy/{person_id}/erase` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `GET /g/{slug}/register/bank-log` | Mitglied mit `mitglieder.protokoll` | mitglieder |
+| `GET /g/{slug}/register/lineup` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/events` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/events` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/access-link` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/access-link` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/users` | wie `POST` | mitglieder |
+| `PUT /g/{slug}/register/people/{person_id}/user` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/user` | wie `POST` | mitglieder |
+| `POST /g/{slug}/register/people/bulk-periods` | wie `POST` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/{period_kind}` | wie `POST` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/{period_kind}/switch` | wie `POST` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/{period_kind}/{period_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/{period_kind}/{period_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/me` | Mitglied mit `mitglieder.selbst` | mitglieder |
+| `PATCH /g/{slug}/register/me` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/me/contacts` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/me/contacts/{own_contact_id}` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/me/contacts/{own_contact_id}` | wie `GET` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/relations` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/relations` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/relations/{relation_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/me/people` | Mitglied mit `mitglieder.selbst` | mitglieder |
+| `GET /g/{slug}/register/me/photo` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/me/photo` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/me/photo` | wie `GET` | mitglieder |
+| `GET /g/{slug}/register/me/people/{person_id}` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/me/people/{person_id}` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/me/people/{person_id}/contacts` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/me/people/{person_id}/contacts/{own_contact_id}` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/me/people/{person_id}/contacts/{own_contact_id}` | wie `GET` | mitglieder |
+| `GET /g/{slug}/register/me/people/{person_id}/photo` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/me/people/{person_id}/photo` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/me/people/{person_id}/photo` | wie `GET` | mitglieder |
+| `PUT /g/{slug}/register/people/{person_id}/consents` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `PUT /g/{slug}/register/people/{person_id}/fields` | wie `PUT` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/photo` | Mitglied mit `mitglieder.lesen`; ohne Einwilligung „Foto in Tutti“ nur mit `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/photo` | wie `PUT` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/photo` | wie `PUT` | mitglieder |
+| `GET /g/{slug}/register/honour-catalog` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/honour-catalog` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `POST /g/{slug}/register/honour-catalog/defaults` | wie `POST` | mitglieder |
+| `PUT /g/{slug}/register/honour-catalog/order` | wie `POST` | mitglieder |
+| `PATCH /g/{slug}/register/honour-catalog/{honour_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/honour-catalog/{honour_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/honours` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/honours` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/honours/due` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/honours/due.csv` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/honours/plan` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/honours/award` | wie `POST` | mitglieder |
+| `POST /g/{slug}/register/honours/unplan` | wie `POST` | mitglieder |
+| `POST /g/{slug}/register/honours/topic` | Mitglied mit `mitglieder.lesen` und `ausschuss.schreiben` | mitglieder |
+| `GET /g/{slug}/register/qualifications` | Mitglied mit `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/qualifications` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/qualifications` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/teacher` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/teacher` | wie `POST`; der Stundensatz zusätzlich `mitglieder.beitraege` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/teacher` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/fee-kinds` | Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten` | mitglieder |
+| `POST /g/{slug}/register/fee-kinds` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `PATCH /g/{slug}/register/fee-kinds/{fee_kind_id}` | wie `POST` | mitglieder |
+| `DELETE /g/{slug}/register/fee-kinds/{fee_kind_id}` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/fee-settings` | Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten` | mitglieder |
+| `PATCH /g/{slug}/register/fee-settings` | Mitglied mit `mitglieder.einrichten` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/fees` | Mitglied mit `mitglieder.beitraege` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/fees` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/fees/{fee_id}` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/fees/{fee_id}` | wie `GET` | mitglieder |
+| `GET /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
+| `DELETE /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
+| `GET /g/{slug}/register/changes` | wie `PUT` | mitglieder |
+| `POST /g/{slug}/register/changes/{notice_id}/done` | wie `PUT` | mitglieder |
 | `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Mitglied mit `organisation.lesen` oder `organisation.eigene` und im Projekt eingeteilt; ohne `organisation.feedback` und Projektleitung nur eigene Einträge | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback` | wie `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}` | wie `GET` | organisation |
@@ -451,6 +661,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/file` | wie `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/preview` | wie `GET` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback/merge` | Mitglied mit `organisation.feedback` oder Projektleitung | organisation |
+| `POST /g/{slug}/organisation/feedback/{feedback_id}/unmerge` | Mitglied mit `organisation.feedback` oder Projektleitung | organisation |
 | `POST /g/{slug}/organisation/feedback/{feedback_id}/apply-to-template` | Mitglied mit `organisation.feedback` oder Projektleitung, mit `confirm: true` zusätzlich `organisation.vorlagen` | organisation |
 | `GET /g/{slug}/organisation/templates` | Mitglied mit `organisation.vorlagen` | organisation |
 | `POST /g/{slug}/organisation/templates` | Mitglied mit `organisation.vorlagen` | organisation |
@@ -545,12 +756,23 @@ Der Einstieg der App: Profil, Gruppen mit Rollen und Modulen. Die App baut ihre 
 - **Antwort `200`:** [`Me`](modelle.md#me). `groups` enthält nur Gruppen, in denen der Benutzer Mitglied ist, sortiert nach Name (deutsche Sortierung), ohne Gruppen aus Konten im Zustand `deletion` (die antworten ohnehin mit `404`). Eine Gruppe, in der man nicht Mitglied ist, taucht nirgends auf. **App-Admins** (`is_admin`) sehen dagegen alle Gruppen der Instanz (ohne Konten im Zustand `deletion`), auch ohne Mitgliedschaft. Je Gruppe haben sie alle Berechtigungen in `permissions`, und `role` ist `editor`, wenn keine Mitgliedschaft besteht.
 - `role_names` nennt je Gruppe die Rollen des Benutzers zum Anzeigen (seit 05.12.2026, #535): zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen nach Name, „Mitglied“ nur ohne andere Rolle. `role` ist nur die Stufe `editor`/`member` und kennt weder den Vorstand noch Modulrollen, die App zeigt deshalb `role_names`.
 - Im MCP-Server (KI-Assistent, #602) fehlen in `groups[].permissions` die Berechtigungen, die ein Assistent nie hält (`ausschuss.vertraulich`), auch für den App-Admin; in der App und der API ohne Assistenten stehen sie wie gewohnt da.
-- `accent` ist die Akzentfarbe des Benutzers aus der festen Palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). Hat er keine gewählt, gilt die der Installation, unbekannte Werte werden zu `petrol`.
+- `accent` ist die Akzentfarbe des Benutzers aus der festen Palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). Hat er keine gewählt, gilt die der Installation, unbekannte Werte werden zu `petrol`. Ändern geht mit [`PATCH /me`](#patch-apiv1me).
+- `color_mode` (`light`, `dark`, `system`, `null`), `language` (`de`, `en`, `null`) und `start_group` (Slug der Gruppe, die die Startseite sofort öffnet, sonst `null`) sind neue optionale Felder (#922). `null` heißt: keine eigene Wahl, das Gerät bzw. der Browser entscheidet und die Startseite zeigt die Gruppenliste. Geändert werden sie mit `PATCH /me` und `PUT /g/{slug}/profile/start-group`.
 - `score_columns` sind die Felder, die der Benutzer in der Notenliste neben dem Titel sieht: eine Liste aus `composer`, `arranger`, `publisher`, `genre`, `difficulty`, `gema_work_number`, `duration`, `status`, `archive_number`, `storage_location`. `null` heißt Standard (Komponist und Status), eine leere Liste heißt „nur der Titel“.
 - `show_recordings` sagt, ob „Meine Mappe“ zu jedem Stück den Link zur Aufnahme zeigt (#530). Der Benutzer wählt das auf der Mappenseite im Web, die Wahl gilt auf allen Geräten.
 - `avatar_url` ist ein Pfad (`/api/v1/me/avatar?v=<Prüfsumme>`), den die App mit demselben Token abruft. Die Prüfsumme ändert sich mit dem Bild, so kann die App es zwischenspeichern.
 - `onboarding` sagt, ob die App einen neuen Benutzer zu seinem Profil führen soll (#534): Bei `pending` `true` zeigt sie den Hinweis, bei `state` `welcome` als Willkommen mit „Profil einrichten“, „Später“ und „Überspringen“, bei `open` dezent. Der Stand gilt für Web und Apps gemeinsam.
 - **Fehler:** `401`, `404` (API abgeschaltet)
+
+### PATCH /api/v1/me
+
+Ändert die persönlichen Einstellungen des Benutzers (#922): Akzentfarbe, Farbmodus und Sprache. Sie hängen am Konto und gelten damit auf jedem Gerät und in der Weboberfläche.
+
+- **Rolle:** angemeldet. **Modul:** Kern.
+- **Body:** [`MePatch`](modelle.md#mepatch). Nur gesendete Felder ändern sich, nicht gesendete bleiben. Ein ausdrückliches `null` nimmt die Wahl bei `color_mode` und `language` zurück (Gerät bzw. Browser entscheidet wieder). Die Akzentfarbe lässt sich nicht zurücknehmen.
+- **Antwort `200`:** [`Me`](modelle.md#me) nach der Änderung, wie `GET /me`.
+- **Fehler:** `401`, `404` (API abgeschaltet), `422` bei einer Akzentfarbe, die nicht in der Palette steht, bei `accent: null` und bei einem anderen `color_mode` oder `language` als oben genannt. Bei `422` ändert sich nichts, auch kein anderes Feld derselben Anfrage.
+- Die Sprache am Benutzer gilt nur für die Weboberfläche. Die API antwortet weiter in der Sprache von `Accept-Language` (siehe [Sprache](README.md#sprache)).
 
 ### GET /api/v1/me/avatar
 
@@ -628,6 +850,58 @@ Prüft, ob der Benutzer Zugriff auf die Gruppe hat, und nennt seine Rolle.
 - **Antwort `200`:** `{"slug": "<slug>", "role": "member" | "editor"}`
 - **Fehler:** `404` (keine Mitgliedschaft und kein App-Admin). Ein App-Admin ohne Mitgliedschaft bekommt `200` mit `role` `editor`, wie in `GET /me`. Für Rechte zählt `permissions` aus `GET /me`.
 
+### PUT /api/v1/g/{slug}/profile/start-group
+
+Macht diese Gruppe zur Startgruppe des Benutzers oder nimmt das zurück (#255, #922). Die Startseite öffnet dann nach der Anmeldung sofort diese Gruppe. `start_group` in `GET /me` zeigt den Stand.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Body:** [`StartGroupIn`](modelle.md#startgroupin)
+- **Antwort `200`:** [`StartGroupOut`](modelle.md#startgroupout) mit dem Stand danach. `start: false` wirkt nur, solange diese Gruppe die Startgruppe ist; ist es eine andere, bleibt sie, und die Antwort ist `start: false`.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe), `422` (`start` fehlt oder ist kein Wahrheitswert)
+
+### GET /api/v1/g/{slug}/profile/instruments
+
+Die Instrumente, die das Mitglied in dieser Gruppe spielt (#922). Danach richtet sich „Meine Mappe“.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`OwnInstrumentOut`](modelle.md#owninstrumentout), geordnet nach der Reihenfolge der Instrumente, dann Stimmung und Stimme.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe)
+
+### POST /api/v1/g/{slug}/profile/instruments
+
+Fügt dem eigenen Profil in dieser Gruppe ein Instrument hinzu (#922). Es ist ein Schritt des Onboardings (#534): Mit dem Instrument kann das Onboarding enden (`done`).
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Body:** [`OwnInstrumentIn`](modelle.md#owninstrumentin). Stimmung und Stimme gelten nicht für die Partitur und werden dort ignoriert.
+- **Antwort `201`:** [`OwnInstrumentOut`](modelle.md#owninstrumentout) für einen neuen Eintrag. Hat das Mitglied genau diesen Eintrag schon, bleibt er bestehen und der Server antwortet `200` mit ihm.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe, unbekanntes Instrument), `422` (ungültige Id, zu lange Stimmung oder Stimme)
+
+### GET /api/v1/g/{slug}/profile/instruments/options
+
+Die Instrumente, aus denen ein Mitglied für sein Profil wählen kann, in der Reihenfolge der Notenmappe (#922). Die gemeinsame Liste `GET /g/{slug}/instruments` verlangt ein Schreibrecht im Notenarchiv, das Hinzufügen eines eigenen Instruments nicht, deshalb gibt es diese eigene Liste.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`InstrumentOptionOut`](modelle.md#instrumentoptionout)
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe)
+
+### DELETE /api/v1/g/{slug}/profile/instruments/{member_instrument_id}
+
+Entfernt ein Instrument aus dem eigenen Profil (#922).
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Pfad:** `member_instrument_id` ist die `id` eines Eintrags aus `GET …/profile/instruments`.
+- **Antwort `204`:** ohne Inhalt
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe, der Eintrag gibt es nicht oder gehört einem anderen Mitglied)
+
+### PUT /api/v1/g/{slug}/profile/columns
+
+Speichert, welche Felder die Notenliste neben dem Titel zeigt (#922). Die Wahl hängt am Benutzer und gilt in allen Gruppen und auf allen Geräten, `score_columns` in `GET /me` zeigt sie.
+
+- **Rolle:** Mitglied. **Modul:** `noten`.
+- **Body:** [`ScoreColumnsIn`](modelle.md#scorecolumnsin). Unbekannte Schlüssel werden verworfen (kein Fehler), doppelte auch. Eine leere Liste heißt „nur der Titel“, `null` kehrt zum Standard (Komponist und Status) zurück.
+- **Antwort `200`:** [`ScoreColumnsIn`](modelle.md#scorecolumnsin) mit dem, was gespeichert ist: die bekannten Schlüssel in der Reihenfolge der Spalten, `null` für den Standard.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe, Modul `noten` aus), `422` (`columns` fehlt oder ist keine Liste von Text)
+
 ### GET /api/v1/g/{slug}/overview
 
 Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die Startseite im Web sie zeigt (#668).
@@ -666,9 +940,329 @@ Listet die eigenen offenen Aufgaben des Mitglieds aus allen Modulen der Gruppe i
 - **Antwort `200`:** [`PersonalTasksOut`](modelle.md#personaltasksout)
 - **Fehler:** `401`, `404` ohne Mitgliedschaft (auch für den App-Admin und Service-Benutzer ohne Mitgliedschaft) und wenn kein Modul der Gruppe dem Mitglied Aufgaben gibt (Modul ausgeschaltet oder das eigene Recht fehlt).
 
+### Instrumente
+
+Die **Instrumentenliste** gilt für die ganze Installation und steuert die Stimmenerkennung und die Besetzung (#920). Zwei Sätze von Endpunkten pflegen sie mit denselben Funktionen wie die Weboberfläche: die der **Gruppe** (`/g/{slug}/instruments`) und die des **App-Admins** (`/admin/instruments`, außerhalb jeder Gruppe, für jeden anderen `403`). Fehler der gemeinsamen Funktionen kommen als `400` mit deutschem Text in `detail`: Name schon vergeben (auch als Synonym), eine Stimmung im Namen („Klarinette in B“, sie gehört zur Stimme), Synonym schon vergeben, Instrument noch in Benutzung. Ein unbekanntes Instrument, Synonym oder `after` ist `404`.
+
+Die Gruppe darf die Liste lesen, Synonyme ihres Kontos anlegen und löschen und, solange die Installation nur ein Konto hat, Instrumente anlegen, ordnen und einem Register zuordnen. Mit mehreren Konten pflegt nur der App-Admin die Liste selbst (`403`, `can_add` ist `false`). Eine Gruppe sieht die Standardsynonyme und die ihres Kontos (`scope` = `standard` bzw. `own`), nie die eines anderen Kontos. Der App-Admin sieht und pflegt nur die Standardsynonyme, sie gelten in jedem Konto.
+
+### GET /api/v1/g/{slug}/instruments
+
+Liest die Instrumentenliste in Partiturreihenfolge mit den Synonymen, die für das Konto der Gruppe gelten.
+
+- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter. **Modul:** Kern.
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
+- **Fehler:** `403` ohne das Recht, `404` für Nicht-Mitglieder
+
+### POST /api/v1/g/{slug}/instruments
+
+Legt ein Instrument an einer Stelle der Liste an.
+
+- **Rolle:** wie `GET /g/{slug}/instruments`, nur bei einem einzigen Konto. **Modul:** Kern.
+- **Body:** [`InstrumentCreateIn`](modelle.md#instrumentcreatein)
+- **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `403` mit mehreren Konten, `400` (Name vergeben oder mit Stimmung), `404` für ein unbekanntes `after`
+
+### PUT /api/v1/g/{slug}/instruments/order
+
+Speichert eine neue Reihenfolge der Liste. Instrumente, die in `ids` fehlen, folgen dahinter in ihrer Reihenfolge.
+
+- **Rolle:** wie `POST /g/{slug}/instruments`. **Modul:** Kern.
+- **Body:** [`InstrumentOrderIn`](modelle.md#instrumentorderin)
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
+- **Fehler:** `403` mit mehreren Konten, `400` bei einer unbekannten oder doppelten Id
+
+### POST /api/v1/g/{slug}/instruments/{instrument_id}/move
+
+Verschiebt ein Instrument um eine Stelle nach oben oder unten. Das erste und das letzte bleiben, wo sie sind.
+
+- **Rolle:** wie `POST /g/{slug}/instruments`. **Modul:** Kern.
+- **Body:** [`InstrumentMoveIn`](modelle.md#instrumentmovein)
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
+- **Fehler:** `403` mit mehreren Konten, `404`
+
+### PATCH /api/v1/g/{slug}/instruments/{instrument_id}
+
+Ändert das Register eines Instruments.
+
+- **Rolle:** wie `POST /g/{slug}/instruments`. **Modul:** Kern.
+- **Body:** [`InstrumentSectionIn`](modelle.md#instrumentsectionin)
+- **Antwort `200`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `403` mit mehreren Konten, `404`, `422` bei einem unbekannten Register
+
+### POST /api/v1/g/{slug}/instruments/{instrument_id}/synonyms
+
+Legt eine Schreibweise an, die im Konto der Gruppe gilt. Trägt sie eine Stimmung („Klarinette in B“), merkt sich das Synonym sie.
+
+- **Rolle:** wie `GET /g/{slug}/instruments`, auch mit mehreren Konten. **Modul:** Kern.
+- **Body:** [`SynonymIn`](modelle.md#synonymin)
+- **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `400`, wenn ein Instrument oder ein Synonym, das dort gilt, die Schreibweise schon hat (Groß- und Kleinschreibung egal), `404`
+
+### DELETE /api/v1/g/{slug}/instruments/{instrument_id}/synonyms/{synonym_id}
+
+Löscht ein Synonym des Kontos der Gruppe. Standardsynonyme und Synonyme anderer Konten bleiben und antworten mit `404`.
+
+- **Rolle:** wie `GET /g/{slug}/instruments`. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `404`
+
+### GET /api/v1/admin/instruments
+
+Liest die Instrumentenliste mit den Standardsynonymen.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout), `can_add` ist immer `true`
+- **Fehler:** `401`, `403`
+
+### POST /api/v1/admin/instruments
+
+Legt ein Instrument an einer Stelle der Liste an.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`InstrumentCreateIn`](modelle.md#instrumentcreatein)
+- **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `403`, `400` (Name vergeben oder mit Stimmung), `404` für ein unbekanntes `after`
+
+### PUT /api/v1/admin/instruments/order
+
+Speichert eine neue Reihenfolge der Liste, wie `PUT /g/{slug}/instruments/order`.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`InstrumentOrderIn`](modelle.md#instrumentorderin)
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
+- **Fehler:** `403`, `400` bei einer unbekannten oder doppelten Id
+
+### POST /api/v1/admin/instruments/{instrument_id}/move
+
+Verschiebt ein Instrument um eine Stelle nach oben oder unten.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`InstrumentMoveIn`](modelle.md#instrumentmovein)
+- **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
+- **Fehler:** `403`, `404`
+
+### PATCH /api/v1/admin/instruments/{instrument_id}
+
+Benennt ein Instrument für alle Gruppen um und/oder ändert sein Register.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`InstrumentUpdateIn`](modelle.md#instrumentupdatein), mindestens ein Feld
+- **Antwort `200`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `403`, `400` (Name vergeben oder mit Stimmung), `404`, `422` ohne Feld
+
+### DELETE /api/v1/admin/instruments/{instrument_id}
+
+Löscht ein Instrument, das keine Datei und kein Mitglied verwendet.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `403`, `400`, solange das Instrument verwendet wird, `404`
+
+### POST /api/v1/admin/instruments/{instrument_id}/synonyms
+
+Legt ein Standardsynonym an, das in jedem Konto gilt. Die Schreibweise darf nirgends vorkommen, auch nicht bei einem Konto (die Ablehnung nennt nicht, wem sie gehört).
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`SynonymIn`](modelle.md#synonymin)
+- **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
+- **Fehler:** `403`, `400`, `404`
+
+### DELETE /api/v1/admin/instruments/{instrument_id}/synonyms/{synonym_id}
+
+Löscht ein Standardsynonym. Synonyme eines Kontos gehören dessen Besitzern und antworten mit `404`.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `403`, `404`
+
+### App-Verwaltung
+
+Die **App-Verwaltung** gehört dem App-Admin der Installation (#921): Konten, neue Gruppen, Kontingent-Profile und der gemeinsame Katalog. Seit #970 gibt es auch die Routen, die nur lesen: alle Gruppen, ein Konto mit Verbrauch, die Kennzahlen aller Konten und die allgemeinen Angaben der Installation. Die Endpunkte liegen unter `/admin`, außerhalb jeder Gruppe, und rufen dieselben Funktionen wie die Seiten unter `/admin` in der Weboberfläche. Wer kein App-Admin ist, bekommt `403`, ohne Token `401`. Fehler der gemeinsamen Funktionen kommen als `400` mit deutschem Text in `detail`, ein unbekanntes Objekt ist `404`. Das **endgültige Löschen eines Kontos** und der **Werkszustand** gibt es nur in der Weboberfläche: Sie entfernen Daten unwiderruflich. Über die API setzt `PATCH /admin/accounts/{account_id}` den Zustand `deletion`. Für den MCP-Server gibt es keine Tools, er erreicht nur Routen unterhalb einer Gruppe.
+
+### GET /api/v1/admin/accounts
+
+Listet alle Konten nach Name, mit Besitzern, Gruppen und Kontingent.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`AdminAccountOut`](modelle.md#adminaccountout)
+- **Fehler:** `401`, `403`
+
+### GET /api/v1/admin/accounts/{account_id}
+
+Ein Konto mit Besitzern, Gruppen, Kontingent, Verbrauch aller Zähler, dem Verlauf der letzten 90 Tage und seinen Exporten, wie die Seite des Kontos unter `/admin/accounts/{id}` es zeigt (#970).
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** [`AdminAccountDetailOut`](modelle.md#adminaccountdetailout)
+- **Fehler:** `401`, `403`, `404` für eine unbekannte Id
+
+### POST /api/v1/admin/accounts
+
+Legt ein Konto mit seinem ersten Besitzer an. Der Besitzer muss sich schon einmal angemeldet haben.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`AccountCreateIn`](modelle.md#accountcreatein)
+- **Antwort `201`:** [`AdminAccountOut`](modelle.md#adminaccountout)
+- **Fehler:** `403`, `400` (kein Benutzer mit dieser Adresse, Name ungültig)
+
+### POST /api/v1/admin/accounts/import
+
+Legt aus dem ZIP eines Konto-Exports ein neues Konto an. Der Import ist nicht umkehrbar, was sich nicht übernehmen ließ, steht in `notes`.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** `multipart/form-data` mit der Datei im Feld `file` und optional `owner_email` (der Besitzer, ohne Angabe der Aufrufer)
+- **Antwort `201`:** [`AccountImportOut`](modelle.md#accountimportout)
+- **Fehler:** `403`, `400` (kein ZIP, kein Export von Tutti, unbekannter Besitzer)
+
+### PATCH /api/v1/admin/accounts/{account_id}
+
+Benennt ein Konto um und/oder setzt seinen Zustand (`active`, `read_only`, `deletion`).
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`AccountUpdateIn`](modelle.md#accountupdatein), mindestens ein Feld
+- **Antwort `200`:** [`AdminAccountOut`](modelle.md#adminaccountout)
+- **Fehler:** `403`, `400` (Name ungültig), `404`, `422` ohne Feld
+
+### POST /api/v1/admin/accounts/{account_id}/groups
+
+Hängt eine Gruppe an das Konto. Die Stücke ihrer Notensätze ziehen mit um, das alte und das neue Konto sehen den Katalog des anderen nicht.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`AccountGroupMoveIn`](modelle.md#accountgroupmovein)
+- **Antwort `200`:** [`AdminAccountOut`](modelle.md#adminaccountout), das Zielkonto
+- **Fehler:** `403`, `404` (Konto oder Gruppe unbekannt)
+
+### POST /api/v1/admin/accounts/{account_id}/owners
+
+Macht einen Benutzer zum Besitzer des Kontos.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`AccountOwnerIn`](modelle.md#accountownerin)
+- **Antwort `201`:** [`AdminAccountOut`](modelle.md#adminaccountout)
+- **Fehler:** `403`, `400` (kein Benutzer mit dieser Adresse), `404`
+
+### DELETE /api/v1/admin/accounts/{account_id}/owners/{user_id}
+
+Nimmt einen Besitzer weg. Der letzte bleibt.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `403`, `400` (letzter Besitzer), `404` (Konto unbekannt oder der Benutzer ist kein Besitzer)
+
+### PUT /api/v1/admin/accounts/{account_id}/quota
+
+Setzt das Kontingent-Profil des Kontos und eigene Grenzen, die vor das Profil gehen. Die Grenzen gelten nur mit `QUOTAS_ENABLED`.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`AccountQuotaIn`](modelle.md#accountquotain)
+- **Antwort `200`:** [`AdminAccountOut`](modelle.md#adminaccountout)
+- **Fehler:** `403`, `400` (Grenze nicht zulässig), `404` (Konto oder Profil)
+
+### GET /api/v1/admin/groups
+
+Listet alle Gruppen der Installation nach Name, wie die Seite unter `/admin/groups`, ohne die Gruppen von Konten im Zustand `deletion` (#970).
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`AdminGroupOut`](modelle.md#admingroupout)
+- **Fehler:** `401`, `403`
+
+### GET /api/v1/admin/stats
+
+Die Kennzahlen aller Konten nach Name, wie die Seite unter `/admin/stats`: nur Zahlen, nie Titel oder Namen von Personen. Die Werte stammen aus der nächtlichen Tabelle, sie sind höchstens einen Tag alt (#970).
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`AdminAccountStatsOut`](modelle.md#adminaccountstatsout)
+- **Fehler:** `401`, `403`
+
+### GET /api/v1/admin/general
+
+Die allgemeinen Angaben der Installation, wie die Seite unter `/admin/general`: Name, Adresse, Anmeldeanbieter, Version mit Änderungen, Quellcode und Lizenz sowie der Stand des E-Mail-Relays, nie dessen Passwort (#970). Das Senden einer Test-E-Mail bleibt in der Weboberfläche.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** [`AdminGeneralOut`](modelle.md#admingeneralout)
+- **Fehler:** `401`, `403`
+
+### POST /api/v1/admin/groups
+
+Legt eine Gruppe mit den Standardrollen an. Der Aufrufer wird ihr erstes Mitglied mit der Rolle Notenwart (`editor`), die ersten Mitglieder nimmt er danach auf.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`GroupCreateIn`](modelle.md#groupcreatein)
+- **Antwort `201`:** [`AdminGroupOut`](modelle.md#admingroupout)
+- **Fehler:** `403`, `400` (Kurzname leer oder vergeben, Konto unbekannt), `409` mit `code` `quota_exceeded`, wenn das Konto keine weitere Gruppe haben darf
+
+### GET /api/v1/admin/quota-profiles
+
+Listet die Kontingent-Profile nach Name.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`QuotaProfileOut`](modelle.md#quotaprofileout)
+- **Fehler:** `401`, `403`
+
+### POST /api/v1/admin/quota-profiles
+
+Legt ein Kontingent-Profil an. Eine Grenze ohne Wert ist unbegrenzt.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`QuotaProfileIn`](modelle.md#quotaprofilein)
+- **Antwort `201`:** [`QuotaProfileOut`](modelle.md#quotaprofileout)
+- **Fehler:** `403`, `400` (Name leer oder vergeben, Grenze nicht zulässig)
+
+### PUT /api/v1/admin/quota-profiles/{profile_id}
+
+Ersetzt ein Profil. Konten mit diesem Profil bekommen die neuen Grenzen sofort.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`QuotaProfileIn`](modelle.md#quotaprofilein)
+- **Antwort `200`:** [`QuotaProfileOut`](modelle.md#quotaprofileout)
+- **Fehler:** `403`, `400`, `404`
+
+### DELETE /api/v1/admin/quota-profiles/{profile_id}
+
+Löscht ein Profil. Konten, die es hatten, sind danach unbegrenzt.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `403`, `404`
+
+### GET /api/v1/admin/catalog
+
+Listet die Referenzstücke des gemeinsamen Katalogs nach Titel, höchstens 200. Die Suche ignoriert Groß- und Kleinschreibung und Akzente.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Parameter:** `q` (Suchtext, leer für alle)
+- **Antwort `200`:** [`CatalogListOut`](modelle.md#cataloglistout)
+- **Fehler:** `401`, `403`
+
+### POST /api/v1/admin/catalog
+
+Nimmt ein Referenzstück auf.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`CatalogPieceIn`](modelle.md#catalogpiecein)
+- **Antwort `201`:** [`CatalogPieceOut`](modelle.md#catalogpieceout)
+- **Fehler:** `403`, `400` (Titel fehlt)
+
+### PUT /api/v1/admin/catalog/{piece_id}
+
+Ersetzt ein Referenzstück; ein nicht genanntes Feld wird geleert. Kopien, die Konten schon haben, bleiben.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Body:** [`CatalogPieceIn`](modelle.md#catalogpiecein)
+- **Antwort `200`:** [`CatalogPieceOut`](modelle.md#catalogpieceout)
+- **Fehler:** `403`, `400` (Titel fehlt), `404` (auch für das Stück eines Kontos)
+
+### DELETE /api/v1/admin/catalog/{piece_id}
+
+Löscht ein Referenzstück, das kein Notensatz verwendet.
+
+- **Rolle:** App-Admin. **Modul:** Kern.
+- **Antwort `204`:** leer
+- **Fehler:** `403`, `400` (noch in Notensätzen in Gebrauch), `404`
+
 ### Konten
 
-Ein **Konto** ist der Kunde, meist ein Verein, und besitzt eine oder mehrere Gruppen. Konten legt der App-Admin im Web an (nicht über die API). Die Endpunkte dieses Abschnitts sind für die **Besitzer** eines Kontos: Wer kein Besitzer ist, bekommt `404`, als gäbe es das Konto nicht. In einem Konto mit dem Zustand `read_only` antwortet jede schreibende Anfrage in seinen Gruppen mit `403` (`GET /me` zeigt es je Gruppe als `read_only`), Lesen und Export gehen weiter. Ein Konto im Zustand `deletion` blendet seine Gruppen aus (`404`).
+Ein **Konto** ist der Kunde, meist ein Verein, und besitzt eine oder mehrere Gruppen. Konten legt der App-Admin an (Weboberfläche oder `POST /admin/accounts`, siehe „App-Verwaltung“). Die Endpunkte dieses Abschnitts sind für die **Besitzer** eines Kontos: Wer kein Besitzer ist, bekommt `404`, als gäbe es das Konto nicht. In einem Konto mit dem Zustand `read_only` antwortet jede schreibende Anfrage in seinen Gruppen mit `403` (`GET /me` zeigt es je Gruppe als `read_only`), Lesen und Export gehen weiter. Ein Konto im Zustand `deletion` blendet seine Gruppen aus (`404`).
 
 ### GET /api/v1/accounts
 
@@ -701,11 +1295,51 @@ Lädt den fertigen Export herunter.
 - **Antwort `200`:** das ZIP (`application/zip`), `Cache-Control: no-store`
 - **Fehler:** `404` bei einem Export eines anderen Kontos, einem unfertigen, fehlgeschlagenen oder abgelaufenen (die Datei liegt sieben Tage bereit)
 
+### Export eines Teils der Gruppe
+
+Was *Verwaltung → Export* der Weboberfläche tut, geht auch über die API (#924): einen **Teil** einer Gruppe für sich exportieren, ohne die ganze Gruppe oder das Konto. Ein Teil ist ein Modulschlüssel (`noten`, `inventar`, `organisation`, `ausschuss`, `import` und jedes Modul, das einen Tabellenexport erklärt) oder `allgemein` für die Kerndaten der Gruppe. Der Auftrag ist derselbe wie beim Kontoexport (Hintergrundlauf, `ExportState`, Aufbewahrung sieben Tage), das ZIP hat den Aufbau des Kontoexports für genau diesen Teil und diese Gruppe (Tabellen als XLSX und CSV, dazu die Dateien).
+
+**Rechte** (für `{module}` in allen drei Pfaden mit Teil, gleiche Regeln): Gebraucht werden das **Einrichtungsrecht** des Teils und sein **Leserecht**. Das Einrichtungsrecht je Teil: `allgemein` `gruppe.verwalten`, `noten` `noten.schreiben`, `inventar` `inventar.schreiben`, `organisation` `organisation.vorlagen`, `ausschuss` `ausschuss.vorlagen`, `import` `import.verwenden`. Das Leserecht ist `noten.lesen`, `inventar.lesen`, `organisation.lesen` bzw. `ausschuss.lesen`; `allgemein` und `import` haben kein eigenes. Die Reihenfolge der Prüfung: Zuerst `404`, wenn das Modul in der Gruppe ausgeschaltet ist oder der Teil unbekannt ist oder sich nicht einzeln exportieren lässt (bevor ein Recht angesehen wird, es verrät also nichts), dann `403` ohne Einrichtungs- oder ohne Leserecht. Was jemand lesen darf, bestimmt auch den Inhalt: Das ZIP enthält nur Zeilen, Spalten und Dateien, für die der Auftraggeber beim Start die Rechte hatte (der Kontoexport lässt nichts weg). Deshalb zeigt die Liste und der Download nur Exporte, deren Rechte der Aufrufer jetzt alle hält; ein mit mehr Rechten gebauter Export ist für ihn unsichtbar (`404` beim Download).
+
+### GET /api/v1/g/{slug}/export
+
+Listet die Teile der Gruppe, die das Mitglied für sich exportieren darf, `allgemein` zuerst, dann die Module in der Reihenfolge der App. Ausgeschaltete Module und Teile, für die ein Recht fehlt, fehlen in der Liste; für ein einfaches Mitglied ist sie leer.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** Liste von [`ExportPartOut`](modelle.md#exportpartout). `key` ist der Wert für `{module}` in den folgenden Pfaden.
+
+### GET /api/v1/g/{slug}/export/{module}
+
+Listet die Exporte eines Teils, den neuesten zuerst, ohne die, deren Rechte das Mitglied nicht hält.
+
+- **Rolle:** Mitglied mit Einrichtungs- und Leserecht des Teils (siehe [oben](#export-eines-teils-der-gruppe)). **Modul:** der Teil (`allgemein`: Kern).
+- **Pfad:** `module`, Modulschlüssel oder `allgemein`.
+- **Antwort `200`:** Liste von [`ExportOut`](modelle.md#exportout)
+- **Fehler:** `403` ohne Einrichtungs- oder Leserecht, `404` für ein ausgeschaltetes Modul, einen unbekannten oder nicht einzeln exportierbaren Teil, eine fremde Gruppe
+
+### POST /api/v1/g/{slug}/export/{module}
+
+Startet den Export des Teils im Hintergrund. Ablauf: [ablaeufe.md](ablaeufe.md#export-eines-teils-der-gruppe).
+
+- **Rolle:** Mitglied mit Einrichtungs- und Leserecht des Teils. **Modul:** der Teil (`allgemein`: Kern).
+- **Pfad:** `module`, Modulschlüssel oder `allgemein`.
+- **Antwort `202`:** [`ExportOut`](modelle.md#exportout) mit `state` = `queued`
+- **Fehler:** `403`, `404` wie oben, `409`, wenn für diesen Teil dieser Gruppe schon ein Export wartet oder läuft (höchstens einer zugleich; ein Export eines anderen Teils stört nicht)
+
+### GET /api/v1/g/{slug}/export/{module}/{module_export_id}/download
+
+Lädt einen fertigen Export des Teils herunter.
+
+- **Rolle:** Mitglied mit Einrichtungs- und Leserecht des Teils. **Modul:** der Teil (`allgemein`: Kern).
+- **Pfad:** `module`, Modulschlüssel oder `allgemein`; `module_export_id` ist die `id` aus der Liste.
+- **Antwort `200`:** das ZIP (`application/zip`, Dateiname `tutti-<teil>-<gruppe>.zip`), `Cache-Control: no-store`
+- **Fehler:** `403` und `404` wie oben; `404` außerdem bei einem Export einer anderen Gruppe oder eines anderen Teils, einem unfertigen, fehlgeschlagenen oder abgelaufenen und einem, der mit Rechten gebaut wurde, die das Mitglied nicht (mehr) hält
+
 ### Ausleihen
 
 Module können Objekte verleihen lassen, derzeit `noten` (Art `noten.score_set`, ein Notensatz) und `inventar` (Art `inventar.item`, ein Gegenstand; ein Bestand mit `quantity` über 1 geht in Teilen aus, siehe [Inventar: Ausgabe](#inventar-ausgabe)). Die Routen sind Kern und gelten für alle Module der Gruppe, die etwas verleihen. Die **Berechtigung** kommt aus der Art des Objekts, für `noten.score_set` ist es `noten.ausleihen` (Standardrolle Notenwart), für `inventar.item` `inventar.ausgeben`. Für Gegenstände gibt es zusätzlich Routen mit Pfaden des Moduls, siehe [Inventar: Ausgabe](#inventar-ausgabe). Eine Art kann die Ausgabe mit `422` ablehnen (für `inventar.item`: Gegenstand ausgesondert, Menge über 1 bei einem Einzelstück oder über den freien Einheiten, Freigabe der Stufe `read`). Ereignisse der Ausleihe eines freigegebenen Gegenstands stehen im Protokoll der primären Gruppe. Verleiht kein eingeschaltetes Modul der Gruppe etwas, antworten alle Routen mit `404`. Wer keine Art ausleihen darf, bekommt `403`. Ein Objekt oder eine Ausleihe einer fremden Gruppe ergibt `404`. Ein Einzelstück kann höchstens einmal zugleich ausgeliehen sein, ein Bestand an mehrere Empfänger zugleich, solange Einheiten frei sind. Jede Ausgabe, Verlängerung, Rückgabe und Ausbuchung steht im Protokoll des Objekts (bei Notensätzen `GET …/events`, Ereignisse `loaned`, `extended`, `returned`, bei ausgebuchten Einheiten `written_off`) und erhöht bei Notensätzen und bei Gegenständen die Änderungsnummer (`change_seq`) für den [Offline-Abgleich](#get-apiv1gslugchanges).
 
-**Empfänger:** Passt der Name in `recipient` genau auf ein Mitglied der Gruppe (Anzeigename, Groß- und Kleinschreibung egal), ist `recipient_kind` = `member` und `recipient_membership_id` gesetzt. Sonst ist es `text`, eine Person ohne Konto, optional mit `contact`.
+**Empfänger:** Passt der Name in `recipient` genau auf ein Mitglied der Gruppe (Anzeigename, Groß- und Kleinschreibung egal), ist `recipient_kind` = `member` und `recipient_membership_id` gesetzt. Sonst ist es `text`, eine Person ohne Konto, optional mit `contact`. Mit `register_person_id` (Person des Mitgliederregisters, Modul Mitgliederverwaltung, #721) ist `recipient_kind` = `register` und `recipient_register_person_id` gesetzt; das gilt auch, wenn `recipient` genau auf eine Person des Registers passt. Ist das Modul aus oder gehört die Person zu einem anderen Verein, antwortet die Ausgabe mit `422`.
 
 ### GET /api/v1/g/{slug}/loans
 
@@ -733,7 +1367,7 @@ Gibt ein Objekt aus. Bei einem Bestand gibt `quantity` die Einheiten an (Standar
 - **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`). **Modul:** Kern.
 - **Body:** [`LoanInput`](modelle.md#loaninput)
 - **Antwort `201`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Objekt im Zeitraum von einem Projekt vorgemerkt ist (#453, `detail` nennt Projekt und Zeitraum; `override_reservation: true` überspringt das nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben`), `409`, wenn das Einzelstück schon ausgeliehen ist oder kein Einheit eines Bestands mehr frei ist (`detail` ist ein deutscher Text, bei Beständen „Alle Einheiten sind schon ausgegeben.“), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe, `quantity` über 1 für ein Einzelstück, `quantity` über den freien Einheiten: „Es sind nur noch N <Einheit> frei.“, ein leerer Bestand mit Menge 0: „Der Bestand ist leer. Trag erst wieder eine Menge ein.“), einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstößen
+- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Objekt im Zeitraum von einem Projekt vorgemerkt ist (#453, `detail` nennt Projekt und Zeitraum; `override_reservation: true` überspringt das nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben`), `409`, wenn das Einzelstück schon ausgeliehen ist oder kein Einheit eines Bestands mehr frei ist (`detail` ist ein deutscher Text, bei Beständen „Alle Einheiten sind schon ausgegeben.“), `422` bei falschen Werten (weder `recipient` noch `register_person_id`: „Bitte angeben, wer es bekommt.“, `register_person_id` bei ausgeschaltetem Modul Mitgliederverwaltung oder einer Person eines anderen Vereins, Rückgabetermin vor der Ausgabe, `quantity` über 1 für ein Einzelstück, `quantity` über den freien Einheiten: „Es sind nur noch N <Einheit> frei.“, ein leerer Bestand mit Menge 0: „Der Bestand ist leer. Trag erst wieder eine Menge ein.“), einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstößen
 
 ### POST /api/v1/g/{slug}/loans/batch
 
@@ -832,6 +1466,23 @@ Bucht verlorene Einheiten eines Bestands aus (Ereignis `written_off`): Die Einhe
 - **Antwort `200`:** [`LoanOut`](modelle.md#loanout) der ausgebuchten, geschlossenen Ausleihe (bei einem Teil die neue Ausleihe)
 - **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, Modul aus), `403` ohne Ausleihrecht der Art oder ohne das Recht, das Objekt zu ändern (Inventar: `inventar.schreiben` am Gegenstand, bei einem freigegebenen Stufe `write`), `422` für eine schon abgeschlossene Ausleihe, ein Einzelstück („Nur Bestände lassen sich als verloren ausbuchen.“), `quantity` über den ausgegebenen Einheiten der Ausleihe oder mehr Einheiten, als der Bestand hat. Der Bestand darf dabei auf 0 sinken
 
+### GET /api/v1/g/{slug}/loans/{loan_id}/handover
+
+Zeigt, was von einer Übergabe noch offen ist (#925): die offenen Ausleihen, die zusammen mit der Ausleihe aus dem Pfad ausgegeben wurden (dieselbe Art, derselbe Tag, derselbe Empfänger, dieselbe ausgebende Person, wie beim Ausgabeschein). Das ist die Liste hinter dem QR-Code des Scheins. Die Ausleihe aus dem Pfad darf offen oder schon zurückgenommen sein.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`, für Gegenstände `inventar.ausgeben`). **Modul:** Kern.
+- **Antwort `200`:** Liste von [`LoanOut`](modelle.md#loanout), in der Reihenfolge der Ausgabe, höchstens 500. Ist alles zurück, ist die Liste leer.
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, Aufrufer kein Mitglied), `403` ohne Recht der Art
+
+### POST /api/v1/g/{slug}/loans/{loan_id}/handover
+
+Nimmt die gewählten Objekte einer Übergabe zurück, jedes mit eigenem Zustand (#925). Es zählen nur Ausleihen, die in der Übergabe noch offen sind (siehe `GET …/handover`), andere Ids in `lines` werden übergangen. `returned_on` und `note` gelten für alle Zeilen. Bei einem Bestand nimmt `quantity` nur einen Teil zurück (wie bei `…/return`). Wird eine Rückgabe abgelehnt, wird nichts zurückgenommen.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art, wie bei `…/return`. **Modul:** Kern.
+- **Body:** [`HandoverReturnInput`](modelle.md#handoverreturninput)
+- **Antwort `200`:** Liste von [`LoanOut`](modelle.md#loanout) der zurückgenommenen Ausleihen in der Reihenfolge der Ausgabe, bei einem Teil eines Bestands die neue, geschlossene Ausleihe mit den zurückgekommenen Einheiten
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe), `403` ohne Recht der Art, `422`, wenn keine Zeile eine offene Ausleihe der Übergabe nennt („Wähle mindestens eine Zeile.“), `returned_on` vor der Ausgabe liegt, `quantity` die ausgegebenen Einheiten übersteigt, ein `condition` unbekannt ist (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder `lines` leer ist bzw. über 500 Zeilen hat
+
 ### GET /api/v1/g/{slug}/loans/{loan_id}/slip
 
 Zeichnet den Leihschein bzw. Ausgabeschein für den Empfänger. Er listet alle offenen Ausleihen derselben Art, die am selben Tag von derselben Person an denselben Empfänger gingen (Teile eines Satzes, Ausgabe per Scan), mit Gruppe (Logo nur PNG, JPEG oder WebP), Empfänger, Kontakt, Ausgabedatum, Ausgebendem, der Liste (Bezeichnung, Zustand bei Ausgabe, Rückgabe; bei Gegenständen des Inventars darunter klein Hersteller und Modell, Seriennummer bzw. Größe, soweit eingetragen, nie Kaufdaten), Notizen, den Leihbedingungen der beteiligten Bereiche (siehe [Leihbedingungen](#leihbedingungen), klein gesetzt, bei Bedarf auf weiteren Seiten, nie gekürzt), bei eingeschalteten Unterschriftszeilen einer Empfangsbestätigung mit Zeilen zum Unterschreiben (siehe [Unterschriften auf dem Schein](#unterschriften-auf-dem-schein)) und einem QR-Code mit der Adresse der Rücknahme im Web (`<BASE_URL>/g/<slug>/loans/<loan_id>/handover`). Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
@@ -923,6 +1574,75 @@ Setzt die Reihenfolge der Module der Gruppe auf den Standard zurück (#738).
 - **Antwort `200`:** [`ModuleOrderOut`](modelle.md#moduleorderout) in der Standardreihenfolge. Ohne gespeicherte Reihenfolge ändert sich nichts.
 - **Fehler:** `401`, `403`, `404` wie bei `PUT`.
 
+### GET /api/v1/g/{slug}/settings
+
+Liest die Einstellungen der Gruppe wie unter Verwaltung → Allgemein (#918): Name, Kurzname, Druckdesign, jedes Modul mit seinem Zustand, Logo und Schmuckschrift.
+
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`). **Modul:** Kern.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout).
+- **Fehler:** `401`, `403` ohne die Berechtigung, `404` ohne Zugang zur Gruppe.
+
+### PUT /api/v1/g/{slug}/settings
+
+Speichert Name und Druckdesign der Gruppe (#918).
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Body:** [`GroupSettingsIn`](modelle.md#groupsettingsin), alle Felder sind Pflicht.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout) mit den gespeicherten Werten.
+- **Fehler:** `401`, `403` ohne die Berechtigung oder im schreibgeschützten Konto, `404`, `422` bei leerem Namen, einer Farbe ohne die Form `#rrggbb` oder einer unbekannten Schrift; gespeichert wird dann nichts.
+
+### PUT /api/v1/g/{slug}/settings/slug
+
+Ändert den Kurznamen der Gruppe (#830, #918). Die alte Adresse leitet weiter. Danach gelten alle Pfade der Gruppe unter dem neuen `slug` aus der Antwort.
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Body:** [`GroupSlugIn`](modelle.md#groupslugin), normalisiert wie beim Anlegen.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout) mit dem neuen `slug`.
+- **Fehler:** `401`, `403`, `404`, `422`, wenn kein Buchstabe oder keine Ziffer übrig bleibt, `409`, wenn eine andere Gruppe den Namen oder ihn als alte Adresse hat.
+
+### PUT /api/v1/g/{slug}/settings/modules
+
+Schaltet die Module der Gruppe ein oder aus (#918). Ausgeschaltet wird nur die Sichtbarkeit, die Daten bleiben. Die Reihenfolge setzt `PUT /g/{slug}/modules/order`.
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Body:** [`GroupModulesIn`](modelle.md#groupmodulesin): die Schlüssel der Module, die danach an sind.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout), `modules` zeigt den neuen Zustand.
+- **Fehler:** `401`, `403` für ein neu angefordertes Modul, das das Kontingentprofil des Kontos nicht enthält (`available` ist dort `false`; ein schon eingeschaltetes, nicht mehr enthaltenes Modul wird still ausgeschaltet), `404`, `422` bei einem unbekannten Schlüssel; gespeichert wird dann nichts.
+
+### PUT /api/v1/g/{slug}/settings/logo
+
+Ersetzt das Logo der Gruppe (#918), das alte wird gelöscht. Die Prüfung ist die der Verwaltung im Web.
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Body:** `multipart/form-data` mit der Datei im Feld `file`: PNG, JPEG, WebP oder SVG bis 2 MB.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout).
+- **Fehler:** `401`, `403`, `404`, `409` mit `quota_exceeded`, wenn der Speicher des Kontos voll ist, `422` bei einer zu großen oder keiner unterstützten Bilddatei.
+
+### DELETE /api/v1/g/{slug}/settings/logo
+
+Entfernt das Logo der Gruppe (#918).
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout). Ohne Logo ändert sich nichts.
+- **Fehler:** `401`, `403`, `404` wie bei `PUT`.
+
+### PUT /api/v1/g/{slug}/settings/heading-font
+
+Ersetzt die Schmuckschrift für Überschriften im Druck (#918). Die Datei wird geprüft und als WOFF2 neu geschrieben, die Datei des Clients bleibt nicht erhalten.
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Body:** `multipart/form-data` mit der Datei im Feld `file`: WOFF2, WOFF, TTF oder OTF bis 2 MB.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout), `heading_font_name` nennt die Schrift.
+- **Fehler:** `401`, `403`, `404`, `409` mit `quota_exceeded` bei vollem Speicher, `422`, wenn die Datei keine brauchbare Schrift ist (auch bei einer Lizenz, die das Einbetten verbietet).
+
+### DELETE /api/v1/g/{slug}/settings/heading-font
+
+Entfernt die Schmuckschrift, der Druck nutzt für Überschriften wieder die Druckschrift (#918).
+
+- **Rolle:** Gruppenverwalter. **Modul:** Kern.
+- **Antwort `200`:** [`GroupSettingsOut`](modelle.md#groupsettingsout).
+- **Fehler:** `401`, `403`, `404` wie bei `PUT`.
+
 ### Kontingent
 
 Ein Konto kann Grenzen haben (Speicher, Mitglieder, Gruppen, Importseiten und Seiten der Bildanalyse je Monat). Die Grenzen gelten nur, wenn der Betreiber sie eingeschaltet hat (`QUOTAS_ENABLED`), die Zähler laufen immer. Ab 80 Prozent steht `level` auf `warning`, bei 100 Prozent auf `full`: Dann lehnt der Server neue Uploads und Importe mit `409` und dem Fehlercode `quota_exceeded` ab (siehe [README, Fehler](README.md#fehler)). Lesen, Löschen und Export gehen weiter, Mitglieder, die schon drin sind, sperrt keine Grenze aus.
@@ -1006,6 +1726,18 @@ In `modules` der Statistik meldet `organisation` (#450, alle Art `snapshot`). Ge
 | `organisation.milestones_next` | nicht erreichte Meilensteine von heute bis in 30 Tagen |
 | `organisation.tasks_done_month` | im laufenden Monat erledigte Aufgaben |
 
+#### Kennzahlen des Moduls mitglieder
+
+In `modules` der Statistik meldet `mitglieder` (#725, alle Art `snapshot`). Gezählt werden nur Personen der Kartei, nie ihre Daten: Kein Name, kein Geburtsdatum steht in einer Kennzahl. Als Mitglied zählt eine Person mit einem laufenden Status außer „Extern“, „Gast“, „Aushilfe“, „Ausgetreten“ und „Verstorben“. Alle Gruppen eines Vereins mit eingeschaltetem Modul melden dieselbe Kartei. Ist das Modul ausgeschaltet, fehlt es in `modules`.
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `mitglieder.members` | Mitglieder heute |
+| `mitglieder.active` | davon mit dem Status „Aktiv“ |
+| `mitglieder.joined_year` | Personen, deren erster Mitgliedschaftsstatus im laufenden Jahr beginnt |
+| `mitglieder.left_year` | Personen mit einem Status „Ausgetreten“ oder „Verstorben“, der im laufenden Jahr beginnt |
+| `mitglieder.average_age` | Durchschnittsalter der Mitglieder mit Geburtsdatum in ganzen Jahren, 0 bei weniger als drei Geburtsdaten |
+
 #### Kennzahlen des Moduls ausschuss
 
 In `modules` der Statistik meldet `ausschuss` (#600, alle Art `snapshot`). Gezählt werden nur Sitzungen, Aufgaben und Beschlüsse, nie Personen: Wer eine Aufgabe trägt oder wie jemand abgestimmt hat, steht in keiner Kennzahl. Vertrauliches zählt nicht mit: Aufgaben und Beschlüsse vertraulicher Punkte fehlen für alle. Abgesagte Sitzungen zählen nie. Ist das Modul ausgeschaltet, fehlt es in `modules`.
@@ -1084,8 +1816,6 @@ Listet die Mitglieder der Gruppe mit ihren Rollen, nach Name (deutsche Sortierun
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Antwort `200`:** Liste von [`MemberOut`](modelle.md#memberout)
 
-Mitglieder entfernen und aus einer Gruppe austreten geht nur in der Weboberfläche, die API hat dafür keine Route. Die Weboberfläche fragt dabei nach, wenn das Mitglied noch Notensätze oder Gegenstände der Gruppe hat. Diese offenen Ausleihen liefert [`GET /api/v1/g/{slug}/loans`](#get-apiv1gslugloans), zu erkennen an `recipient_membership_id` (nur die Arten, die der Aufrufer ausleihen darf).
-
 ### PUT /api/v1/g/{slug}/members/{membership_id}/roles
 
 Legt fest, welche Rollen ein Mitglied trägt. Die Berechtigungen aller Rollen addieren sich.
@@ -1093,13 +1823,71 @@ Legt fest, welche Rollen ein Mitglied trägt. Die Berechtigungen aller Rollen ad
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Body:** [`MemberRolesInput`](modelle.md#memberrolesinput)
 - **Antwort `200`:** [`MemberOut`](modelle.md#memberout)
-- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865), `400` ohne Rolle, `404` bei einem Mitglied oder einer Rolle einer fremden Gruppe, `409`, wenn die Gruppe danach keinen Besitzer mehr hätte
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865), `400` ohne Rolle, `404` bei einem Mitglied oder einer Rolle einer fremden Gruppe, `409`, wenn die Gruppe danach keinen Besitzer mehr hätte oder wenn die Liste eine Rolle aus `register_role_ids` des Mitglieds weglässt (die Rolle kommt aus einer Funktion der Mitgliederverwaltung und endet mit ihr, #714)
+
+### GET /api/v1/g/{slug}/members/candidates
+
+Listet die angemeldeten Benutzer, die noch kein Mitglied der Gruppe sind und aufgenommen werden können, nach Name. Dieselbe Auswahl wie im Dialog „Mitglied aufnehmen“ der Weboberfläche (#919).
+
+- **Rolle:** Gruppenverwalter (`gruppe.verwalten`). **Modul:** Kern.
+- **Antwort `200`:** Liste von [`MemberCandidateOut`](modelle.md#membercandidateout)
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent): Mitglieder nimmt nur eine Person auf
+
+### POST /api/v1/g/{slug}/members
+
+Nimmt einen angemeldeten Benutzer in die Gruppe auf, wie der Dialog „Mitglied aufnehmen“ (#919). Ohne `role_ids` startet das Mitglied als `Mitglied`.
+
+- **Rolle:** Gruppenverwalter (`gruppe.verwalten`). Rollen mitgeben darf nur, wer Rollen verwalten darf (`gruppe.rollen`, Besitzer). **Modul:** Kern.
+- **Body:** [`MemberAddInput`](modelle.md#memberaddinput)
+- **Antwort `201`:** [`MemberOut`](modelle.md#memberout)
+- **Fehler:** `403` für einen Aufruf über den MCP-Server und wenn `role_ids` ohne `gruppe.rollen` gesendet werden, `404` für einen unbekannten Benutzer oder eine Rolle einer fremden Gruppe, `409`, wenn der Benutzer schon Mitglied ist, `409` mit dem Kontingent-Fehler (`code` `quota_exceeded`), wenn die Grenze für Mitglieder erreicht ist
+
+### DELETE /api/v1/g/{slug}/members/{membership_id}
+
+Entfernt ein Mitglied aus der Gruppe. Offene Ausleihen bleiben mit dem Namen des Mitglieds bestehen (#919).
+
+- **Rolle:** Gruppenverwalter (`gruppe.verwalten`). Einen Besitzer entfernt nur ein Besitzer. **Modul:** Kern.
+- **Parameter:** `confirm` (Bool, Standard `false`): entfernt auch dann, wenn das Mitglied noch Ausleihen hat
+- **Antwort `204`:** leer
+- **Fehler:** `403` für einen Aufruf über den MCP-Server und wenn ein Gruppenverwalter ohne `gruppe.rollen` einen Besitzer entfernen will, `404` bei einem Mitglied einer fremden Gruppe, `400` beim letzten Besitzer, `409` mit `detail` = `{"code": "open_loans", "message", "total", "phrase"}`, solange das Mitglied offene Ausleihen hat und `confirm` fehlt (`phrase` ist der Satzteil der Weboberfläche, etwa „2 Notensätze und 1 Gegenstand“)
+
+### PUT /api/v1/g/{slug}/roles/{role_id}/members/{membership_id}
+
+Gibt einem Mitglied eine weitere Rolle. Trägt es sie schon, bleibt alles, wie es war (#919).
+
+- **Rolle:** Besitzer. **Modul:** Kern.
+- **Antwort `200`:** [`MemberOut`](modelle.md#memberout)
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server, `404` bei einer Rolle oder einem Mitglied einer fremden Gruppe
+
+### DELETE /api/v1/g/{slug}/roles/{role_id}/members/{membership_id}
+
+Nimmt einem Mitglied eine Rolle. Trägt es sie nicht, bleibt alles, wie es war (#919).
+
+- **Rolle:** Besitzer. **Modul:** Kern.
+- **Antwort `200`:** [`MemberOut`](modelle.md#memberout) mit den übrigen Rollen
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server, `404` bei einer Rolle oder einem Mitglied einer fremden Gruppe, `400` bei der letzten Rolle des Mitglieds, `409`, wenn die Gruppe danach keinen Besitzer mehr hätte
+
+### POST /api/v1/g/{slug}/leave
+
+Das aufrufende Mitglied tritt aus der Gruppe aus (#919). Offene Ausleihen halten den Austritt nicht auf, die Antwort nennt sie.
+
+- **Rolle:** Mitglied. Geht auch in einem schreibgeschützten Konto, wie im Web. **Modul:** Kern.
+- **Antwort `200`:** [`LeaveOut`](modelle.md#leaveout)
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server, `404` für Nicht-Mitglieder (auch App-Admins ohne Mitgliedschaft), `409` für den letzten Besitzer
 
 ---
 
 ## Noten: Notensätze
 
 Ein **Notensatz** gehört einer Gruppe und hat ein **Stück** (Titel, Komponist …), das sich mehrere Gruppen teilen können, sowie **Stimmen** (PDF-Dateien) und **Kommentare**.
+
+### GET /api/v1/g/{slug}/music/overview
+
+Die Startseite des Moduls Noten als Daten (#969): die aktuellen Kennzahlen (Notensätze nach Status, Stimmen, Setlists, mit dem Recht dazu auch Ausleihen und Ausgaben), die Diagramme und die Hinweise (Notensätze mit Lücken, überfällige Ausleihen, nächste Setlists). Dieselben Zahlen wie die Seite `/g/{slug}/music`, nach den Rechten des Lesers, ohne HTML, Symbole und Farben. Jedes `path` ist eine Seite unterhalb von `/g/{slug}` der Web-App. Überfällige Ausleihen mit dem Namen des Empfängers erscheinen nur mit `noten.ausleihen`; auch die Kennzahlen zu Ausleihen und Geld brauchen ihr Recht (`noten.ausleihen`, `noten.schreiben`).
+
+- **Rolle:** Mitglied mit `noten.lesen`. **Modul:** `noten`.
+- **Antwort `200`:** [`ModuleOverviewOut`](modelle.md#moduleoverviewout)
+- **Fehler:** `403` ohne `noten.lesen`, `404` bei ausgeschaltetem Modul oder für ein Token ohne Mitgliedschaft in der Gruppe.
 
 ### GET /api/v1/g/{slug}/scores
 
@@ -1343,7 +2131,7 @@ Legt einen Typ an, am Ende der Liste.
 
 ### PUT /api/v1/g/{slug}/setlist-types/{type_id}
 
-Benennt einen Typ um und/oder verschiebt ihn. Die Setlists folgen, weil sie auf den Typ zeigen.
+Benennt einen Typ um und/oder verschiebt ihn (Reihenfolge ändern: nur `position` senden). Die Setlists folgen, weil sie auf den Typ zeigen.
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
 - **Body:** [`SetlistTypeInput`](modelle.md#setlisttypeinput). Was fehlt, bleibt. Eine `position` hinter dem Ende heißt „ans Ende“, die übrigen Typen rücken nach.
@@ -1381,7 +2169,7 @@ Legt eine Setlist an, wahlweise gleich mit Einträgen oder aus einer Vorlage (#8
 Eine Setlist mit allen Zeilen.
 
 - **Rolle:** Mitglied. **Modul:** `noten`.
-- **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail). Geplante Setlists zeigen den aktuellen Stand (Titel und Angaben der Stücke können sich ändern), gespielte den eingefrorenen: dort ist `RowOut.score_set_id` immer `null`, und `tempo_bpm`, `time_signature` und `musical_key` sind bei Snapshots von vor diesen Feldern `null`. Nur Stücke sind nummeriert (`number` ab 1), Überschriften haben `number` = `null`. `total_duration_seconds` zählt Stücke ohne Dauer als 0, `missing_durations` sagt, wie viele das sind.
+- **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail). Geplante Setlists zeigen den aktuellen Stand (Titel und Angaben der Stücke können sich ändern), gespielte den eingefrorenen: dort ist `RowOut.score_set_id` immer `null`, und `tempo_bpm`, `time_signature` und `musical_key` sind bei Snapshots von vor diesen Feldern `null`. Nur Stücke sind nummeriert (`number` ab 1), Überschriften haben `number` = `null`. `total_duration_seconds` zählt Stücke ohne Dauer als 0, `missing_durations` sagt, wie viele das sind. `sections` nennt die Dauer je Abschnitt (Überschrift bis zur nächsten, vor der ersten Überschrift ein Abschnitt ohne Überschrift), leer ohne Überschriften.
 - **Fehler:** `404`
 
 ### PUT /api/v1/g/{slug}/setlists/{setlist_id}
@@ -1410,6 +2198,31 @@ Löscht die Setlist mit allen Einträgen, auch eine gespielte.
 - **Rolle:** Notenwart. **Modul:** `noten`.
 - **Antwort `204`**
 
+### GET /api/v1/g/{slug}/setlists/{setlist_id}/share
+
+Zeigt den öffentlichen Freigabelink einer Setlist (#925). Der Link ist ein Geheimnis derer, die teilen, deshalb sehen ihn nur Notenwarte.
+
+- **Rolle:** Notenwart (`noten.schreiben`). **Modul:** `noten` (ausgeschaltet: `404`).
+- **Antwort `200`:** [`SetlistShareOut`](modelle.md#setlistshareout), `active` = `false` ohne Link
+- **Fehler:** `404` (Setlist unbekannt oder einer anderen Gruppe), `403` ohne Schreibrecht
+
+### PUT /api/v1/g/{slug}/setlists/{setlist_id}/share
+
+Erzeugt einen öffentlichen Freigabelink (#925). Jeder Aufruf legt einen neuen Link an, ein früherer wird sofort ungültig.
+
+- **Rolle:** Notenwart (`noten.schreiben`). **Modul:** `noten`.
+- **Body:** [`SetlistShareIn`](modelle.md#setlistsharein), alle Felder optional
+- **Antwort `200`:** [`SetlistShareOut`](modelle.md#setlistshareout) mit dem neuen Link
+- **Fehler:** `404` (Setlist unbekannt oder einer anderen Gruppe), `403` ohne Schreibrecht, `422` bei ungültigen Werten (z. B. kein Datum)
+
+### DELETE /api/v1/g/{slug}/setlists/{setlist_id}/share
+
+Nimmt den Freigabelink zurück, die Seite ist danach nicht mehr erreichbar (#925). Ohne Link passiert nichts.
+
+- **Rolle:** Notenwart (`noten.schreiben`). **Modul:** `noten`.
+- **Antwort `204`**, auch wenn es keinen Link gab
+- **Fehler:** `404` (Setlist unbekannt oder einer anderen Gruppe), `403` ohne Schreibrecht
+
 ### POST /api/v1/g/{slug}/setlists/{setlist_id}/played
 
 Markiert die Setlist als gespielt und friert ihre Zeilen ein.
@@ -1424,6 +2237,24 @@ Macht eine gespielte Setlist wieder bearbeitbar. Der Snapshot wird beim nächste
 
 - **Rolle:** Notenwart. **Modul:** `noten`. **Body:** keiner.
 - **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail) mit `status` = `planned`. Bei einer ohnehin geplanten Setlist ändert sich nichts.
+
+### GET /api/v1/g/{slug}/setlists/{setlist_id}/events
+
+Liefert den Verlauf der Setlist oder Mappe (Protokollart `noten.setlist`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied (`noten.lesen`). **Modul:** `noten`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für eine unbekannte oder fremde Setlist (auch bei ausgeschaltetem Modul), `403` ohne `noten.lesen`.
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/events
+
+Fügt dem Verlauf der Setlist oder Mappe eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Notenwart (`noten.schreiben`). **Modul:** `noten`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `noten.schreiben`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
 
 ### GET /api/v1/g/{slug}/setlist-templates
 
@@ -1489,6 +2320,15 @@ Das Inhaltsverzeichnis einer Repertoire-Mappe als PDF (neu, #408). Andere Setlis
 ## Noten: Meine Mappe
 
 „Meine Mappe“ sammelt für ein Mitglied die Stimmen **seiner** Instrumente (Profil in der Weboberfläche) für eine Setlist, in der Reihenfolge der Setlist. Dazu zählen Stimmen, deren Instrument passt und deren Nummer passt oder fehlt (eine Stimme ohne Nummer gehört zu jeder Nummer, und umgekehrt). Sie nutzt die aktuellen Einträge der Setlist, auch bei gespielten.
+
+### PUT /api/v1/g/{slug}/folder/recordings
+
+Zeigt oder verbirgt in „Meine Mappe“ den Link zur Aufnahme jedes Stücks (#530, #922). Die Wahl hängt am Benutzer, nicht an Gruppe oder Setlist, und gilt in jeder Mappe und auf jedem Gerät. `show_recordings` in `GET /me` zeigt sie.
+
+- **Rolle:** Mitglied. **Modul:** `noten`.
+- **Body:** [`ShowRecordingsIn`](modelle.md#showrecordingsin)
+- **Antwort `200`:** [`ShowRecordingsIn`](modelle.md#showrecordingsin) mit der gespeicherten Wahl
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, fremde Gruppe, Modul `noten` aus), `422` (`show` fehlt oder ist kein Wahrheitswert)
 
 ### GET /api/v1/g/{slug}/changes
 
@@ -1737,6 +2577,14 @@ Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 - **Eigene und freigegebene Gegenstände:** Die Gruppe sieht ihre eigenen Gegenstände und die, die andere Gruppen des Kontos ihr freigeben (siehe [Freigaben](#inventar-freigaben)). Freigegebene tragen `shared: true`, `owner_name` und `share_level`. Ein Gegenstand, den die Gruppe nicht sieht, auch ein Gegenstand einer fremden Gruppe, antwortet mit `404`. Was ein Mitglied mit einem freigegebenen Gegenstand tun darf, steht in `permissions` des Gegenstands (Stufe der Freigabe und eigene Rechte). Ändern, Aussondern und Wieder aufnehmen eines freigegebenen Gegenstands brauchen die Stufe `write` und `inventar.schreiben`, sonst `403`. Löschen kann nur die primäre Gruppe.
 - **Kaufdaten:** `purchase` steht in der Ausgabe nur, wenn das Mitglied den Gegenstand ändern darf (`inventar.schreiben` in `permissions`), sonst ist es `null`.
 - **Fehlerformat:** `detail` ist bei `403`, `409` und den vom Dienst abgelehnten Werten ein deutscher Text, den die App anzeigen kann. Ungültige Typen und Formate (Pflichtfeld fehlt, falsche UUID) beantwortet `422` mit der Liste der Validierungsfehler (siehe README). `409` heißt: Wert schon vergeben oder Zustand passt nicht.
+
+### GET /api/v1/g/{slug}/inventory/overview
+
+Die Startseite des Inventars als Daten (#969): die Zahl der Gegenstände je Bereich, mit dem Recht dazu weitere Kennzahlen und Diagramme (Zustand, Prüfungen, Ausgaben), und die Hinweise. Dieselben Zahlen wie die Seite `/g/{slug}/inventory`, aus derselben Funktion, ohne HTML, Symbole und Farben. Überfällige Ausgaben mit dem Namen des Empfängers erscheinen nur mit `inventar.ausgeben`, fällige Prüfungen und Reparaturen nur mit `inventar.schreiben`; wer nur lesen darf, bekommt die Zahlen je Bereich und keine Hinweise (`attention` ist leer).
+
+- **Rolle:** Mitglied mit `inventar.lesen`. **Modul:** `inventar`.
+- **Antwort `200`:** [`ModuleOverviewOut`](modelle.md#moduleoverviewout)
+- **Fehler:** `403` ohne `inventar.lesen`, `404` bei ausgeschaltetem Modul oder für ein Token ohne Mitgliedschaft in der Gruppe.
 
 ### GET /api/v1/g/{slug}/inventory/items
 
@@ -2114,7 +2962,7 @@ Gibt einen Gegenstand aus, den die Gruppe sieht (eigen oder freigegeben).
 - **Rolle:** Mitglied mit `inventar.ausgeben`, bei einem freigegebenen Gegenstand zusätzlich Stufe `issue` oder `write`. **Modul:** `inventar`.
 - **Body:** [`IssueInput`](modelle.md#issueinput). Mit `with_parts: true` gehen die Teile eines Satzes mit: Jedes Teil bekommt eine eigene Ausleihe mit Empfänger, Ausgabe und Termin der Hauptausleihe und lässt sich einzeln zurücknehmen. Teile, die die Gruppe nicht sieht, und ausgesonderte Teile gehen ohne Meldung nicht mit. Schon ausgegebene Teile (auch von einer anderen Gruppe) und Teile ohne Stufe `issue` oder `write` der Freigabe stehen mit Grund in `skipped`. Die übrigen gehen trotzdem.
 - **Antwort `201`:** [`ItemLoanOut`](modelle.md#itemloanout) mit `kind` = `inventar.item`, `parts` und `skipped` sind ohne `with_parts` leer
-- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand im Zeitraum von einem Projekt vorgemerkt ist (und `override_reservation` fehlt oder der Nutzer es nicht darf, siehe „Vormerkung“), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“, bei einem Bestand ohne freie Einheit „Alle Einheiten sind schon ausgegeben.“), `422` für einen ausgesonderten Gegenstand, eine Menge über 1 bei einem Einzelstück oder über den freien Einheiten eines Bestands, einen leeren Bestand (Menge 0, alle Einheiten als verloren ausgebucht), einen Rückgabetermin vor der Ausgabe, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstöße
+- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand im Zeitraum von einem Projekt vorgemerkt ist (und `override_reservation` fehlt oder der Nutzer es nicht darf, siehe „Vormerkung“), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“, bei einem Bestand ohne freie Einheit „Alle Einheiten sind schon ausgegeben.“), `422` für einen fehlenden Empfänger (weder `recipient` noch `register_person_id`), `register_person_id` bei ausgeschaltetem Modul Mitgliederverwaltung oder einer Person eines anderen Vereins, einen ausgesonderten Gegenstand, eine Menge über 1 bei einem Einzelstück oder über den freien Einheiten eines Bestands, einen leeren Bestand (Menge 0, alle Einheiten als verloren ausgebucht), einen Rückgabetermin vor der Ausgabe, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstöße
 
 ### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/return
 
@@ -2412,6 +3260,14 @@ Projekte und Veranstaltungen der Gruppe (#443). Die Routen nutzen dieselben Rege
 - **Modul und Gruppe:** Ist das Modul `organisation` der Gruppe ausgeschaltet, antworten alle Routen mit `404`, ebenso für Nicht-Mitglieder. Ein unbekanntes Projekt oder eines einer anderen Gruppe antwortet mit `404`.
 - **Fehler `422`:** `detail` ist eine deutsche Meldung, die die App anzeigen kann. Gründe: `closed_on` bei einem Status außer `done` und `cancelled`, `closed_on` in der Zukunft, `event_starts_on` bei der Art `project` (Projekte haben keine Veranstaltungstage), ein Ende der Veranstaltung ohne Beginn, ein Ende vor dem Beginn (Planungszeitraum und Veranstaltungstage), eine `lead_membership_id`, die nicht zu einem Mitglied der Gruppe gehört, ein leerer Name sowie zu lange Texte.
 
+### GET /api/v1/g/{slug}/organisation/overview
+
+Die Kennzahlen und Diagramme der Startseite der Organisation als Daten (#969). Die übrigen Teile der Seite haben eigene Routen: die Projekte mit Fortschritt in `GET …/organisation/projects`, die eigenen offenen Aufgaben in `GET …/organisation/mine`. Das Modul hat keine Hinweisblöcke, `attention` ist leer.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ModuleOverviewOut`](modelle.md#moduleoverviewout)
+- **Fehler:** `403` ohne `organisation.lesen`, `404` bei ausgeschaltetem Modul oder für ein Token ohne Mitgliedschaft in der Gruppe.
+
 ### GET /api/v1/g/{slug}/organisation/members
 
 Listet die Mitglieder der Gruppe, aus denen eine zuständige Person gewählt wird, nach Namen sortiert: dieselbe Liste wie die Personenfelder der Formulare. Damit macht ein Client (etwa der [MCP-Server](../mcp.md), #455) aus einem Namen eine Mitgliedschaft für `assignee_membership_id` oder `lead_membership_id`.
@@ -2469,6 +3325,24 @@ Löscht ein irrtümlich angelegtes Projekt endgültig mit seinen Arbeitspaketen,
 - **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
 - **Antwort `204`:** leer
 - **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/events
+
+Liefert den Verlauf des Projekts (Protokollart `organisation.project`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt (auch bei ausgeschaltetem Modul), `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/events
+
+Fügt dem Verlauf des Projekts eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `organisation.schreiben`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
 
 ---
 
@@ -2569,6 +3443,24 @@ Löscht eine irrtümlich angelegte Aufgabe mit ihren Abhängigkeiten. Zum Beende
 - **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
 - **Antwort `204`:** leer
 - **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/tasks/{task_id}/events
+
+Liefert den Verlauf der Aufgabe (Protokollart `organisation.task`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe (auch bei ausgeschaltetem Modul), `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/events
+
+Fügt dem Verlauf der Aufgabe eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `organisation.schreiben`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
 
 ### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/done
 
@@ -3032,6 +3924,39 @@ Legt eine Person in der Helferkartei an.
 - **Antwort `201`:** Liste von [`HelperOut`](modelle.md#helperout) der neu angelegten Personen (leer, wenn alle schon standen)
 - **Fehler:** `403` ohne `organisation.helfer`, `422` bei einer Mitgliedschaft einer anderen Gruppe (oder unbekannt), einem unbekannten Kreis oder einer leeren oder zu langen Liste.
 
+### GET /api/v1/g/{slug}/organisation/helpers/register-candidates
+
+Listet, was aus dem Mitgliederregister (#721) in die Kartei übernommen oder verknüpft werden kann: Personen des Registers, die noch nicht in der Kartei stehen, und Personen der Kartei ohne Verknüpfung, deren Name genau einer Person des Registers entspricht.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`, zusätzlich `mitglieder` in der Gruppe.
+- **Antwort `200`:** [`RegisterCandidatesOut`](modelle.md#registercandidatesout)
+- **Fehler:** `403` ohne `organisation.helfer`, `404` solange das Modul Mitgliederverwaltung in der Gruppe ausgeschaltet ist.
+
+### POST /api/v1/g/{slug}/organisation/helpers/from-register
+
+Übernimmt Personen des Mitgliederregisters in die Kartei, verknüpft mit ihrem Eintrag. Name, Telefon und E-Mail kommen aus dem Register (Telefon und E-Mail nur, wenn der Eintrag sie mit dem Verein teilt). Personen, die schon in der Kartei stehen, werden übersprungen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`, zusätzlich `mitglieder`.
+- **Body:** [`RegisterInput`](modelle.md#registerinput)
+- **Antwort `201`:** Liste von [`HelperOut`](modelle.md#helperout) der neu angelegten Personen (leer, wenn alle schon standen)
+- **Fehler:** `403` ohne `organisation.helfer`, `404` bei ausgeschaltetem Modul Mitgliederverwaltung, `422` bei einer Person eines anderen Vereins (oder unbekannt), einem unbekannten Kreis oder einer leeren oder zu langen Liste.
+### POST /api/v1/g/{slug}/organisation/helpers/import
+
+Prüft eine Excel- (`.xlsx`) oder CSV-Liste von Helfern und schreibt sie mit `dry_run=false` in die Kartei. Standard ist die Prüfung (`dry_run=true`): sie schreibt nichts und liefert je Zeile, was beim echten Lauf geschähe. Personen, die schon in der Kartei stehen, werden nicht doppelt angelegt, ein Kreis, den die Liste der Gruppe noch nicht kennt, kommt dazu (`new_circles`). Mit `project_id` nimmt die Anfrageliste dieses Projekts die Spalte „Antwort“ auf, dann zählen auch schon vorhandene Personen als übernehmbar. Alles wird in einer Transaktion geschrieben, die Datei wird nie gespeichert.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** `multipart/form-data`
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `file` | Datei, Pflicht | CSV oder `.xlsx`, höchstens `MAX_UPLOAD_MB` des Servers |
+| `mapping` | Text (JSON), optional | Zuordnung Feld zu Spalte, als Spaltennummer (ab 0) oder Spaltenname, zum Beispiel `{"last_name": 1, "email": "E-Mail"}`. Felder: `first_name`, `last_name`, `name` (Vor- und Nachname in einer Spalte), `phone`, `email`, `circle`, `affiliation`, `note`, `answer`. Ohne Angabe wird sie aus den Spaltenüberschriften erraten |
+| `project_id` | UUID, optional | Projekt der Gruppe, dessen Anfrageliste die Antworten bekommt |
+| `dry_run` | Bool, Standard `true` | `true` prüft nur, `false` schreibt |
+
+- **Antwort `200`:** [`HelperImportResult`](modelle.md#helperimportresult)
+- **Fehler:** `400` für eine unlesbare Datei oder eine Zuordnung, die kein JSON-Objekt ist. `403` ohne `organisation.helfer`. `404` für ein Projekt einer anderen Gruppe. `422`, wenn weder `name` noch `last_name` einer Spalte zugeordnet ist, und beim echten Lauf, wenn nichts zu übernehmen ist (`importable` ist 0). `429` über dem Limit `upload`. Zeilen mit ungültiger Telefonnummer oder E-Mail sind kein Fehler der Route: Sie stehen mit Hinweis in `rows`, beim echten Lauf wird die Person ohne diesen Wert angelegt (`skipped`).
+
 ### GET /api/v1/g/{slug}/organisation/helpers/settings
 
 Liest die Kreise und die Aufbewahrungsdauer der Kartei.
@@ -3073,6 +3998,15 @@ Löscht eine Person. Ihre Anfragen bleiben anonymisiert stehen (siehe oben).
 - **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
 - **Antwort `204`:** leer
 - **Fehler:** `404` für eine unbekannte oder fremde Person, `403` ohne `organisation.helfer`.
+
+### PUT /api/v1/g/{slug}/organisation/helpers/{helper_id}/register-person
+
+Verknüpft eine Person der Kartei mit einem Eintrag des Mitgliederregisters oder löst die Verknüpfung (#721). Danach zeigen `first_name`, `last_name`, `phone` und `email` von [`HelperOut`](modelle.md#helperout) die Werte des Registers.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`, zusätzlich `mitglieder`.
+- **Body:** [`RegisterLinkInput`](modelle.md#registerlinkinput). `register_person_id` = `null` entfernt die Verknüpfung.
+- **Antwort `200`:** [`HelperOut`](modelle.md#helperout)
+- **Fehler:** `403` ohne `organisation.helfer`, `404` bei ausgeschaltetem Modul Mitgliederverwaltung oder für eine unbekannte oder fremde Person, `422`, wenn die Person des Registers nicht zu diesem Verein gehört oder in der Gruppe schon als Helfer steht.
 
 ### GET /api/v1/g/{slug}/organisation/helpers/{helper_id}/requests
 
@@ -3498,6 +4432,14 @@ Speichert den Infozettel des Projekts. Der Body ersetzt alles: weggelassene Text
 - **Antwort `200`:** [`InfoSheetOut`](modelle.md#infosheetout)
 - **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`, `422` für einen zu langen Text, eine Telefonnummer mit Buchstaben oder ohne `contact_name` oder ein `image_id`, das kein Foto (PNG, JPEG, WebP) aus den Dokumenten des Projekts ist.
 
+### DELETE /api/v1/g/{slug}/organisation/projects/{project_id}/info-sheet
+
+Löscht die eigenen Texte des Projekts: Es nutzt danach wieder die Texte der Druckvorlage der Gruppe (`own` ist `false`). Hat das Projekt keine eigenen Texte, ändert sich nichts, die Antwort ist dieselbe.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `200`:** [`InfoSheetOut`](modelle.md#infosheetout) mit dem Infozettel, der jetzt gilt
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`.
+
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/info-sheets.pdf
 
 Zeichnet die Infozettel der Personen im Schichtplan als PDF, nach Nachname. Jeder Druck merkt sich, was die Blätter zeigten, für „Seit dem letzten Druck geändert“ auf der Webseite.
@@ -3857,6 +4799,31 @@ Zeichnet den eigenen Infozettel des Mitglieds als PDF (#607), so wie ihn die Org
 - **Antwort `200`:** das PDF (`application/pdf`) als Download, `Cache-Control: private, no-store`
 - **Fehler:** `404` ohne Mitgliedschaft, bei ausgeschaltetem Modul oder wenn das Mitglied dort kein eigenes Blatt hat, `403` ohne `organisation.eigene`, `422` für ein unbekanntes `format`, `429` über dem Limit `shifts`.
 
+### GET /api/v1/g/{slug}/organisation/print-templates
+
+Listet die Druckvorlagen der Gruppe: je Art von Blatt die Standardtexte, mit denen jedes neue Projekt beginnt. Heute gibt es die Art `info_sheet` (Infozettel).
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`PrintTemplateOut`](modelle.md#printtemplateout), je Art ein Eintrag
+- **Fehler:** `403` ohne `organisation.schichten`.
+
+### PUT /api/v1/g/{slug}/organisation/print-templates/{print_kind}
+
+Speichert die Standardtexte einer Art von Blatt für die Gruppe. Der Body ersetzt alles: weggelassene Schlüssel werden leer gespeichert (der Text entfällt), unbekannte Schlüssel ignoriert. Projekte mit eigenen Texten bleiben unverändert. Danach ist `own` `true`.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`PrintTemplateIn`](modelle.md#printtemplatein)
+- **Antwort `200`:** [`PrintTemplateOut`](modelle.md#printtemplateout) wie gespeichert
+- **Fehler:** `404` für eine unbekannte Art, `403` ohne `organisation.schichten`, `422` für einen zu langen Text (Grenze `max_length`).
+
+### DELETE /api/v1/g/{slug}/organisation/print-templates/{print_kind}
+
+Stellt die eingebauten Texte einer Art von Blatt wieder her. Hat die Gruppe keine eigenen gespeichert, ändert sich nichts, die Antwort ist dieselbe.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `200`:** [`PrintTemplateOut`](modelle.md#printtemplateout) mit den eingebauten Texten (`own` ist `false`)
+- **Fehler:** `404` für eine unbekannte Art, `403` ohne `organisation.schichten`.
+
 ---
 
 ## Organisation: Feedback zur Veranstaltung
@@ -3953,6 +4920,14 @@ Macht aus einem Eintrag mit Status `adopt` eine Änderung einer Vorlage: eine ne
 - **Body:** [`ApplyToTemplateInput`](modelle.md#applytotemplateinput). Arbeitspaket, Checkliste und Aufgabe der Vorlage (`package_id`, `checklist_id`, `task_id`) nennen die Kurzschlüssel aus dem Dokument von `GET …/templates/{template_id}` (`p1`, `c1`, `t1`). Ids der Zeilen nimmt die Route nicht.
 - **Antwort `200`:** [`TemplateChangeOut`](modelle.md#templatechangeout) mit `applied` = `false` (Vorschau) bzw. `true`
 - **Fehler:** `403` ohne das Recht zum Auswerten, und für `confirm: true` ohne `organisation.vorlagen`. `404` siehe oben. `422`, wenn der Eintrag nicht `adopt` ist, in einen anderen aufging, ein Schlüssel nicht zur Vorlage gehört (die Meldung nennt das Feld), keine Vorlage passt (ohne `template_id` gilt die Vorlage, aus der das Projekt entstand) oder die Änderung eine Regel der Vorlagen verletzt.
+
+### POST /api/v1/g/{slug}/organisation/feedback/{feedback_id}/unmerge
+
+Nimmt einen zusammengeführten Eintrag wieder aus seinem Ziel: Er steht danach einzeln in der Liste, Autor und Text unverändert. War er nicht zusammengeführt, ändert sich nichts, die Antwort ist dieselbe (idempotent).
+
+- **Rolle:** Mitglied mit `organisation.feedback` oder Projektleitung. **Modul:** `organisation`.
+- **Antwort `200`:** [`FeedbackOut`](modelle.md#feedbackout), der Eintrag selbst
+- **Fehler:** `403` ohne das Recht zum Auswerten. `404` für einen Eintrag einer anderen Gruppe, bei ausgeschaltetem Modul und für Nicht-Mitglieder.
 
 ## Organisation: Offline-Abgleich
 
@@ -4061,6 +5036,24 @@ Löscht eine Rubrik, die keine Sitzung und keine Vorlage nutzt. Sonst bleibt nur
 - **Antwort `204`:** leer
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Rubrik, `422`, solange eine Sitzung oder eine Vorlage die Rubrik nutzt (`meetings` oder `templates` in `RubricOut` größer als 0).
 
+### GET /api/v1/g/{slug}/committee/rubrics/{rubric_id}/events
+
+Liefert den Verlauf der Rubrik (Protokollart `ausschuss.rubric`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für eine unbekannte oder fremde Rubrik (auch bei ausgeschaltetem Modul), `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/rubrics/{rubric_id}/events
+
+Fügt dem Verlauf der Rubrik eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `ausschuss.vorlagen`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
+
 ### GET /api/v1/g/{slug}/committee/templates
 
 Listet die Sitzungsvorlagen der Gruppe mit ihren Rubriken, die Standardvorlage zuerst, dann nach Name.
@@ -4102,6 +5095,24 @@ Löscht eine Vorlage. Sitzungen, die daraus entstanden sind, bleiben ohne die Ve
 - **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Antwort `204`:** leer
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Vorlage.
+
+### GET /api/v1/g/{slug}/committee/templates/{committee_template_id}/events
+
+Liefert den Verlauf der Sitzungsvorlage (Protokollart `ausschuss.template`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage (auch bei ausgeschaltetem Modul), `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/templates/{committee_template_id}/events
+
+Fügt dem Verlauf der Sitzungsvorlage eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `ausschuss.vorlagen`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
 
 ### POST /api/v1/g/{slug}/committee/templates/{committee_template_id}/copy
 
@@ -4172,6 +5183,24 @@ Löscht einen Platz. Protokolle behalten die Namen, die sie zeigen. Wer nur auss
 - **Antwort `204`:** leer
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für einen unbekannten oder fremden Platz.
 
+### GET /api/v1/g/{slug}/committee/seats/{seat_id}/events
+
+Liefert den Verlauf des Platzes (Protokollart `ausschuss.seat`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für einen unbekannten oder fremden Platz (auch bei ausgeschaltetem Modul), `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/seats/{seat_id}/events
+
+Fügt dem Verlauf des Platzes eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `ausschuss.vorlagen`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
+
 ### GET /api/v1/g/{slug}/committee/offices
 
 Listet die Ämter des Ausschusses in ihrer Reihenfolge (Vorsitz, Kassier, Kassenprüfung …). Ämter vergeben keine Rechte.
@@ -4188,6 +5217,15 @@ Legt ein Amt am Ende der Reihenfolge an.
 - **Body:** [`OfficeInput`](modelle.md#officeinput)
 - **Antwort `201`:** [`OfficeOut`](modelle.md#officeout) mit `held` 0
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `422` bei einem Namen, den die Gruppe schon vergeben hat (Groß- und Kleinschreibung zählt nicht), `seats_min` außerhalb von 0 bis 50, `seats_max` unter `seats_min` oder über 50, `term_years` außerhalb von 1 bis 10 oder zu langen Texten.
+
+### POST /api/v1/g/{slug}/committee/offices/order
+
+Sortiert die Ämter: Die genannten Ids stehen danach vorn in dieser Reihenfolge, alle übrigen folgen in ihrer bisherigen.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeOrderInput`](modelle.md#committeeorderinput)
+- **Antwort `200`:** Liste aller Ämter der Gruppe in der neuen Reihenfolge, [`OfficeOut`](modelle.md#officeout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für ein unbekanntes oder fremdes Amt und bei ausgeschaltetem Modul, `422` bei einer Id, die doppelt vorkommt.
 
 ### POST /api/v1/g/{slug}/committee/offices/defaults
 
@@ -4230,6 +5268,24 @@ Löscht ein Amt. Die Plätze bleiben bestehen, verlieren das Amt (`office_id` wi
 - **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Antwort `204`:** leer
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für ein unbekanntes oder fremdes Amt.
+
+### GET /api/v1/g/{slug}/committee/offices/{office_id}/events
+
+Liefert den Verlauf des Amts (Protokollart `ausschuss.office`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für ein unbekanntes oder fremdes Amt (auch bei ausgeschaltetem Modul), `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/offices/{office_id}/events
+
+Fügt dem Verlauf des Amts eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `ausschuss.vorlagen`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
 
 ### GET /api/v1/g/{slug}/committee/elections-due
 
@@ -4325,6 +5381,24 @@ Löscht eine Sitzung mit ihren Punkten, Beschlüssen, Aufgaben, Dokumenten und i
 - **Antwort `204`:** leer
 - **Fehler:** `403` ohne `ausschuss.freigeben`, `404` für eine unbekannte oder fremde Sitzung, `409`, solange das Protokoll in `signing` oder `final` steht.
 
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/events
+
+Liefert den Verlauf der Sitzung (Protokollart `ausschuss.meeting`), neueste Einträge zuerst. Dieselben Regeln und dieselben Modelle wie bei `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben, was an dem Objekt geändert wurde (`data.changes` = `{Feld: [alt, neu]}`).
+- **Fehler:** `404` für eine unbekannte oder fremde Sitzung (auch bei ausgeschaltetem Modul), `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/events
+
+Fügt dem Verlauf der Sitzung eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.freigeben`. **Modul:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben (`403` ohne `ausschuss.freigeben`), `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
+
 ### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/cancel
 
 Sagt eine geplante oder laufende Sitzung ab. Themen, die nur sie eingeplant hatte, werden wieder offen.
@@ -4349,6 +5423,23 @@ Speichert den Aufbau einer Sitzung als neue Vorlage: Ort, Zeiten, Abschnitte und
 - **Body:** [`CommitteeSaveAsTemplateInput`](modelle.md#committeesaveastemplateinput)
 - **Antwort `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
 - **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Sitzung, `422` bei leerem oder zu langem Namen.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/sections
+
+Fügt der Tagesordnung am Ende eine Rubrik hinzu, entweder aus einer Rubrik der Gruppe (ihr Name wird übernommen) oder mit einem eigenen Namen. Sind `rubric_id` und `name` gesetzt, gilt die Rubrik.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeSectionInput`](modelle.md#committeesectioninput)
+- **Antwort `201`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) mit dem neuen Abschnitt am Ende
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, für eine Rubrik einer anderen Gruppe und bei ausgeschaltetem Modul, `409`, wenn das Protokoll geschlossen ist, `422` ohne Rubrik und ohne Namen.
+
+### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}/sections/{section_id}
+
+Entfernt eine Rubrik ohne Punkte aus der Tagesordnung. Hat sie noch Punkte, auch vertrauliche, ist das `422`; die Meldung nennt den Grund nicht, damit ein Aufrufer ohne `ausschuss.vertraulich` nichts über vertrauliche Punkte erfährt.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, für einen Abschnitt, der nicht zu dieser Sitzung gehört (auch wenn er in der Gruppe existiert), und bei ausgeschaltetem Modul, `409`, wenn das Protokoll geschlossen ist, `422`, solange die Rubrik noch Punkte hat.
 
 ### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/items
 
@@ -4633,6 +5724,22 @@ Liest die Vorbereitung einer Mitgliederversammlung (#755): die Fristen mit Warnu
 - **Antwort `200`:** [`AssemblyOut`](modelle.md#assemblyout)
 - **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und bei ausgeschaltetem Modul, `422` für eine Ausschusssitzung (`kind` `committee`).
 
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/invitation
+
+Liest die Einladung zu einer Mitgliederversammlung (#971) als Daten und als fertigen Text: Tag, Zeit, Ort, Form der Bekanntmachung, Frist für Anträge, die Tagesordnung mit den Titeln der Punkte und die angekündigten Satzungsänderungen. `text` ist derselbe Text wie auf der Seite und in der Textdatei, für das Amtsblatt oder die Website. Vertrauliche Punkte und Vorbereitungstexte stehen nie darin.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`AssemblyInvitationOut`](modelle.md#assemblyinvitationout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung, für eine Ausschusssitzung und bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/invitation.pdf
+
+Druckt die Einladung zu einer Mitgliederversammlung auf dem Briefkopf der Gruppe als PDF (#971). Die Antwort ist die Datei (`application/pdf`), der Dateiname steht in `filename` der Einladung. Die Sprache folgt der Anfrage (`Accept-Language`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** wie bei `…/invitation`; dazu `429` beim Rate-Limit `committee_pdf` (gemeinsam mit den anderen PDFs des Ausschusses und der Weboberfläche).
+
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections
 
 Listet die Wahlergebnisse einer Sitzung in ihrer Reihenfolge.
@@ -4690,7 +5797,6 @@ Löscht ein Wahlergebnis, das noch nicht übernommen ist.
 - **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Antwort `200`:** [`ElectionOut`](modelle.md#electionout) mit `adopted` `true`
 - **Fehler:** `403` ohne `ausschuss.vorlagen` und für einen Aufruf über den MCP-Server, `404` für eine unbekannte oder fremde Sitzung oder Wahl, `422`, wenn die Sitzung noch nicht stattgefunden hat, niemand gewählt ist, die gewählte Person nicht angenommen hat (`accepted` nicht `true`) oder der Platz inzwischen gelöscht wurde.
-
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/documents
 
@@ -4819,6 +5925,24 @@ Legt einen Geburtstag an. Er hat keine `version`: Die letzte Änderung gewinnt.
 - **Body:** [`CommitteeBirthdayInput`](modelle.md#committeebirthdayinput)
 - **Antwort `201`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
 - **Fehler:** `403` ohne `ausschuss.schreiben`, `404` bei ausgeschaltetem Modul, `422` bei einer verletzten Regel: unbekannte `member_kind`, Alter außerhalb von 0 bis 150, ungültiger `gift_amount` (negativ oder zu groß).
+
+### GET /api/v1/g/{slug}/committee/birthdays/register
+
+Listet die runden Geburtstage der Mitgliederkartei, die der Ausschuss übernehmen kann (#960, #721): nur Mitglieder mit der Einwilligung „Geburtstag“, runde Alter (jedes zehnte, ab 70 jedes fünfte). Nichts wird gespeichert, das Geburtsjahr steht nie in der Antwort.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `mitglieder.lesen`. **Modul:** `ausschuss`, die Liste ist leer, solange `mitglieder` ausgeschaltet ist.
+- **Parameter:** `from` (Datum, nein): erster Tag, Standard heute. `to` (Datum, nein): letzter Tag, Standard ein Jahr später; mehr als drei Jahre werden gekürzt, liegt `to` vor `from`, ist die Liste leer.
+- **Antwort `200`:** Liste von [`RegisterBirthdayOut`](modelle.md#registerbirthdayout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### POST /api/v1/g/{slug}/committee/birthdays/from-register
+
+Übernimmt einen runden Geburtstag der Mitgliederkartei als Geburtstag des Ausschusses (#960, #721), wo Geschenk, Ständchen und Besucher gepflegt werden. Der Geburtstag wird aus der Kartei neu berechnet, übernommen wird nur, was die Liste anbietet. Das Geburtsjahr wird nicht kopiert.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `mitglieder.lesen`. **Modul:** `ausschuss`.
+- **Body:** [`RegisterBirthdayTake`](modelle.md#registerbirthdaytake)
+- **Antwort `201`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `mitglieder.lesen`, `404` wenn die Kartei an diesem Tag keinen solchen Geburtstag anbietet, `409` wenn der Ausschuss schon einen Geburtstag mit diesem Namen und Tag hat, `422` wenn der Ausschuss einen Wert ablehnt (z. B. ein Name über 200 Zeichen).
 
 ### PATCH /api/v1/g/{slug}/committee/birthdays/{birthday_id}
 
@@ -4957,7 +6081,6 @@ Macht den Entwurf einer angenommenen Satzungsänderung zur beschlossenen Fassung
 - **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Antwort `200`:** [`BylawAdoptedOut`](modelle.md#bylawadoptedout)
 - **Fehler:** `403` ohne `ausschuss.vorlagen` und für einen Aufruf über den MCP-Server, `404` für einen unbekannten oder fremden Beschluss und für einen Beschluss eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `422`, wenn der Beschluss keine Satzungsänderung ist, der Entwurf fehlt oder keiner mehr ist, der Beschluss nicht angenommen wurde oder die Mehrheit nicht reicht.
-
 
 ### GET /api/v1/g/{slug}/committee/topics
 
@@ -5180,6 +6303,29 @@ Liest eine Mitgliederversammlung: die Tagesordnung, sobald die Einladung veröff
 - **Antwort `200`:** [`AssemblyDetailOut`](modelle.md#assemblydetailout)
 - **Fehler:** `403` ohne eines dieser Rechte, `404` für eine unbekannte oder fremde Sitzung, eine Ausschusssitzung, eine abgesagte Versammlung und für eine nicht veröffentlichte Versammlung ohne `ausschuss.lesen` (Ausnahme: abgeschlossene Protokolle), bei ausgeschaltetem Modul und für ein Nicht-Mitglied.
 
+### GET /api/v1/g/{slug}/committee/assemblies/{meeting_id}/invitation
+
+Liest die Einladung zu einer Mitgliederversammlung für Mitglieder, die die Ordnungen lesen (#971). Antwort wie [`GET …/meetings/{meeting_id}/invitation`](#get-apiv1gslugcommitteemeetingsmeeting_idinvitation). Ohne `ausschuss.lesen` steht sie erst zur Verfügung, wenn die Einladung veröffentlicht ist (`published_on` erreicht).
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`AssemblyInvitationOut`](modelle.md#assemblyinvitationout)
+- **Fehler:** `403` ohne eines dieser Rechte, `404` für eine unbekannte oder fremde Sitzung, eine Ausschusssitzung, eine abgesagte Versammlung, für eine noch nicht veröffentlichte Einladung ohne `ausschuss.lesen`, bei ausgeschaltetem Modul und für ein Nicht-Mitglied.
+
+### GET /api/v1/g/{slug}/committee/assemblies/{meeting_id}/invitation.pdf
+
+Druckt die Einladung als PDF für Mitglieder, die die Ordnungen lesen (#971). Antwort wie bei [`GET …/meetings/{meeting_id}/invitation.pdf`](#get-apiv1gslugcommitteemeetingsmeeting_idinvitationpdf).
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** wie bei `…/invitation`; dazu `429` beim Rate-Limit `committee_pdf`.
+
+### GET /api/v1/g/{slug}/committee/assemblies/{meeting_id}/minutes.pdf
+
+Druckt das abgeschlossene Protokoll einer Mitgliederversammlung als PDF (#971): ohne vertrauliche Punkte und ohne die Arbeit des Ausschusses (Aufgaben, Termine), mit Unterschriftszeilen für Versammlungsleitung und Protokollführung.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** `403` ohne eines dieser Rechte, `404` für eine unbekannte oder fremde Sitzung, eine Ausschusssitzung, solange das Protokoll nicht abgeschlossen ist (`final`), bei ausgeschaltetem Modul und für ein Nicht-Mitglied, `429` beim Rate-Limit `committee_pdf`.
 
 ### GET /api/v1/g/{slug}/committee/sync
 
@@ -5193,3 +6339,941 @@ Was sich im Ausschuss der Gruppe seit dem letzten Abgleich geändert hat (#601):
   - **Delta** (mit `since`): Einträge in der Reihenfolge ihrer Änderung. `deleted` nennt gelöschte Objekte mit ihrer Art. Eine gelöschte Sitzung nimmt ihre Rubriken, Teilnahme, Punkte, Beschlüsse, Aufgaben, Dokumente und Protokolle mit; ein Punkt, der vertraulich wurde, kommt mit seinen Beschlüssen, Aufgaben und Dokumenten einzeln.
   - **Rechte:** Jede Änderung der Rechte der Gruppe (Rollen, Rollenrechte, Mitgliedschaften) macht alle Cursor ungültig, die App macht dann einen Vollabgleich.
 - **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem die Gruppe Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben. Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token. `403` ohne `ausschuss.lesen`, etwa wenn dem Mitglied das Recht entzogen wurde: Die App löscht dann ihre Daten dieses Moduls für die Gruppe. `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.
+
+## Mitgliederverwaltung
+
+### GET /api/v1/g/{slug}/register
+
+Meldet, dass die Gruppe die Mitgliederverwaltung nutzt, und dient Clients als Prüfung, ob das Modul eingeschaltet ist und das Token es lesen darf. Die Kartei gehört dem Verein (dem Konto), alle Gruppen des Kontos mit eingeschaltetem Modul zeigen dieselbe (`scope` = `account`). Mehr gibt es bisher nicht, Mitglieder und alles Weitere folgen mit dem Meilenstein „Modul: Mitgliederverwaltung“ (#708 bis #727).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen` (Standardrollen Mitgliederwart, Ausschuss und Vorstand, nicht „Mitglied“). **Modul:** `mitglieder`.
+- **Antwort `200`:** [`RegisterInfoOut`](modelle.md#registerinfoout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404`, wenn die Gruppe das Modul ausgeschaltet hat oder das Token kein Mitglied der Gruppe ist.
+
+### GET /api/v1/g/{slug}/register/values
+
+Liest die Wertelisten der Kartei: Status, Bereiche, Funktionen, Qualifikationen und Beziehungen (#710). Die Listen gehören dem Verein, alle Gruppen des Kontos mit dem Modul zeigen dieselben. Archivierte Einträge stehen mit `archived` = `true` dabei, `usage` zählt die Zeiträume (Status, Bereich, Funktion) und die Beziehungen, die den Eintrag benutzen. Eine Beziehungsart hat zusätzlich `reverse_name` (ihr Name von der anderen Seite) und `guardian` (Person A ist erziehungsberechtigt für Person B, #716).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `kind` = nur diese Liste (`status`, `area`, `function`, `qualification`, `relation`), sonst alle.
+- **Antwort `200`:** Liste von [`RegisterValueOut`](modelle.md#registervalueout), nach Art, Platz und Name. Der erste laufende Status eines Mitglieds in dieser Reihenfolge ist sein Hauptstatus.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für ein unbekanntes `kind`.
+
+### POST /api/v1/g/{slug}/register/values
+
+Legt einen Eintrag am Ende seiner Liste an. Ein Bereich darf auf eine Gruppe des Kontos zeigen (`group_id`), eine Funktion auf eine Rolle einer Gruppe des Kontos (`role_id`). Das Setzen oder Ändern von `role_id` braucht zusätzlich `gruppe.rollen` in der Gruppe dieser Rolle (App-Admin zählt mit), das Entfernen nicht.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`RegisterValueIn`](modelle.md#registervaluein).
+- **Antwort `201`:** [`RegisterValueOut`](modelle.md#registervalueout).
+- **Fehler:** `403` (auch für eine Rolle, für die dir `gruppe.rollen` in ihrer Gruppe fehlt), `404` bei ausgeschaltetem Modul oder einer Gruppe oder Rolle eines anderen Kontos, `409` wenn der Name in der Liste schon steht (ohne Beachtung der Schreibweise), `422` für einen leeren oder zu langen Namen, eine Gruppe an einem Eintrag, der kein Bereich ist, eine Rolle an einem, der keine Funktion ist, oder `reverse_name` und `guardian` an einem Eintrag, der keine Beziehungsart ist.
+
+### PUT /api/v1/g/{slug}/register/values/order
+
+Setzt die Reihenfolge einer Liste. Die genannten Einträge stehen vorn in dieser Reihenfolge, nicht genannte folgen in ihrer bisherigen.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`RegisterValueOrder`](modelle.md#registervalueorder).
+- **Antwort `200`:** die ganze Liste als [`RegisterValueOut`](modelle.md#registervalueout) in der neuen Reihenfolge.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder einer Id, die kein Eintrag dieser Liste des Vereins ist, `422` für eine doppelt genannte Id.
+
+### PATCH /api/v1/g/{slug}/register/values/{value_id}
+
+Benennt einen Eintrag um, archiviert ihn (`archived` = `true`), stellt ihn wieder her (`false`) oder ändert Gruppe und Rolle. Ausgelassene Felder bleiben, `null` entfernt eine Gruppe oder Rolle. Das Setzen oder Ändern von `role_id` braucht zusätzlich `gruppe.rollen` in der Gruppe dieser Rolle (App-Admin zählt mit), das Entfernen nicht. Die Zeiträume zeigen auf den Eintrag, der neue Name gilt überall sofort; ein archivierter Eintrag bleibt an alten Zeiträumen und wird nur nicht mehr zur Auswahl angeboten.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`RegisterValuePatch`](modelle.md#registervaluepatch).
+- **Antwort `200`:** [`RegisterValueOut`](modelle.md#registervalueout).
+- **Fehler:** `403` (auch für eine neue Rolle ohne `gruppe.rollen` in ihrer Gruppe), `404` für einen Eintrag, eine Gruppe oder Rolle eines anderen Kontos, `409` für einen Namen, den die Liste schon hat, `422` für einen leeren oder zu langen Namen oder einen Verweis, der nicht zur Art passt (auch `reverse_name` oder `guardian` an einem Eintrag, der keine Beziehungsart ist).
+
+### DELETE /api/v1/g/{slug}/register/values/{value_id}
+
+Löscht einen Eintrag, den kein Zeitraum benutzt. Sonst archivieren.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` für einen Eintrag eines anderen Kontos, `409` mit der Zahl der Verwendungen im `detail`, solange Status-, Bereichs- oder Funktionszeiträume oder Beziehungen den Eintrag benutzen.
+
+### GET /api/v1/g/{slug}/register/fields
+
+Listet die eigenen Felder der Kartei (#716), etwa „Konfektionsgröße“ oder „Führerschein“, in ihrer Reihenfolge. Die Felder gehören dem Verein, alle Gruppen des Kontos mit dem Modul zeigen dieselben. `usage` zählt die Personen mit einem Wert in diesem Feld. Ein Feld mit der Sichtbarkeit `bearbeiten` steht nur für Mitglieder mit `mitglieder.bearbeiten` oder `mitglieder.einrichten` in der Liste. Für alle anderen gibt es es nicht, auch nicht über seine Id (`404`).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`FieldOut`](modelle.md#fieldout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied.
+
+### POST /api/v1/g/{slug}/register/fields
+
+Legt ein Feld am Ende der Liste an. Bei der Art `choice` sind die Auswahlmöglichkeiten (`choices`) Pflicht, bei jeder anderen Art werden sie ignoriert.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FieldIn`](modelle.md#fieldin).
+- **Antwort `201`:** [`FieldOut`](modelle.md#fieldout).
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409`, wenn der Name im Verein schon vergeben ist (ohne Beachtung der Schreibweise), `422` für einen leeren oder zu langen Namen, ein `choice`-Feld ohne Auswahlmöglichkeiten, zu viele oder zu lange Auswahlmöglichkeiten oder wenn der Verein schon zu viele Felder hat.
+
+### PUT /api/v1/g/{slug}/register/fields/order
+
+Setzt die Reihenfolge der Felder. Die genannten Felder stehen zuerst in dieser Reihenfolge, nicht genannte folgen in ihrer alten.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FieldOrder`](modelle.md#fieldorder).
+- **Antwort `200`:** die ganze Liste als [`FieldOut`](modelle.md#fieldout) in der neuen Reihenfolge.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine Id, die kein Feld des Vereins ist, `422` für eine doppelt genannte Id.
+
+### PATCH /api/v1/g/{slug}/register/fields/{field_id}
+
+Benennt ein Feld um oder ändert seine Auswahlmöglichkeiten und seine Sichtbarkeit. Ausgelassene Felder bleiben. Die Art lässt sich nicht ändern.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FieldPatch`](modelle.md#fieldpatch).
+- **Antwort `200`:** [`FieldOut`](modelle.md#fieldout).
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für ein Feld eines anderen Vereins, `409` für einen vergebenen Namen oder eine Auswahlmöglichkeit, die noch Werte benutzen, `422` für ungültige Eingaben oder eine andere `kind` als die gespeicherte.
+
+### DELETE /api/v1/g/{slug}/register/fields/{field_id}
+
+Löscht ein Feld samt allen seinen Werten.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für ein Feld eines anderen Vereins.
+
+### GET /api/v1/g/{slug}/register/people
+
+Listet die Personen der Kartei (#711). Die Kartei gehört dem Verein, alle Gruppen des Kontos mit dem Modul zeigen dieselben Personen. Hauptstatus, Bereiche und Alter gelten für den Tag `on`. `has_photo` sagt, ob für den Aufruf ein Foto der Person vorliegt (#716). `minor` und `guardian_missing` markieren Minderjährige ohne Erziehungsberechtigte (#716).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `q` = Suchwörter, jedes muss in Vorname, Nachname, Geburtsname, Mitgliedsnummer, Ort oder einem Kontakt vorkommen (ohne Beachtung der Schreibweise, höchstens 200 Zeichen); `status`, `area`, `function` = nur Personen, die diesen Wert (Id aus `/register/values`) am Tag `on` laufen haben; `instrument` = nur Personen, die dieses Instrument (Id des Katalogs) spielen; `field` und `field_value` = nur Personen, deren eigenes Feld (Id aus `/register/fields`) den Wert `field_value` hat (Text, Zahl, `JJJJ-MM-TT`, `1`/`0` oder der Name einer Auswahl; `0` gilt auch für Personen ohne Wert, höchstens 500 Zeichen); `on` = Stichtag der Filter, Standard heute; `sort` = `number` (Standard), `name`, `city`, `age` oder `status`, ein vorangestelltes `-` kehrt um; `page` ab 1 (Standard 1, eine zu große Seite liefert die letzte); `per_page` = 10, 25 (Standard), 50 oder 100; `unguarded` = `true` zeigt nur Minderjährige ohne Beziehung einer Art mit `guardian` (Standard `false`); `former` = `true` zeigt auch Personen, deren laufender Status am Tag `on` „Ausgetreten“ oder „Verstorben“ ist, sonst fehlen sie (Standard `false`, #724); ist `status` gesetzt, gilt `former` nicht und die Liste zeigt genau diesen Status. Personen mit dem Status „Extern“ (außerhalb des Vereins, kein Mitglied) stehen in der Liste wie alle anderen und lassen sich über `status` filtern.
+- **Antwort `200`:** [`PersonPageOut`](modelle.md#personpageout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `404` für ein Feld in `field`, das es im Verein nicht gibt oder das der Aufruf nicht sehen darf (Sichtbarkeit `bearbeiten` ohne `mitglieder.bearbeiten` oder `mitglieder.einrichten`), `422` für eine unbekannte Sortierung, eine andere Seitengröße oder eine ungültige Id oder ein ungültiges Datum.
+
+### POST /api/v1/g/{slug}/register/people
+
+Legt eine Person an, auf Wunsch mit Kontakten und einem ersten Status. Ohne `member_number` vergibt die Kartei die nächste freie Nummer. Gibt es schon eine Person mit gleichem Vor- und Nachnamen (ohne Beachtung der Schreibweise) und gleichem Geburtsdatum, antwortet die Anfrage mit `409`, außer `confirm_duplicate` ist `true`. Ohne Geburtsdatum gilt nie jemand als Duplikat.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PersonIn`](modelle.md#personin).
+- **Antwort `201`:** [`RegisterPersonOut`](modelle.md#registerpersonout) der neuen Person.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder einem `initial_status_id`, der kein Status dieses Vereins ist, `409` für eine vergebene Mitgliedsnummer oder ein nicht bestätigtes Duplikat (dann ist `detail` ein Objekt `{message, duplicates: [{id, member_number, name}]}`, bei einer vergebenen Nummer ein Text), `422` ohne Vor- und Nachnamen, für zu lange Texte, ein Geburtsdatum in der Zukunft, einen ungültigen Kontakt (leer, zu lang, unbekannte Art, E-Mail ohne gültige Adresse), mehr als 50 Kontakte oder einen archivierten Status.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}
+
+Liest das Stammblatt einer Person mit Kontakten, Status, Bereichen, Funktionen und Instrumenten sowie der Zeit, die für Ehrungen zählt (`active_years`, #712). `current`, `age` und `main_status` gelten für den Tag `on`.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `on` = Stichtag, Standard heute.
+- **Antwort `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout). `memo` ist `null` für jeden ohne `mitglieder.bearbeiten`. `photo` nennt das Foto, das der Aufruf bekommt (`null` ohne), `fields` die eigenen Felder der Kartei mit den Werten der Person (#716); Felder mit Sichtbarkeit `bearbeiten` stehen nur für `mitglieder.bearbeiten`. `minor` und `guardian_missing` (Minderjähriger ohne Erziehungsberechtigte) kommen aus dem Geburtsdatum und den Beziehungen, die Beziehungen selbst liefert `GET …/people/{person_id}/relations`.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, für eine unbekannte Person oder eine Person eines anderen Vereins (gleiche Antwort).
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}
+
+Ändert Stammdaten, Mitgliedsnummer oder Kontakte. Ausgelassene Felder bleiben, `null` leert einen Text oder ein Datum. `contacts` ersetzt die ganze Liste der Kontakte (die Reihenfolge der Liste bleibt erhalten), eine ausgelassene Liste lässt sie unverändert, `null` leert sie.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PersonPatch`](modelle.md#personpatch).
+- **Antwort `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `409` für eine vergebene Mitgliedsnummer, `422` für eine leere Mitgliedsnummer (`null` oder länger als 32 Zeichen), fehlende Vor- und Nachnamen, zu lange Texte, ein Geburtsdatum in der Zukunft oder einen ungültigen Kontakt.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}
+
+Löscht eine Person mit Kontakten, Zeiträumen und Instrumenten. Im Verlauf bleibt nur die Mitgliedsnummer, kein Name und keine Geburtsdaten.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `409` solange andere Module auf die Person verweisen; der Text im `detail` nennt die Verweise und rät, stattdessen einen Austritt einzutragen (Status „Ausgetreten“).
+
+### GET /api/v1/g/{slug}/register/sync
+
+Was sich in der Kartei seit dem letzten Abgleich geändert hat (#726): neue und geänderte Personen als ganzes Stammblatt, dazu die Ids gelöschter Personen. Die Grundlage der Offline-Ansicht der Kartei in der App. Gleich gebaut wie [`GET …/committee/sync`](#get-apiv1gslugcommitteesync): Cursor, Vollabgleich ohne `since`, Deltas mit `since`. Die Kartei gehört dem Verein, die Nummern zählen am Konto: Jede Gruppe des Vereins mit eingeschaltetem Modul liefert dieselben Personen.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`. Ist das Modul in der Gruppe ausgeschaltet, antwortet der Server mit `404`.
+- **Query:** `since` = Cursor aus der vorigen Antwort (weggelassen oder leer: vollständiger Abgleich), `limit` = Personen und Löschungen je Seite, 1 bis 500, Standard 100.
+- **Antwort `200`:** [`RegisterChangesOut`](modelle.md#registerchangesout).
+  - **Stammblatt:** Jede Person kommt als ganzes [`RegisterPersonOut`](modelle.md#registerpersonout) und ersetzt den gespeicherten Stand ganz, auch wenn nur ein Teil (etwa ein Kontakt oder ein Status) geändert wurde. `memo` und `access_link` sind immer `null`, auch mit `mitglieder.bearbeiten`: Die App hält weder Notiz noch Zugangslink. Eigene Felder mit Sichtbarkeit `bearbeiten` und das Foto einer Person, die es nicht freigegeben hat, kommen nur mit `mitglieder.bearbeiten`.
+  - **Nicht im Abgleich:** Bankdaten, Beiträge, Ehrungen, Qualifikationen und Beziehungen; sie bleiben online abrufbar.
+  - **Stichtag:** `age`, `minor`, `main_status`, `current` und `active_years` gelten für den Tag der Antwort (`on`). Die App rechnet sie bei Bedarf aus Geburtsdatum und Zeiträumen neu.
+  - **Vollabgleich** (ohne `since`): alle Personen, nach `id` geordnet, `full` ist auf allen Seiten wahr. Nach der letzten Seite (`has_more` falsch) löscht die App alle Personen, die der Vollabgleich nicht genannt hat. Der Cursor der letzten Seite geht in Deltas über und enthält, was sich während des Vollabgleichs geändert hat.
+  - **Delta** (mit `since`): Personen und Löschungen in der Reihenfolge ihrer Änderung. `deleted` nennt die Ids gelöschter Personen.
+  - **Rechte:** Jede Änderung der Rechte der Gruppe (Rollen, Rollenrechte, Mitgliedschaften) macht alle Cursor ungültig, weil Memo, eigene Felder und Fotos vom Recht des Aufrufers abhängen. Der Cursor gehört der Gruppe, in der er ausgegeben wurde.
+- **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem der Verein Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben. Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token. `403` ohne `mitglieder.lesen`: Die App löscht dann ihre Kartei dieses Vereins. `404` für ein Nicht-Mitglied, ein fremdes Konto und bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/register/upcoming
+
+Was in der Kartei ansteht, dasselbe wie „Demnächst“ auf der Startseite (#727): Geburtstage und Jubiläen der nächsten 14 Tage, Ehrungen, die dieses Jahr fällig sind, Nachweise, die bald ablaufen, und je nach Recht Mandate, offene Hinweise und Löschfristen. Geburtstage stehen nur bei Personen mit der Einwilligung „Geburtstag in Listen“. Es wird nichts gespeichert.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Teile nach Recht:** `mandates` (Lastschriftmandate, die in den nächsten 60 Tagen ablaufen) nur mit `mitglieder.beitraege`, `open_changes` (offene Hinweise „Geänderte Daten“) nur mit `mitglieder.bearbeiten`, `erasures_due` (Personen, deren Aufbewahrungsfrist vorbei ist) nur mit `mitglieder.einrichten`. Ohne das Recht ist der Teil leer bzw. `0`, ohne dass ein Fehler kommt. `qualifications` hat höchstens 8 Einträge.
+- **Antwort `200`:** [`UpcomingOut`](modelle.md#upcomingout).
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied.
+
+### GET /api/v1/g/{slug}/register/lists/{list_kind}
+
+Baut eine der Listen des Vorstands als Tabelle aus Text (#727), so wie Seite, CSV und PDF sie zeigen. Die Personen kommen aus denselben Filtern wie die Mitgliederliste. Einwilligungen und Freigaben entscheiden, was erscheint: Geburtstage und Jubiläen (auch Hochzeitstage) nur von Personen mit der Einwilligung „Geburtstag in Listen“, die Telefonliste nur Nummern, die an den Verein oder den Verband weitergegeben werden dürfen (nie „Nur Vorstand“). Bankdaten und Notiz (`memo`) enthält keine Liste. Es wird nichts gespeichert.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Pfad:** `list_kind` = `address` (Adressliste), `phone` (Telefonliste), `birthdays` (Geburtstage), `anniversaries` (Jubiläen), `areas` (Mitglieder je Bereich) oder `report` (Verbandsmeldung).
+- **Query, alle optional:** `q` (Suchworte, höchstens 200 Zeichen), `status`, `area`, `function`, `instrument` (je die Id eines Eintrags der Werteliste), `on` (Stichtag der Filter, Standard heute), `first` und `last` (Zeitraum, nur für `birthdays` und `anniversaries`). Ohne `first`/`last` gilt bei `birthdays` heute bis 90 Tage später, bei `anniversaries` das laufende Jahr; der Zeitraum endet spätestens zwei Jahre nach `first`, `last` vor `first` wird auf `first` angehoben. Die Liste hat höchstens 1000 Personen (bei `report` alle), `note` nennt eine Kürzung.
+- **Antwort `200`:** [`RegisterListOut`](modelle.md#registerlistout).
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.lesen`, `404` für eine unbekannte Art, bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für ein ungültiges Datum oder eine ungültige Id.
+
+### GET /api/v1/g/{slug}/register/privacy
+
+Liefert, was die Seite „Datenschutz“ zeigt (#724): die Aufbewahrungsfristen des Vereins und die Personen, deren Frist vorbei ist. Es wird nichts gelöscht.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`PrivacyOut`](modelle.md#privacyout).
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied.
+
+### PUT /api/v1/g/{slug}/register/privacy
+
+Speichert die Aufbewahrungsfristen des Vereins (#960), dieselben Werte wie das Formular „Datenschutz“. Alle drei Werte werden ersetzt, ein weggelassenes `deceased_months` heißt „nie“, ein weggelassenes `keep_chronicle` heißt `false`.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`RetentionIn`](modelle.md#retentionin).
+- **Antwort `200`:** [`RetentionOut`](modelle.md#retentionout) mit den gespeicherten Werten.
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für eine Zahl außerhalb ihres Bereichs (`left_months` 1 bis 240, `deceased_months` 1 bis 600).
+
+### POST /api/v1/g/{slug}/register/privacy/{person_id}/erase
+
+Löscht die persönlichen Daten einer Person, deren Aufbewahrungsfrist vorbei ist (#960), wie „Daten löschen“ auf der Seite „Datenschutz“. Das lässt sich nicht rückgängig machen: Kontakte, Bankdaten, Einwilligungen, Qualifikationen samt Nachweisen und das Foto werden entfernt, steht `keep_chronicle` auf `false`, die ganze Person. Welche Personen fällig sind, steht in `due` von `GET …/register/privacy`.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `204`** ohne Inhalt.
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.einrichten`, `404` für eine fremde oder unbekannte Person, bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `409` wenn die Frist der Person nicht abgelaufen ist oder der Datensatz noch nicht gelöscht werden darf.
+
+### GET /api/v1/g/{slug}/register/bank-log
+
+Liefert eine Seite des Protokolls „Zugriffe auf Bankdaten“ (#928): wer Bankdaten angesehen, geändert, gelöscht oder per Auskunft ausgegeben hat, neueste Einträge zuerst. Das Protokoll enthält keinen Bankwert.
+
+- **Rolle:** Mitglied mit `mitglieder.protokoll`. **Modul:** `mitglieder`.
+- **Query:** `page` (Zahl 1 bis 100000, Standard 1; eine Seite außerhalb des Bereichs wird in den Bereich gesetzt).
+- **Antwort `200`:** [`BankLogOut`](modelle.md#banklogout).
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.protokoll`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für ein `page` außerhalb von 1 bis 100000.
+
+### GET /api/v1/g/{slug}/register/lineup
+
+Zählt, wie viele Personen an einem Tag welches Instrument spielen (Besetzung des Vereins). Es zählen Personen mit einem laufenden Eintrag für das Instrument.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `on` (Datum ISO, optional, Standard heute).
+- **Antwort `200`:** [`LineupOut`](modelle.md#lineupout), eine Zeile je Instrument mit laufendem Eintrag.
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für ein ungültiges Datum.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/events
+
+Liefert den Verlauf einer Person, neueste Einträge zuerst, mit den Ereignissen aller Gruppen des Vereins.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout).
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.bearbeiten`, `404` für eine fremde oder unbekannte Person, bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für ein ungültiges `page`.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/events
+
+Trägt eine Korrektur in den Verlauf einer Person ein (#960), wie das Formular „Korrektur“ im Stammblatt. Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput).
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout), der neue Eintrag.
+- **Fehler:** `401` ohne gültiges Token, `403` ohne `mitglieder.bearbeiten`, `404` für eine fremde oder unbekannte Person, bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` für eine leere Notiz.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/access-link
+
+Legt einen persönlichen Zugangslink für eine Person an (#713) und widerruft ihren bisher offenen Link. Die Person öffnet `/register/link/<token>`, meldet sich an und bestätigt, wer sie ist; dann wird ihr Konto mit der Person verknüpft und tritt den Gruppen ihrer Bereiche bei. Der Link gilt 14 Tage und einmal. Das Token steht nur in dieser Antwort, Tutti speichert nur seinen Hash.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `201`:** [`AccessLinkOut`](modelle.md#accesslinkout) mit der absoluten Adresse (`BASE_URL` plus Pfad) und dem Ablauf.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `409` wenn die Person schon mit einem Konto verknüpft ist.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/access-link
+
+Widerruft den offenen Zugangslink einer Person. Ist keiner offen, ändert sich nichts und die Antwort bleibt dieselbe.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### GET /api/v1/g/{slug}/register/users
+
+Listet die Konten, mit denen sich eine Person des Vereins verknüpfen lässt (#713), höchstens 50 nach Name sortiert: Benutzer ohne Person in diesem Verein, keine Dienstkonten, nur solche ohne Gruppe oder aus einer Gruppe dieses Vereins. Nur Vorschläge, nie automatisch.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Query:** `q` = Teil des Namens (höchstens 100 Zeichen; die E-Mail-Adresse wird nie durchsucht), leer für alle.
+- **Antwort `200`:** Liste von [`UserCandidateOut`](modelle.md#usercandidateout), ohne E-Mail-Adresse.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul.
+
+### PUT /api/v1/g/{slug}/register/people/{person_id}/user
+
+Verknüpft ein Konto aus der Kandidatenliste mit der Person. Das Konto wird Mitglied der Gruppen, deren Bereich bei der Person läuft (mit der Standardrolle); die Verknüpfung steht im Verlauf der Person und im Protokoll der Gruppe.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`UserLinkIn`](modelle.md#userlinkin).
+- **Antwort `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout) mit `linked_user`.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder ein Konto, das nicht zur Auswahl gehört (auch eines anderen Vereins), `409` wenn die Person oder das Konto schon verknüpft ist (der Text nennt niemanden), `422` für ein Dienstkonto.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/user
+
+Löst die Verknüpfung. Die Mitgliedschaften, die die Mitgliederverwaltung angelegt hat, enden; von Hand angelegte bleiben.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout) ohne Konto.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `409` wenn die Person kein Konto hat.
+
+### POST /api/v1/g/{slug}/register/people/bulk-periods
+
+Gibt vielen Personen einen Status oder Bereich (`assign`) oder beendet ihn für sie (`end`) (#712). Das Ergebnis nennt je Person `ok` oder den Grund, warum sie übersprungen wurde: Personen anderer Vereine und unbekannte Ids erscheinen mit demselben Grund („Person nicht gefunden“), wer den Wert am Tag schon hat (`assign`) oder wem er an dem Tag nicht läuft oder schon endet (`end`), ebenfalls. Mit `dry_run` ändert die Anfrage nichts und zeigt nur, was geschähe.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`BulkPeriodsIn`](modelle.md#bulkperiodsin).
+- **Antwort `200`:** [`BulkPeriodsOut`](modelle.md#bulkperiodsout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder einem Wert eines anderen Vereins, `422` für einen archivierten Wert (`assign`), mehr als 500 Personen oder einen anderen Verlauf als `status` und `areas`.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/{period_kind}
+
+Fügt einer Person einen Zeitraum hinzu (#712). `period_kind` ist `status`, `areas`, `functions` oder `instruments`. Für die ersten drei nennt der Body `value_id` (Eintrag der Werteliste der passenden Art, nicht archiviert), für `instruments` `instrument_id` oder `instrument_name` (Name im Katalog, ohne Beachtung der Schreibweise). `valid_from` ist ohne Angabe heute, bei einem Instrument bedeutet `null` „von Anfang an“. Überschneidet sich der Zeitraum mit einem anderen desselben Werts, wird er trotzdem gespeichert und die Antwort nennt die Überschneidung in `warnings`. Die Änderung steht im Verlauf der Person mit dem Namen des Werts und den Tagen, eine Bemerkung nur als „geändert“.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PeriodIn`](modelle.md#periodin).
+- **Antwort `201`:** [`PeriodResultOut`](modelle.md#periodresultout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person, einen Wert eines anderen Vereins oder einer anderen Art oder ein unbekanntes Instrument, `422` ohne Wert, für einen archivierten Wert, ein Ende vor dem Beginn, einen Rang außerhalb 1 bis 99 oder eine zu lange Bemerkung.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/{period_kind}/switch
+
+Wechselt zu einem neuen Wert (#712): Der laufende Zeitraum endet am Tag vor `on`, der neue beginnt an `on` (Standard heute), so entstehen weder eine Lücke noch eine Überschneidung. Läuft am Stichtag kein Zeitraum, legt der Wechsel nur den neuen an (`ended` ist `null`). Laufen mehrere, nennt `period_id` den, der endet. Ein Instrument behält den Rang des beendeten, wenn `rank` fehlt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`SwitchIn`](modelle.md#switchin).
+- **Antwort `201`:** [`PeriodResultOut`](modelle.md#periodresultout) mit dem neuen Zeitraum in `period` und dem beendeten in `ended`.
+- **Fehler:** wie `POST …/{period_kind}`, dazu `404` für einen unbekannten `period_id` und `422`, wenn mehrere Zeiträume laufen und keiner genannt ist, der genannte am Stichtag nicht läuft, der laufende erst am Stichtag beginnt (dann `PATCH` oder ein späterer Stichtag) oder schon den neuen Wert hat. Bei einer Ablehnung bleibt alles unverändert.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/{period_kind}/{period_id}
+
+Ändert einen Zeitraum. Ausgelassene Felder bleiben, `valid_to: null` öffnet den Zeitraum wieder. Ein geänderter Wert darf nicht archiviert sein. Auch hier steht eine Überschneidung als Warnung in der Antwort.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PeriodPatch`](modelle.md#periodpatch).
+- **Antwort `200`:** [`PeriodResultOut`](modelle.md#periodresultout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder einen Zeitraum, der nicht zu dieser Person und diesem Verlauf gehört, `422` für ein Ende vor dem Beginn, einen fehlenden Beginn (nicht bei Instrumenten), einen archivierten neuen Wert oder einen Rang außerhalb 1 bis 99.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/{period_kind}/{period_id}
+
+Löscht einen Zeitraum. Um einen Status oder Bereich zu beenden, setzt man besser sein Ende (`PATCH`) oder wechselt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder einen unbekannten Zeitraum.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/relations
+
+Listet die Beziehungen einer Person (#716), etwa „Kind: Lena Muster“ im Blatt des Elternteils und „Elternteil: Anna Muster“ im Blatt des Kindes. Jede Beziehung ist einmal gespeichert („A ist `<Name>` von B“) und steht in beiden Blättern, mit der Bezeichnung, die zur jeweiligen Seite passt (`label`: der Name der Art oder ihr `reverse_name`). Die Arten sind die Werteliste `relation` (`/register/values?kind=relation`).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`RelationOut`](modelle.md#relationout) in der Reihenfolge des Blatts.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul und für eine unbekannte oder fremde Person.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/relations
+
+Fügt dem Blatt der Person eine Beziehung hinzu, zu einer Person des Vereins (`other_id`) oder zu einer neuen Person, die im selben Schritt entsteht (`new_person`). Eine neue Person bekommt den Status „Extern“: sie steht außerhalb des Vereins (etwa ein Elternteil eines Kindes, das mitspielt, oder ein Kontoinhaber), zählt nicht als Mitglied und kann mit einer Telefonnummer oder Adresse als Kontakt angelegt werden. `label` sagt, wie die andere Person auf diesem Blatt heißt: `name` (Standard) nennt sie beim Namen der Art, die andere ist dann Person A der Art; `reverse` nennt sie beim `reverse_name`, diese Person ist dann Person A. Eine Art ohne `reverse_name` liest sich auf beiden Seiten gleich („Geschwister“). Ist die Art `guardian`, ist Person A für Person B erziehungsberechtigt: Solange B minderjährig ist und keine eigene Anmeldung hat, pflegt A die Daten von B unter `…/register/me/people/{id}`. Der Verlauf beider Personen vermerkt die Beziehung (nur die Tatsache).
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`RelationIn`](modelle.md#relationin).
+- **Antwort `201`:** [`RelationOut`](modelle.md#relationout) so, wie das Blatt dieser Person sie zeigt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul und für eine Person oder Beziehungsart eines anderen Vereins oder eine unbekannte, `409` wenn es die Beziehung schon gibt (bei einer Art ohne eigenen Gegennamen auch in umgekehrter Richtung), `422` für dieselbe Person auf beiden Seiten, eine archivierte Art, mehr als 100 Beziehungen je Person, einen fehlenden Namen oder einen ungültigen Kontakt der neuen Person und wenn weder `other_id` noch `new_person` oder beide gegeben sind.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/relations/{relation_id}
+
+Entfernt eine Beziehung aus beiden Blättern. Die andere Person bleibt in der Kartei, auch eine mit dem Status „Extern“.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul, für eine unbekannte oder fremde Person und für eine Beziehung, die keine dieser Person ist.
+
+### GET /api/v1/g/{slug}/register/me
+
+Liest das eigene Stammblatt, „Meine Daten“ (#715): den Eintrag der Kartei, der mit dem Konto des Tokens verknüpft ist (#713), ohne die Notiz (`memo`). Dazu die Kontakte mit ihrer Id (für die Routen darunter), die vier Einwilligungen mit Datum und die Bankdaten, sobald es sie gibt (#719, nur maskiert wie `DE…7158`). Ein Mitglied sieht nie den Eintrag eines anderen.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst` (Standardrolle „Mitglied“, ohne `mitglieder.lesen`). **Modul:** `mitglieder`.
+- **Antwort `200`:** [`OwnRegisterOut`](modelle.md#ownregisterout).
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul und wenn das Konto mit keinem Eintrag des Vereins verknüpft ist (auch für einen App-Admin ohne Eintrag und für Dienstkonten).
+
+### PATCH /api/v1/g/{slug}/register/me
+
+Ändert die eigene Anschrift und die eigenen Einwilligungen. Ausgelassene Felder bleiben, `null` leert einen Text. Die Änderung gilt sofort, im Verlauf der Person steht nur der Name des Feldes („Anschrift“, „Einwilligung Foto auf der Website“ …), und der Mitgliederwart bekommt einen Hinweis unter „Geänderte Daten“, ebenfalls ohne Werte. Name, Geburtsdaten, Zeiträume, Status, Funktionen, Notiz und Bankdaten kann ein Mitglied nicht ändern: Der Body lehnt jedes andere Feld mit `422` ab.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`OwnPatch`](modelle.md#ownpatch).
+- **Antwort `200`:** [`OwnRegisterOut`](modelle.md#ownregisterout).
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul oder ohne verknüpften Eintrag, `422` für ein Feld, das ein Mitglied nicht ändern darf, oder einen zu langen Text.
+
+### POST /api/v1/g/{slug}/register/me/contacts
+
+Fügt dem eigenen Eintrag einen Kontakt hinzu, mit seiner Weitergabe-Stufe (`sharing`). Der Mitgliederwart bekommt einen Hinweis „Kontakt“ (bei einer Stufe über `intern` zusätzlich „Weitergabe“).
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`ContactIn`](modelle.md#contactin).
+- **Antwort `201`:** [`OwnContactOut`](modelle.md#owncontactout).
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul oder ohne verknüpften Eintrag, `422` für einen ungültigen Kontakt (leer, zu lang, unbekannte Art, E-Mail ohne gültige Adresse) oder mehr als 50 Kontakte.
+
+### PATCH /api/v1/g/{slug}/register/me/contacts/{own_contact_id}
+
+Ändert einen eigenen Kontakt, etwa seine Weitergabe-Stufe. Ausgelassene Felder bleiben. Ändert sich der Wert, die Art, die Zuordnung oder die Bemerkung, entsteht ein Hinweis „Kontakt“, ändert sich die Stufe, ein Hinweis „Weitergabe“.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`OwnContactPatch`](modelle.md#owncontactpatch).
+- **Antwort `200`:** [`OwnContactOut`](modelle.md#owncontactout).
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul, ohne verknüpften Eintrag und für einen Kontakt, der nicht zum eigenen Eintrag gehört (gleiche Antwort wie für einen unbekannten), `422` für einen ungültigen Kontakt oder ein unbekanntes Feld.
+
+### DELETE /api/v1/g/{slug}/register/me/contacts/{own_contact_id}
+
+Löscht einen eigenen Kontakt. Der Mitgliederwart bekommt einen Hinweis „Kontakt“.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul, ohne verknüpften Eintrag und für einen fremden oder unbekannten Kontakt.
+
+### GET /api/v1/g/{slug}/register/me/photo
+
+Lädt das eigene Bild (#716): das Foto der Kartei, sonst das Profilbild des verknüpften Kontos. Die Antwort ist das Bild selbst, kein JSON. Das eigene Foto sieht das Mitglied immer, auch ohne Einwilligung „Foto in Tutti“.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Header der Anfrage:** `If-None-Match` mit dem `ETag` einer früheren Antwort (optional).
+- **Antwort `200`:** das Bild als `image/png`, `image/jpeg` oder `image/webp` mit `ETag`. Hat der Aufruf das Bild schon (`If-None-Match`), antwortet der Server `304` ohne Inhalt. `photo.version` in [`OwnRegisterOut`](modelle.md#ownregisterout) ändert sich mit jedem neuen Bild.
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul, ohne verknüpften Eintrag und ohne Bild.
+
+### POST /api/v1/g/{slug}/register/me/photo
+
+Lädt das eigene Foto hoch und ersetzt das bisherige. Der Mitgliederwart bekommt einen Hinweis „Foto“ unter „Geänderte Daten“ (#715).
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** `multipart/form-data` mit dem Feld `file` (Datei): PNG, JPEG oder WebP, höchstens 1 MB. Der Server prüft den Inhalt, nicht den Namen, und verkleinert das Bild auf höchstens 256 Pixel.
+- **Antwort `201`:** [`PhotoOut`](modelle.md#photoout).
+- **Fehler:**
+  - `403` ohne `mitglieder.selbst`.
+  - `404` bei ausgeschaltetem Modul oder ohne verknüpften Eintrag.
+  - `409` mit Fehlercode `quota_exceeded`, wenn der Speicher des Kontos voll ist.
+  - `422` bei einer leeren, beschädigten oder nicht erlaubten Datei (anderes Format, zu groß).
+  - `429` über der Begrenzung „upload“ (`Retry-After`).
+
+### DELETE /api/v1/g/{slug}/register/me/photo
+
+Entfernt das eigene Foto der Kartei. Danach gilt wieder das Profilbild des Kontos. Der Mitgliederwart bekommt einen Hinweis „Foto“.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul, ohne verknüpften Eintrag und ohne eigenes Foto in der Kartei.
+
+### GET /api/v1/g/{slug}/register/me/people
+
+Listet die Einträge, die der Aufruf selbst pflegt (#716): den eigenen und die minderjährigen Kinder ohne eigene Anmeldung, für die er erziehungsberechtigt ist (eine Beziehung einer Art mit `guardian`, Person A ist der Aufruf). Das Blatt eines Kindes ist `GET …/register/me/people/{person_id}`.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`MaintainedOut`](modelle.md#maintainedout), der eigene Eintrag zuerst, dann die Kinder nach Namen.
+- **Fehler:** `403` ohne `mitglieder.selbst`, `404` bei ausgeschaltetem Modul oder ohne verknüpften Eintrag.
+
+### GET /api/v1/g/{slug}/register/me/people/{person_id}
+
+Liest das Stammblatt des Kindes. Wie `GET …/register/me` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`OwnRegisterOut`](modelle.md#ownregisterout).
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### PATCH /api/v1/g/{slug}/register/me/people/{person_id}
+
+Ändert Anschrift und Einwilligungen des Kindes. Wie `PATCH …/register/me` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`OwnPatch`](modelle.md#ownpatch).
+- **Antwort `200`:** [`OwnRegisterOut`](modelle.md#ownregisterout).
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### POST /api/v1/g/{slug}/register/me/people/{person_id}/contacts
+
+Fügt dem Kind einen Kontakt hinzu. Wie `POST …/register/me/contacts` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`ContactIn`](modelle.md#contactin).
+- **Antwort `201`:** [`OwnContactOut`](modelle.md#owncontactout).
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### PATCH /api/v1/g/{slug}/register/me/people/{person_id}/contacts/{own_contact_id}
+
+Ändert einen Kontakt des Kindes. Wie `PATCH …/register/me/contacts/{own_contact_id}` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Body:** [`OwnContactPatch`](modelle.md#owncontactpatch).
+- **Antwort `200`:** [`OwnContactOut`](modelle.md#owncontactout).
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### DELETE /api/v1/g/{slug}/register/me/people/{person_id}/contacts/{own_contact_id}
+
+Löscht einen Kontakt des Kindes. Wie `DELETE …/register/me/contacts/{own_contact_id}` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### GET /api/v1/g/{slug}/register/me/people/{person_id}/photo
+
+Lädt das Bild des Kindes (Bild, kein JSON; `ETag` und `If-None-Match` wie unter `/me/photo`). Wie `GET …/register/me/photo` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `200`:** das Bild.
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### POST /api/v1/g/{slug}/register/me/people/{person_id}/photo
+
+Lädt das Foto des Kindes hoch (`multipart/form-data`, Feld `file`, PNG, JPEG oder WebP, höchstens 1 MB; `409` mit `quota_exceeded`, `422`, `429` wie unter `/me/photo`). Wie `POST …/register/me/photo` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `201`:** [`PhotoOut`](modelle.md#photoout).
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### DELETE /api/v1/g/{slug}/register/me/people/{person_id}/photo
+
+Entfernt das Foto des Kindes. Wie `DELETE …/register/me/photo` (gleiche Rolle, Body, Antwort, Fehler und Hinweise „Geänderte Daten“ für den Mitgliederwart), nur für ein minderjähriges Kind ohne eigene Anmeldung, für das der Aufruf erziehungsberechtigt ist (Beziehung einer Art mit `guardian`, siehe `GET …/register/me/people`). Für jede andere Person (Erwachsene, ein Kind ohne Beziehung zum Aufruf, eine unbekannte oder fremde Id) antwortet die Route `404`, schon vor der Prüfung des Bodys. Der Zugriff endet von selbst, wenn das Kind 18 wird oder sich selbst anmeldet.
+
+- **Rolle:** Mitglied mit `mitglieder.selbst`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** Zusätzlich zu den Fehlern der Route unter `/me`: `404` für jede Person, die der Aufruf nicht pflegt.
+
+### PUT /api/v1/g/{slug}/register/people/{person_id}/consents
+
+Setzt Einwilligungen einer Person, etwa nach einer Einwilligung auf Papier (#715). Die Änderung steht mit Datum und dem Namen des Mitgliederwarts im Verlauf der Person; einen Hinweis „Geänderte Daten“ gibt es dafür nicht. Ausgelassene Einwilligungen bleiben, ein Wert, der schon gilt, ändert nichts. Gelesen werden die Einwilligungen mit dem Stammblatt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`ConsentChanges`](modelle.md#consentchanges).
+- **Antwort `200`:** Liste von [`ConsentOut`](modelle.md#consentout), alle vier Einwilligungen nach der Änderung.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `422` für ein unbekanntes Feld.
+
+### PUT /api/v1/g/{slug}/register/people/{person_id}/fields
+
+Setzt die Werte der eigenen Felder einer Person (#716). Alle Werte werden geprüft, bevor einer gespeichert wird. Ausgelassene Felder bleiben, `null` oder ein leerer Text entfernt einen Wert. Eine Zahl darf als Zahl oder Text kommen, ein Ja/Nein als Wahrheitswert, `1`/`0` oder `ja`/`nein`.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`FieldValuesIn`](modelle.md#fieldvaluesin).
+- **Antwort `200`:** Liste von [`FieldValueOut`](modelle.md#fieldvalueout), alle Felder des Vereins mit den Werten der Person nach der Änderung.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder ein Feld eines anderen Vereins, `422` für einen Wert, der nicht zur Art des Feldes passt (keine Zahl, kein Datum, keine Auswahlmöglichkeit, zu lang).
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/photo
+
+Lädt das Bild einer Person (#716). Die Antwort ist das Bild selbst, kein JSON. Das Foto der Kartei bekommen andere nur mit der Einwilligung „Foto in Tutti“ (`photo_tutti`); Mitglieder mit `mitglieder.bearbeiten` bekommen es immer. Hat die Person kein eigenes Foto, gilt das Profilbild des verknüpften Kontos. `PersonRowOut.has_photo` und `RegisterPersonOut.photo` zeigen, ob für den Aufruf ein Bild vorliegt.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Header der Anfrage:** `If-None-Match` mit dem `ETag` einer früheren Antwort (optional).
+- **Antwort `200`:** das Bild als `image/png`, `image/jpeg` oder `image/webp` mit `ETag`. Hat der Aufruf das Bild schon (`If-None-Match`), antwortet der Server `304` ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person, ohne Bild und für ein Foto, das der Aufruf nicht sehen darf (gleiche Antwort wie ohne Bild).
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/photo
+
+Lädt das Foto einer Person hoch und ersetzt das bisherige.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** `multipart/form-data` mit dem Feld `file` (Datei): PNG, JPEG oder WebP, höchstens 1 MB. Der Server prüft den Inhalt, nicht den Namen, und verkleinert das Bild auf höchstens 256 Pixel.
+- **Antwort `201`:** [`PhotoOut`](modelle.md#photoout).
+- **Fehler:**
+  - `403` ohne `mitglieder.bearbeiten`.
+  - `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+  - `409` mit Fehlercode `quota_exceeded`, wenn der Speicher des Kontos voll ist.
+  - `422` bei einer leeren, beschädigten oder nicht erlaubten Datei (anderes Format, zu groß).
+  - `429` über der Begrenzung „upload“ (`Retry-After`).
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/photo
+
+Entfernt das Foto einer Person aus der Kartei. Das Profilbild des Kontos bleibt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person und ohne eigenes Foto in der Kartei.
+
+### GET /api/v1/g/{slug}/register/honour-catalog
+
+Listet den Ehrungskatalog des Vereins (#717) in seiner Reihenfolge, auch archivierte Ehrungen. Der Katalog gehört dem Verein, alle Gruppen des Kontos mit dem Modul zeigen denselben. `usage` zählt die Personen, die die Ehrung haben (vorgesehen oder verliehen).
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`HonourOut`](modelle.md#honourout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied.
+
+### POST /api/v1/g/{slug}/register/honour-catalog
+
+Legt eine Ehrung am Ende des Katalogs an. Die Regel besteht aus der Grundlage (`basis`) und den Jahren (`years`): `active_years` zählt die Statuszeiträume, die für Ehrungen zählen, `member_years` alle Statuszeiträume eines Mitglieds, `function_years` die Zeiträume einer Funktion (`function_value_id`, ohne Angabe jede Funktion), `none` ist eine Ehrung ohne Regel, die nie fällig wird.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourIn`](modelle.md#honourin).
+- **Antwort `201`:** [`HonourOut`](modelle.md#honourout).
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409`, wenn der Name im Verein schon vergeben ist (ohne Beachtung der Schreibweise), `422` für einen leeren oder zu langen Namen, Jahre ohne Regel, eine Regel ohne Jahre, eine Funktion bei einer anderen Grundlage oder einen Wert, der keine Funktion des Vereins ist, oder wenn der Katalog voll ist.
+
+### POST /api/v1/g/{slug}/register/honour-catalog/defaults
+
+Legt die üblichen Stufen an: Verbandsehrennadel in Bronze (10 aktive Jahre), Silber (20), Gold (30), Gold mit Diamant (40) und Platin (50) sowie die Vereinsehrennadel für 25 und 40 Mitgliedsjahre, unter neutralen Namen. Namen, die es schon gibt (ohne Beachtung der Schreibweise), werden übersprungen, ein zweiter Aufruf legt nichts an.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `201`:** Liste von [`HonourOut`](modelle.md#honourout), nur die neu angelegten, leer wenn alle da waren.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul, `422`, wenn der Katalog voll würde.
+
+### PUT /api/v1/g/{slug}/register/honour-catalog/order
+
+Setzt die Reihenfolge des Katalogs. Die genannten Ehrungen stehen zuerst in dieser Reihenfolge, nicht genannte folgen in ihrer alten.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourOrder`](modelle.md#honourorder).
+- **Antwort `200`:** der ganze Katalog als [`HonourOut`](modelle.md#honourout) in der neuen Reihenfolge.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine Id, die keine Ehrung des Vereins ist, `422` für eine doppelt genannte Id.
+
+### PATCH /api/v1/g/{slug}/register/honour-catalog/{honour_id}
+
+Ändert eine Ehrung des Katalogs, auch Archivieren mit `archived`. Ausgelassene Felder bleiben. Wer die Ehrung schon hat, behält sie. Wird die Grundlage auf `none` gestellt, entfallen Jahre und Funktion, bei einer anderen Grundlage als `function_years` die Funktion.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourPatch`](modelle.md#honourpatch).
+- **Antwort `200`:** [`HonourOut`](modelle.md#honourout).
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine Ehrung eines anderen Vereins, `409` für einen vergebenen Namen, `422` für ungültige Eingaben (siehe `POST`).
+
+### DELETE /api/v1/g/{slug}/register/honour-catalog/{honour_id}
+
+Löscht eine Ehrung, die niemand hat. Sonst archivieren.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine Ehrung eines anderen Vereins, `409` mit der Zahl der Verwendungen im `detail`, solange Personen die Ehrung haben.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/honours
+
+Listet die Ehrungen einer Person (#717): zuerst die verliehenen, die jüngste voran, dann die vorgesehenen.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`PersonHonourOut`](modelle.md#personhonourout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/honours
+
+Trägt einer Person eine Ehrung aus dem Katalog ein, vorgesehen für ein Jahr (`planned`, `year` Pflicht) oder verliehen an einem Tag (`awarded`, `awarded_on` Pflicht, nicht in der Zukunft). Die Änderung steht im Verlauf der Person (Ehrung und Zeitpunkt, mehr nicht).
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PersonHonourIn`](modelle.md#personhonourin).
+- **Antwort `201`:** [`PersonHonourOut`](modelle.md#personhonourout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde Person oder Ehrung, `409`, wenn die Person die Ehrung schon hat oder sie archiviert ist, `422` bei fehlendem Jahr oder Datum, einem Datum in der Zukunft oder zu langen Texten.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}
+
+Ändert eine Ehrung einer Person, auch von vorgesehen auf verliehen (mit Datum) und zurück. Wird sie wieder vorgesehen, entfällt das Datum und das Jahr bleibt. Die Ehrung selbst lässt sich nicht tauschen, dafür löschen und neu eintragen.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`PersonHonourPatch`](modelle.md#personhonourpatch).
+- **Antwort `200`:** [`PersonHonourOut`](modelle.md#personhonourout).
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag, `422` bei fehlendem Jahr oder Datum.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}
+
+Entfernt eine Ehrung einer Person samt Urkunde. Der Speicher des Kontos bekommt die Bytes zurück.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate
+
+Lädt die Urkunde einer Ehrung (#717). Die Antwort ist die Datei selbst, kein JSON, als Download mit ihrem Namen.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** die Datei als `application/pdf` oder `image/jpeg`, `image/png`, `image/webp`.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder einen Eintrag und ohne gespeicherte Urkunde.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate
+
+Lädt die Urkunde einer Ehrung hoch und ersetzt die bisherige. Die Datei liegt im Dateispeicher unter dem Ordner der Person und zählt zum Speicher des Kontos.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** `multipart/form-data` mit dem Feld `file` (Datei): PDF oder Bild (JPEG, PNG, WebP, HEIC), höchstens 10 MB. Der Server prüft den Inhalt, nicht den Namen; Bilder werden aufgerichtet und ohne Metadaten neu geschrieben.
+- **Antwort `201`:** [`PersonHonourOut`](modelle.md#personhonourout).
+- **Fehler:**
+  - `403` ohne `mitglieder.bearbeiten`.
+  - `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag.
+  - `409` mit Fehlercode `quota_exceeded`, wenn der Speicher des Kontos voll ist.
+  - `422` bei einer leeren, beschädigten, zu großen oder nicht erlaubten Datei.
+  - `429` über der Begrenzung „upload“ (`Retry-After`).
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate
+
+Entfernt die Urkunde einer Ehrung, die Ehrung bleibt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder Eintrag und ohne gespeicherte Urkunde.
+
+### GET /api/v1/g/{slug}/register/honours/due
+
+Listet die fälligen Ehrungen eines Jahres (#717). Stichtag ist der 31. Dezember des Jahres. Eine Person erreicht eine Ehrung mit Regel, wenn die Tage, die ihre Grundlage zählt, volle Kalenderjahre ergeben (mindestens so viele Tage wie vom 31. Dezember des Jahres `X - years` bis zum Stichtag, Eintritt am 1. Januar 2017 ergibt Ende 2026 also 10 Jahre) und mindestens die `years` der Ehrung erreichen. Aktive Jahre zählen die Statuszeiträume mit `counts_for_honours`, Mitgliedsjahre alle Statuszeiträume eines Mitglieds (ohne „Ausgetreten“, „Verstorben“, „Extern“, „Aushilfe“, „Gast“), Funktionsjahre die Zeiträume der Funktion der Ehrung (ohne Angabe jeder Funktion); Überschneidungen zählen einmal, Lücken nicht. Genannt werden nur Personen, die am Stichtag noch einen Status ohne „Ausgetreten“ oder „Verstorben“ haben oder in diesem Jahr ausgetreten sind, nie Personen, die bis zum Stichtag den Status „Verstorben“ haben. Eine Ehrung, die die Person schon hat (verliehen oder vorgesehen, für ein beliebiges Jahr), steht nicht unter `due`, ebenso keine niedrigere Stufe, wenn eine höhere derselben Reihe (gleicher Herausgeber, gleiche Grundlage und Funktion) schon verliehen ist. Die für das Jahr vorgesehenen Ehrungen stehen unter `planned`.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `year` = das Jahr, 1900 bis 2200 (Standard: das laufende Jahr).
+- **Antwort `200`:** [`HonourDueListOut`](modelle.md#honourduelistout), `due` nach Reihenfolge des Katalogs und Name.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, `422` für ein Jahr außerhalb des Bereichs.
+
+### GET /api/v1/g/{slug}/register/honours/due.csv
+
+Lädt die Bestellliste eines Jahres als CSV (Semikolon, UTF-8 mit Byte-Order-Mark): die fälligen und die für das Jahr vorgesehenen Ehrungen, damit sie nach dem Markieren als „vorgesehen“ vollständig bleibt. Die Antwort ist die Datei, kein JSON. Spalten: Mitgliedsnummer, Name, Geburtsdatum, Ehrung, Herausgeber, Jahre, Eintritt. Das Geburtsdatum steht nur bei Personen, die in „Geburtstag in Listen“ (`birthday`) eingewilligt haben, sonst bleibt die Zelle leer.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `year` wie bei `GET …/honours/due`.
+- **Antwort `200`:** die Datei als `text/csv`, Dateiname `honours-<Jahr>.csv`.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, `422` für ein Jahr außerhalb des Bereichs.
+
+### POST /api/v1/g/{slug}/register/honours/plan
+
+Markiert die ausgewählten Personen als „vorgesehen“ für ein Jahr. Jedes Paar muss in diesem Jahr fällig sein. Alle Paare werden zuerst geprüft, bei einer Ablehnung ändert sich nichts.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourPlanIn`](modelle.md#honourplanin).
+- **Antwort `201`:** Liste von [`PersonHonourOut`](modelle.md#personhonourout), die neuen Einträge.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde Person oder Ehrung, `409` für ein Paar, das im Jahr nicht fällig ist (der Text nennt Person und Ehrung), `422` für eine leere, doppelte oder zu große Auswahl.
+
+### POST /api/v1/g/{slug}/register/honours/award
+
+Trägt die ausgewählten Ehrungen in einem Schritt als verliehen ein. Ein Paar, das vorgesehen war, wird zum verliehenen Eintrag (Jahr bleibt), ein Paar, das im Jahr fällig ist, wird als verliehener Eintrag angelegt. Alle Paare werden zuerst geprüft, bei einer Ablehnung ändert sich nichts.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourAwardIn`](modelle.md#honourawardin).
+- **Antwort `200`:** Liste von [`PersonHonourOut`](modelle.md#personhonourout), die verliehenen Einträge.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde Person oder Ehrung, `409` für ein Paar, das weder vorgesehen noch im Jahr fällig ist, `422` für eine leere, doppelte oder zu große Auswahl oder ein Datum in der Zukunft.
+
+### POST /api/v1/g/{slug}/register/honours/unplan
+
+Entfernt vorgesehene Ehrungen wieder.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`HonourUnplanIn`](modelle.md#honourunplanin).
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für einen Eintrag eines anderen Vereins, `409` für einen Eintrag, der schon verliehen ist (über `DELETE` am Stammblatt entfernen), `422` für eine leere, doppelte oder zu große Liste.
+
+### POST /api/v1/g/{slug}/register/honours/topic
+
+Merkt die fälligen und vorgesehenen Ehrungen eines Jahres als Thema „Ehrungen <Jahr>“ für den Ausschuss vor (#960). Wer das Recht für vertrauliche Punkte des Ausschusses hat (`ausschuss.vertraulich`), legt ein vertrauliches Thema mit dem Eintrittsdatum an, alle anderen ein offenes mit Name, Ehrung und Jahren. Über den MCP-Server ist das Thema immer offen, weil ein Assistent dieses Recht nie hat. Jeder Aufruf legt ein neues Thema an.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen` und `ausschuss.schreiben`. **Modul:** `mitglieder` und `ausschuss`.
+- **Body:** [`HonourTopicIn`](modelle.md#honourtopicin).
+- **Antwort `201`:** [`HonourTopicOut`](modelle.md#honourtopicout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, ohne Modul Ausschuss oder ohne `ausschuss.schreiben`, `422` für ein Jahr außerhalb des Bereichs oder einen Wert, den der Ausschuss ablehnt.
+
+### GET /api/v1/g/{slug}/register/qualifications
+
+Listet die Qualifikationen des ganzen Vereins (#718), die am frühesten endenden zuerst, Einträge ohne Ende zuletzt. `state` eines Eintrags ist `valid`, `expiring` (das Ende liegt in den nächsten 60 Tagen), `expired` oder `superseded` (ein späterer Eintrag derselben Qualifikation derselben Person ersetzt ihn, er mahnt nie). Maßgeblich für `expiring` und `expired` ist der führende Eintrag je Person und Qualifikation: der ohne Ende, sonst der mit dem spätesten Ende. Mit `state=expiring` oder `state=expired` fehlen Personen, deren laufender Status „Ausgetreten“ oder „Verstorben“ ist. `state=expiring` ist die Liste der Nachweise, die die Startseite zeigt.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Query:** `kind_value_id` (nur diese Qualifikation), `state` (`valid`, `expiring`, `expired` oder `superseded`), `q` (Teil des Namens oder der Mitgliedsnummer, ohne Beachtung der Groß- und Kleinschreibung).
+- **Antwort `200`:** Liste von [`QualificationRowOut`](modelle.md#qualificationrowout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für eine Qualifikation eines anderen Vereins, `422` bei einem unbekannten `state`.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/qualifications
+
+Listet die Qualifikationen einer Person in der Reihenfolge der Werteliste, innerhalb einer Qualifikation die neuesten zuerst.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`QualificationOut`](modelle.md#qualificationout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/qualifications
+
+Trägt eine Qualifikation für eine Person ein (#718): ein Abzeichen, einen Kurs oder eine Karte aus der Werteliste `qualification` mit dem Tag des Erwerbs und optional dem letzten Tag der Gültigkeit. Dieselbe Qualifikation darf eine Person mehrfach haben (ein erneuerter Kurs). Das erweiterte Führungszeugnis wird mit dem Tag der Einsicht eingetragen, ohne Datei; sein Inhalt wird nie gespeichert.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`QualificationIn`](modelle.md#qualificationin).
+- **Antwort `201`:** [`QualificationOut`](modelle.md#qualificationout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für eine fremde Person oder Qualifikation, `409` für eine archivierte Qualifikation, `422` bei einem Datum in der Zukunft, einem Ende vor dem Erwerbstag oder zu langen Texten.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}
+
+Ändert die Tage oder die Bemerkung einer Qualifikation einer Person. Ausgelassene Felder bleiben, `valid_to: null` entfernt das Ende. Die Qualifikation selbst lässt sich nicht tauschen, dafür löschen und neu eintragen.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** [`QualificationPatch`](modelle.md#qualificationpatch).
+- **Antwort `200`:** [`QualificationOut`](modelle.md#qualificationout).
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag, `422` bei einem Datum in der Zukunft oder einem Ende vor dem Erwerbstag.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}
+
+Entfernt eine Qualifikation einer Person samt Nachweis. Der Speicher des Kontos bekommt die Bytes zurück.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof
+
+Lädt den Nachweis einer Qualifikation (#718). Die Antwort ist die Datei selbst, kein JSON, als Download mit ihrem Namen.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** die Datei als `application/pdf` oder `image/jpeg`, `image/png`, `image/webp`.
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder einen Eintrag und ohne gespeicherten Nachweis.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof
+
+Lädt den Nachweis einer Qualifikation hoch und ersetzt den bisherigen. Die Datei liegt im Dateispeicher unter dem Ordner der Person und zählt zum Speicher des Kontos.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Body:** `multipart/form-data` mit dem Feld `file` (Datei): PDF oder Bild (JPEG, PNG, WebP, HEIC), höchstens 10 MB. Der Server prüft den Inhalt, nicht den Namen; Bilder werden aufgerichtet und ohne Metadaten neu geschrieben.
+- **Antwort `201`:** [`QualificationOut`](modelle.md#qualificationout).
+- **Fehler:**
+  - `403` ohne `mitglieder.bearbeiten`.
+  - `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder Eintrag.
+  - `409` mit Fehlercode `quota_exceeded`, wenn der Speicher des Kontos voll ist.
+  - `422` bei einer leeren, beschädigten, zu großen oder nicht erlaubten Datei.
+  - `429` über der Begrenzung „upload“ (`Retry-After`).
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof
+
+Entfernt den Nachweis einer Qualifikation, der Eintrag bleibt.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder einen Eintrag und ohne gespeicherten Nachweis.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/teacher
+
+Liest die Ausbilder-Angaben einer Person (#718). Ohne gespeicherte Angaben sind alle Felder leer und `exists` ist `false`. Der Stundensatz erscheint nur für ein Mitglied mit `mitglieder.beitraege`, sonst ist `hourly_rate` `null` und `hourly_rate_visible` `false`.
+
+- **Rolle:** Mitglied mit `mitglieder.lesen`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`TeacherOut`](modelle.md#teacherout).
+- **Fehler:** `403` ohne `mitglieder.lesen`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/teacher
+
+Legt die Ausbilder-Angaben einer Person an oder ändert sie. Ausgelassene Felder bleiben, `null` leert eine Zahl. Den Stundensatz (er gehört zu den Beiträgen) setzt nur, wer `mitglieder.beitraege` hat. Das Protokoll der Person nennt Instrumente, Schüler und Wochenstunden und vermerkt nur, dass der Stundensatz geändert wurde, nie seinen Wert.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`; für `hourly_rate` zusätzlich `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Body:** [`TeacherPatch`](modelle.md#teacherpatch).
+- **Antwort `200`:** [`TeacherOut`](modelle.md#teacherout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten` und für `hourly_rate` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `422` bei negativen, zu großen oder zu genauen Zahlen.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/teacher
+
+Entfernt die Ausbilder-Angaben einer Person. Steht ein Stundensatz in der Zeile, braucht das `mitglieder.beitraege` (sonst `403`).
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person und für eine Person ohne Ausbilder-Angaben.
+
+### GET /api/v1/g/{slug}/register/fee-kinds
+
+Listet die Beitragsarten des Vereins (#719), archivierte eingeschlossen, in der Reihenfolge der Liste. `in_use` zählt die Beiträge von Personen, die die Art benutzen.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`FeeKindOut`](modelle.md#feekindout).
+- **Fehler:** `403` mit keinem der beiden Rechte (auch mit `mitglieder.lesen` allein), `404` bei ausgeschaltetem Modul.
+
+### POST /api/v1/g/{slug}/register/fee-kinds
+
+Legt eine Beitragsart am Ende der Liste an. Der Name ist im Verein eindeutig.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FeeKindIn`](modelle.md#feekindin).
+- **Antwort `201`:** [`FeeKindOut`](modelle.md#feekindout).
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409` für einen vergebenen Namen, `422` bei leerem Namen, Betrag außerhalb von 0 bis 99999,99, unbekanntem Rhythmus oder Fälligkeit außerhalb des Bereichs.
+
+### PATCH /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
+
+Ändert eine Beitragsart. Ausgelassene Felder bleiben, `suggest_max_age: null` und `suggest_status_id: null` entfernen den Vorschlag. Eine archivierte Art lässt sich nicht mehr zuweisen, bestehende Beiträge bleiben.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FeeKindPatch`](modelle.md#feekindpatch).
+- **Antwort `200`:** [`FeeKindOut`](modelle.md#feekindout).
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für eine Art oder einen Status eines anderen Vereins, `409` für einen vergebenen Namen, `422` bei ungültigen Werten.
+
+### DELETE /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
+
+Löscht eine Beitragsart, die keine Person benutzt.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für eine Art eines anderen Vereins, `409` solange die Art vergeben ist (stattdessen mit `archived` archivieren).
+
+### GET /api/v1/g/{slug}/register/fee-settings
+
+Liest die Einstellungen der Beiträge (#719): die Gläubiger-ID des Vereins und ob die Bankdaten freigeschaltet sind. `data_encryption_available` ist `false`, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
+- **Fehler:** `403` mit keinem der beiden Rechte, `404` bei ausgeschaltetem Modul.
+
+### PATCH /api/v1/g/{slug}/register/fee-settings
+
+Ändert die Gläubiger-ID. Leerzeichen werden entfernt, die Buchstaben großgeschrieben, ein leerer Wert entfernt sie.
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
+- **Body:** [`FeeSettingsPatch`](modelle.md#feesettingspatch).
+- **Antwort `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `422` für eine Gläubiger-ID, die nicht die Form `DE98ZZZ09999999999` hat.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/fees
+
+Listet die Beiträge einer Person (#719), die laufenden zuerst. `amount` ist, was je Zahlung berechnet wird: 0 bei Befreiung, sonst der eigene Betrag oder der der Art. Beiträge sehen nur Mitglieder mit `mitglieder.beitraege`, `mitglieder.lesen` allein genügt nicht.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`PersonFeeOut`](modelle.md#personfeeout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/fees
+
+Weist einer Person eine Beitragsart zu, ab einem Tag und optional bis zu einem Tag. Mit `exempt` ist die Person befreit, `amount` überschreibt den Betrag der Art, `payer_person_id` nennt bei einer Familienart, wer zahlt. Die Änderung steht im Protokoll der Person.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Body:** [`PersonFeeIn`](modelle.md#personfeein).
+- **Antwort `201`:** [`PersonFeeOut`](modelle.md#personfeeout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde Person, Beitragsart oder Zahlungspflichtigen, `409` für eine archivierte Art, `422` bei einem Ende vor dem Beginn, einem Betrag außerhalb des Bereichs, zu langer Bemerkung oder einem Zahlungspflichtigen, der die Person selbst ist.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/fees/{fee_id}
+
+Ändert einen Beitrag einer Person. Ausgelassene Felder bleiben, `valid_to: null` entfernt das Ende, `amount: null` nimmt den Betrag der Art, `payer_person_id: null` entfernt den Zahlungspflichtigen.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Body:** [`PersonFeePatch`](modelle.md#personfeepatch).
+- **Antwort `200`:** [`PersonFeeOut`](modelle.md#personfeeout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, einen Beitrag, eine Art oder einen Zahlungspflichtigen, `422` wie bei `POST`.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/fees/{fee_id}
+
+Entfernt einen Beitrag einer Person.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder einen unbekannten Beitrag.
+
+### GET /api/v1/g/{slug}/register/people/{person_id}/bank
+
+Liest die Bankdaten einer Person (#719). Die IBAN liefert keine Route, nur `has_iban` und `iban_hint` (Land und letzte vier Stellen, etwa `DE•• •••• 3000`). Ohne gespeicherte Daten ist `exists` `false` und die übrigen Felder sind leer. `mandate_state` ist `expired`, wenn das Mandat 36 Monate nicht benutzt wurde. Sind Bankdaten gespeichert, schreibt der Abruf einen Eintrag ins Zugriffsprotokoll (#724; derselbe Benutzer und dieselbe Person innerhalb von zehn Minuten nur einmal), nie mit einem Wert.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`BankOut`](modelle.md#bankout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/bank
+
+Legt die Bankdaten einer Person an oder ändert sie. Ausgelassene Felder bleiben. Eine neue `iban` wird geprüft und verschlüsselt gespeichert, `clear_iban: true` entfernt sie. Ist `mandate_date` gesetzt und keine Referenz vorhanden, bildet der Server sie aus der Mitgliedsnummer. Das Protokoll nennt die Änderung, nie die IBAN.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Body:** [`BankPatch`](modelle.md#bankpatch).
+- **Antwort `200`:** [`BankOut`](modelle.md#bankout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person oder einen Kontoinhaber eines anderen Vereins, `409` bei Setzen oder Entfernen der IBAN, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist, und für eine vergebene Mandatsreferenz, `422` bei ungültiger IBAN, BIC, Zahlungsart, Mandatsreferenz oder Datum.
+
+### DELETE /api/v1/g/{slug}/register/people/{person_id}/bank
+
+Entfernt alle Bankdaten einer Person samt IBAN.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person und für eine Person ohne Bankdaten.
+
+### GET /api/v1/g/{slug}/register/changes
+
+Listet die offenen Hinweise „Geänderte Daten“ (#715): was Mitglieder an ihren eigenen Angaben geändert haben, der älteste zuerst. Ein Hinweis nennt die Person und den Teil (`address`, `contact`, `sharing`, `consent`, `photo`), nie die Werte. Mehrere Änderungen desselben Teils vor dem Abhaken ergeben einen Hinweis mit der Zeit der letzten.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** Liste von [`ChangeNoticeOut`](modelle.md#changenoticeout).
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul.
+
+### POST /api/v1/g/{slug}/register/changes/{notice_id}/done
+
+Hakt einen Hinweis als erledigt ab. Ein Hinweis, der schon erledigt ist, bleibt unverändert; eine spätere Änderung desselben Teils eröffnet einen neuen.
+
+- **Rolle:** Mitglied mit `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Antwort `200`:** [`ChangeNoticeOut`](modelle.md#changenoticeout) mit `done_at`.
+- **Fehler:** `403` ohne `mitglieder.bearbeiten`, `404` bei ausgeschaltetem Modul oder für einen unbekannten Hinweis oder einen eines anderen Vereins.

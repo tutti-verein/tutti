@@ -27,10 +27,11 @@
     <div class="nw-role-choices">
       {% for choice in group.choices %}
       <label class="nw-role-choice" for="role-{{ choice.role.id }}">
-        <input class="form-check-input" type="checkbox" id="role-{{ choice.role.id }}" name="role" value="{{ choice.role.id }}" {{ "checked" if choice.role.id in held }}>
+        <input class="form-check-input" type="checkbox" id="role-{{ choice.role.id }}" name="role" value="{{ choice.role.id }}" {{ "checked" if choice.role.id in held }}{{ " disabled" if choice.role.id in register_role_ids }}>
         <span class="nw-check-text">
           <strong class="nw-role-name">{{ role_label(choice.role) }}</strong>
           {% if choice.summary %}<small class="nw-role-summary">{{ choice.summary }}</small>{% endif %}
+          {% if choice.role.id in register_role_ids %}<small class="nw-role-summary">{{ _("kommt aus einer Funktion in der Mitgliederverwaltung") }}</small>{% endif %}
         </span>
       </label>
       {% endfor %}

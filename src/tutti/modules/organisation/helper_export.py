@@ -67,7 +67,9 @@ def rows_of(requests: list[RequestRow]) -> list[list[Cell]]:
         request = row.request
         person = row.person.person if row.person is not None else None
         first, last = None, row.name
-        if person is not None and row.person is not None and not row.person.member_name:
+        if row.person is not None and row.person.register:
+            first, last = row.person.register.first_name, row.person.register.last_name
+        elif person is not None and row.person is not None and not row.person.member_name:
             first, last = person.first_name, person.last_name
         elif row.person is not None and row.person.member_name:
             first, last = split_name(row.person.member_name)
@@ -80,8 +82,8 @@ def rows_of(requests: list[RequestRow]) -> list[list[Cell]]:
             [
                 first,
                 last,
-                person.phone if person else None,
-                person.email if person else None,
+                row.person.phone if row.person else None,
+                row.person.email if row.person else None,
                 person.circle if person else None,
                 person.affiliation if person else None,
                 STATUS_WORDS[request.status],

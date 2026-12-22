@@ -1,0 +1,57 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Optional KEDA ScaledObject: scales the worker by the number of waiting import jobs. The count
+comes straight from the database (source postgresql, with a TriggerAuthentication that reads the
+connection string from the Secret) or from Prometheus (source prometheus), where every web
+instance reports the same count, so the query takes max() and not sum().
+*/ -}}
+{{- if and .Values.worker.enabled .Values.worker.keda.enabled }}
+{{- $keda := .Values.worker.keda }}
+{{- if eq $keda.source "postgresql" }}
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "tutti.fullname" . }}-worker
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  secretTargetRef:
+    - parameter: connection
+      name: {{ .Values.secrets.existingSecret }}
+      key: {{ $keda.postgresql.connectionKey }}
+---
+{{- end }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "tutti.fullname" . }}-worker
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ include "tutti.fullname" . }}-worker
+  minReplicaCount: {{ $keda.minReplicas }}
+  maxReplicaCount: {{ $keda.maxReplicas }}
+  pollingInterval: {{ $keda.pollingInterval }}
+  cooldownPeriod: {{ $keda.cooldownPeriod }}
+  triggers:
+    {{- if eq $keda.source "postgresql" }}
+    - type: postgresql
+      metadata:
+        query: {{ $keda.postgresql.query | quote }}
+        targetQueryValue: {{ $keda.threshold | toString | quote }}
+      # The TriggerAuthentication above hands KEDA the connection from the Secret
+      authenticationRef:
+        name: {{ include "tutti.fullname" . }}-worker
+    {{- else }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ $keda.prometheus.serverAddress | quote }}
+        query: {{ $keda.prometheus.query | quote }}
+        threshold: {{ $keda.threshold | toString | quote }}
+        # No samples (Prometheus not yet scraping) counts as an empty queue
+        ignoreNullValues: "true"
+    {{- end }}
+{{- end }}

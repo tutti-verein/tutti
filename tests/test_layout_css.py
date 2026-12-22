@@ -79,7 +79,12 @@ def test_has_is_never_nested_in_has() -> None:
 
 
 BOOTSTRAP_CSS = Path(__file__).parent.parent / "src/tutti/static/vendor/bootstrap/bootstrap.min.css"
-DARK_SURFACES = [NEUTRAL_DARK["bg"], NEUTRAL_DARK["bg-2"], NEUTRAL_DARK["bg-3"]]
+DARK_SURFACES = [
+    NEUTRAL_DARK["bg"],
+    NEUTRAL_DARK["bg-2"],
+    NEUTRAL_DARK["surface"],
+    NEUTRAL_DARK["bg-3"],
+]
 
 
 def test_outline_buttons_read_with_wcag_aa_contrast_in_dark_mode() -> None:

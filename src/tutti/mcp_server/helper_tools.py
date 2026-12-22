@@ -40,6 +40,8 @@ from tutti.modules.organisation.helper_api import (
     HelperRequestPatch,
     HelperSettingsPatch,
     MembersInput,
+    RegisterInput,
+    RegisterLinkInput,
 )
 
 HelperIdArg = Annotated[
@@ -184,6 +186,75 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
             )
         created = await call(ctx, group, "POST", f"{BASE}/helpers/from-members", body=body)
         return done(created=[named_helper(each) for each in created], count=len(created))
+
+    @server.tool(annotations=READ)
+    async def list_helper_register_candidates(ctx: Context, group: GroupArg = None) -> Any:
+        """List the people of the member register (module Mitgliederverwaltung) that are not in
+        the helper card index yet, and helpers without a link whose name matches exactly one
+        register person (needs organisation.helfer). Needs the module switched on."""
+        await require(ctx, group, HELPERS_RIGHT)
+        return await call(ctx, group, "GET", f"{BASE}/helpers/register-candidates")
+
+    @server.tool(annotations=WRITE)
+    async def add_helpers_from_register(
+        ctx: Context,
+        data: RegisterInput,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Take people of the member register into the helper card index, linked so name, phone
+        and e-mail come from the register (phone and e-mail only when the person shares them with
+        the club; needs organisation.helfer). People already in it are skipped.
+        register_person_ids come from list_helper_register_candidates;
+        circle is a circle of the list in the settings."""
+        await require(ctx, group, HELPERS_RIGHT)
+        body = dump(data)
+        if dry_run:
+            offered = {
+                row["register_person_id"]: row["name"]
+                for row in (await call(ctx, group, "GET", f"{BASE}/helpers/register-candidates"))[
+                    "people"
+                ]
+            }
+            wanted = [str(each) for each in data.register_person_ids]
+            return planned(
+                would_add=[
+                    {"register_person_id": each, "name": offered[each]}
+                    for each in wanted
+                    if each in offered
+                ],
+                skipped=[each for each in wanted if each not in offered],
+                circle=body["circle"],
+                hint="Personen, die schon in der Kartei stehen oder nicht zum Verein gehören, "
+                "werden übersprungen oder abgelehnt.",
+            )
+        created = await call(ctx, group, "POST", f"{BASE}/helpers/from-register", body=body)
+        return done(created=[named_helper(each) for each in created], count=len(created))
+
+    @server.tool(annotations=WRITE)
+    async def link_helper_to_register(
+        ctx: Context,
+        helper_id: HelperIdArg,
+        data: RegisterLinkInput,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Link a person of the helper card index to a person of the member register, or remove
+        the link with register_person_id null (needs organisation.helfer). Linked people show
+        name, phone and e-mail from the register."""
+        await require(ctx, group, HELPERS_RIGHT)
+        body = dump(data)
+        if dry_run:
+            current = await helper_of(ctx, group, helper_id)
+            return planned(
+                helper=named_helper(current),
+                register_person_id=body["register_person_id"],
+                was=current["register_person_id"],
+            )
+        updated = await call(
+            ctx, group, "PUT", f"{BASE}/helpers/{helper_id}/register-person", body=body
+        )
+        return done(helper=named_helper(updated))
 
     @server.tool(annotations=WRITE)
     async def update_helper_settings(

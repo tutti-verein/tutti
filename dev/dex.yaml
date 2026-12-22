@@ -1,5 +1,6 @@
 # Local OIDC provider for development only, never used in production.
 # All test users share the password: tutti-dev
+# New hash for it: htpasswd -nbBC 10 x tutti-dev | cut -d: -f2 (Dex reads this file at start, run dex-down after a change)
 issuer: http://localhost:5556/dex
 
 storage:
@@ -15,8 +16,28 @@ staticClients:
   - id: tutti
     name: Tutti
     secret: local-development-only
+    # One callback per app port an environment may use (8000-8019, see scripts/dev-env.sh)
     redirectURIs:
       - http://localhost:8000/auth/callback
+      - http://localhost:8001/auth/callback
+      - http://localhost:8002/auth/callback
+      - http://localhost:8003/auth/callback
+      - http://localhost:8004/auth/callback
+      - http://localhost:8005/auth/callback
+      - http://localhost:8006/auth/callback
+      - http://localhost:8007/auth/callback
+      - http://localhost:8008/auth/callback
+      - http://localhost:8009/auth/callback
+      - http://localhost:8010/auth/callback
+      - http://localhost:8011/auth/callback
+      - http://localhost:8012/auth/callback
+      - http://localhost:8013/auth/callback
+      - http://localhost:8014/auth/callback
+      - http://localhost:8015/auth/callback
+      - http://localhost:8016/auth/callback
+      - http://localhost:8017/auth/callback
+      - http://localhost:8018/auth/callback
+      - http://localhost:8019/auth/callback
 
 enablePasswordDB: true
 
@@ -24,21 +45,21 @@ staticPasswords:
   - email: admin@tutti.test
     username: Ada Admin
     userID: 0b4e6c1a-7a11-4a57-9f40-000000000001
-    hash: "$2y$10$x/qNbMLPElYx09qk6ctiKOjc1jtAkIspLeNnnIGIxpC3Zir6bqWxu"
+    hash: "$2y$10$9yPyDCQF3aTiZBTiDfyDLOtSB7GZGAjycA.M2MINZjLEfLW4HEpSO"
     groups: [tutti-admins, tutti-beispielstadt, tutti-musterhausen]
   - email: editor@tutti.test
     username: Edda Editor
     userID: 0b4e6c1a-7a11-4a57-9f40-000000000002
-    hash: "$2y$10$UmW6U9hGjw5NgCYSGaqFo.KQNTDNBOtWKsFpSuEbyJkCPYArIUU0S"
+    hash: "$2y$10$gjnz47vkFX/qczIA/sbSGe4dMR9T.OOPIjh7Gm8PA74XthPUJWTU6"
     # Editor in one group and plain member in the other, as with people in both bands
     groups: [tutti-beispielstadt-editor, tutti-musterhausen]
   - email: mitglied@tutti.test
     username: Max Mitglied
     userID: 0b4e6c1a-7a11-4a57-9f40-000000000003
-    hash: "$2y$10$NrQyBNwyy4PB2cz4HWkHk.DIwK7A0uKgQ4YdfvYAJ4PfkuLn./CYe"
+    hash: "$2y$10$LeNHfBhkxvBLrXYdOfuFuektlcgQMcy7NOWH5n8cN/8P/jZfNK9tK"
     groups: [tutti-beispielstadt]
   - email: fremd@tutti.test
     username: Frida Fremd
     userID: 0b4e6c1a-7a11-4a57-9f40-000000000004
-    hash: "$2y$10$XnS8/1t7wbbIwLmhx373juHnFkjWJ/4lhAJneVZtnNg6PJ60dEZzu"
+    hash: "$2y$10$vH4VQuicWpxag.LCYWIXT./0aZRWYViFyYZOSXEXm5WUgSbsHik0e"
     groups: [tutti-musterhausen]

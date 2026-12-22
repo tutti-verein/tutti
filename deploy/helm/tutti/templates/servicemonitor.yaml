@@ -1,0 +1,31 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Optional ServiceMonitor for the Prometheus Operator: scrapes /metrics of every web instance,
+with the token from the Secret when METRICS_TOKEN is set (metrics.tokenKey).
+*/ -}}
+{{- if and .Values.metrics.enabled .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "tutti.fullname" . }}
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "tutti.selectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      {{- with .Values.metrics.tokenKey }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ $.Values.secrets.existingSecret }}
+          key: {{ . }}
+      {{- end }}
+{{- end }}

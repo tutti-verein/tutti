@@ -1,0 +1,139 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Custom fields of the member records in the administration (#716, list_fields_page in field_routes.py). Receives ``rows`` (FieldRow in order), ``base``, ``kind_labels`` and ``visibility_labels`` (enum to text). Forms are modals (#760); sorting is up and down buttons; the kind of a field is fixed once it is created. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Eigene Felder") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/register-fields.js') }}" defer></script>{% endblock %}
+{# The fields of the modals: name, options of a choice field, visibility; ``field`` is None for a new one #}
+{% macro form_fields(prefix, field) %}
+<label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+<input class="form-control" id="{{ prefix }}-name" name="name" value="{{ field.name if field else '' }}" maxlength="120" required autofocus>
+{% if field %}
+<p class="form-text mb-0">{{ _("Art") }}: {{ kind_labels[field.kind] }}. {{ _("Die Art lässt sich nicht mehr ändern.") }}</p>
+{% else %}
+<label class="form-label mt-3" for="{{ prefix }}-kind">{{ _("Art") }}</label>
+<select class="form-select" id="{{ prefix }}-kind" name="kind" data-field-kind>
+  {% for key, label in kind_labels.items() %}<option value="{{ key.value }}">{{ label }}</option>{% endfor %}
+</select>
+{% endif %}
+{% if not field or field.kind.value == "choice" %}
+<div data-field-choices{% if not field %} hidden{% endif %}>
+  <label class="form-label mt-3" for="{{ prefix }}-choices">{{ _("Optionen") }}</label>
+  <textarea class="form-control" id="{{ prefix }}-choices" name="choices" rows="4">{{ field.choices | join("\n") if field else "" }}</textarea>
+  <div class="form-text">{{ _("Eine Option pro Zeile.") }}</div>
+</div>
+{% endif %}
+<label class="form-label mt-3" for="{{ prefix }}-visibility">{{ _("Wer sieht die Werte?") }}</label>
+<select class="form-select" id="{{ prefix }}-visibility" name="visibility">
+  {% for key, label in visibility_labels.items() %}<option value="{{ key.value }}"{% if field and field.visibility == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Eigene Felder") }}</h1>
+    <p>{{ _("Zusätzliche Angaben auf dem Stammblatt, zum Beispiel eine Kennung, ein Schlüssel oder eine Größe. Sie gelten für den ganzen Verein. Wer die Werte sehen darf, legst du je Feld fest.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-field-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Feld anlegen") }}</button>
+  </div>
+</div>
+
+<ol class="nw-list">
+  {% for row in rows %}
+  {% set item = row.field %}
+  <li class="nw-row nw-setup-row" id="field-{{ item.id }}">
+    <div class="nw-grow">
+      <strong>{{ item.name }}</strong>
+      <span class="nw-badge ms-1">{{ kind_labels[item.kind] }}</span>
+      {% if item.visibility.value == "bearbeiten" %}<span class="nw-badge ms-1"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Nur Bearbeiter") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {% if row.usage %}{{ ngettext("%(num)s Wert", "%(num)s Werte", row.usage) }}{% else %}{{ _("Noch keine Werte") }}{% endif %}
+      </small>
+      {% if item.choices %}<small class="d-block nw-muted">{{ item.choices | join(", ") }}</small>{% endif %}
+    </div>
+    <div class="nw-setup-row-actions">
+      {% if loop.first %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="up">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=item.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      {% if loop.last %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="down">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=item.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-field-{{ item.id }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#delete-field-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine eigenen Felder.") }}</span></li>
+  {% endfor %}
+</ol>
+
+{# New field #}
+<div class="modal fade" id="new-field-modal" tabindex="-1" aria-labelledby="new-field-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-field-title">{{ _("Feld anlegen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("new-field", none) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit and one delete dialog per field #}
+{% for row in rows %}
+{% set item = row.field %}
+<div class="modal fade" id="edit-field-{{ item.id }}" tabindex="-1" aria-labelledby="edit-field-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-field-title-{{ item.id }}">{{ _("Feld bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("edit-field-" ~ item.id, item) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="delete-field-{{ item.id }}" tabindex="-1" aria-labelledby="delete-field-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-field-title-{{ item.id }}">{{ _("Feld löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("„%(name)s“ wirklich löschen?", name=item.name) }}</p>
+        {% if row.usage %}<p class="mb-0 text-danger">{{ ngettext("Dabei geht %(num)s gespeicherter Wert verloren.", "Dabei gehen %(num)s gespeicherte Werte verloren.", row.usage) }}</p>{% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

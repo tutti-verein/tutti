@@ -201,7 +201,9 @@ def test_the_statistics_filter_keeps_each_module_to_its_writers(
     assert stats_module_keys(context_for(db_session, club, "inventarwart")) == {"inventar"}
     assert stats_module_keys(context_for(db_session, club, "board")) is None
     assert stats_module_keys(context_for(db_session, club, "committee")) == {
-        module.key for module in MODULES
+        module.key
+        for module in MODULES
+        if module.key != "mitglieder"  # committee only reads there
     }
 
 
@@ -384,6 +386,7 @@ def test_instruments_can_be_changed_with_the_right_to_write_scores(
     base = f"/g/{club.group.slug}/admin/instruments"
     # A single-account installation: with several the app admin keeps the shared list
     monkeypatch.setattr("tutti.admin.group_routes.accounts_visible", lambda db: False)
+    monkeypatch.setattr("tutti.admin.instruments.accounts_visible", lambda db: False)
 
     allowed = acting("committee").post(base, data={"name": "Beispielhorn"}, follow_redirects=False)
     denied = acting("inventarwart").post(base, data={"name": "Nein"}, follow_redirects=False)

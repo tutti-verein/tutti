@@ -425,7 +425,7 @@ def test_store_error_does_not_abort_the_upload(
     def broken(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("store down")
 
-    monkeypatch.setattr("tutti.admin.group_routes.ensure_print_logo", broken)
+    monkeypatch.setattr("tutti.groups.settings.ensure_print_logo", broken)
     response = upload_logo(client, RED_SQUARE, "logo.svg")
 
     db_session.refresh(group)
@@ -444,7 +444,7 @@ def test_store_failure_in_ensure_print_logo_leaves_no_marker(
     """A store that fails on writing is no verdict on the SVG: no marker, retried next time."""
     log_in(client, admin, settings)
     with monkeypatch.context() as patch:
-        patch.setattr("tutti.admin.group_routes.ensure_print_logo", lambda *a, **k: False)
+        patch.setattr("tutti.groups.settings.ensure_print_logo", lambda *a, **k: False)
         upload_logo(client, RED_SQUARE, "logo.svg")
     db_session.refresh(group)
     store = file_store(settings)

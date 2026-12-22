@@ -1,0 +1,366 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Master sheet of a person (person_page in people_routes.py, #711), read only. Receives ``ctx``, ``sheet`` (PersonSheet),
+   ``person``, ``name``, ``base`` (list path), ``can_write``, ``history_url`` (only with the right to edit),
+   ``contact_labels`` and ``sharing_labels``. Sections without content are left out; the memo shows only with
+   ``can_write``. With ``can_write`` the actions open the dialogs of ``_person_dialogs.html`` (#711), ``scope_labels``
+   and ``contact_rows`` belong to them. ``consents`` and ``consent_labels`` show the dated consents (#715). ``photo`` (PhotoView or none) is the picture this viewer gets and
+   ``field_rows`` (FieldValueRow) the custom fields the viewer may see with their values, edited in the modal of ``_person_dialogs.html`` (#716). #}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/timeline-scroll.js') }}" defer></script>{% if can_write %}<script src="{{ url_for('static', path='js/register-contacts.js') }}" defer></script><script src="{{ url_for('static', path='js/register-periods.js') }}" defer></script><script src="{{ url_for('static', path='js/register-link.js') }}" defer></script><script src="{{ url_for('static', path='js/register-relations.js') }}" defer></script>{% endif %}{% endblock %}
+{# A day as text, empty for none #}
+{% macro day(value) %}{% if value %}{{ value.strftime("%d.%m.%Y") }}{% endif %}{% endmacro %}
+{# One history as a table (period_table of #712): from, to, value, status: counts for the honours / instruments: rank, remark;
+   with ``can_write`` the buttons of the row open the dialogs of _period_dialogs.html. ``key`` is the history. #}
+{% macro period_table(key, rows) %}
+<div class="nw-table">
+  <table class="table mb-0 nw-period-table">
+    <thead>
+      <tr>
+        {# On a phone from and to share one column, so the buttons of the row keep their place #}
+        <th scope="col" class="d-sm-none">{{ _("Zeitraum") }}</th>
+        <th scope="col" class="d-none d-sm-table-cell">{{ _("Von") }}</th>
+        <th scope="col" class="d-none d-sm-table-cell">{{ _("Bis") }}</th>
+        <th scope="col">{{ _("Eintrag") }}</th>
+        {% if key == "status" %}<th scope="col" class="d-none d-sm-table-cell">{{ _("Zählt für Ehrungen") }}</th>{% endif %}
+        {% if key == "instruments" %}<th scope="col" class="d-none d-sm-table-cell">{{ _("Rang") }}</th>{% endif %}
+        <th scope="col" class="d-none d-sm-table-cell">{{ _("Bemerkung") }}</th>
+        {% if can_write %}<th scope="col"><span class="visually-hidden">{{ _("Aktionen") }}</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr{% if not row.current %} class="nw-muted"{% endif %}>
+        <td class="d-sm-none small">{{ day(row.valid_from) or "…" }}<br>{% if row.valid_to %}{{ day(row.valid_to) }}{% else %}<span class="nw-badge nw-badge-ok">{{ _("läuft") }}</span>{% endif %}</td>
+        <td class="d-none d-sm-table-cell text-nowrap">{{ day(row.valid_from) }}</td>
+        <td class="d-none d-sm-table-cell text-nowrap">{% if row.valid_to %}{{ day(row.valid_to) }}{% else %}<span class="nw-badge nw-badge-ok">{{ _("läuft") }}</span>{% endif %}</td>
+        <td><strong>{{ row.name }}</strong>{% if key == "functions" and row.value_id in function_roles %}{% for role_name, group_name in function_roles[row.value_id] %}<div class="nw-muted small">{{ _("gibt Rolle %(role)s in %(group)s", role=role_name, group=group_name) }}</div>{% endfor %}{% endif %}{# On a phone the columns that are hidden there move below the name #}
+          <div class="d-sm-none nw-muted small">{% if key == "instruments" and row.rank %}{{ _("Rang") }} {{ row.rank }}{% endif %}{% if key == "status" %}{{ _("Zählt für Ehrungen") }}: {{ _("ja") if row.counts_for_honours else _("nein") }}{% endif %}{% if row.remark %}<div>{{ row.remark }}</div>{% endif %}</div></td>
+        {% if key == "status" %}<td class="d-none d-sm-table-cell">{{ _("ja") if row.counts_for_honours else _("nein") }}</td>{% endif %}
+        {% if key == "instruments" %}<td class="d-none d-sm-table-cell">{{ row.rank }}</td>{% endif %}
+        <td class="d-none d-sm-table-cell">{{ row.remark }}</td>
+        {% if can_write %}
+        <td>
+          <div class="nw-period-actions">
+            <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-{{ key }}-modal" data-mode="edit" data-title="{{ _('Eintrag bearbeiten') }}" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/edit" data-ref="{{ row.instrument_id if key == 'instruments' else row.value_id }}" data-from="{{ row.valid_from.isoformat() if row.valid_from else '' }}" data-to="{{ row.valid_to.isoformat() if row.valid_to else '' }}" data-remark="{{ row.remark }}" data-honours="{{ '1' if row.counts_for_honours else '' }}" data-rank="{{ row.rank if key == 'instruments' else '' }}" aria-label="{{ _('%(name)s bearbeiten', name=row.name) }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-delete-modal" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/delete" data-name="{{ row.name }}" aria-label="{{ _('%(name)s löschen', name=row.name) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+          </div>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+{# A section of a history: reader sees it only with entries; the keeper always, with "Hinzufügen" and "Wechsel" #}
+{% macro history_section(key, heading, noun, rows) %}
+{% if rows or can_write %}
+<section class="nw-section" id="{{ key }}" aria-labelledby="{{ key }}-heading">
+  <div class="nw-section-head">
+    <h2 id="{{ key }}-heading">{{ heading }}</h2>
+    {% if can_write %}
+    <div class="nw-actions nw-actions-full">
+      {% if rows %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#period-{{ key }}-modal" data-mode="switch" data-title="{{ _('%(noun)s: Wechsel', noun=noun) }}" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/switch"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Wechsel") }}</button>{% endif %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#period-{{ key }}-modal" data-mode="add" data-title="{{ _('%(noun)s hinzufügen', noun=noun) }}" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if rows %}{{ period_table(key, rows) }}{% else %}<p class="nw-muted">{{ _("Noch keine Einträge.") }}</p>{% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+{% macro fact(label, value, wide=false, nowrap=false) %}
+{% if value %}<div{% if wide %} class="nw-facts-wide"{% endif %}><dt>{{ label }}</dt><dd{% if nowrap %} class="text-nowrap"{% endif %}>{{ value }}</dd></div>{% endif %}
+{% endmacro %}
+{% block content %}
+{% set address = [person.street, ((person.postal_code ~ " " ~ person.city) | trim), person.district, person.country] | select | join(", ") %}
+{% set birth = (person.birth_date.strftime("%d.%m.%Y") ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
+<div class="nw-page-head">
+  <div class="d-flex align-items-center gap-3">
+    {# The photo of the card index or the profile picture (#716), else the initials like an avatar #}
+    {% if photo %}
+    <img class="nw-avatar nw-avatar-lg" src="{{ base }}/{{ person.id }}/photo?v={{ photo.version }}" alt="" width="72" height="72">
+    {% else %}
+    <span class="nw-avatar nw-avatar-lg" aria-hidden="true">{{ initials(name) }}</span>
+    {% endif %}
+    <div>
+      <h1>{{ name or person.member_number }}</h1>
+      <p>{{ _("Mitglied Nr. %(number)s", number=person.member_number) }}{% if sheet.main_status %} · <span class="nw-badge nw-badge-accent">{{ sheet.main_status.name }}</span>{% endif %}{% if sheet.minor %} · <span class="nw-badge">{{ _("minderjährig") }}</span>{% endif %}</p>
+      {% if photo and photo.source == "register" and not photo.consent %}<p class="nw-muted small"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Foto: keine Einwilligung, andere sehen es nicht") }}</p>{% endif %}
+      {% if sheet.active_years.since %}<p class="nw-muted">{{ _("aktiv seit %(date)s", date=sheet.active_years.since.strftime("%d.%m.%Y")) }} · {{ _("insgesamt %(years)s Jahre", years=format_number(sheet.active_years.total_years, 1)) }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Alle Mitglieder") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/{{ person.id }}/sheet.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Stammblatt (PDF)") }}</a>
+    {% if can_write %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/{{ person.id }}/disclosure.pdf"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Auskunft (PDF)") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/{{ person.id }}/disclosure.json"><i class="bi bi-filetype-json" aria-hidden="true"></i> {{ _("Auskunft (JSON)") }}</a>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#photo-modal"><i class="bi bi-camera" aria-hidden="true"></i> {{ _("Foto") }}</button>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#contacts-modal"><i class="bi bi-telephone" aria-hidden="true"></i> {{ _("Kontakte") }}</button>
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delete-modal"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+    {# The main button comes last, i.e. on the right #}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#edit-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    {% endif %}
+  </div>
+</div>
+
+{% if person.remark %}<p>{{ person.remark }}</p>{% endif %}
+
+{% if sheet.guardian_missing %}
+<div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Diese Person ist minderjährig und hat keine erziehungsberechtigte Person eingetragen.") }}{% if can_write %} <a href="#beziehungen">{{ _("Beziehung hinzufügen") }}</a>{% endif %}</div>
+{% endif %}
+
+{% if sheet.contacts %}
+<section class="nw-section" id="kontakt" aria-labelledby="contact-heading">
+  <h2 id="contact-heading">{{ _("Kontakt") }}</h2>
+  <ul class="nw-list">
+    {% for contact in sheet.contacts %}
+    <li class="nw-row nw-contact-row">
+      <div class="nw-grow">
+        <strong>{{ contact_labels[contact.kind] }}{% if contact.scope.value == "business" %} ({{ _("geschäftlich") }}){% endif %}</strong>
+        <small>
+          {% if contact.kind.value == "email" %}<a href="mailto:{{ contact.value }}">{{ contact.value }}</a>
+          {% elif contact.kind.value != "fax" %}<a href="tel:{{ contact.value | replace(' ', '') }}">{{ contact.value }}</a>
+          {% else %}{{ contact.value }}{% endif %}
+          {% if contact.remark %} · {{ contact.remark }}{% endif %}
+        </small>
+      </div>
+      <span class="nw-badge" title="{{ _('Weitergabe') }}"><i class="bi bi-share" aria-hidden="true"></i> {{ sharing_labels[contact.sharing] }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if birth or person.birth_name or person.birth_place or person.marital_status or person.wedding_date or person.occupation or address %}
+<section class="nw-section" aria-labelledby="personal-heading">
+  <h2 id="personal-heading">{{ _("Persönliches") }}</h2>
+  <dl class="nw-facts nw-facts-stacked">
+    {{ fact(_("Geburtsdatum"), birth, nowrap=true) }}
+    {{ fact(_("Geburtsname"), person.birth_name) }}
+    {{ fact(_("Geburtsort"), person.birth_place) }}
+    {{ fact(_("Familienstand"), person.marital_status) }}
+    {{ fact(_("Hochzeitsdatum"), person.wedding_date.strftime("%d.%m.%Y") if person.wedding_date else "") }}
+    {{ fact(_("Beruf"), person.occupation) }}
+    {{ fact(_("Anschrift"), address, true) }}
+  </dl>
+</section>
+{% endif %}
+
+{# Custom fields (#716): a reader sees the filled fields that are visible to readers, the keeper all of them #}
+{% if field_rows and (can_write or field_rows | selectattr("value") | list) %}
+<section class="nw-section" id="eigene-felder" aria-labelledby="fields-heading">
+  <div class="nw-section-head">
+    <h2 id="fields-heading">{{ _("Eigene Felder") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#fields-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  <dl class="nw-facts nw-facts-stacked">
+    {% for row in field_rows if row.value or can_write %}
+    <div><dt>{{ row.field.name }}{% if row.field.visibility.value == "bearbeiten" %} <i class="bi bi-lock" title="{{ _('Nur Bearbeiter sehen diesen Wert') }}" aria-label="{{ _('Nur Bearbeiter sehen diesen Wert') }}"></i>{% endif %}</dt><dd>{{ row.display or "–" }}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+
+{# Relations (#716): every reader sees them with the label that fits this sheet, the keeper adds and removes #}
+{% if relations or can_write %}
+<section class="nw-section" id="beziehungen" aria-labelledby="relations-heading">
+  <div class="nw-section-head">
+    <h2 id="relations-heading">{{ _("Beziehungen") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#relation-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if relations %}
+  <ul class="nw-list">
+    {% for relation in relations %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ relation.label }}</strong>
+        <small><a href="{{ base }}/{{ relation.other_id }}">{{ relation.other_name }}</a>{% if relation.other_external %} · {{ _("extern") }}{% endif %}{% if relation.guardian %} · {{ _("erziehungsberechtigt") }}{% endif %}</small>
+      </div>
+      {% if can_write %}
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#relation-delete-modal" data-action="{{ base }}/{{ person.id }}/relations/{{ relation.id }}/delete" data-name="{{ relation.other_name }}" aria-label="{{ _('Beziehung zu %(name)s entfernen', name=relation.other_name) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Beziehungen eingetragen.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{# Honours (#717): every reader sees them, the keeper enters, changes and removes them in dialogs #}
+{% if honours or can_write %}
+<section class="nw-section" id="ehrungen" aria-labelledby="honours-heading">
+  <div class="nw-section-head">
+    <h2 id="honours-heading">{{ _("Ehrungen") }}</h2>
+    {% if can_write and honour_choices %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#honour-add-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if honours %}
+  <ul class="nw-list">
+    {% for found in honours %}
+    {% set entry = found.entry %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ found.honour.name }}</strong>
+        <span class="nw-badge {% if entry.state.value == 'planned' %}nw-badge-warn{% else %}nw-badge-accent{% endif %} ms-1">{{ honour_state_labels[entry.state] }}</span>
+        <small class="d-block nw-muted">
+          {% if entry.state.value == "awarded" %}{{ entry.awarded_on.strftime("%d.%m.%Y") }}{% else %}{{ entry.year }}{% endif %}
+          {% if entry.occasion %} · {{ entry.occasion }}{% endif %}
+          {% if entry.remark %} · {{ entry.remark }}{% endif %}
+        </small>
+        {% if entry.certificate_key %}<small class="d-block"><a href="{{ base }}/{{ person.id }}/honours/{{ entry.id }}/certificate"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> {{ _("Urkunde") }}: {{ entry.certificate_name }}</a></small>{% endif %}
+      </div>
+      {% if can_write %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#honour-edit-{{ entry.id }}" aria-label="{{ _('%(name)s bearbeiten', name=found.honour.name) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#honour-delete-{{ entry.id }}" aria-label="{{ _('%(name)s entfernen', name=found.honour.name) }}" title="{{ _('Entfernen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Ehrungen eingetragen.") }}</p>
+  {% endif %}
+  {% if can_write and not honour_choices %}<p class="nw-muted small">{{ _("Der Ehrungskatalog ist leer. Wer die Kartei einrichten darf, legt ihn in der Verwaltung an.") }}</p>{% endif %}
+</section>
+{% endif %}
+
+{# Qualifications (#718): every reader sees them, the keeper enters, changes and removes them in dialogs #}
+{% if qualifications or can_write %}
+<section class="nw-section" id="qualifikationen" aria-labelledby="qualifications-heading">
+  <div class="nw-section-head">
+    <h2 id="qualifications-heading">{{ _("Qualifikationen") }}</h2>
+    {% if can_write and qualification_choices %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#qualification-add-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if qualifications %}
+  <ul class="nw-list">
+    {% for found, state in qualifications %}
+    {% set entry = found.entry %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ found.kind.name }}</strong>
+        {% if state.value != "valid" %}<span class="nw-badge {{ {'expiring': 'nw-badge-warn', 'expired': 'nw-badge-danger', 'superseded': 'nw-badge-muted'}[state.value] }} ms-1">{{ qualification_state_labels[state] }}</span>{% endif %}
+        <small class="d-block nw-muted">
+          {{ entry.obtained_on.strftime("%d.%m.%Y") }}{% if entry.valid_to %} – {{ entry.valid_to.strftime("%d.%m.%Y") }}{% endif %}
+          {% if entry.remark %} · {{ entry.remark }}{% endif %}
+        </small>
+        {% if entry.proof_key %}<small class="d-block"><a href="{{ base }}/{{ person.id }}/qualifications/{{ entry.id }}/proof"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> {{ _("Nachweis") }}: {{ entry.proof_name }}</a></small>{% endif %}
+      </div>
+      {% if can_write %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#qualification-edit-{{ entry.id }}" aria-label="{{ _('%(name)s bearbeiten', name=found.kind.name) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#qualification-delete-{{ entry.id }}" aria-label="{{ _('%(name)s entfernen', name=found.kind.name) }}" title="{{ _('Entfernen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Qualifikationen eingetragen.") }}</p>
+  {% endif %}
+  {% if can_write and not qualification_choices %}<p class="nw-muted small">{{ _("Die Liste der Qualifikationen ist leer. Wer die Kartei einrichten darf, legt sie in der Verwaltung unter „Wertelisten“ an.") }}</p>{% endif %}
+</section>
+{% endif %}
+
+{# Teacher data (#718): shown when something is kept or the keeper may enter it; the hourly rate only with the fees right #}
+{% if teacher or can_write %}
+<section class="nw-section" id="ausbilder" aria-labelledby="teacher-heading">
+  <div class="nw-section-head">
+    <h2 id="teacher-heading">{{ _("Ausbilder-Angaben") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#teacher-modal">{% if teacher %}<i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}{% else %}<i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}{% endif %}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if teacher %}
+  <dl class="nw-facts nw-facts-stacked">
+    {{ fact(_("Unterrichtete Instrumente"), teacher.instruments) }}
+    {{ fact(_("Schüler"), teacher.students | string if teacher.students is not none else "") }}
+    {{ fact(_("Wochenstunden"), ("%g" | format(teacher.weekly_hours)).replace(".", ",") if teacher.weekly_hours is not none else "") }}
+    {% if can_fees %}{{ fact(_("Stundensatz"), (("%.2f" | format(teacher.hourly_rate)).replace(".", ",") ~ " €") if teacher.hourly_rate is not none else "") }}{% endif %}
+    {{ fact(_("Bemerkung"), teacher.remark) }}
+  </dl>
+  {% else %}
+  <p class="nw-muted">{{ _("Keine Angaben. Nur für Personen, die im Verein unterrichten.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% include "mitglieder/_loan_section.html" %}
+
+{# Fees and bank data (#719): only with the fees right #}
+{% if can_fees %}
+{% include "mitglieder/_fee_section.html" %}
+{% endif %}
+
+{% if timeline %}
+<section class="nw-section" id="zeitstrahl" aria-labelledby="timeline-heading">
+  <h2 id="timeline-heading">{{ _("Zeitstrahl") }}</h2>
+  <div class="nw-timeline-scroll" tabindex="0" role="region" aria-label="{{ _("Zeitstrahl, seitlich verschiebbar") }}">{{ timeline.svg }}</div>
+</section>
+{% endif %}
+
+{{ history_section("status", _("Status"), _("Status"), sheet.statuses) }}
+{{ history_section("areas", _("Bereiche"), _("Bereich"), sheet.areas) }}
+{% for kept in kept_roles %}
+<div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ kept.message }}</div>
+{% endfor %}
+{{ history_section("functions", _("Funktionen"), _("Funktion"), sheet.functions) }}
+{{ history_section("instruments", _("Instrumente"), _("Instrument"), sheet.instruments) }}
+
+{# Dated consents (#715): every reader sees them, the keeper enters a paper consent #}
+<section class="nw-section" id="einwilligungen" aria-labelledby="consent-heading">
+  <div class="nw-section-head">
+    <h2 id="consent-heading">{{ _("Einwilligungen") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#consents-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% include "mitglieder/_consent_list.html" %}
+</section>
+
+{% if can_write and person.memo %}
+<section class="nw-section" aria-labelledby="memo-heading">
+  <h2 id="memo-heading">{{ _("Notizen") }}</h2>
+  <p class="nw-terms-text">{{ person.memo }}</p>
+</section>
+{% endif %}
+
+{% include "mitglieder/_access_section.html" %}
+
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% if can_write %}
+{% include "mitglieder/_person_dialogs.html" %}
+{% include "mitglieder/_period_dialogs.html" %}
+{% include "mitglieder/_link_dialogs.html" %}
+{% include "mitglieder/_relation_dialogs.html" %}
+{% include "mitglieder/_honour_dialogs.html" %}
+{% include "mitglieder/_qualification_dialogs.html" %}
+{% endif %}
+{% if can_fees %}
+{% include "mitglieder/_fee_dialogs.html" %}
+{% endif %}
+{% endblock %}

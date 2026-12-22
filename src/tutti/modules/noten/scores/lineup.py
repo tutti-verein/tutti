@@ -26,7 +26,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.i18n import _, ngettext
-from tutti.models import Instrument, ScoreFile, ScoreSet, ScoreSetLineupEntry, ScoreSetStatus
+from tutti.models import (
+    Instrument,
+    InstrumentSection,
+    ScoreFile,
+    ScoreSet,
+    ScoreSetLineupEntry,
+    ScoreSetStatus,
+)
 from tutti.modules.noten.scores.service import is_own_file
 from tutti.parts import (
     OwnPart,
@@ -42,6 +49,10 @@ from tutti.parts import (
 )
 
 MAX_PART_COUNT = 99
+
+# From this many lineup rows on the overview groups them by register section and offers the
+# filter (#904). Up to 11 rows stay a flat list, which a normal set (about nine rows) fits.
+SECTION_THRESHOLD = 12
 
 
 class LineupError(ValueError):
@@ -176,6 +187,7 @@ class PartsGroup:
     :param covered_by: ``(title, anchor)`` of other groups whose files also satisfy this line; only
         set for a line without files of its own (an untuned PDF counts for B and Es alike but is
         shown once).
+    :param section: Register section of the instrument (#904), "Sonstiges" for the other files.
     """
 
     gap: LineupGap | None
@@ -186,6 +198,51 @@ class PartsGroup:
     other: bool = False
     anchor: str = ""
     covered_by: list[tuple[str, str]] = field(default_factory=list)
+    section: InstrumentSection = InstrumentSection.SONSTIGES
+
+
+@dataclass(frozen=True)
+class PartsSection:
+    """The groups of one register section (#904), shown under a heading in a big lineup.
+
+    :param section: The register section.
+    :param groups: Its groups in the order of a score.
+    """
+
+    section: InstrumentSection
+    groups: list[PartsGroup]
+
+    @property
+    def open(self) -> bool:
+        """Tells whether the section is unfolded on first view.
+
+        :return: ``True`` when one of its groups is open (own, incomplete or just edited).
+        """
+        return any(group.open for group in self.groups)
+
+    @property
+    def lines(self) -> list[LineupGap]:
+        """Lists the lineup lines of the section, without the group of other files.
+
+        :return: The gaps of its groups that stand for a lineup line.
+        """
+        return [group.gap for group in self.groups if group.gap is not None]
+
+    @property
+    def complete(self) -> bool:
+        """Tells whether every lineup line of the section has all its parts.
+
+        :return: ``True`` for no missing part (also for a section of loose files only).
+        """
+        return all(gap.complete for gap in self.lines)
+
+    @property
+    def missing_count(self) -> int:
+        """Counts the lines of the section that lack parts.
+
+        :return: Number of incomplete lineup lines.
+        """
+        return sum(1 for gap in self.lines if not gap.complete)
 
 
 @dataclass(frozen=True)
@@ -204,6 +261,26 @@ class PartsOverview:
     complete: bool
     instrument_count: int
     part_count: int
+
+    @property
+    def is_big(self) -> bool:
+        """Tells whether the lineup is long enough for sections and the filter (#904).
+
+        :return: ``True`` from ``SECTION_THRESHOLD`` lineup rows on (other files do not count).
+        """
+        return sum(1 for group in self.groups if not group.other) >= SECTION_THRESHOLD
+
+    @property
+    def sections(self) -> list[PartsSection]:
+        """Splits the groups by register section in the order of a score (Partitur first).
+
+        :return: The sections that have groups; every group is in exactly one.
+        """
+        return [
+            PartsSection(section, members)
+            for section in InstrumentSection
+            if (members := [g for g in self.groups if g.section == section])
+        ]
 
 
 def _entry_is_own(entry: ScoreSetLineupEntry, own_instruments: Iterable[OwnPart]) -> bool:
@@ -295,6 +372,7 @@ def parts_overview(
                 own or not gap.complete or forced_open(bucket),
                 anchor=f"parts-group-{index}",
                 covered_by=covered_by,
+                section=gap.entry.instrument.section,
             )
         )
 
@@ -334,6 +412,11 @@ def parts_overview(
                     own or not own_instruments or forced_open(bucket),
                     other,
                     anchor=f"parts-group-{number}",
+                    section=(
+                        InstrumentSection.SONSTIGES
+                        if first.instrument is None
+                        else first.instrument.section
+                    ),
                 )
             )
         groups.sort(key=lambda g: g.other)  # stable: "Sonstiges" last
@@ -445,18 +528,16 @@ def set_lineup(db: Session, score_set: ScoreSet, wanted: Iterable[LineupInput]) 
     refresh_status(db, score_set)
 
 
-def lineup_from_files(score_set: ScoreSet) -> list[LineupInput]:
-    """Derives a lineup from the parts a score set has now.
+def _collect_parts(
+    files: Iterable[ScoreFile],
+) -> list[tuple[Instrument, str | None, set[str]]]:
+    """Groups part files by instrument and tuning and collects their raw part designations.
 
-    One line per instrument and tuning. Numbered parts fill up from 1 to the highest number (a
-    gap shows as missing), other designations ("Solo") are taken as they are; files without part
-    give a line without parts. Files without instrument are left out.
-
-    :param score_set: Score set with ``files`` loaded.
-    :return: Lines in the order of a score.
+    :param files: Part files with ``instrument`` loaded; files without instrument are left out.
+    :return: Per instrument and tuning the instrument, the tuning and the designations found.
     """
     found: dict[tuple[uuid.UUID, str], tuple[Instrument, str | None, set[str]]] = {}
-    for score_file in score_set.files:
+    for score_file in files:
         instrument = score_file.instrument
         if instrument is None:
             continue
@@ -467,11 +548,39 @@ def lineup_from_files(score_set: ScoreSet) -> list[LineupInput]:
             entry[2].update(
                 covered_parts(score_file.part) - {score_file.part.lower()} or {score_file.part}
             )
+    return list(found.values())
+
+
+def _split_parts(raw_parts: set[str]) -> tuple[list[int], list[str]]:
+    """Separates part designations into numbers and names.
+
+    :param raw_parts: Designations of one line.
+    :return: The numbers, and the names (one beyond ``MAX_PART_COUNT`` stays a name of its own).
+    """
+    numbers = [int(p) for p in raw_parts if is_number(p) and int(p) <= MAX_PART_COUNT]
+    words = [p for p in raw_parts if not (is_number(p) and int(p) <= MAX_PART_COUNT)]
+    return numbers, words
+
+
+def lineup_from_files(
+    score_set: ScoreSet, files: Iterable[ScoreFile] | None = None
+) -> list[LineupInput]:
+    """Derives a lineup from the parts a score set has now.
+
+    One line per instrument and tuning. Numbered parts fill up from 1 to the highest number (a
+    gap shows as missing), other designations ("Solo") are taken as they are; files without part
+    give a line without parts. Files without instrument are left out.
+
+    :param score_set: Score set with ``files`` loaded.
+    :param files: Only these files count; all files of the score set when ``None``.
+    :return: Lines in the order of a score.
+    """
     lines = []
-    for instrument, tuning, raw_parts in found.values():
+    for instrument, tuning, raw_parts in _collect_parts(
+        score_set.files if files is None else files
+    ):
         # Numbers fill up from 1; one beyond the most a line has stays a name of its own
-        numbers = [int(p) for p in raw_parts if is_number(p) and int(p) <= MAX_PART_COUNT]
-        words = [p for p in raw_parts if not (is_number(p) and int(p) <= MAX_PART_COUNT)]
+        numbers, words = _split_parts(raw_parts)
         parts = [str(n) for n in range(1, max(numbers) + 1)] if numbers else []
         parts += sorted(words, key=str.lower)
         if parts == ["1"]:
@@ -479,3 +588,72 @@ def lineup_from_files(score_set: ScoreSet) -> list[LineupInput]:
         lines.append((instrument, LineupInput(instrument.id, tuning, parts)))
     lines.sort(key=lambda pair: (pair[0].sort_order, pair[0].name, tuning_sort_key(pair[1].tuning)))
     return [line for _, line in lines]
+
+
+def _grown_parts(parts: list[str], raw_parts: set[str]) -> list[str]:
+    """Adds the designations new files bring to the parts of one maintained line.
+
+    Only what the files name is added, a gap the line has stays. A line without parts (one
+    unnamed part) grows by numbers above 1 (filled up from 1) and is left alone by a named part.
+
+    :param parts: Parts of the line as the editor made them.
+    :param raw_parts: Designations of the new files.
+    :return: The parts, numbers first, or ``parts`` itself when nothing is added.
+    """
+    numbers, words = _split_parts(raw_parts)
+    if not parts:
+        if words or max(numbers, default=1) <= 1:
+            return parts
+        return [str(n) for n in range(1, max(numbers) + 1)]
+    known = {part.lower() for part in parts}
+    added = [str(n) for n in sorted(set(numbers)) if str(n) not in known]
+    added += [w for w in sorted(words, key=str.lower) if w.lower() not in known]
+    if not added:
+        return parts
+    merged = [*parts, *added]
+    return sorted(merged, key=lambda p: (0, int(p)) if is_number(p) else (1, 0))
+
+
+def merge_lineup_from_files(score_set: ScoreSet, files: Iterable[ScoreFile]) -> list[LineupInput]:
+    """Completes the lineup of a score set with the parts new files bring (#903).
+
+    The lineup stays as the editor made it: no line is removed, no line loses a part and no gap
+    is filled, so a part that is missing on purpose stays missing. Only the ``files`` count: an
+    instrument and tuning the lineup lacks gets a line (numbers filled up from 1 like
+    ``lineup_from_files``), a line gets the parts the new files name. A line without parts (one
+    unnamed part) is left alone by a named part such as "Solo". A file without tuning counts for
+    every tuning of its instrument, so it completes every matching line; a file with a tuning
+    completes the line of exactly that tuning, or else the first line of the instrument that
+    agrees with it.
+
+    :param score_set: Score set with ``lineup`` loaded.
+    :param files: The newly added files (with ``instrument`` loaded).
+    :return: The merged lines in the order of a score, for ``set_lineup``.
+    """
+    new_files = list(files)
+    lines: list[tuple[Instrument, LineupInput]] = [
+        (entry.instrument, LineupInput(entry.instrument_id, entry.tuning, list(entry.parts)))
+        for entry in score_set.lineup
+    ]
+    filled = {
+        (w.instrument_id, (w.tuning or "").lower()): w
+        for w in lineup_from_files(score_set, new_files)
+    }
+    for instrument, tuning, raw_parts in _collect_parts(new_files):
+        candidates = [
+            i
+            for i, (_instrument, line) in enumerate(lines)
+            if line.instrument_id == instrument.id and same_tuning(line.tuning, tuning)
+        ]
+        if not candidates:
+            lines.append((instrument, filled[(instrument.id, (tuning or "").lower())]))
+            continue
+        if tuning is not None:
+            exact = [i for i in candidates if (lines[i][1].tuning or "").lower() == tuning.lower()]
+            candidates = (exact or candidates)[:1]
+        for i in candidates:
+            line_instrument, line = lines[i]
+            parts = _grown_parts(list(line.parts), raw_parts)
+            lines[i] = (line_instrument, LineupInput(line.instrument_id, line.tuning, parts))
+    lines.sort(key=lambda pair: (pair[0].sort_order, pair[0].name, tuning_sort_key(pair[1].tuning)))
+    return [line for _instrument, line in lines]

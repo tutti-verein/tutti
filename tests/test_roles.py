@@ -22,12 +22,14 @@ from tutti.models import Group, GroupRole, Role, RolePermission
 from tutti.modules import MODULES, ModuleSpec, NavEntry, all_permissions
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, Permission
 
-# Members read the organisation module and tick off their own tasks there (#441, #590)
+# Members read the organisation module, tick off their own tasks there and keep their own sheet
+# in the member records (#441, #590, #708)
 MEMBER_ORGANISATION = {
     "organisation.lesen",
     "organisation.eigene",
     "ausschuss.eigene",
     "ausschuss.satzung",
+    "mitglieder.selbst",
 }
 
 
@@ -57,6 +59,7 @@ def test_new_groups_have_every_standard_role(db_session: Session) -> None:
         ("editor", "Notenwart"),
         ("inventar", "Inventarwart"),
         ("organisation", "Organisation"),
+        ("mitglieder", "Mitgliederwart"),
     }
 
 
@@ -87,11 +90,16 @@ def test_tutti_holds_every_right_of_the_score_archive_and_nothing_else(
 
 
 def test_every_module_role_holds_all_permissions_of_its_modules() -> None:
-    """A module with a role gives that role every permission it declares, nothing of others."""
+    """A module with a role gives that role every permission it declares, nothing of others.
+
+    Except the rights every standard role holds (``for_every_role``, ``mitglieder.selbst``).
+    """
     for module in MODULES:
         if module.role is not None:
-            assert {p.key for p in module.permissions} <= standard_permissions(module.role.key)
-    assert standard_permissions("inventar") == {
+            held = {p.key for p in module.permissions} - module.role.without
+            assert held <= standard_permissions(module.role.key)
+    everyone = {p.key for module in MODULES for p in module.permissions if p.for_every_role}
+    assert standard_permissions("inventar") - everyone == {
         p.key for module in MODULES if module.key == "inventar" for p in module.permissions
     }
 
@@ -291,7 +299,15 @@ def test_create_standard_roles_gives_the_derived_permissions(db_session: Session
 
     roles = create_standard_roles(db_session, group)
 
-    assert set(roles) == {"member", "board", "committee", "editor", "inventar", "organisation"}
+    assert set(roles) == {
+        "member",
+        "board",
+        "committee",
+        "editor",
+        "inventar",
+        "organisation",
+        "mitglieder",
+    }
     for key, role in roles.items():
         assert role.permission_keys == standard_permissions(key)
 

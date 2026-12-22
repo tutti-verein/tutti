@@ -355,6 +355,15 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         return done(deleted=found)
 
     @server.tool(annotations=READ)
+    async def get_inventory_overview(ctx: Context, group: GroupArg = None) -> Any:
+        """Get the start page of the inventory as data: the number of items per area, further
+        figures and charts (condition, inspections, spending) only for those with the right, and
+        the blocks of overdue issues with the recipient (needs inventar.ausgeben) and due
+        inspections or repairs (needs inventar.schreiben). Paths are pages of the group in the
+        app."""
+        return await call(ctx, group, "GET", f"{BASE}/overview")
+
+    @server.tool(annotations=READ)
     async def list_my_inventory(ctx: Context, group: GroupArg = None) -> Any:
         """List the inventory items the group issued to the signed-in member and has not taken
         back (needs inventar.eigene), the next return first, with the loan terms and whether the

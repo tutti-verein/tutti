@@ -49,8 +49,11 @@ Besides the account export, the administration of every module (and "General") h
 | Inventory | `inventar.schreiben` | `inventar.lesen` |
 | Organization | `organisation.vorlagen` | `organisation.lesen` |
 | Committee | `ausschuss.vorlagen` | `ausschuss.lesen` |
+| Member records | `mitglieder.einrichten` | `mitglieder.lesen` |
 
 The export needs the setup right **and** the read right of the module, because it never holds more than the person sees in the app. Without one of them the page answers 403 (view, start and download), and the entry "Export" is not in the sidebar. A foreign group or a module that is switched off answers 404. The download checks the rights again and also requires the restricted rights the export was built with: whoever lacks one of them (or no longer holds it) does not see the export in the list, and the download answers 404. If someone switches the module off between start and run, the export ends as failed. While an export of the module runs (also one of someone else) the page disables the button and only says that one is running; a module export does not block the account export.
+
+The same steps work through the API under `/api/v1/g/<slug>/export` (name the parts, list exports, start, download the ZIP), with the same rights and answers; see [API](api/endpunkte.md).
 
 What a person may not see is not in the export of its module; the account export always holds everything and is reserved for the owners of the account. Without the respective right the following is left out:
 
@@ -117,6 +120,7 @@ The members of the group, one row per membership. Without sign-in data of the pr
 | `instruments` | text | Instruments, separated by semicolons |
 | `roles` | text | Names of the roles, separated by commas |
 | `last_seen_on` | date | Day the member last used the app |
+| `source` | text | Where the membership comes from: `manual` (taken in by the board) or `register` (made by the member administration, it ends with the person's area) |
 
 ### roles
 
@@ -141,6 +145,7 @@ Which member holds which role, one row per pair.
 | `display_name` | text | Name of the member |
 | `role_id` | ID | ID of the role (`roles.id`) |
 | `role_name` | text | Name of the role |
+| `source` | text | Where the role comes from: `manual` (given by the board) or `register` (given by a running function of the member administration, it ends with the function) |
 
 ### history
 
@@ -172,9 +177,10 @@ Every loan or issue of every module, open and returned, older first. Refers to o
 | `quantity` | number | Number of units, 1 for a single object |
 | `stock` | yes/no | Comes from a stock |
 | `written_off` | yes/no | Written off as lost, not returned |
-| `recipient_kind` | text | `member` (member of the group) or `text` (free text) |
+| `recipient_kind` | text | `member` (member of the group), `register` (person of the member register) or `text` (free text) |
 | `recipient_membership_id` | ID | ID of the recipient's membership, empty for free text or after leaving |
 | `recipient_user_id` | ID | ID of the recipient's user |
+| `recipient_register_person_id` | ID | ID of the person in the member register (`register_people`), empty without a link (#721) |
 | `recipient_name` | text | Name of the recipient |
 | `recipient_contact` | text | Contact details of the recipient |
 | `issued_on` | date | Day of issue |
@@ -1662,6 +1668,7 @@ The card index of helpers: people who help at events, members or outsiders. Hold
 | `note` | text | Note |
 | `membership_id` | ID | ID of the membership when the person is a member |
 | `membership_name` | text | Name of the membership when the person is a member |
+| `register_person_id` | ID | ID of the person in the member register (`register_people`) when the helper is linked there (#721) |
 | `archived` | yes/no | The person is archived |
 | `created_at` | time | When it was created |
 | `updated_at` | time | When it was last changed |
@@ -1956,3 +1963,412 @@ Feedback entries on a project (what went well, what to change). The rows may be 
 | `applied_change` | text | What was changed in the template, as JSON |
 | `created_at` | time | When it was created |
 | `updated_at` | time | When it was last changed |
+
+## Member records
+
+Workbook `mitglieder.xlsx`.
+
+All tables start with `register_`. The card index belongs to the club (the account), not to the group: the export of a group that has the module on holds the whole card index of the account, every person and every value list. The account export therefore repeats it in every group folder with the module, with the same data. The date of birth is part of it. The note (`memo`) is always in the account export, in the export of the module only with the right to edit members (`mitglieder.bearbeiten`). The files (photos, certificates of honours, proofs of qualifications) are in the archive below `files/<group folder>/mitglieder/`; the columns `photo_file`, `certificate_file` and `proof_file` name the path (#726). In the export of the module they are only there with the right to edit members. Only the internal keys in the file store are not exported.
+
+### register_values
+
+The value lists of the club: statuses, areas and functions, one row per entry.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `kind` | text | List: `status`, `area`, `function`, `qualification` or `relation` |
+| `name` | text | Name of the entry |
+| `position` | number | Place in the list, from 0; the first running status is the main status |
+| `group_id` | ID | Areas only: ID of the group the area stands for |
+| `group_name` | text | Name of that group |
+| `role_id` | ID | Functions only: ID of the role the holder has while the function runs |
+| `role_name` | text | Name of that role |
+| `archived` | yes/no | Whether the entry is no longer offered |
+| `reverse_name` | text | Relation kinds only: the name seen from the other side, empty when both sides carry the same name |
+| `guardian` | yes/no | Relation kinds only: person A is guardian of person B |
+
+### register_people
+
+The master sheets, one row per person.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the person |
+| `member_number` | text | Member number |
+| `salutation` | text | Salutation |
+| `first_name` | text | First name |
+| `last_name` | text | Last name |
+| `birth_name` | text | Name at birth |
+| `birth_date` | date | Date of birth |
+| `birth_place` | text | Place of birth |
+| `marital_status` | text | Marital status |
+| `wedding_date` | date | Wedding date |
+| `occupation` | text | Occupation |
+| `street` | text | Street and house number |
+| `postal_code` | text | Postal code |
+| `city` | text | City |
+| `district` | text | District |
+| `country` | text | Country |
+| `remark` | text | Short remark shown in lists |
+| `memo` | text | Note, the long text for editors only (module export: only with the right to edit) |
+| `gema_free` | yes/no | Whether the person is exempt from the club's GEMA fee |
+| `user_id` | ID | ID of the user when the person can log in |
+| `user_name` | text | Name of that user |
+| `has_photo` | yes/no | Whether a photo is stored |
+| `photo_file` | text | Path of the photo in the archive (`files/<group folder>/mitglieder/photos/…`), empty without a photo; in the export of the module only with `mitglieder.bearbeiten` |
+| `erased_on` | date | Day the personal data were erased after the retention period (#724), otherwise empty |
+| `created_at` | time | Time it was created |
+| `updated_at` | time | Time of the last change |
+
+### register_contacts
+
+Phone numbers and email addresses of the people.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the contact |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `kind` | text | Kind: `phone`, `mobile`, `fax` or `email` |
+| `scope` | text | `private` or `business` |
+| `value` | text | Number or address |
+| `remark` | text | Remark |
+| `sharing` | text | Up to which level the value may be passed on: `intern` (board only), `verein` (own club), `verband` (association) |
+| `position` | number | Place in the person's list |
+
+### register_status_periods
+
+The statuses of the people with their period, several at the same time are possible.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `value_id` | ID | ID of the status in `register_values` |
+| `value_name` | text | Name of the status |
+| `valid_from` | date | First day |
+| `valid_to` | date | Last day, empty while it runs |
+| `remark` | text | Remark |
+| `counts_for_honours` | yes/no | Whether the time counts towards the years of membership for honours |
+
+### register_area_periods
+
+The areas (instrument groups, youth, supporters) a person belongs to.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `value_id` | ID | ID of the area in `register_values` |
+| `value_name` | text | Name of the area |
+| `valid_from` | date | First day |
+| `valid_to` | date | Last day, empty while it runs |
+| `remark` | text | Remark |
+
+### register_function_periods
+
+The functions (chair, treasurer, conductor) a person holds for a time.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `value_id` | ID | ID of the function in `register_values` |
+| `value_name` | text | Name of the function |
+| `valid_from` | date | First day |
+| `valid_to` | date | Last day, empty while it runs |
+| `remark` | text | Remark |
+
+### register_instruments
+
+The instruments a person plays.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `instrument_id` | ID | ID of the instrument |
+| `instrument_name` | text | Name of the instrument |
+| `rank` | number | Rank, 1 is the main instrument |
+| `valid_from` | date | First day, empty when unknown |
+| `valid_to` | date | Last day, empty while it is played |
+| `remark` | text | Remark |
+
+### register_access_links
+
+The personal access links of the people (#713), also used, expired and revoked ones. Neither the token nor its hash is included, only who made the link when and what became of it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the link |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `created_at` | time | When the link was made |
+| `created_by_id` | ID | ID of the user who made the link, empty after their deletion |
+| `created_by_name` | text | Name of this user |
+| `expires_at` | time | Until when the link works |
+| `used_at` | time | When the person confirmed the link, empty while it is unused |
+| `used_by_id` | ID | ID of the user who confirmed it |
+| `used_by_name` | text | Name of this user |
+| `revoked_at` | time | When the link was revoked or replaced by a new one |
+
+### register_consents
+
+The consents of the people (#715): "Photo on the website", "Photo in Tutti", "Passing on to the association" and "Birthday in lists". A row exists once a consent was set for the first time; a withdrawn one stays with the date of the withdrawal. The history of each change is in the history of the person.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the consent |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `kind` | text | Which consent: `photo_web`, `photo_tutti`, `association` or `birthday` |
+| `granted` | yes/no | Whether the consent is given now |
+| `changed_at` | time | When it was last given or withdrawn |
+| `changed_by_id` | ID | ID of the user who set it last (the person themselves or the keeper on paper), empty after their deletion |
+| `changed_by_name` | text | Name of this user |
+
+### register_change_notices
+
+The notices "Changed data" (#715): what a member changed on their own address, contacts, sharing or consents. A notice never names the values, only the part.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the notice |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `part` | text | What changed: `address`, `contact`, `sharing`, `consent` or `photo` |
+| `changed_at` | time | When this part last changed |
+| `changed_by_id` | ID | ID of the user who changed it |
+| `changed_by_name` | text | Name of this user |
+| `done_at` | time | When the keeper ticked the notice off, empty while it is open |
+| `done_by_id` | ID | ID of the user who ticked it off |
+| `done_by_name` | text | Name of this user |
+
+### register_fields
+
+The custom fields of the club (#716): the definitions, not the values. The name is unique in the club.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the field |
+| `name` | text | Name of the field |
+| `kind` | text | Kind of the values: `text`, `number`, `date`, `bool` or `choice` |
+| `choices` | text | The options of a choice field, separated by "; ", else empty |
+| `visibility` | text | Who sees the values: `lesen` (everybody who reads the card index) or `bearbeiten` (only who may edit members) |
+| `position` | number | Place in the list, the first is 0 |
+| `created_at` | time | When it was created |
+
+### register_field_values
+
+The values of the custom fields (#716) that everybody who reads the card index sees (visibility `lesen`). Numbers use a dot, dates are `YYYY-MM-DD`, yes/no is `1` or `0`, a choice is its name. A row exists only where the person has a value.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the value |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `field_id` | ID | ID of the field |
+| `field_name` | text | Name of the field |
+| `value` | text | The value |
+
+### register_field_values_restricted
+
+Like `register_field_values`, but for the fields with the visibility `bearbeiten` (#716). This table is in the export of the module only with the right to edit members (`mitglieder.bearbeiten`), in the account export always.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the value |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `field_id` | ID | ID of the field |
+| `field_name` | text | Name of the field |
+| `value` | text | The value |
+
+### register_relations
+
+The relations between people (#716), one row per relation: "person A is <relation kind> of person B". The kinds are in `register_values` (list `relation`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the relation |
+| `person_a_id` | ID | ID of person A |
+| `person_a_name` | text | Name of person A |
+| `kind_value_id` | ID | ID of the relation kind in `register_values` |
+| `kind_name` | text | Name of the relation kind (what A is to B) |
+| `person_b_id` | ID | ID of person B |
+| `person_b_name` | text | Name of person B |
+| `created_at` | time | Time of creation |
+| `created_by_id` | ID | ID of the user who created it |
+| `created_by_name` | text | Name of that user |
+
+### register_honours
+
+The honour catalogue of the club (#717), one row per honour. The name is unique in the club.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the honour |
+| `name` | text | Name of the honour |
+| `issuer` | text | Who awards it: `verband` (association), `verein` (club) or `kreis` (district) |
+| `basis` | text | What the years count: `active_years`, `member_years`, `function_years` or `none` (no rule, never falls due) |
+| `years` | number | Full years that must be reached, empty without a rule |
+| `function_id` | ID | ID of the function in `register_values`, only for `function_years` (empty: any function) |
+| `function_name` | text | Name of that function |
+| `position` | number | Place in the catalogue, the first is 0 |
+| `archived` | yes/no | Whether the honour is archived (no longer offered or computed) |
+| `created_at` | time | Time of creation |
+
+### register_person_honours
+
+The honours of the people (#717), one row per honour of a person: planned for a year or awarded on a day. A person holds each honour of the catalogue at most once. The certificate itself is a file in the archive, `certificate_file` names the path, `has_certificate` tells whether one is stored.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `honour_id` | ID | ID of the honour in `register_honours` |
+| `honour_name` | text | Name of the honour |
+| `state` | text | `planned` or `awarded` |
+| `year` | number | Year of the honour, the planned year for planned honours |
+| `awarded_on` | date | Day of the award, only for awarded honours |
+| `occasion` | text | Occasion (annual concert, general assembly, free text) |
+| `remark` | text | Remark |
+| `has_certificate` | yes/no | Whether a certificate is stored |
+| `certificate_name` | text | File name of the certificate |
+| `certificate_file` | text | Path of the certificate in the archive, empty without one; in the export of the module only with `mitglieder.bearbeiten` |
+| `created_at` | time | Time of creation |
+| `created_by_id` | ID | ID of the user who created it |
+| `created_by_name` | text | Name of that user |
+| `updated_at` | time | Time of the last change |
+
+### register_qualifications
+
+The qualifications of the people (#718), one row per entry: a badge, a course or a card with the day it was earned and an optional end. A person can hold the same qualification several times (a renewed first-aid course). The proof itself is a file in the archive, `proof_file` names the path, `has_proof` tells whether one is stored.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `kind_value_id` | ID | ID of the qualification in `register_values` (list `qualification`) |
+| `kind_name` | text | Name of the qualification |
+| `obtained_on` | date | Day it was earned or, for a certificate of good conduct, inspected |
+| `valid_to` | date | Last day it counts, empty when it never expires |
+| `remark` | text | Remark |
+| `has_proof` | yes/no | Whether a proof is stored |
+| `proof_name` | text | File name of the proof |
+| `proof_file` | text | Path of the proof in the archive, empty without one; in the export of the module only with `mitglieder.bearbeiten` |
+| `created_at` | time | Time of creation |
+| `created_by_id` | ID | ID of the user who created it |
+| `created_by_name` | text | Name of that user |
+| `updated_at` | time | Time of the last change |
+
+### register_teachers
+
+The teacher data of the people (#718), one row per person who teaches. The hourly rate belongs to the fees and is not in this table.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `instruments` | text | Instruments taught, free text |
+| `students` | number | Number of students, empty when not stated |
+| `weekly_hours` | text | Hours per week as a decimal number, empty when not stated |
+| `remark` | text | Remark |
+| `updated_at` | time | Time of the last change |
+
+### register_fee_kinds
+
+The fee kinds of the club (#719), one row per fee kind. The export holds the four tables on fees and bank data only for members with the right “Fees and bank data”.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the fee kind |
+| `name` | text | Name |
+| `amount` | text | Amount in euros with two decimal places |
+| `rhythm` | text | `yearly`, `half_yearly`, `quarterly` or `monthly` |
+| `due_month` | number | Due in month (1 to 12) |
+| `due_day` | number | Due on day (1 to 28) |
+| `suggest_max_age` | number | Suggested up to this age, empty without a suggestion |
+| `suggest_status_id` | ID | ID of the status the kind is suggested for |
+| `suggest_status_name` | text | Name of that status |
+| `family` | yes/no | Family fee: one person pays for several |
+| `archived` | yes/no | Archived, no longer offered |
+| `position` | number | Order in the list |
+| `created_at` | time | Time of creation |
+
+### register_person_fees
+
+The fees of the people (#719), one row per assignment of a fee kind to a person with its period.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the assignment |
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `fee_kind_id` | ID | ID of the fee kind |
+| `fee_kind_name` | text | Name of the fee kind |
+| `valid_from` | date | First day the fee counts |
+| `valid_to` | date | Last day, empty when open |
+| `amount` | text | Own amount in euros, empty when the amount of the fee kind counts |
+| `exempt` | yes/no | Exempt from the fee |
+| `payer_person_id` | ID | ID of the person who pays a family fee |
+| `payer_name` | text | Name of that person |
+| `remark` | text | Remark |
+
+### register_bank_accounts
+
+The bank data of the people (#719), one row per person with bank data. The IBAN is never part of the export: it is encrypted in the database, the export only holds the shortened form (`DE•• •••• 3000`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `payment_method` | text | `direct_debit`, `transfer` or `cash` |
+| `has_iban` | yes/no | Whether an IBAN is stored |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `bic` | text | BIC |
+| `holder_name` | text | Account holder |
+| `holder_person_id` | ID | ID of the person who is the holder, empty when only text |
+| `mandate_reference` | text | Mandate reference |
+| `mandate_date` | date | Day the SEPA mandate was signed |
+| `mandate_first_used` | date | Day of the first direct debit |
+| `mandate_last_used` | date | Day of the last direct debit |
+| `updated_at` | time | Time of the last change |
+
+### register_settings
+
+The settings of the card index (#719), one row once the creditor ID is set.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `creditor_id` | text | Creditor identifier of the club for SEPA direct debits |
+
+### register_retention
+
+The retention periods of the card index (#724), one row once they have been saved.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `left_months` | number | Months after leaving until the data may be erased |
+| `deceased_months` | number | Months after death, empty: the deceased stay for the chronicle |
+| `keep_chronicle` | yes/no | Whether name, number, honours and periods stay as a chronicle after an erasure |
+
+### register_bank_access
+
+Who looked at, changed, deleted or took bank data into an information file (#724), only with `mitglieder.protokoll`. The bank data themselves are not in it.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `at` | time | Time |
+| `action` | text | `view`, `change`, `delete` or `information` |
+| `person_id` | ID | ID of the person, empty if they were deleted |
+| `member_number` | text | Member number of the person |
+| `user_id` | ID | ID of the user, empty if they were deleted |
+| `user_name` | text | Name of the user |

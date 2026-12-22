@@ -148,6 +148,7 @@
           {% if item.topic_id and item.topic_id in page.topic_ids %}<a class="nw-badge nw-badge-accent nw-touch-link" href="{{ committee_base }}/topics/{{ item.topic_id }}"><i class="bi bi-bookmarks" aria-hidden="true"></i> {{ _("Thema ansehen") }}</a>{% endif %}
           {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
           {% if assembly and item.topic_id in assembly.motion_topics %}<span class="nw-badge nw-badge-accent">{{ _("Antrag") }}</span>{% if item.topic_id in assembly.late_topics %} <span class="nw-badge nw-badge-warn"><i class="bi bi-lightning" aria-hidden="true"></i> {{ _("verspätet") }}</span>{% endif %}{% endif %}
+          {% if page.responsibles.get(item.id) %}<small class="d-block nw-muted"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zuständig") }}: {{ page.responsibles[item.id]|join(", ") }}</small>{% endif %}
           {% if item.preparation %}
           <div class="nw-prep"><small class="d-block nw-muted">{{ _("Vorbereitung") }}</small>{{ item.preparation|markdown(text_linker(bylaw_links, meeting.day)) }}</div>
           {% endif %}

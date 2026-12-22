@@ -1,0 +1,157 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fee kinds and creditor ID in the administration (kinds_page in fee_routes.py, #719). Receives ``kinds``, ``usage``
+   (assignments per kind id), ``statuses`` (status values to suggest by), ``status_names``, ``base``, ``rhythm_labels``,
+   ``creditor_id`` and ``bank_available`` (the data encryption key is set). Forms are modals; a kind in use cannot be
+   deleted, only archived. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Beitragsarten") }}{% endblock %}
+{# The fields of the modals; ``item`` is None for a new kind #}
+{% macro form_fields(prefix, item) %}
+<label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+<input class="form-control" id="{{ prefix }}-name" name="name" value="{{ item.name if item else '' }}" maxlength="100" required autofocus>
+<div class="row g-2 mt-0">
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-amount">{{ _("Betrag (€)") }}</label>
+    <input class="form-control" id="{{ prefix }}-amount" name="amount" inputmode="decimal" maxlength="10" required value="{{ ('%.2f' | format(item.amount)).replace('.', ',') if item else '' }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-rhythm">{{ _("Rhythmus") }}</label>
+    <select class="form-select" id="{{ prefix }}-rhythm" name="rhythm">
+      {% for key, label in rhythm_labels.items() %}<option value="{{ key.value }}"{% if (item.rhythm if item else none) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<div class="row g-2 mt-0">
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-month">{{ _("Fällig im Monat") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-month" name="due_month" min="1" max="12" value="{{ item.due_month if item else 1 }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-day">{{ _("am Tag") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-day" name="due_day" min="1" max="28" value="{{ item.due_day if item else 1 }}">
+  </div>
+</div>
+<label class="form-label mt-3" for="{{ prefix }}-age">{{ _("Vorschlag bis Alter (optional)") }}</label>
+<input class="form-control" type="number" id="{{ prefix }}-age" name="suggest_max_age" min="0" max="120" value="{{ item.suggest_max_age if item and item.suggest_max_age is not none else '' }}">
+<label class="form-label mt-3" for="{{ prefix }}-status">{{ _("Vorschlag für Status (optional)") }}</label>
+<select class="form-select" id="{{ prefix }}-status" name="suggest_status_id">
+  <option value="">{{ _("Kein Status") }}</option>
+  {% for status in statuses %}<option value="{{ status.id }}"{% if item and item.suggest_status_id == status.id %} selected{% endif %}>{{ status.name }}</option>{% endfor %}
+</select>
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-family" name="family" value="1"{% if item and item.family %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-family">{{ _("Familienbeitrag (eine Person zahlt für mehrere)") }}</label>
+</div>
+{% if item %}
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-archived" name="archived" value="1"{% if item.archived %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-archived">{{ _("Archiviert (wird nicht mehr angeboten)") }}</label>
+</div>
+{% endif %}
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Beitragsarten") }}</h1>
+    <p>{{ _("Die Beiträge, die der Verein erhebt. Auf dem Stammblatt einer Person wird je Person eine Beitragsart eingetragen, bei Bedarf mit abweichendem Betrag.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-fee-kind-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Beitragsart anlegen") }}</button>
+  </div>
+</div>
+
+<ol class="nw-list">
+  {% for item in kinds %}
+  <li class="nw-row nw-setup-row" id="fee-kind-{{ item.id }}">
+    <div class="nw-grow">
+      <strong>{{ item.name }}</strong>
+      {% if item.family %}<span class="nw-badge ms-1">{{ _("Familie") }}</span>{% endif %}
+      {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {{ ("%.2f" | format(item.amount)).replace(".", ",") }} € · {{ rhythm_labels[item.rhythm] }}
+        · {% if usage.get(item.id) %}{{ ngettext("%(num)s Zuordnung", "%(num)s Zuordnungen", usage[item.id]) }}{% else %}{{ _("nicht zugeordnet") }}{% endif %}
+        {% if item.suggest_max_age is not none %} · {{ _("bis %(age)s Jahre", age=item.suggest_max_age) }}{% endif %}
+        {% if item.suggest_status_id %} · {{ status_names.get(item.suggest_status_id, "") }}{% endif %}
+      </small>
+    </div>
+    <div class="nw-setup-row-actions">
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-fee-kind-{{ item.id }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#delete-fee-kind-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Beitragsarten.") }}</span></li>
+  {% endfor %}
+</ol>
+
+<section class="nw-section" id="glaeubiger" aria-labelledby="creditor-heading">
+  <h2 id="creditor-heading">{{ _("Lastschrift") }}</h2>
+  {% if not bank_available %}
+  <div class="alert alert-warning" role="alert"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Die Bankdaten sind gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY. Ohne ihn lassen sich keine IBAN speichern oder lesen.") }}</div>
+  {% endif %}
+  <form method="post" action="{{ base }}/settings">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="creditor-id">{{ _("Gläubiger-Identifikationsnummer") }}</label>
+    <input class="form-control" id="creditor-id" name="creditor_id" maxlength="40" value="{{ creditor_id }}" autocomplete="off" spellcheck="false" placeholder="DE98ZZZ09999999999">
+    <div class="form-text">{{ _("Die Nummer des Vereins für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn der Verein keine Lastschrift nutzt.") }}</div>
+    <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  </form>
+</section>
+
+{# New fee kind #}
+<div class="modal fade" id="new-fee-kind-modal" tabindex="-1" aria-labelledby="new-fee-kind-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-fee-kind-title">{{ _("Beitragsart anlegen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("new-fee-kind", none) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit and one delete dialog per kind #}
+{% for item in kinds %}
+<div class="modal fade" id="edit-fee-kind-{{ item.id }}" tabindex="-1" aria-labelledby="edit-fee-kind-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-fee-kind-title-{{ item.id }}">{{ _("Beitragsart bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("edit-fee-kind-" ~ item.id, item) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="delete-fee-kind-{{ item.id }}" tabindex="-1" aria-labelledby="delete-fee-kind-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-fee-kind-title-{{ item.id }}">{{ _("Beitragsart löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("„%(name)s“ wirklich löschen?", name=item.name) }}</p>
+        {% if usage.get(item.id) %}<p class="mb-0 text-danger">{{ _("Die Beitragsart ist noch zugeordnet und kann nicht gelöscht werden. Archiviere sie stattdessen.") }}</p>{% endif %}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger"{% if usage.get(item.id) %} disabled{% endif %}>{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

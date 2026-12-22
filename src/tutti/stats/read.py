@@ -404,6 +404,7 @@ class AccountRow:
     :param quota: Latest quota snapshot by name.
     :param modules: Snapshot figures of the modules summed over the groups, one section per
         module that announces figures.
+    :param account_id: Id of the account (#970), ``None`` for a row built without one.
     """
 
     name: str
@@ -411,6 +412,7 @@ class AccountRow:
     figures: dict[str, int]
     quota: dict[str, int]
     modules: list[ModuleFigures] = field(default_factory=list)
+    account_id: uuid.UUID | None = None
 
 
 def overview(db: Session) -> list[AccountRow]:
@@ -475,6 +477,7 @@ def overview(db: Session) -> list[AccountRow]:
                 {k: v for k, v in figures.items() if k in GROUP_SNAPSHOT},
                 {k: int(v) for k, v in quota.items()},
                 [section for section in sections if section.figures],
+                account.id,
             )
         )
     return rows

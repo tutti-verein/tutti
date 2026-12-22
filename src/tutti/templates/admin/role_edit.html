@@ -52,14 +52,20 @@
       {{ avatar(m.user, avatar_url(m.user, ctx.group.slug, m)) }}
       <span class="nw-grow">
         <strong>{{ m.user.display_name }}</strong>
+        {% if m.id in register_member_ids %}
+        {# The role comes from a function of the card index (#714): linked to the sheet for readers of the card index #}
+        {% if m.id in register_sheet_links %}<a class="nw-badge" href="{{ register_sheet_links[m.id] }}"><i class="bi bi-person-vcard" aria-hidden="true"></i> {{ _("aus Mitgliederverwaltung") }}</a>{% else %}<span class="nw-badge"><i class="bi bi-person-vcard" aria-hidden="true"></i> {{ _("aus Mitgliederverwaltung") }}</span>{% endif %}
+        {% endif %}
         <small>{{ m.user.email or "" }}</small>
       </span>
       <div class="nw-actions">
         <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ m.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Rollen") }}</a>
+        {% if m.id not in register_member_ids %}
         <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/members/{{ m.id }}/delete" data-confirm="{{ _("Rolle „%(role)s“ bei %(name)s entfernen?", role=role_label(role), name=m.user.display_name) }}">
           {% include "_csrf.html" %}
           <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Entfernen") }}</button>
         </form>
+        {% endif %}
       </div>
     </li>
     {% endfor %}

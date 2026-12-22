@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
+from tutti.history.api import add_event_routes
 from tutti.i18n import _
 from tutti.models import (
     CommitteeOffice,
@@ -46,6 +47,7 @@ from tutti.modules.ausschuss.assembly_rules_api import (
     merged_assembly,
 )
 from tutti.modules.ausschuss.common import MAX_NAME, MAX_TEXT, CommitteeError, Person, person_label
+from tutti.modules.ausschuss.history import RUBRIC_KIND, SEAT_KIND, TEMPLATE_KIND
 from tutti.modules.ausschuss.loading import rubric_in_group, seat_in_group, template_in_group
 from tutti.modules.ausschuss.quorum import Rules, rules_of
 from tutti.modules.ausschuss.quorum_api import (
@@ -969,3 +971,31 @@ def delete_seat_api(ctx: ApiCommitteeTemplatesAccess, db: DbSession, seat: SeatB
     delete_seat(db, seat)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- History of rubrics, templates and seats (#923) ------------------------------------------
+
+add_event_routes(
+    router,
+    path="/rubrics/{rubric_id}",
+    kind_key=RUBRIC_KIND,
+    loader=RubricByPath,
+    name="rubric",
+    label="a rubric",
+)
+add_event_routes(
+    router,
+    path="/templates/{committee_template_id}",
+    kind_key=TEMPLATE_KIND,
+    loader=TemplateByPath,
+    name="committee_template",
+    label="a committee template",
+)
+add_event_routes(
+    router,
+    path="/seats/{seat_id}",
+    kind_key=SEAT_KIND,
+    loader=SeatByPath,
+    name="seat",
+    label="a seat",
+)

@@ -1,0 +1,445 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the master sheet PDF and the lists of the member records (#723).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "seit {day}"
+msgstr "since {day}"
+
+msgid "({age} Jahre)"
+msgstr "({age} years)"
+
+msgid "Geboren"
+msgstr "Born"
+
+msgid "Hochzeit"
+msgstr "Wedding"
+
+msgid "seit {day}, {years} Jahre"
+msgstr "since {day}, {years} years"
+
+msgid "Rang {rank}"
+msgstr "Rank {rank}"
+
+msgid "beendet"
+msgstr "ended"
+
+msgid "Stammdaten"
+msgstr "Master data"
+
+msgid "Keine Personen ausgewählt."
+msgstr "No people selected."
+
+msgid "Stammblatt"
+msgstr "Master sheet"
+
+msgid "Stammblätter"
+msgstr "Master sheets"
+
+msgid "Stammblätter (PDF)"
+msgstr "Master sheets (PDF)"
+
+msgid "Stammblatt (PDF)"
+msgstr "Master sheet (PDF)"
+
+msgid "Keine Einträge."
+msgstr "No entries."
+
+msgid "PLZ"
+msgstr "Postcode"
+
+msgid "{age}. Geburtstag"
+msgstr "{age}th birthday"
+
+msgid "Hochzeitstag, {years} Jahre"
+msgstr "Wedding anniversary, {years} years"
+
+msgid "{years} Jahre Mitglied"
+msgstr "{years} years of membership"
+
+msgid "Ohne Bereich"
+msgstr "No area"
+
+msgid "Nur Nummern, die an den Verein oder den Verband weitergegeben werden dürfen."
+msgstr "Only numbers that may be passed on to the club or the association."
+
+msgid "Nur Personen, die der Weitergabe ihres Geburtstags zugestimmt haben."
+msgstr "Only people who agreed to share their birthday."
+
+msgid "Adressliste"
+msgstr "Address list"
+
+msgid "Telefonliste"
+msgstr "Phone list"
+
+msgid "Jubiläen"
+msgstr "Anniversaries"
+
+msgid "Mitglieder je Bereich"
+msgstr "Members by area"
+
+msgid "Nummer, Name und Anschrift, zum Beispiel für Einladungen per Post."
+msgstr "Number, name and address, for example for invitations by post."
+
+msgid "Mobil- und Festnetznummern, die weitergegeben werden dürfen."
+msgstr "Mobile and landline numbers that may be passed on."
+
+msgid "Geburtstage eines Zeitraums, nur mit Einwilligung."
+msgstr "Birthdays of a period, only with consent."
+
+msgid "Runde Geburtstage ab 50, Hochzeitstage und Mitgliedsjahre eines Zeitraums."
+msgstr "Round birthdays from 50, wedding anniversaries and years of membership of a period."
+
+msgid "Wer in welchem Bereich ist, zum Stichtag."
+msgstr "Who is in which area, on a reference day."
+
+msgid "Alle Listen"
+msgstr "All lists"
+
+msgid "Zu diesen Filtern gibt es nichts. Ändere den Zeitraum oder die Filter."
+msgstr "Nothing matches these filters. Change the period or the filters."
+
+msgid "Listen"
+msgstr "Lists"
+
+msgid "Listen für Einladungen, Gratulationen und Meldungen, als Seite, PDF und CSV. Einwilligungen und Weitergabe-Stufen gelten."
+msgstr "Lists for invitations, congratulations and reports, as a page, PDF and CSV. Consents and sharing levels apply."
+
+msgid "Geburtstage und Hochzeitstage nur von Personen, die der Weitergabe ihres Geburtstags zugestimmt haben; Mitgliedsjahre nur bei laufender Mitgliedschaft."
+msgstr "Birthdays and wedding days only of people who agreed to share their birthday; years of membership only while the membership runs."
+
+msgid "Zu diesen Filtern gibt es nichts. Ändere die Filter."
+msgstr "Nothing matches these filters. Change the filters."
+
+msgid "Die Liste zeigt nur die ersten {num} Personen."
+msgstr "The list shows only the first {num} people."
+
+msgid "Alter unbekannt"
+msgstr "Age unknown"
+
+msgid "Das Geschlecht folgt der Anrede: Herr, Frau, sonst ohne Angabe. Das Alter gilt zum Stichtag."
+msgstr "Gender follows the form of address: Herr, Frau, otherwise not stated. Age is on the reference day."
+
+msgid "Verbandsmeldung"
+msgstr "Association report"
+
+msgid "Zahl der Mitglieder nach Status, Alter und Geschlecht zum Stichtag."
+msgstr "Number of members by status, age and gender on the reference day."
+
+msgid "unter 18"
+msgstr "under 18"
+
+msgid "18 bis 27"
+msgstr "18 to 27"
+
+msgid "ab 28"
+msgstr "28 and over"
+
+msgid "Etiketten"
+msgstr "Labels"
+
+msgid "Startposition"
+msgstr "Start position"
+
+msgid "Etiketten als PDF"
+msgstr "Labels as PDF"
+
+msgid "Keine Einträge mit Anschrift."
+msgstr "No entries with an address."
+
+msgid "Männlich"
+msgstr "Male"
+
+msgid "Weiblich"
+msgstr "Female"
+
+msgid "Ohne Angabe"
+msgstr "Not stated"
+
+msgid "Gesamt"
+msgstr "Total"
+
+msgid "Ohne Status"
+msgstr "No status"
+
+msgid "Mitglied Nr. {number}"
+msgstr "Member no. {number}"
+
+msgid "Scanne den QR-Code mit dem Handy oder öffne den Link im Browser."
+msgstr "Scan the QR code with your phone or open the link in a browser."
+
+msgid "Melde dich an und bestätige, dass dieser Eintrag zu dir gehört."
+msgstr "Sign in and confirm that this record is yours."
+
+msgid "Der Link gilt bis {day} und lässt sich nur einmal benutzen."
+msgstr "The link is valid until {day} and can be used once."
+
+msgid "Gib ihn nicht weiter: Wer ihn hat, kann sich mit deinem Eintrag verbinden."
+msgstr "Do not pass it on: whoever has it can connect to your record."
+
+msgid "Zugang zur Mitgliederverwaltung"
+msgstr "Access to the member records"
+
+msgid "Druckblatt als PDF"
+msgstr "Print sheet as PDF"
+
+msgid "Auch Ausgetretene und Verstorbene zeigen"
+msgstr "Also show people who left or died"
+
+msgid "Datenschutz"
+msgstr "Data protection"
+
+msgid "Die Frist nach dem Austritt liegt zwischen 1 und 240 Monaten."
+msgstr "The period after leaving is between 1 and 240 months."
+
+msgid "Die Frist nach dem Tod liegt zwischen 1 und 600 Monaten."
+msgstr "The period after death is between 1 and 600 months."
+
+msgid "Die Frist dieser Person ist noch nicht abgelaufen."
+msgstr "The retention period of this person is not over yet."
+
+msgid "Gib die Frist nach dem Austritt an."
+msgstr "Enter the period after leaving."
+
+msgid "Die Daten wurden gelöscht."
+msgstr "The data were erased."
+
+msgid "Gib die Frist in ganzen Monaten an."
+msgstr "Enter the period in whole months."
+
+msgid "Bei diesen Personen ist die Aufbewahrungsfrist abgelaufen. Ihre Daten können gelöscht werden."
+msgstr "The retention period of these people is over. Their data can be erased."
+
+msgid "Zum Löschen fällig"
+msgstr "Due for erasure"
+
+msgid "Monate nach dem Austritt"
+msgstr "Months after leaving"
+
+msgid "So lange bleiben die Daten nach dem Austritt. Danach erscheint die Person unten zum Löschen."
+msgstr "How long the data stay after leaving. Then the person appears below for erasure."
+
+msgid "Monate nach dem Tod"
+msgstr "Months after death"
+
+msgid "Leer lassen, um Verstorbene für die Vereinschronik zu behalten."
+msgstr "Leave empty to keep the deceased for the club chronicle."
+
+msgid "Name, Nummer, Ehrungen und Zeiträume als Chronik behalten"
+msgstr "Keep name, number, honours and periods as a chronicle"
+
+msgid "Ohne Haken wird die ganze Person gelöscht, sofern kein anderes Modul auf sie verweist."
+msgstr "Without the tick the whole person is deleted, unless another module refers to them."
+
+msgid "Nr. %(num)s"
+msgstr "No. %(num)s"
+
+msgid "fällig seit %(date)s"
+msgstr "due since %(date)s"
+
+msgid "Daten löschen"
+msgstr "Erase data"
+
+msgid "Zurzeit ist bei keiner Person die Aufbewahrungsfrist abgelaufen."
+msgstr "No retention period is over at the moment."
+
+msgid "Daten von %(name)s löschen?"
+msgstr "Erase the data of %(name)s?"
+
+msgid "Kontaktdaten, Bankdaten, Geburtsdaten, Anschrift, Notizen, Foto, eigene Felder, Beziehungen, Einwilligungen und Qualifikationen werden entfernt, auch aus dem Verlauf. Das lässt sich nicht rückgängig machen."
+msgstr "Contact data, bank data, dates of birth, address, notes, photo, custom fields, relations, consents and qualifications are removed, also from the history. This cannot be undone."
+
+msgid "Beitragsbuchungen bleiben in der Buchhaltung bis zu deren Frist."
+msgstr "Fee bookings stay in the accounting until its own period ends."
+
+msgid "Aufbewahrung"
+msgstr "Retention"
+
+msgid "Daten gelöscht"
+msgstr "Data erased"
+
+msgid "Wie lange die Daten von Ausgetretenen und Verstorbenen bleiben und wann sie gelöscht werden."
+msgstr "How long the data of people who left or died stay and when they are erased."
+
+msgid "Angelegt am"
+msgstr "Created on"
+
+msgid "Auskunft (JSON)"
+msgstr "Information (JSON)"
+
+msgid "Auskunft (PDF)"
+msgstr "Information (PDF)"
+
+msgid "Auskunft"
+msgstr "Information on stored data"
+
+msgid "Befreit"
+msgstr "Exempt"
+
+msgid "Daten gelöscht am"
+msgstr "Data erased on"
+
+msgid "Erteilt"
+msgstr "Granted"
+
+msgid "Feld"
+msgstr "Field"
+
+msgid "Felder"
+msgstr "Fields"
+
+msgid "GEMA-befreit"
+msgstr "Exempt from GEMA fee"
+
+msgid "Geändert am"
+msgstr "Changed on"
+
+msgid "Helferanfragen"
+msgstr "Helper requests"
+
+msgid "Helfereinsätze"
+msgstr "Helper shifts"
+
+msgid "IBAN (gekürzt)"
+msgstr "IBAN (shortened)"
+
+msgid "Mandat vom"
+msgstr "Mandate of"
+
+msgid "Verlauf der Änderungen"
+msgstr "History of changes"
+
+msgid "Zugangslinks"
+msgstr "Access links"
+
+msgid "Erstellt am"
+msgstr "Created on"
+
+msgid "Benutzt am"
+msgstr "Used on"
+
+msgid "Widerrufen am"
+msgstr "Revoked on"
+
+msgid "Erste Lastschrift"
+msgstr "First direct debit"
+
+msgid "Letzte Lastschrift"
+msgstr "Last direct debit"
+
+msgid "Empfang bestätigt am"
+msgstr "Receipt confirmed on"
+
+msgid "Bestätigte Bedingungen"
+msgstr "Confirmed terms"
+
+msgid "Zugriffsprotokoll der Bankdaten ansehen"
+msgstr "View the access log of the bank data"
+
+msgid "Zugriffe auf Bankdaten"
+msgstr "Access to bank data"
+
+msgid "Wer die Bankdaten einer Person angesehen, geändert oder in eine Auskunft übernommen hat. Die Daten selbst stehen hier nicht."
+msgstr "Who looked at, changed or took the bank data of a person into an information file. The data themselves are not shown here."
+
+msgid "Unbekannt"
+msgstr "Unknown"
+
+msgid "hat die Bankdaten angesehen"
+msgstr "looked at the bank data"
+
+msgid "hat die Bankdaten geändert"
+msgstr "changed the bank data"
+
+msgid "hat die Bankdaten gelöscht"
+msgstr "deleted the bank data"
+
+msgid "hat die Bankdaten in eine Auskunft übernommen"
+msgstr "took the bank data into an information file"
+
+msgid "Noch keine Zugriffe."
+msgstr "No access yet."
+
+msgid "Sobald jemand Bankdaten ansieht oder ändert, steht es hier."
+msgstr "As soon as somebody looks at or changes bank data, it appears here."
+
+msgid "Bankzugriffe"
+msgstr "Bank access"
+
+msgid "davon aktiv"
+msgstr "of them active"
+
+msgid "Zugänge dieses Jahr"
+msgstr "Joined this year"
+
+msgid "Abgänge dieses Jahr"
+msgstr "Left this year"
+
+msgid "Jahre im Durchschnitt"
+msgstr "years on average"
+
+msgid "unter {limit}"
+msgstr "under {limit}"
+
+msgid "ab {limit}"
+msgstr "{limit} and over"
+
+msgid "{count} Mitglied ohne Geburtsdatum."
+msgid_plural "{count} Mitglieder ohne Geburtsdatum."
+msgstr[0] "{count} member without a birth date."
+msgstr[1] "{count} members without a birth date."
+
+msgid "Altersstruktur der Mitglieder"
+msgstr "Age structure of the members"
+
+msgid "Aktive Mitglieder"
+msgstr "Active members"
+
+msgid "Zugänge im laufenden Jahr"
+msgstr "Joins this year"
+
+msgid "Abgänge im laufenden Jahr"
+msgstr "Leaves this year"
+
+msgid "Durchschnittsalter der Mitglieder"
+msgstr "Average age of the members"
+
+msgid "Geburtstage nur von Mitgliedern, die zugestimmt haben. Jubiläen alle %(step)s Jahre."
+msgstr "Birthdays only of members who agreed. Anniversaries every %(step)s years."
+
+msgid "Durchschnittsalter je Bereich"
+msgstr "Average age per area"
+
+msgid "Durchschnittsalter"
+msgstr "Average age"
+
+msgid "Der Durchschnitt erscheint erst, wenn mindestens drei Mitglieder des Bereichs ein Geburtsdatum haben."
+msgstr "The average only appears once at least three members of the area have a birth date."
+
+msgid "Demnächst"
+msgstr "Coming up"
+
+msgid "%(years)s. Geburtstag"
+msgstr "turns %(years)s"
+
+msgid "%(years)s Jahre im Verein"
+msgstr "%(years)s years in the club"
+
+msgid "Fällige Ehrungen"
+msgstr "Honours due"
+
+msgid "Diese Mitglieder erreichen in diesem Jahr eine Ehrung, die noch nicht vorgesehen ist."
+msgstr "These members reach an honour this year that is not planned yet."
+
+msgid "%(kind)s läuft ab"
+msgstr "%(kind)s expires"
+
+msgid "SEPA-Mandat verfällt"
+msgstr "SEPA mandate expires"
+
+msgid "Ø Alter"
+msgstr "Ø age"

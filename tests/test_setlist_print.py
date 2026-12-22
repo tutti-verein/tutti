@@ -713,3 +713,23 @@ def test_print_view_gives_the_printable_width_to_measure_at(
     log_in(client, member, settings)
 
     assert 'data-fit-width="178mm"' in print_page(client, setlist, "variante=orga")
+
+
+def test_print_view_shows_section_durations_in_the_duration_column(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    setlist: Setlist,
+    member: User,
+) -> None:
+    """The heading row carries the sum of its pieces when the duration column is printed (#995)."""
+    second = make_score_set(db_session, group, "Polka")
+    second.piece.duration_seconds = 100
+    add_piece_entry(db_session, setlist, second)
+    log_in(client, member, settings)
+
+    page = client.get(f"/g/beispiel/setlists/{setlist.id}/print").text
+
+    assert '<span class="section-time">1:40</span>' in page
+    assert "setlist_heading" not in page

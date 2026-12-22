@@ -45,6 +45,7 @@ from tutti.modules.ausschuss.offices import (
     holders_of,
     office_settings,
     offices_of,
+    order_offices,
     store_office_settings,
     update_office,
 )
@@ -303,9 +304,8 @@ def move_office_route(
     :param form: The direction.
     :return: Redirect to the page.
     """
-    by_id = {each.id: each for each in offices_of(db, ctx.group)}
-    for position, office_id in enumerate(moved(list(by_id), office.id, form.direction)):
-        by_id[office_id].position = position
+    ids = [each.id for each in offices_of(db, ctx.group)]
+    order_offices(db, ctx.group, moved(ids, office.id, form.direction))
     db.commit()
     return redirect_to(f"{offices_page(ctx)}#office-{office.id}")
 

@@ -1,0 +1,99 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One list of the card index (list_page in list_routes.py, #723): filters of the member list on top, the table, the
+   downloads. Receives ``ctx``, ``table`` (lists.ListTable), ``kind``, ``base``, ``query`` (the query string of the
+   request, kept for the downloads), ``q``, ``chosen`` (ids of the filters), ``on``, ``first``/``last`` (period of
+   birthdays and anniversaries, ``period`` tells whether it applies), ``statuses``, ``areas``, ``functions`` and
+   ``instruments``. #}
+{% extends "group_base.html" %}
+{% macro choose(name, label, options, selected) %}
+<div class="col-6 col-md-3 col-lg-2">
+  <label class="form-label" for="list-{{ name }}">{{ label }}</label>
+  <select class="form-select" id="list-{{ name }}" name="{{ name }}">
+    <option value="">{{ _("Alle") }}</option>
+    {% for option in options %}
+    <option value="{{ option.id }}"{% if option.id == selected %} selected{% endif %}>{{ option.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ table.title }}</h1>
+    <p>{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", table.rows|length) }}{% if period %} · {{ first.strftime("%d.%m.%Y") }} – {{ last.strftime("%d.%m.%Y") }}{% endif %}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Alle Listen") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/{{ kind }}.csv{{ '?' ~ query if query }}"><i class="bi bi-filetype-csv" aria-hidden="true"></i> {{ _("CSV") }}</a>
+    <a class="btn btn-primary" href="{{ base }}/{{ kind }}.pdf{{ '?' ~ query if query }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+  </div>
+</div>
+
+<form class="mb-3" method="get" action="{{ base }}/{{ kind }}" role="search" aria-label="{{ _('Filter') }}">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="list-q">{{ _("Suche") }}</label>
+      <input class="form-control" type="search" id="list-q" name="q" value="{{ q }}" maxlength="200" autocomplete="off">
+    </div>
+    {{ choose("status", _("Status"), statuses, chosen.status) }}
+    {{ choose("area", _("Bereich"), areas, chosen.area) }}
+    {{ choose("function", _("Funktion"), functions, chosen.function) }}
+    {{ choose("instrument", _("Instrument"), instruments, chosen.instrument) }}
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="list-on">{{ _("Stichtag") }}</label>
+      <input class="form-control" type="date" id="list-on" name="on" value="{{ on.isoformat() }}">
+    </div>
+    {% if period %}
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="list-first">{{ _("Von") }}</label>
+      <input class="form-control" type="date" id="list-first" name="first" value="{{ first.isoformat() }}">
+    </div>
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="list-last">{{ _("Bis") }}</label>
+      <input class="form-control" type="date" id="list-last" name="last" value="{{ last.isoformat() }}">
+    </div>
+    {% endif %}
+    <div class="col-12 col-md-auto"><button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button></div>
+  </div>
+</form>
+
+{% if kind == "address" and table.rows %}
+<form class="mb-3" method="get" action="{{ base }}/labels.pdf">
+  {% for name, value in label_filters.items() if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-5 col-lg-4">
+      <label class="form-label" for="label-layout">{{ _("Etiketten") }}</label>
+      <select class="form-select" id="label-layout" name="layout">
+        {% for key, layout in label_layouts.items() %}<option value="{{ key }}">{{ layout.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="label-start">{{ _("Startposition") }}</label>
+      <input class="form-control" type="number" id="label-start" name="start" min="1" max="100" value="1">
+    </div>
+    <div class="col-12 col-md-auto"><button class="btn btn-outline-secondary w-100" type="submit"><i class="bi bi-tags" aria-hidden="true"></i> {{ _("Etiketten als PDF") }}</button></div>
+  </div>
+</form>
+{% endif %}
+{% if table.rows %}
+<div class="nw-table">
+  <table class="table mb-0">
+    <thead>
+      <tr>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for row in table.rows %}
+      <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-inbox" aria-hidden="true"></i>
+  <strong>{{ _("Keine Einträge.") }}</strong>
+  <p>{{ _("Zu diesen Filtern gibt es nichts. Ändere den Zeitraum oder die Filter.") if period else _("Zu diesen Filtern gibt es nichts. Ändere die Filter.") }}</p>
+</div>
+{% endif %}
+{% if table.note %}<p class="nw-muted mt-2">{{ table.note }}</p>{% endif %}
+{% endblock %}

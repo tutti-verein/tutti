@@ -5,11 +5,7 @@ The app admin creates accounts, renames them, moves groups between them, names t
 sets their state. Every route depends on ``AdminUser`` and never carries a group in the path.
 """
 
-import logging
-import shutil
-import tempfile
 import uuid
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -22,7 +18,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.account_deletion import AccountGoneError, delete_account
 from tutti.groups.account_export import list_exports
-from tutti.groups.account_import import AccountImportError, import_archive
+from tutti.groups.account_import import AccountImportError, import_upload
 from tutti.groups.accounts import (
     AccountError,
     add_owner,
@@ -44,7 +40,6 @@ from tutti.stats.page import build_account_views
 from tutti.stats.read import overview
 from tutti.templating import templates
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/accounts")
 # The overview of all accounts sits next to the account pages but below /admin itself
 stats_router = APIRouter(prefix="/admin")
@@ -248,20 +243,10 @@ def import_account(
     owner = user_by_email(db, owner_email) if owner_email.strip() else user
     if owner is None:
         return render_import(request, user, _(NO_SUCH_USER))
-    with tempfile.NamedTemporaryFile(suffix=".zip") as upload:
-        shutil.copyfileobj(file.file, upload)
-        upload.flush()
-        try:
-            account, notes = import_archive(
-                db, request.app.state.settings, Path(upload.name), [owner]
-            )
-        except AccountImportError as error:
-            db.rollback()
-            return render_import(request, user, str(error))
-        except Exception:
-            db.rollback()
-            logger.exception("Account import failed")
-            return render_import(request, user, _("Der Import ist fehlgeschlagen."))
+    try:
+        account, notes = import_upload(db, request.app.state.settings, file.file, [owner])
+    except AccountImportError as error:
+        return render_import(request, user, str(error))
     db.commit()
     if notes:
         return render_import(request, user, None, notes)

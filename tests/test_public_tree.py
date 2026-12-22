@@ -40,6 +40,8 @@ MAY_NAME_EXCLUDED = {".gitignore", ".dockerignore", "tests/test_public_tree.py"}
 PUBLIC_HOSTS = frozenset(
     {
         "claude.ai",
+        "cloudnative-pg.github.io",
+        "cloudnative-pg.io",
         "docs.astral.sh",
         "editorconfig.org",
         "files.pythonhosted.org",
@@ -49,6 +51,9 @@ PUBLIC_HOSTS = frozenset(
         "graph.microsoft.com",
         "gravatar.com",
         "hub.docker.com",
+        "keda.sh",
+        "kedacore.github.io",
+        "kind.sigs.k8s.io",
         "login.microsoftonline.com",
         "modelcontextprotocol.io",
         "online.gema.de",

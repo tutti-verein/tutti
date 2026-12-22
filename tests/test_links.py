@@ -253,7 +253,7 @@ def test_link_without_login_goes_to_the_login_and_back(client: TestClient, code:
     response = client.get(f"/l/{code}", follow_redirects=False)
 
     assert sent_to_login(response)
-    assert f'content="0; url=/auth/login?next=%2Fl%2F{code}"' in response.text
+    assert f'href="/auth/login?next=%2Fl%2F{code}"' in response.text
 
 
 def test_member_is_redirected_to_the_score_set(

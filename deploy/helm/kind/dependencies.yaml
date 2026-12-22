@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Services the chart expects from outside, as throwaway pods for the kind test (#188):
+# Postgres, Valkey and moto as S3. Nothing here is meant for a real installation: no volumes
+# (emptyDir), no limits, no replication. run.sh applies it in the namespace of the test and
+# creates the Secret tutti-kind-db with the database password before.
+
+# Postgres in the image the conventions name (pgautoupgrade, Alpine variant as in compose.yaml)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  labels:
+    app.kubernetes.io/name: db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db
+    spec:
+      containers:
+        - name: postgres
+          image: pgautoupgrade/pgautoupgrade:18-alpine
+          env:
+            - name: POSTGRES_DB
+              value: tutti
+            - name: POSTGRES_USER
+              value: tutti
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tutti-kind-db
+                  key: POSTGRES_PASSWORD
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "tutti", "-d", "tutti"]
+            periodSeconds: 3
+          volumeMounts:
+            # From major 18 on the data lives under /var/lib/postgresql
+            - name: data
+              mountPath: /var/lib/postgresql
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  # run.sh --cnpg leaves out everything labelled db
+  labels:
+    app.kubernetes.io/name: db
+spec:
+  selector:
+    app.kubernetes.io/name: db
+  ports:
+    - port: 5432
+---
+# Valkey as a pure cache without persistence, like the example Compose
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey
+    spec:
+      containers:
+        - name: valkey
+          image: valkey/valkey:9-alpine
+          command: ["valkey-server", "--save", "", "--appendonly", "no"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+spec:
+  selector:
+    app.kubernetes.io/name: valkey
+  ports:
+    - port: 6379
+---
+# S3 in memory (moto, also used by tests/test_scaling.py); accepts any key
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: moto
+  labels:
+    app.kubernetes.io/name: moto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: moto
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: moto
+    spec:
+      # Without this Kubernetes sets MOTO_PORT=tcp://<ip>:5000 for the Service "moto", and
+      # moto_server reads that variable as its port number and stops
+      enableServiceLinks: false
+      containers:
+        - name: moto
+          # moto publishes only full versions
+          image: motoserver/moto:5.2.6
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            tcpSocket:
+              port: 5000
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: moto
+spec:
+  selector:
+    app.kubernetes.io/name: moto
+  ports:
+    - port: 5000

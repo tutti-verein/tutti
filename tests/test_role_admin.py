@@ -175,6 +175,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     assert member.roles[0].permission_keys == {
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "mitglieder.selbst",
         "noten.lesen",
         "organisation.lesen",
         "organisation.eigene",
@@ -192,6 +193,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     assert {key for role in member.roles for key in role.permission_keys} == {
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "mitglieder.selbst",
         "noten.lesen",
         "noten.schreiben",
         "organisation.lesen",
@@ -345,7 +347,7 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
     assert {"gruppe.rollen", "noten.schreiben"} <= {p["key"] for p in permissions}
     assert created.status_code == 201 and created.json()["standard"] is False
     assert changed.json()["permissions"] == ["noten.lesen", "noten.schreiben"]
-    assert [r["standard"] for r in roles] == [True, True, True, True, True, True, False]
+    assert [r["standard"] for r in roles] == [True, True, True, True, True, True, True, False]
     assert {entry["action"] for entry in log} == {"role.create", "role.update"}
     # The API keeps writing the German text, whatever the log stores (#586)
     assert {entry["action"]: entry["detail"] for entry in log} == {
@@ -483,6 +485,7 @@ def test_me_lists_the_permissions_per_group(
     assert body["groups"][0]["permissions"] == [
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "mitglieder.selbst",
         "noten.lesen",
         "organisation.eigene",
         "organisation.lesen",

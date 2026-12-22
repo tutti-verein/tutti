@@ -66,9 +66,16 @@ class IssueInput(BaseModel):
     """Issuing an item."""
 
     recipient: str = Field(
-        min_length=1,
+        "",
         max_length=200,
-        description="Name; matches exactly one member by display name, otherwise free text",
+        description="Name; matches exactly one member by display name, otherwise free text. "
+        "Required unless register_person_id is given",
+    )
+    register_person_id: uuid.UUID | None = Field(
+        None,
+        description="Person of the member register who gets it (#721), e.g. a child without "
+        "login; needs the module Mitgliederverwaltung, 422 for a person of another club. "
+        "Replaces recipient; a name that exactly one register person has is taken as well",
     )
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
     issued_on: date | None = Field(None, description="Today when empty")
@@ -263,6 +270,7 @@ def post_item_loan(
             kind,
             visible.item.id,
             recipient=data.recipient,
+            register_person_id=data.register_person_id,
             contact=data.contact,
             issued_on=data.issued_on,
             due_on=data.due_on,

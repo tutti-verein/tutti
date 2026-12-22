@@ -212,11 +212,70 @@ Response of `GET /me`.
 | `email` | text? | Email address, if the provider supplies it |
 | `is_admin` | boolean | App admin. Holds every permission in every group of the instance |
 | `accent` | text | Key of the accent color: `petrol`, `red`, `orange`, `yellow`, `blue`, `purple` |
+| `color_mode` | text? | Own color mode of the interface: `light`, `dark` or `system`. `null`: no choice, the device decides. New optional field (#922) |
+| `language` | text? | Own language of the web interface: `de` or `en`. `null`: the browser decides. The API answers according to `Accept-Language` regardless. New optional field (#922) |
+| `start_group` | text? | Slug of the group the start page opens right away, `null` shows the list of groups. New optional field (#922) |
 | `avatar_url` | text? | Path of the profile picture (fetch with token), `null` means: show initials |
 | `score_columns` | list of text? | Fields of the score list next to the title, `null` for the default |
 | `onboarding` | [OnboardingInfo](#onboardinginfo) | Setting up the profile after the first login, as on the web |
-| `show_recordings` | boolean | "My folder" shows the link to the recording for each piece, chosen on the folder page. Read-only. New optional field (#530) |
+| `show_recordings` | boolean | "My folder" shows the link to the recording for each piece, chosen on the folder page or with `PUT /g/{slug}/folder/recordings`. New optional field (#530) |
 | `groups` | list of [GroupInfo](#groupinfo) | Groups of the user |
+
+### MePatch
+
+Body of `PATCH /me` (#922). Only the fields that are sent change; all are optional.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `accent` | text | no | Key of an accent color of the palette (see `accent` in [Me](#me)). The server rejects `null` and unknown values with `422` |
+| `color_mode` | text? | no | `light`, `dark` or `system`. `null` takes the choice back |
+| `language` | text? | no | `de` or `en`. `null` leaves the language to the browser again |
+
+### StartGroupIn
+
+Body of `PUT /g/{slug}/profile/start-group`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `start` | boolean | yes | `true` opens this group right after sign-in, `false` takes that back (only if it is the start group) |
+
+### StartGroupOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `start` | boolean | whether this group is the start group now |
+
+### OwnInstrumentIn
+
+Body of `POST /g/{slug}/profile/instruments`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `instrument_id` | UUID | yes | ID of an instrument, see `GET /g/{slug}/profile/instruments/options` |
+| `tuning` | text? | no | Tuning, e.g. "B". Empty for every tuning. At most 20 characters. Ignored for the score |
+| `part` | text? | no | Part, e.g. "2" or "Solo". Empty for every part. At most 20 characters. Ignored for the score |
+
+### OwnInstrumentOut
+
+An instrument in the own profile.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the entry (for `DELETE …/profile/instruments/{member_instrument_id}`) |
+| `instrument_id` | UUID | ID of the instrument |
+| `instrument_name` | text | Name of the instrument |
+| `tuning` | text? | Tuning, `null` for every one |
+| `part` | text? | Part, `null` for every one |
+
+### InstrumentOptionOut
+
+An instrument a member can add to their profile.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the instrument |
+| `name` | text | Name of the instrument |
+| `is_score` | boolean | the score, which takes neither tuning nor part |
 
 ### OnboardingState
 
@@ -267,6 +326,7 @@ Answer after uploading the own profile picture (#611).
 
 | Field | Type | Meaning |
 |---|---|---|
+| `id` | UUID | Id of the group, for requests that name a group by id (e.g. the recipient of an inventory share) |
 | `slug` | text | Short name of the group, part of every group path |
 | `name` | text | Name of the group |
 | `role` | [Role](#role) | Level of the user in this group (summary: `editor` with the Music librarian role, otherwise `member`). Knows neither Board nor module roles, use `role_names` for display. `editor` for the app admin without membership |
@@ -343,6 +403,386 @@ The figures of a module in the statistics.
 | `title` | text | Title of the piece |
 | `downloads` | number | Number of downloads in the last 30 days |
 
+### InstrumentSection
+
+Register of an instrument (#904), in the order of a score.
+
+| Value | Meaning |
+|---|---|
+| `partitur` | Score/Conductor |
+| `holz` | Woodwinds |
+| `blech` | Brass |
+| `schlagwerk` | Percussion |
+| `sonstiges` | Other |
+
+### InstrumentSynonymOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the synonym |
+| `synonym` | text | the spelling |
+| `tuning` | text? | the tuning the spelling carries (e.g. `B`), else `null` |
+| `scope` | text | `standard` applies in every account, `own` only in the account of the group |
+
+### InstrumentOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the instrument |
+| `name` | text | name without tuning |
+| `section` | [InstrumentSection](#instrumentsection) | register |
+| `sort_order` | number | place in the list, ascending |
+| `synonyms` | list of [InstrumentSynonymOut](#instrumentsynonymout) | the synonyms that apply to the caller, alphabetical |
+
+### InstrumentListOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instruments` | list of [InstrumentOut](#instrumentout) | the list in score order |
+| `can_add` | bool | whether the caller may change the list itself: `false` for a group in an installation with several accounts |
+
+### InstrumentCreateIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, **required** | name without tuning, unique ignoring case |
+| `section` | [InstrumentSection](#instrumentsection) | register, default `sonstiges` |
+| `after` | text | place: empty for after the last instrument of the register, `start` for the top, otherwise the ID of the instrument it follows |
+
+### InstrumentOrderIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ids` | list of UUID, **required** | the instruments first to last, missing ones follow behind |
+
+### InstrumentMoveIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `direction` | text, **required** | `up` or `down` |
+
+### InstrumentSectionIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `section` | [InstrumentSection](#instrumentsection), **required** | the new register |
+
+### InstrumentUpdateIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text? | new name without tuning |
+| `section` | [InstrumentSection](#instrumentsection)? | new register |
+
+At least one of the fields is required, otherwise `422`.
+
+### SynonymIn
+
+| Field | Type | Meaning |
+|---|---|---|
+| `synonym` | text, **required** | the spelling, unique within its scope |
+
+### AccountOwnerOut
+
+An owner of an account.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the user, `user_id` of the owner endpoints |
+| `display_name` | text |  |
+| `email` | text or `null` |  |
+
+### AdminAccountOut
+
+An account as the app admin sees it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID |  |
+| `name` | text |  |
+| `state` | [AccountState](#accountstate) | state of the account |
+| `owners` | list of [AccountOwnerOut](#accountownerout) | owners |
+| `groups` | list of [AccountGroupOut](#accountgroupout) | groups of the account |
+| `quota_profile_id` | UUID or `null` | quota profile, `null` for none |
+| `quota_overrides` | object | limits of the account that win over its profile: counter ([QuotaMetric](#quotametric)) to value (bytes for `storage`) |
+
+### AdminAccountDetailOut
+
+An account with everything its page in the app administration shows (#970). It has all fields of [AdminAccountOut](#adminaccountout) and in addition:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID |  |
+| `name` | text |  |
+| `state` | [AccountState](#accountstate) | state of the account |
+| `owners` | list of [AccountOwnerOut](#accountownerout) | owners |
+| `groups` | list of [AccountGroupOut](#accountgroupout) | groups of the account |
+| `quota_profile_id` | UUID or `null` | quota profile, `null` for none |
+| `quota_overrides` | object | limits of the account that win over its profile |
+| `usage` | list of [UsageOut](#usageout) | all counters of the account with their limits |
+| `quota_history` | object name → list of [DayValue](#dayvalue) | history of the last 90 days per counter: `quota_storage`, `quota_members`, `quota_groups`, `quota_import_pages` |
+| `exports` | list of [ExportOut](#exportout) | exports of the account, newest first |
+
+### AdminAccountStatsOut
+
+The figures of one account in the overview of the app admin, never a title or a person (#970).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID? | id of the account, for `GET /admin/accounts/{account_id}` |
+| `name` | text |  |
+| `groups` | number | number of groups of the account |
+| `figures` | object | newest values summed over the groups: `sets_complete`, `sets_incomplete`, `sets_missing`, `parts`, `storage_bytes`, `setlists`, `members`, `active_7`, `active_30` |
+| `quota` | object | newest quota values of the account by name (`quota_storage` and so on) |
+| `modules` | list of [ModuleStatsOut](#modulestatsout) | figures of the modules at least one group has switched on |
+
+### AdminGeneralOut
+
+The general data of the installation (#970).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instance_name` | text | name of the installation (`INSTANCE_NAME`) |
+| `base_url` | text | public address (`BASE_URL`) |
+| `oidc_provider` | text | `pocketid`, `authentik`, `authelia`, `entra` or `generic` |
+| `build` | [AdminBuildOut](#adminbuildout) | the running build |
+| `changelog_url` | text? | page of the release or list of releases, `null` without `SOURCE_URL` |
+| `source_url` | text? | `SOURCE_URL` of the installation, `null` when unset |
+| `license` | text | SPDX identifier of the licence of Tutti, `AGPL-3.0-or-later` |
+| `license_url` | text? | licence text in the source repository, `null` without `SOURCE_URL` |
+| `mail` | [AdminMailOut](#adminmailout) | state of the email relay |
+
+### AdminBuildOut
+
+What the running build knows about itself (#970).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | text? | version `YYYY.MM.N`, `null` for a development build |
+| `revision` | text? | full commit, `null` when unknown |
+| `created` | text? | build time as ISO 8601, `null` when unknown |
+| `previous_tag` | text? | release the changes count from, `null` for none |
+| `changes` | list of [AdminChangeOut](#adminchangeout) | changes since `previous_tag`, newest first |
+
+### AdminChangeOut
+
+One change of the changelog (#970).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `subject` | text | subject of the commit |
+| `commit` | text | short hash, empty in the public image |
+| `category` | text? | key of the release-notes category, `null` for builds without categories |
+
+### AdminMailOut
+
+The email relay of the installation without its password (#970).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `enabled` | boolean | `false` without `SMTP_HOST` and `SMTP_FROM_ADDRESS` |
+| `host` | text | address of the relay |
+| `port` | number | port of the connection |
+| `security` | text | `starttls`, `ssl` or `none` |
+| `login` | boolean | whether a user name is set |
+| `sender` | text | sender address, empty while sending is off |
+| `verify_tls` | boolean | whether the certificate is checked |
+| `plain_login` | boolean | `true` when the password goes over the net unencrypted |
+
+### AccountCreateIn
+
+Body of `POST /admin/accounts`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, **required** | name of the account |
+| `owner_email` | text, **required** | email address of the first owner, who has logged in before |
+
+### AccountUpdateIn
+
+Body of `PATCH /admin/accounts/{account_id}`; at least one field, otherwise `422`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name |
+| `state` | [AccountState](#accountstate) | new state: `active`, `read_only` or `deletion` |
+
+### AccountGroupMoveIn
+
+Body of `POST /admin/accounts/{account_id}/groups`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `group_id` | UUID, **required** | group that moves into the account with its pieces |
+
+### AccountOwnerIn
+
+Body of `POST /admin/accounts/{account_id}/owners`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `email` | text, **required** | email address of a user who has logged in before |
+
+### AccountImportOut
+
+Response of `POST /admin/accounts/import`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `account` | [AdminAccountOut](#adminaccountout) | the new account |
+| `notes` | list of text | what could not be taken over, in German, often empty |
+
+### GroupCreateIn
+
+Body of `POST /admin/groups`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, **required** | display name of the group |
+| `slug` | text | short name for the address, derived from the name when left out |
+| `account_id` | UUID or `null` | account of the group, the oldest account when left out |
+
+### AdminGroupOut
+
+A group created by the app admin.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID |  |
+| `slug` | text |  |
+| `name` | text |  |
+| `account_id` | UUID | account of the group |
+
+### QuotaProfileIn
+
+Body of `POST /admin/quota-profiles` and `PUT /admin/quota-profiles/{profile_id}`. A limit without a value (`null` or left out) is unlimited.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, **required** | name, unique among the profiles |
+| `max_storage_bytes` | number or `null` | storage in bytes |
+| `max_members` | number or `null` | members |
+| `max_groups` | number or `null` | groups |
+| `max_import_pages_month` | number or `null` | import pages a month |
+| `max_vision_pages_month` | number or `null` | pages of the image analysis a month |
+| `modules` | list of text | keys of the included modules, empty for all modules |
+
+### QuotaProfileOut
+
+A quota profile: the fields of [QuotaProfileIn](#quotaprofilein) and the id.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text, **required** | name, unique among the profiles |
+| `max_storage_bytes` | number or `null` | storage in bytes |
+| `max_members` | number or `null` | members |
+| `max_groups` | number or `null` | groups |
+| `max_import_pages_month` | number or `null` | import pages a month |
+| `max_vision_pages_month` | number or `null` | pages of the image analysis a month |
+| `modules` | list of text | keys of the included modules, empty for all modules |
+| `id` | UUID |  |
+
+### AccountQuotaIn
+
+Body of `PUT /admin/accounts/{account_id}/quota`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `profile_id` | UUID or `null` | quota profile of the account, `null` for none |
+| `overrides` | object | own limits that win over the profile: counter ([QuotaMetric](#quotametric)) to value (bytes for `storage`) |
+
+### CatalogPieceIn
+
+Body of `POST /admin/catalog` and `PUT /admin/catalog/{piece_id}`; a field left out is emptied.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text, **required** | title of the piece |
+| `composer` | text or `null` | composer |
+| `arranger` | text or `null` | arranger |
+| `publisher` | text or `null` | publisher |
+| `genre` | text or `null` | genre |
+| `gema_work_number` | text or `null` | GEMA work number |
+
+### CatalogPieceOut
+
+A reference piece: the fields of [CatalogPieceIn](#catalogpiecein) and the id.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text, **required** | title of the piece |
+| `composer` | text or `null` | composer |
+| `arranger` | text or `null` | arranger |
+| `publisher` | text or `null` | publisher |
+| `genre` | text or `null` | genre |
+| `gema_work_number` | text or `null` | GEMA work number |
+| `id` | UUID |  |
+
+### CatalogListOut
+
+Response of `GET /admin/catalog`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pieces` | list of [CatalogPieceOut](#catalogpieceout) | at most 200 pieces by title |
+| `total` | number | number of all reference pieces, not only the matches |
+
+### GroupModulesIn
+
+Body of `PUT /g/{slug}/settings/modules` (#918).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modules` | list of text | keys of the modules that are on afterwards; modules not named are off, their data stays |
+
+### GroupModuleSwitchOut
+
+A module with its state in `GroupSettingsOut` (#918).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | identifier of the module |
+| `label` | text | name of the module in the interface |
+| `enabled` | boolean | switched on for the group |
+| `available` | boolean | the quota profile of the account includes the module; one that is not cannot be switched on |
+
+### GroupSettingsIn
+
+Body of `PUT /g/{slug}/settings` (#918).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | display name of the group, not empty |
+| `print_primary_color` | text | primary color of printouts as `#rrggbb` |
+| `print_accent_color` | text | accent color of printouts as `#rrggbb` |
+| `print_font` | text | font of printouts, a key of `print_fonts` of the settings |
+
+### GroupSettingsOut
+
+Settings of a group under Administration → General (#918), response of `GET /g/{slug}/settings` and of every writing route below it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | display name |
+| `slug` | text | short name, part of every group path |
+| `print_primary_color` | text | `#rrggbb` |
+| `print_accent_color` | text | `#rrggbb` |
+| `print_font` | text | key of the print font, one of `print_fonts` |
+| `print_fonts` | list of text | keys of the print fonts to choose from |
+| `modules` | list of [GroupModuleSwitchOut](#groupmoduleswitchout) | every module in default order |
+| `logo_name` | text or `null` | name of the uploaded logo file, empty without a logo or when unknown |
+| `has_logo` | boolean | the group has a logo |
+| `logo_uploaded_at` | timestamp or `null` | when the logo was uploaded |
+| `heading_font_name` | text or `null` | display name of the heading font, empty without one |
+
+### GroupSlugIn
+
+Body of `PUT /g/{slug}/settings/slug` (#918).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `slug` | text | new short name, normalised like at creation; the old address keeps redirecting |
+
 ### GroupStatsOut
 
 | Field | Type | Meaning |
@@ -372,7 +812,7 @@ A counter of an account.
 
 ### ExportOut
 
-An export job of an account.
+An export job of an account or, since #924, of a part of a group (`/g/{slug}/export/{module}`); the fields are the same.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -383,6 +823,15 @@ An export job of an account.
 | `expires_at` | timestamp? | until when the ZIP is available |
 | `size_bytes` | number? | Size of the ZIP |
 | `error` | text? | why an export failed, in the language of the request |
+
+### ExportPartOut
+
+A part of a group that the member may export on its own (`GET /g/{slug}/export`, #924).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | Module key or `allgemein` for the group's core data; the value for `{module}` in `/g/{slug}/export/{module}` |
+| `name` | text | Name of the part, in German |
 
 ### PermissionOut
 
@@ -419,6 +868,7 @@ A permission a role can grant.
 | `display_name` | text | |
 | `email` | text? | |
 | `role_ids` | list of UUID | IDs of the roles the member holds |
+| `register_role_ids` | list of UUID | The part of `role_ids` the member administration gave because a function runs (source `register`, #714). These roles end with the function and cannot be taken away by hand; all others were given by hand (`manual`). Empty if no function gives a role |
 | `from_oidc` | bool | Always `false`: memberships live in the app, the provider assigns none. Only present for v1 clients, optional (default `false`), do not evaluate |
 
 ### MemberRolesInput
@@ -427,13 +877,41 @@ A permission a role can grant.
 |---|---|---|
 | `role_ids` | list of UUID, **required** | the roles the member holds from now on, at least one |
 
+### MemberCandidateOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the user, `user_id` of `POST /members` |
+| `display_name` | text | |
+| `email` | text? | |
+
+### MemberAddInput
+
+| Field | Type | Meaning |
+|---|---|---|
+| `user_id` | UUID, **required** | a user of `GET /members/candidates` |
+| `role_ids` | list of UUID | the roles of the new member, only for a caller with `gruppe.rollen` (else `403`). Left out, the member starts as `Mitglied` |
+
+### OpenLoansOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `total` | number | number of open loans over all kinds |
+| `phrase` | text | the numbers by kind as a sentence part, empty without open loans |
+
+### LeaveOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `open_loans` | [OpenLoansOut](#openloansout) | what the member still has to give back, leaving counts anyway |
+
 ### RoleLogEntry
 
 | Field | Type | Meaning |
 |---|---|---|
 | `at` | timestamp | |
 | `actor` | text | Name of the user who made the change, at the time of the change |
-| `action` | text | `role.create`, `role.update`, `role.delete`, `member.add` (added on the web), `member.roles` or `member.remove` |
+| `action` | text | `role.create`, `role.update`, `role.delete`, `member.add` (added on the web or by the member records), `member.roles`, `member.remove`, `member.role_added` and `member.role_removed` (role given or taken away because of a function of the member records, #714; the detail names role and function), `register.link` (login linked to a person of the member records) or `register.unlink` |
 | `subject` | text | Name of the role or the member |
 | `detail` | text? | what changed, in German |
 
@@ -581,7 +1059,92 @@ Optional body of `POST /me/calendar`.
 
 ---
 
+## Start pages of the modules
+
+The start pages of the modules Noten, Inventory and Organisation as data (#969), endpoints `GET …/music/overview`, `GET …/inventory/overview` and `GET …/organisation/overview` (see [Endpoints](endpunkte.md#get-apiv1gslugmusicoverview)). All texts are in the language of the request, every `path` is a page of the web app below `/g/{slug}`.
+
+### ModuleOverviewOut
+
+The start page of a module.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `figures` | list of [OverviewFigureOut](#overviewfigureout) | the current figures; those about loans, condition and money only with the permission |
+| `charts` | list of [OverviewChartOut](#overviewchartout) | the charts the reader may see |
+| `attention` | list of [AttentionBlockOut](#attentionblockout) | what needs attention or is coming up, blocks without entries included; empty for a module without such blocks |
+
+### OverviewFigureOut
+
+A current figure.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable name, starts with the key of the module, e.g. `noten.sets` |
+| `label` | text | name |
+| `value` | number | the count, whole euros with the unit `€` |
+| `unit` | text | `€` for an amount, empty for a count |
+| `path` | text or `null` | page the figure leads to |
+
+### OverviewChartOut
+
+A column chart as data.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable name, starts with the key of the module, e.g. `inventar.costs` |
+| `title` | text | title |
+| `categories` | list of text | short labels of the columns |
+| `details` | list of text | long labels of the same categories |
+| `series` | list of [OverviewSeriesOut](#overviewseriesout) | the series, stacked bottom to top |
+| `unit` | text | `€` for amounts, empty for counts |
+| `path` | text or `null` | page the title leads to |
+| `note` | text | short note on what does not count, may be empty |
+| `alert_index` | number or `null` | index of the category the page marks as overdue |
+
+### OverviewSeriesOut
+
+A series of a chart.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text | name of the series |
+| `values` | list of number or decimal text | one value per category: counts as numbers, euros as decimal text |
+
+### AttentionBlockOut
+
+A list of what needs attention or is coming up.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable key of the block |
+| `title` | text | heading |
+| `soon` | bool | `true` for "coming up", `false` for "needs attention" |
+| `total` | number | number of all matching entries |
+| `entries` | list of [AttentionEntryOut](#attentionentryout) | the first entries, at most five |
+| `more_path` | text or `null` | page with the full list |
+
+### AttentionEntryOut
+
+A line of an attention block.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text | name of the object |
+| `path` | text | page of the object |
+| `detail` | text | short addition (recipient, reason), may be empty |
+| `on` | date or `null` | due or event day |
+| `on_label` | text | word before the day (`overdue since`), empty without a day |
+| `overdue` | bool | whether the page marks the line as overdue |
+
 ## Score sets
+
+### ScoreColumnsIn
+
+Body and response of `PUT /g/{slug}/profile/columns` (#922).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `columns` | list of text? | yes | Keys of the fields next to the title, see `score_columns` in [Me](#me). Unknown keys are dropped, an empty list means "title only", `null` the default. In the response: what is stored, in column order |
 
 ### PieceOut
 
@@ -821,6 +1384,7 @@ An entry in the log of a score set (kind `noten.score_set`) or in the history of
 | Value | Meaning |
 |---|---|
 | `member` | Recipient is a member of the group (the name matched exactly one display name) |
+| `register` | Person of the member register (module Mitgliederverwaltung), for example a child without an account (#721) |
 | `text` | Person without an account, as free text |
 
 ### LoanOut
@@ -834,8 +1398,9 @@ A loan.
 | `object_id` | UUID | ID of the object |
 | `object_label` | text? | Name of the object, `null` if it is deleted |
 | `recipient_name` | text | Recipient |
-| `recipient_kind` | [RecipientKind](#recipientkind) | Member or free text |
+| `recipient_kind` | [RecipientKind](#recipientkind) | Member, person of the member register or free text |
 | `recipient_membership_id` | UUID? | Membership for `member`, `null` for free text or after leaving |
+| `recipient_register_person_id` | UUID? | Person of the member register for `register`, otherwise `null`. New field (#721) |
 | `member_left` | boolean | went to a member who is no longer in the group |
 | `recipient_contact` | text? | Contact, only for free text |
 | `issued_on` | date | Issue |
@@ -963,7 +1528,8 @@ Request of `POST /g/{slug}/loans`.
 |---|---|---|---|
 | `kind` | text | yes | Kind of the object, at most 64 characters, `noten.score_set` or `inventar.item` |
 | `object_id` | UUID | yes | Object of the own group |
-| `recipient` | text | yes | Name, 1 to 200 characters. If it matches exactly one member, it becomes `member`, otherwise `text` |
+| `recipient` | text | without `register_person_id` | Name, at most 200 characters, default empty. If it matches exactly one member, it becomes `member`; if it matches exactly one person of the member register (module switched on), it becomes `register`, otherwise `text`. If both `recipient` and `register_person_id` are missing, the server answers `422` "Bitte angeben, wer es bekommt." |
+| `register_person_id` | UUID? | no | Person of the group's member register (`recipient_kind` = `register`). Needs the module Mitgliederverwaltung, otherwise and for a person of another club `422`. Replaces `recipient`. New optional field (#721) |
 | `contact` | text? | no | Contact, at most 200 characters, only for free-text recipients |
 | `issued_on` | date? | no | Default today |
 | `due_on` | date? | no | planned return, not before the issue |
@@ -1030,7 +1596,8 @@ Request of `POST /g/{slug}/inventory/items/{item_id}/loans`. The item is in the 
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `recipient` | text | yes | Name, 1 to 200 characters. If it matches exactly one member, it becomes `member`, otherwise `text` |
+| `recipient` | text | without `register_person_id` | Name, at most 200 characters, default empty. If it matches exactly one member, it becomes `member`; if it matches exactly one person of the member register (module switched on), it becomes `register`, otherwise `text`. If both `recipient` and `register_person_id` are missing, the server answers `422` "Bitte angeben, wer es bekommt." |
+| `register_person_id` | UUID? | no | Person of the group's member register (`recipient_kind` = `register`). Needs the module Mitgliederverwaltung, otherwise and for a person of another club `422`. Replaces `recipient`. New optional field (#721) |
 | `contact` | text? | no | Contact, at most 200 characters, only for free-text recipients |
 | `issued_on` | date? | no | Default today |
 | `due_on` | date? | no | planned return, not before the issue |
@@ -1056,6 +1623,26 @@ Request of `POST /g/{slug}/inventory/items/{item_id}/loans`. The item is in the 
 | `condition` | [Condition](#condition)? | no | Condition at return: value or German meaning (`Gut`), anything else `422` |
 | `note` | text? | no | Note, at most 2000 characters |
 | `quantity` | number? | no | only for stocks: units that come back, at least 1, at most the units issued by the loan. Empty means all. With fewer, the rest remains as an open loan under the old ID, the response is the new, closed loan. New optional field |
+
+### HandoverReturnInput
+
+Request of `POST /g/{slug}/loans/{loan_id}/handover` (#925).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `returned_on` | date? | no | Default today, not before the issue date, applies to all lines |
+| `note` | text? | no | Note, at most 2000 characters, appended to every loan taken back |
+| `lines` | list of [HandoverLineInput](#handoverlineinput) | yes | the objects that come back, at least 1, at most 500 |
+
+### HandoverLineInput
+
+One object of a handover that comes back.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `loan_id` | UUID | yes | Loan of the object, one from `GET …/handover` |
+| `condition` | [Condition](#condition)? | no | Condition at return of this object: value or German meaning (`Gut`), anything else `422`. Empty leaves it unset |
+| `quantity` | number? | no | only for stocks: units that come back, at least 1, at most the issued ones. Empty means all |
 
 ### WriteOffInput
 
@@ -1164,6 +1751,19 @@ A setlist with rows. Has all fields of [SetlistSummary](#setlistsummary) and in 
 | `rows` | list of [RowOut](#rowout) | Rows in order, for played setlists the frozen state |
 | `total_duration_seconds` | number | Sum of the known durations, pieces without a duration count 0 |
 | `missing_durations` | number | Number of pieces without a duration (the sum is then incomplete) |
+| `sections` | list of [SectionOut](#sectionout) | Duration per section (#995), empty if the setlist has no heading |
+
+### SectionOut
+
+Duration of one section of a setlist: a heading and the pieces up to the next heading. Rows that the forScore import writes into a draft as a hint ("Not imported yet: …") do not start a section. The durations of all sections add up to `total_duration_seconds`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `row_index` | number? | Position of the heading in `rows`, counted from 0. `null` for the pieces before the first heading |
+| `text` | text? | Text of the heading, `null` for the pieces before the first heading |
+| `piece_count` | number | Number of pieces in the section |
+| `duration_seconds` | number | Sum of the known durations, pieces without a duration count 0 |
+| `missing_durations` | number | Number of pieces without a duration (the sum is then incomplete) |
 
 ### RowOut
 
@@ -1210,6 +1810,26 @@ A recording when saving a setlist.
 |---|---|---|---|
 | `label` | text? | no | Label, at most 100 characters, empty means none |
 | `url` | text | yes | Web address, only `http` or `https` with a host, otherwise `422` |
+
+### SetlistShareIn
+
+Request of `PUT /g/{slug}/setlists/{setlist_id}/share` (#925).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `expires_on` | date? | no | last day the link works (until the end of the day), `null` or omitted: no expiry |
+| `show_recordings` | boolean | no | Default `false`; `true` shows the recordings of the setlist on the public page |
+
+### SetlistShareOut
+
+The share link of a setlist (#925).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `active` | boolean | whether the setlist has a link that works; an expired one does not count |
+| `url` | text? | public address (`<BASE_URL>/s/<token>`), `null` without a link |
+| `expires_at` | timestamp? | end of the last day the link works, `null` without expiry or without a link |
+| `show_recordings` | boolean | whether the page shows the recordings, `false` without a link |
 
 ### SetlistCreated
 
@@ -1341,6 +1961,14 @@ A score set like [ScoreSetSummary](#scoresetsummary), plus:
 | `id` | UUID | ID of the deleted object |
 
 ## My folder
+
+### ShowRecordingsIn
+
+Body and response of `PUT /g/{slug}/folder/recordings` (#922).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `show` | boolean | yes | `true` shows the links to the recordings, `false` hides them |
 
 ### Folder
 
@@ -3605,12 +4233,44 @@ The placeholders `{vorname}`, `{name}`, `{fest}`, `{verein}`, and `{datum}` appl
 
 ### InfoSheetOut
 
-Response of `GET` and `PUT …/projects/{project_id}/info-sheet`: all fields of [InfoSheetFields](#infosheetfields) and
+Response of `GET`, `PUT` and `DELETE …/projects/{project_id}/info-sheet`: all fields of [InfoSheetFields](#infosheetfields) and
 
 | Field | Type | Meaning |
 |---|---|---|
 | `project_id` | UUID | Project |
 | `own` | bool | `false` while the project uses the texts of the group's print template |
+
+### PrintTemplateOut
+
+A group's default texts for one kind of sheet, response of `GET …/print-templates` (as a list), `PUT` and `DELETE …/print-templates/{print_kind}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | key of the kind, for example `info_sheet` (the value for `{print_kind}`) |
+| `label` | text | name of the kind, in the language of the request |
+| `description` | text | short description of what the kind is printed for |
+| `own` | bool | `false` while the built-in texts apply |
+| `max_length` | number | most characters of one text (2000) |
+| `fields` | list of [PrintTextFieldOut](#printtextfieldout) | the texts of the kind |
+
+### PrintTextFieldOut
+
+One text of a kind of sheet, in [PrintTemplateOut](#printtemplateout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | key of the text, for example `intro`; the same key is used in the body of `PUT` |
+| `label` | text | name of the text |
+| `builtin` | text | built-in text, in the language of the request |
+| `value` | text? | text in force; `null` if saved empty (left out of the sheet) |
+
+### PrintTemplateIn
+
+Body of `PUT …/print-templates/{print_kind}`. Replaces everything.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `texts` | object key to text? | yes | text per key of `fields`, at most `max_length` characters; omitted keys and `null` are saved empty, unknown keys are ignored. The placeholders are the same as for the info sheet |
 
 ### ShiftCreateInput
 
@@ -4254,6 +4914,7 @@ A person in the helper directory (#542). Only available with `organisation.helfe
 | `note` | text? | Note in plain text |
 | `archived` | bool | archived |
 | `membership_id` | UUID? | linked member, `null` for others |
+| `register_person_id` | UUID? | linked person of the member register (#721), `null` without a link and while the member management module is off. With a link, `first_name`, `last_name`, `phone` and `email` show the register values (phone and email only if the record shares them with the club) |
 | `last_asked` | date? | Day of the last request, `null` without a request |
 | `stale` | bool | not asked for longer than the group's `retention_years`, so proposed for deletion |
 | `created_at` | timestamp | created |
@@ -4298,6 +4959,47 @@ Body of `POST /g/{slug}/organisation/helpers/from-members`.
 | `membership_ids` | list of UUID | yes | Memberships of the group, 1 to 500 |
 | `circle` | text? | no | Circle for all, at most 200 characters |
 
+### RegisterInput
+
+Body of `POST /g/{slug}/organisation/helpers/from-register`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `register_person_ids` | list of UUID | yes | People of the club's member register, 1 to 500 |
+| `circle` | text? | no | Circle for all, at most 200 characters |
+
+### RegisterLinkInput
+
+Body of `PUT /g/{slug}/organisation/helpers/{helper_id}/register-person`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `register_person_id` | UUID? | yes | Person of the member register, `null` removes the link |
+
+### RegisterCandidatesOut
+
+Response of `GET /g/{slug}/organisation/helpers/register-candidates`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `people` | list of [`RegisterCandidateOut`](#registercandidateout) | register people who are not in the directory yet |
+| `matches` | list of [`RegisterMatchOut`](#registermatchout) | directory people without a link whose name matches exactly one register person |
+
+### RegisterCandidateOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `register_person_id` | UUID | Person in the register |
+| `name` | text | Name |
+
+### RegisterMatchOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `helper_id` | UUID | Directory person without a link |
+| `register_person_id` | UUID | matching person in the register |
+| `name` | text | Name in the register |
+
 ### HelperSettingsOut
 
 Settings of a group's helper directory.
@@ -4315,6 +5017,36 @@ Body of `PATCH /g/{slug}/organisation/helpers/settings`. Both fields optional.
 |---|---|---|
 | `circles` | list of text? | new circles, at most 100, an empty list restores the preset |
 | `retention_years` | number? | 1 to 20 |
+
+### HelperImportResult
+
+Response of `POST …/helpers/import`: the report of the check and, after a real run, what was written.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `headers` | list of text | column headers of the file |
+| `mapping` | object field key to number | the mapping used, field to column index from 0 |
+| `project_id` | UUID? | project that gets the answers |
+| `new_circles` | list of text | circles the group's list gets |
+| `rows` | list of [HelperImportRow](#helperimportrow) | one entry per data row of the file |
+| `importable` | number | new people, plus existing ones when a project is chosen |
+| `errors` | number | rows with `action` `error` |
+| `created` | number | new people written, 0 for a check |
+| `requests` | number | new requests written, 0 for a check |
+| `skipped` | number | rows written without an invalid phone number or email, 0 for a check |
+
+### HelperImportRow
+
+What happens with one row of the list, in [HelperImportResult](#helperimportresult).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `row` | number | row number as in a spreadsheet, the header is row 1 |
+| `action` | text | `create` (new person), `existing` (already in the card index), `skip` (no name, or repeated further up in the list) or `error` |
+| `name` | text | recognised name |
+| `answer` | [RequestStatus](#requeststatus) | answer for the project's request list |
+| `messages` | list of text | notes on the row, in German |
+| `person_id` | UUID? | the person for `existing` |
 
 ### HelperProjectOut
 
@@ -4734,7 +5466,7 @@ Response of `GET /api/v1/g/{slug}/committee`.
 
 ### CommitteeOrderInput
 
-Body of `POST …/committee/rubrics/order` and `POST …/committee/seats/order`.
+Body of `POST …/committee/rubrics/order`, `POST …/committee/seats/order` and `POST …/committee/offices/order`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -5281,6 +6013,46 @@ A general meeting a member reads. Plus all fields of [AssemblySummaryOut](#assem
 | `agenda` | list of [AssemblyAgendaSectionOut](#assemblyagendasectionout)? | headings and non-confidential points; `null` before the invitation was published (readers of the committee see it before) |
 | `minutes` | [CommitteeMinutesOut](#committeeminutesout)? | the closed minutes without confidential items; without `ausschuss.lesen` no tasks, appointments, birthdays, links or topic lists; `null` until they are closed |
 
+### AssemblyInvitationOut
+
+The invitation to a general meeting (#971).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `group_name` | text | name of the group |
+| `title` | text | title of the meeting |
+| `extraordinary` | bool | extraordinary meeting |
+| `day` | date | day of the meeting |
+| `starts_at` | text? | start `HH:MM:SS`; `null` without a time |
+| `ends_at` | text? | end `HH:MM:SS`; `null` without a time |
+| `location` | text? | place |
+| `online_url` | text? | address to join online |
+| `notice_form` | text? | form of publication, e.g. "gazette" |
+| `published_on` | date? | day of the invitation; `null` before |
+| `motion_deadline` | date? | last day for motions; `null` without a deadline |
+| `sections` | list of [AssemblyInvitationSectionOut](#assemblyinvitationsectionout) | agenda without confidential points |
+| `announcements` | list of [AssemblyInvitationAnnouncementOut](#assemblyinvitationannouncementout) | announced changes of the statute |
+| `text` | text | the invitation as text for the gazette or the website, UTF-8, as on the page and in the text file |
+| `filename` | text | file name of the PDF of the invitation |
+
+### AssemblyInvitationSectionOut
+
+A heading of the agenda in the invitation.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | name of the heading |
+| `points` | list of text | titles of the points that are not confidential |
+
+### AssemblyInvitationAnnouncementOut
+
+A change of the statute the agenda announces.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `statute` | text | title of the regulations |
+| `version` | text | name of the new version |
+
 ### MinutesAssemblyOut
 
 Periods, day of the invitation and head counts of a general meeting in the minutes.
@@ -5668,6 +6440,28 @@ A birthday (#596). No `version`, no history. It is deleted one year after its da
 | `created_at` | timestamp | created |
 | `updated_at` | timestamp | last changed |
 
+### RegisterBirthdayOut
+
+A round birthday from the member records (#721, #960), response of `GET …/committee/birthdays/register`. Without the year of birth.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person in the records |
+| `name` | text | first and last name |
+| `day` | date | the birthday in the year it falls on |
+| `age` | number | age that is turned |
+| `member_kind` | text | `active`, `supporting` or `honorary` |
+| `taken` | bool | the committee has a birthday with this name and day already |
+
+### RegisterBirthdayTake
+
+Body of `POST …/committee/birthdays/from-register` (#960).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person, from `GET …/committee/birthdays/register` |
+| `day` | date | day of the birthday as the list shows it |
+
 ### CommitteeBirthdayInput
 
 Body of `POST /g/{slug}/committee/birthdays`.
@@ -5790,6 +6584,15 @@ Body of `PATCH /g/{slug}/committee/meetings/{meeting_id}`. All fields optional, 
 | `published_on` | date? | day of the invitation, `null` removes it |
 | `voters_present` | number? | people entitled to vote present, `null` removes it |
 | `guests` | number? | guests, `null` removes it |
+
+### CommitteeSectionInput
+
+Body of `POST …/committee/meetings/{meeting_id}/sections`. At least one of the two fields is needed (otherwise `422`).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `rubric_id` | UUID? | no | rubric of the group whose name is copied; wins over `name`; a rubric of another group is `404` |
+| `name` | text? | no | name of a rubric of its own, 1 to 200 characters; only used without `rubric_id` |
 
 ### CommitteeItemInput
 
@@ -7468,3 +8271,1382 @@ An appointment or invitation without the figures the pages compute (`hints`, pro
 | `link_id` | UUID? | Id of that object in its module |
 | `created_at` | timestamp | created |
 | `updated_at` | timestamp | last changed |
+
+## Member records
+
+### RegisterInfoOut
+
+Response of `GET /api/v1/g/{slug}/register`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `module` | text | Key of the module, always `mitglieder` |
+| `enabled` | boolean | always `true`, a group without the module answers `404` |
+| `scope` | text | whose records these are, always `account`: every group of the club with the module on shows the same card index |
+
+### RegisterValueOut
+
+An entry of a value list of the card index (#710). Response of `GET`, `POST`, `PATCH …/register/values` and a row of the response of `PUT …/register/values/order`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry |
+| `kind` | text | List: `status`, `area`, `function`, `qualification` or `relation` |
+| `name` | text | Name, unique within the list (ignoring case) |
+| `position` | number | Place in the list; the first running status is the main status |
+| `group_id` | UUID? | Group an area stands for, only for `area` |
+| `role_id` | UUID? | Role the holder of a function has while it runs, only for `function` |
+| `archived` | boolean | no longer offered for choosing, kept on old periods |
+| `reverse_name` | text | only for `relation`: the name from the other side ("Child" to "Parent"), empty if both sides carry the same name ("Siblings") (#716). New field |
+| `guardian` | boolean | only for `relation`: person A is guardian of person B and keeps B's data up to date while B is a minor without a login of their own (#716). New field |
+| `usage` | number | Number of periods (status, area, function) and relations that use the entry |
+
+### RegisterValueIn
+
+Body of `POST …/register/values`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | List, see `RegisterValueOut` |
+| `name` | text | Name, at most 120 characters |
+| `group_id` | UUID? | Group of the same account, only for `area` |
+| `role_id` | UUID? | Role of a group of the same account, only for `function` |
+| `reverse_name` | text? | only for `relation`: name from the other side, at most 120 characters; left out or empty means both sides are the same (#716) |
+| `guardian` | boolean | only for `relation`, default `false`: person A is guardian (#716) |
+
+### RegisterValuePatch
+
+Body of `PATCH …/register/values/{value_id}`; fields left out stay, `null` on `group_id` and `role_id` removes the link.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name, at most 120 characters |
+| `archived` | boolean | `true` archives, `false` restores |
+| `group_id` | UUID? | Group of the same account, only for `area` |
+| `role_id` | UUID? | Role of a group of the same account, only for `function` |
+| `reverse_name` | text? | name from the other side, only for `relation`, at most 120 characters (#716) |
+| `guardian` | boolean? | guardian, only for `relation` (#716) |
+
+### RegisterValueOrder
+
+Body of `PUT …/register/values/order`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | List whose order is set |
+| `ids` | list of UUID | Ids in the new order, at most 1000; those not named follow in their old order |
+
+### ValueKind
+
+Which value list of the card index an entry ([RegisterValueOut](#registervalueout)) belongs to.
+
+| Value | Meaning |
+|---|---|
+| `status` | Status of a member (active, honorary member ...) |
+| `area` | Area (section, youth, supporters ...), may point at a group |
+| `function` | Function (chair, treasurer ...), may point at a role |
+| `qualification` | Qualification (badges, courses) |
+| `relation` | Relation between people (parent, spouse ...) |
+
+### ValueRefOut
+
+Reference to an entry of the value lists (status or area), see [RegisterValueOut](#registervalueout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry, see `/register/values` |
+| `name` | text | Name of the entry |
+
+### PersonRowOut
+
+One row of the list of people (#711), element of `people` in [PersonPageOut](#personpageout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the person |
+| `member_number` | text | Member number, unique in the club |
+| `first_name` | text | First name |
+| `last_name` | text | Last name |
+| `name` | text | First and last name as the list shows them |
+| `main_status` | [ValueRefOut](#valuerefout)? | the first running status in the order of the status list on the day, `null` without a running status |
+| `areas` | list of [ValueRefOut](#valuerefout) | Areas the person belongs to on the day |
+| `city` | text | City |
+| `age` | number? | Full years on the day, `null` without a birth date |
+| `birthday` | text? | Day and month of the birth date as `MM-DD`, only for a person with the consent `birthday` ("Birthday in lists", #715), else `null` |
+| `remark` | text | Short note shown in lists |
+| `has_photo` | boolean | Whether a picture of the person is available to the caller (`GET …/people/{id}/photo`): the photo of the card index (with the consent `photo_tutti`, always for `mitglieder.bearbeiten`), else the profile picture of the linked login (#716). New optional field |
+| `minor` | boolean | Under 18 on the day, computed from the birth date, never stored (#716). New field |
+| `guardian_missing` | boolean | A minor without a relation of a kind with `guardian` (#716). New field |
+
+### PersonPageOut
+
+Response of `GET /api/v1/g/{slug}/register/people`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `people` | list of [PersonRowOut](#personrowout) | People of this page |
+| `total` | number | Number of people matching the filters |
+| `page` | number | Page from 1 (the last one if one that is too large was requested) |
+| `per_page` | number | Page size |
+| `on` | date | The day of the filters, the age and the running values |
+
+### ContactIn
+
+A phone number or email address of a person, in [PersonIn](#personin) and [PersonPatch](#personpatch).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ContactKind](#contactkind) | Kind of contact |
+| `scope` | [ContactScope](#contactscope) | private or business, default `private` |
+| `value` | text | Number or address, at most 255 characters; a valid address for `email` |
+| `remark` | text | Remark, at most 255 characters, default empty |
+| `sharing` | [Sharing](#sharing) | Up to which level the contact may be passed on, default `intern` |
+
+### RegisterContactOut
+
+A stored contact with the same fields as [ContactIn](#contactin). The order of the list is the order of the person.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ContactKind](#contactkind) | Kind of contact |
+| `scope` | [ContactScope](#contactscope) | private or business |
+| `value` | text | Number or address |
+| `remark` | text | Remark |
+| `sharing` | [Sharing](#sharing) | Up to which level the contact may be passed on |
+
+### ActiveYearsOut
+
+The time of a person that counts for the honours (#712). Part of `RegisterPersonOut` and `PeriodResultOut`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `since` | date? | start of the first status period that counts, `null` when none does yet |
+| `total_days` | number | days of all status periods with `counts_for_honours` up to the day `on`, overlaps counted once, gaps not; both end days of a period count |
+| `total_years` | number | `total_days` divided by 365.25, rounded to one decimal |
+
+### PeriodItemOut
+
+A period of one of the four histories.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the period |
+| `kind` | text | `status`, `areas`, `functions` or `instruments` |
+| `value_id` | UUID? | entry of the value list; `null` for an instrument |
+| `instrument_id` | UUID? | instrument of the catalog; `null` for the other histories |
+| `name` | text | name of the value or instrument |
+| `valid_from` | date? | start; `null` only for an instrument ("from the beginning") |
+| `valid_to` | date? | end, `null` while it is still running |
+| `remark` | text | remark |
+| `current` | Boolean | holds today |
+| `counts_for_honours` | Boolean? | only for a status: whether the time counts for the honours |
+| `rank` | number? | only for an instrument: 1 is the main instrument |
+
+### PeriodResultOut
+
+Response of `POST` and `PATCH` of a period and of the switch (#712).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `period` | [PeriodItemOut](#perioditemout) | the period as it is now |
+| `ended` | [PeriodItemOut](#perioditemout)? | only for a switch: the period that was ended, `null` when none was running |
+| `warnings` | list of text | overlaps with a period of the same value; the change is saved anyway |
+| `active_years` | [ActiveYearsOut](#activeyearsout) | time for the honours today, after the change |
+
+### PeriodIn
+
+Body of `POST …/register/people/{person_id}/{period_kind}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value_id` | UUID? | status, area or function (id from `/register/values`) |
+| `instrument_id` | UUID? | only `instruments`: id of the catalog instrument |
+| `instrument_name` | text? | only `instruments`: name in the catalog instead of the id |
+| `valid_from` | date? | start, today when left out; for an instrument `null` means "from the beginning" |
+| `valid_to` | date? | end, `null` for a period that runs on |
+| `remark` | text | remark, at most 255 characters |
+| `counts_for_honours` | Boolean? | only a status: whether the time counts for the honours; when left out it follows the status (off for "Aushilfe" and "Gast") |
+| `rank` | number? | only an instrument: 1 to 99, the next free one when left out |
+
+### PeriodPatch
+
+Body of `PATCH …/register/people/{person_id}/{period_kind}/{period_id}`. Fields left out stay, `valid_to: null` reopens the period.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value_id` | UUID? | new value, not archived |
+| `instrument_id` | UUID? | only `instruments`: new instrument |
+| `instrument_name` | text? | only `instruments`: new instrument by name |
+| `valid_from` | date? | start; may be `null` only for instruments |
+| `valid_to` | date? | end, `null` reopens the period |
+| `remark` | text? | remark, at most 255 characters |
+| `counts_for_honours` | Boolean? | only a status |
+| `rank` | number? | only an instrument, 1 to 99 |
+
+### SwitchIn
+
+Body of `POST …/register/people/{person_id}/{period_kind}/switch`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value_id` | UUID? | the new status, area or function |
+| `instrument_id` | UUID? | only `instruments`: the new instrument |
+| `instrument_name` | text? | only `instruments`: name in the catalog instead of the id |
+| `on` | date? | cut-off day: the new period starts on it, the old one ends the day before; today when left out |
+| `period_id` | UUID? | the period that ends; needed when several run on the cut-off day |
+| `valid_to` | date? | end of the new period, `null` = runs on |
+| `remark` | text | remark of the new period |
+| `counts_for_honours` | Boolean? | only a status; when left out as when adding (off for "Aushilfe" and "Gast") |
+| `rank` | number? | only an instrument; the rank of the ended one when left out |
+
+### BulkPeriodsIn
+
+Body of `POST …/register/people/bulk-periods`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `action` | text | `assign` gives the value from `valid_from`, `end` ends it on `valid_to` |
+| `kind` | text | `status` or `areas` |
+| `person_ids` | list of UUID | the people, 1 to 500 |
+| `value_id` | UUID | the status or area |
+| `valid_from` | date? | only `assign`: start, today when left out |
+| `valid_to` | date? | only `end`: last day, today when left out |
+| `dry_run` | Boolean | change nothing and only report what would happen; default `false` |
+
+### BulkRowOut
+
+Outcome of a bulk action for one person.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | the id that was asked for |
+| `name` | text? | name of the person, `null` for an unknown id |
+| `ok` | Boolean | changed (in a dry run: would be changed) |
+| `reason` | text? | why the person was skipped, otherwise `null` |
+| `warnings` | list of text | overlaps of the added period |
+
+### BulkPeriodsOut
+
+Response of the bulk action.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `dry_run` | Boolean | whether it was a dry run |
+| `done` | number | people changed (or that would be changed) |
+| `skipped` | number | people skipped |
+| `results` | list of [BulkRowOut](#bulkrowout) | one line per person in the order asked |
+
+### PeriodOut
+
+A status, area or function of a person for a time.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the period |
+| `value_id` | UUID | Id of the entry of the value list |
+| `name` | text | Name of the entry |
+| `valid_from` | date | Start |
+| `valid_to` | date? | End, `null` while the period is still running |
+| `remark` | text | Remark |
+| `current` | boolean | Holds on the day `on` of the request |
+| `counts_for_honours` | boolean? | Only for statuses: whether the time counts for honours, else `null` |
+
+### PersonInstrumentOut
+
+An instrument a person plays.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the assignment |
+| `instrument_id` | UUID | Id of the instrument in the catalog |
+| `name` | text | Name of the instrument |
+| `rank` | number | 1 is the main instrument |
+| `valid_from` | date? | Start, `null` when not given |
+| `valid_to` | date? | End, `null` when not given |
+| `remark` | text | Remark |
+| `current` | boolean | Holds on the day |
+
+### RegisterPersonOut
+
+The master sheet of a person. Response of `GET`, `POST` and `PATCH …/register/people`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the person |
+| `member_number` | text | Member number, unique in the club |
+| `salutation` | text | Salutation |
+| `first_name` | text | First name |
+| `last_name` | text | Last name |
+| `birth_name` | text | Name at birth |
+| `birth_date` | date? | Birth date |
+| `birth_place` | text | Place of birth |
+| `marital_status` | text | Marital status |
+| `wedding_date` | date? | Wedding date |
+| `occupation` | text | Occupation |
+| `street` | text | Street and house number |
+| `postal_code` | text | Postal code |
+| `city` | text | City |
+| `district` | text | District |
+| `country` | text | Country |
+| `remark` | text | Short note shown in lists |
+| `memo` | text? | Long note; `null` for everyone without `mitglieder.bearbeiten` |
+| `gema_free` | boolean | Exempt from the GEMA report |
+| `user_id` | UUID? | Login of the person, if there is one |
+| `linked_user` | [LinkedUserOut](#linkeduserout)? | The linked login with its name, `null` without one |
+| `access_link` | [AccessLinkInfoOut](#accesslinkinfoout)? | The open access link, `null` without one and without the right to edit (`mitglieder.bearbeiten`); the token is never shown here |
+| `age` | number? | Full years on the day `on`, `null` without a birth date |
+| `minor` | boolean | Under 18 on the day `on`, computed from the birth date (#716). New field |
+| `guardian_missing` | boolean | A minor without a relation of a kind with `guardian` (#716). New field; the relations are `GET …/people/{id}/relations` |
+| `on` | date | The day `current`, `age` and `main_status` refer to |
+| `main_status` | [ValueRefOut](#valuerefout)? | First running status in the order of the status list |
+| `active_years` | [ActiveYearsOut](#activeyearsout) | time that counts for the honours up to the day `on` |
+| `contacts` | list of [RegisterContactOut](#registercontactout) | Contacts in their order |
+| `consents` | list of [ConsentOut](#consentout) | The four consents with date and author (#715) |
+| `photo` | [PhotoOut](#photoout)? | The photo the caller gets, `null` without one; the picture itself is `GET …/people/{id}/photo` (#716). New optional field |
+| `fields` | list of [FieldValueOut](#fieldvalueout) | The custom fields of the card index the caller may see, with the person's values; fields with visibility `bearbeiten` only for `mitglieder.bearbeiten` (#716). New optional field |
+| `statuses` | list of [PeriodOut](#periodout) | All statuses, newest start first |
+| `areas` | list of [PeriodOut](#periodout) | All areas, newest start first |
+| `functions` | list of [PeriodOut](#periodout) | All functions, newest start first |
+| `instruments` | list of [PersonInstrumentOut](#personinstrumentout) | Instruments of the person |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### RelationOtherOut
+
+The other person of a relation (#716). Part of `RelationOut`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the person |
+| `member_number` | text | Member number |
+| `name` | text | Name as the list shows it |
+| `external` | boolean | The person has the status "Extern": outside the club, not a member |
+
+### RelationOut
+
+A relation as the sheet of one person shows it (#716). Response of `GET` and `POST …/register/people/{person_id}/relations`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the stored relation, to remove it |
+| `kind_id` | UUID | The relation kind, see `/register/values` |
+| `label` | text | What the other person is to this one: the name of the kind or its `reverse_name`, depending on the side |
+| `other` | [RelationOtherOut](#relationotherout) | The other person |
+| `guardian` | boolean | The other person is guardian of this one (a kind with `guardian`) |
+
+### NewExternalPerson
+
+A person outside the club, created together with a relation (#716). They get the status "Extern" and do not count as a member. Part of `RelationIn`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `first_name` | text | First name, at most 120 characters; first or last name must be filled |
+| `last_name` | text | Last name, at most 120 characters |
+| `contact_kind` | text | Kind of the contact, default `phone` (values as in [ContactIn](#contactin)) |
+| `contact_value` | text | Number or address, at most 255 characters; empty creates no contact |
+
+### RelationIn
+
+Body of `POST …/register/people/{person_id}/relations` (#716). Exactly one of `other_id` and `new_person` must be given, else `422`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind_id` | UUID | Relation kind (list `relation`), not archived |
+| `label` | text | `name` (default): the other person is called by the name of the kind, they are person A; `reverse`: they are called by the `reverse_name`, this person is person A. A kind without `reverse_name` reads the same |
+| `other_id` | UUID? | A person of the club |
+| `new_person` | [NewExternalPerson](#newexternalperson)? | Instead of `other_id`: a new person with the status "Extern" |
+
+### MaintainedOut
+
+An entry the caller keeps up to date: their own or a minor child's (#716). Element of the response of `GET …/register/me/people`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the person, also in `…/register/me/people/{id}` |
+| `member_number` | text | Member number |
+| `name` | text | Name |
+| `own` | boolean | `true` for the caller's own entry |
+| `minor` | boolean | Under 18 today |
+
+### LinkedUserOut
+
+The login linked to a person (#713). Part of `RegisterPersonOut`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the login |
+| `display_name` | text | Display name |
+
+### AccessLinkInfoOut
+
+The open access link of a person (#713). Part of `RegisterPersonOut`, never with the token.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `expires_at` | timestamp | Until when the link works |
+
+### AccessLinkOut
+
+Answer of `POST …/register/people/{person_id}/access-link` (#713).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `url` | text | Absolute address for the person; it holds the token and is never shown again |
+| `expires_at` | timestamp | Until when the link works (14 days), usable once |
+
+### UserCandidateOut
+
+A login a person may be linked to (#713). Answer of `GET …/register/users`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the login |
+| `display_name` | text | Display name, no e-mail address |
+
+### UserLinkIn
+
+Body of `PUT …/register/people/{person_id}/user` (#713).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `user_id` | UUID | Login from `GET …/register/users` |
+
+### PersonIn
+
+Body of `POST …/register/people`. A first or last name is required, all other texts are optional and empty when left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `member_number` | text? | Member number, 1 to 32 characters; the next free one when left out |
+| `salutation` | text | Salutation, at most 64 characters |
+| `first_name` | text | First name, at most 120 characters |
+| `last_name` | text | Last name, at most 120 characters |
+| `birth_name` | text | Name at birth, at most 120 characters |
+| `birth_date` | date? | Birth date, not in the future |
+| `birth_place` | text | Place of birth, at most 120 characters |
+| `marital_status` | text | Marital status, at most 64 characters |
+| `wedding_date` | date? | Wedding date |
+| `occupation` | text | Occupation, at most 120 characters |
+| `street` | text | Street, at most 200 characters |
+| `postal_code` | text | Postal code, at most 32 characters |
+| `city` | text | City, at most 120 characters |
+| `district` | text | District, at most 120 characters |
+| `country` | text | Country, at most 120 characters |
+| `remark` | text | Short note, at most 255 characters |
+| `memo` | text | Long note, at most 20000 characters |
+| `gema_free` | boolean | Exempt from the GEMA report, default `false` |
+| `contacts` | list of [ContactIn](#contactin) | Contacts, at most 50 |
+| `initial_status_id` | UUID? | Status to start with (an entry of the status list, not archived); none when left out |
+| `initial_status_from` | date? | Start day of that status, today when left out |
+| `confirm_duplicate` | boolean | Create although a person with the same name and birth date exists (otherwise `409` with the hits), default `false` |
+
+### PersonPatch
+
+Body of `PATCH …/register/people/{person_id}`. Fields left out stay, `null` empties a text or date (but not `member_number`).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `member_number` | text? | New member number, 1 to 32 characters, not empty |
+| `salutation`, `first_name`, `last_name`, `birth_name`, `birth_date`, `birth_place`, `marital_status`, `wedding_date`, `occupation`, `street`, `postal_code`, `city`, `district`, `country`, `remark`, `memo`, `gema_free` | as in [PersonIn](#personin) | The fields with the same limits; first and last name must not both be empty afterwards |
+| `contacts` | list of [ContactIn](#contactin)? | Replaces all contacts of the person in this order, at most 50; `null` empties the list |
+
+### ContactKind
+
+Kind of a contact ([ContactIn](#contactin)).
+
+| Value | Meaning |
+|---|---|
+| `phone` | Phone (landline) |
+| `mobile` | Mobile phone |
+| `fax` | Fax |
+| `email` | Email address |
+
+### ContactScope
+
+Whether a contact is private or business.
+
+| Value | Meaning |
+|---|---|
+| `private` | private |
+| `business` | business |
+
+### Sharing
+
+Up to which level a contact may be passed on.
+
+| Value | Meaning |
+|---|---|
+| `intern` | internal only, for the club's administration |
+| `verein` | within the club |
+| `verband` | also to the association |
+
+### OwnRegisterOut
+
+The own master sheet, response of `GET` and `PATCH …/register/me` (#715). All fields of [RegisterPersonOut](#registerpersonout) except `memo`, `user_id`, `linked_user`, `access_link`, `on` and the links, plus the consents and the bank data.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry |
+| `member_number` | text | Member number |
+| `salutation` | text | Salutation |
+| `first_name` | text | First name |
+| `last_name` | text | Last name |
+| `birth_name` | text | Birth name |
+| `birth_date` | date? | Date of birth |
+| `birth_place` | text | Place of birth |
+| `marital_status` | text | Marital status |
+| `wedding_date` | date? | Wedding date |
+| `occupation` | text | Occupation |
+| `street` | text | Street and number |
+| `postal_code` | text | Postal code |
+| `city` | text | City |
+| `district` | text | District |
+| `country` | text | Country |
+| `remark` | text | Short note for lists |
+| `gema_free` | boolean | Exempt from the GEMA report |
+| `age` | number? | Full years today, `null` without a birth date |
+| `main_status` | [ValueRefOut](#valuerefout)? | First running status in the order of the status list |
+| `active_years` | [ActiveYearsOut](#activeyearsout) | Time that counts for the honours |
+| `contacts` | list of [OwnContactOut](#owncontactout) | Contacts in their order, with id |
+| `consents` | list of [ConsentOut](#consentout) | All four consents, also those never set |
+| `photo` | [PhotoOut](#photoout)? | Your own photo (the one of the card index, else the profile picture), `null` without one; the picture is `GET …/register/me/photo` (#716). New optional field |
+| `fields` | list of [FieldValueOut](#fieldvalueout) | The custom fields of the card index with visibility `lesen` and your values, read only; fields with visibility `bearbeiten` are not listed (#716). New optional field |
+| `statuses` | list of [PeriodOut](#periodout) | All statuses, newest start first |
+| `areas` | list of [PeriodOut](#periodout) | All areas, newest start first |
+| `functions` | list of [PeriodOut](#periodout) | All functions, newest start first |
+| `instruments` | list of [PersonInstrumentOut](#personinstrumentout) | Instruments of the person |
+| `bank` | list of text | Bank data, masked like `DE…7158`; empty until bank data exist (#719) |
+| `created_at` | timestamp | Created |
+| `updated_at` | timestamp | Last changed |
+
+### OwnPatch
+
+Body of `PATCH …/register/me` (#715): what a member may change in their own entry. Any other field, such as a name, the birth date, the status or the memo, is refused with `422`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `street` | text? | Street and number, at most 200 characters; `null` empties |
+| `postal_code` | text? | Postal code, at most 32 characters |
+| `city` | text? | City, at most 120 characters |
+| `district` | text? | District, at most 120 characters |
+| `country` | text? | Country, at most 120 characters |
+| `consents` | [ConsentChanges](#consentchanges)? | Consents to give or withdraw; those left out stay |
+
+### OwnContactOut
+
+A contact of the own entry with its id: all fields of [ContactIn](#contactin), plus:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the contact, for the routes `…/register/me/contacts/{own_contact_id}` |
+| `position` | number | Place in the list, the first is 0 |
+
+### OwnContactPatch
+
+Body of `PATCH …/register/me/contacts/{own_contact_id}`. Fields left out stay; an unknown field is refused with `422`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ContactKind](#contactkind)? | Kind of the contact |
+| `scope` | [ContactScope](#contactscope)? | Private or business |
+| `value` | text? | Number or address, at most 255 characters |
+| `remark` | text? | Remark, at most 255 characters |
+| `sharing` | [Sharing](#sharing)? | Up to which level the contact may be passed on |
+
+### ConsentOut
+
+A consent of a person (#715), element of `consents` in [OwnRegisterOut](#ownregisterout) and [RegisterPersonOut](#registerpersonout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ConsentKind](#consentkind) | Which consent |
+| `granted` | boolean | Whether it is given now; never set means `false` |
+| `changed_at` | timestamp? | When it was last given or withdrawn, `null` while it was never set |
+| `changed_by_id` | UUID? | Who set it last (the person themselves or the membership secretary on paper) |
+| `changed_by_name` | text | Name of that user, empty without one |
+
+### ConsentChanges
+
+Body of `PUT …/register/people/{person_id}/consents` and field `consents` of [OwnPatch](#ownpatch). `true` gives, `false` withdraws; fields left out and `null` leave the consent as it is. Unknown fields are answered with `422`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `photo_web` | boolean? | Photo on the website |
+| `photo_tutti` | boolean? | Photo in Tutti |
+| `association` | boolean? | Passing on to the association |
+| `birthday` | boolean? | Birthday in lists |
+
+### ConsentKind
+
+Which consent is meant ([ConsentOut](#consentout)).
+
+| Value | Meaning |
+|---|---|
+| `photo_web` | Photo on the website |
+| `photo_tutti` | Photo in Tutti |
+| `association` | Passing on to the association; for the association export, which checks it before passing a person on (#723) |
+| `birthday` | Birthday in lists; without it the member list (column "Birthday") shows no date of birth |
+
+### ChangeNoticeOut
+
+A notice "Changed data" (#715): a member changed a part of their entry. Never with the values.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the notice |
+| `person_id` | UUID | Id of the person |
+| `person_name` | text | Name of the person |
+| `member_number` | text | Member number |
+| `part` | [ChangeGroup](#changegroup) | What changed |
+| `changed_at` | timestamp | Time of the last change of this part |
+| `changed_by_id` | UUID? | Account that made the change |
+| `changed_by_name` | text | Name of that account, empty without one |
+| `done_at` | timestamp? | When the notice was done, `null` while it is open |
+
+### ChangeGroup
+
+Which part of the entry changed ([ChangeNoticeOut](#changenoticeout)).
+
+| Value | Meaning |
+|---|---|
+| `address` | Address |
+| `contact` | A contact was added, changed or deleted |
+| `sharing` | The sharing level of a contact |
+| `consent` | A consent |
+| `photo` | The own photo was uploaded or removed (#716) |
+
+### FieldOut
+
+A custom field of the card index (#716). Answer of the routes below `…/register/fields`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the field |
+| `name` | text | Name, unique in the club (ignoring case) |
+| `kind` | [FieldKind](#fieldkind) | Kind of the field |
+| `choices` | list of text | The options of a `choice` field, empty for other kinds |
+| `visibility` | [FieldVisibility](#fieldvisibility) | Who sees the values |
+| `position` | number | Place in the list, the first is 0 |
+| `usage` | number | Number of people with a value in this field |
+
+### FieldIn
+
+Body of `POST …/register/fields`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | Name, unique in the club |
+| `kind` | [FieldKind](#fieldkind) | Kind of the field |
+| `choices` | list of text | Options, required for `choice` and ignored for every other kind; default empty |
+| `visibility` | [FieldVisibility](#fieldvisibility) | Default `lesen` |
+
+### FieldPatch
+
+Body of `PATCH …/register/fields/{field_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | New name |
+| `kind` | [FieldKind](#fieldkind) | Only the stored kind is accepted, any other is refused with `422` |
+| `choices` | list of text | New options of a `choice` field; an option that values still use cannot be removed (`409`) |
+| `visibility` | [FieldVisibility](#fieldvisibility) | New visibility |
+
+### FieldOrder
+
+Body of `PUT …/register/fields/order`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ids` | list of UUID | Field ids in the new order; those not named follow in their old order |
+
+### FieldValueOut
+
+The value of one custom field for one person (#716). Element of `fields` in [RegisterPersonOut](#registerpersonout) and [OwnRegisterOut](#ownregisterout), answer of `PUT …/people/{person_id}/fields`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `field_id` | UUID | Id of the field |
+| `name` | text | Name of the field |
+| `kind` | [FieldKind](#fieldkind) | Kind of the field |
+| `choices` | list of text | The options of a `choice` field |
+| `visibility` | [FieldVisibility](#fieldvisibility) | Who sees the values |
+| `value` | text? | Stored notation: text as entered, numbers with a dot (`12.5`), dates as `YYYY-MM-DD`, yes/no as `1` or `0`, a choice by its name; `null` without a value |
+
+### FieldValuesIn
+
+Body of `PUT …/register/people/{person_id}/fields`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `values` | object | New value by field id; `null` or empty text removes a value, fields left out stay. A number as number or text, yes/no as bool, `1`/`0` or `ja`/`nein` |
+
+### FieldKind
+
+Kind of a custom field ([FieldOut](#fieldout)).
+
+| Value | Meaning |
+|---|---|
+| `text` | Text |
+| `number` | Number |
+| `date` | Date |
+| `bool` | Yes/no |
+| `choice` | Choice from `choices` |
+
+### FieldVisibility
+
+Who sees the values of a custom field ([FieldOut](#fieldout)).
+
+| Value | Meaning |
+|---|---|
+| `lesen` | Everybody who may read the card index, and the person themselves in "My data" |
+| `bearbeiten` | Only members with `mitglieder.bearbeiten` or `mitglieder.einrichten`; for everybody else the field does not exist, not even by its id (`404`) |
+
+### PhotoOut
+
+The photo a caller gets for a person (#716). Answer of `POST …/photo`, part of `RegisterPersonOut` and `OwnRegisterOut`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `source` | text | `register` for the photo of the card index, `profile` for the profile picture of the linked login (applies when the person has no photo of their own) |
+| `consent` | boolean | Whether the person consented to "Photo in Tutti" (`photo_tutti`); `false` is only seen by members with `mitglieder.bearbeiten` and by the person themselves |
+| `version` | text | Changes with every new picture, for cache busting |
+
+### HonourOut
+
+An honour of the catalogue (#717). Answer of the routes below `…/register/honour-catalog`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the honour |
+| `name` | text | Name, unique in the club (ignoring case) |
+| `issuer` | [HonourIssuer](#honourissuer) | who awards it |
+| `basis` | [HonourBasis](#honourbasis) | what the years count |
+| `years` | number? | full years that must be reached, `null` without a rule |
+| `function_value_id` | UUID? | function of a `function_years` rule, `null` for any function |
+| `function_name` | text | name of that function, empty without one |
+| `position` | number | place in the catalogue, the first is 0 |
+| `archived` | boolean | an archived honour is no longer offered or computed |
+| `usage` | number | number of people who hold the honour (planned or awarded) |
+
+### HonourIn
+
+Body of `POST …/register/honour-catalog`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | name, unique in the club |
+| `issuer` | [HonourIssuer](#honourissuer) | default `verein` |
+| `basis` | [HonourBasis](#honourbasis) | default `none` |
+| `years` | number? | 1 to 100, required with a rule, not allowed without one (`422`) |
+| `function_value_id` | UUID? | only with `function_years`: id of a function from `…/register/values` |
+
+### HonourPatch
+
+Body of `PATCH …/register/honour-catalog/{honour_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name |
+| `issuer` | [HonourIssuer](#honourissuer) | new issuer |
+| `basis` | [HonourBasis](#honourbasis) | new basis; `none` drops years and function |
+| `years` | number | new years |
+| `function_value_id` | UUID? | new function, `null` for any function |
+| `archived` | boolean | archive or offer again |
+
+### HonourOrder
+
+Body of `PUT …/register/honour-catalog/order`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ids` | list of UUID | ids of the honours in the new order; honours not named follow in their old order |
+
+### PersonHonourOut
+
+An honour of a person (#717). Answer of the routes below `…/register/people/{person_id}/honours` and of `plan` and `award`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the entry |
+| `honour_id` | UUID | id of the honour in the catalogue |
+| `honour_name` | text | name of the honour |
+| `issuer` | [HonourIssuer](#honourissuer) | who awards it |
+| `state` | [HonourState](#honourstate) | `planned` or `awarded` |
+| `year` | number? | year of the honour, the planned year when planned |
+| `awarded_on` | date? | day of the award, only when awarded |
+| `occasion` | text | where it was or will be handed over |
+| `remark` | text | remark |
+| `has_certificate` | boolean | whether a certificate is stored |
+| `certificate_name` | text | file name of the certificate, empty without one |
+| `created_at` | time | time of creation |
+
+### PersonHonourIn
+
+Body of `POST …/register/people/{person_id}/honours`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `honour_id` | UUID | id of the honour in the catalogue |
+| `state` | [HonourState](#honourstate) | `planned` or `awarded` |
+| `year` | number? | year of the honour, required when `planned`, the year of the day when `awarded` and left out |
+| `awarded_on` | date? | day of the award, required when `awarded`, not in the future (`422`) |
+| `occasion` | text? | occasion, at most 200 characters |
+| `remark` | text? | remark, at most 255 characters |
+
+### PersonHonourPatch
+
+Body of `PATCH …/register/people/{person_id}/honours/{honour_entry_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | [HonourState](#honourstate) | from `planned` to `awarded` and back; the day goes when `planned` |
+| `year` | number | year of the honour |
+| `awarded_on` | date | day of the award |
+| `occasion` | text | occasion |
+| `remark` | text | remark |
+
+### HonourDueListOut
+
+What falls due in a year and what is planned for it (#717). Answer of `GET …/register/honours/due`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `year` | number | the year |
+| `cutoff` | date | day of reckoning, 31 December of the year |
+| `due` | list of [HonourDueOut](#honourdueout) | people who reach an honour they neither hold nor have planned |
+| `planned` | list of [HonourPlannedOut](#honourplannedout) | the honours planned for the year |
+
+### HonourDueOut
+
+A person who reaches an honour in the year (#717). Element of `due` in [HonourDueListOut](#honourduelistout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person |
+| `person_name` | text | name of the person |
+| `member_number` | text | member number |
+| `honour_id` | UUID | id of the honour |
+| `honour_name` | text | name of the honour |
+| `issuer` | [HonourIssuer](#honourissuer) | who awards it |
+| `years` | number | full calendar years the basis counts on the day of reckoning |
+| `years_exact` | number | the same time with one decimal: full years plus the tenths of the running one, cut |
+| `since` | date? | first day the basis counts |
+| `joined` | date? | first day of a status as a member (the entry) |
+
+### HonourPlannedOut
+
+An honour planned for the year (#717). Element of `planned` in [HonourDueListOut](#honourduelistout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the entry, for `unplan` |
+| `person_id` | UUID | id of the person |
+| `person_name` | text | name of the person |
+| `member_number` | text | member number |
+| `honour_id` | UUID | id of the honour |
+| `honour_name` | text | name of the honour |
+| `issuer` | [HonourIssuer](#honourissuer) | who awards it |
+| `year` | number | the year it is planned for |
+| `occasion` | text | occasion |
+
+### HonourPairIn
+
+A selected person with an honour (#717). Element of `items` in [HonourPlanIn](#honourplanin) and [HonourAwardIn](#honourawardin).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person |
+| `honour_id` | UUID | id of the honour |
+
+### HonourPlanIn
+
+Body of `POST …/register/honours/plan`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `year` | number | year of the honour, 1900 to 2200 |
+| `items` | list of [HonourPairIn](#honourpairin) | the selection, 1 to 500 pairs without doubles |
+
+### HonourAwardIn
+
+Body of `POST …/register/honours/award`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `year` | number | the year the list was made for |
+| `items` | list of [HonourPairIn](#honourpairin) | the selection, 1 to 500 pairs without doubles |
+| `awarded_on` | date | day of the award, not in the future (`422`) |
+| `occasion` | text? | occasion, at most 200 characters |
+
+### HonourUnplanIn
+
+Body of `POST …/register/honours/unplan`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `entry_ids` | list of UUID | ids of planned entries (`HonourPlannedOut.id`), 1 to 500 |
+
+### HonourTopicIn
+
+Body of `POST …/register/honours/topic`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `year` | number? | the year, 1900 to 2200 (default: this year) |
+
+### HonourTopicOut
+
+Response of `POST …/register/honours/topic`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `topic_id` | UUID | id of the topic in `/committee/topics` |
+| `title` | text | `Ehrungen <year>`, in the language of the request |
+| `confidential` | boolean | `true` when the member holds the right for confidential items; only then the text names the day of joining |
+
+### HonourIssuer
+
+Who awards an honour ([HonourOut](#honourout)).
+
+| Value | Meaning |
+|---|---|
+| `verband` | the association |
+| `verein` | the club |
+| `kreis` | the district |
+
+### HonourBasis
+
+What the years of an honour count ([HonourOut](#honourout)).
+
+| Value | Meaning |
+|---|---|
+| `active_years` | active years: status periods that count for honours |
+| `member_years` | years of membership: all status periods of a member |
+| `function_years` | function years: the periods of one function or of all functions |
+| `none` | no rule, the honour never falls due and is only entered by hand |
+
+### HonourState
+
+State of an honour of a person ([PersonHonourOut](#personhonourout)).
+
+| Value | Meaning |
+|---|---|
+| `planned` | planned for a year |
+| `awarded` | awarded on a day |
+
+### QualificationOut
+
+A qualification of a person (#718). Answer of the routes below `…/register/people/{person_id}/qualifications`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry |
+| `kind_value_id` | UUID | Entry of the value list `qualification` of the club |
+| `name` | text | Name of that entry |
+| `obtained_on` | date | Day it was earned, for the certificate of good conduct the day of inspection |
+| `valid_to` | date? | Last day it counts, `null` when it never expires |
+| `state` | [QualificationState](#qualificationstate) | Where it stands today |
+| `days_left` | number? | Days until `valid_to`, negative when over, `null` without an end |
+| `remark` | text | Remark |
+| `has_proof` | boolean | Whether a proof is stored |
+| `proof_name` | text | File name of the proof, empty without |
+| `created_at` | time | Time of creation |
+
+### QualificationRowOut
+
+An entry of the overview of the club (`GET …/register/qualifications`): all fields of [QualificationOut](#qualificationout) plus the person.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | Id of the person |
+| `person_name` | text | Name of the person |
+| `member_number` | text | Member number |
+
+### QualificationIn
+
+Body of `POST …/register/people/{person_id}/qualifications`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind_value_id` | UUID | Id of an entry of the value list `qualification` (`GET …/register/values?kind=qualification`) |
+| `obtained_on` | date | Day it was earned, not in the future (`422`) |
+| `valid_to` | date? | Last day it counts, not before `obtained_on` (`422`) |
+| `remark` | text? | Remark, at most 255 characters |
+
+### QualificationPatch
+
+Body of `PATCH …/register/people/{person_id}/qualifications/{entry_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `obtained_on` | date | Day it was earned |
+| `valid_to` | date? | Last day it counts, `null` removes the end |
+| `remark` | text | Remark |
+
+### TeacherOut
+
+The teacher data of a person (#718). Answer of the routes below `…/register/people/{person_id}/teacher`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `exists` | boolean | `false` when nothing is stored for the person |
+| `instruments` | text | Instruments taught, free text |
+| `students` | number? | Number of students, `null` when not stated |
+| `weekly_hours` | decimal as text? | Hours per week, `null` when not stated |
+| `hourly_rate` | decimal as text? | Rate per hour in euros; `null` when not stated or when the member lacks `mitglieder.beitraege` |
+| `hourly_rate_visible` | boolean | Whether the member may see and change the hourly rate |
+| `remark` | text | Remark |
+
+### TeacherPatch
+
+Body of `PATCH …/register/people/{person_id}/teacher`; fields left out stay, `null` clears a number.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instruments` | text | Instruments taught, at most 255 characters |
+| `students` | number? | Number of students, 0 to 10000 |
+| `weekly_hours` | decimal? | Hours per week, at most 168, two decimals |
+| `hourly_rate` | decimal? | Rate per hour in euros, at most 9999.99, two decimals; only with `mitglieder.beitraege` (`403` without) |
+| `remark` | text | Remark, at most 255 characters |
+
+### FeeKindOut
+
+A fee kind of the club (#719). Answer of the routes below `…/register/fee-kinds`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the kind |
+| `name` | text | Name, unique in the club |
+| `amount` | decimal as text | Euros per payment |
+| `rhythm` | [FeeRhythm](#feerhythm) | Rhythm of the payment |
+| `due_month` | number | Month it falls due (first month of the cycle), 1 to 12 |
+| `due_day` | number | Day of that month, 1 to 28 |
+| `suggest_max_age` | number? | Suggested up to this age, `null` for no suggestion |
+| `suggest_status_id` | UUID? | Suggested for people with this status |
+| `family` | boolean | One person pays for several |
+| `archived` | boolean | Archived kinds cannot be assigned |
+| `in_use` | number | How many fees of people use the kind |
+
+### FeeKindIn
+
+Body of `POST …/register/fee-kinds`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | Name, 1 to 100 characters, unique in the club (`409`) |
+| `amount` | decimal | Euros, 0 to 99999.99, two decimals |
+| `rhythm` | [FeeRhythm](#feerhythm) | Default `yearly` |
+| `due_month` | number | Default 1, 1 to 12 |
+| `due_day` | number | Default 1, 1 to 28 |
+| `suggest_max_age` | number? | 0 to 120 |
+| `suggest_status_id` | UUID? | Status of the club |
+| `family` | boolean | Default `false` |
+
+### FeeKindPatch
+
+Body of `PATCH …/register/fee-kinds/{fee_kind_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | As in [FeeKindIn](#feekindin) |
+| `amount` | decimal | As in [FeeKindIn](#feekindin) |
+| `rhythm` | [FeeRhythm](#feerhythm) | Rhythm |
+| `due_month` | number | 1 to 12 |
+| `due_day` | number | 1 to 28 |
+| `suggest_max_age` | number? | 0 to 120, `null` removes the suggestion |
+| `suggest_status_id` | UUID? | `null` removes the suggestion |
+| `family` | boolean | Family kind |
+| `archived` | boolean | Archives the kind or brings it back |
+
+### FeeRhythm
+
+Rhythm of a fee kind ([FeeKindOut](#feekindout)).
+
+| Value | Meaning |
+|---|---|
+| `yearly` | every year |
+| `half_yearly` | every half year |
+| `quarterly` | every quarter |
+| `monthly` | every month |
+
+### FeeSettingsOut
+
+Settings of the fees (#719). Answer of the routes below `…/register/fee-settings`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `creditor_id` | text | Creditor identifier for direct debits, empty when unset |
+| `data_encryption_available` | boolean | `false` while `DATA_ENCRYPTION_KEY` is not set: IBANs can be neither stored nor changed |
+
+### FeeSettingsPatch
+
+Body of `PATCH …/register/fee-settings`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `creditor_id` | text | Creditor identifier of the shape `DE98ZZZ09999999999`, at most 40 characters; empty removes it (`422` for a wrong shape) |
+
+### PersonFeeOut
+
+A fee of a person (#719). Answer of the routes below `…/register/people/{person_id}/fees`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the fee |
+| `fee_kind_id` | UUID | Id of the fee kind |
+| `fee_kind_name` | text | Name of the kind |
+| `valid_from` | date | First day |
+| `valid_to` | date? | Last day, `null` for no end |
+| `amount` | decimal as text | Euros per payment: 0 when exempt, else `own_amount` or the amount of the kind |
+| `own_amount` | decimal as text? | Own amount of this assignment, `null` for the kind's |
+| `exempt` | boolean | Exempt |
+| `payer_person_id` | UUID? | Who pays for a family kind |
+| `payer_name` | text | Name of the payer, empty for none |
+| `remark` | text | Remark |
+
+### PersonFeeIn
+
+Body of `POST …/register/people/{person_id}/fees`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `fee_kind_id` | UUID | Fee kind of the club, not archived (`409`) |
+| `valid_from` | date | First day |
+| `valid_to` | date? | Last day, not before `valid_from` (`422`) |
+| `amount` | decimal? | Own amount, 0 to 99999.99; `null` takes the kind's |
+| `exempt` | boolean | Default `false` |
+| `payer_person_id` | UUID? | Another person of the club who pays (`422` for the person itself) |
+| `remark` | text? | Remark, at most 255 characters |
+
+### PersonFeePatch
+
+Body of `PATCH …/register/people/{person_id}/fees/{fee_id}`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `fee_kind_id` | UUID | Another kind |
+| `valid_from` | date | First day |
+| `valid_to` | date? | `null` removes the end |
+| `amount` | decimal? | `null` takes the amount of the kind |
+| `exempt` | boolean | Exempt |
+| `payer_person_id` | UUID? | `null` removes the payer |
+| `remark` | text | Remark, at most 255 characters |
+
+### BankOut
+
+The bank data of a person (#719), the IBAN only masked. Answer of the routes below `…/register/people/{person_id}/bank`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `exists` | boolean | `false` when nothing is stored for the person |
+| `data_encryption_available` | boolean | `false` while `DATA_ENCRYPTION_KEY` is not set |
+| `payment_method` | [PaymentMethod](#paymentmethod) | Payment method, `transfer` without data |
+| `has_iban` | boolean | Whether an IBAN is stored |
+| `iban_hint` | text | Country and last four digits, for example `DE•• •••• 3000`, empty without an IBAN |
+| `bic` | text | BIC, empty for none |
+| `holder_name` | text | Name of the account holder |
+| `holder_person_id` | UUID? | Person who is the account holder |
+| `mandate_reference` | text? | Mandate reference |
+| `mandate_date` | date? | Day it was signed |
+| `mandate_first_used` | date? | First use |
+| `mandate_last_used` | date? | Last use |
+| `mandate_state` | [MandateState](#mandatestate) | State of the mandate |
+
+### BankPatch
+
+Body of `PATCH …/register/people/{person_id}/bank`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `payment_method` | [PaymentMethod](#paymentmethod) | Payment method |
+| `iban` | text | New IBAN, checked and stored encrypted; empty leaves the stored one (`409` without `DATA_ENCRYPTION_KEY`, `422` for an invalid IBAN) |
+| `clear_iban` | boolean | `true` removes the IBAN (`409` without `DATA_ENCRYPTION_KEY`) |
+| `bic` | text | BIC, at most 20 characters |
+| `holder_name` | text | Account holder, at most 100 characters |
+| `holder_person_id` | UUID? | `null` removes it |
+| `mandate_reference` | text | At most 35 characters, unique in the club (`409`); empty: made from the member number once a mandate day is set |
+| `mandate_date` | date? | Day it was signed |
+| `mandate_first_used` | date? | First use |
+| `mandate_last_used` | date? | Last use |
+
+### PaymentMethod
+
+Payment method of a person ([BankOut](#bankout)).
+
+| Value | Meaning |
+|---|---|
+| `direct_debit` | direct debit |
+| `transfer` | bank transfer |
+| `cash` | cash |
+
+### MandateState
+
+State of the direct debit mandate ([BankOut](#bankout)).
+
+| Value | Meaning |
+|---|---|
+| `none` | no mandate |
+| `active` | mandate present and usable |
+| `expired` | not used for 36 months, a new mandate is needed |
+
+### QualificationState
+
+State of a qualification ([QualificationOut](#qualificationout)).
+
+| Value | Meaning |
+|---|---|
+| `valid` | counts, the end lies more than 60 days away or is missing |
+| `expiring` | ends soon: the end lies within the next 60 days |
+| `expired` | over: the end lies before today |
+| `superseded` | renewed: a later entry of the same qualification replaced it |
+
+### RegisterChangesOut
+
+Response of `GET /g/{slug}/register/sync` (#726).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cursor` | text | Opaque cursor for the next call as `since`. The app stores it only once it has taken over the page |
+| `has_more` | bool | Another page follows right away |
+| `full` | bool | The page belongs to a full sync (the call had no cursor). After its last page (`has_more` false) the app deletes all people that the full sync did not name |
+| `people` | list of [RegisterPersonOut](#registerpersonout) | New or changed people as whole master sheets, without `memo` and `access_link` (both `null`). Fields with visibility `bearbeiten` and photos of people who have not shared them only with `mitglieder.bearbeiten`. Values that depend on the day (`age`, `minor`, `main_status`, `current`, `active_years`) refer to the day of the answer |
+| `deleted` | list of UUID | Ids of deleted people; the app removes them with everything it keeps locally for them |
+
+### UpcomingOut
+
+Response of `GET …/register/upcoming` (#727). A part the member may not see is empty or `0`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `occasions` | list of [OccasionOut](#occasionout) | Birthdays (only with the consent "Geburtstag") and anniversaries of the next 14 days, by day |
+| `honours_due` | number | People reaching an honour this year, not yet planned |
+| `qualifications` | list of [QualificationRowOut](#qualificationrowout) | Proofs that end soon, soonest first, at most 8 |
+| `mandates` | list of [MandateDueOut](#mandatedueout) | Mandates that expire soon; only with `mitglieder.beitraege`, else empty |
+| `open_changes` | number | Open notices "Geänderte Daten"; only with `mitglieder.bearbeiten`, else `0` |
+| `erasures_due` | number | People whose retention period is over; only with `mitglieder.einrichten`, else `0` |
+
+### OccasionOut
+
+A birthday or anniversary in [UpcomingOut](#upcomingout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | Id of the person |
+| `name` | text | Name of the person |
+| `day` | date | Day of the occasion |
+| `years` | number | Age turned (birthday) or full years of membership (anniversary) |
+| `kind` | text | `birthday` or `anniversary` |
+
+### MandateDueOut
+
+A SEPA mandate that expires soon, in [UpcomingOut](#upcomingout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | Id of the person |
+| `name` | text | Name of the person |
+| `expires_on` | date | Day the mandate expires |
+
+### PrivacyOut
+
+Response of `GET …/register/privacy` (#724).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `retention` | [RetentionOut](#retentionout) | retention periods of the club |
+| `due` | list of [DuePersonOut](#duepersonout) | people whose period is over (erasure due) |
+
+### RetentionIn
+
+Body of `PUT …/register/privacy` (#960). All three values are replaced.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `left_months` | number | months after leaving, 1 to 240 |
+| `deceased_months` | number? | months after death, 1 to 600, `null` or left out for never |
+| `keep_chronicle` | boolean | whether name, number, honours and periods stay after an erasure, default `false` |
+
+### RetentionOut
+
+Retention periods in [PrivacyOut](#privacyout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `left_months` | number | months after leaving until the data may be erased |
+| `deceased_months` | number? | months after death until the data may be erased, `null` for never |
+| `keep_chronicle` | boolean | whether name, number, honours and periods stay after an erasure |
+
+### DuePersonOut
+
+A person whose retention period is over, in [PrivacyOut](#privacyout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person |
+| `name` | text | name of the person |
+| `member_number` | text | member number |
+| `status` | text | name of the leaving status |
+| `left_on` | date | first day of that status |
+| `due_on` | date | day the period ended |
+
+### BankLogOut
+
+Response of `GET …/register/bank-log` (#928): one page of the log, newest first. No entry holds a bank value.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `rows` | list of [BankAccessOut](#bankaccessout) | entries of this page |
+| `page` | number | number of this page, from 1 |
+| `pages` | number | number of pages |
+| `total` | number | number of entries |
+
+### BankAccessOut
+
+One access to bank data in [BankLogOut](#banklogout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the entry |
+| `person_id` | UUID? | id of the person, `null` after the person was erased |
+| `member_number` | text | member number of the person |
+| `user_id` | UUID? | id of the user, `null` after the user was deleted |
+| `user_name` | text | name of the user |
+| `action` | text | `view`, `change`, `delete` or `information` (disclosure) |
+| `at` | timestamp | when |
+
+### LineupOut
+
+Response of `GET …/register/lineup`: the lineup of the club on a day.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | date | the day the numbers are for |
+| `total` | number | sum of `total` over all instruments |
+| `rows` | list of [LineupRowOut](#lineuprowout) | one row per instrument |
+
+### LineupRowOut
+
+The people playing one instrument in [LineupOut](#lineupout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instrument_id` | UUID | id of the instrument (entry of the value list) |
+| `instrument_name` | text | name of the instrument |
+| `total` | number | people with a running entry for the instrument |
+| `main` | number | of those, people for whom it has the lowest rank |
+| `without_login` | number | of those, people without a linked login |
+
+### RegisterListOut
+
+Response of `GET …/register/lists/{list_kind}` (#727): one list as a table of text, without bank data and memo.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `address`, `phone`, `birthdays`, `anniversaries`, `areas` or `report` |
+| `title` | text | Heading of the list |
+| `columns` | list of text | Column headings |
+| `rows` | list of lists of text | One list of text per row, as long as `columns` |
+| `note` | text | What the list leaves out (missing consents, a cut), empty for nothing |
+| `first` | date? | First day of the period, only for `birthdays` and `anniversaries`, else `null` |
+| `last` | date? | Last day of the period |
+| `on` | date? | Reference day of the filters |

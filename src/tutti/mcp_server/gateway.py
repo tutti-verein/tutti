@@ -28,6 +28,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from tutti.access import (
     GroupContext,
     get_api_group_context,
+    get_api_group_context_for_leaving,
     get_api_user,
     is_assistant_call,
     load_group_context,
@@ -43,13 +44,16 @@ ME_PATH = "/api/v1/me"
 # the path before the app sees it, so "%2e%2e" or "%2f" would change the route behind the check
 GROUP_PATH = re.compile(r"^/api/v1/g/(?P<slug>[A-Za-z0-9_-]+)(?:/[A-Za-z0-9_.~:-]+)*/?$")
 # Routes of the member that sit outside a group, as (method, path) pairs: only what the dedicated
-# tools use (the calendar link state and kinds, the avatar with a read for the dry run, the
+# tools use (the own settings with ``GET`` and ``PATCH /me`` (#922), the calendar link state
+# and kinds, the avatar with a read for the dry run, the
 # accounts the member owns with their stats and exports, the label formats; UUIDs in lower case
 # only). Reached through ``ApiGateway.call_user``, never by ``call_api``. Creating the calendar
 # link (``POST /me/calendar``) is not among them: the secret link stays a credential of the
 # member
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 USER_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("GET", re.compile(r"/api/v1/me")),
+    ("PATCH", re.compile(r"/api/v1/me")),
     ("GET", re.compile(r"/api/v1/me/calendar")),
     ("DELETE", re.compile(r"/api/v1/me/calendar")),
     ("PUT", re.compile(r"/api/v1/me/calendar/kinds")),
@@ -150,8 +154,23 @@ def install_overrides(app: FastAPI) -> None:
         """
         return load_group_context(slug, user, db, request, assistant=True)
 
+    def assistant_leaving_context(
+        request: Request, slug: str, user: Annotated[User, Depends(get_api_user)], db: DbSession
+    ) -> GroupContext:
+        """Like ``assistant_context`` for the route that works in a read-only account (#919).
+
+        :param request: Current request.
+        :param slug: Slug of the group from the path.
+        :param user: Member of the tool call (``current_user``).
+        :param db: Database session of the request.
+        :return: Context marked as ``assistant``, so ``refuse_assistant`` refuses it.
+        :raises HTTPException: As ``load_group_context`` (404, 403).
+        """
+        return load_group_context(slug, user, db, request, write_allowed=True, assistant=True)
+
     app.dependency_overrides[get_api_user] = current_user
     app.dependency_overrides[get_api_group_context] = assistant_context
+    app.dependency_overrides[get_api_group_context_for_leaving] = assistant_leaving_context
     # ``GET /me`` has no group context: it lists the rights without the blocked ones as well
     app.dependency_overrides[is_assistant_call] = lambda: True
 

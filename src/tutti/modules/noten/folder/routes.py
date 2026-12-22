@@ -65,6 +65,7 @@ from tutti.modules.noten.folder.service import (
     folder_cache_directory,
     folder_filename,
     plan_folder,
+    store_show_recordings,
 )
 from tutti.modules.noten.setlists.routes import GroupSetlist
 from tutti.parts import OwnPart
@@ -390,7 +391,7 @@ def set_show_recordings(
     :param since: Day the page was narrowed to, kept for the way back when it is a date.
     :return: Redirect to the same folder page.
     """
-    ctx.user.show_recordings = show == "1"
+    store_show_recordings(ctx.user, show == "1")
     db.commit()
     query = {"part": part} if part else {}
     try:

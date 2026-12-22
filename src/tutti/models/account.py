@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -64,6 +65,16 @@ class Account(Base):
         string_enum(AccountState), default=AccountState.ACTIVE
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Last change number handed out for the people of the card index (offline sync of the app,
+    # #726). The card index belongs to the account, so its counter does too; raising it locks the
+    # row until commit, so changes commit in number order.
+    register_change_seq: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default=text("0")
+    )
+    # Change numbers up to here may have lost their deletion records; older cursors are refused
+    register_change_floor: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default=text("0")
+    )
 
     # Quota profile and single limits that replace the ones of the profile (metric key to value)
     quota_profile_id: Mapped[uuid.UUID | None] = mapped_column(

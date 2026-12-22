@@ -1,0 +1,343 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the module "Mitgliederverwaltung" (#708). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Mitgliederverwaltung"
+msgstr "Member records"
+
+msgid "Die Kartei der Vereinsmitglieder: Stammblatt mit Foto, Anschrift und Kontakten, Status, Bereiche, Funktionen, eigene Felder, Ehrungen und Beiträge, auch für Mitglieder ohne Anmeldung. Die Kartei gehört dem Verein, alle Gruppen mit dem Modul sehen dieselbe."
+msgstr "The card index of the club's members: master sheet with photo, address and contacts, status, sections, functions, custom fields, honours and fees, also for members without a login. The card index belongs to the club, every group with the module sees the same one."
+
+msgid "Mitgliederliste und Stammblätter ohne Bankdaten ansehen"
+msgstr "View the member list and master sheets without bank data"
+
+msgid "Mitglieder anlegen und ändern, Zugangslinks erzeugen"
+msgstr "Create and change members, create login links"
+
+msgid "Beiträge, Bankdaten, SEPA-Mandate und Lastschriften verwalten"
+msgstr "Manage fees, bank data, SEPA mandates and direct debits"
+
+msgid "Wertelisten, Ehrungskatalog, eigene Felder und Import einrichten"
+msgstr "Set up value lists, catalogue of honours, custom fields and import"
+
+msgid "Eigenes Stammblatt ansehen, Kontaktdaten und Weitergabe pflegen"
+msgstr "View your own master sheet, maintain contact data and sharing"
+
+msgid "Mitgliederwart"
+msgstr "Membership secretary"
+
+msgid "Die Kartei aller Mitglieder des Vereins."
+msgstr "The card index of all members of the club."
+
+msgid "Noch keine Mitglieder."
+msgstr "No members yet."
+
+msgid "Sobald Mitglieder erfasst sind, stehen sie hier."
+msgstr "Once members are recorded, they appear here."
+
+msgid "Die Kartei der Mitglieder des Vereins."
+msgstr "The card index of the club's members."
+
+msgid "Der Name darf nicht leer sein."
+msgstr "The name must not be empty."
+
+msgid "Der Name darf höchstens %(max)d Zeichen lang sein."
+msgstr "The name must be at most %(max)d characters long."
+
+msgid "Diesen Namen gibt es in der Liste schon."
+msgstr "This name is already in the list."
+
+msgid "Nur ein Bereich kann auf eine Gruppe zeigen."
+msgstr "Only an area can point to a group."
+
+msgid "Nur eine Funktion kann auf eine Rolle zeigen."
+msgstr "Only a function can point to a role."
+
+msgid "Ein Eintrag steht mehrfach in der Reihenfolge."
+msgstr "An entry appears more than once in the order."
+
+msgid ""
+"„%(name)s“ wird noch %(count)d-mal verwendet und kann nicht gelöscht werden. "
+"Archiviere den Eintrag stattdessen."
+msgstr ""
+"“%(name)s” is still used %(count)d times and cannot be deleted. Archive the "
+"entry instead."
+
+msgid "Das Enddatum darf nicht vor dem Startdatum liegen."
+msgstr "The end date must not be before the start date."
+
+msgid "Bitte wähle einen Eintrag aus der Liste."
+msgstr "Please choose an entry from the list."
+
+msgid "Diese Auswahl gibt es nicht."
+msgstr "This choice does not exist."
+
+msgid "„%(name)s“ angelegt."
+msgstr "“%(name)s” added."
+
+msgid "Gespeichert."
+msgstr "Saved."
+
+msgid "„%(name)s“ archiviert."
+msgstr "“%(name)s” archived."
+
+msgid "„%(name)s“ wiederhergestellt."
+msgstr "“%(name)s” restored."
+
+msgid "Dort geht es nicht weiter."
+msgstr "It cannot be moved any further."
+
+msgid "„%(name)s“ gelöscht."
+msgstr "“%(name)s” deleted."
+
+msgid "Wertelisten"
+msgstr "Value lists"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Bereiche"
+msgstr "Areas"
+
+msgid "Funktionen"
+msgstr "Functions"
+
+msgid "Beziehungsarten"
+msgstr "Relation types"
+
+msgid "Bereich"
+msgstr "Area"
+
+msgid "Funktion"
+msgstr "Function"
+
+msgid "Beziehungsart"
+msgstr "Relation type"
+
+msgid "Gruppe (optional)"
+msgstr "Group (optional)"
+
+msgid "Keine Gruppe"
+msgstr "No group"
+
+msgid "Wer in diesem Bereich ist, gehört zu dieser Gruppe."
+msgstr "Whoever is in this area belongs to this group."
+
+msgid "Rolle (optional)"
+msgstr "Role (optional)"
+
+msgid "Keine Rolle"
+msgstr "No role"
+
+msgid "Solange die Funktion läuft, hat das Mitglied diese Rolle."
+msgstr "While the function runs, the member has this role."
+
+msgid "Die Auswahllisten der Mitgliederkartei. Sie gelten für den ganzen Verein. Umbenennen gilt auch für bestehende Einträge, Archivieren blendet nur für neue Auswahlen aus. Die Reihenfolge der Status bestimmt den Hauptstatus."
+msgstr "The choice lists of the member records. They apply to the whole club. Renaming also applies to existing entries, archiving only hides an entry from new choices. The order of the statuses decides the main status."
+
+msgid "Eintrag hinzufügen"
+msgstr "Add entry"
+
+msgid "Archiviert"
+msgstr "Archived"
+
+msgid "Noch nicht verwendet"
+msgstr "Not used yet"
+
+msgid "%(num)s Verwendung"
+msgid_plural "%(num)s Verwendungen"
+msgstr[0] "%(num)s use"
+msgstr[1] "%(num)s uses"
+
+msgid "Wird benutzt, archiviere den Eintrag statt ihn zu löschen."
+msgstr "In use, archive the entry instead of deleting it."
+
+msgid "%(name)s nach oben"
+msgstr "Move %(name)s up"
+
+msgid "Nach oben"
+msgstr "Move up"
+
+msgid "%(name)s nach unten"
+msgstr "Move %(name)s down"
+
+msgid "Nach unten"
+msgstr "Move down"
+
+msgid "%(name)s bearbeiten"
+msgstr "Edit %(name)s"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "%(name)s wiederherstellen"
+msgstr "Restore %(name)s"
+
+msgid "Wiederherstellen"
+msgstr "Restore"
+
+msgid "%(name)s archivieren"
+msgstr "Archive %(name)s"
+
+msgid "Archivieren"
+msgstr "Archive"
+
+msgid "%(name)s löschen"
+msgstr "Delete %(name)s"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Noch keine Einträge."
+msgstr "No entries yet."
+
+msgid "Schließen"
+msgstr "Close"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Anlegen"
+msgstr "Create"
+
+msgid "Eintrag bearbeiten"
+msgstr "Edit entry"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Eintrag löschen"
+msgstr "Delete entry"
+
+msgid "„%(name)s“ wirklich löschen?"
+msgstr "Really delete “%(name)s”?"
+
+msgid "Diese Rolle darfst du nicht verknüpfen: Dafür brauchst du in ihrer Gruppe das Recht, Rollen und Rechte zu verwalten."
+msgstr "You may not link this role: you need the right to manage roles and rights in its group."
+
+msgid "Die Liste hat sich gerade geändert (Name vergeben oder Eintrag in Benutzung)."
+msgstr "The list has just changed (name taken or entry in use)."
+
+# People of the card index (#711)
+msgid "Mitgliedsnummer"
+msgstr "Member number"
+
+msgid "Anrede"
+msgstr "Salutation"
+
+msgid "Geburtsname"
+msgstr "Birth name"
+
+msgid "Geburtsdatum"
+msgstr "Date of birth"
+
+msgid "Geburtsort"
+msgstr "Place of birth"
+
+msgid "Familienstand"
+msgstr "Marital status"
+
+msgid "Hochzeitstag"
+msgstr "Wedding date"
+
+msgid "Beruf"
+msgstr "Occupation"
+
+msgid "Straße"
+msgstr "Street"
+
+msgid "Postleitzahl"
+msgstr "Postal code"
+
+msgid "Ortsteil"
+msgstr "District"
+
+msgid "Land"
+msgstr "Country"
+
+msgid "Kurznotiz"
+msgstr "Short note"
+
+msgid "GEMA-frei"
+msgstr "Exempt from GEMA fee"
+
+msgid "Kontaktdaten"
+msgstr "Contact data"
+
+msgid "Unbekannte Sortierung."
+msgstr "Unknown sort order."
+
+msgid "Die Seitengröße muss 10, 25, 50 oder 100 sein."
+msgstr "The page size must be 10, 25, 50 or 100."
+
+msgid "Höchstens %(max)d Kontakte je Person."
+msgstr "At most %(max)d contacts per person."
+
+msgid "Unbekannte Art, Zuordnung oder Weitergabe."
+msgstr "Unknown kind, scope or sharing level."
+
+msgid "Ein Kontakt braucht einen Wert."
+msgstr "A contact needs a value."
+
+msgid "Ein Kontakt ist zu lang (höchstens 255 Zeichen)."
+msgstr "A contact is too long (at most 255 characters)."
+
+msgid "Das ist keine gültige E-Mail-Adresse."
+msgstr "That is not a valid email address."
+
+msgid "%(field)s ist zu lang (höchstens %(max)d Zeichen)."
+msgstr "%(field)s is too long (at most %(max)d characters)."
+
+msgid "Das Geburtsdatum liegt in der Zukunft."
+msgstr "The date of birth is in the future."
+
+msgid "Die Mitgliedsnummer muss 1 bis 32 Zeichen haben."
+msgstr "The member number must have 1 to 32 characters."
+
+msgid "Diese Mitgliedsnummer gibt es schon."
+msgstr "This member number is already taken."
+
+msgid "Ein Vorname oder Nachname ist nötig."
+msgstr "A first or last name is required."
+
+msgid "Dieser Status ist archiviert."
+msgstr "This status is archived."
+
+msgid "Es gibt schon eine Person mit gleichem Namen und Geburtsdatum."
+msgstr "There is already a person with the same name and date of birth."
+
+msgid "Die Person kann nicht gelöscht werden: %(why)s. Trage stattdessen einen Austritt ein (Status „Ausgetreten“)."
+msgstr "The person cannot be deleted: %(why)s. Record a resignation instead (status \"Ausgetreten\")."
+
+msgid "Die Mitgliedsnummer darf nicht leer sein."
+msgstr "The member number must not be empty."
+
+msgid "In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung."
+msgstr "In this group, members come from the member records."
+
+msgid "Dieses Konto lässt sich nicht verknüpfen."
+msgstr "This account cannot be linked."
+
+msgid "Diese Person ist schon mit einem Konto verknüpft."
+msgstr "This person is already linked to an account."
+
+msgid "Dieses Konto ist schon mit einer anderen Person verknüpft."
+msgstr "This account is already linked to another person."
+
+msgid "Diese Person ist mit keinem Konto verknüpft."
+msgstr "This person is not linked to an account."
+
+msgid "Anmeldung verknüpft"
+msgstr "Login linked"
+
+msgid "Verknüpfung der Anmeldung gelöst"
+msgstr "Login link removed"

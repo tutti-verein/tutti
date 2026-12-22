@@ -8,6 +8,7 @@ how a request finds its language, the language menu, formats and the ``lang`` of
 
 import re
 from datetime import date, datetime
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -17,14 +18,22 @@ from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in
-from tutti import i18n
+from tutti import i18n, i18n_tools
 from tutti.config import Settings
 from tutti.i18n_tools import as_po, missing, unused
 from tutti.models import Role
 
+# Both catalog tests read every file of the package (8 s each); the search runs once per worker and
+# both use its result (#891). The code does not change during a run.
+cached_extract = cache(i18n_tools.extract)
+# One worker for both, so they meet in the same cache
+CATALOG = pytest.mark.xdist_group("i18n_catalog")
 
-def test_every_marked_text_has_an_english_translation() -> None:
+
+@CATALOG
+def test_every_marked_text_has_an_english_translation(monkeypatch: pytest.MonkeyPatch) -> None:
     """A marked text without English shows German in the English interface."""
+    monkeypatch.setattr(i18n_tools, "extract", cached_extract)
     entries = missing()
 
     assert not entries, (
@@ -33,8 +42,10 @@ def test_every_marked_text_has_an_english_translation() -> None:
     )
 
 
-def test_no_translation_outlives_its_text() -> None:
+@CATALOG
+def test_no_translation_outlives_its_text(monkeypatch: pytest.MonkeyPatch) -> None:
     """A translation whose German text left the code is noise for the next translator."""
+    monkeypatch.setattr(i18n_tools, "extract", cached_extract)
     assert unused() == []
 
 

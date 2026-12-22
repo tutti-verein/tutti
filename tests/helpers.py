@@ -18,8 +18,19 @@ from sqlalchemy.engine import Connection, Engine
 from tutti.config import Settings
 from tutti.main import SESSION_COOKIE_NAME
 from tutti.models import User
+from tutti.modules import all_permissions
 
 CSRF_TOKEN = "test-csrf-token"
+
+
+def rights_of_every_role() -> set[str]:
+    """Lists the permissions every standard role holds (``for_every_role``, ``mitglieder.selbst``).
+
+    Module tests that compare the exact rights of a role subtract these.
+
+    :return: Permission keys of the catalog flagged for every role.
+    """
+    return {p.key for p in all_permissions() if p.for_every_role}
 
 
 def iter_routes(router: APIRouter) -> Iterator[APIRoute]:
@@ -42,14 +53,15 @@ def iter_routes(router: APIRouter) -> Iterator[APIRoute]:
 def sent_to_login(response: httpx2.Response) -> bool:
     """Tells whether an anonymous call of a page was sent to the login.
 
-    Anonymous GETs get the interim page (#589): status 200 with a ``meta refresh`` to
-    ``/auth/login``; htmx requests and other methods still get a redirect.
+    Anonymous GETs get the interim page (#589): status 200 with a link marked
+    ``data-login-redirect`` to ``/auth/login``, which a script follows; htmx requests and other
+    methods still get a redirect.
 
     :param response: Response of the test client, redirects not followed.
     :return: ``True`` for the interim page or a redirect to ``/auth/login``.
     """
     if response.status_code == 200:
-        return 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
+        return 'href="/auth/login?next=' in response.text and "data-login-redirect" in response.text
     return response.status_code == 303 and response.headers["location"].startswith("/auth/login")
 
 

@@ -113,6 +113,15 @@ def register_score_tools(server: MCPServer, call: CallApi, call_user: CallUser) 
         return {"count": len(found), "values": found}
 
     @server.tool(annotations=READ)
+    async def get_music_overview(ctx: Context, group: GroupArg = None) -> Any:
+        """Get the start page of the music module (Noten) as data: current figures (score sets by
+        status, parts, setlists; loans and money only for those who may lend or write), charts
+        as categories with series, and the blocks of what needs attention or is coming up (score
+        sets with gaps, overdue loans with the recipient only for those who may lend, next
+        setlists). Paths are pages of the group in the app."""
+        return await call(ctx, group, "GET", "/music/overview")
+
+    @server.tool(annotations=READ)
     async def list_label_layouts(ctx: Context) -> Any:
         """List the label formats (key, size, labels per page, sheet or printer) the label
         printing of score sets and inventory accepts as layout, with the default and the

@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the honours of the member records (#717): history field, checks of the
+# catalogue and of the honours of a person, the selection of the due list and the order list (CSV).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Ehrungen"
+msgstr "Honours"
+
+msgid "Das Jahr ist nicht möglich."
+msgstr "This year is not possible."
+
+msgid "Es ist nichts ausgewählt."
+msgstr "Nothing is selected."
+
+msgid "Höchstens %(max)d Einträge auf einmal."
+msgstr "At most %(max)d entries at once."
+
+msgid "Eine Auswahl steht doppelt in der Liste."
+msgstr "A selection is in the list twice."
+
+msgid "%(person)s hat „%(honour)s“ im Jahr %(year)d nicht zu bekommen."
+msgstr "%(person)s does not reach “%(honour)s” in %(year)d."
+
+msgid "Die Auswahl ist nicht möglich."
+msgstr "This selection is not possible."
+
+msgid "Eine verliehene Ehrung lässt sich hier nicht entfernen."
+msgstr "An awarded honour cannot be removed here."
+
+msgid "Verein"
+msgstr "Club"
+
+msgid "Ehrung"
+msgstr "Honour"
+
+msgid "Herausgeber"
+msgstr "Issuer"
+
+msgid "Jahre"
+msgstr "Years"
+
+msgid "Eintritt"
+msgstr "Joined"
+
+msgid "Diese Ehrung gibt es schon."
+msgstr "This honour exists already."
+
+msgid "Ohne Regel gibt es keine Jahre."
+msgstr "Without a rule there are no years."
+
+msgid "Die Jahre müssen zwischen 1 und %(max)d liegen."
+msgstr "The years must be between 1 and %(max)d."
+
+msgid "Eine Funktion gibt es nur bei Funktionsjahren."
+msgstr "A function only goes with function years."
+
+msgid "Diese Funktion gibt es nicht."
+msgstr "This function does not exist."
+
+msgid "Höchstens %(max)d Ehrungen im Katalog."
+msgstr "At most %(max)d honours in the catalogue."
+
+msgid "„%(name)s“ wird noch %(count)d-mal verwendet und kann nicht gelöscht werden. Archiviere die Ehrung stattdessen."
+msgstr "“%(name)s” is still used %(count)d times and cannot be deleted. Archive the honour instead."
+
+msgid "Eine Ehrung steht doppelt in der Reihenfolge."
+msgstr "An honour is in the order twice."
+
+msgid "Höchstens %(max)d Zeichen."
+msgstr "At most %(max)d characters."
+
+msgid "Für eine vorgesehene Ehrung fehlt das Jahr."
+msgstr "A planned honour needs a year."
+
+msgid "Für eine verliehene Ehrung fehlt das Datum."
+msgstr "An awarded honour needs a date."
+
+msgid "Eine Ehrung kann nicht in der Zukunft verliehen sein."
+msgstr "An honour cannot be awarded in the future."
+
+msgid "vorgesehen"
+msgstr "planned"
+
+msgid "verliehen"
+msgstr "awarded"
+
+msgid "Diese Ehrung ist archiviert."
+msgstr "This honour is archived."
+
+msgid "Die Person hat diese Ehrung schon."
+msgstr "The person holds this honour already."
+
+msgid "Die Datei ist zu groß (höchstens %(size)d MB)."
+msgstr "The file is too large (at most %(size)d MB)."

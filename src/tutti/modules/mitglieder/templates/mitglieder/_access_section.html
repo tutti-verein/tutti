@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Section "Zugang" of the master sheet (#713): which login belongs to the person and the access link. Receives
+   ``person``, ``base``, ``can_write``, ``linked_user`` (User or None) and ``open_link`` (the open access link or
+   None, keeper only). Readers see only "verbunden mit <Name>" and nothing when there is no login. The buttons open
+   the dialogs of _link_dialogs.html. #}
+{% if can_write or linked_user %}
+<section class="nw-section" id="zugang" aria-labelledby="access-heading">
+  <div class="nw-section-head">
+    <h2 id="access-heading">{{ _("Zugang") }}</h2>
+  </div>
+  {% if linked_user %}
+  <p>{{ _("Verbunden mit %(name)s.", name=linked_user.display_name) }}</p>
+  {% elif can_write %}
+  <p class="nw-muted">{{ _("Diese Person ist mit keinem Konto verbunden. Ein Konto verbindest du von Hand oder die Person bestätigt einen Zugangslink.") }}</p>
+  {% endif %}
+  {% if can_write and not linked_user and open_link %}
+  <p class="nw-muted">{{ _("Ein Zugangslink ist offen und gilt bis %(date)s.", date=open_link.expires_at | date_de) }}</p>
+  {% endif %}
+  {% if can_write %}
+  <div class="nw-actions nw-actions-stack">
+    {% if linked_user %}
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#unlink-modal"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Verbindung lösen") }}</button>
+    {% else %}
+    {% if open_link %}
+    <form method="post" action="{{ base }}/{{ person.id }}/access-link/revoke">
+      {% include "_csrf.html" %}
+      <button type="submit" class="btn btn-outline-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Widerrufen") }}</button>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#link-user-modal"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Benutzer verbinden") }}</button>
+    <form method="post" action="{{ base }}/{{ person.id }}/access-link">
+      {% include "_csrf.html" %}
+      <button type="submit" class="btn btn-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Neuer Link") if open_link else _("Zugangslink erzeugen") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}

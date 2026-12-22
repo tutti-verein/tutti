@@ -95,7 +95,7 @@ Nur für Notenwarte und nur, wenn die Gruppe das Modul `import` eingeschaltet ha
    - Titel, Komponist und Arrangeur mit den Vorschlägen vorbelegen, `target_score_sets` und `suggested_piece_id` als Zielauswahl anbieten („zum vorhandenen Notensatz hinzufügen“, „zum vorhandenen Stück“, „neues Stück“), dazu eine Suche über alle Notensätze der Gruppe (`GET /g/{slug}/scores?q=…`), damit auch ein Notensatz gewählt werden kann, den die Erkennung nicht vorgeschlagen hat
    - Bei `forscore` die Angaben aus forScore anzeigen (Tonart, Taktart, Tempo, Dauer, Genre, Stichwörter, Schwierigkeit). `suggested_piece_id` und `target_score_sets` sind bei jedem Abruf frisch, die Prüfung der nächsten Stimme findet das Stück der ersten
    - Bei einer Korrektur dem Notenwart „Als Synonym merken“ anbieten, vorbelegt mit der ersten Zeile von `header_text`
-4. **Bestätigen:** `POST …/confirm` mit allem, was nach der Prüfung gilt. Bei `201` ist der Notensatz angelegt (`score_set_id`) und der Auftrag gelöscht. Bei `400` zeigt die App `detail` und der Notenwart korrigiert, es wurde nichts gespeichert und der Auftrag besteht weiter.
+4. **Bestätigen:** `POST …/confirm` mit allem, was nach der Prüfung gilt. Bei `201` ist der Notensatz angelegt (`score_set_id`) und der Auftrag gelöscht. Dabei wird die Besetzung nachgeführt: Ein neuer Notensatz bekommt sie aus den Stimmen, bei einem vorhandenen mit Besetzung (`target_score_set_id`) kommen neue Zeilen und die Stimmen hinzu, die die neuen Dateien mitbringen, vorhandene Zeilen bleiben unverändert oder wachsen nur (Lücken werden nicht gefüllt), ein Satz ohne Besetzung bleibt ohne. Bei `400` zeigt die App `detail` und der Notenwart korrigiert, es wurde nichts gespeichert und der Auftrag besteht weiter.
 5. **Abbrechen:** `DELETE …/{job_id}` verwirft den Auftrag, bis dahin ist nichts gespeichert.
 
 Ein Auftrag bleibt liegen, bis er bestätigt oder gelöscht wird. Die App zeigt offene Aufträge über `GET /g/{slug}/imports`.
@@ -491,6 +491,18 @@ Die App hält den Ausschuss der Gruppe offline vor (#601): Sitzungen mit Rubrike
 
 Schreiben bleibt online mit den bestehenden Routen: Aufgaben abhaken, Themen einreichen und die Teilnahme melden darf die App ohne Netz vormerken und später senden, siehe [Aufgabe abhaken](#aufgabe-abhaken) und [Sitzung vorbereiten](#sitzung-vorbereiten).
 
+## Kartei offline abgleichen
+
+Die App hält die Kartei des Vereins offline vor (#726): die Personen als ganzes Stammblatt. Bankdaten, Beiträge, Ehrungen, Qualifikationen und Beziehungen gehören nicht dazu und bleiben online. Der Ablauf gleicht dem des Ausschusses.
+
+1. **Vollabgleich:** `GET /g/{slug}/register/sync` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Nach der letzten Seite löscht die App alle lokalen Personen, die der Vollabgleich nicht genannt hat, und speichert den letzten `cursor`.
+2. **Delta:** `GET …/register/sync?since=<cursor>`, seitenweise bis `has_more` falsch ist. Jede Person der Antwort ersetzt den gespeicherten Stand ganz, `deleted` entfernt Personen.
+3. **`410` mit `cursor_expired`:** Der Cursor ist zu alt (90 Tage), unlesbar, aus der Zukunft, oder die Rechte der Gruppe haben sich geändert. Die App beginnt wieder mit dem Vollabgleich.
+4. **`403` oder `404`:** Fehlt `mitglieder.lesen` oder ist das Modul in der Gruppe aus, löscht die App die lokale Kartei und zeigt sie nicht mehr.
+5. **Ein Verein, eine Kartei:** Die Kartei gehört dem Verein. Hat die App mehrere Gruppen desselben Vereins mit dem Modul, hält sie die Kartei nur einmal; der Cursor gehört aber der Gruppe, in der er ausgegeben wurde.
+6. **Nicht offline:** `memo` und `access_link` kommen nie (immer `null`). Felder mit Sichtbarkeit `bearbeiten` und Fotos nicht freigegebener Personen nur mit `mitglieder.bearbeiten`. Fotos lädt die App einzeln über `GET …/people/{person_id}/photo`.
+7. **Abgeleitete Werte:** `age`, `minor`, `main_status`, `current` und `active_years` gelten für den Tag der Antwort; die App rechnet sie bei Bedarf selbst neu.
+
 ## Kalender abonnieren
 
 Aufgaben, Schichten und Veranstaltungstage im Kalender des Telefons (#604). Die App bietet es an, wenn `GET /server` den Schlüssel `calendar_feed` in `features` nennt.
@@ -512,6 +524,17 @@ Für Besitzer eines Kontos (`GET /accounts`):
 3. Bei `done` lädt `GET …/exports/{export_id}/download` das ZIP. Es liegt sieben Tage bereit (`expires_at`), danach antwortet der Server `404` und die App startet einen neuen Export.
 
 Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar` und der Planung unter `modules.organisation` und dem Ausschuss unter `modules.ausschuss`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv`, `organisation.csv`, `ausschuss.csv` und `ausschuss-beschluesse.csv` mit Nummer, Ergebnis und Ersetzungen aller Beschlüsse) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Export enthält auch die vertraulichen Punkte des Ausschusses, deshalb bleibt er den Besitzern des Kontos vorbehalten; Löschvermerke des Abgleichs gehören nicht dazu. Der Import in eine andere Installation läuft über die Verwaltung im Web.
+
+## Export eines Teils der Gruppe
+
+Für Mitglieder mit Einrichtungs- und Leserecht eines Teils (#924):
+
+1. `GET /g/{slug}/export` nennt die Teile, die das Mitglied exportieren darf (`key`, `name`). Ist die Liste leer, blendet die App den Export aus.
+2. `POST /g/{slug}/export/{module}` mit dem `key` startet den Export, die Antwort ist `202` mit `state` = `queued`. Läuft für diesen Teil schon einer, antwortet der Server `409`.
+3. Die App fragt `GET /g/{slug}/export/{module}` alle paar Sekunden ab, bis der Auftrag `done` oder `failed` ist (`error` nennt den Grund).
+4. Bei `done` lädt `GET …/export/{module}/{module_export_id}/download` das ZIP. Es liegt sieben Tage bereit (`expires_at`), danach antwortet der Server `404` und die App startet einen neuen Export.
+
+Das ZIP enthält nur, was das Mitglied lesen darf. Exporte, die jemand mit mehr Rechten gestartet hat, erscheinen nicht in seiner Liste.
 
 ## QR-Code scannen
 

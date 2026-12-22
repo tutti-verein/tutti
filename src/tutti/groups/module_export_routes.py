@@ -24,26 +24,22 @@ from tutti.flash import flash
 from tutti.groups.account_export import (
     EXPORT_RETENTION_DAYS,
     ExportRunningError,
-    purge_expired,
     run_export,
 )
 from tutti.groups.core_tables import CORE_KEY
+from tutti.groups.module_export import export_permission as permission_of
 from tutti.groups.module_export import (
-    create_module_export,
-    export_readable,
     export_rights,
     exportable_modules,
-    granted_rights,
     list_module_exports,
-    module_available,
-    module_export_file,
-    module_export_in_group,
+    module_export_denial,
     module_export_running,
+    readable_module_export_file,
+    start_module_export,
 )
-from tutti.groups.module_export import export_permission as permission_of
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
-from tutti.modules import module_of, module_readable
+from tutti.modules import module_of
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/admin/export", tags=["groups"])
@@ -66,14 +62,12 @@ class RequireModuleExport(RequirePermission):
         :param context: Group context of the request.
         :return: The same context.
         :raises HTTPException: 404 when the module is off, 403 without the setup right or without
-            the read right of the module (an export never holds more than the person may read).
+            the read right of the module (``module_export_denial``).
         """
-        if not module_available(context, self.key):
-            raise HTTPException(status.HTTP_404_NOT_FOUND)
-        ctx = super().__call__(context)
-        if self.key != CORE_KEY and not module_readable(ctx, self.key):
-            raise HTTPException(status.HTTP_403_FORBIDDEN)
-        return ctx
+        denial = module_export_denial(context, self.key)
+        if denial is not None:
+            raise HTTPException(denial)
+        return context
 
 
 def module_label(key: str) -> str:
@@ -133,9 +127,8 @@ def _register(key: str) -> None:
         :return: Redirect back to the page.
         """
         settings = request.app.state.settings
-        purge_expired(db, settings)
         try:
-            export = create_module_export(db, ctx.group, key, ctx.user, granted_rights(ctx, key))
+            export = start_module_export(db, settings, ctx, key)
         except ExportRunningError as error:
             flash(request, str(error), "warning")
             return redirect_to(f"/g/{ctx.group.slug}/admin/export/{key}")
@@ -160,11 +153,8 @@ def _register(key: str) -> None:
         :raises HTTPException: 404 for an export of another group or module, an unfinished or an
             expired one, or one built with rights the requester does not hold.
         """
-        export = module_export_in_group(db, ctx.group, key, module_export_id)
         settings = request.app.state.settings
-        # An export built with rights the requester lacks (now) is not theirs to read
-        readable = export is not None and export_readable(ctx, export)
-        stored = module_export_file(settings, export) if export and readable else None
+        stored = readable_module_export_file(db, settings, ctx, key, module_export_id)
         if stored is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         try:

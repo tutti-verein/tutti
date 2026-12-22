@@ -204,6 +204,26 @@
   {% endif %}
 </section>
 
+{% if register_instruments %}
+{# Instruments the card index knows (#721): one click takes them over, tuning and part can follow below #}
+<section class="nw-card mt-4" aria-labelledby="register-instruments-heading">
+  <h2 class="h6 fw-semibold" id="register-instruments-heading">{{ _("Aus der Mitgliederverwaltung") }}</h2>
+  <p class="nw-muted">{{ _("In der Mitgliederverwaltung ist für dich eingetragen, was du spielst. Übernimm es hier, dann siehst du in den Noten deine Stimmen.") }}</p>
+  <ul class="list-unstyled mb-0">
+    {% for instrument in register_instruments %}
+    <li class="d-flex align-items-center gap-2 mb-2">
+      <span class="nw-grow">{{ instrument.name }}</span>
+      <form method="post" action="/g/{{ ctx.group.slug }}/profile/instruments">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="instrument_id" value="{{ instrument.id }}">
+        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Übernehmen") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <form method="post" action="/g/{{ ctx.group.slug }}/profile/instruments" class="nw-card nw-form mt-4">
   {% include "_csrf.html" %}
   <fieldset>
@@ -232,7 +252,13 @@
   </fieldset>
 </form>
 
-{% if open_loans.total %}
+{% if ctx.membership and ctx.membership.source.value == "register" %}
+{# The card index keeps this membership (#714): no way out here #}
+<section class="nw-section" aria-labelledby="leave-heading">
+  <h2 id="leave-heading">{{ _("Gruppe verlassen") }}</h2>
+  <p class="text-body-secondary">{{ _("Deine Mitgliedschaft kommt aus der Mitgliederverwaltung, bitte wende dich an den Mitgliederwart.") }}</p>
+</section>
+{% elif open_loans.total %}
 {# Before leaving the member sees what they still have of the group (#424); leaving stays possible #}
 <section class="nw-section" aria-labelledby="leave-heading">
   <h2 id="leave-heading">{{ _("Gruppe verlassen") }}</h2>

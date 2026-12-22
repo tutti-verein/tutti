@@ -81,7 +81,8 @@ def test_anonymous_visitor_goes_straight_to_the_login(client: TestClient) -> Non
 
     # The interim page (#589) forwards at once, tags for crawlers included
     assert response.status_code == 200
-    assert 'http-equiv="refresh" content="0; url=/auth/login?next=%2F"' in response.text
+    assert 'href="/auth/login?next=%2F"' in response.text
+    assert "data-login-redirect" in response.text
 
 
 def test_login_redirects_with_pkce_and_nonce(client: TestClient, idp: Any) -> None:
@@ -657,7 +658,7 @@ def test_stale_login_is_renewed_so_that_groups_are_read_again(
     response = client.get("/g/beispiel?tab=1", follow_redirects=False)
 
     assert response.status_code == 200
-    assert 'content="0; url=/auth/login?next=%2Fg%2Fbeispiel%3Ftab%3D1"' in response.text
+    assert 'href="/auth/login?next=%2Fg%2Fbeispiel%3Ftab%3D1"' in response.text
 
 
 def test_stale_login_does_not_return_to_a_form_target(

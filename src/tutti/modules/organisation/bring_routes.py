@@ -60,7 +60,7 @@ from tutti.modules.organisation.bring import (
     update_pledge,
 )
 from tutti.modules.organisation.bring_slips import numbers_of, slip_templates
-from tutti.modules.organisation.helpers import people
+from tutti.modules.organisation.helpers import people, person_rows
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
 from tutti.modules.organisation.service import PlanningError
 from tutti.modules.organisation.shifts import DAY_KIND_LABELS, days
@@ -392,11 +392,13 @@ def _phones(db: DbSession, ctx: GroupContext, person_ids: list[uuid.UUID]) -> di
     """
     if not ctx.can(HELPERS) or not person_ids:
         return {}
-    return {
-        person.id: person.phone
+    found = [
+        person
         for person in (db.get(PlanningPerson, each) for each in set(person_ids))
-        if person is not None and person.group_id == ctx.group.id and person.phone
-    }
+        if person is not None and person.group_id == ctx.group.id
+    ]
+    rows = person_rows(db, ctx.group, found)
+    return {row.person.id: row.phone for row in rows if row.phone}
 
 
 def _person_choices(

@@ -22,6 +22,11 @@
   <meta property="og:title" content="{{ og_tags.site_name }}">
   <meta property="og:description" content="{{ og_tags.description }}">
   <meta property="og:image" content="{{ og_tags.image }}">
+  {# Size and type let a messenger decide on the image without fetching it first #}
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:locale" content="{{ og_tags.locale }}">
   <meta property="og:url" content="{{ og_tags.url }}">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="{{ og_tags.site_name }}">
@@ -36,8 +41,8 @@
   <link rel="icon" href="{{ url_for('static', path='icons/' ~ current_accent ~ '/favicon-32.png') }}" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="{{ url_for('static', path='icons/' ~ current_accent ~ '/apple-touch-icon.png') }}">
   <link rel="manifest" href="/manifest/{{ current_accent }}.webmanifest">
-  <meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1f1f1d" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f2f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#232321" media="(prefers-color-scheme: dark)">
   {# Both run before the first paint: "System" never flashes light on a dark device and the
      sidebar has its final width from the start #}
   <script src="{{ url_for('static', path='js/theme.js') }}"></script>

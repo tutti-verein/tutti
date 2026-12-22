@@ -45,6 +45,7 @@ from tutti.models import (
     ImportJobStatus,
     InventoryItem,
     Piece,
+    RegisterPerson,
     SetlistEntry,
     UsageDaily,
 )
@@ -160,6 +161,10 @@ def delete_account(
         .where(ImportJob.suggested_piece_id.in_(piece_ids))
         .values(suggested_piece_id=None)
     )
+    # Safety net: delete the people of the member records first, so their periods are gone
+    # before the value rows they point at (no cascade on that reference), whatever order the
+    # database takes for the account's own cascade
+    db.execute(delete(RegisterPerson).where(RegisterPerson.account_id == account_id))
     db.execute(delete(Piece).where(Piece.account_id == account_id))
     db.execute(delete(Account).where(Account.id == account_id))
     db.commit()
@@ -178,7 +183,8 @@ def remove_files(settings: Settings, account_id: uuid.UUID, group_ids: list[uuid
     :param group_ids: Its deleted groups.
     """
     prefixes = [str(group_id) for group_id in group_ids]
-    # Everything of the account itself lies below accounts/<id> (today only the exports)
+    # Everything of the account itself lies below accounts/<id>: the exports and the photos of the
+    # member records (accounts/<id>/register/<person>/, #716)
     prefixes.append(account_directory_key(account_id))
     for prefix in prefixes:
         try:

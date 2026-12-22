@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the link between the helper card index and the member register (#721).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "{count} Person aus der Mitgliederkartei übernommen."
+msgid_plural "{count} Personen aus der Mitgliederkartei übernommen."
+msgstr[0] "{count} person taken over from the member register."
+msgstr[1] "{count} people taken over from the member register."
+
+msgid "{count} Helfer verknüpft."
+msgid_plural "{count} Helfer verknüpft."
+msgstr[0] "{count} helper linked."
+msgstr[1] "{count} helpers linked."
+
+msgid "Diese Person steht nicht in der Mitgliederkartei."
+msgstr "This person is not in the member register."
+
+msgid "Verknüpfung gespeichert."
+msgstr "Link saved."
+
+msgid "Diese Person ist schon als Helfer eingetragen."
+msgstr "This person is already in the helper card index."
+
+msgid "Mitgliederkartei"
+msgstr "Member register"
+
+msgid "Ist die Person in der Mitgliederkartei verknüpft, kommen Name, Telefonnummer und E-Mail-Adresse von dort. Telefon und E-Mail erscheinen nur, wenn die Person sie für den Verein freigegeben hat."
+msgstr "If the person is linked to the member register, name, phone number and email address come from there. Phone and email only appear if the person has shared them with the club."
+
+msgid "Person in der Mitgliederkartei"
+msgstr "Person in the member register"
+
+msgid "– keine Verknüpfung –"
+msgstr "– no link –"
+
+msgid "Aus der Mitgliederkartei"
+msgstr "From the member register"
+
+msgid "Übernommene Personen bleiben mit ihrem Eintrag verknüpft: Name, Telefonnummer und E-Mail-Adresse kommen aus der Mitgliederkartei, Telefon und E-Mail nur, wenn die Person sie für den Verein freigegeben hat."
+msgstr "People taken over stay linked to their record: name, phone number and email address come from the member register, phone and email only if the person has shared them with the club."
+
+msgid "Gleicher Name wie in der Mitgliederkartei (%(count)s)"
+msgstr "Same name as in the member register (%(count)s)"
+
+msgid "Diese Helfer sind noch nicht verknüpft. Haken setzen, damit ihre Daten künftig aus der Mitgliederkartei kommen."
+msgstr "These helpers are not linked yet. Tick them so their data comes from the member register from now on."
+
+msgid "Alle Personen der Mitgliederkartei stehen schon in der Kartei."
+msgstr "Everybody in the member register is already in the card index."
+
+msgid "Mitglieder der Gruppe sind schon verknüpft."
+msgstr "Members of the group are linked already."

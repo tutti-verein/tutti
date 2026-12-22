@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the relations, minors and guardians of the member records (#716).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Beziehungen"
+msgstr "Relations"
+
+msgid "Wähle eine Person oder lege eine neue an."
+msgstr "Choose a person or create a new one."
+
+msgid "Beziehung hinzugefügt."
+msgstr "Relation added."
+
+msgid "Beziehung entfernt."
+msgstr "Relation removed."
+
+msgid "Bitte wähle eine Beziehungsart."
+msgstr "Please choose a relation kind."
+
+msgid "Bitte wähle eine Person."
+msgstr "Please choose a person."
+
+msgid "Diese Beziehungsart ist archiviert."
+msgstr "This relation kind is archived."
+
+msgid "Unbekannte Seite der Beziehung."
+msgstr "Unknown side of the relation."
+
+msgid "Eine Person kann nicht mit sich selbst verbunden werden."
+msgstr "A person cannot be related to themselves."
+
+msgid "Diese Beziehung gibt es schon."
+msgstr "This relation already exists."
+
+msgid "Höchstens %(max)d Beziehungen je Person."
+msgstr "At most %(max)d relations per person."
+
+msgid "Beziehung hinzufügen"
+msgstr "Add relation"
+
+msgid "Name oder Nummer"
+msgstr "Name or number"
+
+msgid "Neue Person (extern) anlegen"
+msgstr "Create a new person (external)"
+
+msgid "Keine passende Person gefunden."
+msgstr "No matching person found."
+
+msgid "Was ist die andere Person für %(name)s?"
+msgstr "What is the other person to %(name)s?"
+
+msgid "Neue externe Person"
+msgstr "New external person"
+
+msgid "Nur ausfüllen, wenn oben „Neue Person“ steht. Sie bekommt den Status „Extern“ und zählt nicht als Mitglied."
+msgstr "Fill in only if “Create a new person” is chosen above. They get the status “Extern” and do not count as a member."
+
+msgid "Nummer oder Adresse"
+msgstr "Number or address"
+
+msgid "Beziehung entfernen"
+msgstr "Remove relation"
+
+msgid "Die Beziehung wirklich entfernen? Die Person bleibt in der Kartei."
+msgstr "Really remove the relation? The person stays in the card index."
+
+msgid "Person wählen"
+msgstr "Choose person"
+
+msgid "Ich"
+msgstr "Me"
+
+msgid "Daten von %(name)s"
+msgstr "Data of %(name)s"
+
+msgid "Du pflegst diese Daten als erziehungsberechtigte Person, solange das Kind minderjährig ist und sich nicht selbst angemeldet hat. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage."
+msgstr "You keep this data up to date as a guardian, as long as the child is a minor and has not logged in themselves. The member keeper sees that you changed something. Everything else, such as name, birth date and status, the member keeper changes on request."
+
+msgid "Nur Minderjährige ohne Erziehungsberechtigte"
+msgstr "Only minors without a guardian"
+
+msgid "Minderjährig, ohne Erziehungsberechtigte"
+msgstr "Minor, without a guardian"
+
+msgid "ohne Erziehungsberechtigte"
+msgstr "no guardian"
+
+msgid "Diese Person ist minderjährig und hat keine erziehungsberechtigte Person eingetragen."
+msgstr "This person is a minor and has no guardian entered."
+
+msgid "extern"
+msgstr "external"
+
+msgid "erziehungsberechtigt"
+msgstr "guardian"
+
+msgid "Beziehung zu %(name)s entfernen"
+msgstr "Remove relation to %(name)s"
+
+msgid "Noch keine Beziehungen eingetragen."
+msgstr "No relations entered yet."
+
+msgid "minderjährig"
+msgstr "minor"
+
+msgid "Name von der anderen Seite (optional)"
+msgstr "Name from the other side (optional)"
+
+msgid "Der Name oben sagt, was Person A für Person B ist („Elternteil“), dieser, was B für A ist („Kind“). Leer heißt: beide Seiten heißen gleich („Geschwister“)."
+msgstr "The name above says what person A is to person B (“Parent”), this one what B is to A (“Child”). Empty means both sides carry the same name (“Siblings”)."
+
+msgid "Person A ist erziehungsberechtigt"
+msgstr "Person A is guardian"
+
+msgid "Wer erziehungsberechtigt ist, pflegt die Daten eines minderjährigen Kindes ohne eigene Anmeldung unter „Meine Daten“."
+msgstr "A guardian keeps the data of a minor child without a login of their own up to date under “My data”."
+
+msgid "Nur eine Beziehungsart hat einen Gegennamen und die Erziehungsberechtigung."
+msgstr "Only a relation kind has a reverse name and the guardian flag."

@@ -28,6 +28,7 @@ and the sentence to sign (``confirmation_sentence``).
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -41,7 +42,7 @@ from tutti.filestore import FileStore
 from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind, counted_label
-from tutti.loans.service import loan_in_group
+from tutti.loans.service import LoanError, loan_in_group, return_loan
 from tutti.loans.slip_settings import slip_settings
 from tutti.loans.terms import slip_terms
 from tutti.models import Loan, User
@@ -206,6 +207,7 @@ def same_handover(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
         Loan.recipient_name == loan.recipient_name,
         Loan.recipient_contact.is_not_distinct_from(loan.recipient_contact),
         Loan.recipient_membership_id.is_not_distinct_from(loan.recipient_membership_id),
+        Loan.recipient_register_person_id.is_not_distinct_from(loan.recipient_register_person_id),
         Loan.issued_by_id.is_not_distinct_from(loan.issued_by_id),
     )
 
@@ -317,6 +319,62 @@ def open_handover(db: Session, ctx: GroupContext, loan: Loan) -> list[Loan]:
     """
     query = open_in_handover(ctx, loan).order_by(Loan.created_at, Loan.id).limit(MAX_LINES)
     return list(db.scalars(query))
+
+
+@dataclass(frozen=True)
+class HandoverLine:
+    """One object of a handover to take back, with its own state (#925)."""
+
+    loan_id: uuid.UUID
+    condition: str | None = None
+    quantity: int | None = None
+
+
+def return_handover(
+    db: Session,
+    ctx: GroupContext,
+    loan: Loan,
+    lines: Sequence[HandoverLine],
+    *,
+    returned_on: date | None,
+    note: str | None,
+) -> list[Loan]:
+    """Takes back the chosen objects of a handover, each with its own state.
+
+    Web page and API call this. Only loans still open in the handover count, any other id is
+    ignored. Each loan is locked on its own, like the single return, so a parallel return cannot
+    pass twice. The caller commits, or rolls back on an error.
+
+    :param db: Database session.
+    :param ctx: Group context of the lending group.
+    :param loan: The loan the slip was printed for; it may be taken back already.
+    :param lines: Objects to take back with state at return and units (all when empty).
+    :param returned_on: Day of return, today when ``None``.
+    :param note: Free text, added to every loan taken back.
+    :return: The loans taken back, in the order they were made; after a partial return the new
+        closed loan with the units that came back.
+    :raises LoanError: when no line names an open loan of the handover, or a return is refused.
+    """
+    wanted = {line.loan_id: line for line in lines}
+    chosen = [entry for entry in open_handover(db, ctx, loan) if entry.id in wanted]
+    if not chosen:
+        raise LoanError(_("Wähle mindestens eine Zeile."))
+    taken = []
+    for entry in chosen:
+        locked, _kind = loan_in_group(db, ctx, entry.id)
+        line = wanted[entry.id]
+        taken.append(
+            return_loan(
+                db,
+                ctx,
+                locked,
+                returned_on=returned_on,
+                condition=line.condition,
+                note=note,
+                quantity=line.quantity,
+            )
+        )
+    return taken
 
 
 def return_url(base_url: str, ctx: GroupContext, loan: Loan) -> str:

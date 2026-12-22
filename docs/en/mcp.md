@@ -156,8 +156,9 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 
 | Tool | Purpose |
 |---|---|
-| `list_groups` | The member's name and their groups with roles (`role_names`), turned-on modules, and permissions, the entry point |
+| `list_groups` | The member's name and their groups with id, roles (`role_names`), turned-on modules, and permissions, the entry point |
 | `search_score_sets` | Search sets of sheet music (typo-tolerant) |
+| `get_music_overview` | Start page of the Noten module as data: figures, charts and hints (score sets with gaps, overdue loans with the recipient only with `noten.ausleihen`, next setlists) |
 | `get_score_set` | One set of sheet music with parts, comments, instrumentation, loan, and the links to publisher page and recording |
 | `update_score_set` | Enter or correct the details of a set of sheet music: title, composer, arranger, publisher, genre, GEMA work number, duration, tempo, time signature, key, difficulty, tags, archive number, storage location, publisher page, recording (links with `http` or `https`). Only passed fields change, empty text deletes. The work details apply to all sets of sheet music of the same piece in the account (archive number, storage location, and the links only for this set), purchase data stays unchanged (needs `noten.schreiben`) |
 | `list_setlists` | Setlists of a group, optionally only one type (`type_name`) |
@@ -181,8 +182,18 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `delete_score_set` | Delete a score set with its parts and comments for good; 409 while a setlist contains it or it is lent; the dry run names it (needs `noten.schreiben`) |
 | `add_score_comment` | Comment on a score set, any member may; dry run first |
 | `delete_score_comment` | Delete a comment, allowed for its author or with `noten.schreiben`; the dry run names it |
+| `get_setlist_share` | Show the public link of a setlist: address, last valid day, recordings yes/no (needs `noten.schreiben`) |
+| `share_setlist` | Create a public link for a setlist, an earlier link stops working at once; dry run first (needs `noten.schreiben`) |
+| `revoke_setlist_share` | Revoke the public link of a setlist; dry run first (needs `noten.schreiben`) |
+| `list_handover` | What of a handover (the objects of one slip) is still out |
+| `return_handover` | Take back several objects of a handover at once, each with its own condition; dry run first |
+| `list_export_parts` | Parts of the group the member may export on their own (core and modules, by setup and read right) |
+| `list_module_exports` | Exports of one part with state, size and expiry; the ZIP is downloaded in the app under Administration → Export |
+| `start_module_export` | Start the export of one part in the background; dry run first, one export per part runs at a time |
 | `list_score_events` | History of a score set, newest first, 25 per page (needs `noten.schreiben`) |
 | `add_score_event` | Add a correction note to the history of a score set; dry run first (needs `noten.schreiben`) |
+| `list_history_events` | History of a setlist, project, task or committee object (meeting, rubric, template, seat, office), newest first, 25 per page (needs the right to read the history of the object) |
+| `add_history_correction` | Add a correction note to the history of one of these objects; dry run first (needs the right to write in the object) |
 | `update_score_file` | Change instrument, tuning and part of a stored file without touching the PDF; dry run first (needs `noten.schreiben`) |
 | `delete_score_file` | Delete a part (PDF) of a score set for good; the dry run names it (needs `noten.schreiben`) |
 | `set_score_lineup` | Replace the lineup of a score set (complete list, empty removes it) and recalculate its status; dry run first (needs `noten.schreiben`) |
@@ -198,13 +209,14 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `delete_import` | Delete an import job with its file, score sets made from it stay; 409 while it runs; the dry run names it (needs `import.verwenden`) |
 | `delete_setlist` | Delete a setlist or folder with all its entries for good, the pieces stay in the archive; the dry run names it (needs `noten.schreiben`) |
 | `list_loans` | Open (or returned) loans of sets of sheet music and inventory |
-| `lend` | Lend a set of sheet music or inventory item |
-| `extend_loan` | Change the return date of an open loan |
-| `return_loan` | Take back a loan |
+| `lend` | Lend a set of sheet music or inventory item. A dry run (`dry_run`) by default, it names the object and what would be entered; lending happens only with `dry_run=false` (needs `noten.ausleihen` or `inventar.ausgeben`) |
+| `extend_loan` | Change the return date of an open loan. The dry run shows the loan and the new date, it is changed only with `dry_run=false` |
+| `return_loan` | Take back a loan. The dry run shows the loan and what would be entered, it is taken back only with `dry_run=false` |
 | `search_inventory` | Search the inventory, including shared items of other groups |
+| `get_inventory_overview` | Start page of the inventory as data: items per area, with the permission figures, charts and hints (overdue issues with `inventar.ausgeben`, due inspections with `inventar.schreiben`) |
 | `get_inventory_item` | One item with condition, loan, next inspection, and parts of a set |
 | `list_maintenance` | Due and overdue inspections, items in repair, costs of the year |
-| `record_maintenance` | Enter maintenance, repair, or inspection |
+| `record_maintenance` | Enter maintenance, repair, or inspection. The dry run names the item and the entry, it is written only with `dry_run=false` (needs `inventar.schreiben`) |
 | `update_maintenance` | Change a maintenance entry, for example complete a repair |
 | `find_inventory_item_by_number` | Find an item by the inventory number on its label (case does not matter) |
 | `create_inventory_item`, `update_inventory_item` | Create or change an item; maker, model, location, and sizes must be on the lists. A dry run by default (needs `inventar.schreiben`) |
@@ -229,6 +241,7 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `list_inventory_shares`, `set_inventory_share`, `delete_inventory_share` | Read, set (id of the receiving group), or take back grants to other groups of the account. Dry run first (needs `inventar.freigeben`) |
 | `list_value_lists`, `set_value_list`, `list_shops`, `set_shops` | Read or replace the lists of makers, models, locations, and the shop list; the dry run shows what is added and removed |
 | `get_loan_terms`, `set_loan_terms`, `get_slip_settings`, `set_slip_settings` | Read or change the loan terms per area and the lines to sign on the slip; dry run first |
+| `get_organisation_overview` | Start page of the Organization as data: figures and charts of tasks and projects |
 | `list_projects` | Projects and events of the Organization with status, event days, progress, and next milestone (search, kind, status) |
 | `get_project` | One project in compact form: work packages with their tasks, tasks without a package, milestones, checklists with items and status |
 | `list_open_tasks` | Open tasks of all running projects, filter by responsible person (part of the name, membership, or `-` for nobody), project, and "overdue" |
@@ -244,6 +257,8 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `create_project_template`, `update_project_template`, `delete_project_template` | Create, replace or delete a template from a whole document; replace and delete by name or UUID (needs `organisation.vorlagen`). A dry run that names the template and its number of entries |
 | `get_project_timeline` | Read the schedule with computed periods, dependencies and event days |
 | `get_project_info_sheet`, `set_project_info_sheet` | Read and write the info sheet for helpers (needs `organisation.schichten`); writing replaces the whole sheet, read it first. A dry run |
+| `reset_project_info_sheet` | Drop the own texts of the info sheet of a project, so it uses the default texts of the group again (needs `organisation.schichten`). A dry run by default |
+| `list_print_templates`, `set_print_template`, `reset_print_template` | Read and save the default texts of the group for printed sheets (replaces all texts of the kind, read first) and bring back the built-in texts (needs `organisation.schichten`). Writing as a dry run |
 | `get_project_review`, `set_project_review` | Read and write the review of a project, an empty text removes it. A dry run |
 | `list_project_people`, `list_shift_plan_people` | Persons responsible in a project with their `person_key` (for templates) and the persons of the shift plan with their duties and overlaps |
 | `list_project_contacts`, `add_project_contact` | Read the contacts of a project and link a contact of the group with a role. A dry run |
@@ -290,6 +305,7 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `update_work_package`, `delete_work_package` | Change or delete a work package of a project, with `project_id` (need `organisation.schreiben`). A dry run |
 | `get_feedback` | Feedback of a project with category, importance, status, phase, author, merged entries and the change of a template; filters by category, status, author (name) and text. `scope` says whether the list holds all entries or only the own ones |
 | `add_feedback` | Note one or several points as feedback on a project, with category and importance, e.g. dictated after the fête. A dry run by default; a point the member already noted with the same text is listed under `existing` and not created twice |
+| `unmerge_feedback` | List a merged feedback entry on its own again. A dry run by default (needs `organisation.feedback` or the project lead) |
 | `evaluate_feedback` | Evaluate feedback: set status (`adopt` = carry into the template, `later`, `rejected`, `done`), category and importance of several entries and merge entries that say the same. A dry run by default (needs `organisation.feedback` or the project lead) |
 | `apply_feedback_to_template` | Carry an entry with status `adopt` into a template: a new task, a new checklist item or a task moved to other days. Only the preview by default (needs `organisation.feedback` or the project lead); with `dry_run=false` the template changes and the entry turns `done` (additionally needs `organisation.vorlagen`) |
 | `list_meetings` | Meetings of the committee with day, place, status, number of items and of open tasks, filter year and status (needs `ausschuss.lesen`) |
@@ -312,13 +328,14 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `get_committee_info`, `get_committee_overview`, `list_linkable_projects` | Is the committee on?, overview (next meeting, tasks, invitations, birthdays, last minutes, drafts) and projects of the organisation to link (needs `organisation.lesen`) |
 | `list_committee_appointments`, `create_committee_appointment`, `update_committee_appointment`, `delete_committee_appointment` | Read, create, change, delete the dates and invitations of the committee. Writing tools are a dry run by default (needs `ausschuss.schreiben`) |
 | `list_committee_birthdays`, `create_committee_birthday`, `update_committee_birthday`, `delete_committee_birthday` | Read, create, change, delete birthdays (gift, serenade, visitors), dry run by default |
+| `list_committee_register_birthdays`, `take_committee_birthday_from_register` | List the round birthdays of the member records and take one over into the birthdays of the committee (also needs `mitglieder.lesen`), dry run by default |
 | `update_committee_decision`, `delete_committee_decision`, `list_decision_links`, `link_decision_to_project`, `unlink_decision_from_project` | Change or delete a decision (open minutes only, `409` otherwise) and link it to projects of the organisation; dry run by default. Adopting a change of the statute stays locked |
 | `delete_committee_task`, `hand_over_committee_task` | Delete a task of a meeting or hand it over to a project of the organisation (also needs `organisation.schreiben`), dry run by default |
 | `list_my_committee_tasks`, `update_my_committee_task` | Read the own tasks from the minutes, set status and note (needs `ausschuss.eigene`) |
 | `get_committee_topic`, `update_committee_topic`, `delete_committee_topic` | Read a topic of the topic store with its course, change it, delete it, dry run by default |
 | `delete_committee_item`, `list_item_links`, `link_item_to_project`, `unlink_item_from_project`, `get_item_project_status`, `take_over_project_status` | Delete an agenda item; link projects to it, read their state and take it over as text into the result (no resolution), dry run by default |
 | `get_committee_document`, `delete_committee_document` | Read the data of a document or link of a meeting, delete a document (uploading and downloading is not possible through the assistant) |
-| `list_committee_offices`, `create_committee_office`, `update_committee_office`, `delete_committee_office`, `create_default_committee_offices`, `get_committee_office_hints`, `list_committee_office_history` | Read or maintain the offices, the usual offices, the hints on the occupation and the chronicle, dry run by default (needs `ausschuss.vorlagen`); offices grant no rights |
+| `list_committee_offices`, `create_committee_office`, `update_committee_office`, `delete_committee_office`, `create_default_committee_offices`, `get_committee_office_hints`, `list_committee_office_history`, `order_committee_offices` | Read or maintain the offices, the usual offices, the hints on the occupation and the chronicle, dry run by default (needs `ausschuss.vorlagen`); offices grant no rights |
 | `list_committee_seats`, `get_committee_seat`, `create_committee_seat`, `update_committee_seat`, `delete_committee_seat`, `order_committee_seats` | Read and maintain the line-up of the committee, dry run by default (needs `ausschuss.vorlagen`) |
 | `list_committee_rubrics`, `get_committee_rubric`, `create_committee_rubric`, `update_committee_rubric`, `delete_committee_rubric`, `create_default_committee_rubrics`, `order_committee_rubrics` | Read and maintain the rubrics of the agenda, dry run by default (needs `ausschuss.vorlagen`) |
 | `list_committee_templates`, `get_committee_template`, `create_committee_template`, `update_committee_template`, `copy_committee_template`, `delete_committee_template`, `create_general_assembly_template` | Read and maintain meeting templates, also the template of the general meeting, dry run by default (needs `ausschuss.vorlagen`) |
@@ -331,16 +348,23 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `cancel_meeting`, `reinstate_meeting`, `save_meeting_as_template` | Cancel a meeting, plan it again, save its structure as a template (`ausschuss.vorlagen`). A dry run by default |
 | `delete_meeting` | Delete a meeting with its items, decisions, tasks and documents for good (needs `ausschuss.freigeben`, not for closed minutes). A dry run by default that names what would go |
 | `order_meeting`, `set_attendances`, `set_my_attendance` | Order of sections and items, the whole attendance list (names resolved over the line-up, the dry run names added, changed and removed people), the own answer to the invitation. A dry run by default |
+| `add_meeting_section`, `delete_meeting_section` | Add a rubric to the agenda of a meeting (id or name) or remove a section (id or name, not with items). A dry run by default |
 | `set_meeting_status` | Take the minutes one step: `planned`, `running`, `review` (stays a draft). Closing, signing and reopening stay locked. A dry run by default |
-| `list_assemblies`, `get_assembly`, `get_assembly_preparation`, `get_elections_due` | General meetings as a member sees them, the preparation for the committee (periods, warnings, offices to elect), elections due by a cut-off day |
+| `list_assemblies`, `get_assembly`, `get_assembly_preparation`, `get_assembly_invitation`, `get_elections_due` | General meetings as a member sees them, the preparation for the committee (periods, warnings, offices to elect), the invitation as data and finished text, elections due by a cut-off day |
 | `list_elections`, `create_election`, `prepare_elections`, `update_election`, `delete_election` | Read, note, prepare empty rows for, change and delete election results of a general meeting. A dry run by default; a member takes a result over into the line-up |
+| `get_register_info` | Are the member records on? Reports the module and the scope of the card index (`scope` = `account`: the card index belongs to the club, every group with the module on shows the same one); needs `mitglieder.lesen`, answers 404 when the module is off |
+| `list_register_fields` | Reads the custom fields of the master sheet (#716): name, kind, options, visibility and number of values; fields for editors only are listed only with `mitglieder.bearbeiten` or `.einrichten`. Also `create_register_field`, `update_register_field`, `delete_register_field`, `reorder_register_fields` (`mitglieder.einrichten`, dry run), `set_register_field_values` (sets the values of a person, `mitglieder.bearbeiten`, dry run), `delete_register_person_photo` and `delete_my_register_photo`; showing and uploading a photo is not possible (binary answer, upload) |
+| `list_register_relations` | Reads the relations of a person (#716): name of the other person, what they are to this person, whether they are external or guardian. Also `add_register_relation` (to a person of the card index or to a new external person with the status "Extern", `mitglieder.bearbeiten`, dry run), `remove_register_relation` (dry run) and `list_my_register_people` (the entries you maintain under "My data", your own and minor children); the "my entry" tools take the parameter `person` for them |
 | `list_accounts`, `get_account_stats` | Accounts the member owns, with groups and counters against the limits, and the statistics of all groups of an account with the history of the last 90 days (owners only) |
 | `list_account_exports`, `start_account_export` | List the exports of an account, or start an export in the background, a dry run by default, `409` while an export runs. The owner downloads the ZIP file in Tutti, not through MCP |
-| `list_members`, `list_roles`, `list_permissions`, `list_role_log` | Members with their roles, roles with permissions and number of holders, the permissions that can be granted and the change log, read only (needs the right to manage roles). Only a person changes roles and rights in Tutti, the API refuses every change through MCP with `403` (#865) |
+| `list_instruments`, `add_instrument`, `update_instrument`, `move_instrument`, `order_instruments`, `add_instrument_synonym`, `delete_instrument_synonym` | Read the group's shared instrument list (register, synonyms of the account and standard synonyms) and maintain it (#920): add an instrument, change the register, move it, set the order, add and delete synonyms of the own account. Needs `noten.schreiben`. Only groups of an installation with a single account change the list itself (`403` otherwise); renaming and deleting instruments stays with the app admin in Tutti. No tool deletes standard synonyms |
+| `list_members`, `list_roles`, `list_permissions`, `list_role_log` | Members with their roles, roles with permissions and number of holders, the permissions that can be granted and the change log, read only (needs the right to manage roles). Only a person changes roles and rights in Tutti, the API refuses every change through MCP with `403` (#865). So does taking in and removing members, giving and taking single roles and leaving the group (#919): there are no tools for them |
 | `get_overview`, `set_overview_preferences`, `reset_overview_preferences` | The start page of a group as the member sees it, set or reset the own order and hidden tiles, a dry run by default |
 | `list_my_tasks` | The own open tasks from all modules of a group, by due day |
 | `get_my_calendar`, `set_calendar_kinds`, `delete_my_calendar`, `delete_my_avatar` | State of the calendar link (never the link itself), change the chosen entries, delete the link, remove the own profile picture, a dry run by default. The member makes the secret link in Tutti, it never goes to an assistant |
+| `get_my_settings`, `update_my_settings`, `set_my_start_group`, `list_my_instruments`, `add_my_instrument`, `remove_my_instrument`, `set_my_score_columns`, `set_my_folder_recordings` | Personal settings of the member: accent color, color mode and language of the web pages, start group, own instruments (with the list to choose from, no right for the score archive needed), columns of the sheet music overview and recordings in "My folder", a dry run by default |
 | `set_module_order`, `reset_module_order`, `get_usage` | Set or reset the order of the modules of a group (a dry run by default) and read the counters of the account against the limits (needs `gruppe.verwalten`) |
+| `get_group_settings`, `update_group_settings`, `set_group_slug`, `set_group_modules`, `delete_group_logo`, `delete_group_heading_font` | Read and change the settings of the group as under Administration → General (#918): name and print design, short name (the old address keeps redirecting, then pass the new `slug` as `group`), switch modules on and off, remove logo and heading font. Changes are a dry run by default, writing happens with `dry_run=false` (needs `gruppe.verwalten`). Only Tutti itself can upload a logo or a heading font |
 | `get_statistics` | Statistics of a group (needs `gruppe.verwalten` or a write right in a module that is switched on, then returns only the figures of those modules) |
 | `describe_api` | Routes of the API below a group with method, path, parameters, and JSON schema |
 | `call_api` | Call any JSON route below a group, the way to everything that has no tool of its own |

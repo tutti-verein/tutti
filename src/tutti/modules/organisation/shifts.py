@@ -64,7 +64,7 @@ from tutti.modules.organisation.blueprint import (
     day_of,
     offset_of,
 )
-from tutti.modules.organisation.helpers import PersonRow, member_names, people
+from tutti.modules.organisation.helpers import member_names, people, person_rows
 from tutti.modules.organisation.service import (
     CLOSED_STATUSES,
     MAX_NAME,
@@ -1446,21 +1446,13 @@ def _names(
     ids = list(set(person_ids))
     if not ids:
         return {}
-    members = member_names(db, group)
     found = db.scalars(
         select(PlanningPerson).where(
             PlanningPerson.id.in_(ids), PlanningPerson.group_id == group.id
         )
     )
-    return {
-        person.id: (
-            PersonRow(
-                person, members.get(person.membership_id) if person.membership_id else None
-            ).name,
-            person.membership_id,
-        )
-        for person in found
-    }
+    rows = person_rows(db, group, found)
+    return {row.person.id: (row.name, row.person.membership_id) for row in rows}
 
 
 def person_names(

@@ -1,0 +1,36 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+CPU-based autoscaling of the web instances and, without KEDA, of the worker. Needs the metrics
+server in the cluster and CPU requests on the pods (values.yaml sets them).
+*/ -}}
+{{- range $component := list "web" "worker" }}
+{{- $values := index $.Values $component }}
+{{- $active := $values.autoscaling.enabled }}
+{{- if eq $component "worker" }}
+{{- $active = and $active $.Values.worker.enabled }}
+{{- end }}
+{{- if $active }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "tutti.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "tutti.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "tutti.fullname" $ }}-{{ $component }}
+  minReplicas: {{ $values.autoscaling.minReplicas }}
+  maxReplicas: {{ $values.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $values.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}

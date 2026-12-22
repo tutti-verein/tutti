@@ -3,6 +3,7 @@
 
 import uuid
 from datetime import date, time
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,14 +25,19 @@ from tutti.models import (
     AccountExport,
     AttachmentKind,
     BylawKind,
+    ChangeGroup,
     CommitteeDecisionLink,
     CommitteeItemLink,
     CommitteeMeetingVersion,
+    ContactKind,
     ExportState,
+    FieldKind,
     FolderExport,
     FolderExportFormat,
     Group,
     GroupRole,
+    HonourBasis,
+    HonourState,
     ImportJob,
     Instrument,
     InstrumentSynonym,
@@ -53,6 +59,21 @@ from tutti.models import (
     PlanningReservation,
     QuotaProfile,
     RecipientKind,
+    RegisterBankAccount,
+    RegisterChangeNotice,
+    RegisterContact,
+    RegisterFeeKind,
+    RegisterField,
+    RegisterHonour,
+    RegisterPerson,
+    RegisterPersonFee,
+    RegisterPersonHonour,
+    RegisterPersonQualification,
+    RegisterRelation,
+    RegisterSettings,
+    RegisterStatusPeriod,
+    RegisterTeacher,
+    RegisterValue,
     Role,
     ScoreFile,
     ScoreFileRole,
@@ -66,6 +87,7 @@ from tutti.models import (
     SetlistTemplate,
     ShareLevel,
     ShiftRoleKind,
+    ValueKind,
 )
 from tutti.modules.ausschuss import bylaws as committee_bylaws
 from tutti.modules.ausschuss.appointments import AppointmentValues as CommitteeAppointmentValues
@@ -134,8 +156,22 @@ from tutti.modules.organisation.shifts import (
 # "field" names a field with suggestions, the values come from the group of the path; "type_path"
 # names a fixed object type of the inventory; "scope" a scope of loan terms that every group with
 # the module has (#419); "kind" a kind of list of makers, models or locations (#490); "print_kind"
-# a kind of printed sheet and "side" a side of its preview (#607)
+# a kind of printed sheet and "side" a side of its preview (#607); "module" a module key of the
+# export of one module (#924); "value_id" a value of the card
+# index and "person_id" a person of it, which belong to the account that all groups of the world
+# share, "period_id" a status period of that person and "period_kind" the history it belongs to
+# (#710, #711, #712; the foreign account is covered in test_register_values_api.py and
+# test_register_people_api.py and test_register_periods_api.py), "own_contact_id" a contact of that
+# person and "notice_id" a change notice of it (#715, covered in test_register_own.py), "field_id" a
+# custom field of the card index (#716, covered in test_register_fields.py), "relation_id" a
+# relation of that person (#716, covered in test_register_relations.py), "honour_id" an honour of
+# the catalogue and "honour_entry_id" an honour of a person (#717, covered in
+# test_register_honours.py) and "qualification_entry_id" a qualification of a person (#718, covered
+# in test_register_qualifications.py), "fee_kind_id" a fee kind and "fee_id" a fee of a person
+# (#719, covered in test_register_fees.py), "list_kind" a list of the card index (#723, covered in
+# test_register_lists.py)
 GLOBAL_PARAMETERS = {
+    "module",
     "instrument_id",
     "synonym_id",
     "page",
@@ -143,8 +179,22 @@ GLOBAL_PARAMETERS = {
     "type_path",
     "scope",
     "kind",
+    "list_kind",
     "print_kind",
     "side",
+    "value_id",
+    "person_id",
+    "field_id",
+    "relation_id",
+    "honour_id",
+    "honour_entry_id",
+    "qualification_entry_id",
+    "fee_kind_id",
+    "fee_id",
+    "period_id",
+    "period_kind",
+    "own_contact_id",
+    "notice_id",
 }
 
 # Bytes of the stored files of the sample photo; the routes send them as they are
@@ -216,6 +266,88 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     role = GroupRole(group_id=foreign.id, name="Fremde Rolle")
     db.add(role)
     db.flush()
+    # A value of the card index of the account (#710); the groups of the world share one account
+    register_value = RegisterValue(
+        account_id=foreign.account_id, kind=ValueKind.STATUS, name="Fremder Status"
+    )
+    db.add(register_value)
+    register_person = RegisterPerson(
+        account_id=foreign.account_id, member_number="1", last_name="Fremd"
+    )
+    db.add(register_person)
+    db.flush()
+    register_period = RegisterStatusPeriod(
+        person_id=register_person.id, value_id=register_value.id, valid_from=date(2020, 1, 1)
+    )
+    db.add(register_period)
+    register_contact = RegisterContact(
+        person_id=register_person.id, kind=ContactKind.EMAIL, value="fremd@beispiel.example"
+    )
+    register_notice = RegisterChangeNotice(
+        account_id=foreign.account_id, person_id=register_person.id, part=ChangeGroup.ADDRESS
+    )
+    register_field = RegisterField(
+        account_id=foreign.account_id, name="Fremdes Feld", kind=FieldKind.TEXT, position=0
+    )
+    register_other = RegisterPerson(
+        account_id=foreign.account_id, member_number="2", first_name="Fritz", last_name="Fremd"
+    )
+    db.add(register_other)
+    db.flush()
+    register_relation = RegisterRelation(
+        account_id=foreign.account_id,
+        person_a_id=register_other.id,
+        kind_value_id=register_value.id,
+        person_b_id=register_person.id,
+    )
+    register_honour = RegisterHonour(
+        account_id=foreign.account_id, name="Fremde Ehrung", basis=HonourBasis.NONE
+    )
+    db.add(register_honour)
+    db.flush()
+    register_entry = RegisterPersonHonour(
+        account_id=foreign.account_id,
+        person_id=register_person.id,
+        honour_id=register_honour.id,
+        state=HonourState.AWARDED,
+        year=2020,
+        awarded_on=date(2020, 5, 1),
+    )
+    register_qualification = RegisterPersonQualification(
+        account_id=foreign.account_id,
+        person_id=register_person.id,
+        kind_value_id=register_value.id,
+        obtained_on=date(2020, 5, 1),
+    )
+    db.add_all(
+        [
+            register_contact,
+            register_notice,
+            register_field,
+            register_relation,
+            register_entry,
+            register_qualification,
+        ]
+    )
+    db.add(RegisterTeacher(person_id=register_person.id, account_id=foreign.account_id))
+    register_fee_kind = RegisterFeeKind(
+        account_id=foreign.account_id, name="Fremder Beitrag", amount=Decimal("10.00")
+    )
+    db.add(register_fee_kind)
+    db.flush()
+    register_fee = RegisterPersonFee(
+        account_id=foreign.account_id,
+        person_id=register_person.id,
+        fee_kind_id=register_fee_kind.id,
+        valid_from=date(2020, 1, 1),
+    )
+    db.add_all(
+        [
+            register_fee,
+            RegisterBankAccount(person_id=register_person.id, account_id=foreign.account_id),
+            RegisterSettings(account_id=foreign.account_id, creditor_id=""),
+        ]
+    )
     db.add_all([own_instrument, piece, score_set, comment, score_file, setlist, import_job, role])
     db.flush()
     setlist_template = SetlistTemplate(
@@ -529,11 +661,25 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "type_path": "instruments",
         "scope": "noten",
         "kind": "location",
+        "list_kind": "address",
         "print_kind": "info_sheet",
         "side": "front",
         "member_instrument_id": str(own_instrument.id),
         "membership_id": str(membership.id),
         "role_id": str(role.id),
+        "value_id": str(register_value.id),
+        "person_id": str(register_person.id),
+        "period_id": str(register_period.id),
+        "period_kind": "status",
+        "own_contact_id": str(register_contact.id),
+        "notice_id": str(register_notice.id),
+        "field_id": str(register_field.id),
+        "relation_id": str(register_relation.id),
+        "honour_id": str(register_honour.id),
+        "honour_entry_id": str(register_entry.id),
+        "qualification_entry_id": str(register_qualification.id),
+        "fee_kind_id": str(register_fee_kind.id),
+        "fee_id": str(register_fee.id),
         "account_id": str(foreign.account_id),
         "piece_id": str(piece.id),
         "profile_id": str(profile.id),
@@ -554,6 +700,8 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "attachment_id": str(attachment.id),
         "export_id": str(folder_export.id),
         "module_export_id": str(module_export.id),
+        # The module of that sample export; the API routes of the export name it in the path (#924)
+        "module": module_export.module_key,
         "project_id": str(project.id),
         "package_id": str(package.id),
         "task_id": str(task.id),
@@ -585,6 +733,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "office_id": str(committee_office.id),
         "meeting_id": str(committee_meeting.id),
         "committee_item_id": str(committee_item.id),
+        "section_id": str(committee_section.id),
         "committee_item_link_id": str(committee_item_link.id),
         "committee_decision_link_id": str(committee_decision_link.id),
         "decision_id": str(committee_decision.id),

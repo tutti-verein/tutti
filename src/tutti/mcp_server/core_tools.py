@@ -77,7 +77,8 @@ def compact_member(member: dict[str, Any], roles: dict[str, str]) -> dict[str, A
 
     :param member: A member (``MemberOut``).
     :param roles: Role names by role id.
-    :return: Membership id, name, e-mail and the roles as ids and names.
+    :return: Membership id, name, e-mail and the roles as ids and names, and which of the roles come
+        from a function of the card index (``register_role_ids``).
     """
     return {
         "membership_id": member["id"],
@@ -85,6 +86,7 @@ def compact_member(member: dict[str, Any], roles: dict[str, str]) -> dict[str, A
         "email": member["email"],
         "role_ids": member["role_ids"],
         "roles": [roles.get(role_id, role_id) for role_id in member["role_ids"]],
+        "register_role_ids": member.get("register_role_ids", []),
     }
 
 
@@ -365,6 +367,135 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
             return {"dry_run": True, "written": False, "would_reset": "module order"}
         answer = await call(ctx, group, "DELETE", "/modules/order")
         return {"dry_run": False, "written": True, "modules": answer["modules"]}
+
+    # --- Settings of the group (#918) -------------------------------------------------------
+
+    @server.tool(annotations=READ)
+    async def get_group_settings(ctx: Context, group: GroupArg = None) -> dict[str, Any]:
+        """Get the settings of a group as under Administration → General: name, short name,
+        print design (colors, font, heading font), every module with its state and whether the
+        account includes it, and whether a logo is set (needs gruppe.verwalten)."""
+        return await call(ctx, group, "GET", "/settings")
+
+    @server.tool(annotations=WRITE)
+    async def update_group_settings(
+        ctx: Context,
+        group: GroupArg = None,
+        name: Annotated[
+            str | None, Field(description="New display name, left out: unchanged")
+        ] = None,
+        print_primary_color: Annotated[
+            str | None, Field(description="Primary color of printouts as #rrggbb")
+        ] = None,
+        print_accent_color: Annotated[
+            str | None, Field(description="Accent color of printouts as #rrggbb")
+        ] = None,
+        print_font: Annotated[
+            str | None, Field(description="Key of the print font, see print_fonts of the settings")
+        ] = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Change name and print design of a group (needs gruppe.verwalten). Fields left out stay
+        as they are. Refused with 422 for an empty name, a color that is no #rrggbb or an unknown
+        font. set_group_slug, set_group_modules and the deletion of logo and heading font are
+        separate tools; logo and heading font are uploaded in Tutti itself."""
+        current = await call(ctx, group, "GET", "/settings")
+        body = {
+            "name": current["name"] if name is None else name,
+            "print_primary_color": current["print_primary_color"]
+            if print_primary_color is None
+            else print_primary_color,
+            "print_accent_color": current["print_accent_color"]
+            if print_accent_color is None
+            else print_accent_color,
+            "print_font": current["print_font"] if print_font is None else print_font,
+        }
+        if dry_run:
+            return {"dry_run": True, "written": False, "would_set": body}
+        answer = await call(ctx, group, "PUT", "/settings", body=body)
+        return {"dry_run": False, "written": True, "settings": answer}
+
+    @server.tool(annotations=WRITE)
+    async def set_group_slug(
+        ctx: Context,
+        slug: Annotated[
+            str, Field(description="New short name, normalised like at creation (a-z, 0-9, -)")
+        ],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Change the short name (slug) of a group (needs gruppe.verwalten). The old address keeps
+        redirecting. After it, pass the new slug as group to every tool. Refused with 409 when
+        another group has the name."""
+        if dry_run:
+            current = await call(ctx, group, "GET", "/settings")
+            return {
+                "dry_run": True,
+                "written": False,
+                "current_slug": current["slug"],
+                "would_set_slug": slug,
+            }
+        answer = await call(ctx, group, "PUT", "/settings/slug", body={"slug": slug})
+        return {"dry_run": False, "written": True, "settings": answer}
+
+    @server.tool(annotations=WRITE)
+    async def set_group_modules(
+        ctx: Context,
+        modules: Annotated[
+            list[str],
+            Field(
+                max_length=50,
+                description="Keys of the modules that are on afterwards (see get_group_settings); "
+                "modules left out are switched off, their data stays",
+            ),
+        ],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Switch the modules of a group on or off (needs gruppe.verwalten). Switching a module
+        off only hides it. Refused with 422 for an unknown key and with 403 for a module the
+        account does not include."""
+        if dry_run:
+            current = await call(ctx, group, "GET", "/settings")
+            check_module_keys(modules)
+            now = [module["key"] for module in current["modules"] if module["enabled"]]
+            return {
+                "dry_run": True,
+                "written": False,
+                "enabled_now": now,
+                "would_enable": [key for key in modules if key not in now],
+                "would_disable": [key for key in now if key not in modules],
+            }
+        answer = await call(ctx, group, "PUT", "/settings/modules", body={"modules": modules})
+        return {"dry_run": False, "written": True, "settings": answer}
+
+    @server.tool(annotations=WRITE)
+    async def delete_group_logo(
+        ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> dict[str, Any]:
+        """Remove the logo of a group (needs gruppe.verwalten). Printouts then have no logo. The
+        logo itself is uploaded in Tutti."""
+        current = await call(ctx, group, "GET", "/settings")
+        if dry_run:
+            return {"dry_run": True, "written": False, "would_delete_logo": current["logo_name"]}
+        answer = await call(ctx, group, "DELETE", "/settings/logo")
+        return {"dry_run": False, "written": True, "settings": answer}
+
+    @server.tool(annotations=WRITE)
+    async def delete_group_heading_font(
+        ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> dict[str, Any]:
+        """Remove the heading font of the print design of a group (needs gruppe.verwalten).
+        Printouts use the print font again. The font itself is uploaded in Tutti."""
+        current = await call(ctx, group, "GET", "/settings")
+        if dry_run:
+            return {
+                "dry_run": True,
+                "written": False,
+                "would_delete_heading_font": current["heading_font_name"],
+            }
+        answer = await call(ctx, group, "DELETE", "/settings/heading-font")
+        return {"dry_run": False, "written": True, "settings": answer}
 
     @server.tool(annotations=READ)
     async def get_usage(ctx: Context, group: GroupArg = None) -> dict[str, Any]:

@@ -37,6 +37,7 @@ from tutti.modules.noten.setlists.service import (
     count_missing_durations,
     mark_played,
     reopen,
+    section_durations,
     setlist_rows,
     total_duration,
 )
@@ -472,6 +473,115 @@ def test_detail_page_shows_total_duration(
 
     assert "Gesamtdauer: 3:30" in page
     assert "1 Stück ohne Angabe nicht mitgezählt" in page
+
+
+def build_two_set_setlist(db: Session, group: Group, setlist: Setlist) -> None:
+    """Fills a setlist with an opening piece, "Set 1" (240 s and one gap) and "Set 2" (300 s).
+
+    :param db: Database session of the test.
+    :param group: Group the pieces belong to.
+    :param setlist: Empty setlist to fill.
+    """
+    for title, seconds in [("Opener", 60), ("Marsch", 120), ("Walzer", 120), ("Ohne", None)]:
+        score_set = make_score_set(db, group, title)
+        score_set.piece.duration_seconds = seconds
+        if title == "Marsch":
+            add_piece_entry(db, setlist, make_score_set(db, group, "Zwischen"))
+            add_heading_entry(db, setlist, "Set 1")
+        add_piece_entry(db, setlist, score_set)
+    add_heading_entry(db, setlist, "Set 2")
+    polka = make_score_set(db, group, "Polka")
+    polka.piece.duration_seconds = 300
+    add_piece_entry(db, setlist, polka)
+    add_heading_entry(db, setlist, "Noch nicht importiert: Foo")
+    add_heading_entry(db, setlist, "Zugabe")
+
+
+def test_section_durations_sum_pieces_up_to_the_next_heading(
+    db_session: Session, group: Group, setlist: Setlist
+) -> None:
+    """Each heading sums its pieces, gaps are counted, hint lines and the total stay consistent."""
+    build_two_set_setlist(db_session, group, setlist)
+
+    rows = setlist_rows(setlist)
+    sections = section_durations(rows)
+
+    assert [(s.text, s.duration_seconds, s.missing_durations, s.piece_count) for s in sections] == [
+        (None, 60, 1, 2),
+        ("Set 1", 240, 1, 3),
+        ("Set 2", 300, 0, 1),
+        ("Zugabe", 0, 0, 0),
+    ]
+    assert sections[0].row_index is None
+    assert [rows[s.row_index].text for s in sections[1:]] == ["Set 1", "Set 2", "Zugabe"]
+    assert sum(s.duration_seconds for s in sections) == total_duration(rows)
+    assert sum(s.missing_durations for s in sections) == count_missing_durations(rows)
+
+
+def test_section_durations_are_empty_without_headings(
+    db_session: Session, group: Group, setlist: Setlist
+) -> None:
+    """A setlist without headings has no sections, only the total."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    score_set.piece.duration_seconds = 100
+    add_piece_entry(db_session, setlist, score_set)
+
+    assert section_durations(setlist_rows(setlist)) == []
+
+
+def test_hint_line_inside_a_section_keeps_the_following_pieces_in_it(
+    db_session: Session, group: Group, setlist: Setlist
+) -> None:
+    """A forScore hint line is no section: the pieces after it count for the section before."""
+    add_heading_entry(db_session, setlist, "Set 1")
+    for seconds in (100, 200):
+        score_set = make_score_set(db_session, group, f"Stück {seconds}")
+        score_set.piece.duration_seconds = seconds
+        add_piece_entry(db_session, setlist, score_set)
+        if seconds == 100:
+            add_heading_entry(db_session, setlist, "Nicht im Bestand: Foo")
+
+    sections = section_durations(setlist_rows(setlist))
+
+    assert [(s.text, s.duration_seconds, s.piece_count) for s in sections] == [("Set 1", 300, 2)]
+
+
+def test_played_setlist_sections_come_from_the_snapshot(
+    db_session: Session, group: Group, setlist: Setlist
+) -> None:
+    """Changing a piece after the performance does not change the sections of a played setlist."""
+    add_heading_entry(db_session, setlist, "Set 1")
+    score_set = make_score_set(db_session, group, "Marsch")
+    score_set.piece.duration_seconds = 200
+    add_piece_entry(db_session, setlist, score_set)
+    mark_played(db_session, setlist)
+    score_set.piece.duration_seconds = 999
+    db_session.commit()
+
+    sections = section_durations(setlist_rows(setlist))
+
+    assert [(s.text, s.duration_seconds) for s in sections] == [("Set 1", 200)]
+
+
+def test_detail_page_shows_the_duration_of_each_section(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    member: User,
+    setlist: Setlist,
+) -> None:
+    """The heading shows the section sum and how many pieces it leaves out."""
+    build_two_set_setlist(db_session, group, setlist)
+    log_in(client, member, settings)
+
+    page = client.get(f"/g/beispiel/setlists/{setlist.id}").text
+
+    # "Zugabe" is empty, so only Set 1 and Set 2 show a duration
+    assert page.count('class="nw-section-duration"') == 2
+    assert "4:00 · 1 Stück ohne Dauer" in page
+    assert ">5:00</small>" in page
+    assert "setlist_heading" not in page
 
 
 def test_snapshot_freezes_data_when_set_to_played(

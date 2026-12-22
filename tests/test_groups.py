@@ -282,7 +282,7 @@ def test_member_maintains_own_instruments(
 def test_editor_adds_instrument_and_synonym(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """New instruments go to the end of the list and get synonyms."""
+    """New instruments land at the end of their section and get synonyms."""
     group = make_group(db_session, "beispiel")
     editor = make_user(db_session)
     add_member(db_session, group, editor, Role.EDITOR)
@@ -296,7 +296,8 @@ def test_editor_adds_instrument_and_synonym(
 
     db_session.refresh(instrument)
     assert [entry.synonym for entry in instrument.synonyms] == ["Sousa"]
-    assert instrument.sort_order > 270
+    ebass = db_session.scalar(select(Instrument).where(Instrument.name == "E-Bass"))
+    assert instrument.sort_order == ebass.sort_order + 10
 
 
 def test_duplicate_instrument_and_synonym_are_rejected(

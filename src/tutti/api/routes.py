@@ -27,6 +27,7 @@ from tutti.api.schemas import (
     McpAssistantInfo,
     McpInfo,
     Me,
+    MePatch,
     ModuleInfo,
     OnboardingInfo,
     OnboardingInput,
@@ -43,6 +44,7 @@ from tutti.display_text import shown
 from tutti.groups.roles import held_role_names
 from tutti.groups.routes import avatar_response, remove_own_picture, save_own_picture
 from tutti.groups.service import visible_groups
+from tutti.i18n import SUPPORTED, _
 from tutti.links.service import link_url
 from tutti.mcp_setup import (
     configured_assistants,
@@ -57,6 +59,13 @@ from tutti.onboarding import choose_state, onboarding_status
 from tutti.overview_edit import OverviewNotCustomizable, reset_layout, save_layout
 from tutti.overview_prefs import InvalidOverviewPrefs
 from tutti.palette import accent_by_key
+from tutti.preferences import (
+    COLOR_MODES,
+    InvalidPreferenceError,
+    set_accent,
+    set_color_mode,
+    set_language,
+)
 from tutti.quotas.entitlements import limits_enforced
 from tutti.storage import RejectedUploadError
 
@@ -322,7 +331,8 @@ def me(
     }
     everything = sorted(all_permission_keys())
     groups = []
-    for group in visible_groups(db, user):
+    visible = visible_groups(db, user)
+    for group in visible:
         membership = memberships.get(group.id)
         if user.is_admin:
             held = everything
@@ -334,6 +344,7 @@ def me(
             held = without_assistant_blocked(held)
         groups.append(
             GroupInfo(
+                id=group.id,
                 slug=group.slug,
                 name=group.name,
                 # The admin outside a group counts as Notenwart, the level that holds rights
@@ -353,12 +364,55 @@ def me(
         email=user.email,
         is_admin=user.is_admin,
         accent=accent_by_key(user.accent or default_accent).key,
+        color_mode=user.color_mode if user.color_mode in COLOR_MODES else None,
+        language=user.language if user.language in SUPPORTED else None,
+        start_group=next((g.slug for g in visible if g.id == user.default_group_id), None),
         avatar_url=own_avatar_url(user),
         score_columns=user.score_columns,
         onboarding=onboarding_info(db, user),
         show_recordings=user.show_recordings,
         groups=groups,
     )
+
+
+@router.patch("/me")
+def update_me(
+    request: Request,
+    body: MePatch,
+    user: ApiUser,
+    db: DbSession,
+    assistant: Annotated[bool, Depends(is_assistant_call)],
+) -> Me:
+    """Changes the personal settings of the user: accent, color mode and language (#922).
+
+    They are stored at the account, so they hold on every device and in the web pages. Only the
+    fields that are sent change; `null` takes back the color mode or the language.
+
+    :param request: Current request.
+    :param body: The fields to change.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :param assistant: Whether the call comes through the MCP server.
+    :return: The profile after the change, like ``GET /api/v1/me``.
+    :raises HTTPException: 422 for an accent that is not in the palette or `null`.
+    """
+    sent = body.model_fields_set
+    try:
+        if "accent" in sent:
+            if body.accent is None:
+                raise InvalidPreferenceError(_("Die Akzentfarbe lässt sich nicht zurücknehmen."))
+            set_accent(user, body.accent)
+        # The demo users are shared, so these two never reach the account there (like the web)
+        keeps = not request.app.state.settings.demo_mode
+        if "color_mode" in sent and keeps:
+            set_color_mode(user, body.color_mode)
+        if "language" in sent and keeps:
+            set_language(user, body.language)
+    except InvalidPreferenceError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    db.commit()
+    return me(request, user, db, assistant)
 
 
 def onboarding_info(db: DbSession, user: User) -> OnboardingInfo:

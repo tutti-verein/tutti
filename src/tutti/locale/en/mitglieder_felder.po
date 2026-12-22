@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the photo and the custom fields of the member records (#716).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Eigene Felder"
+msgstr "Custom fields"
+
+msgid "Unbekannte Art oder Sichtbarkeit."
+msgstr "Unknown kind or visibility."
+
+msgid "Unbekannte Sichtbarkeit."
+msgstr "Unknown visibility."
+
+msgid "Zahl"
+msgstr "Number"
+
+msgid "Ja oder nein"
+msgstr "Yes or no"
+
+msgid "Alle, die die Kartei lesen"
+msgstr "Everybody who reads the card index"
+
+msgid "Nur wer Mitglieder bearbeiten darf"
+msgstr "Only who may edit members"
+
+msgid "Der Name muss 1 bis %(max)d Zeichen haben."
+msgstr "The name must have 1 to %(max)d characters."
+
+msgid "Dieses Feld gibt es schon."
+msgstr "This field already exists."
+
+msgid "Eine Auswahl ist zu lang (höchstens %(max)d Zeichen)."
+msgstr "An option is too long (at most %(max)d characters)."
+
+msgid "Die Auswahl „%(name)s“ steht doppelt."
+msgstr "The option “%(name)s” is listed twice."
+
+msgid "Eine Auswahl braucht mindestens eine Option."
+msgstr "A choice needs at least one option."
+
+msgid "Höchstens %(max)d Optionen."
+msgstr "At most %(max)d options."
+
+msgid "Höchstens %(max)d eigene Felder."
+msgstr "At most %(max)d custom fields."
+
+msgid "Die Art eines Feldes lässt sich nicht ändern. Lege ein neues Feld an."
+msgstr "The kind of a field cannot be changed. Create a new field."
+
+msgid "Eine entfernte Option wird noch benutzt (%(num)d Werte)."
+msgstr "A removed option is still in use (%(num)d values)."
+
+msgid "Ein Feld steht doppelt in der Reihenfolge."
+msgstr "A field is named twice in the order."
+
+msgid "%(field)s braucht eine Zahl."
+msgstr "%(field)s needs a number."
+
+msgid "%(field)s braucht ein Datum."
+msgstr "%(field)s needs a date."
+
+msgid "%(field)s braucht ja oder nein."
+msgstr "%(field)s needs yes or no."
+
+msgid "%(field)s kennt die Auswahl „%(value)s“ nicht."
+msgstr "%(field)s does not know the option “%(value)s”."
+
+msgid "Zum Filtern fehlt der Wert."
+msgstr "The value to filter by is missing."
+
+msgid "Foto entfernt."
+msgstr "Photo removed."
+
+msgid "Foto ändern"
+msgstr "Change photo"
+
+msgid "Foto hochladen"
+msgstr "Upload photo"
+
+msgid "PNG, JPEG oder WebP, höchstens 1 MB. Tutti verkleinert das Bild auf höchstens 256 Pixel und speichert es nur auf diesem Server. Andere Mitglieder sehen es nur mit der Einwilligung „Foto in Tutti“. Der Mitgliederwart sieht, dass du es geändert hast."
+msgstr "PNG, JPEG or WebP, at most 1 MB. Tutti shrinks the picture to at most 256 pixels and stores it only on this server. Other members see it only with the consent “Photo in Tutti”. The member keeper sees that you changed it."
+
+msgid "Foto entfernen"
+msgstr "Remove photo"
+
+msgid "PNG, JPEG oder WebP, höchstens 1 MB. Tutti verkleinert das Bild auf höchstens 256 Pixel und speichert es nur auf diesem Server. Andere Mitglieder sehen es nur mit der Einwilligung „Foto in Tutti“."
+msgstr "PNG, JPEG or WebP, at most 1 MB. Tutti shrinks the picture to at most 256 pixels and stores it only on this server. Other members see it only with the consent “Photo in Tutti”."
+
+msgid "Eigene Felder bearbeiten"
+msgstr "Edit custom fields"
+
+msgid "Nur Bearbeiter sehen diesen Wert"
+msgstr "Only editors see this value"
+
+msgid "Feld bearbeiten"
+msgstr "Edit field"
+
+msgid "Die Art lässt sich nicht mehr ändern."
+msgstr "The kind can no longer be changed."
+
+msgid "Feld löschen"
+msgstr "Delete field"
+
+msgid "Dabei geht %(num)s gespeicherter Wert verloren."
+msgid_plural "Dabei gehen %(num)s gespeicherte Werte verloren."
+msgstr[0] "%(num)s stored value is lost."
+msgstr[1] "%(num)s stored values are lost."
+
+msgid "Eine Option pro Zeile."
+msgstr "One option per line."
+
+msgid "Wer sieht die Werte?"
+msgstr "Who sees the values?"
+
+msgid "Zusätzliche Angaben auf dem Stammblatt, zum Beispiel eine Kennung, ein Schlüssel oder eine Größe. Sie gelten für den ganzen Verein. Wer die Werte sehen darf, legst du je Feld fest."
+msgstr "Additional details on the master sheet, for example an identifier, a key or a size. They apply to the whole club. You decide per field who may see the values."
+
+msgid "Feld anlegen"
+msgstr "Create field"
+
+msgid "Nur Bearbeiter"
+msgstr "Editors only"
+
+msgid "%(num)s Wert"
+msgid_plural "%(num)s Werte"
+msgstr[0] "%(num)s value"
+msgstr[1] "%(num)s values"
+
+msgid "Noch keine Werte"
+msgstr "No values yet"
+
+msgid "Noch keine eigenen Felder."
+msgstr "No custom fields yet."
+
+msgid "Weitere Angaben"
+msgstr "More details"
+
+msgid "Dein Foto in der Kartei."
+msgstr "Your photo in the card index."
+
+msgid "Andere Mitglieder sehen es, denn du hast der Anzeige zugestimmt."
+msgstr "Other members see it because you agreed to it being shown."
+
+msgid "Andere Mitglieder sehen es nicht, solange du nicht „Foto in Tutti“ zugestimmt hast."
+msgstr "Other members do not see it unless you consent to “Photo in Tutti”."
+
+msgid "Es erscheint dein Profilbild. Lade ein Foto hoch, wenn die Kartei ein eigenes zeigen soll."
+msgstr "Your profile picture is shown. Upload a photo if the card index should show its own."
+
+msgid "Noch kein Foto. Es erscheinen deine Initialen."
+msgstr "No photo yet. Your initials are shown."
+
+msgid "Eigenes Feld"
+msgstr "Custom field"
+
+msgid "Kein Filter"
+msgstr "No filter"
+
+msgid "Foto: keine Einwilligung, andere sehen es nicht"
+msgstr "Photo: no consent, others do not see it"

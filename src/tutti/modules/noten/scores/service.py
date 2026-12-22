@@ -1,15 +1,39 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Rules for which PDF files a member sees and how downloads are named."""
+"""Rules for which PDF files a member sees, how downloads are named and how a file is added."""
 
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import BinaryIO
 
-from tutti.models import Instrument, ScoreFile, ScoreFileRole, ScoreSet
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from tutti.config import Settings
+from tutti.filestore import file_store
+from tutti.i18n import N_, _
+from tutti.models import (
+    Group,
+    Instrument,
+    QuotaMetric,
+    ScoreFile,
+    ScoreFileRole,
+    ScoreSet,
+    User,
+)
 from tutti.parts import OwnPart, clean_part, clean_tuning, covered_parts, same_tuning
+from tutti.quotas.usage import ensure_room
+from tutti.storage import score_file_key, score_set_key, store_pdf
 
 UNSAFE_FILENAME_CHARACTERS = re.compile(r"[^\w\- .]+")
 MAX_FILENAME_STEM_LENGTH = 150
+
+ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
+
+
+class DuplicateFileError(Exception):
+    """The same PDF is already part of the score set; the message is German."""
 
 
 @dataclass(frozen=True)
@@ -122,3 +146,73 @@ def download_filename(score_set: ScoreSet, score_file: ScoreFile) -> str:
     stem = "_".join(part for part in parts if part)
     safe_stem = UNSAFE_FILENAME_CHARACTERS.sub("-", stem).strip(" .-")
     return f"{safe_stem[:MAX_FILENAME_STEM_LENGTH]}.pdf"
+
+
+def add_score_file(
+    db: Session,
+    settings: Settings,
+    group: Group,
+    score_set: ScoreSet,
+    user: User,
+    upload: BinaryIO,
+    instrument: Instrument | None,
+    part: str | None,
+    tuning: str | None,
+) -> ScoreFile:
+    """Stores an uploaded PDF as a file of the score set.
+
+    Web and API both add files through here (#929). The rate limit and the refresh of the
+    status of the score set (``refresh_status``) stay with the route.
+
+    :param db: Database session, committed here.
+    :param settings: Settings: upload limit and file store.
+    :param group: Group of the score set, its account pays for the storage.
+    :param score_set: Score set the file belongs to.
+    :param user: Member who uploads.
+    :param upload: The PDF.
+    :param instrument: Instrument of the part, ``None`` for other material.
+    :param part: Cleaned part designation, ignored for scores and other material.
+    :param tuning: Cleaned tuning, ignored for scores and other material.
+    :return: The new file.
+    :raises QuotaExceededError: when the storage of the account is full.
+    :raises RejectedUploadError: when the upload is no valid PDF or too big.
+    :raises DuplicateFileError: when the same PDF is already part of the score set.
+    """
+    is_part = instrument is not None and not instrument.is_score
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
+    store = file_store(settings)
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    stored = store_pdf(upload, settings, score_set_key(score_set.group_id, score_set.id), max_bytes)
+
+    def forget() -> None:
+        store.delete(score_file_key(score_set.group_id, score_set.id, stored.stored_name))
+
+    is_duplicate = db.scalar(
+        select(ScoreFile.id).where(
+            ScoreFile.score_set_id == score_set.id, ScoreFile.sha256 == stored.sha256
+        )
+    )
+    if is_duplicate:
+        forget()
+        raise DuplicateFileError(_(ALREADY_UPLOADED))
+
+    score_file = ScoreFile(
+        score_set_id=score_set.id,
+        role=role_for_instrument(instrument),
+        instrument_id=instrument.id if instrument else None,
+        tuning=tuning if is_part else None,
+        part=part if is_part else None,
+        stored_name=stored.stored_name,
+        sha256=stored.sha256,
+        size_bytes=stored.size_bytes,
+        page_count=stored.page_count,
+        uploaded_by_id=user.id,
+    )
+    db.add(score_file)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        forget()
+        raise DuplicateFileError(_(ALREADY_UPLOADED)) from error
+    return score_file

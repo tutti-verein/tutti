@@ -25,7 +25,6 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupAccess, GroupContext
@@ -52,7 +51,7 @@ from tutti.loans.many import (
 from tutti.loans.people import Recipient, membership_in_group, person_path
 from tutti.loans.reservations import issue_notice
 from tutti.loans.routes import aligned, parse_day, quantity_or_one
-from tutti.loans.service import LoanError, loan_in_group, loan_kind_for
+from tutti.loans.service import LoanError, loan_in_group, loan_kind_for, open_loan_by_id
 from tutti.models import Loan, Membership
 from tutti.templating import templates
 
@@ -166,16 +165,7 @@ def _slip_loan(
     :param loan_id: Id from the query, may be anything.
     :return: The loan, ``None`` when the id names no open loan of this kind here.
     """
-    if loan_id is None:
-        return None
-    return db.scalar(
-        select(Loan).where(
-            Loan.id == loan_id,
-            Loan.group_id == ctx.group.id,
-            Loan.kind == kind.key,
-            Loan.returned_on.is_(None),
-        )
-    )
+    return open_loan_by_id(db, ctx.group.id, kind.key, loan_id)
 
 
 def render_batch(

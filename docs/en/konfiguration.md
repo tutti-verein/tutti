@@ -1,6 +1,6 @@
 # Configuration
 
-All values come from the environment, see [.env.example](../../.env.example). The table lists the variables of the example Compose file. The Compose file derives `DATABASE_URL` for the container from them; `DATA_DIR` is `/data` in the image.
+All values come from the environment, see [.env.example](../../.env.example). The table lists the variables of the example Compose file. The Compose file derives `DATABASE_URL` for the container from them; `DATA_DIR` is `/data` in the image. `DATABASE_URL` may also be a plain URI `postgresql://…` or `postgres://…` (for example from the secret of CloudNativePG); the app then adds the psycopg driver.
 
 | Variable | Meaning |
 |---|---|
@@ -9,6 +9,8 @@ All values come from the environment, see [.env.example](../../.env.example). Th
 | `PLAY_STORE_URL` | Store page of the native app on Google Play, like `APP_STORE_URL`. Empty (default) omits the link |
 | `SECRET_KEY` | Signs the sessions, generate with `openssl rand -hex 32` |
 | `SECRET_KEY_PREVIOUS` | Only during a key change: the previous `SECRET_KEY`. Sessions made with it stay valid and are re-signed with the new key, see [Rotate secrets](betrieb.md#rotate-secrets) |
+| `DATA_ENCRYPTION_KEY` | Key for all sensitive data Tutti stores encrypted (today the IBANs of the members, #719; one key for every module), created with `python -m tutti.data_crypto new` or beforehand without a container with `openssl rand -base64 32 \| tr '+/' '-_'` (not `openssl rand -hex 32`, which is no valid key, see [Data protection](datenschutz.md#create-the-key-data_encryption_key-before-the-first-start)). Tutti runs without it, but the encrypted data (such as the bank data) are locked. **Secret; if the key is lost the encrypted data cannot be read.** For a change see [Rotate secrets](betrieb.md#rotate-secrets) |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | Only during a key change: the previous `DATA_ENCRYPTION_KEY`, until `data_crypto rekey` has encrypted all data again |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database. The password ends up in a URL, so use only URL-safe characters |
 | `POSTGRES_VERSION` | Tag of `pgautoupgrade/pgautoupgrade`, default `19-alpine`. A higher major version upgrades the database on start, see [Updating Postgres](sicherung-und-updates.md#postgres) |
 | `TUTTI_DB_DIR` | Host path of the database |
@@ -74,6 +76,21 @@ All values come from the environment, see [.env.example](../../.env.example). Th
 | `SMTP_TIMEOUT` | Wait time for the relay in seconds, default `10` |
 | `SMTP_VERIFY_TLS` | `true` (default) verifies the relay's certificate. `false` also accepts self-signed certificates, only in a trusted network: the connection is then encrypted, but the relay is not verified |
 | `SOURCE_URL` | Address of the source code (AGPL). It appears in the "What's new" window (version below the user block of the sidebar) and under Administration → General, as do the links to the changelog and the license. The published image sets it at build time; without it these links are missing |
+
+Only with the continuous backup of the database ([compose.backup.yaml](../../compose.backup.yaml), see [Continuous backup with WAL-G](sicherung-und-updates.md#continuous-backup-with-wal-g)); the app itself does not read them:
+
+| Variable | Meaning |
+|---|---|
+| `WALG_S3_PREFIX` | Bucket and path of this database, for example `s3://backups/tutti-pg18`. A new Postgres major version gets a new path |
+| `WALG_S3_ENDPOINT`, `WALG_S3_REGION` | Address of a self-hosted store (MinIO, Garage) and region, default `us-east-1`. Empty uses AWS |
+| `WALG_S3_FORCE_PATH_STYLE` | `true` (default): addresses of the form `<endpoint>/<bucket>`, as most self-hosted stores need them |
+| `WALG_S3_ACCESS_KEY_ID`, `WALG_S3_SECRET_ACCESS_KEY` | Credential for this bucket only, the key **only** in `.env.local` or as a secret |
+| `WALG_COMPRESSION_METHOD` | `zstd` (default) or `lz4` |
+| `WALG_BACKUP_INTERVAL_HOURS` | Hours between two full backups, default `24` |
+| `WALG_RETAIN_FULL` | Full backups that are kept, default `7`. A restore can go to any point in time since the oldest |
+| `WALG_ARCHIVE_TIMEOUT` | Seconds after which a WAL segment is archived even when only half full, default `60`. That is the most that is lost |
+| `WALG_PG_USER` | Owner of the data directory under which backup and check run: `70:70` (default) for the `-alpine` images of Postgres, `999:999` for `-debian` |
+| `WALG_RESTORE_PG_MAJOR`, `WALG_RESTORE_BACKUP`, `WALG_RESTORE_TARGET_TIME` | Only when restoring: Postgres major version (default `19`, like `POSTGRES_VERSION`), full backup (`LATEST` or a name from `wal-g backup-list`), and the point in time up to which the WAL is replayed (empty: everything) |
 
 ## Email delivery
 

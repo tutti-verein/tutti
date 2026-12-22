@@ -33,10 +33,11 @@ from sqlalchemy import nulls_last, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session, selectinload
 
-from tutti.access import ApiGroupAccess, GroupContext
+from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.history.anonymous import api_recipient
+from tutti.history.api import add_event_routes
 from tutti.i18n import N_, _
 from tutti.links.service import link_for, may_create_links
 from tutti.loans.service import is_overdue, open_loan, open_loans_for
@@ -45,7 +46,6 @@ from tutti.models import (
     Loan,
     ObjectLink,
     Piece,
-    QuotaMetric,
     ScoreFile,
     ScoreSet,
     ScoreSetComment,
@@ -59,17 +59,19 @@ from tutti.models import (
     SetlistTemplate,
     SetlistType,
 )
+from tutti.models.base import utc_now
 from tutti.modules.noten.access import WRITE, ApiWriteAccess
+from tutti.modules.noten.catalog.columns import store_score_columns
 from tutti.modules.noten.catalog.service import (
-    LENT_CANNOT_DELETE,
     PAGE_SIZES,
     SCORE_SET_KIND,
     ScoreFilters,
-    delete_score_set,
+    ScoreSetInUseError,
     new_piece,
     page_size,
     piece_for_editing,
     piece_for_group,
+    remove_score_set,
     search_score_sets,
     suggest_pieces,
 )
@@ -85,12 +87,14 @@ from tutti.modules.noten.scores.lineup import (
     set_lineup,
 )
 from tutti.modules.noten.scores.service import (
+    DuplicateFileError,
+    add_score_file,
     describe_file,
     download_filename,
     is_own_file,
-    role_for_instrument,
 )
 from tutti.modules.noten.setlists.export import CSV_MEDIA_TYPE, csv_filename, gema_csv_for
+from tutti.modules.noten.setlists.history import SETLIST_KIND
 from tutti.modules.noten.setlists.recordings import (
     MAX_LABEL_LENGTH,
     MAX_RECORDINGS,
@@ -104,14 +108,19 @@ from tutti.modules.noten.setlists.service import (
     InvalidEntryError,
     KindChangeError,
     NotPlayableError,
+    SectionDuration,
     SetlistDetails,
     SetlistRow,
     apply_details,
     count_missing_durations,
+    grant_share,
     mark_played,
     reopen,
     replace_entries,
+    revoke_share,
+    section_durations,
     setlist_rows,
+    share_link,
     total_duration,
 )
 from tutti.modules.noten.setlists.templates import (
@@ -150,18 +159,16 @@ from tutti.parts import (
 )
 from tutti.purchase import PurchaseError, apply_purchase, parse_purchase
 from tutti.quotas.guard import api_error
-from tutti.quotas.reconcile import refresh_storage
-from tutti.quotas.usage import QuotaExceededError, ensure_room
+from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
-from tutti.storage import RejectedUploadError, score_file_key, score_set_key, store_pdf
+from tutti.storage import RejectedUploadError, score_file_key
 from tutti.value_lists import shop_checker
 from tutti.web_links import clean_url
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
 
 ARCHIVE_NUMBER_TAKEN = N_("Diese Archivnummer ist in der Gruppe schon vergeben.")
-ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
 ALREADY_PLAYED = N_("Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern.")
 TITLE_REQUIRED = N_("Bitte einen Titel angeben.")
 
@@ -555,12 +562,45 @@ class RowOut(BaseModel):
     )
 
 
+class SectionOut(BaseModel):
+    """Duration of one section of a setlist: a heading and the pieces up to the next heading."""
+
+    row_index: int | None = Field(
+        description="Position of the heading in rows, counted from 0; empty for the pieces "
+        "before the first heading"
+    )
+    text: str | None = Field(description="Text of the heading; empty for the leading section")
+    piece_count: int
+    duration_seconds: int = Field(description="Sum of the known durations, pieces without count 0")
+    missing_durations: int = Field(
+        description="Pieces of the section without a duration, the sum is then incomplete"
+    )
+
+
+def section_of(section: SectionDuration) -> SectionOut:
+    """Describes the duration of a section.
+
+    :param section: Section as summed up for the setlist.
+    :return: The model.
+    """
+    return SectionOut(
+        row_index=section.row_index,
+        text=section.text,
+        piece_count=section.piece_count,
+        duration_seconds=section.duration_seconds,
+        missing_durations=section.missing_durations,
+    )
+
+
 class SetlistDetail(SetlistSummary):
     """A setlist with its rows; a played setlist shows the frozen snapshot."""
 
     rows: list[RowOut]
     total_duration_seconds: int
     missing_durations: int = Field(description="Pieces without a duration, total is incomplete")
+    sections: list[SectionOut] = Field(
+        description="Duration per section (#995); empty when the setlist has no heading"
+    )
 
 
 class EntryInput(BaseModel):
@@ -989,6 +1029,7 @@ def setlist_detail(setlist: Setlist) -> SetlistDetail:
         rows=[row_of(row) for row in rows],
         total_duration_seconds=total_duration(rows),
         missing_durations=count_missing_durations(rows),
+        sections=[section_of(section) for section in section_durations(rows)],
     )
 
 
@@ -1062,6 +1103,32 @@ def file_key(score_set: ScoreSet, stored_name: str) -> str:
     :return: Key in the file store.
     """
     return score_file_key(score_set.group_id, score_set.id, stored_name)
+
+
+# --- Own settings of the score list ----------------------------------------------------------
+
+
+class ScoreColumnsIn(BaseModel):
+    """The fields the score list shows next to the title."""
+
+    columns: list[str] | None = Field(
+        description="Keys of the fields, see `score_columns` of `GET /api/v1/me`; unknown keys "
+        "are dropped. An empty list shows the title only, `null` goes back to the default"
+    )
+
+
+@router.put("/profile/columns")
+def set_score_columns(body: ScoreColumnsIn, ctx: ApiMemberAccess, db: DbSession) -> ScoreColumnsIn:
+    """Stores the fields the user wants in the score list, valid in all groups (#922).
+
+    :param body: The fields.
+    :param ctx: Group context of the Bearer token's user, a member.
+    :param db: Database session of the request.
+    :return: What is stored: the known keys in column order, `null` for the default.
+    """
+    stored = store_score_columns(ctx.user, body.columns)
+    db.commit()
+    return ScoreColumnsIn(columns=stored)
 
 
 # --- Score sets: reading ---------------------------------------------------------------------
@@ -1254,29 +1321,10 @@ def delete_score_set_endpoint(
     :raises HTTPException: 409 naming the setlists that still contain the score set, or when it is
         lent.
     """
-    names = db.scalars(
-        select(Setlist.name)
-        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
-        .where(SetlistEntry.score_set_id == score_set.id)
-        .group_by(Setlist.name)
-        .order_by(Setlist.name.collate("german"))
-    ).all()
-    if names:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            _("Dieser Notensatz steht noch auf: {names}.").format(names=", ".join(names)),
-        )
-    if open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(LENT_CANNOT_DELETE))
-    prefix = score_set_key(score_set.group_id, score_set.id)
-    had_receipt = score_set.receipt_stored_name is not None
-    delete_score_set(db, score_set)
-    store = file_store(request.app.state.settings)
-    store.delete_prefix(prefix)
-    if had_receipt:
-        # No row event sees the receipt, its bytes leave the counter here
-        refresh_storage(db, store, ctx.group.account_id)
-        db.commit()
+    try:
+        remove_score_set(db, request.app.state.settings, ctx.group, score_set)
+    except ScoreSetInUseError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -1310,53 +1358,28 @@ def upload_score_file(
     instrument = db.get(Instrument, instrument_id) if instrument_id else None
     if instrument_id and instrument is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    is_part = instrument is not None and not instrument.is_score
     part = clean_part(part if part is not None and part.strip() else part_number)
     tuning = clean_tuning(tuning)
 
     enforce(request, "upload", str(ctx.user.id))
-    settings = request.app.state.settings
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+        score_file = add_score_file(
+            db,
+            request.app.state.settings,
+            ctx.group,
+            score_set,
+            ctx.user,
+            file.file,
+            instrument,
+            part,
+            tuning,
+        )
     except QuotaExceededError as error:
         raise api_error(error) from error
-    store = file_store(settings)
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-    try:
-        stored = store_pdf(
-            file.file, settings, score_set_key(score_set.group_id, score_set.id), max_bytes
-        )
     except RejectedUploadError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
-
-    is_duplicate = db.scalar(
-        select(ScoreFile.id).where(
-            ScoreFile.score_set_id == score_set.id, ScoreFile.sha256 == stored.sha256
-        )
-    )
-    if is_duplicate:
-        store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED))
-
-    score_file = ScoreFile(
-        score_set_id=score_set.id,
-        role=role_for_instrument(instrument),
-        instrument_id=instrument.id if instrument else None,
-        tuning=tuning if is_part else None,
-        part=part if is_part else None,
-        stored_name=stored.stored_name,
-        sha256=stored.sha256,
-        size_bytes=stored.size_bytes,
-        page_count=stored.page_count,
-        uploaded_by_id=ctx.user.id,
-    )
-    db.add(score_file)
-    try:
-        db.commit()
-    except IntegrityError as error:
-        db.rollback()
-        store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED)) from error
+    except DuplicateFileError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     refresh_status(db, score_set)
     detail = detail_of(score_set, ctx)
     return next(f for f in detail.files if f.id == score_file.id)
@@ -1905,6 +1928,93 @@ def delete_setlist(ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession) ->
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+class SetlistShareIn(BaseModel):
+    """What a new share link of a setlist looks like (#925)."""
+
+    expires_on: date | None = Field(
+        default=None, description="Last day the link works, `null` for no expiry"
+    )
+    show_recordings: bool = Field(
+        default=False, description="Whether the public page shows the recordings of the setlist"
+    )
+
+
+class SetlistShareOut(BaseModel):
+    """The share link of a setlist (#925)."""
+
+    active: bool = Field(description="Whether the setlist has a link that works (not expired)")
+    url: str | None = Field(description="Public address of the link, `null` without a link")
+    expires_at: datetime | None = Field(description="End of the last day the link works")
+    show_recordings: bool = Field(description="Whether the public page shows the recordings")
+
+
+def setlist_share_out(request: Request, setlist: Setlist) -> SetlistShareOut:
+    """Describes the share link of a setlist.
+
+    :param request: Current request, names the base URL.
+    :param setlist: The setlist.
+    :return: The model; an expired link counts as none, the public page answers 404 for it too.
+    """
+    url = share_link(request.app.state.settings.base_url, setlist)
+    expired = setlist.share_expires_at is not None and setlist.share_expires_at <= utc_now()
+    if url is None or expired:
+        return SetlistShareOut(active=False, url=None, expires_at=None, show_recordings=False)
+    return SetlistShareOut(
+        active=True,
+        url=url,
+        expires_at=setlist.share_expires_at,
+        show_recordings=bool(setlist.share_show_recordings),
+    )
+
+
+@router.get("/setlists/{setlist_id}/share")
+def get_setlist_share(
+    request: Request, ctx: ApiWriteAccess, setlist: GroupSetlist
+) -> SetlistShareOut:
+    """Shows the public share link of a setlist (#925).
+
+    :param request: Current request.
+    :param ctx: Group context, editor role or higher; the link is a secret of those who share.
+    :param setlist: Setlist from the path, already checked against the group.
+    :return: The link, `active: false` without one.
+    """
+    return setlist_share_out(request, setlist)
+
+
+@router.put("/setlists/{setlist_id}/share")
+def put_setlist_share(
+    request: Request,
+    ctx: ApiWriteAccess,
+    setlist: GroupSetlist,
+    db: DbSession,
+    data: SetlistShareIn,
+) -> SetlistShareOut:
+    """Creates a public share link, replacing any earlier one at once (#925).
+
+    :param request: Current request.
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: Expiry day and whether the page shows the recordings.
+    :return: The new link.
+    """
+    grant_share(db, setlist, data.expires_on, show_recordings=data.show_recordings)
+    return setlist_share_out(request, setlist)
+
+
+@router.delete("/setlists/{setlist_id}/share", status_code=status.HTTP_204_NO_CONTENT)
+def delete_setlist_share(ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession) -> Response:
+    """Revokes the public share link; without one nothing happens (#925).
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    """
+    revoke_share(db, setlist)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/setlists/{setlist_id}/played")
 def mark_setlist_played(
     ctx: ApiWriteAccess, setlist: PlannedSetlist, db: DbSession
@@ -2126,3 +2236,15 @@ def lineup_from_existing_files(
     """
     set_lineup(db, score_set, lineup_from_files(score_set))
     return detail_of(score_set, ctx)
+
+
+# --- History of setlists (#923) --------------------------------------------------------------
+
+add_event_routes(
+    router,
+    path="/setlists/{setlist_id}",
+    kind_key=SETLIST_KIND,
+    loader=GroupSetlist,
+    name="setlist",
+    label="a setlist",
+)

@@ -880,6 +880,10 @@ class PlanningPerson(Base):
         Index("ix_planning_people_group_id_change_seq", "group_id", "change_seq"),
         # A member is in the card index at most once
         UniqueConstraint("group_id", "membership_id"),
+        # A person of the member records is a helper of a group at most once (#721)
+        UniqueConstraint(
+            "group_id", "register_person_id", name="uq_planning_people_group_id_register_person_id"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -896,6 +900,11 @@ class PlanningPerson(Base):
     note: Mapped[str | None] = mapped_column(Text)
     membership_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    # Person of the member records (#721): name, phone, email and circle come from there while the
+    # module is on; the values above stay as the fallback
+    register_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_people.id", ondelete="SET NULL")
     )
     # Archived people stay in old projects but are no longer offered for new requests
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))

@@ -116,6 +116,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.organisation.link_api import router as link_router
     from tutti.modules.organisation.milestone_api import router as milestone_router
     from tutti.modules.organisation.note_api import router as note_router
+    from tutti.modules.organisation.overview_api import router as overview_router
     from tutti.modules.organisation.shift_api import router as shift_router
     from tutti.modules.organisation.sync_api import router as sync_router
     from tutti.modules.organisation.task_api import router as task_router
@@ -123,6 +124,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.organisation.timeline_api import router as timeline_router
 
     return [
+        overview_router,
         router,
         task_router,
         milestone_router,

@@ -63,6 +63,7 @@ from tutti.modules.organisation.info_sheets import (
     choose,
     image_choices,
     record_prints,
+    reset_sheet,
     save_sheet,
     sheet_image,
     sheet_row,
@@ -366,9 +367,7 @@ def reset_info_sheet(
     :param project: Project from the path.
     :return: Redirect to the setup.
     """
-    row = sheet_row(db, project)
-    if row is not None:
-        db.delete(row)
+    if reset_sheet(db, project):
         db.commit()
     flash(request, _("Der Infozettel nutzt wieder die Druckvorlage der Gruppe."))
     return redirect_to(sheet_path(ctx, project.id))

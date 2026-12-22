@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for "helm lint" and "helm template" in CI: the usual setup with S3, Valkey, two web
+# instances, a worker, ingress and metrics. Placeholders only, nothing here is installed.
+baseUrl: https://tutti.example.org
+oidc:
+  provider: generic
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  backend: s3
+  s3:
+    bucket: tutti
+    endpointUrl: https://s3.example.org
+valkey:
+  url: valkey://tutti-valkey:6379/0
+config:
+  TZ: Europe/Berlin
+  OIDC_ADMIN_GROUPS: tutti-admins
+ingress:
+  enabled: true
+  className: nginx
+  host: tutti.example.org
+  tlsSecretName: tutti-tls
+metrics:
+  enabled: true
+  tokenKey: METRICS_TOKEN
+  serviceMonitor:
+    enabled: true

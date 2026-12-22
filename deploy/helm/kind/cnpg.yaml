@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# CloudNativePG for the kind test (#142), applied by run.sh --cnpg instead of the single Postgres
+# of dependencies.yaml: the cluster of deploy/helm/cnpg/cluster.yaml, scaled down for a laptop,
+# with moto as the object store. cnpg.sh then kills the primary and restores to a point in time.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: tutti-db-backup
+spec:
+  # Shorter than the 30d of the example; the test needs only the backups of one run
+  retentionPolicy: "7d"
+  configuration:
+    destinationPath: s3://tutti-backup/
+    endpointURL: http://moto:5000
+    # run.sh creates this Secret; moto takes any key
+    s3Credentials:
+      accessKeyId:
+        name: tutti-db-backup-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: tutti-db-backup-s3
+        key: ACCESS_SECRET_KEY
+    # As in the example
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: tutti-db
+spec:
+  instances: 3
+  # Same image as deploy/helm/cnpg/cluster.yaml (tests/test_helm_chart.py compares them)
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+  # As in the example: switchover during updates without waiting for a person
+  primaryUpdateStrategy: unsupervised
+  # As in deploy/helm/cnpg/cluster.yaml: the pools of the app keep connections open
+  smartShutdownTimeout: 0
+  bootstrap:
+    initdb:
+      database: tutti
+      owner: tutti
+  storage:
+    size: 1Gi
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: tutti-db-backup

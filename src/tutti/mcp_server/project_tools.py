@@ -443,6 +443,23 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         sheet = await call(ctx, group, "PUT", f"{BASE}/projects/{project_id}/info-sheet", body=body)
         return done(info_sheet=sheet)
 
+    @server.tool(annotations=DELETE)
+    async def reset_project_info_sheet(
+        ctx: Context,
+        project_id: ProjectIdArg,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Drop the own texts of the info sheet of a project, so it uses the default texts of
+        the group again (needs organisation.schichten). The own texts, contact and picture are
+        lost; with dry_run=true (default) it shows them first."""
+        project = await project_of(ctx, group, project_id)
+        if dry_run:
+            current = await call(ctx, group, "GET", f"{BASE}/projects/{project_id}/info-sheet")
+            return planned(project=named(project), would_drop=current if current["own"] else None)
+        sheet = await call(ctx, group, "DELETE", f"{BASE}/projects/{project_id}/info-sheet")
+        return done(info_sheet=sheet)
+
     @server.tool(annotations=WRITE)
     async def set_project_review(
         ctx: Context,

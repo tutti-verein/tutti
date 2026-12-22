@@ -37,8 +37,10 @@ from tutti.models import (
     ObjectEvent,
     ObjectLink,
     RoleAuditEntry,
+    RoleSource,
     User,
     ValueList,
+    membership_roles,
 )
 
 CORE_KEY = "allgemein"
@@ -87,6 +89,7 @@ MEMBERS_SCHEMA = TableSchema(
         ExportColumn("instruments", "Instrumente", _TEXT),
         ExportColumn("roles", "Rollen", _TEXT),
         ExportColumn("last_seen_on", "Zuletzt gesehen", _DATE),
+        ExportColumn("source", "Herkunft", _TEXT),
     ),
 )
 
@@ -111,6 +114,7 @@ MEMBER_ROLES_SCHEMA = TableSchema(
         ExportColumn("display_name", "Name", _TEXT),
         ExportColumn("role_id", "Rollen-ID", _ID),
         ExportColumn("role_name", "Rolle", _TEXT),
+        ExportColumn("source", "Herkunft", _TEXT),
     ),
 )
 
@@ -145,6 +149,7 @@ LOANS_SCHEMA = TableSchema(
         ExportColumn("recipient_kind", "Art des Empfängers", _TEXT),
         ExportColumn("recipient_membership_id", "ID der Mitgliedschaft des Empfängers", _ID),
         ExportColumn("recipient_user_id", "Benutzer-ID des Empfängers", _ID),
+        ExportColumn("recipient_register_person_id", "ID der Person in der Mitgliederkartei", _ID),
         ExportColumn("recipient_name", "Empfänger", _TEXT),
         ExportColumn("recipient_contact", "Kontakt des Empfängers", _TEXT),
         ExportColumn("issued_on", "Ausgegeben am", _DATE),
@@ -403,6 +408,7 @@ def _loan_rows(db: Session, group: Group, memberships: list[Membership]) -> list
             "recipient_kind": loan.recipient_kind.value,
             "recipient_membership_id": loan.recipient_membership_id,
             "recipient_user_id": member_user.get(loan.recipient_membership_id),
+            "recipient_register_person_id": loan.recipient_register_person_id,
             "recipient_name": loan.recipient_name,
             "recipient_contact": loan.recipient_contact,
             "issued_on": loan.issued_on,
@@ -543,6 +549,7 @@ def core_tables(db: Session, group: Group) -> ModuleTables:
             "instruments": "; ".join(sorted(i.label for i in m.instruments)),
             "roles": ", ".join(sorted(r.name for r in m.roles)),
             "last_seen_on": m.last_seen_on,
+            "source": m.source.value,
         }
         for m in memberships
     ]
@@ -558,6 +565,18 @@ def core_tables(db: Session, group: Group) -> ModuleTables:
         }
         for r in roles
     ]
+    role_sources = {
+        (membership_id, role_id): RoleSource(source)
+        for membership_id, role_id, source in db.execute(
+            select(
+                membership_roles.c.membership_id,
+                membership_roles.c.role_id,
+                membership_roles.c.source,
+            )
+            .join(Membership, Membership.id == membership_roles.c.membership_id)
+            .where(Membership.group_id == group.id)
+        )
+    }
     member_role_rows = [
         {
             "id": f"{m.id}:{r.id}",
@@ -566,6 +585,7 @@ def core_tables(db: Session, group: Group) -> ModuleTables:
             "display_name": m.user.display_name,
             "role_id": r.id,
             "role_name": r.name,
+            "source": role_sources.get((m.id, r.id), RoleSource.MANUAL).value,
         }
         for m in memberships
         for r in sorted(m.roles, key=lambda r: r.name)

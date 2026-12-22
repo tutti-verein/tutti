@@ -34,6 +34,7 @@ from tutti.groups.account_export import (
     ExportRunningError,
     export_directory_key,
     group_folders,
+    purge_expired,
     write_tables_of_module,
 )
 from tutti.groups.core_tables import CORE_KEY, core_tables
@@ -41,7 +42,7 @@ from tutti.groups.table_export import ExportTable, ModuleTables, restrict
 from tutti.i18n import _
 from tutti.models import AccountExport, ExportState, Group, User
 from tutti.models.base import utc_now
-from tutti.modules import MODULES, ModuleSpec, module_enabled, module_of
+from tutti.modules import MODULES, ModuleSpec, module_enabled, module_of, module_readable
 from tutti.permissions import GROUP_ADMIN
 
 
@@ -244,6 +245,62 @@ def module_export_file(settings: Settings, export: AccountExport) -> str | None:
         return None
     key = f"{export_directory_key(export.account_id)}/{export.file_name}"
     return key if file_store(settings).size(key) is not None else None
+
+
+def module_export_denial(ctx: GroupContext, key: str) -> int | None:
+    """Tells why the requester may not use the export of a module, shared by web and API.
+
+    The switch of the module comes first (404, before the right is looked at), then the setup
+    right of the module (403), then its read right: an export never holds more than the person
+    may read.
+
+    :param ctx: Group context of the request.
+    :param key: Module key, or ``allgemein`` for the core.
+    :return: ``404`` when the module is off or cannot be exported, ``403`` when a right is
+        missing, ``None`` when the requester may go on.
+    """
+    if not module_available(ctx, key):
+        return 404
+    if not ctx.can(export_permission(key) or ""):
+        return 403
+    if key != CORE_KEY and not module_readable(ctx, key):
+        return 403
+    return None
+
+
+def start_module_export(
+    db: Session, settings: Settings, ctx: GroupContext, key: str
+) -> AccountExport:
+    """Cleans up expired files and records a new export of a module; the caller commits and starts.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store.
+    :param ctx: Group context of the request.
+    :param key: Module key, or ``allgemein`` for the core.
+    :return: The queued export; the caller runs ``run_export`` for it after the commit.
+    :raises ExportRunningError: when this module of this group already has a running export.
+    """
+    purge_expired(db, settings)
+    return create_module_export(db, ctx.group, key, ctx.user, granted_rights(ctx, key))
+
+
+def readable_module_export_file(
+    db: Session, settings: Settings, ctx: GroupContext, key: str, export_id: uuid.UUID
+) -> str | None:
+    """Finds the file of a finished export the requester may download.
+
+    :param db: Database session.
+    :param settings: Settings naming the file store.
+    :param ctx: Group context of the request.
+    :param key: Module key from the path.
+    :param export_id: Export from the path.
+    :return: Key of the ZIP; ``None`` for an export of another group or module, an unfinished or
+        expired one, or one built with rights the requester does not hold.
+    """
+    export = module_export_in_group(db, ctx.group, key, export_id)
+    if export is None or not export_readable(ctx, export):
+        return None
+    return module_export_file(settings, export)
 
 
 def build_module_archive(

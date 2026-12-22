@@ -17,11 +17,14 @@ into instrument and tuning (``tutti.parts.split_tuned_name``) the way migration 
 
 import hashlib
 import json
+import logging
+import shutil
+import tempfile
 import uuid
 import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -73,7 +76,7 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
-from tutti.modules import MODULES, all_terms_scopes
+from tutti.modules import MODULES, all_terms_scopes, run_enable_hooks
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.lineup import MAX_PART_COUNT, parts_from_count
 from tutti.modules.noten.setlists.ordering import sort_entries
@@ -117,6 +120,10 @@ MAX_FILE_BYTES = 200 * 1024 * 1024
 MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
 MAX_ENTRIES = 50_000
 READ_CHUNK = 1024 * 1024
+# Marked with N_ and translated where shown, the text is a module constant
+IMPORT_FAILED = N_("Der Import ist fehlgeschlagen.")
+
+logger = logging.getLogger(__name__)
 
 
 class AccountImportError(Exception):
@@ -261,6 +268,36 @@ def _when(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def import_upload(
+    db: Session, settings: Settings, upload: IO[bytes], owners: list[User]
+) -> tuple[Account, list[str]]:
+    """Creates a new account from an uploaded export; the caller commits.
+
+    The upload is copied to a temporary file first, a ZIP needs to seek. A failure of any kind
+    rolls the session back.
+
+    :param db: Database session.
+    :param settings: Settings naming the file store.
+    :param upload: The uploaded ZIP written by an account export.
+    :param owners: Owners of the new account, at least one.
+    :return: The new account and the notes about what could not be taken over.
+    :raises AccountImportError: when the archive is not usable or the import failed otherwise (the
+        message is German and says why for an unusable archive).
+    """
+    with tempfile.NamedTemporaryFile(suffix=".zip") as copy:
+        shutil.copyfileobj(upload, copy)
+        copy.flush()
+        try:
+            return import_archive(db, settings, Path(copy.name), owners)
+        except AccountImportError:
+            db.rollback()
+            raise
+        except Exception as error:
+            db.rollback()
+            logger.exception("Account import failed")
+            raise AccountImportError(_(IMPORT_FAILED)) from error
+
+
 def import_archive(
     db: Session,
     settings: Settings,
@@ -355,6 +392,8 @@ def _import(
         db.flush()
         created.append(group)
         roles = create_standard_roles(db, group)
+        # The modules come with the group, so the hooks of a switch-on run here (default values)
+        run_enable_hooks(db, group, group.enabled_modules)
         for owner in owners:
             # The owners of the account run the group and its score archive
             db.add(

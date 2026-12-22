@@ -6,6 +6,9 @@ same when the database goes away for a moment, e.g. during a failover of a Postg
 (#142): a dead connection in the pool is noticed before use (``pool_pre_ping``), a new connection
 gives up after a few seconds instead of waiting for the TCP timeout of the system, and keepalives
 find connections whose server vanished without closing them.
+
+``DATABASE_URL`` may also be a plain libpq URI (``postgresql://…`` or ``postgres://…``) as operators
+such as CloudNativePG put it into their secrets; ``engine_url`` gives it the psycopg driver.
 """
 
 from collections.abc import Iterator
@@ -13,7 +16,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from sqlalchemy import Engine, create_engine
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
 # libpq options for every connection. A value in the query of DATABASE_URL wins, so an operator
@@ -32,6 +35,23 @@ CONNECTION_DEFAULTS: dict[str, int] = {
     # without acknowledgement. Systems without TCP_USER_TIMEOUT ignore it.
     "tcp_user_timeout": 30000,
 }
+
+
+# Schemes of plain libpq URIs; SQLAlchemy would pick psycopg2 (not installed) or fail for them
+PLAIN_SCHEMES = ("postgresql", "postgres")
+
+
+def engine_url(database_url: str) -> URL:
+    """Parses the URL and names the psycopg driver when the URL names none.
+
+    :param database_url: SQLAlchemy URL or plain libpq URI of the database (``DATABASE_URL``).
+    :return: The URL for ``create_engine``, other drivers unchanged.
+    :raises sqlalchemy.exc.ArgumentError: When the URL cannot be parsed.
+    """
+    url = make_url(database_url)
+    if url.drivername in PLAIN_SCHEMES:
+        return url.set(drivername="postgresql+psycopg")
+    return url
 
 
 def connect_args(database_url: str) -> dict[str, Any]:
@@ -54,7 +74,10 @@ def make_engine(database_url: str, **options: Any) -> Engine:
     :raises sqlalchemy.exc.ArgumentError: When the URL cannot be parsed or names no known driver.
     """
     return create_engine(
-        database_url, pool_pre_ping=True, connect_args=connect_args(database_url), **options
+        engine_url(database_url),
+        pool_pre_ping=True,
+        connect_args=connect_args(database_url),
+        **options,
     )
 
 

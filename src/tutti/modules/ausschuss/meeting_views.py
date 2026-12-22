@@ -8,6 +8,7 @@ the counts and in the numbers (decision of the issue).
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -22,6 +23,7 @@ from tutti.models import (
     CommitteeItem,
     CommitteeMeeting,
     CommitteeSection,
+    CommitteeTopic,
     MeetingStatus,
 )
 from tutti.modules.ausschuss.access import CONFIDENTIAL, RELEASE, TEMPLATES, WRITE
@@ -29,6 +31,7 @@ from tutti.modules.ausschuss.agenda import carry_over_candidates, previous_meeti
 from tutti.modules.ausschuss.appointment_views import BlockView, block_view
 from tutti.modules.ausschuss.common import LOCKED_STATUSES, person_label
 from tutti.modules.ausschuss.meetings import OWN_ATTENDANCE, may_answer
+from tutti.modules.ausschuss.responsibles import effective_responsibles_of
 from tutti.modules.ausschuss.rubrics import rubrics_of
 from tutti.modules.ausschuss.templates import default_template, templates_of
 from tutti.modules.ausschuss.visibility import (
@@ -167,6 +170,8 @@ class MeetingPage:
     :param blocks: What the building blocks of the sections show (#596).
     :param topic_ids: Topics of the store the reader sees that items of the meeting refer to, for
         the link from an item to its topic (#598).
+    :param responsibles: Names of the people responsible for the topic of an item, by item id
+        (#946); items without a visible topic or without responsibles are missing.
     """
 
     sections: list[AgendaSection]
@@ -183,6 +188,29 @@ class MeetingPage:
     candidate_sections: dict[uuid.UUID, str] = field(default_factory=dict)
     blocks: BlockView = field(default_factory=BlockView)
     topic_ids: set[uuid.UUID] = field(default_factory=set)
+    responsibles: dict[uuid.UUID, list[str]] = field(default_factory=dict)
+
+
+def item_responsibles(
+    db: Session, items: Sequence[CommitteeItem], topic_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, list[str]]:
+    """Reads who is responsible for the topic behind each item (#946).
+
+    :param db: Database session.
+    :param items: The items the reader sees.
+    :param topic_ids: Topics the reader may see; items of other topics get nobody listed.
+    :return: Names by item id, in the order of the responsibles; items without any are left out.
+    """
+    wanted = {item.topic_id for item in items if item.topic_id in topic_ids}
+    if not wanted:
+        return {}
+    topics = list(db.scalars(select(CommitteeTopic).where(CommitteeTopic.id.in_(wanted))))
+    effective = effective_responsibles_of(db, topics)
+    return {
+        item.id: [each.name for each in effective[item.topic_id]]
+        for item in items
+        if item.topic_id in effective and effective[item.topic_id]
+    }
 
 
 def meeting_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> MeetingPage:
@@ -196,6 +224,9 @@ def meeting_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> M
     can_confidential = ctx.can(CONFIDENTIAL)
     items = visible_items(db, meeting, can_confidential)
     numbers = item_numbers(db, meeting, can_confidential)
+    topic_ids = visible_topic_ids(
+        db, ctx.group, [item.topic_id for item in items if item.topic_id], can_confidential
+    )
     sections = list(
         db.scalars(
             select(CommitteeSection)
@@ -245,9 +276,8 @@ def meeting_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> M
         can_release=ctx.can(RELEASE) and meeting.status not in LOCKED_STATUSES,
         can_templates=ctx.can(TEMPLATES),
         item_total=len(items),
-        topic_ids=visible_topic_ids(
-            db, ctx.group, [item.topic_id for item in items if item.topic_id], can_confidential
-        ),
+        topic_ids=topic_ids,
+        responsibles=item_responsibles(db, items, topic_ids),
         blocks=block_view(
             db,
             ctx,

@@ -531,12 +531,6 @@ msgstr "Remove synonym %(name)s"
 msgid "Synonym hinzufügen"
 msgstr "Add synonym"
 
-msgid "Synonym für %(name)s"
-msgstr "Synonym for %(name)s"
-
-msgid "Neuer Name für %(name)s"
-msgstr "New name for %(name)s"
-
 msgid "%(name)s entfernen"
 msgstr "Remove %(name)s"
 
@@ -1145,3 +1139,42 @@ msgstr "Before: /g/%(slug)s/…"
 
 msgid "Ich habe verstanden, dass sich alle Adressen der Gruppe ändern."
 msgstr "I understand that all addresses of the group change."
+
+msgid "Instrument gespeichert."
+msgstr "Instrument saved."
+
+msgid "Die Reihenfolge nennt ein Instrument, das es nicht gibt."
+msgstr "The order names an instrument that does not exist."
+
+msgid "Die Reihenfolge bestimmt die Besetzung, die Stimmenliste und die Downloads. Ziehe ein Instrument oder nutze die Pfeile."
+msgstr "The order sets the lineup, the part list and the downloads. Drag an instrument or use the arrows."
+
+msgid "Register"
+msgstr "Section"
+
+msgid "Einfügen nach …"
+msgstr "Insert after …"
+
+msgid "Ende des Registers"
+msgstr "End of the section"
+
+msgid "Ganz am Anfang"
+msgstr "At the very top"
+
+msgid "Partitur/Direktion"
+msgstr "Score/Conductor"
+
+msgid "Holz"
+msgstr "Woodwinds"
+
+msgid "Blech"
+msgstr "Brass"
+
+msgid "Schlagwerk"
+msgstr "Percussion"
+
+msgid "Synonyme"
+msgstr "Synonyms"
+
+msgid "Noch keine Synonyme."
+msgstr "No synonyms yet."

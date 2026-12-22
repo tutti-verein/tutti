@@ -36,8 +36,10 @@ def test_me_needs_a_token(client: TestClient, idp: FakeIdp) -> None:
 def test_me_lists_profile_groups_roles_and_modules(
     client: TestClient, idp: FakeIdp, db_session: Session
 ) -> None:
-    api_member(db_session, make_group(db_session, "beispielstadt", "Beispielstadt"), Role.EDITOR)
-    api_member(db_session, make_group(db_session, "musterhausen", "Musterhausen"))
+    first = make_group(db_session, "beispielstadt", "Beispielstadt")
+    api_member(db_session, first, Role.EDITOR)
+    second = make_group(db_session, "musterhausen", "Musterhausen")
+    api_member(db_session, second)
     token = idp.token(groups=["tutti-admins"])
 
     body = client.get("/api/v1/me", headers=bearer(token)).json()
@@ -53,6 +55,9 @@ def test_me_lists_profile_groups_roles_and_modules(
         ("musterhausen", "member"),
     ]
     assert body["groups"][0]["modules"] == [{"key": "noten", "label": "Noten"}]
+    assert {g["slug"]: g["id"] for g in body["groups"]} == {
+        group.slug: str(group.id) for group in (first, second)
+    }
 
 
 def test_switched_off_module_is_not_listed(

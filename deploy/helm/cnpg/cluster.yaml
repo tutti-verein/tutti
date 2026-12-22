@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Example: highly available Postgres for the Tutti chart with CloudNativePG (#142). Three
+# instances (one primary, two streaming replicas), automatic failover, continuous WAL archive and
+# daily base backups through the Barman Cloud Plugin. Needs the operator, cert-manager and the
+# plugin in the cluster, see "PostgreSQL mit CloudNativePG" in deploy/helm/README.md.
+#
+# Replace the values in <…>, then: kubectl -n <namespace> apply -f cluster.yaml
+# The chart reads DATABASE_URL from the Secret tutti-db-app that the operator creates:
+#   database:
+#     existingSecret: tutti-db-app
+#     key: uri
+
+# Where backups and WAL go. The credentials live in a Secret created before, e.g.
+#   kubectl -n <namespace> create secret generic tutti-db-backup-s3 \
+#     --from-literal=ACCESS_KEY_ID=<key-id> --from-file=ACCESS_SECRET_KEY=<file-with-secret>
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: tutti-db-backup
+spec:
+  # Backups older than this are deleted, together with the WAL only they need
+  retentionPolicy: "30d"
+  configuration:
+    # One path per cluster; a new major of Postgres gets a new one
+    destinationPath: s3://<bucket>/tutti-db
+    # Address of a self-hosted store; leave out for AWS
+    endpointURL: https://<s3-endpoint>
+    s3Credentials:
+      accessKeyId:
+        name: tutti-db-backup-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: tutti-db-backup-s3
+        key: ACCESS_SECRET_KEY
+    # gzip is built into the plugin's sidecar; WAL and base backups shrink to a fraction
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: tutti-db
+spec:
+  instances: 3
+  # Full tag of the operator's image (major.minor-variant-distribution): a minor update is a
+  # new tag here, the operator then replaces the instances one after the other, replicas first
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+  # Lets the operator switch the primary over during updates without waiting for a person
+  primaryUpdateStrategy: unsupervised
+  # The pools of the app keep connections open, so a smart shutdown would wait for them (default
+  # 180 s) before a switchover. The app retries a lost connection (db_outage.py), the kind test
+  # measures the failover with this value.
+  smartShutdownTimeout: 0
+  bootstrap:
+    initdb:
+      database: tutti
+      owner: tutti
+  storage:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  # Instances on different nodes where there are enough of them
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      # This plugin archives the WAL of the cluster
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: tutti-db-backup
+---
+# Daily base backup at 03:00 (six fields, the first are seconds), taken from a replica so the
+# primary is not loaded
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: tutti-db-daily
+spec:
+  schedule: "0 0 3 * * *"
+  # Each Backup belongs to this ScheduledBackup and goes with it, the cluster keeps none
+  backupOwnerReference: self
+  target: prefer-standby
+  cluster:
+    name: tutti-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

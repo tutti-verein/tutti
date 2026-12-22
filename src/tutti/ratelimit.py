@@ -48,7 +48,8 @@ DEFAULT_LIMITS = {
     "suggest": Limit(600, 60),
     # Requests to /api/v1 with a token, per user
     "api": Limit(1200, 60),
-    # Opening short links and their QR codes (web and API), per user; against trying codes
+    # Opening short links and their QR codes (web and API) and access links of the card index
+    # (#713), per user; against trying codes
     "links": Limit(120, 60),
     # Drawing label PDFs and previews (web and API), per user; each can hold up to 1000 QR codes
     "labels": Limit(30, 60),

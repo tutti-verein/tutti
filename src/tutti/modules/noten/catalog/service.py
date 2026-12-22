@@ -14,9 +14,22 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import Session, contains_eager
 
 from tutti.clock import today
+from tutti.config import Settings
+from tutti.filestore import file_store
 from tutti.i18n import N_, _
-from tutti.models import Group, Loan, Piece, ScoreSet, ScoreSetStatus
+from tutti.loans.service import open_loan
+from tutti.models import (
+    Group,
+    Loan,
+    Piece,
+    ScoreSet,
+    ScoreSetStatus,
+    Setlist,
+    SetlistEntry,
+)
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature, parse_key
+from tutti.quotas.reconcile import refresh_storage
+from tutti.storage import score_set_key
 
 # Choices for entries per page in the score list; small pages keep the page fast on phones
 PAGE_SIZES = (10, 25, 50, 100)
@@ -27,6 +40,10 @@ SIMILARITY_MATCH_OPERATOR = "%>"
 
 class InvalidDurationError(ValueError):
     """Duration that is neither ``M:SS`` nor plain minutes."""
+
+
+class ScoreSetInUseError(Exception):
+    """A score set cannot be deleted: a setlist uses it or it is lent; the message is German."""
 
 
 class InvalidMusicalFieldError(ValueError):
@@ -380,3 +397,39 @@ def delete_score_set(db: Session, score_set: ScoreSet) -> None:
     if still_used is None and piece.account_id is not None:
         db.delete(piece)
     db.commit()
+
+
+def remove_score_set(db: Session, settings: Settings, group: Group, score_set: ScoreSet) -> None:
+    """Deletes a score set with its files, unless a setlist still uses it or it is lent.
+
+    Web and API both delete through here, so the rules stay the same (#929).
+
+    :param db: Database session, committed at the end.
+    :param settings: Settings, for the file store.
+    :param group: Group of the score set.
+    :param score_set: Score set to delete.
+    :raises ScoreSetInUseError: naming the setlists that still contain it, or when it is lent.
+    """
+    names = db.scalars(
+        select(Setlist.name)
+        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
+        .where(SetlistEntry.score_set_id == score_set.id)
+        .group_by(Setlist.name)
+        .order_by(Setlist.name.collate("german"))
+    ).all()
+    if names:
+        raise ScoreSetInUseError(
+            _("Dieser Notensatz steht noch auf: {names}.").format(names=", ".join(names))
+        )
+    if open_loan(db, group.id, SCORE_SET_KIND, score_set.id) is not None:
+        raise ScoreSetInUseError(_(LENT_CANNOT_DELETE))
+
+    prefix = score_set_key(score_set.group_id, score_set.id)
+    had_receipt = score_set.receipt_stored_name is not None
+    delete_score_set(db, score_set)
+    store = file_store(settings)
+    store.delete_prefix(prefix)
+    if had_receipt:
+        # No row event sees the receipt, its bytes leave the counter here
+        refresh_storage(db, store, group.account_id)
+        db.commit()

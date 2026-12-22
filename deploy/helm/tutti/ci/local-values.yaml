@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for CI: smallest setup, one instance with local storage on a claim, no worker pod and
+# no migration job (the instance migrates on start).
+baseUrl: https://tutti.example.org
+oidc:
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  backend: local
+persistence:
+  existingClaim: tutti-data
+web:
+  replicas: 1
+worker:
+  enabled: false
+migration:
+  enabled: false

@@ -16,6 +16,7 @@
     <p>
       {% if person.circle %}<span class="nw-badge nw-badge-muted">{{ person.circle }}</span>{% endif %}
       {% if person.membership_id %}<span class="nw-badge nw-badge-accent">{{ _("Mitglied") }}</span>{% endif %}
+      {% if row.register %}<span class="nw-badge nw-badge-accent">{{ _("Mitgliederkartei") }}</span>{% endif %}
       {% if person.archived %}<span class="nw-badge">{{ _("Archiviert") }}</span>{% endif %}
     </p>
   </div>
@@ -29,8 +30,8 @@
 {% endif %}
 
 <dl class="nw-facts">
-  {% if person.phone %}<div class="nw-facts-wide"><dt>{{ _("Telefon") }}</dt><dd><a href="tel:{{ person.phone|replace(' ', '') }}">{{ person.phone }}</a></dd></div>{% endif %}
-  {% if person.email %}<div class="nw-facts-wide"><dt class="text-nowrap">{{ _("E-Mail") }}</dt><dd><a href="mailto:{{ person.email }}">{{ person.email }}</a></dd></div>{% endif %}
+  {% if row.phone %}<div class="nw-facts-wide"><dt>{{ _("Telefon") }}</dt><dd><a href="tel:{{ row.phone|replace(' ', '') }}">{{ row.phone }}</a></dd></div>{% endif %}
+  {% if row.email %}<div class="nw-facts-wide"><dt class="text-nowrap">{{ _("E-Mail") }}</dt><dd><a href="mailto:{{ row.email }}">{{ row.email }}</a></dd></div>{% endif %}
   {% if person.affiliation %}<div><dt>{{ _("Zuordnung") }}</dt><dd>{{ person.affiliation }}</dd></div>{% endif %}
   <div><dt>{{ _("Zuletzt angefragt") }}</dt><dd>{% if row.last_asked %}{{ row.last_asked|date_de }}{% else %}{{ _("noch nie") }}{% endif %}</dd></div>
 </dl>
@@ -38,6 +39,23 @@
 <section class="nw-section" aria-labelledby="note-heading">
   <h2 id="note-heading">{{ _("Notiz") }}</h2>
   {{ terms_text(person.note) }}
+</section>
+{% endif %}
+
+{% if register_on and not person.membership_id %}
+<section class="nw-section" aria-labelledby="register-heading">
+  <h2 id="register-heading">{{ _("Mitgliederkartei") }}</h2>
+  <form method="post" action="{{ base }}/{{ person.id }}/register" class="nw-card">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Ist die Person in der Mitgliederkartei verknüpft, kommen Name, Telefonnummer und E-Mail-Adresse von dort. Telefon und E-Mail erscheinen nur, wenn die Person sie für den Verein freigegeben hat.") }}</p>
+    <label class="form-label" for="register_person_id">{{ _("Person in der Mitgliederkartei") }}</label>
+    <select class="form-select" id="register_person_id" name="register_person_id">
+      <option value="">{{ _("– keine Verknüpfung –") }}</option>
+      {% if person.register_person_id and row.register %}<option value="{{ person.register_person_id }}" selected>{{ row.register.name }}</option>{% endif %}
+      {% for register_id, register_name in register_choices %}<option value="{{ register_id }}">{{ register_name }}</option>{% endfor %}
+    </select>
+    <div class="nw-actions mt-2"><button class="btn btn-outline-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Speichern") }}</button></div>
+  </form>
 </section>
 {% endif %}
 

@@ -7,31 +7,29 @@ override single limits. The limits apply only with ``QUOTAS_ENABLED``, the pages
 way so an installation can prepare them. Every route depends on ``AdminUser``.
 """
 
-import math
 import uuid
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from tutti.access import AdminUser
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
-from tutti.i18n import N_, _, _l
+from tutti.i18n import _, _l
 from tutti.models import Account, QuotaMetric, QuotaProfile
 from tutti.modules import MODULES
+from tutti.quotas import profiles
 from tutti.quotas.entitlements import PROFILE_FIELDS
+from tutti.quotas.profiles import GIB, InvalidLimitError, QuotaProfileError, parse_limit
 from tutti.templating import templates
 
 router = APIRouter(prefix="/admin")
 
-GIB = 1024**3
-# Marked with N_ and translated where shown, the texts are module constants
-NAME_REQUIRED = N_("Der Name des Profils fehlt.")
-NAME_TAKEN = N_("Es gibt schon ein Profil mit diesem Namen.")
+# Labels of the counters, translated where shown
 METRIC_LABELS = {
     QuotaMetric.STORAGE: _l("Speicher"),
     QuotaMetric.MEMBERS: _l("Mitglieder"),
@@ -39,36 +37,6 @@ METRIC_LABELS = {
     QuotaMetric.IMPORT_PAGES: _l("Importseiten im Monat"),
     QuotaMetric.VISION_PAGES: _l("Seiten der Bildanalyse im Monat"),
 }
-
-
-class InvalidLimitError(ValueError):
-    """A limit field holds something that is no usable number; the message is German."""
-
-
-MAX_COUNT = 2**31 - 1
-MAX_STORAGE_GIB = 2**62 // GIB
-
-
-def parse_limit(text: str, metric: QuotaMetric) -> int | None:
-    """Reads a limit from a form field.
-
-    :param text: Field value; empty means unlimited. Storage is entered in GB (decimals allowed).
-    :param metric: The counter the field is for.
-    :return: The limit as stored (bytes for storage), ``None`` for unlimited (empty field).
-    :raises InvalidLimitError: for text that is no number, a negative or non-finite number or one
-        that does not fit the column; a typo must not switch a limit off.
-    """
-    text = text.strip().replace(",", ".")
-    if not text:
-        return None
-    try:
-        value = float(text)
-    except ValueError as error:
-        raise InvalidLimitError(_("„{text}“ ist keine Zahl.").format(text=text)) from error
-    ceiling = MAX_STORAGE_GIB if metric == QuotaMetric.STORAGE else MAX_COUNT
-    if not math.isfinite(value) or value < 0 or value > ceiling:
-        raise InvalidLimitError(_("„{text}“ ist als Grenze nicht zulässig.").format(text=text))
-    return int(value * GIB) if metric == QuotaMetric.STORAGE else int(value)
 
 
 def display_limit(value: int | None, metric: QuotaMetric) -> str:
@@ -84,6 +52,16 @@ def display_limit(value: int | None, metric: QuotaMetric) -> str:
         gib = value / GIB
         return str(int(gib)) if gib == int(gib) else f"{gib:.2f}"
     return str(value)
+
+
+def limits_of_form(form: Mapping[str, Any]) -> dict[QuotaMetric, int | None]:
+    """Reads the limit fields of the profile form.
+
+    :param form: Submitted form, the limit fields carry the key of their counter.
+    :return: Limit per counter as stored, ``None`` for an empty field.
+    :raises InvalidLimitError: for a field that holds no usable number.
+    """
+    return {metric: parse_limit(str(form.get(metric.value, "")), metric) for metric in QuotaMetric}
 
 
 def get_profile(profile_id: uuid.UUID, user: AdminUser, db: DbSession) -> QuotaProfile:
@@ -102,29 +80,6 @@ def get_profile(profile_id: uuid.UUID, user: AdminUser, db: DbSession) -> QuotaP
 
 
 ProfileByPath = Annotated[QuotaProfile, Depends(get_profile)]
-
-
-def apply_profile(
-    profile: QuotaProfile, name: str, form: dict[str, str], modules: list[str]
-) -> None:
-    """Copies the form values onto a profile.
-
-    :param profile: Profile to change.
-    :param name: Name as entered.
-    :param form: Limit fields by metric key.
-    :param modules: Ticked module keys, empty for all modules.
-    :raises InvalidLimitError: for a bad limit; the profile is left unchanged then.
-    """
-    limits = {
-        field: parse_limit(form.get(metric.value, ""), metric)
-        for metric, field in PROFILE_FIELDS.items()
-    }
-    profile.name = " ".join(name.split())
-    for field, value in limits.items():
-        setattr(profile, field, value)
-    known = {module.key for module in MODULES}
-    chosen = [key for key in modules if key in known]
-    profile.modules = chosen or None
 
 
 def render_list(
@@ -178,36 +133,31 @@ async def add_profile(request: Request, user: AdminUser, db: DbSession) -> Respo
     :return: Redirect to the list, or the list with an error.
     """
     form = await request.form()
-    name = str(form.get("name", ""))
-    if not name.strip():
-        return render_list(request, user, db, _(NAME_REQUIRED))
     profile = QuotaProfile(name="")
     try:
-        apply_profile(
+        profiles.save_profile(
+            db,
             profile,
-            name,
-            {metric.value: str(form.get(metric.value, "")) for metric in QuotaMetric},
+            str(form.get("name", "")),
+            limits_of_form(form),
             [str(key) for key in form.getlist("modules")],
         )
-    except InvalidLimitError as error:
+    except (InvalidLimitError, QuotaProfileError) as error:
         return render_list(request, user, db, str(error))
-    db.add(profile)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        return render_list(request, user, db, _(NAME_TAKEN))
+    db.commit()
     flash(request, _("Profil angelegt."))
     return redirect_to("/admin/quotas")
 
 
-@router.get("/quotas/{profile_id}", response_class=HTMLResponse)
-def profile_page(request: Request, user: AdminUser, profile: ProfileByPath) -> HTMLResponse:
-    """Shows one profile for editing.
+def render_edit(
+    request: Request, user: AdminUser, profile: QuotaProfile, error: str | None
+) -> HTMLResponse:
+    """Renders the form of one profile.
 
     :param request: Current request.
     :param user: Logged-in app admin.
-    :param profile: Profile from the path.
+    :param profile: Profile to edit.
+    :param error: Message shown above the form, the status is then 400.
     :return: Rendered form.
     """
     return templates.TemplateResponse(
@@ -220,9 +170,22 @@ def profile_page(request: Request, user: AdminUser, profile: ProfileByPath) -> H
             "MODULES": MODULES,
             "display_limit": display_limit,
             "PROFILE_FIELDS": PROFILE_FIELDS,
-            "error": None,
+            "error": error,
         },
+        status_code=400 if error else 200,
     )
+
+
+@router.get("/quotas/{profile_id}", response_class=HTMLResponse)
+def profile_page(request: Request, user: AdminUser, profile: ProfileByPath) -> HTMLResponse:
+    """Shows one profile for editing.
+
+    :param request: Current request.
+    :param user: Logged-in app admin.
+    :param profile: Profile from the path.
+    :return: Rendered form.
+    """
+    return render_edit(request, user, profile, None)
 
 
 @router.post("/quotas/{profile_id}")
@@ -238,36 +201,22 @@ async def save_profile(
     :return: Redirect to the list, or the form with an error.
     """
     form = await request.form()
-    name = str(form.get("name", ""))
-    if not name.strip():
-        return templates.TemplateResponse(
-            request,
-            "admin/quota_edit.html",
-            {
-                "user": user,
-                "profile": profile,
-                "METRIC_LABELS": METRIC_LABELS,
-                "MODULES": MODULES,
-                "display_limit": display_limit,
-                "PROFILE_FIELDS": PROFILE_FIELDS,
-                "error": _(NAME_REQUIRED),
-            },
-            status_code=400,
-        )
+    if not str(form.get("name", "")).strip():
+        return render_edit(request, user, profile, _(profiles.NAME_REQUIRED))
     try:
-        apply_profile(
+        profiles.save_profile(
+            db,
             profile,
-            name,
-            {metric.value: str(form.get(metric.value, "")) for metric in QuotaMetric},
+            str(form.get("name", "")),
+            limits_of_form(form),
             [str(key) for key in form.getlist("modules")],
         )
     except InvalidLimitError as error:
-        return render_list(request, user, db, str(error))
-    try:
-        db.commit()
-    except IntegrityError:
         db.rollback()
-        return render_list(request, user, db, _(NAME_TAKEN))
+        return render_list(request, user, db, str(error))
+    except QuotaProfileError as error:
+        return render_list(request, user, db, str(error))
+    db.commit()
     flash(request, _("Profil gespeichert."))
     return redirect_to("/admin/quotas")
 
@@ -284,7 +233,7 @@ def delete_profile(
     :param db: Database session of the request.
     :return: Redirect to the list.
     """
-    db.delete(profile)
+    profiles.delete_profile(db, profile)
     db.commit()
     flash(request, _("Profil gelöscht."))
     return redirect_to("/admin/quotas")
@@ -316,17 +265,16 @@ async def set_account_quota(
             profile = None
         if profile is None:
             raise not_found()
-    overrides: dict[str, int] = {}
+    overrides: dict[QuotaMetric, int] = {}
     try:
         for metric in QuotaMetric:
             value = parse_limit(str(form.get(f"override_{metric.value}", "")), metric)
             if value is not None:
-                overrides[metric.value] = value
+                overrides[metric] = value
+        profiles.set_account_quota(db, account, profile, overrides)
     except InvalidLimitError as error:
         flash(request, str(error), "danger")
         return redirect_to(f"/admin/accounts/{account.id}")
-    account.quota_profile_id = profile.id if profile else None
-    account.quota_overrides = overrides or None
     db.commit()
     flash(request, _("Kontingent gespeichert."))
     return redirect_to(f"/admin/accounts/{account.id}")

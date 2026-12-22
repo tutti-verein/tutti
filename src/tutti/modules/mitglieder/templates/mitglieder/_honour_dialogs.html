@@ -1,0 +1,101 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the section "Ehrungen" of the sheet (#717), only included for whoever may edit: "Ehrung eintragen", one
+   "Ehrung bearbeiten" and one "Ehrung entfernen" per entry. Receives ``person``, ``base``, ``honours`` (HonourEntry),
+   ``honour_choices`` (catalogue rows that can be given), ``honour_state_labels`` and ``today``. The forms are multipart
+   because of the certificate. A refused entry opens its dialog again (modal-retry.js). #}
+{% macro fields(prefix, found) %}
+{% set entry = found.entry if found else none %}
+{% if not found %}
+<label class="form-label" for="{{ prefix }}-honour">{{ _("Ehrung") }}</label>
+<select class="form-select" id="{{ prefix }}-honour" name="honour_id" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for row in honour_choices %}<option value="{{ row.honour.id }}">{{ row.honour.name }}</option>{% endfor %}
+</select>
+{% else %}
+<p class="fw-semibold">{{ found.honour.name }}</p>
+{% endif %}
+<label class="form-label mt-3" for="{{ prefix }}-state">{{ _("Stand") }}</label>
+<select class="form-select" id="{{ prefix }}-state" name="state">
+  {% for key, label in honour_state_labels.items() %}<option value="{{ key.value }}"{% if (entry.state if entry else none) == key or (not entry and key.value == "awarded") %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+<div class="row g-2 mt-0">
+  <div class="col-5">
+    <label class="form-label" for="{{ prefix }}-year">{{ _("Jahr") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-year" name="year" min="1900" max="2200" value="{{ entry.year if entry and entry.year else '' }}">
+    <div class="form-text">{{ _("bei „vorgesehen“") }}</div>
+  </div>
+  <div class="col-7">
+    <label class="form-label" for="{{ prefix }}-day">{{ _("Verliehen am") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-day" name="awarded_on" max="{{ today.isoformat() }}" value="{{ entry.awarded_on.isoformat() if entry and entry.awarded_on else '' }}">
+    <div class="form-text">{{ _("bei „verliehen“") }}</div>
+  </div>
+</div>
+<label class="form-label mt-3" for="{{ prefix }}-occasion">{{ _("Anlass") }}</label>
+<input class="form-control" id="{{ prefix }}-occasion" name="occasion" maxlength="200" value="{{ entry.occasion if entry else '' }}" placeholder="{{ _('Zum Beispiel Jahreskonzert') }}">
+<label class="form-label mt-3" for="{{ prefix }}-remark">{{ _("Bemerkung") }}</label>
+<input class="form-control" id="{{ prefix }}-remark" name="remark" maxlength="255" value="{{ entry.remark if entry else '' }}">
+<label class="form-label mt-3" for="{{ prefix }}-certificate">{{ _("Urkunde") }}</label>
+<input class="form-control" type="file" id="{{ prefix }}-certificate" name="certificate" accept="application/pdf,image/png,image/jpeg,image/webp,image/heic">
+<div class="form-text">{{ _("PDF oder Bild, höchstens 10 MB. Eine neue Datei ersetzt die vorhandene.") }}</div>
+{% if entry and entry.certificate_key %}
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-remove" name="remove_certificate" value="1">
+  <label class="form-check-label" for="{{ prefix }}-remove">{{ _("Vorhandene Urkunde „%(name)s“ entfernen", name=entry.certificate_name) }}</label>
+</div>
+{% endif %}
+{% endmacro %}
+
+<div class="modal fade" id="honour-add-modal" tabindex="-1" aria-labelledby="honour-add-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/honours" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="honour-add-title">{{ _("Ehrung eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("honour-add", none) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for found in honours %}
+<div class="modal fade" id="honour-edit-{{ found.entry.id }}" tabindex="-1" aria-labelledby="honour-edit-title-{{ found.entry.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/honours/{{ found.entry.id }}" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="honour-edit-title-{{ found.entry.id }}">{{ _("Ehrung bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("honour-edit-" ~ found.entry.id, found) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="honour-delete-{{ found.entry.id }}" tabindex="-1" aria-labelledby="honour-delete-title-{{ found.entry.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/honours/{{ found.entry.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="honour-delete-title-{{ found.entry.id }}">{{ _("Ehrung entfernen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold">{{ found.honour.name }}</p>
+        <p class="mb-0">{{ _("Die Ehrung wirklich entfernen? Eine hochgeladene Urkunde wird mit gelöscht.") }}</p>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Entfernen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}

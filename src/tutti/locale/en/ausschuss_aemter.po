@@ -381,3 +381,6 @@ msgstr "No office"
 
 msgid "im Ausschuss"
 msgstr "in the committee"
+
+msgid "Ein Amt kommt mehrfach in der Reihenfolge vor."
+msgstr "An office occurs more than once in the order."

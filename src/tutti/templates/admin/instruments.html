@@ -1,14 +1,28 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The global instrument list, used by the group administration and the app administration.
-   ``base`` is the path of the page, ``can_manage`` allows renaming and deleting (app admins). #}
+   ``base`` is the path of the page, ``can_manage`` allows renaming and deleting (app admins),
+   ``can_add`` also adding, ordering and the register section. The order is changed by dragging
+   (static/js/instrument-order.js) or with the up/down buttons, which are plain POST forms and work
+   without JavaScript (#904).
+   A row is one compact line: handle, name with register, the synonyms as one muted line, the controls.
+   Everything that changes an instrument (register, name, synonyms) is in its edit dialog, one modal
+   per instrument like ``#retire-modal`` of the inventory. A refused entry opens it again
+   (modal-retry.js); after each form the route redirects to ``#instrument-<id>``. #}
 {% extends "admin/group_base.html" if ctx is defined else "admin/app_base.html" %}
+{% set section_labels = {"partitur": _("Partitur/Direktion"), "holz": _("Holz"), "blech": _("Blech"), "schlagwerk": _("Schlagwerk"), "sonstiges": _("Sonstiges")} %}
 {# In a group the page also names the parts (#466), in the app administration only the list #}
 {% block admin_title %}{{ _("Instrumente & Stimmen") if ctx is defined else _("Instrumente") }}{% endblock %}
+{% block scripts %}
+{% if can_add %}
+<script src="{{ url_for('static', path='vendor/Sortable.min.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/instrument-order.js') }}" defer></script>
+{% endif %}
+{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Instrumente & Stimmen") if ctx is defined else _("Instrumente") }}</h1>
-    <p>{{ _("Die Liste gilt für alle Gruppen.") }}</p>
+    <p>{{ _("Die Liste gilt für alle Gruppen.") }}{% if can_add %} {{ _("Die Reihenfolge bestimmt die Besetzung, die Stimmenliste und die Downloads. Ziehe ein Instrument oder nutze die Pfeile.") }}{% endif %}</p>
   </div>
 </div>
 
@@ -27,15 +41,54 @@
     <label class="form-label" for="name">{{ _("Neues Instrument") }}</label>
     <input class="form-control" id="name" name="name" required>
   </div>
+  <div>
+    <label class="form-label" for="new-section">{{ _("Register") }}</label>
+    <select class="form-select" id="new-section" name="section">
+      {% for key, label in section_labels.items() %}<option value="{{ key }}"{% if key == "sonstiges" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label" for="new-after">{{ _("Einfügen nach …") }}</label>
+    <select class="form-select" id="new-after" name="after">
+      <option value="" selected>{{ _("Ende des Registers") }}</option>
+      <option value="start">{{ _("Ganz am Anfang") }}</option>
+      {% for instrument in instruments %}<option value="{{ instrument.id }}">{{ instrument.name }}</option>{% endfor %}
+    </select>
+  </div>
   <button class="btn btn-primary align-self-end"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+</form>
+{# Filled and sent by instrument-order.js after a drag #}
+<form method="post" action="{{ base }}/order" id="instrument-order-form" data-instrument-order hidden>
+  {% include "_csrf.html" %}
 </form>
 {% endif %}
 
-<ul class="nw-list nw-section">
+<ul class="nw-list nw-section"{% if can_add %} data-instrument-list{% endif %}>
   {% for instrument in instruments %}
-  <li class="nw-instrument">
-    <div class="nw-instrument-head">
-      <strong>{{ instrument.name }}</strong>
+  {% set visible = instrument.synonyms | selectattr("account_id", "in", [none, account_id]) | list %}
+  <li class="nw-instrument{% if can_add %} nw-instrument-sortable{% endif %}" id="instrument-{{ instrument.id }}" data-instrument-id="{{ instrument.id }}">
+    {% if can_add %}<span data-drag-handle class="nw-drag" title="{{ _("Ziehen zum Sortieren") }}" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>{% endif %}
+    <span class="nw-instrument-name"><strong>{{ instrument.name }}</strong> <span class="nw-badge">{{ section_labels[instrument.section.value] }}</span></span>
+    {# Always rendered, so the columns of the rows line up; the full list stands in the title and in the dialog #}
+    <span class="nw-instrument-syn"{% if visible %} title="{{ visible | map(attribute="synonym") | join(", ") }}"{% endif %}>
+      {% if visible %}<span class="visually-hidden">{{ _("Synonyme") }}: </span>{{ visible | map(attribute="synonym") | join(", ") }}{% endif %}
+    </span>
+    <span class="nw-instrument-controls">
+      {% if can_add %}
+      <span class="nw-move">
+        <form method="post" action="{{ base }}/{{ instrument.id }}/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="direction" value="up">
+          <button data-move="up" class="btn btn-sm btn-outline-secondary"{% if loop.first %} disabled{% endif %} aria-label="{{ _("%(name)s nach oben", name=instrument.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+        </form>
+        <form method="post" action="{{ base }}/{{ instrument.id }}/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="direction" value="down">
+          <button data-move="down" class="btn btn-sm btn-outline-secondary"{% if loop.last %} disabled{% endif %} aria-label="{{ _("%(name)s nach unten", name=instrument.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+        </form>
+      </span>
+      {% endif %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#edit-{{ instrument.id }}" aria-label="{{ _("%(name)s bearbeiten", name=instrument.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
       {% if can_manage %}
       <div class="dropdown">
         <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ _("Weitere Aktionen für %(name)s", name=instrument.name) }}" title="{{ _("Weitere Aktionen") }}">
@@ -49,36 +102,79 @@
         </div>
       </div>
       {% endif %}
-    </div>
-    {% set visible = instrument.synonyms | selectattr("account_id", "in", [none, account_id]) | list %}
-    {% if visible %}
-    <ul class="nw-synonyms" aria-label="{{ _("Synonyme von %(name)s", name=instrument.name) }}">
-      {% for synonym in visible %}
-      <li class="nw-badge">
-        {{ synonym.synonym }}
-        {% if can_manage or (synonym.account_id is not none and synonym.account_id == account_id) %}
-        <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms/{{ synonym.id }}/delete">
-          {% include "_csrf.html" %}
-          <button class="nw-badge-remove" aria-label="{{ _("Synonym %(name)s entfernen", name=synonym.synonym) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-        </form>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms" class="nw-inline">
-      {% include "_csrf.html" %}
-      <input class="form-control" name="synonym" placeholder="{{ _("Synonym hinzufügen") }}" aria-label="{{ _("Synonym für %(name)s", name=instrument.name) }}" required>
-      <button class="btn btn-outline-secondary">{{ _("Hinzufügen") }}</button>
-    </form>
-    {% if can_manage %}
-    <form method="post" action="{{ base }}/{{ instrument.id }}/rename" class="nw-inline">
-      {% include "_csrf.html" %}
-      <input class="form-control" name="name" value="{{ instrument.name }}" aria-label="{{ _("Neuer Name für %(name)s", name=instrument.name) }}" required>
-      <button class="btn btn-outline-secondary">{{ _("Umbenennen") }}</button>
-    </form>
-    {% endif %}
+    </span>
   </li>
   {% endfor %}
 </ul>
+
+{# Edit dialog per instrument: register (#904), name, synonyms. Each part is its own form, so a refusal
+   puts the values back into the form that was sent (modal-retry.js looks the form up by its action). #}
+{% for instrument in instruments %}
+{% set visible = instrument.synonyms | selectattr("account_id", "in", [none, account_id]) | list %}
+<div class="modal fade" id="edit-{{ instrument.id }}" tabindex="-1" aria-labelledby="edit-title-{{ instrument.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-title-{{ instrument.id }}">{{ instrument.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body nw-edit-sections">
+        {% if can_manage %}
+        <form method="post" action="{{ base }}/{{ instrument.id }}/rename">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="rename-{{ instrument.id }}">{{ _("Name") }}</label>
+          <div class="nw-inline">
+            <input class="form-control" id="rename-{{ instrument.id }}" name="name" value="{{ instrument.name }}" required>
+            <button class="btn btn-outline-secondary">{{ _("Umbenennen") }}</button>
+          </div>
+        </form>
+        {% endif %}
+        {% if can_add %}
+        <form method="post" action="{{ base }}/{{ instrument.id }}/edit">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="section-{{ instrument.id }}">{{ _("Register") }}</label>
+          <div class="nw-inline">
+            <select class="form-select" id="section-{{ instrument.id }}" name="section">
+              {% for key, label in section_labels.items() %}<option value="{{ key }}"{% if key == instrument.section.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-outline-secondary">{{ _("Speichern") }}</button>
+          </div>
+        </form>
+        {% endif %}
+        <section aria-labelledby="synonyms-title-{{ instrument.id }}">
+          <h3 class="form-label" id="synonyms-title-{{ instrument.id }}">{{ _("Synonyme") }}</h3>
+          {% if visible %}
+          <ul class="nw-synonyms" aria-label="{{ _("Synonyme von %(name)s", name=instrument.name) }}">
+            {% for synonym in visible %}
+            <li class="nw-badge">
+              {{ synonym.synonym }}
+              {% if can_manage or (synonym.account_id is not none and synonym.account_id == account_id) %}
+              <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms/{{ synonym.id }}/delete">
+                {% include "_csrf.html" %}
+                <button class="nw-badge-remove" aria-label="{{ _("Synonym %(name)s entfernen", name=synonym.synonym) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+              </form>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="text-muted mb-0">{{ _("Noch keine Synonyme.") }}</p>
+          {% endif %}
+        </section>
+        <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="synonym-{{ instrument.id }}">{{ _("Synonym hinzufügen") }}</label>
+          <div class="nw-inline">
+            <input class="form-control" id="synonym-{{ instrument.id }}" name="synonym" required>
+            <button class="btn btn-outline-secondary">{{ _("Hinzufügen") }}</button>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
 {% endblock %}

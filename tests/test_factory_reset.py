@@ -19,7 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.conftest import recreate_database
+from tests.conftest import recreate_migrated_database
 from tests.factories import make_group, make_user
 from tests.helpers import iter_routes, log_in, sent_to_login
 from tests.test_account_deletion import add_export, add_import_job, fill_account, make_account
@@ -56,6 +56,9 @@ from tutti.models.base import Base
 from tutti.schema import expected_heads, upgrade_to_head
 
 INSTANCE = "Tutti"
+
+# One worker for the tests with a database of their own: they copy the same template (#891)
+OWN_DATABASE = pytest.mark.xdist_group("factory_reset_own_database")
 # Newest revision of the shipped migrations, the one the failing rebuild breaks
 HEAD = next(iter(expected_heads() or {"none"}))
 
@@ -266,12 +269,15 @@ def test_reset_is_missing_in_the_demo(
 def own_database(database_url: str) -> Iterator[str]:
     """Creates a database of its own for the variant everything, which drops the whole schema.
 
+    It starts as a copy of a migrated template, so ``upgrade_to_head`` in the tests finds nothing
+    to do (#891). The tests using it share one worker (``OWN_DATABASE``) and so the template.
+
     :param database_url: URL of the test database; the own database gets a suffix.
     :return: Iterator yielding the URL, the database is dropped afterwards.
     """
     url = make_url(database_url)
     own = url.set(database=f"{url.database}_reset").render_as_string(hide_password=False)
-    recreate_database(own)
+    recreate_migrated_database(database_url, own)
     yield own
     maintenance = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with maintenance.connect() as connection:
@@ -279,6 +285,7 @@ def own_database(database_url: str) -> Iterator[str]:
     maintenance.dispose()
 
 
+@OWN_DATABASE
 def test_everything_leaves_a_fresh_installation(settings: Settings, own_database: str) -> None:
     """Users, groups and files go; the migrations bring the account and the instruments back."""
     own_settings = Settings(
@@ -311,6 +318,7 @@ def test_everything_leaves_a_fresh_installation(settings: Settings, own_database
         engine.dispose()
 
 
+@OWN_DATABASE
 def test_everything_refuses_a_wrong_name(settings: Settings, own_database: str) -> None:
     """The schema stays when the name does not match."""
     own_settings = Settings(
@@ -339,6 +347,7 @@ def own_settings_for(settings: Settings, database_url: str) -> Settings:
     return Settings(**{**settings.model_dump(), "database_url": database_url, "_env_file": None})
 
 
+@OWN_DATABASE
 def test_route_resets_everything_on_a_real_engine(settings: Settings, own_database: str) -> None:
     """The route closes its session, rebuilds the schema and leaves the admin logged out."""
     own_settings = own_settings_for(settings, own_database)
@@ -365,6 +374,7 @@ def test_route_resets_everything_on_a_real_engine(settings: Settings, own_databa
         engine.dispose()
 
 
+@OWN_DATABASE
 def test_failed_rebuild_keeps_data_and_files(
     settings: Settings,
     own_database: str,
@@ -426,6 +436,7 @@ def test_failed_rebuild_keeps_data_and_files(
         engine.dispose()
 
 
+@OWN_DATABASE
 def test_a_running_reset_refuses_a_second_one(
     db_session: Session, settings: Settings, own_database: str
 ) -> None:

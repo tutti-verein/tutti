@@ -14,6 +14,7 @@
   </div>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="{{ base }}/members"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitglieder übernehmen") }}</a>
+    {% if register_on %}<a class="btn btn-outline-secondary" href="{{ base }}/register"><i class="bi bi-person-vcard" aria-hidden="true"></i> {{ _("Aus der Mitgliederkartei") }}</a>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ base }}/import"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Import") }}</a>
     <a class="btn btn-outline-secondary" href="{{ base }}/settings"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Einstellungen") }}</a>
     <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Person") }}</a>
@@ -38,7 +39,7 @@
   {% for row in rows %}
   <li>
     <a href="{{ base }}/{{ row.person.id }}">
-      <i class="bi bi-{{ 'person-badge' if row.person.membership_id else 'person' }} nw-milestone-icon" aria-hidden="true"></i>
+      <i class="bi bi-{{ 'person-badge' if (row.person.membership_id or row.register) else 'person' }} nw-milestone-icon" aria-hidden="true"></i>
       <div class="nw-grow">
         <strong>{{ row.name }}</strong>
         <small class="d-block">
@@ -46,7 +47,7 @@
           {% if row.person.affiliation %}{{ row.person.affiliation }}{% endif %}
         </small>
         <small class="d-block nw-muted">
-          {% if row.person.phone %}{{ row.person.phone }} · {% endif %}
+          {% if row.phone %}{{ row.phone }} · {% endif %}
           {% if row.last_asked %}{{ _("zuletzt angefragt %(date)s", date=row.last_asked|date_de) }}{% else %}{{ _("noch nie angefragt") }}{% endif %}
           {% if is_stale(row, stale_since) %} · <span class="nw-badge nw-badge-warn">{{ _("Löschvorschlag") }}</span>{% endif %}
         </small>

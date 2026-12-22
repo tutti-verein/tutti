@@ -1,27 +1,17 @@
-# Overlay for local development:
-#   docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db dex
+# Overlay for local development, one Compose project per environment (#768):
+#   sh scripts/dev-env.sh up      (make services)
+# The project name is tutti-<environment>, so every worktree has its own network and its own
+# Postgres container with its data under .data/<environment>/. The identity provider is not part
+# of it: all environments share the Dex of compose.dex.yaml.
 services:
   db:
+    # No fixed host port: Docker picks a free one and scripts/dev-env.sh reads it with
+    # "docker compose port db 5432". The network is a plain bridge of the project, because a host
+    # port would not work on an internal one; only 127.0.0.1 can reach the port.
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1::5432"
 
   tutti:
     build: .
     ports:
       - "127.0.0.1:8001:8000"
-
-  # Local OIDC provider, so the real login code runs without a backdoor in the app.
-  # Test users are listed in dev/dex.yaml.
-  dex:
-    # Dex publishes only full versions, no minor tags
-    image: ghcr.io/dexidp/dex:${DEX_VERSION:-v2.46.1}
-    command: ["dex", "serve", "/etc/dex/config.yaml"]
-    ports:
-      - "127.0.0.1:5556:5556"
-    volumes:
-      - type: bind
-        source: ./dev/dex.yaml
-        target: /etc/dex/config.yaml
-        read_only: true
-    networks:
-      - tutti

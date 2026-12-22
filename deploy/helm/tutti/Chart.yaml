@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Helm chart of Tutti (#188): web instances, import worker and the migration as a hook job.
+# Database, Valkey, object storage and the OIDC provider come from outside by their address,
+# see README.md next to this file.
+apiVersion: v2
+name: tutti
+description: Tutti, Vereinsverwaltung mit Notenarchiv, Setlists und Inventar (FastAPI, PostgreSQL)
+type: application
+# Version of the chart itself; raise it with every change under deploy/helm/tutti
+version: 0.1.0
+# Release of the image the chart was written for; the tag comes from values.yaml (image.tag)
+appVersion: "latest"
+# preStop "sleep" (web.yaml) is enabled by default from 1.30 on
+kubeVersion: ">=1.30.0-0"
+annotations:
+  licenses: AGPL-3.0-or-later
+keywords:
+  - tutti
+  - verein
+  - noten
+home: https://github.com/tutti-verein/tutti
+sources:
+  - https://github.com/tutti-verein/tutti

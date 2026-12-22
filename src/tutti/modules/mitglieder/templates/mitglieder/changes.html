@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Geänderte Daten" (changes_page in changes_routes.py, #715): what members changed on their own sheets, for the keeper.
+   Receives ``ctx``, ``rows`` (NoticeRow list), ``part_labels``, ``base`` (path of the module) and ``name_of``. A notice
+   names the part and never the values; "erledigt" ticks it off. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geänderte Daten") }}</h1>
+    <p>{{ _("Das haben Mitglieder an ihren eigenen Angaben geändert. Die Werte stehen auf dem Stammblatt, hier steht nur, was sich geändert hat.") }}</p>
+  </div>
+</div>
+{% if rows %}
+<ul class="nw-list">
+  {% for row in rows %}
+  <li class="nw-row">
+    <div class="nw-grow">
+      <strong><a href="{{ base }}/people/{{ row.person.id }}">{{ name_of(row.person) or row.person.member_number }}</a></strong>
+      <small>{{ part_labels[row.notice.part] }} · {{ row.notice.changed_at | date_de }}{% if row.by_name %} · {{ row.by_name }}{% endif %}</small>
+    </div>
+    <form method="post" action="{{ base }}/changes/{{ row.notice.id }}/done">
+      {% include "_csrf.html" %}
+      <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Erledigt") }}</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-check2-circle" aria-hidden="true"></i>
+  <strong>{{ _("Keine offenen Änderungen.") }}</strong>
+  <p>{{ _("Sobald ein Mitglied etwas an seinen Angaben ändert, steht es hier.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

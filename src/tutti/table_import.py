@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import Request, UploadFile
 from openpyxl import load_workbook
 
+from tutti.amounts import THOUSANDS
 from tutti.groups.service import slugify
 from tutti.i18n import _
 
@@ -217,6 +218,9 @@ def parse_csv(content: bytes) -> Table:
 def _cell_text(value: object) -> str:
     """Turns an Excel cell into text; times become ``M:SS``, whole numbers lose the ``.0``.
 
+    A number with three decimals gets a fourth ("53.3930"): as "53.393" it would look like the
+    typed amount of more than fifty thousand euros (#1013).
+
     :param value: Cell value as read by openpyxl.
     :return: Text, empty for an empty cell.
     """
@@ -232,7 +236,8 @@ def _cell_text(value: object) -> str:
         return f"{seconds // 60}:{seconds % 60:02d}"
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    return str(value)
+    text = str(value)
+    return f"{text}0" if isinstance(value, float) and THOUSANDS.fullmatch(text) else text
 
 
 def _xlsx_sheets(content: bytes, first_only: bool) -> list[tuple[str, list[list[str]]]]:

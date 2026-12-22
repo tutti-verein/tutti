@@ -72,6 +72,7 @@ from tutti.modules.noten.setlists.service import (
     reopen,
     replace_entries,
     revoke_share,
+    section_durations,
     setlist_rows,
     total_duration,
 )
@@ -184,7 +185,8 @@ def rows_context(setlist: Setlist) -> dict[str, object]:
     """Builds the template values for the rows of a setlist.
 
     :param setlist: Setlist with entries loaded.
-    :return: Rows, total duration, number of missing durations, open loans of the score sets on
+    :return: Rows, total duration, number of missing durations, the duration of each section by the
+        position of its heading, open loans of the score sets on
         it and the ids of those not back before the date of the setlist.
     """
     rows = setlist_rows(setlist)
@@ -195,6 +197,12 @@ def rows_context(setlist: Setlist) -> dict[str, object]:
         "rows": rows,
         "total_duration": total_duration(rows),
         "missing_durations": count_missing_durations(rows),
+        # By position of the heading in the rows, for the section heads (#995)
+        "section_durations": {
+            section.row_index: section
+            for section in section_durations(rows)
+            if section.row_index is not None
+        },
         "loans": loans,
         "late_loans": late_loans(setlist, loans),
     }

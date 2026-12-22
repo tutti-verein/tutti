@@ -78,6 +78,7 @@ from tutti.modules.inventar.service import categories
 from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.folder import jobs
 from tutti.modules.noten.forscore_sync.service import MISSING_PREFIX
+from tutti.modules.noten.scores.lineup import parts_overview
 from tutti.modules.noten.setlists.service import setlist_rows
 from tutti.quotas.reconcile import storage_total
 from tutti.quotas.usage import current
@@ -89,7 +90,15 @@ from tutti.seed.inventar import CHECKED_TECHNOLOGY, ELECTRICAL_CHECK, text
 from tutti.seed.language import english
 from tutti.seed.loans import CLOTHING_TERMS, CLOTHING_TERMS_EN, EQUIPMENT_ROLE
 from tutti.seed.members import MEMBERS
-from tutti.seed.noten import ENGLISH_PIECES, MISSING_COMMENT_EN, PIECES, WEB_LINKS
+from tutti.seed.noten import (
+    BIG_GROUPS,
+    BIG_LINEUP,
+    BIG_MISSING_COMMENT_EN,
+    ENGLISH_PIECES,
+    MISSING_COMMENT_EN,
+    PIECES,
+    WEB_LINKS,
+)
 from tutti.storage import receipt_key, score_file_key
 from tutti.web_links import clean_url
 
@@ -193,21 +202,25 @@ def test_seed_creates_the_groups_with_a_setlist(db_session: Session, seeded: int
     assert created_groups == 3
     assert count(db_session, Group) == 3
     german_ids = [group.id for group in german_groups(db_session)]
-    assert count(db_session, Piece) == 10
-    assert count_in(db_session, ScoreSet, german_ids) == 10
-    assert count_in(db_session, ScoreSet, None) == 15
+    # The concert bands also have the big score set (#904), one more piece per language
+    assert count(db_session, Piece) == 12
+    assert count_in(db_session, ScoreSet, german_ids) == 11
+    assert count_in(db_session, ScoreSet, None) == 17
     setlist = db_session.scalars(select(Setlist).where(Setlist.name == "Jahreskonzert")).first()
     assert [row.title or row.text for row in setlist_rows(setlist)][2] == "Pause"
 
 
 def test_seed_shows_the_incomplete_filter(db_session: Session, settings: Settings) -> None:
-    """Each group has an incomplete score set with a comment explaining what is missing."""
+    """Each group has an incomplete score set with a comment explaining what is missing.
+
+    The big one of the concert bands (#904) lacks one more part.
+    """
 
     incomplete = db_session.scalars(
         select(ScoreSet).where(ScoreSet.status == ScoreSetStatus.INCOMPLETE)
     ).all()
 
-    assert len(incomplete) == 3
+    assert len(incomplete) == 5
     assert all(score_set.comments for score_set in incomplete)
 
 
@@ -215,7 +228,7 @@ def test_running_seed_twice_changes_nothing(db_session: Session, settings: Setti
     """A second run finds all groups and adds nothing."""
 
     assert seed(db_session, settings) == 0
-    assert count(db_session, ScoreSet) == 15
+    assert count(db_session, ScoreSet) == 17
 
 
 def group_named(db: Session, slug: str) -> Group:
@@ -248,15 +261,19 @@ def items_named(db: Session, group: Group, name: str) -> list[InventoryItem]:
 def test_seeded_score_sets_have_stored_files_and_a_status_from_the_lineup(
     db_session: Session, settings: Settings
 ) -> None:
-    """Per group 3 sets are complete, 1 lacks Tenorhorn 2 and 1 has a lineup but no files."""
+    """Per group 3 sets are complete, 1 lacks Tenorhorn 2 and 1 has a lineup but no files.
+
+    The concert bands have the big set (#904, lacks Posaune 3) on top.
+    """
     store = file_store(settings)
 
     for group in all_groups(db_session):
         comment = MISSING_COMMENT_EN if english(group) else "Tenorhorn 2 fehlt"
         score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
         statuses = [score_set.status for score_set in score_sets]
+        big = group.slug in BIG_GROUPS
         assert statuses.count(ScoreSetStatus.COMPLETE) == 3
-        assert statuses.count(ScoreSetStatus.INCOMPLETE) == 1
+        assert statuses.count(ScoreSetStatus.INCOMPLETE) == (2 if big else 1)
         assert statuses.count(ScoreSetStatus.MISSING) == 1
         for score_set in score_sets:
             if score_set.status == ScoreSetStatus.MISSING:
@@ -268,7 +285,39 @@ def test_seeded_score_sets_have_stored_files_and_a_status_from_the_lineup(
                 key = score_file_key(group.id, score_set.id, file.stored_name)
                 assert store.size(key) is not None
             if score_set.status == ScoreSetStatus.INCOMPLETE:
-                assert [comment.body for comment in score_set.comments] == [comment]
+                big_comment = BIG_MISSING_COMMENT_EN if english(group) else "Posaune 3 fehlt"
+                wanted = big_comment if len(score_set.lineup) == len(BIG_LINEUP) else comment
+                assert [comment.body for comment in score_set.comments] == [wanted]
+
+
+def test_the_concert_bands_have_a_big_score_set_for_the_sections(
+    db_session: Session, settings: Settings
+) -> None:
+    """25 lineup lines in four sections (#904), one gap, nothing for the brass band."""
+    for slug in ("beispielstadt", "exampleton", "musterhausen"):
+        group = group_named(db_session, slug)
+        big = [
+            score_set
+            for score_set in db_session.scalars(
+                select(ScoreSet).where(ScoreSet.group_id == group.id)
+            )
+            if len(score_set.lineup) == len(BIG_LINEUP)
+        ]
+        if slug not in BIG_GROUPS:
+            assert big == []
+            continue
+        (score_set,) = big
+        overview = parts_overview(score_set, score_set.files, [])
+        assert len(overview.groups) == 25 and overview.is_big
+        assert [section.section.value for section in overview.sections] == [
+            "partitur",
+            "holz",
+            "blech",
+            "schlagwerk",
+        ]
+        assert not overview.complete
+        assert [g.title for g in overview.groups if not g.gap.complete] == ["Posaune"]
+        assert len(score_set.files) == 40
 
 
 def test_seeded_members_have_one_instrument_and_the_first_is_notenwart(
@@ -328,7 +377,11 @@ def test_seed_records_overdue_returned_and_issued_loans(
     for group in all_groups(db_session):
         band_name = "Sampletown Youth Band" if english(group) else "Jugendkapelle Musterdorf"
         loans = db_session.scalars(select(Loan).where(Loan.group_id == group.id)).all()
-        sets = [loan for loan in loans if loan.kind == "noten.score_set"]
+        sets = [
+            loan
+            for loan in loans
+            if loan.kind == "noten.score_set" and not loan.recipient_register_person_id
+        ]
         overdue = [loan for loan in sets if loan.returned_on is None]
         assert len(overdue) == 2
         assert all(loan.due_on < today() for loan in overdue)
@@ -1629,15 +1682,19 @@ def test_seed_gives_exampleton_english_pieces_and_setlists(
         for each in db_session.scalars(select(Setlist).where(Setlist.group_id == group.id))
     }
 
-    assert len(score_sets) == 5
+    assert len(score_sets) == 6
     assert "March of the Rehearsal Rascals" in titles
+    assert "Grand Festival Overture" in titles
     assert "Marsch der Probenmuffel" not in titles
     assert {"Annual Concert", "Church Concert"} <= set(setlists)
     annual = setlists["Annual Concert"]
     assert [row.title or row.text for row in setlist_rows(annual)][2] == "Intermission"
     assert any(each.kind == SetlistKind.REPERTOIRE for each in setlists.values())
     incomplete = [s for s in score_sets if s.status == ScoreSetStatus.INCOMPLETE]
-    assert [[c.body for c in s.comments] for s in incomplete] == [["Tenor horn 2 is missing"]]
+    assert sorted(c.body for s in incomplete for c in s.comments) == [
+        "Tenor horn 2 is missing",
+        "Trombone 3 is missing",
+    ]
     assert db_session.scalar(
         select(Setlist).where(Setlist.group_id == group.id, Setlist.name == TEXTS_EN.setlist)
     )
@@ -2643,3 +2700,382 @@ def test_seed_gives_every_group_templates_and_a_copied_setlist(
         assert origin["name"] == (
             "Church Concert" if group.slug == "exampleton" else "Kirchenkonzert"
         )
+
+
+def test_seed_writes_one_card_index_with_every_state(db_session: Session, seeded: int) -> None:
+    """The demo club has about forty people showing every state of the card index (#709)."""
+    from tutti.clock import today
+    from tutti.groups.accounts import default_account
+    from tutti.models import (
+        GroupRole,
+        RegisterContact,
+        RegisterPerson,
+        RegisterStatusPeriod,
+        RegisterValue,
+        Sharing,
+        ValueKind,
+    )
+    from tutti.modules.mitglieder.register import (
+        current_areas,
+        current_functions,
+        current_instruments,
+        current_statuses,
+        main_status,
+    )
+
+    account = default_account(db_session)
+    people = db_session.scalars(
+        select(RegisterPerson).where(RegisterPerson.account_id == account.id)
+    ).all()
+    # The family of #716 shares last names with older people; the first by number wins
+    by_name: dict[str, RegisterPerson] = {}
+    for person in sorted(people, key=lambda each: int(each.member_number), reverse=True):
+        by_name[person.last_name] = person
+    assert len(people) == 49
+    assert len({person.member_number for person in people}) == 49
+    # Some people are linked to the demo members, some are not
+    linked = [person for person in people if person.user_id]
+    assert 2 <= len(linked) < len(people)
+    assert all(
+        db_session.get(User, person.user_id).oidc_subject.startswith("seed:") for person in linked
+    )
+    assert all(group.enabled_modules.count("mitglieder") == 1 for group in all_groups(db_session))
+
+    def names(periods: list) -> list[str]:
+        return [db_session.get(RegisterValue, period.value_id).name for period in periods]
+
+    # Several running statuses: the main status is the first of the value list
+    assert names(current_statuses(db_session, by_name["Altmann"])) == [
+        "Passiv/Fördernd",
+        "Ehrenmitglied",
+    ]
+    assert names([main_status(db_session, by_name["Altmann"])]) == ["Passiv/Fördernd"]
+    # An ended status and a running one after it
+    assert names(current_statuses(db_session, by_name["Bühne"])) == ["Passiv/Fördernd"]
+    ended = db_session.scalars(
+        select(RegisterStatusPeriod).where(
+            RegisterStatusPeriod.person_id == by_name["Bühne"].id,
+            RegisterStatusPeriod.valid_to.is_not(None),
+        )
+    ).all()
+    assert names(ended) == ["Aktiv"]
+    assert names(current_statuses(db_session, by_name["Weber"])) == ["Ausgetreten"]
+    assert names(current_statuses(db_session, by_name["Ruhe"])) == ["Verstorben"]
+    assert current_areas(db_session, by_name["Weber"]) == []
+    assert len(current_areas(db_session, by_name["Schlag"])) == 2
+    assert names(current_functions(db_session, by_name["Beispiel"])) == ["1. Vorsitzende(r)"]
+    ranks = [row.rank for row in current_instruments(db_session, by_name["Probe"])]
+    assert ranks == [1, 2]
+    areas = {
+        value.name
+        for value in db_session.scalars(
+            select(RegisterValue).where(
+                RegisterValue.account_id == account.id, RegisterValue.kind == ValueKind.AREA
+            )
+        )
+    }
+    assert {"Förderverein", "Pausiert", "Stadtkapelle Beispielstadt e.V."} <= areas
+    # Value lists show their features: an archived status, a function with a role, relations (#710)
+    everything = list(
+        db_session.scalars(select(RegisterValue).where(RegisterValue.account_id == account.id))
+    )
+    assert any(v.kind == ValueKind.STATUS and v.archived for v in everything)
+    cashier = next(v for v in everything if v.name == "Kassier(in)")
+    assert cashier.role_id is not None
+    assert db_session.get(GroupRole, cashier.role_id).group_id == next(
+        v.group_id for v in everything if v.name == "Stadtkapelle Beispielstadt e.V."
+    )
+    relations = {v.name for v in everything if v.kind == ValueKind.RELATION}
+    assert {"Ehepartner(in)/Lebenspartner(in)", "Elternteil"} <= relations
+    levels = set(
+        db_session.scalars(
+            select(RegisterContact.sharing)
+            .join(RegisterPerson, RegisterPerson.id == RegisterContact.person_id)
+            .where(RegisterPerson.account_id == account.id)
+        )
+    )
+    assert levels == {Sharing.INTERN, Sharing.CLUB, Sharing.ASSOCIATION}
+    # About twenty running memberships per club area, in every state of the value list
+    today_ = today()
+    running_areas = Counter(
+        db_session.get(RegisterValue, period.value_id).name
+        for person in people
+        for period in current_areas(db_session, person)
+    )
+    assert 18 <= running_areas["Stadtkapelle Beispielstadt e.V."] <= 22
+    assert 18 <= running_areas["Brassband Musterhausen"] <= 22
+    main = Counter(
+        db_session.get(RegisterValue, main_status(db_session, person).value_id).name
+        for person in people
+        if current_statuses(db_session, person)
+    )
+    assert set(main) == {
+        "Aktiv",
+        "Passiv/Fördernd",
+        "Ehrenmitglied",
+        "Extern",
+        "Ausgetreten",
+        "Verstorben",
+    }
+    assert main["Aktiv"] >= 25
+    # The archived status "Ruhend" appears once in the past, a pair shares a last name
+    ruhend = db_session.scalars(
+        select(RegisterStatusPeriod)
+        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+        .where(RegisterValue.name == "Ruhend")
+    ).all()
+    assert len(ruhend) == 1
+    assert ruhend[0].valid_to is not None and ruhend[0].valid_to < today_
+    assert max(Counter(person.last_name for person in people).values()) >= 2
+    # Ages reach from youth to seniors, some sheets have a memo and a remark
+    ages = [(today_ - person.birth_date).days // 365 for person in people]
+    assert min(ages) <= 14 and max(ages) >= 75
+    assert sum(1 for person in people if person.memo) >= 4
+    assert sum(1 for person in people if person.remark) >= 4
+
+
+def test_seed_links_demo_people_and_keeps_one_access_link_open(
+    db_session: Session, seeded: int
+) -> None:
+    """Linked demo people hold register memberships; one other person has an open link (#713)."""
+    from tutti.clock import now
+    from tutti.groups.accounts import default_account
+    from tutti.models import Membership, MembershipSource, RegisterAccessLink, RegisterPerson
+
+    account = default_account(db_session)
+    linked = db_session.scalars(
+        select(RegisterPerson).where(
+            RegisterPerson.account_id == account.id, RegisterPerson.user_id.is_not(None)
+        )
+    ).all()
+    sources = {
+        membership.source
+        for membership in db_session.scalars(
+            select(Membership).where(Membership.user_id.in_([p.user_id for p in linked]))
+        )
+    }
+    assert MembershipSource.REGISTER in sources
+    links = db_session.scalars(
+        select(RegisterAccessLink).where(RegisterAccessLink.account_id == account.id)
+    ).all()
+    assert len(links) == 1
+    link = links[0]
+    assert link.used_at is None and link.revoked_at is None and link.expires_at > now()
+    assert len(link.token_hash) == 64
+    assert db_session.get(RegisterPerson, link.person_id).user_id is None
+
+
+def test_seed_functions_give_register_roles(db_session: Session, seeded: int) -> None:
+    """A running demo function with a role gives its linked member a register role (#714)."""
+    from tutti.models import GroupRole, RoleSource
+
+    rows = db_session.execute(
+        select(User.display_name, GroupRole.name, membership_roles.c.source)
+        .join(Membership, Membership.user_id == User.id)
+        .join(membership_roles, membership_roles.c.membership_id == Membership.id)
+        .join(GroupRole, GroupRole.id == membership_roles.c.role_id)
+        .where(membership_roles.c.source == RoleSource.REGISTER)
+    ).all()
+    assert ("Hanna Horn", "Organisation", RoleSource.REGISTER) in [tuple(row) for row in rows]
+
+
+def test_seed_has_consents_and_one_open_change_notice(db_session: Session, seeded: int) -> None:
+    """Linked demo people gave consents themselves, others on paper; one notice is open (#715)."""
+    from tutti.groups.accounts import default_account
+    from tutti.models import (
+        ChangeGroup,
+        ConsentKind,
+        RegisterChangeNotice,
+        RegisterConsent,
+        RegisterPerson,
+    )
+
+    account = default_account(db_session)
+    rows = db_session.execute(
+        select(RegisterConsent, RegisterPerson)
+        .join(RegisterPerson, RegisterPerson.id == RegisterConsent.person_id)
+        .where(RegisterPerson.account_id == account.id)
+    ).all()
+    own = [consent for consent, person in rows if consent.changed_by_id == person.user_id]
+    assert {c.kind for c in own} >= {ConsentKind.PHOTO_WEB, ConsentKind.BIRTHDAY}
+    assert any(not c.granted for c in own)
+    assert any(consent.changed_by_id is None for consent, _ in rows)
+    notice = db_session.scalars(
+        select(RegisterChangeNotice).where(
+            RegisterChangeNotice.account_id == account.id,
+            RegisterChangeNotice.part == ChangeGroup.ADDRESS,
+        )
+    ).one()
+    assert notice.done_at is None
+    assert db_session.get(RegisterPerson, notice.person_id).user_id == notice.changed_by_id
+
+
+def test_seed_has_custom_fields_with_values_and_photos(
+    db_session: Session, seeded: int, settings: Settings
+) -> None:
+    """The demo club has fields of every kind (one for editors), values and six photos (#716)."""
+    from tutti.filestore import file_store
+    from tutti.groups.accounts import default_account
+    from tutti.models import (
+        ChangeGroup,
+        ConsentKind,
+        FieldKind,
+        FieldVisibility,
+        RegisterChangeNotice,
+        RegisterConsent,
+        RegisterField,
+        RegisterFieldValue,
+        RegisterPerson,
+    )
+
+    account = default_account(db_session)
+    fields = db_session.scalars(
+        select(RegisterField).where(RegisterField.account_id == account.id)
+    ).all()
+    assert {f.kind for f in fields} == set(FieldKind)
+    assert [f.visibility for f in fields].count(FieldVisibility.EDIT) == 1
+    values = db_session.scalar(
+        select(func.count())
+        .select_from(RegisterFieldValue)
+        .where(RegisterFieldValue.field_id.in_([f.id for f in fields]))
+    )
+    assert values > len(fields)
+    with_photo = db_session.scalars(
+        select(RegisterPerson).where(
+            RegisterPerson.account_id == account.id, RegisterPerson.photo_key.is_not(None)
+        )
+    ).all()
+    assert len(with_photo) == 6
+    store = file_store(settings)
+    assert all(store.size(p.photo_key) == p.photo_size_bytes > 0 for p in with_photo)
+    consented = db_session.scalars(
+        select(RegisterConsent.person_id).where(
+            RegisterConsent.kind == ConsentKind.PHOTO_TUTTI,
+            RegisterConsent.granted.is_(True),
+            RegisterConsent.person_id.in_([p.id for p in with_photo]),
+        )
+    ).all()
+    assert 0 < len(consented) < len(with_photo)
+    assert db_session.scalars(
+        select(RegisterChangeNotice).where(
+            RegisterChangeNotice.account_id == account.id,
+            RegisterChangeNotice.part == ChangeGroup.PHOTO,
+        )
+    ).all()
+
+
+def test_seed_has_a_family_external_guardians_and_a_minor_without_one(
+    db_session: Session, seeded: int
+) -> None:
+    """The demo club shows a guardian with a login, external guardians and a lone minor (#716)."""
+    from tutti.groups.accounts import default_account
+    from tutti.models import RegisterPerson, RegisterRelation
+    from tutti.modules.mitglieder.access import maintainable_people
+    from tutti.modules.mitglieder.register import is_external, is_minor, member_count
+
+    account = default_account(db_session)
+    people = {
+        (p.first_name, p.last_name): p
+        for p in db_session.scalars(
+            select(RegisterPerson).where(RegisterPerson.account_id == account.id)
+        )
+    }
+    mother = people[("Lena", "Beispiel")]
+    assert mother.user_id is not None
+    user = db_session.get(User, mother.user_id)
+    kept = maintainable_people(db_session, user, account.id)
+    assert [p.first_name for p in kept] == ["Lena", "Jonas"]
+    assert is_external(db_session, people[("Katrin", "Neumann")])
+    assert is_minor(people[("Mila", "Findling")])
+    related = {
+        r.person_b_id
+        for r in db_session.scalars(
+            select(RegisterRelation).where(RegisterRelation.account_id == account.id)
+        )
+    }
+    assert people[("Mila", "Findling")].id not in related
+    assert people[("Paula", "Neumann")].id in related
+    assert member_count(db_session, account.id) < len(people)
+
+
+def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
+    db_session: Session, seeded: int
+) -> None:
+    """The demo club shows every state of the honours: awarded, planned, due this and next year."""
+    from tutti.clock import today
+    from tutti.groups.accounts import default_account
+    from tutti.models import HonourState, RegisterHonour, RegisterPersonHonour
+    from tutti.modules.mitglieder.honours import due_entries
+
+    account = default_account(db_session)
+    year = today().year
+
+    catalogue = db_session.scalars(
+        select(RegisterHonour).where(RegisterHonour.account_id == account.id)
+    ).all()
+    entries = db_session.scalars(
+        select(RegisterPersonHonour).where(RegisterPersonHonour.account_id == account.id)
+    ).all()
+
+    assert len(catalogue) == 7
+    assert {e.state for e in entries} == {HonourState.AWARDED, HonourState.PLANNED}
+    assert {e.year for e in entries if e.state == HonourState.PLANNED} == {year}
+    assert due_entries(db_session, account.id, year)
+    assert due_entries(db_session, account.id, year + 1)
+
+
+def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
+    db_session: Session, seeded: int, settings: Settings
+) -> None:
+    """The demo club has fee kinds, fees and bank data; the IBANs exist only with a key (#719)."""
+    from pydantic import SecretStr
+
+    from tutti import data_crypto
+    from tutti.groups.accounts import default_account
+    from tutti.models import (
+        RegisterBankAccount,
+        RegisterFeeKind,
+        RegisterPersonFee,
+        RegisterSettings,
+    )
+    from tutti.seed.mitglieder import seed_register_fees
+
+    account = default_account(db_session)
+
+    kinds = db_session.scalars(
+        select(RegisterFeeKind).where(RegisterFeeKind.account_id == account.id)
+    ).all()
+    banks = db_session.scalars(
+        select(RegisterBankAccount).where(RegisterBankAccount.account_id == account.id)
+    ).all()
+    assert len(kinds) == 4 and any(k.family for k in kinds)
+    assert db_session.scalars(select(RegisterPersonFee)).all()
+    assert db_session.scalars(select(RegisterSettings)).one().creditor_id
+    assert len(banks) >= 3 and not any(b.iban_token for b in banks)
+
+    for model in (RegisterBankAccount, RegisterPersonFee, RegisterSettings, RegisterFeeKind):
+        for row in db_session.scalars(select(model)).all():
+            db_session.delete(row)
+    db_session.flush()
+    settings.data_encryption_key = SecretStr(data_crypto.new_key())
+    seed_register_fees(db_session, settings, account)
+    stored = [b for b in db_session.scalars(select(RegisterBankAccount)).all() if b.iban_token]
+    assert stored and all(b.iban_hint.startswith(("DE", "AT")) for b in stored)
+    assert all("3000" not in b.iban_token for b in stored)
+
+
+def test_seed_register_start_page_has_a_birthday_and_a_mandate(
+    db_session: Session, seeded: int
+) -> None:
+    """The start page of the demo club lists a birthday and an expiring mandate (#725)."""
+    from tutti.clock import today
+    from tutti.groups.accounts import default_account
+    from tutti.modules.mitglieder.start import mandates_expiring, occasions
+    from tutti.modules.mitglieder.stats import counts
+
+    account = default_account(db_session)
+    assert any(row.birthday for row in occasions(db_session, account.id, today()))
+    assert mandates_expiring(db_session, account.id, today())
+    group = db_session.scalars(select(Group).where(Group.account_id == account.id)).first()
+    figures = counts(db_session, group)
+    assert figures["mitglieder.members"] > 0 and figures["mitglieder.average_age"] > 0

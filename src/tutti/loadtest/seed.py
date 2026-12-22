@@ -45,10 +45,11 @@ from datetime import date, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
 from tutti.calendar_feed.service import hash_token
+from tutti.clock import now as clock_now
 from tutti.clock import today
 from tutti.config import Settings, get_settings
 from tutti.db import make_engine
@@ -66,7 +67,9 @@ from tutti.loans.service import record_confirmation, record_loan
 from tutti.loans.slip_settings import store_slip_settings
 from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
+    Account,
     CalendarFeed,
+    ChangeGroup,
     CommitteeAppointment,
     CommitteeAttendance,
     CommitteeBirthday,
@@ -95,7 +98,16 @@ from tutti.models import (
     CommitteeTemplateSection,
     CommitteeTopic,
     CommitteeTopicResponsible,
+    ConsentKind,
+    ContactKind,
+    ContactScope,
+    FeeRhythm,
+    FieldKind,
+    FieldVisibility,
     Group,
+    HonourBasis,
+    HonourIssuer,
+    HonourState,
     Instrument,
     InventoryItem,
     ItemCondition,
@@ -104,8 +116,10 @@ from tutti.models import (
     MaintenanceStatus,
     MemberInstrument,
     Membership,
+    MembershipSource,
     ObjectEvent,
     OnboardingState,
+    PaymentMethod,
     Piece,
     PlanningAttachment,
     PlanningBringCategory,
@@ -134,6 +148,26 @@ from tutti.models import (
     PlanningTask,
     PlanningTemplate,
     RecipientKind,
+    RegisterAccessLink,
+    RegisterAreaPeriod,
+    RegisterBankAccount,
+    RegisterChangeNotice,
+    RegisterConsent,
+    RegisterContact,
+    RegisterFeeKind,
+    RegisterField,
+    RegisterFieldValue,
+    RegisterFunctionPeriod,
+    RegisterHonour,
+    RegisterInstrument,
+    RegisterPerson,
+    RegisterPersonFee,
+    RegisterPersonHonour,
+    RegisterPersonQualification,
+    RegisterRelation,
+    RegisterStatusPeriod,
+    RegisterTeacher,
+    RegisterValue,
     ReportKind,
     Role,
     ScoreFile,
@@ -147,9 +181,11 @@ from tutti.models import (
     SetlistSortMode,
     SetlistTemplate,
     SetlistTemplateEntry,
+    Sharing,
     SignatureKind,
     SignatureRole,
     User,
+    ValueKind,
 )
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
@@ -169,6 +205,11 @@ from tutti.modules.inventar.service import (
     item_type,
 )
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.modules.mitglieder.honours import DEFAULT_HONOURS
+from tutti.modules.mitglieder.membership_sync import sync_person
+from tutti.modules.mitglieder.photos import photo_key_for
+from tutti.modules.mitglieder.register import ensure_default_values
+from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.setlists.history import ORIGIN_COPY, note_origin
 from tutti.modules.noten.setlists.ordering import piece_key
 from tutti.modules.noten.setlists.types import create_type, setlist_types
@@ -180,7 +221,7 @@ from tutti.overview_prefs import normalize_prefs
 from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
 from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
-from tutti.seed.samples import forscore_backup, forscore_export, part_pdf
+from tutti.seed.samples import forscore_backup, forscore_export, part_pdf, portrait_jpeg
 from tutti.storage import committee_file_key, planning_file_key, score_file_key
 
 logger = logging.getLogger(__name__)
@@ -388,6 +429,12 @@ class SeedSize:
     :ivar project_links: Projects each meeting of the committee links (#772): the first agenda items
         of a meeting refer to the projects of the group round the list, and every decision of such
         an item links the same project; 0 for none. Needs ``projects`` and ``meetings``.
+    :ivar register: People of the card index per group (#709), the account of each group has its
+        own; round the statuses, areas, functions and instruments, each with a running period
+        (every seventh has left), ``REGISTER_CONTACTS`` contacts; the first ones are linked to
+        the members of the group. Minors have a login member as parent or no guardian and some
+        adults a spouse (relations, #716), and a catalogue of honours with some awarded and some
+        planned ones (#717). 0 for none.
     :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the start page
         (#672), see ``CUSTOM_LAYOUT_AREAS``; 0 for none.
     """
@@ -430,6 +477,7 @@ class SeedSize:
     project_links: int = 2
     appointments: int = 60
     birthdays: int = 40
+    register: int = 300
     custom_layouts: float = 0.3
 
 
@@ -808,6 +856,9 @@ def seed_group(
     # After the meetings, without random numbers (#596)
     if size.appointments or size.birthdays:
         seed_appointments(db, group, size.appointments, size.birthdays)
+    # Without random numbers, so no other data changes (#709)
+    if size.register:
+        seed_register(db, group, size.register, members, store)
     # Last and without random numbers, so no other data changes (#604)
     if size.calendar_feeds:
         seed_calendar_feeds(db, users[: size.calendar_feeds])
@@ -1564,6 +1615,565 @@ def seed_appointments(db: Session, group: Group, appointments: int, birthdays: i
         db.execute(insert(CommitteeAppointment), appointment_rows)
     if birthday_rows:
         db.execute(insert(CommitteeBirthday), birthday_rows)
+
+
+# Contacts per person of the card index (#709): phone, mobile and email with a level each
+REGISTER_CONTACTS = (
+    (ContactKind.PHONE, Sharing.INTERN),
+    (ContactKind.MOBILE, Sharing.CLUB),
+    (ContactKind.EMAIL, Sharing.ASSOCIATION),
+)
+# Every n-th person of the card index gave the consent "Geburtstag in Listen" (#715)
+REGISTER_CONSENT_EVERY = 4
+# Every n-th person with a login changed the address and left an open notice (#715)
+REGISTER_NOTICE_EVERY = 3
+# Every n-th person of the card index has left (an ended status and area, "Ausgetreten" after it)
+REGISTER_LEFT_EVERY = 7
+# Every n-th person without a login holds an open access link (#713)
+REGISTER_LINK_EVERY = 10
+# Statuses a person of the card index runs in, the others are "Ausgetreten" and "Verstorben"
+REGISTER_RUNNING = ("Aktiv", "Passiv/Fördernd", "Ehrenmitglied", "Extern")
+# Every n-th person of the card index has a photo (a stored stand-in file), every second of them
+# also the consent "Foto in Tutti" (#716)
+REGISTER_PHOTO_EVERY = 25
+# The custom fields of the card index: name, kind, options and visibility (#716); a person has a
+# value of a field when ``index % n == 0`` with the n of the list below, in this order
+REGISTER_FIELDS = (
+    ("Schlüsselnummer", FieldKind.TEXT, (), FieldVisibility.READ),
+    ("Konfektionsgröße", FieldKind.CHOICE, ("S", "M", "L", "XL"), FieldVisibility.READ),
+    ("Eigenes Instrument", FieldKind.BOOL, (), FieldVisibility.READ),
+    ("Beitragsgruppe intern", FieldKind.NUMBER, (), FieldVisibility.EDIT),
+)
+REGISTER_FIELD_EVERY = (2, 3, 4, 5)
+# Relations (#716): of the minors without a login (the birth dates start at 12 years), every
+# second one has a login member of the group as parent ("Meine Daten" then lists the child), the
+# others have no guardian; every n-th adult is also married to the next person
+REGISTER_MINOR_YEARS = 6
+# Every n-th person got the first honour of the catalogue, the one after seven of them has the
+# short one planned for this year (#717)
+REGISTER_HONOUR_EVERY = 25
+# Every n-th person who has not left has a qualification that ends between 40 days ago and 120 days
+# ahead (expired, expiring, valid), every n-th one also teacher data (#718)
+REGISTER_QUALIFICATION_EVERY = 4
+REGISTER_TEACHER_EVERY = 50
+# Every n-th person who has not left has a fee, every third of them also bank data (#719)
+REGISTER_FEE_EVERY = 2
+REGISTER_SPOUSE_EVERY = 20
+
+
+def seed_register(
+    db: Session,
+    group: Group,
+    count: int,
+    members: list[tuple[Membership, User]],
+    store: FileStore | None = None,
+) -> None:
+    """Writes the card index of the group's account in bulk (#709).
+
+    People go round the default statuses, areas, functions and instruments; each has a running
+    status and area, every ``REGISTER_LEFT_EVERY``-th has left, every third also holds a function.
+    The first people are the members of the group (a login), the rest have none. Invented names
+    and numbers only.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, its account holds the card index.
+    :param count: People to write.
+    :param members: Memberships and users of the group, linked to the first people.
+    :param store: File store for the stand-in photos (#716); without one no photo is written.
+    """
+    account = db.get(Account, group.account_id)
+    ensure_default_values(db, account)
+    values: dict[ValueKind, list[RegisterValue]] = {}
+    for value in db.scalars(
+        select(RegisterValue)
+        .where(RegisterValue.account_id == account.id)
+        .order_by(RegisterValue.position)
+    ):
+        values.setdefault(value.kind, []).append(value)
+    statuses = [value for value in values[ValueKind.STATUS] if value.name in REGISTER_RUNNING]
+    left = next(value for value in values[ValueKind.STATUS] if value.name == "Ausgetreten")
+    areas, functions = values[ValueKind.AREA], values[ValueKind.FUNCTION]
+    instruments = list(db.scalars(select(Instrument).order_by(Instrument.name).limit(20)))
+    base = today()
+    rows: dict[type, list[dict[str, object]]] = {
+        model: []
+        for model in (
+            RegisterPerson,
+            RegisterStatusPeriod,
+            RegisterAreaPeriod,
+            RegisterFunctionPeriod,
+            RegisterInstrument,
+            RegisterContact,
+            RegisterAccessLink,
+            RegisterConsent,
+            RegisterChangeNotice,
+            RegisterField,
+            RegisterFieldValue,
+            RegisterRelation,
+            RegisterHonour,
+            RegisterPersonHonour,
+            RegisterPersonQualification,
+            RegisterTeacher,
+            RegisterFeeKind,
+            RegisterPersonFee,
+            RegisterBankAccount,
+        )
+    }
+    relation_kinds = {value.name: value for value in values[ValueKind.RELATION]}
+    qualification_ids = [value.id for value in values[ValueKind.QUALIFICATION]]
+    # The fee kinds (#719): the fees below point at them; bank data holds no IBAN, the load test has
+    # no key for the bank data
+    fee_kind_ids = []
+    for position, (fee_name, fee_amount, fee_family) in enumerate(
+        (("Aktiv", "36.00", False), ("Jugend", "12.00", False), ("Familie", "48.00", True))
+    ):
+        fee_kind_ids.append(uuid.uuid4())
+        rows[RegisterFeeKind].append(
+            {
+                "id": fee_kind_ids[-1],
+                "account_id": account.id,
+                "name": fee_name,
+                "amount": Decimal(fee_amount),
+                "rhythm": FeeRhythm.YEARLY,
+                "due_month": 1,
+                "due_day": 1,
+                "family": fee_family,
+                "archived": False,
+                "position": position,
+                "created_at": clock_now(),
+            }
+        )
+    # The catalogue of honours (#717): the usual steps and one short rule, so the people of the
+    # load test reach something in the due list; the first step is awarded to every
+    # ``REGISTER_HONOUR_EVERY``-th person and the short one planned for some others
+    honour_ids = []
+    for position, (honour_name, issuer, basis, years) in enumerate(
+        (
+            *DEFAULT_HONOURS,
+            ("Ehrennadel Lasttest", HonourIssuer.CLUB, HonourBasis.ACTIVE_YEARS, 5),
+        )
+    ):
+        honour_ids.append(uuid.uuid4())
+        rows[RegisterHonour].append(
+            {
+                "id": honour_ids[-1],
+                "account_id": account.id,
+                "name": honour_name,
+                "issuer": issuer,
+                "basis": basis,
+                "years": years,
+                "position": position,
+                "archived": False,
+            }
+        )
+    person_ids: list[uuid.UUID] = []
+    field_ids = []
+    for position, (name, kind, options, visibility) in enumerate(REGISTER_FIELDS):
+        field_ids.append(uuid.uuid4())
+        rows[RegisterField].append(
+            {
+                "id": field_ids[-1],
+                "account_id": account.id,
+                "name": name,
+                "kind": kind,
+                "choices": list(options),
+                "visibility": visibility,
+                "position": position,
+                "created_at": clock_now(),
+            }
+        )
+    portrait = portrait_jpeg("LT", (120, 150, 190))
+    moment = clock_now()
+    for index in range(count):
+        person_id = uuid.uuid4()
+        person_ids.append(person_id)
+        photo: dict[str, object] = {"photo_key": None, "photo_size_bytes": 0}
+        if store is not None and index % REGISTER_PHOTO_EVERY == 0:
+            key = photo_key_for(account.id, person_id, "jpg", f"{index:012x}")
+            store.write_bytes(key, portrait)
+            photo = {"photo_key": key, "photo_size_bytes": len(portrait)}
+        start = base - timedelta(days=400 + index * 9)
+        gone = index % REGISTER_LEFT_EVERY == REGISTER_LEFT_EVERY - 1
+        end = start + timedelta(days=200) if gone else None
+        rows[RegisterPerson].append(
+            {
+                "id": person_id,
+                "account_id": account.id,
+                "member_number": str(index + 1),
+                "first_name": f"Person{index + 1}",
+                "last_name": f"Lasttest{index % 50:02d}",
+                "birth_date": base - timedelta(days=365 * (12 + index % 60) + index),
+                "street": f"Lasttestweg {index % 90 + 1}",
+                "postal_code": "00000",
+                "city": "Lastdorf",
+                "user_id": members[index][1].id if index < len(members) else None,
+                **photo,
+            }
+        )
+        for field_id, every, (_name, kind, options, _visibility) in zip(
+            field_ids, REGISTER_FIELD_EVERY, REGISTER_FIELDS, strict=True
+        ):
+            if index % every == 0:
+                value = {
+                    FieldKind.TEXT: f"S-{index}",
+                    FieldKind.CHOICE: options[index % len(options)] if options else "",
+                    FieldKind.BOOL: "1" if index % 8 == 0 else "0",
+                    FieldKind.NUMBER: str(index % 4 + 1),
+                }[kind]
+                rows[RegisterFieldValue].append(
+                    {
+                        "id": uuid.uuid4(),
+                        "person_id": person_id,
+                        "field_id": field_id,
+                        "value": value,
+                    }
+                )
+        if photo["photo_key"] and index % (2 * REGISTER_PHOTO_EVERY) == 0:
+            rows[RegisterConsent].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "kind": ConsentKind.PHOTO_TUTTI,
+                    "granted": True,
+                    "changed_at": moment,
+                    "changed_by_id": None,
+                }
+            )
+        rows[RegisterStatusPeriod].append(
+            {
+                "id": uuid.uuid4(),
+                "person_id": person_id,
+                "value_id": statuses[index % len(statuses)].id,
+                "valid_from": start,
+                "valid_to": end,
+            }
+        )
+        if index % REGISTER_HONOUR_EVERY == 0:
+            rows[RegisterPersonHonour].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "honour_id": honour_ids[0],
+                    "state": HonourState.AWARDED,
+                    "year": base.year - 1,
+                    "awarded_on": base - timedelta(days=200),
+                    "occasion": "Jahreskonzert",
+                }
+            )
+        elif index % REGISTER_HONOUR_EVERY == 7:
+            rows[RegisterPersonHonour].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "honour_id": honour_ids[-1],
+                    "state": HonourState.PLANNED,
+                    "year": base.year,
+                }
+            )
+        if not gone and index % REGISTER_QUALIFICATION_EVERY == 0:
+            rows[RegisterPersonQualification].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "kind_value_id": qualification_ids[index % len(qualification_ids)],
+                    "obtained_on": base - timedelta(days=400),
+                    "valid_to": base + timedelta(days=(index % 5) * 40 - 40),
+                    "created_at": moment,
+                    "updated_at": moment,
+                }
+            )
+        if not gone and index % REGISTER_TEACHER_EVERY == 0:
+            rows[RegisterTeacher].append(
+                {
+                    "person_id": person_id,
+                    "account_id": account.id,
+                    "instruments": "Trompete",
+                    "students": 1 + index % 8,
+                    "updated_at": moment,
+                }
+            )
+        if not gone and index % REGISTER_FEE_EVERY == 0:
+            rows[RegisterPersonFee].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "fee_kind_id": fee_kind_ids[index % len(fee_kind_ids)],
+                    "valid_from": base.replace(month=1, day=1),
+                    "exempt": index % 40 == 0,
+                    "remark": "",
+                    "created_at": moment,
+                    "updated_at": moment,
+                }
+            )
+            if index % 3 == 0:
+                rows[RegisterBankAccount].append(
+                    {
+                        "person_id": person_id,
+                        "account_id": account.id,
+                        "payment_method": PaymentMethod.TRANSFER,
+                        "iban_token": "",
+                        "iban_hint": "",
+                        "bic": "",
+                        "holder_name": "",
+                        "updated_at": moment,
+                    }
+                )
+        if gone:
+            rows[RegisterStatusPeriod].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "value_id": left.id,
+                    "valid_from": end,
+                    "valid_to": None,
+                }
+            )
+        rows[RegisterAreaPeriod].append(
+            {
+                "id": uuid.uuid4(),
+                "person_id": person_id,
+                "value_id": areas[index % len(areas)].id,
+                "valid_from": start,
+                "valid_to": end,
+            }
+        )
+        if index % 3 == 0:
+            rows[RegisterFunctionPeriod].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "value_id": functions[index % len(functions)].id,
+                    "valid_from": start,
+                    "valid_to": None if index % 2 or index == 0 else start + timedelta(days=300),
+                }
+            )
+        if index >= len(members) and index % REGISTER_LINK_EVERY == 0 and not gone:
+            # An open access link of a person without a login; only the hash exists
+            rows[RegisterAccessLink].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "token_hash": hashlib.sha256(f"loadtest-link-{person_id}".encode()).hexdigest(),
+                    "created_at": moment,
+                    "expires_at": moment + timedelta(days=14),
+                }
+            )
+        if index % REGISTER_CONSENT_EVERY == 0:
+            rows[RegisterConsent].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "kind": ConsentKind.BIRTHDAY,
+                    "granted": True,
+                    "changed_at": moment,
+                    "changed_by_id": members[index][1].id if index < len(members) else None,
+                }
+            )
+        if index < len(members) and index % REGISTER_NOTICE_EVERY == 0:
+            rows[RegisterChangeNotice].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "part": ChangeGroup.ADDRESS,
+                    "changed_at": moment,
+                    "changed_by_id": members[index][1].id,
+                }
+            )
+        for rank in (1, 2) if index % 4 == 0 else (1,):
+            rows[RegisterInstrument].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "instrument_id": instruments[(index + rank) % len(instruments)].id,
+                    "rank": rank,
+                }
+            )
+        for position, (kind, sharing) in enumerate(REGISTER_CONTACTS):
+            rows[RegisterContact].append(
+                {
+                    "id": uuid.uuid4(),
+                    "person_id": person_id,
+                    "kind": kind,
+                    "scope": ContactScope.PRIVATE,
+                    "value": f"person{index + 1}@lasttest.example"
+                    if kind == ContactKind.EMAIL
+                    else f"0555 {index:05d}{position}",
+                    "sharing": sharing,
+                    "position": position,
+                }
+            )
+    parent_kind = relation_kinds.get("Erziehungsberechtigte(r)")
+    spouse_kind = relation_kinds.get("Ehepartner(in)/Lebenspartner(in)")
+    for index in range(len(members), count):
+        if (
+            members
+            and parent_kind is not None
+            and index % 60 < REGISTER_MINOR_YEARS
+            and index % 2 == 0
+        ):
+            # A login member of the group is parent of the minor without a login
+            rows[RegisterRelation].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_a_id": person_ids[(index // 60) % len(members)],
+                    "kind_value_id": parent_kind.id,
+                    "person_b_id": person_ids[index],
+                    "created_at": moment,
+                    "created_by_id": None,
+                }
+            )
+        if (
+            spouse_kind is not None
+            and index % REGISTER_SPOUSE_EVERY == 0
+            and index % 60 >= REGISTER_MINOR_YEARS
+            and index + 1 < count
+        ):
+            rows[RegisterRelation].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_a_id": person_ids[index],
+                    "kind_value_id": spouse_kind.id,
+                    "person_b_id": person_ids[index + 1],
+                    "created_at": moment,
+                    "created_by_id": None,
+                }
+            )
+    for model, model_rows in rows.items():
+        if model_rows:
+            db.execute(insert(model), model_rows)
+    _seed_register_roles(db, group, account, functions, members, bool(count))
+    _link_helpers_to_register(db, group, account)
+    _lend_to_register_person(db, group, account)
+
+
+def _lend_to_register_person(db: Session, group: Group, account: Account) -> None:
+    """Lends one free score set to the first register person without a login (#721).
+
+    Without random numbers, so no other data changes; nothing happens without a free score set or
+    a person.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param account: Its account, owner of the register.
+    """
+    db.flush()
+    child = db.scalars(
+        select(RegisterPerson)
+        .where(RegisterPerson.account_id == account.id, RegisterPerson.user_id.is_(None))
+        .order_by(RegisterPerson.member_number)
+    ).first()
+    lent = select(Loan.object_id).where(Loan.kind == SCORE_SET_KIND, Loan.returned_on.is_(None))
+    free = db.scalars(
+        select(ScoreSet.id)
+        .where(ScoreSet.group_id == group.id, ScoreSet.id.not_in(lent))
+        .order_by(ScoreSet.id)
+    ).first()
+    if child is None or free is None:
+        return
+    record_loan(
+        db,
+        group_id=group.id,
+        kind=SCORE_SET_KIND,
+        object_id=free,
+        recipient=f"{child.first_name} {child.last_name}".strip(),
+        membership_id=None,
+        register_person_id=child.id,
+        issued_on=today() - timedelta(days=3),
+        due_on=today() + timedelta(days=25),
+    )
+
+
+# Every n-th helper of the card index is linked to a person of the register (#721)
+HELPER_REGISTER_EVERY = 5
+
+
+def _link_helpers_to_register(db: Session, group: Group, account: Account) -> None:
+    """Links every ``HELPER_REGISTER_EVERY``-th helper of the group to a register person (#721).
+
+    The card index of helpers is written before the register, so the link follows here; the
+    helper keeps its stored name, the pages show the register's.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param account: Its account, owner of the register.
+    """
+    helpers = list(
+        db.scalars(
+            select(PlanningPerson.id)
+            .where(PlanningPerson.group_id == group.id)
+            .order_by(PlanningPerson.last_name, PlanningPerson.first_name, PlanningPerson.id)
+        )
+    )[::HELPER_REGISTER_EVERY]
+    targets = list(
+        db.scalars(
+            select(RegisterPerson.id)
+            .where(RegisterPerson.account_id == account.id)
+            .order_by(RegisterPerson.member_number)
+            .limit(len(helpers))
+        )
+    )
+    for helper_id, register_id in zip(helpers, targets, strict=False):
+        db.execute(
+            update(PlanningPerson)
+            .where(PlanningPerson.id == helper_id)
+            .values(register_person_id=register_id)
+        )
+
+
+def _seed_register_roles(
+    db: Session,
+    group: Group,
+    account: Account,
+    functions: list[RegisterValue],
+    members: list[tuple[Membership, User]],
+    wanted: bool,
+) -> None:
+    """Lets some functions give a role, so the role sync of the card index runs (#714).
+
+    The areas belong to the group, two functions point at a role of it, and the linked people
+    whose area still runs become register members; the sync then adds the roles of their running
+    functions. People who have left keep their membership by hand, so the load users stay.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, its account holds the card index.
+    :param account: The account of the group.
+    :param functions: The function values of the card index.
+    :param members: Memberships and users of the group, linked to the first people.
+    :param wanted: ``False`` when the card index is empty, nothing to do.
+    """
+    if not wanted or len(functions) < 2:
+        return
+    db.execute(
+        update(RegisterValue)
+        .where(RegisterValue.account_id == account.id, RegisterValue.kind == ValueKind.AREA)
+        .values(group_id=group.id)
+    )
+    # Two different functions (the list holds at least two) give a role each, so neither
+    # assignment overwrites the other
+    functions[0].role_id = standard_role(db, group.id, "inventar").id
+    functions[1].role_id = standard_role(db, group.id, Role.EDITOR).id
+    db.flush()
+    for index, (membership, _user) in enumerate(members):
+        if index % REGISTER_LEFT_EVERY == REGISTER_LEFT_EVERY - 1:
+            continue
+        membership.source = MembershipSource.REGISTER
+    db.flush()
+    people = db.scalars(
+        select(RegisterPerson).where(
+            RegisterPerson.account_id == account.id,
+            RegisterPerson.user_id.in_([user.id for _membership, user in members]),
+        )
+    )
+    for person in people:
+        sync_person(db, person)
 
 
 def seed_calendar_feeds(db: Session, users: list[User]) -> None:

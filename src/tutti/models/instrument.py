@@ -6,15 +6,30 @@ An instrument has no tuning: "Klarinette", not "Klarinette in B". The tuning bel
 """
 
 import uuid
+from enum import StrEnum
 
 from sqlalchemy import ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from tutti.models.base import Base
+from tutti.models.base import Base, string_enum
+
+
+class InstrumentSection(StrEnum):
+    """Register section an instrument belongs to (#904), in the order a score lists them."""
+
+    PARTITUR = "partitur"
+    HOLZ = "holz"
+    BLECH = "blech"
+    SCHLAGWERK = "schlagwerk"
+    SONSTIGES = "sonstiges"
 
 
 class Instrument(Base):
-    """Instrument, ``sort_order`` follows the usual order of a score."""
+    """Instrument, ``sort_order`` follows the usual order of a score.
+
+    ``section`` groups the instruments into registers (woodwinds, brass, ...) so long lineups
+    can be shown in sections (#904).
+    """
 
     __tablename__ = "instruments"
 
@@ -22,6 +37,9 @@ class Instrument(Base):
     name: Mapped[str] = mapped_column(unique=True)
     sort_order: Mapped[int]
     is_score: Mapped[bool] = mapped_column(default=False)
+    section: Mapped[InstrumentSection] = mapped_column(
+        string_enum(InstrumentSection), default=InstrumentSection.SONSTIGES
+    )
 
     synonyms: Mapped[list["InstrumentSynonym"]] = relationship(
         back_populates="instrument",

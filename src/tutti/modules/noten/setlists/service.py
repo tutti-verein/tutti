@@ -27,6 +27,7 @@ from tutti.models import (
     SetlistType,
 )
 from tutti.models.base import utc_now
+from tutti.modules.noten.setlists.hints import HINT_PREFIXES
 from tutti.modules.noten.setlists.history import note_entry_changes
 from tutti.modules.noten.setlists.ordering import piece_key, sort_entries, sort_in_blocks
 from tutti.musical_keys import musical_summary
@@ -167,6 +168,70 @@ def count_missing_durations(rows: Sequence[SetlistRow]) -> int:
     return sum(
         1 for row in rows if row.kind == SetlistEntryKind.PIECE and row.duration_seconds is None
     )
+
+
+@dataclass(frozen=True)
+class SectionDuration:
+    """Duration of one section of a setlist, a heading and the pieces up to the next one (#995)."""
+
+    # Position of the heading in the rows, ``None`` for the pieces before the first heading
+    row_index: int | None
+    # Stored text of the heading, ``None`` for the leading section
+    text: str | None
+    piece_count: int
+    duration_seconds: int
+    missing_durations: int
+
+
+def is_section_heading(row: SetlistRow) -> bool:
+    """Tells whether a row starts a section of the setlist.
+
+    Hint lines the forScore import writes into a draft (see ``hints``) are headings too, but they
+    mark a piece that could not be placed and do not divide the programme.
+
+    :param row: Row of a setlist.
+    :return: ``True`` for a heading that is not a hint line.
+    """
+    return row.kind == SetlistEntryKind.HEADING and not (row.text or "").startswith(HINT_PREFIXES)
+
+
+def section_durations(rows: Sequence[SetlistRow]) -> list[SectionDuration]:
+    """Adds up the durations per section, so the blocks of an event can be checked one by one.
+
+    A section runs from a heading to the next one. Pieces before the first heading form a leading
+    section without heading, listed only when the setlist has a heading at all. Pieces without a
+    duration add 0 and are counted in ``missing_durations``, as in ``total_duration``, so the
+    durations of all sections add up to the total.
+
+    :param rows: Rows of a setlist.
+    :return: One entry per section in order; empty when the setlist has no heading.
+    """
+    sections: list[SectionDuration] = []
+    start: int | None = None
+    text: str | None = None
+    pieces: list[SetlistRow] = []
+
+    def close() -> None:
+        """Appends the section collected so far, unless there is nothing in it."""
+        if start is not None or pieces:
+            sections.append(
+                SectionDuration(
+                    row_index=start,
+                    text=text,
+                    piece_count=len(pieces),
+                    duration_seconds=total_duration(pieces),
+                    missing_durations=count_missing_durations(pieces),
+                )
+            )
+
+    for index, row in enumerate(rows):
+        if is_section_heading(row):
+            close()
+            start, text, pieces = index, row.text, []
+        elif row.kind == SetlistEntryKind.PIECE:
+            pieces.append(row)
+    close()
+    return sections if any(section.row_index is not None for section in sections) else []
 
 
 @dataclass(frozen=True)
@@ -424,6 +489,18 @@ def revoke_share(db: Session, setlist: Setlist) -> None:
     setlist.share_expires_at = None
     setlist.share_show_recordings = False
     db.commit()
+
+
+def share_link(base_url: str, setlist: Setlist) -> str | None:
+    """Builds the public address of the share link of a setlist.
+
+    :param base_url: ``BASE_URL`` of the app.
+    :param setlist: The setlist.
+    :return: The address, ``None`` while the setlist has no share link.
+    """
+    if not setlist.share_token:
+        return None
+    return f"{base_url.rstrip('/')}/s/{setlist.share_token}"
 
 
 def find_shared_setlist(db: Session, token: str) -> Setlist | None:

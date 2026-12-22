@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values of the Tutti chart. Every setting of the app is an environment variable
+# (docs/konfiguration.md); the chart names the ones it needs to know about and passes everything
+# else through "config". Secrets never go here, they come from an existing Secret
+# (secrets.existingSecret).
+
+# Image of the app. One image serves web, worker and migration (scripts/start.sh <role>).
+image:
+  repository: ghcr.io/tutti-verein/tutti
+  # Rolling tag as in the example Compose; pin a release (YYYY.MM.N) for a real installation
+  tag: latest
+  # Empty uses the default of Kubernetes (Always for "latest", IfNotPresent otherwise)
+  pullPolicy: ""
+imagePullSecrets: []
+
+# Overrides the name used for all objects (default: the release name plus "-tutti")
+nameOverride: ""
+fullnameOverride: ""
+
+# Public address of the installation (BASE_URL), with https:// in front of real users.
+# Required: it ends up in cookies, QR codes and the OIDC redirect.
+baseUrl: ""
+
+# Login. Issuer and client are required; the client secret is OIDC_CLIENT_SECRET in the Secret.
+oidc:
+  # pocketid, authentik, authelia, entra or generic, see docs/anmeldung.md
+  provider: pocketid
+  issuer: ""
+  clientId: ""
+
+# Where the files (PDFs, logos, attachments) live. Several web instances or a worker of its own
+# need storage every pod reaches: S3, or a volume with ReadWriteMany (persistence.existingClaim).
+storage:
+  # s3 or local
+  backend: s3
+  s3:
+    bucket: ""
+    prefix: ""
+    # Address of a self-hosted store (MinIO, Garage); empty means AWS
+    endpointUrl: ""
+    region: ""
+
+# Volume for DATA_DIR with storage.backend=local. Without a claim DATA_DIR is an emptyDir:
+# enough for the caches with S3, data loss with local storage (the chart refuses that).
+persistence:
+  # Name of an existing PersistentVolumeClaim
+  existingClaim: ""
+  # Access mode of that claim. ReadWriteOnce allows one web instance and no worker pod, and
+  # updates then stop the old pod before the new one starts (a short interruption).
+  accessMode: ReadWriteOnce
+
+# Valkey as a shared cache for rate limits and permissions (VALKEY_URL), e.g.
+# valkey://tutti-valkey:6379/0. Empty keeps them in every process; with several instances the
+# rate limits then count per pod. The password is VALKEY_PASSWORD in the Secret.
+valkey:
+  url: ""
+
+# DATABASE_URL from a Secret of its own instead of secrets.existingSecret, e.g. the app Secret
+# CloudNativePG creates for a cluster (<cluster>-app, key uri, see deploy/helm/cnpg). A plain
+# postgresql:// URI works. Empty takes DATABASE_URL from secrets.existingSecret.
+database:
+  existingSecret: ""
+  key: uri
+
+# Secrets come from a Secret that exists before the install (created by hand, by External Secrets
+# or Sealed Secrets). Every key becomes an environment variable of the same name. Expected:
+# SECRET_KEY, OIDC_CLIENT_SECRET, DATABASE_URL (unless database.existingSecret is set); as
+# needed S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, VALKEY_PASSWORD, METRICS_TOKEN,
+# IMPORT_VISION_API_KEY, SECRET_KEY_PREVIOUS.
+secrets:
+  existingSecret: ""
+
+# Further environment variables of the app, name: value (strings), e.g.
+#   TZ: Europe/Berlin
+#   OIDC_ADMIN_GROUPS: tutti-admins
+# Set by the chart and refused here: DATABASE_URL (a secret), BASE_URL, OIDC_PROVIDER, OIDC_ISSUER, OIDC_CLIENT_ID,
+# STORAGE_BACKEND, S3_*, VALKEY_URL, MIGRATE_ON_START, IMPORT_WORKER, IMPORT_WORKER_THREADS,
+# METRICS_ENABLED, DATA_DIR.
+config: {}
+
+# Web instances (uvicorn on port 8000)
+web:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+  # CPU-based autoscaling; replaces "replicas" while enabled
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Keeps at least one instance during node drains (only with more than one instance)
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  # Spreads the instances over nodes where possible
+  spreadOverNodes: true
+  # RollingUpdate or Recreate; empty chooses Recreate for a ReadWriteOnce claim, else RollingUpdate
+  updateStrategy: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+# Import worker as pods of their own (python -m tutti.worker). Disabled, the web instances run the
+# import thread themselves (IMPORT_WORKER=true), then keep web.replicas at one or use S3.
+worker:
+  enabled: true
+  replicas: 1
+  # Jobs one pod processes at once (IMPORT_WORKER_THREADS)
+  threads: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  # Time Kubernetes gives the pod after SIGTERM. The worker itself waits about 10 s for a running
+  # import; a job cut off is taken up again by another worker after five minutes without a sign of
+  # life, at most three times
+  terminationGracePeriodSeconds: 30
+  # CPU-based autoscaling, not together with keda
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 80
+  # Scaling by the length of the queue with KEDA (needs KEDA in the cluster)
+  keda:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    # Waiting jobs per worker pod
+    threshold: "2"
+    # Where KEDA reads the queue: postgresql asks the database directly, prometheus asks a
+    # Prometheus that scrapes /metrics of the web instances (metrics.enabled)
+    source: postgresql
+    postgresql:
+      # Key in secrets.existingSecret with a connection string KEDA understands, e.g.
+      # postgresql://tutti:<password>@db.tutti.svc.cluster.local:5432/tutti?sslmode=disable.
+      # DATABASE_URL does not work as it is: KEDA does not know the "+psycopg" of SQLAlchemy.
+      # The KEDA operator connects from its own namespace, so a database in the cluster needs
+      # the full name of its Service, not just "db".
+      connectionKey: KEDA_POSTGRES_CONNECTION
+      query: SELECT count(*) FROM import_jobs WHERE status = 'queued'
+    prometheus:
+      serverAddress: ""
+      # Every instance reports the same count from the database, hence max() and not sum()
+      query: max(tutti_import_jobs{status="queued"})
+    pollingInterval: 30
+    # Seconds without load before KEDA scales down again
+    cooldownPeriod: 300
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+# Migration as a Helm hook (pre-install, pre-upgrade) before the new pods start. Disabled, the web
+# instances migrate on start (MIGRATE_ON_START=true), only safe with one instance.
+migration:
+  enabled: true
+  # Seconds the job may run before it counts as failed
+  activeDeadlineSeconds: 600
+  backoffLimit: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+service:
+  type: ClusterIP
+  port: 80
+
+# Ingress in front of the web instances. TLS ends here; the app reads X-Forwarded-Proto
+# (FORWARDED_ALLOW_IPS in config narrows the trusted proxies).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Host name of baseUrl
+  host: ""
+  # Name of the TLS Secret (e.g. from cert-manager); empty serves plain HTTP
+  tlsSecretName: ""
+
+# /metrics in Prometheus format (METRICS_ENABLED). With a token in the Secret (METRICS_TOKEN)
+# set tokenKey, so the ServiceMonitor sends it.
+metrics:
+  enabled: false
+  tokenKey: ""
+  # ServiceMonitor for the Prometheus Operator (needs its CRDs)
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+serviceAccount:
+  # Creates a ServiceAccount of its own without an API token; the app never talks to Kubernetes
+  create: true
+  name: ""
+
+# Security settings of every pod. The image runs as uid 1000; the root file system stays
+# read-only, /tmp and /data are writable volumes.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

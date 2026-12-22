@@ -30,15 +30,15 @@ from tutti.build_info import build_info
 from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.flash import flash
-from tutti.groups.accounts import accounts_visible, default_account, list_accounts
-from tutti.groups.roles import create_standard_roles
+from tutti.groups.accounts import accounts_visible, list_accounts
+from tutti.groups.creation import GroupCreateError, create_group_as_admin
 from tutti.groups.routes import not_found, redirect_to
-from tutti.groups.service import SLUG_UNAVAILABLE, slug_is_taken, slugify, visible_groups
+from tutti.groups.service import visible_groups
 from tutti.i18n import _
 from tutti.mail import MailError, mail_status, send_test_mail
-from tutti.models import Account, Group, Membership, QuotaMetric, Role
-from tutti.modules import APP_ADMIN_ENTRIES, default_enabled_modules
-from tutti.quotas.usage import QuotaExceededError, ensure_room
+from tutti.models import Group, InstrumentSection
+from tutti.modules import APP_ADMIN_ENTRIES
+from tutti.quotas.usage import QuotaExceededError
 from tutti.templating import templates
 
 router = APIRouter(prefix="/admin")
@@ -231,38 +231,16 @@ def create_group(
     :param account: Account of the new group, the default account when left out.
     :return: Redirect to the member page of the new group, or the form with an error.
     """
-    group_slug = slugify(slug or name)
-    slug_taken = bool(group_slug) and slug_is_taken(db, group_slug)
-    error = None
-    if not group_slug or slug_taken:
-        error = _(SLUG_UNAVAILABLE)
-    chosen = db.get(Account, account) if account else default_account(db)
-    if chosen is None:
-        error = _("Das Konto gibt es nicht.")
-    else:
-        try:
-            ensure_room(db, request.app.state.settings, chosen.id, QuotaMetric.GROUPS)
-        except QuotaExceededError as quota_error:
-            error = quota_error.message
-    if error:
-        return render_new_group(request, user, db, error, name, slug)
-
-    group = Group(
-        name=name.strip(),
-        slug=group_slug,
-        enabled_modules=default_enabled_modules(),
-        account_id=chosen.id,
-    )
-    db.add(group)
-    db.flush()
-    # The app admin opens every group anyway; the membership makes them a member of the new
-    # group, listed with the others
-    roles = create_standard_roles(db, group)
-    db.add(Membership(user_id=user.id, group_id=group.id, roles=[roles[Role.EDITOR]]))
+    try:
+        group = create_group_as_admin(db, request.app.state.settings, user, name, slug, account)
+    except GroupCreateError as error:
+        return render_new_group(request, user, db, str(error), name, slug)
+    except QuotaExceededError as quota_error:
+        return render_new_group(request, user, db, quota_error.message, name, slug)
     db.commit()
     # Taking the members in is the next step for the admin
     flash(request, _("Gruppe angelegt."))
-    return redirect_to(f"/g/{group_slug}/admin/members")
+    return redirect_to(f"/g/{group.slug}/admin/members")
 
 
 @router.get("/instruments", response_class=HTMLResponse)
@@ -288,19 +266,91 @@ def instruments_page(request: Request, user: AdminUser, db: DbSession) -> HTMLRe
     )
 
 
+@router.post("/instruments/order")
+def order_instruments(
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    ids: Annotated[list[uuid.UUID] | None, Form()] = None,
+) -> Response:
+    """Saves the order of the instrument list, as the drag and drop of the page sends it.
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param db: Database session of the request.
+    :param ids: Instrument ids in the new order; a missing field counts as empty.
+    :return: Redirect to the instrument page.
+    """
+    instruments.reorder_instruments(db, ids or [])
+    flash(request, _("Reihenfolge gespeichert."))
+    return redirect_to("/admin/instruments")
+
+
+@router.post("/instruments/{instrument_id}/move")
+def move_instrument(
+    request: Request,
+    user: AdminUser,
+    instrument: instruments.InstrumentByPath,
+    db: DbSession,
+    direction: Annotated[str, Form()],
+) -> Response:
+    """Moves an instrument one place up or down (the way without JavaScript).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param instrument: Instrument from the path.
+    :param db: Database session of the request.
+    :param direction: ``up`` or ``down``.
+    :return: Redirect to the instrument page.
+    """
+    instruments.move_instrument(db, instrument, direction)
+    flash(request, _("Reihenfolge gespeichert."))
+    return redirect_to(f"/admin/instruments#instrument-{instrument.id}")
+
+
+@router.post("/instruments/{instrument_id}/edit")
+def edit_instrument(
+    request: Request,
+    user: AdminUser,
+    instrument: instruments.InstrumentByPath,
+    db: DbSession,
+    section: Annotated[InstrumentSection, Form()],
+) -> Response:
+    """Changes the register section of an instrument.
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param instrument: Instrument from the path.
+    :param db: Database session of the request.
+    :param section: New register section.
+    :return: Redirect to the instrument page.
+    """
+    instruments.update_instrument(db, instrument, section)
+    flash(request, _("Instrument gespeichert."))
+    return redirect_to(f"/admin/instruments#instrument-{instrument.id}")
+
+
 @router.post("/instruments")
 def add_instrument(
-    request: Request, user: AdminUser, db: DbSession, name: Annotated[str, Form(min_length=1)]
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    name: Annotated[str, Form(min_length=1)],
+    section: Annotated[InstrumentSection, Form()] = InstrumentSection.SONSTIGES,
+    after: Annotated[str, Form()] = "",
 ) -> Response:
-    """Adds an instrument at the end of the list.
+    """Adds an instrument at a place of the list (#904).
 
     :param request: Current request, the message is queued in its session.
     :param user: Logged-in app admin.
     :param db: Database session of the request.
     :param name: Name of the instrument.
+    :param section: Register section.
+    :param after: Id of the instrument it follows, ``start`` or empty, see
+        ``instruments.add_instrument``.
     :return: Redirect to the instrument page.
     """
-    instruments.add_instrument(db, name)
+    instruments.add_instrument(db, name, section, after)
     flash(request, _("Instrument hinzugefügt."))
     return redirect_to("/admin/instruments")
 
@@ -324,7 +374,7 @@ def add_synonym(
     """
     instruments.add_synonym(db, instrument, synonym, None)
     flash(request, _("Schreibweise hinzugefügt."))
-    return redirect_to("/admin/instruments")
+    return redirect_to(f"/admin/instruments#instrument-{instrument.id}")
 
 
 @router.post("/instruments/{instrument_id}/rename")
@@ -346,7 +396,7 @@ def rename_instrument(
     """
     instruments.rename_instrument(db, instrument, name)
     flash(request, _("Instrument umbenannt."))
-    return redirect_to("/admin/instruments")
+    return redirect_to(f"/admin/instruments#instrument-{instrument.id}")
 
 
 @router.post("/instruments/{instrument_id}/delete")
@@ -381,9 +431,10 @@ def delete_synonym(
     if synonym.account_id is not None:
         # Synonyms of an account belong to its owners, the operator manages the standard ones
         raise not_found()
+    instrument_id = synonym.instrument_id
     instruments.delete_synonym(db, synonym)
     flash(request, _("Schreibweise entfernt."))
-    return redirect_to("/admin/instruments")
+    return redirect_to(f"/admin/instruments#instrument-{instrument_id}")
 
 
 def ensure_reset_reachable(request: Request) -> None:

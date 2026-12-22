@@ -10,6 +10,10 @@ Below ``/api/v1/g/{slug}/organisation``:
   person (``person_id``), the people of a day (``day``) or of an area (``area_id``), ``format``
   ``a5`` (two on A4 landscape, backs swapped for double-sided printing) or ``a4``, ``duplex``.
   Every print remembers what the sheets showed, for "Seit dem letzten Druck geändert".
+- ``DELETE …/projects/{project_id}/info-sheet`` drops the texts of the project, it uses the
+  default texts of the group again.
+- ``GET …/print-templates`` the default texts of the group per kind of sheet; ``PUT
+  …/print-templates/{print_kind}`` saves them, ``DELETE`` brings back the built-in texts.
 - ``GET …/mine/info-sheet.pdf`` (``mine_api``) the own sheet of the member asking.
 
 Place and hint of an area for the sheets are fields of the area (``shift_api``). All routes here
@@ -36,11 +40,22 @@ from tutti.modules.organisation.info_sheets import (
     choose,
     own_sheets,
     record_prints,
+    reset_sheet,
     save_sheet,
     sheet_image,
     sheet_row,
     sheet_set,
     sheet_values,
+)
+from tutti.modules.organisation.print_templates import (
+    MAX_TEXT,
+    PRINT_KINDS,
+    PrintKind,
+    group_texts,
+    has_group_texts,
+    kind_of,
+    reset_group_texts,
+    set_group_texts,
 )
 from tutti.modules.organisation.service import PlanningError
 from tutti.print_sheets import SheetFormat
@@ -125,6 +140,144 @@ def put_info_sheet_api(
         raise unprocessable(error) from error
     db.commit()
     return sheet_out(db, ctx, project)
+
+
+@router.delete("/projects/{project_id}/info-sheet")
+def reset_info_sheet_api(
+    ctx: ApiOrganisationShiftsAccess, db: DbSession, project: ProjectByPath
+) -> InfoSheetOut:
+    """Drops the texts of a project, so it uses the default texts of the group again.
+
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :return: The info sheet now in force (``own`` false); the same when it had no texts of its own.
+    """
+    if reset_sheet(db, project):
+        db.commit()
+    return sheet_out(db, ctx, project)
+
+
+class PrintTextFieldOut(BaseModel):
+    """One text of a kind of sheet."""
+
+    key: str = Field(description="Key of the text, as in `PUT …/print-templates/{print_kind}`")
+    label: str
+    builtin: str = Field(description="Built-in text in the language of the request")
+    value: str | None = Field(description="Text in force; `null` when saved empty (left out)")
+
+
+class PrintTemplateOut(BaseModel):
+    """The default texts of a group for one kind of sheet."""
+
+    key: str = Field(description="Key of the kind, e.g. `info_sheet`")
+    label: str
+    description: str
+    own: bool = Field(description="`false` while the built-in texts apply")
+    max_length: int = Field(description="Most characters of one text")
+    fields: list[PrintTextFieldOut]
+
+
+class PrintTemplateIn(BaseModel):
+    """Texts to save for a kind of sheet."""
+
+    texts: dict[str, str | None] = Field(
+        description="Text by key; keys left out are saved empty, unknown keys are ignored"
+    )
+
+
+def print_template_out(
+    db: DbSession, ctx: ApiOrganisationShiftsAccess, kind: PrintKind
+) -> PrintTemplateOut:
+    """Reads the default texts of a group for one kind of sheet as response model.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param kind: The kind of sheet.
+    :return: The response model.
+    """
+    texts = group_texts(db, ctx.group, kind.key)
+    return PrintTemplateOut(
+        key=kind.key,
+        label=str(kind.label),
+        description=str(kind.description),
+        own=has_group_texts(db, ctx.group, kind.key),
+        max_length=MAX_TEXT,
+        fields=[
+            PrintTextFieldOut(
+                key=each.key,
+                label=str(each.label),
+                builtin=str(each.default),
+                value=texts.get(each.key),
+            )
+            for each in kind.fields
+        ],
+    )
+
+
+def _kind(print_kind: str) -> PrintKind:
+    """Finds a kind of sheet of the path.
+
+    :param print_kind: Key of the kind.
+    :return: The kind.
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    try:
+        return kind_of(print_kind)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+
+
+@router.get("/print-templates")
+def list_print_templates(ctx: ApiOrganisationShiftsAccess, db: DbSession) -> list[PrintTemplateOut]:
+    """Lists the default texts of the group for every kind of printed sheet.
+
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :return: One entry per kind.
+    """
+    return [print_template_out(db, ctx, kind) for kind in PRINT_KINDS]
+
+
+@router.put("/print-templates/{print_kind}")
+def put_print_template(
+    print_kind: str, body: PrintTemplateIn, ctx: ApiOrganisationShiftsAccess, db: DbSession
+) -> PrintTemplateOut:
+    """Saves the default texts of one kind of sheet; every new project starts with them.
+
+    :param print_kind: Key of the kind.
+    :param body: The texts; keys left out are saved empty.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :return: The texts as stored.
+    :raises HTTPException: 404 for an unknown kind, 422 for a text that is too long.
+    """
+    kind = _kind(print_kind)
+    try:
+        set_group_texts(db, ctx.group, kind.key, body.texts)
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from error
+    db.commit()
+    return print_template_out(db, ctx, kind)
+
+
+@router.delete("/print-templates/{print_kind}")
+def reset_print_template(
+    print_kind: str, ctx: ApiOrganisationShiftsAccess, db: DbSession
+) -> PrintTemplateOut:
+    """Brings back the built-in texts of one kind of sheet.
+
+    :param print_kind: Key of the kind.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :return: The built-in texts (``own`` false); the same when the group saved none.
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    kind = _kind(print_kind)
+    reset_group_texts(db, ctx.group, kind.key)
+    db.commit()
+    return print_template_out(db, ctx, kind)
 
 
 @router.get(

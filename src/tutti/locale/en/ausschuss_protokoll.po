@@ -213,3 +213,9 @@ msgstr "The version of the item is missing."
 
 msgid "Das Abschließen und Wiedereröffnen von Protokollen"
 msgstr "Closing and reopening minutes"
+
+msgid "Speichern und weiter"
+msgstr "Save and continue"
+
+msgid "%(done)s von %(total)s Punkten mit Ergebnis"
+msgstr "%(done)s of %(total)s items with a result"

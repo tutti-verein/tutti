@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Example: restore the cluster from cluster.yaml to a point in time (#142). CloudNativePG never
+# restores into a running cluster; it creates a new one from the newest base backup before the
+# target and replays the WAL up to it. The app then moves to the new cluster (database values of
+# the chart), the old one stays until the restore is checked.
+#
+# Replace the values in <…>, then: kubectl -n <namespace> apply -f recovery.yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: tutti-db-restored
+spec:
+  instances: 3
+  # The same image as the cluster the backup comes from
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+  # As in cluster.yaml: switchover during updates without waiting for a person
+  primaryUpdateStrategy: unsupervised
+  bootstrap:
+    recovery:
+      source: tutti-db
+      database: tutti
+      owner: tutti
+      recoveryTarget:
+        # RFC 3339 with offset; leave out recoveryTarget to replay everything archived
+        targetTime: "<2026-11-30T14:05:00+01:00>"
+  externalClusters:
+    - name: tutti-db
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: tutti-db-backup
+          # Name of the cluster that wrote the backups
+          serverName: tutti-db
+  storage:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+  # The restored cluster archives under its own name, never into the history of the old one
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: tutti-db-backup
+        serverName: tutti-db-restored

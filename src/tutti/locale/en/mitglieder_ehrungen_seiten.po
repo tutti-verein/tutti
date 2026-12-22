@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the pages of the honours (#717): the page "Ehrungen", the section on the sheet, the
+# catalogue in the administration, the "Laudatio-Spickzettel" and the topic for the committee.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Dafür fehlt das Recht für vertrauliche Punkte."
+msgstr "The right for confidential items is missing."
+
+msgid "Ehrungskatalog"
+msgstr "Honours catalogue"
+
+msgid "Das Datum ist nicht möglich."
+msgstr "This date is not possible."
+
+msgid "%(count)d Ehrungen als vorgesehen markiert."
+msgstr "Marked as planned: %(count)d."
+
+msgid "%(count)d Ehrungen als verliehen eingetragen."
+msgstr "Entered as awarded: %(count)d."
+
+msgid "%(count)d Ehrungen nicht mehr vorgesehen."
+msgstr "No longer planned: %(count)d."
+
+msgid "Ehrungen %(year)d"
+msgstr "Honours %(year)d"
+
+msgid "Als Thema für den Ausschuss vorgemerkt."
+msgstr "Noted as a topic for the committee."
+
+msgid "Unbekannter Stand."
+msgstr "Unknown state."
+
+msgid "Bitte wähle eine Ehrung."
+msgstr "Please choose an honour."
+
+msgid "Ehrung eingetragen."
+msgstr "Honour entered."
+
+msgid "Aktive Jahre"
+msgstr "Active years"
+
+msgid "Mitgliedsjahre"
+msgstr "Years of membership"
+
+msgid "Ehrung entfernt."
+msgstr "Honour removed."
+
+msgid "Funktionsjahre"
+msgstr "Years in a function"
+
+msgid "Ohne Regel"
+msgstr "No rule"
+
+msgid "Unbekannte Grundlage."
+msgstr "Unknown basis."
+
+msgid "Die Jahre sind nicht möglich."
+msgstr "These years are not possible."
+
+msgid "Unbekannter Herausgeber."
+msgstr "Unknown issuer."
+
+msgid "%(count)d Ehrungen angelegt."
+msgstr "Honours created: %(count)d."
+
+msgid "Diese Ehrung ist für das Jahr nicht vorgesehen."
+msgstr "This honour is not planned for the year."
+
+msgid "Für dieses Jahr ist keine Ehrung fällig."
+msgstr "No honour falls due this year."
+
+msgid "Laudatio-Spickzettel {year}"
+msgstr "Speech notes {year}"
+
+msgid "seit {year}"
+msgstr "since {year}"
+
+msgid "Für dieses Jahr ist nichts fällig."
+msgstr "Nothing falls due this year."
+
+msgid "bei „vorgesehen“"
+msgstr "for “planned”"
+
+msgid "Verliehen am"
+msgstr "Awarded on"
+
+msgid "bei „verliehen“"
+msgstr "for “awarded”"
+
+msgid "Anlass"
+msgstr "Occasion"
+
+msgid "Zum Beispiel Jahreskonzert"
+msgstr "For example annual concert"
+
+msgid "Urkunde"
+msgstr "Certificate"
+
+msgid "PDF oder Bild, höchstens 10 MB. Eine neue Datei ersetzt die vorhandene."
+msgstr "PDF or picture, 10 MB at most. A new file replaces the existing one."
+
+msgid "Vorhandene Urkunde „%(name)s“ entfernen"
+msgstr "Remove the existing certificate “%(name)s”"
+
+msgid "Ehrung eintragen"
+msgstr "Enter honour"
+
+msgid "Ehrung bearbeiten"
+msgstr "Edit honour"
+
+msgid "Ehrung entfernen"
+msgstr "Remove honour"
+
+msgid "Die Ehrung wirklich entfernen? Eine hochgeladene Urkunde wird mit gelöscht."
+msgstr "Really remove the honour? An uploaded certificate is deleted with it."
+
+msgid "Ehrung löschen"
+msgstr "Delete honour"
+
+msgid "Die Ehrung ist noch eingetragen und kann nicht gelöscht werden. Archiviere sie stattdessen."
+msgstr "The honour is still entered and cannot be deleted. Archive it instead."
+
+msgid "Grundlage"
+msgstr "Basis"
+
+msgid "Jede Funktion"
+msgstr "Any function"
+
+msgid "Die Jahre gelten nur mit einer Grundlage, die Funktion nur bei „Funktionsjahre“. Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein."
+msgstr "The years apply only with a basis, the function only for “Years in a function”. Without a rule the honour never shows as due, it is entered by hand."
+
+msgid "Archiviert (wird nicht mehr angeboten und berechnet)"
+msgstr "Archived (no longer offered or calculated)"
+
+msgid "Die Ehrungen, die der Verein vergibt, und ab wann jemand sie bekommt. Daraus entsteht die Liste der fälligen Ehrungen."
+msgstr "The honours the club hands out and from when someone gets them. The list of honours falling due is built from it."
+
+msgid "Vorgaben anlegen"
+msgstr "Create defaults"
+
+msgid "Ehrung anlegen"
+msgstr "Create honour"
+
+msgid "noch niemand"
+msgstr "nobody yet"
+
+msgid "Noch keine Ehrungen. Mit „Vorgaben anlegen“ entstehen die üblichen Stufen eines Verbands und des Vereins, die du danach umbenennst."
+msgstr "No honours yet. “Create defaults” adds the usual steps of an association and of the club, which you then rename."
+
+msgid "Für %(year)s ist keine Ehrung fällig."
+msgstr "No honour falls due in %(year)s."
+
+msgid "Vorgesehen für %(year)s"
+msgstr "Planned for %(year)s"
+
+msgid "Nicht mehr vorgesehen"
+msgstr "No longer planned"
+
+msgid "Für %(year)s ist noch nichts vorgesehen."
+msgstr "Nothing is planned for %(year)s yet."
+
+msgid "Jahreskonzert"
+msgstr "Annual concert"
+
+msgid "Generalversammlung"
+msgstr "General meeting"
+
+msgid "%(years)s Jahre"
+msgstr "%(years)s years"
+
+msgid "Eintritt %(day)s"
+msgstr "Joined %(day)s"
+
+msgid "Als verliehen eintragen"
+msgstr "Enter as awarded"
+
+msgid "Gilt für alle ausgewählten Personen dieser Liste."
+msgstr "Applies to all selected people of this list."
+
+msgid "Ehrungen %(year)s"
+msgstr "Honours %(year)s"
+
+msgid "Wer am 31.12.%(year)s die Jahre einer Ehrung erreicht (volle Kalenderjahre)."
+msgstr "Who reaches the years of an honour on 31 December %(year)s (full calendar years)."
+
+msgid "Bestellliste (CSV)"
+msgstr "Order list (CSV)"
+
+msgid "Laudatio-Spickzettel (PDF)"
+msgstr "Speech notes (PDF)"
+
+msgid "Als Thema für den Ausschuss vormerken"
+msgstr "Note as a topic for the committee"
+
+msgid "Vorheriges Jahr"
+msgstr "Previous year"
+
+msgid "Nächstes Jahr"
+msgstr "Next year"
+
+msgid "Der Ehrungskatalog ist noch leer."
+msgstr "The honours catalogue is still empty."
+
+msgid "Ehrungskatalog einrichten"
+msgstr "Set up the honours catalogue"
+
+msgid "Wer die Kartei einrichten darf, legt ihn in der Verwaltung an."
+msgstr "Whoever may set up the card index creates it in the administration."
+
+msgid "Als vorgesehen markieren"
+msgstr "Mark as planned"
+
+msgid "Wer in diesem Jahr eine Ehrung bekommt, Bestellliste und Laudatio-Spickzettel."
+msgstr "Who gets an honour this year, order list and speech notes."
+
+msgid "Noch keine Ehrungen eingetragen."
+msgstr "No honours entered yet."
+
+msgid "Der Ehrungskatalog ist leer. Wer die Kartei einrichten darf, legt ihn in der Verwaltung an."
+msgstr "The honours catalogue is empty. Whoever may set up the card index creates it in the administration."
+
+msgid "Als vertrauliches Thema für den Ausschuss vorgemerkt."
+msgstr "Noted as a confidential topic for the committee."
+
+msgid "Als vertrauliches Thema für den Ausschuss vormerken"
+msgstr "Note as a confidential topic for the committee"
+
+msgid "Wer in einem Jahr eine Ehrung erreicht, vorsehen und verleihen."
+msgstr "See who reaches an honour in a year, plan and award it."

@@ -467,7 +467,9 @@ def test_lending_is_recorded_under_the_member(
     score_set = make_score_set(db_session, group, "Marsch der Probe")
     lend = {"kind": "noten.score_set", "object_id": str(score_set.id), "recipient": "Gast"}
     with mcp_client(app, settings, db_session, idp) as test_client:
-        result = call_tool(test_client, token(idp), "lend", {"data": lend, "group": group.slug})
+        result = call_tool(
+            test_client, token(idp), "lend", {"data": lend, "group": group.slug, "dry_run": False}
+        )
     assert not result["isError"], result
     loan = db_session.scalars(select(Loan).where(Loan.object_id == score_set.id)).one()
     assert loan.issued_by_id == membership.user_id
@@ -545,6 +547,8 @@ def test_list_groups_names_the_groups_and_rights_of_the_member(
     assert listed["member"] == f"Mitglied {SUBJECT}"
     groups = {group["slug"]: group for group in listed["groups"]}
     assert set(groups) == {"beispielstadt", "musterhausen"}
+    assert groups["beispielstadt"]["id"] == str(beispielstadt.id)
+    assert groups["musterhausen"]["id"] == str(musterhausen.id)
     assert "noten.lesen" in groups["beispielstadt"]["permissions"]
     assert "noten.schreiben" not in groups["beispielstadt"]["permissions"]
     assert groups["musterhausen"]["role_names"] == ["Notenwart"]
@@ -693,9 +697,23 @@ def test_inventory_search_and_maintenance_follow_the_roles(
             test_client, token(idp, OTHER_SUBJECT), "search_inventory", {"query": "Tuba"}
         )
         refused = call_tool(test_client, token(idp), "record_maintenance", arguments)
-        stored = call_tool(test_client, token(idp, OTHER_SUBJECT), "record_maintenance", arguments)
+        refused_write = call_tool(
+            test_client, token(idp), "record_maintenance", {**arguments, "dry_run": False}
+        )
+        planned = call_tool(test_client, token(idp, OTHER_SUBJECT), "record_maintenance", arguments)
+        assert db_session.scalar(select(func.count()).select_from(InventoryMaintenance)) == 0
+        stored = call_tool(
+            test_client,
+            token(idp, OTHER_SUBJECT),
+            "record_maintenance",
+            {**arguments, "dry_run": False},
+        )
     assert [entry["name"] for entry in payload(found)["items"]] == ["Tuba Beispielstadt"]
     assert "403" in error_text(refused)
+    assert "403" in error_text(refused_write)
+    assert payload(planned)["dry_run"] is True
+    assert payload(planned)["written"] is False
+    assert payload(stored)["written"] is True
     assert not stored["isError"], stored
     record = db_session.scalars(select(InventoryMaintenance)).one()
     assert (record.item_id, record.description) == (item.id, "Ventile gefettet")
@@ -1426,3 +1444,67 @@ def test_renamed_group_tells_the_assistant_to_reload_the_group_list(
     message = error_text(result)
     assert "umbenannt" in message and "/api/v1/g/neustadt/setlists" in message
     assert "list_groups" in message
+
+
+def test_loan_tools_plan_by_default_and_write_with_dry_run_false(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """``lend``, ``extend_loan`` and ``return_loan`` only plan until ``dry_run`` is false (#872)."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    score_set = make_score_set(db_session, group, "Marsch der Probe")
+    lend = {"kind": "noten.score_set", "object_id": str(score_set.id), "recipient": "Gast"}
+    base = {"group": group.slug}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        planned = payload(call_tool(test_client, token(idp), "lend", {**base, "data": lend}))
+        assert db_session.scalar(select(func.count()).select_from(Loan)) == 0
+        lent = payload(
+            call_tool(test_client, token(idp), "lend", {**base, "data": lend, "dry_run": False})
+        )
+        loan_id = lent["loan"]["id"]
+        extend = {"loan_id": loan_id, "data": {"due_on": "2031-01-31"}, **base}
+        extend_plan = payload(call_tool(test_client, token(idp), "extend_loan", extend))
+        assert db_session.scalars(select(Loan)).one().due_on != date(2031, 1, 31)
+        extended = payload(
+            call_tool(test_client, token(idp), "extend_loan", {**extend, "dry_run": False})
+        )
+        give_back = {"loan_id": loan_id, "data": {}, **base}
+        return_plan = payload(call_tool(test_client, token(idp), "return_loan", give_back))
+        assert db_session.scalars(select(Loan)).one().returned_on is None
+        returned = payload(
+            call_tool(test_client, token(idp), "return_loan", {**give_back, "dry_run": False})
+        )
+    assert (planned["dry_run"], planned["written"]) == (True, False)
+    assert planned["object"]["title"] == "Marsch der Probe"
+    assert (lent["dry_run"], lent["written"]) == (False, True)
+    assert (extend_plan["written"], extended["written"]) == (False, True)
+    assert extended["loan"]["due_on"] == "2031-01-31"
+    assert (return_plan["written"], returned["written"]) == (False, True)
+    assert db_session.scalars(select(Loan)).one().returned_on is not None
+
+
+def test_loan_dry_runs_check_kind_and_rights_like_the_write(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run of the loan tools refuses an unknown kind and a member without the right."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group)
+    score_set = make_score_set(db_session, group, "Marsch der Probe")
+    unknown = {"kind": "other.thing", "object_id": str(score_set.id), "recipient": "Gast"}
+    lend = {"kind": "noten.score_set", "object_id": str(score_set.id), "recipient": "Gast"}
+    base = {"group": group.slug}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        refused_kind = call_tool(test_client, token(idp), "lend", {**base, "data": unknown})
+        refused_lend = call_tool(
+            test_client, token(idp), "lend", {**base, "data": lend, "dry_run": False}
+        )
+        refused_extend = call_tool(
+            test_client,
+            token(idp),
+            "extend_loan",
+            {**base, "loan_id": str(score_set.id), "data": {"due_on": "2031-01-31"}},
+        )
+    assert "422" in error_text(refused_kind)
+    assert "403" in error_text(refused_lend)
+    assert "404" in error_text(refused_extend) or "403" in error_text(refused_extend)
+    assert db_session.scalar(select(func.count()).select_from(Loan)) == 0

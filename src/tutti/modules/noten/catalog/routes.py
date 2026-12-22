@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, selectinload
 from tutti.access import GroupAccess, GroupContext, MemberAccess
 from tutti.clock import today
 from tutti.db import DbSession
-from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.i18n import N_, _
 from tutti.links.service import link_for, link_url, may_create_links
@@ -25,14 +24,11 @@ from tutti.models import (
     ScoreSet,
     ScoreSetComment,
     ScoreSetStatus,
-    Setlist,
-    SetlistEntry,
 )
 from tutti.modules.noten.access import WRITE, WriteAccess
-from tutti.modules.noten.catalog.columns import columns_of, normalize_column_keys
+from tutti.modules.noten.catalog.columns import columns_of, store_score_columns
 from tutti.modules.noten.catalog.service import (
     GAPS_FILTER,
-    LENT_CANNOT_DELETE,
     LOAN_FILTERS,
     PAGE_SIZES,
     SCORE_SET_KIND,
@@ -40,7 +36,7 @@ from tutti.modules.noten.catalog.service import (
     InvalidDurationError,
     InvalidMusicalFieldError,
     ScoreFilters,
-    delete_score_set,
+    ScoreSetInUseError,
     distinct_piece_values,
     format_duration,
     new_piece,
@@ -52,6 +48,7 @@ from tutti.modules.noten.catalog.service import (
     parse_time_signature,
     piece_for_editing,
     piece_for_group,
+    remove_score_set,
     search_score_sets,
     suggest_pieces,
 )
@@ -70,9 +67,7 @@ from tutti.modules.noten.scores.service import select_visible_files
 from tutti.musical_keys import MAJOR_KEY_CHOICES, MINOR_KEY_CHOICES, unlisted_key
 from tutti.parts import MAX_TUNING_LENGTH, PartError, clean_tuning
 from tutti.purchase import PurchaseError, apply_purchase, format_cost, parse_purchase
-from tutti.quotas.reconcile import refresh_storage
 from tutti.shops_routes import shops_path
-from tutti.storage import score_set_key
 from tutti.templating import templates
 from tutti.value_lists import shop_checker, shop_choice
 from tutti.web_links import InvalidUrlError, clean_url
@@ -552,30 +547,10 @@ def delete_score_set_route(
     :raises HTTPException: 409 naming the setlists that still contain the score set, 409 while
         the score set is lent.
     """
-    setlist_names = db.scalars(
-        select(Setlist.name)
-        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
-        .where(SetlistEntry.score_set_id == score_set.id)
-        .group_by(Setlist.name)
-        .order_by(Setlist.name.collate("german"))
-    ).all()
-    if setlist_names:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            _("Dieser Notensatz steht noch auf: {names}.").format(names=", ".join(setlist_names)),
-        )
-    if open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(LENT_CANNOT_DELETE))
-
-    prefix = score_set_key(score_set.group_id, score_set.id)
-    had_receipt = score_set.receipt_stored_name is not None
-    delete_score_set(db, score_set)
-    store = file_store(request.app.state.settings)
-    store.delete_prefix(prefix)
-    if had_receipt:
-        # No row event sees the receipt, its bytes leave the counter here
-        refresh_storage(db, store, ctx.group.account_id)
-        db.commit()
+    try:
+        remove_score_set(db, request.app.state.settings, ctx.group, score_set)
+    except ScoreSetInUseError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     flash(request, _("Notensatz gelöscht."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores", status.HTTP_303_SEE_OTHER)
 
@@ -670,7 +645,7 @@ def set_score_columns(
     :param reset: Set by the reset button.
     :return: Redirect to the profile page.
     """
-    ctx.user.score_columns = None if reset else normalize_column_keys(columns or [])
+    store_score_columns(ctx.user, None if reset else columns or [])
     db.commit()
     flash(request, _("Spalten gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/profile", status_code=status.HTTP_303_SEE_OTHER)

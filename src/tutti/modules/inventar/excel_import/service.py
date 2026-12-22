@@ -323,7 +323,8 @@ RETIRED_REASON = "Ausgemustert (Import)"
 # The location of the template for "with a musician"; dropped when the item is issued
 ISSUED_LOCATION = "musiker"
 NUMBER_PREFIX = re.compile(r"^([A-Za-z][A-Za-z0-9]{0,9})-\d+$")
-AMOUNT = re.compile(r"\d[\d.,  ]*")
+# The first amount in a cell; the comma starts the decimals, what follows them is other text
+AMOUNT = re.compile(r"\d[\d.  ]*(?:,\d+)?")
 # Digits with dots between groups of three: German thousands ("1.200", "12.500")
 THOUSANDS = re.compile(r"^\d{1,3}(\.\d{3})+$")
 GERMAN_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$")
@@ -839,12 +840,10 @@ def _amount(text: str, label: str) -> Decimal | None:
     if not text.strip():
         return None
     match = AMOUNT.search(text)
-    if match is None:
+    # "1,234.50" is no German amount, its first part must not become 1.23
+    if match is None or re.match(r"[.,]\d", text[match.end() :]):
         raise _ValueError(_("{label}: „{text}“ ist kein Betrag.").format(label=label, text=text))
     number = re.sub(r"[  ]", "", match.group().strip())
-    if THOUSANDS.match(number):
-        # "1.200" is twelve hundred euros, not 1.20: dots between groups of three digits
-        number = number.replace(".", "")
     try:
         amount = parse_cost(number)
     except PurchaseError:

@@ -76,7 +76,9 @@ class Motif:
         ``{running}`` by the id of the running one (#595), ``{statute}`` by the id of the statute
         of the demo committee (#752), ``{assembly}`` by the id of the planned general meeting
         (#755), ``{signing}`` by the id of the minutes waiting for the signature of the demo user
-        (#756), ``{played}`` by the id of the played demo setlist with its recordings (#778).
+        (#756), ``{played}`` by the id of the played demo setlist with its recordings (#778),
+        ``{person}`` by the id of the demo person with the most sections of the card index (#711),
+        ``{bigscore}`` by the id of the big demo score set with 25 lineup lines (#904).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
@@ -118,6 +120,13 @@ FEEDBACK_LIST = "#feedback-list-heading"
 MOTIFS = (
     Motif("noten", f"/g/{GROUP}/scores", "desktop"),
     Motif("noten", f"/g/{GROUP}/scores", "handy"),
+    # A big lineup (#904): register sections, the filter field and compact part rows with a menu
+    Motif(
+        "noten-notensatz", f"/g/{GROUP}/scores/{{bigscore}}", "desktop", scroll_to="#parts-heading"
+    ),
+    Motif(
+        "noten-notensatz", f"/g/{GROUP}/scores/{{bigscore}}", "handy", scroll_to="#parts-heading"
+    ),
     # Inventory: start page with figures and charts, the clothing list filtered to issued items
     # (the current loans, several uniform parts of one handover), one item with history
     Motif("inventar", f"/g/{GROUP}/inventory", "desktop"),
@@ -252,6 +261,22 @@ MOTIFS = (
         draw=".modal.show [data-signature-pad] svg",
     ),
     Motif("ausschuss-pruefseite", f"/g/{GROUP}/committee/meetings/{{signing}}/verify", "desktop"),
+    # Member records (#711): the list of people and the master sheet of Walter Altmann, who has
+    # statuses, areas, functions and instruments over many years
+    Motif("register-liste", f"/g/{GROUP}/register/people", "desktop"),
+    Motif("register-liste", f"/g/{GROUP}/register/people", "handy"),
+    Motif("register-stammblatt", f"/g/{GROUP}/register/people/{{person}}", "desktop"),
+    Motif("register-stammblatt", f"/g/{GROUP}/register/people/{{person}}", "handy"),
+    # "Meine Daten" (#715): the own sheet of the demo user, and the keeper's list of changed data
+    Motif("register-meine-daten", f"/g/{GROUP}/register/me", "desktop"),
+    Motif("register-meine-daten", f"/g/{GROUP}/register/me", "handy"),
+    # The admin page "Eigene Felder" (#716)
+    Motif("register-eigene-felder", f"/g/{GROUP}/register/fields", "desktop"),
+    Motif("register-eigene-felder", f"/g/{GROUP}/register/fields", "handy"),
+    Motif("register-ehrungen", f"/g/{GROUP}/register/honours", "desktop"),
+    Motif("register-ehrungen", f"/g/{GROUP}/register/honours", "handy"),
+    Motif("register-geaenderte-daten", f"/g/{GROUP}/register/changes", "desktop"),
+    Motif("register-geaenderte-daten", f"/g/{GROUP}/register/changes", "handy"),
     Motif("meine-aufgaben", f"/g/{GROUP}/mine/tasks", "desktop"),
     Motif("druckansicht", f"/g/{GROUP}/setlists/{{setlist}}/print", "desktop", ("hell",)),
     # Projects of the organisation module with progress and next milestone (#443)
@@ -276,12 +301,16 @@ MOTIFS = (
 
 # Demo setlist shown by the setlist motifs (see src/tutti/seed/noten.py)
 SETLIST_NAME = "Jahreskonzert"
+# Big demo score set with 25 lineup lines (#904, see BIG_PIECE in src/tutti/seed/noten.py)
+BIG_SCORE_TITLE = "Festouvertüre für großes Orchester"
 # Played demo setlist with recordings (#778)
 PLAYED_SETLIST_NAME = "Kirchenkonzert"
 # Demo project shown by the schedule motifs (see src/tutti/seed/organisation.py)
 PROJECT_NAME = "Sommerfest Beispielstadt"
 # Demo item shown by the item motif: it has a photo, a returned handover and an open repair
 ITEM_NAME = "Tuba"
+# Demo person of the master sheet motif, with periods in every section (seed/mitglieder.py)
+PERSON_LAST_NAME = "Altmann"
 # Last year's festival, holds the demo feedback (see _feedback in src/tutti/seed/organisation.py)
 PREV_PROJECT_NAME = "Sommerfest (Vorjahr)"
 
@@ -435,7 +464,7 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
 
 def prepare_data(
     env: dict[str, str], run_dir: Path
-) -> tuple[str, str, str, str, str, str, str, str, str, str, str]:
+) -> tuple[str, str, str, str, str, str, str, str, str, str, str, str, str]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
@@ -443,7 +472,8 @@ def prepare_data(
     :raise SystemExit: When a step fails, with the end of its stderr.
     :return: Value of the session cookie and ids (UUID text) of the demo setlist, this year's
         festival, last year's festival, the demo tuba, the planned and the running meeting,
-        the statute, the planned general meeting, the minutes to sign and the played setlist.
+        the statute, the planned general meeting, the minutes to sign, the played setlist, the
+        person of the master sheet and the big score set.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -456,15 +486,37 @@ def prepare_data(
         "from tutti.models import (\n"
         "    CommitteeMeeting, CommitteeTask, CommitteeTaskAssignee, CommitteeTaskStatus, Group,\n"
         "    BylawKind, CommitteeBylaw, InventoryItem, MeetingKind, MeetingStatus,\n"
-        "    PlanningProject, PlanningTask, Role, Setlist, TaskStatus,\n"
+        "    Piece, PlanningProject, PlanningTask, RegisterPerson, Role, ScoreSet, Setlist,\n"
+        "    TaskStatus,\n"
         ")\n"
         "from tests.factories import add_member, make_user\n"
         "from tests.helpers import sign_session\n"
+        "from tutti.models import ChangeGroup, ConsentKind, ContactKind, RegisterConsent\n"
+        "from tutti.models import RegisterContact, Sharing\n"
+        "from tutti.modules.mitglieder.changes import note_change\n"
+        "from tutti.modules.mitglieder.register import next_member_number\n"
         "settings = get_settings()\n"
         "with Session(create_engine(settings.database_url)) as db:\n"
         f"    user = make_user(db, {USER_NAME!r})\n"
         f"    group = db.scalar(select(Group).where(Group.slug == {GROUP!r}))\n"
         '    member = add_member(db, group, user, Role.EDITOR, extra_roles=("board",))\n'
+        # The demo user has a record of the card index, so "Meine Daten" (#715) shows a sheet; the
+        # notices "Geänderte Daten" then name this person beside the one of the seed
+        "    mine = RegisterPerson(account_id=group.account_id,\n"
+        "        member_number=next_member_number(db, group.account_id), salutation='Herr',\n"
+        "        first_name='Max', last_name='Mustermann', street='Musterweg 12',\n"
+        "        postal_code='00000', city='Beispielstadt', user_id=user.id)\n"
+        "    db.add(mine)\n"
+        "    db.flush()\n"
+        "    db.add_all([RegisterContact(person_id=mine.id, kind=ContactKind.EMAIL,\n"
+        "        value='max@beispiel.example', sharing=Sharing.CLUB, position=0),\n"
+        "        RegisterContact(person_id=mine.id, kind=ContactKind.MOBILE,\n"
+        "        value='0555 0100', sharing=Sharing.INTERN, position=1),\n"
+        "        RegisterConsent(person_id=mine.id, kind=ConsentKind.PHOTO_TUTTI, granted=True,\n"
+        "        changed_by_id=user.id)])\n"
+        "    note_change(db, mine, ChangeGroup.CONTACT, user.id)\n"
+        "    note_change(db, mine, ChangeGroup.CONSENT, user.id)\n"
+        "    db.commit()\n"
         # "Alle meine Aufgaben" (#597) needs tasks of the user: two open ones of the committee
         # (one more person beside the others) and two of the festival
         "    for task in db.scalars(select(CommitteeTask).where(\n"
@@ -521,9 +573,17 @@ def prepare_data(
         "    played = db.scalar(select(Setlist).where(Setlist.group_id == group.id,\n"
         f"        Setlist.name == {PLAYED_SETLIST_NAME!r}))\n"
         "    print(played.id)\n"
+        "    person = db.scalar(select(RegisterPerson).where(\n"
+        "        RegisterPerson.account_id == group.account_id,\n"
+        f"        RegisterPerson.last_name == {PERSON_LAST_NAME!r}))\n"
+        "    print(person.id)\n"
+        "    big = db.scalar(select(ScoreSet).join(Piece).where(\n"
+        "        ScoreSet.group_id == group.id,\n"
+        f"        Piece.title == {BIG_SCORE_TITLE!r}))\n"
+        "    print(big.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    ids = output.split()[-11:]
+    ids = output.split()[-13:]
     return tuple(ids)  # type: ignore[return-value]
 
 
@@ -744,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
             assembly_id,
             signing_id,
             played_id,
+            person_id,
+            bigscore_id,
         ) = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             browser = pw.chromium.launch(
@@ -762,6 +824,8 @@ def main(argv: list[str] | None = None) -> int:
                         assembly=assembly_id,
                         signing=signing_id,
                         played=played_id,
+                        person=person_id,
+                        bigscore=bigscore_id,
                     )
                     for scheme in motif.schemes:
                         take_shot(

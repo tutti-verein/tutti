@@ -1,0 +1,155 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Catalogue of the honours of the club in the administration (catalogue_page in honour_routes.py, #717). Receives ``rows``
+   (HonourRow in order), ``base``, ``functions`` (the functions a rule can count), ``issuer_labels`` and ``basis_labels``
+   (enum to text). Forms are modals (#760); the order is up and down buttons; an honour in use cannot be deleted, only
+   archived. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Ehrungskatalog") }}{% endblock %}
+{# The fields of the modals; ``item`` is None for a new honour #}
+{% macro form_fields(prefix, item) %}
+<label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+<input class="form-control" id="{{ prefix }}-name" name="name" value="{{ item.name if item else '' }}" maxlength="120" required autofocus>
+<label class="form-label mt-3" for="{{ prefix }}-issuer">{{ _("Herausgeber") }}</label>
+<select class="form-select" id="{{ prefix }}-issuer" name="issuer">
+  {% for key, label in issuer_labels.items() %}<option value="{{ key.value }}"{% if (item.issuer if item else none) == key or (not item and key.value == "verein") %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+<label class="form-label mt-3" for="{{ prefix }}-basis">{{ _("Grundlage") }}</label>
+<select class="form-select" id="{{ prefix }}-basis" name="basis">
+  {% for key, label in basis_labels.items() %}<option value="{{ key.value }}"{% if (item.basis if item else none) == key or (not item and key.value == "none") %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+<div class="row g-2 mt-0">
+  <div class="col-5">
+    <label class="form-label" for="{{ prefix }}-years">{{ _("Jahre") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-years" name="years" min="1" max="100" value="{{ item.years if item and item.years else '' }}">
+  </div>
+  <div class="col-7">
+    <label class="form-label" for="{{ prefix }}-function">{{ _("Funktion") }}</label>
+    <select class="form-select" id="{{ prefix }}-function" name="function_value_id">
+      <option value="">{{ _("Jede Funktion") }}</option>
+      {% for function in functions %}<option value="{{ function.id }}"{% if item and item.function_value_id == function.id %} selected{% endif %}>{{ function.name }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+<p class="form-text mb-0">{{ _("Die Jahre gelten nur mit einer Grundlage, die Funktion nur bei „Funktionsjahre“. Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein.") }}</p>
+{% if item %}
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-archived" name="archived" value="1"{% if item.archived %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-archived">{{ _("Archiviert (wird nicht mehr angeboten und berechnet)") }}</label>
+</div>
+{% endif %}
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Ehrungskatalog") }}</h1>
+    <p>{{ _("Die Ehrungen, die der Verein vergibt, und ab wann jemand sie bekommt. Daraus entsteht die Liste der fälligen Ehrungen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <form method="post" action="{{ base }}/defaults" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Vorgaben anlegen") }}</button>
+    </form>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-honour-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Ehrung anlegen") }}</button>
+  </div>
+</div>
+
+<ol class="nw-list">
+  {% for row in rows %}
+  {% set item = row.honour %}
+  <li class="nw-row nw-setup-row" id="honour-{{ item.id }}">
+    <div class="nw-grow">
+      <strong>{{ item.name }}</strong>
+      <span class="nw-badge ms-1">{{ issuer_labels[item.issuer] }}</span>
+      {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {% if item.basis.value == "none" %}{{ _("Ohne Regel") }}
+        {% else %}{{ basis_labels[item.basis] }}: {{ item.years }}{% if row.function_name %} · {{ row.function_name }}{% endif %}{% endif %}
+        · {% if row.usage %}{{ ngettext("%(num)s Person", "%(num)s Personen", row.usage) }}{% else %}{{ _("noch niemand") }}{% endif %}
+      </small>
+    </div>
+    <div class="nw-setup-row-actions">
+      {% if loop.first %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="up">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=item.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      {% if loop.last %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ item.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="down">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=item.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-honour-{{ item.id }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#delete-honour-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Ehrungen. Mit „Vorgaben anlegen“ entstehen die üblichen Stufen eines Verbands und des Vereins, die du danach umbenennst.") }}</span></li>
+  {% endfor %}
+</ol>
+
+{# New honour #}
+<div class="modal fade" id="new-honour-modal" tabindex="-1" aria-labelledby="new-honour-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-honour-title">{{ _("Ehrung anlegen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("new-honour", none) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit and one delete dialog per honour #}
+{% for row in rows %}
+{% set item = row.honour %}
+<div class="modal fade" id="edit-honour-{{ item.id }}" tabindex="-1" aria-labelledby="edit-honour-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-honour-title-{{ item.id }}">{{ _("Ehrung bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ form_fields("edit-honour-" ~ item.id, item) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="delete-honour-{{ item.id }}" tabindex="-1" aria-labelledby="delete-honour-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-honour-title-{{ item.id }}">{{ _("Ehrung löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("„%(name)s“ wirklich löschen?", name=item.name) }}</p>
+        {% if row.usage %}<p class="mb-0 text-danger">{{ _("Die Ehrung ist noch eingetragen und kann nicht gelöscht werden. Archiviere sie stattdessen.") }}</p>{% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger"{% if row.usage %} disabled{% endif %}>{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

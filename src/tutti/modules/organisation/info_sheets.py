@@ -57,7 +57,7 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.organisation.blueprint import COPY_PARTS, CopyPart
-from tutti.modules.organisation.helpers import member_names, split_name
+from tutti.modules.organisation.helpers import person_rows, split_name
 from tutti.modules.organisation.print_templates import (
     INFO_SHEET,
     MAX_TEXT,
@@ -124,6 +124,21 @@ def sheet_row(db: Session, project: PlanningProject) -> PlanningInfoSheet | None
     :return: The row, ``None`` while the project uses the defaults of the group.
     """
     return db.get(PlanningInfoSheet, project.id)
+
+
+def reset_sheet(db: Session, project: PlanningProject) -> bool:
+    """Drops the texts of a project, so it uses the default texts of the group again.
+
+    :param db: Database session, the caller commits.
+    :param project: The project, loaded restricted to the group.
+    :return: ``True`` when the project had texts of its own.
+    """
+    row = sheet_row(db, project)
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True
 
 
 def sheet_values(db: Session, group: Group, project: PlanningProject) -> SheetValues:
@@ -416,14 +431,17 @@ def _person_sheets(
     rows: list[PersonDuties] = people_duties(plan)
     person_ids = {row.person_id for row in rows if row.person_id is not None}
     people = {
-        each.id: each
-        for each in db.scalars(
-            select(PlanningPerson).where(
-                PlanningPerson.group_id == group.id, PlanningPerson.id.in_(person_ids)
-            )
+        each.person.id: each
+        for each in person_rows(
+            db,
+            group,
+            db.scalars(
+                select(PlanningPerson).where(
+                    PlanningPerson.group_id == group.id, PlanningPerson.id.in_(person_ids)
+                )
+            ),
         )
     }
-    members = member_names(db, group)
     pledges = _pledges(db, project, person_ids) if values.show_pledges else {}
     result = []
     for row in rows:
@@ -464,15 +482,14 @@ def _person_sheets(
                 )
         if not duties:
             continue
-        person = people.get(row.person_id) if row.person_id else None
+        person_row = people.get(row.person_id) if row.person_id else None
         member = next(
             (each.role.membership_id for each in row.duties if each.role is not None),
             None,
         )
-        if person is not None:
-            key = f"p:{person.id}"
-            linked = members.get(person.membership_id) if person.membership_id else None
-            first, last = split_name(linked) if linked else (person.first_name, person.last_name)
+        if person_row is not None:
+            key = f"p:{person_row.person.id}"
+            first, last = person_row.name_parts
         else:
             key = f"m:{member}"
             first, last = split_name(row.name)

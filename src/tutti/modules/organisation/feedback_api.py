@@ -779,6 +779,29 @@ def merge_feedback_api(
     return feedback_out(ctx, project, _row(db, ctx, project, target))
 
 
+@router.post("/feedback/{feedback_id}/unmerge")
+def unmerge_feedback_api(
+    ctx: ApiOrganisationFeedbackAccess, db: DbSession, found: FeedbackByPath
+) -> FeedbackOut:
+    """Takes a merged entry out of its target, so it is listed on its own again.
+
+    An entry that was not merged stays as it is.
+
+    :param ctx: Group context with the read permission or the own tasks.
+    :param db: Database session of the request.
+    :param found: Entry from the path and its project.
+    :return: The entry.
+    :raises HTTPException: 403 without the right to evaluate the project, 404 for an entry of
+        another group.
+    """
+    entry, project = found
+    _evaluating(ctx, project)
+    if entry.merged_into_id is not None:
+        service.unmerge_feedback(db, entry)
+        db.commit()
+    return feedback_out(ctx, project, _row(db, ctx, project, entry))
+
+
 def _translate_keys(
     db: Session,
     ctx: ApiOrganisationFeedbackAccess,

@@ -517,3 +517,22 @@ def test_prepare_elections_real_run(
     assert plan["written"] is False
     assert real["written"] is True
     assert after - before == len(real["made"])
+
+
+def test_assembly_invitation_is_read_as_data_with_the_text(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The tool gives facts and the finished text of a general meeting, and 404 for a sitting."""
+    data = september(db_session)
+    general = assembly_meeting(db_session, data)
+    general.location = "Vereinsheim Beispielstadt"
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as client:
+        invitation = run(
+            client, idp, "get_assembly_invitation", {**GROUP, "meeting_id": str(general.id)}
+        )
+        sitting = call_tool(client, token(idp), "get_assembly_invitation", args(data))
+
+    assert invitation["location"] == "Vereinsheim Beispielstadt"
+    assert invitation["text"].startswith("Einladung zur ordentlichen Mitgliederversammlung")
+    assert "404" in error_text(sitting)

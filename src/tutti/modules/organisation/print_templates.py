@@ -173,6 +173,20 @@ def group_texts(db: Session, group: Group, key: str) -> dict[str, str | None]:
     }
 
 
+def has_group_texts(db: Session, group: Group, key: str) -> bool:
+    """Tells whether a group saved its own default texts for a kind of sheet.
+
+    :param db: Database session.
+    :param group: The group.
+    :param key: Key of the kind.
+    :return: ``False`` while the built-in texts apply.
+    :raises LookupError: for an unknown key.
+    """
+    kind_of(key)
+    settings = db.get(PlanningSettings, group.id)
+    return settings is not None and isinstance((settings.print_texts or {}).get(key), dict)
+
+
 def set_group_texts(
     db: Session, group: Group, key: str, values: Mapping[str, str | None]
 ) -> dict[str, str | None]:

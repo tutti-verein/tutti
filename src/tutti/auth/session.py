@@ -7,9 +7,11 @@ from typing import Annotated
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, Response
 
 from tutti.db import DbSession
+from tutti.i18n import use_user_language
 from tutti.models import User
 
 SESSION_USER_KEY = "user_id"
@@ -77,8 +79,8 @@ def session_was_ended(request: Request, user: User) -> bool:
     return request.session.get(SESSION_LOGIN_AT_KEY, 0) < int(valid_from.timestamp())
 
 
-def get_optional_user(request: Request, db: DbSession) -> User | None:
-    """Loads the logged-in user and stores it on ``request.state`` for the templates.
+def load_session_user(request: Request, db: DbSession) -> User | None:
+    """Loads the user the session names, if the login is current.
 
     :param request: Current request with session.
     :param db: Database session of the request.
@@ -89,7 +91,25 @@ def get_optional_user(request: Request, db: DbSession) -> User | None:
     user = db.get(User, uuid.UUID(user_id)) if user_id and login_is_current(request) else None
     if user is not None and session_was_ended(request, user):
         user = None
+    return user
+
+
+async def get_optional_user(request: Request, db: DbSession) -> User | None:
+    """Loads the logged-in user and stores it on ``request.state`` for the templates.
+
+    The dependency is async on purpose (#922): the language the user chose at their account has to
+    reach the context variable of the request, and a change made in a thread of the pool would
+    not. The load itself runs in the pool. API paths keep the language of ``Accept-Language``.
+
+    :param request: Current request with session.
+    :param db: Database session of the request.
+    :return: The user, or ``None`` without a current login or after the sessions of the user
+        were ended.
+    """
+    user = await run_in_threadpool(load_session_user, request, db)
     request.state.user = user
+    if user is not None and not request.url.path.startswith("/api/"):
+        use_user_language(request.scope, user.language)
     return user
 
 
@@ -120,8 +140,8 @@ async def redirect_to_login(request: Request, error: LoginRequiredError) -> Resp
     htmx requests get ``HX-Redirect``. Plain ``GET`` requests get a small interim page with
     status 200 instead of the redirect (#589): it carries the generic link preview tags of
     ``base.html``, so the crawler of a messenger sees them, and forwards browsers at once via
-    ``meta refresh``. It is the same page for everyone (no user-agent detection) and shows
-    nothing of the requested page. Other methods keep the redirect.
+    a small script (``login-redirect.js``). It is the same page for everyone (no user-agent
+    detection) and shows nothing of the requested page. Other methods keep the redirect.
 
     :param request: Request that needed a login.
     :param error: Error holding the path to return to; it is checked again here, so no sink

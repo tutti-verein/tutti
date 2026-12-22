@@ -403,6 +403,17 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         return await read(ctx, group, f"/assemblies/{meeting_id}")
 
     @server.tool(annotations=READ)
+    async def get_assembly_invitation(
+        ctx: Context, meeting_id: MeetingIdArg, group: GroupArg = None
+    ) -> Any:
+        """Read the invitation to a general meeting: day, time, place, how it is published, the
+        last day for motions, the agenda and announced changes of the statute as data, and the
+        finished text for the gazette or the website (field text). Never with confidential
+        points. Members with only ausschuss.satzung get it from the day of publication, readers
+        of the committee before. The PDF is made in the app."""
+        return await read(ctx, group, f"/assemblies/{meeting_id}/invitation")
+
+    @server.tool(annotations=READ)
     async def get_elections_due(
         ctx: Context,
         group: GroupArg = None,
@@ -644,6 +655,74 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             ctx, group, "POST", f"/meetings/{meeting_id}/save-as-template", {"name": name}
         )
         return done(template={"id": template["id"], "name": template["name"]})
+
+    @server.tool(annotations=WRITE)
+    async def add_meeting_section(
+        ctx: Context,
+        meeting_id: MeetingIdArg,
+        rubric_id: Annotated[
+            uuid.UUID | None,
+            Field(description="UUID of a rubric of the group (list_committee_rubrics)"),
+        ] = None,
+        name: Annotated[
+            str | None, Field(max_length=200, description="Name of a rubric of its own")
+        ] = None,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Add a rubric to the end of the agenda of a meeting, from a rubric of the group or
+        with a name of its own (needs ausschuss.schreiben). Closed minutes are refused. A dry run
+        by default; dry_run=false writes."""
+        meeting = await meeting_of(ctx, group, meeting_id)
+        if dry_run:
+            refuse_locked(meeting)
+            if rubric_id is None and not (name or "").strip():
+                raise refuse(422, "Bitte eine Rubrik wählen oder einen Namen angeben.")
+            return plan(
+                meeting=compact_meeting(meeting),
+                would_add={"rubric_id": str(rubric_id) if rubric_id else None, "name": name},
+                note="Nichts geschrieben. Zum Hinzufügen noch einmal mit dry_run=false aufrufen.",
+            )
+        body = {"rubric_id": str(rubric_id) if rubric_id else None, "name": name}
+        changed = await send(ctx, group, "POST", f"/meetings/{meeting_id}/sections", body)
+        return done(meeting=meeting_view(changed, [], []))
+
+    @server.tool(annotations=DELETE)
+    async def delete_meeting_section(
+        ctx: Context,
+        meeting_id: MeetingIdArg,
+        section: Annotated[
+            str, Field(description="UUID or name of the rubric in the agenda (see get_meeting)")
+        ],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Remove a rubric without items from the agenda of a meeting (needs
+        ausschuss.schreiben). A rubric that still has items is refused (422), closed minutes
+        too (409). With dry_run=true (default) it only names the rubric."""
+        meeting = await meeting_of(ctx, group, meeting_id)
+        wanted = section.strip().casefold()
+        matches = [
+            each
+            for each in meeting["sections"]
+            if each["id"] == wanted or each["name"].strip().casefold() == wanted
+        ]
+        if not matches:
+            raise refuse(404, "Diese Rubrik gibt es in der Sitzung nicht.")
+        if len(matches) > 1:
+            raise refuse(422, "Mehrere Rubriken heißen so, bitte die UUID angeben.")
+        found = matches[0]
+        if dry_run:
+            refuse_locked(meeting)
+            if found["items"]:
+                raise refuse(422, "Die Rubrik kann nicht entfernt werden.")
+            return plan(
+                meeting=compact_meeting(meeting),
+                would_delete={"id": found["id"], "name": found["name"]},
+                note="Nichts gelöscht. Zum Entfernen noch einmal mit dry_run=false aufrufen.",
+            )
+        await send(ctx, group, "DELETE", f"/meetings/{meeting_id}/sections/{found['id']}")
+        return done(deleted={"id": found["id"], "name": found["name"]})
 
     @server.tool(annotations=WRITE)
     async def order_meeting(

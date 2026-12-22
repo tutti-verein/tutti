@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the section "Zugang" (#713), only included for whoever may edit: "Benutzer verbinden" (pick a login,
+   never automatic) and "Verbindung lösen" (confirm). Receives ``person``, ``base``, ``linked_user``, ``candidates``
+   and ``user_q``. The search is a plain GET that reloads the sheet; register-link.js reopens the dialog. A refused
+   entry opens the dialog again (modal-retry.js). #}
+{% if linked_user %}
+<div class="modal fade" id="unlink-modal" tabindex="-1" aria-labelledby="unlink-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/user/unlink">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="unlink-title">{{ _("Verbindung lösen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("%(name)s wird von dieser Person getrennt. Mitgliedschaften, die die Mitgliederverwaltung angelegt hat, enden, von Hand angelegte bleiben. Die Daten der Person bleiben erhalten.", name=linked_user.display_name) }}</p>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Verbindung lösen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="modal fade" id="link-user-modal" tabindex="-1" aria-labelledby="link-user-title" aria-hidden="true" data-open-on-search="{{ '1' if user_q else '' }}">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="link-user-title">{{ _("Benutzer verbinden") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Es wird nie automatisch verbunden, auch nicht bei gleichem Namen. Du wählst das Konto selbst. Die Liste zeigt angemeldete Benutzer, die noch keiner Person zugeordnet sind.") }}</p>
+        <form method="get" action="{{ base }}/{{ person.id }}#zugang" class="mb-3" role="search">
+          <label class="form-label" for="user-q">{{ _("Nach Namen suchen") }}</label>
+          <div class="input-group">
+            <input class="form-control" type="search" id="user-q" name="user_q" value="{{ user_q }}" maxlength="100">
+            <button type="submit" class="btn btn-outline-secondary">{{ _("Suchen") }}</button>
+          </div>
+        </form>
+        {% if candidates %}
+        <form id="link-user-form" method="post" action="{{ base }}/{{ person.id }}/user">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="link-user-id">{{ _("Benutzer") }}</label>
+          <select class="form-select" id="link-user-id" name="user_id" required>
+            {% for candidate in candidates %}<option value="{{ candidate.id }}">{{ candidate.display_name }}</option>{% endfor %}
+          </select>
+        </form>
+        {% else %}
+        <p class="nw-muted">{{ _("Kein passender Benutzer gefunden.") }}</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        {% if candidates %}<button type="submit" form="link-user-form" class="btn btn-primary">{{ _("Verbinden") }}</button>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}

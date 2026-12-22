@@ -240,5 +240,9 @@ def sign_in(
     user = apply_claims(db, claims, settings)
     user.last_login_at = utc_now()
     refresh_picture(user, claims.get("picture"), settings, http_client, access_token)
+    # Modules bring their memberships up to date (#713); imported here, the registry imports auth
+    from tutti.modules import run_login_hooks
+
+    run_login_hooks(db, user)
     db.commit()
     return user

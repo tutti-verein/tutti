@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Membership in the app: taking a user in, leaving.
+"""Membership in the app: taking a user in, removing a member, leaving.
 
 A user is created at the first login and then waits without any group. Who joins a group is
 decided by the group: the board (``gruppe.verwalten``) or the app admin takes a signed-in user in
@@ -12,20 +12,43 @@ import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from tutti.config import Settings
 from tutti.groups.role_admin import (
     Actor,
+    check_manual_leaving,
+    check_manual_removal,
     check_member_removal,
     lock_group,
     log_member_removed,
     log_membership_event,
 )
+from tutti.groups.roles import standard_role
 from tutti.i18n import _
-from tutti.models import AccountState, Group, GroupRole, Membership, QuotaMetric, User
+from tutti.models import AccountState, Group, GroupRole, Membership, QuotaMetric, Role, User
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
+from tutti.permissions import ROLES_ADMIN
 from tutti.quotas.usage import ensure_room
+
+
+def membership_of_group(
+    db: Session, group_id: uuid.UUID, membership_id: uuid.UUID, *, with_roles: bool = False
+) -> Membership | None:
+    """Loads a membership of a group, so that an id alone never reaches another group.
+
+    :param db: Database session.
+    :param group_id: The group.
+    :param membership_id: Id of the membership, e.g. from the path.
+    :param with_roles: Load the roles and the user at once.
+    :return: The membership, ``None`` when it belongs to another group or does not exist.
+    """
+    query = select(Membership).where(
+        Membership.id == membership_id, Membership.group_id == group_id
+    )
+    if with_roles:
+        query = query.options(selectinload(Membership.roles), selectinload(Membership.user))
+    return db.scalar(query)
 
 
 class MemberAddError(Exception):
@@ -66,6 +89,23 @@ def ensure_member_room(
         if already is not None:
             return
     ensure_room(db, settings, group.account_id, QuotaMetric.MEMBERS)
+
+
+def ensure_hand_picked_members(group: Group) -> None:
+    """Refuses taking members in by hand where a module keeps the memberships (#713).
+
+    In a group with the module "Mitgliederverwaltung" on, memberships come from the card index
+    only; the group creator at the start and the sync of the module itself are the exceptions and
+    do not use ``add_member``.
+
+    :param group: Group the user would join.
+    :raises MemberAddError: when a module of the group manages its members.
+    """
+    # Imported here: the module registry imports the groups package
+    from tutti.modules import members_managed_by
+
+    if members_managed_by(group) is not None:
+        raise MemberAddError(_("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung."))
 
 
 def users_without_membership(db: Session, group: Group) -> Sequence[User]:
@@ -112,10 +152,12 @@ def add_member(
     :param actor: Who takes them in.
     :param settings: App settings for the member limit, ``None`` skips the check.
     :return: The new membership.
-    :raises MemberAddError: when the account takes no members (read-only), no role is given, a
-        role belongs to another group or the user already is a member.
+    :raises MemberAddError: when the account takes no members (read-only), a module keeps the
+        memberships of the group (#713), no role is given, a role belongs to another group or
+        the user already is a member.
     :raises tutti.quotas.usage.QuotaExceededError: when the account is at its member limit.
     """
+    ensure_hand_picked_members(group)
     if group.account.state != AccountState.ACTIVE:
         raise MemberAddError(_("Das Konto ist gesperrt, es nimmt keine Mitglieder auf."))
     if not roles:
@@ -146,10 +188,80 @@ def leave_group(db: Session, group: Group, membership: Membership) -> None:
     :param db: Database session, the caller commits.
     :param group: Group to leave.
     :param membership: Own membership.
-    :raises RoleError: when the member is the last owner.
+    :raises RoleError: when the member is the last owner or the card index keeps the membership.
     """
     lock_group(db, group)
+    check_manual_leaving(membership)
     check_member_removal(db, group, membership)
     log_member_removed(db, group, membership, Actor.of(membership.user))
     db.delete(membership)
+    db.flush()
+
+
+class RemovalForbiddenError(PermissionError):
+    """A group admin may not remove this member: only an owner removes an owner."""
+
+
+def take_in(
+    db: Session,
+    group: Group,
+    user: User,
+    asked_roles: Sequence[GroupRole],
+    *,
+    may_choose_roles: bool,
+    actor: Actor,
+    settings: Settings | None = None,
+) -> Membership:
+    """Takes a signed-in user into a group, as the board does from the member page.
+
+    A new member starts as "Mitglied". Only owners (``gruppe.rollen``) may name other roles,
+    for everybody else the roles asked for are ignored, as any role change is the business of
+    owners. The caller commits.
+
+    :param db: Database session.
+    :param group: Group to join.
+    :param user: User to take in.
+    :param asked_roles: Roles of the group the caller asked for, may be empty.
+    :param may_choose_roles: Whether the caller is an owner and the roles count.
+    :param actor: Who takes them in.
+    :param settings: App settings for the member limit, ``None`` skips the check.
+    :return: The new membership.
+    :raises MemberAddError: like ``add_member``.
+    :raises tutti.quotas.usage.QuotaExceededError: when the account is at its member limit.
+    """
+    roles = list(asked_roles) if may_choose_roles and asked_roles else []
+    if not roles:
+        roles = [standard_role(db, group.id, Role.MEMBER)]
+    return add_member(db, group, user, roles, actor, settings)
+
+
+def check_removal(db: Session, group: Group, member: Membership, *, may_remove_owner: bool) -> None:
+    """Checks that a group admin may take this member out of the group.
+
+    :param db: Database session.
+    :param group: Group of the membership.
+    :param member: Membership about to be removed.
+    :param may_remove_owner: Whether the caller holds ``gruppe.rollen`` themselves.
+    :raises RemovalForbiddenError: when an admin without the roles right removes an owner.
+    :raises tutti.groups.role_admin.RoleError: for the last owner of the group.
+    """
+    check_manual_removal(member)
+    holds_roles_right = any(ROLES_ADMIN in role.permission_keys for role in member.roles)
+    if holds_roles_right and not may_remove_owner:
+        raise RemovalForbiddenError
+    check_member_removal(db, group, member)
+
+
+def remove_member(db: Session, group: Group, member: Membership, actor: Actor) -> None:
+    """Takes a member out of the group and writes the audit log; the caller commits.
+
+    Their loans stay open with the name of the member. Call ``check_removal`` first.
+
+    :param db: Database session.
+    :param group: Group of the membership.
+    :param member: Membership to remove.
+    :param actor: Who removes them.
+    """
+    log_member_removed(db, group, member, actor)
+    db.delete(member)
     db.flush()

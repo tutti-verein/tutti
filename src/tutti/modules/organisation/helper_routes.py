@@ -47,7 +47,7 @@ from tutti.modules.organisation.helper_import import (
     ImportReport,
     Mapping,
     analyze,
-    apply_import,
+    import_report,
     suggest_mapping,
 )
 from tutti.modules.organisation.helpers import (
@@ -61,6 +61,7 @@ from tutti.modules.organisation.helpers import (
     RequestFilter,
     RequestValues,
     add_members,
+    add_register_people,
     add_requests,
     affiliations,
     assigned_without_request,
@@ -97,6 +98,18 @@ from tutti.modules.organisation.list_filter import (
     FilterSelect,
     ListFilter,
 )
+from tutti.modules.organisation.register_link import (
+    active as register_active,
+)
+from tutti.modules.organisation.register_link import (
+    candidates as register_candidates,
+)
+from tutti.modules.organisation.register_link import (
+    link as link_register,
+)
+from tutti.modules.organisation.register_link import (
+    suggestions as register_suggestions,
+)
 from tutti.modules.organisation.routes import ProjectByPath, project_path
 from tutti.modules.organisation.service import PlanningError, member_choices
 from tutti.modules.organisation.task_routes import is_htmx
@@ -130,6 +143,20 @@ class MembersForm(BaseModel):
 
     membership_id: list[str] = Field(default_factory=list, max_length=MAX_CHOSEN)
     circle: str = Field("", max_length=1000)
+
+
+class RegisterForm(BaseModel):
+    """Register people taken over into the card index, matches to link and the circle (#721)."""
+
+    register_id: list[str] = Field(default_factory=list, max_length=MAX_CHOSEN)
+    match: list[str] = Field(default_factory=list, max_length=MAX_CHOSEN)
+    circle: str = Field("", max_length=1000)
+
+
+class RegisterLinkForm(BaseModel):
+    """The register person a helper is linked to; empty removes the link (#721)."""
+
+    register_person_id: str = Field("", max_length=64)
 
 
 class SettingsForm(BaseModel):
@@ -331,6 +358,7 @@ def list_helpers(
             "is_stale": is_stale,
             "years": retention_years(db, ctx.group),
             "base": base,
+            "register_on": register_active(ctx.group),
         },
     )
 
@@ -482,6 +510,82 @@ def add_members_route(
             "{count} Mitglieder in die Kartei übernommen.",
             len(created),
         ).format(count=len(created)),
+    )
+    return redirect_to(helpers_path(ctx))
+
+
+@router.get("/helpers/register", response_class=HTMLResponse)
+def register_form(request: Request, ctx: OrganisationHelpersAccess, db: DbSession) -> Response:
+    """Lists the people of the member register to take over, and helpers matching a record.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session.
+    :return: The page; 404 while the module "Mitgliederverwaltung" is off.
+    """
+    if not register_active(ctx.group):
+        raise not_found()
+    return templates.TemplateResponse(
+        request,
+        "organisation/helper_register.html",
+        {
+            "ctx": ctx,
+            "people": register_candidates(db, ctx.group),
+            "matches": register_suggestions(db, ctx.group),
+            "circles": circles(db, ctx.group),
+            "base": helpers_path(ctx),
+        },
+    )
+
+
+@router.post("/helpers/register", response_model=None)
+def add_register_route(
+    request: Request,
+    ctx: OrganisationHelpersAccess,
+    db: DbSession,
+    form: Annotated[RegisterForm, Form()],
+) -> Response:
+    """Takes the ticked register people into the card index and links the accepted matches.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session.
+    :param form: Register people to take over, matches to link and the circle.
+    :return: Redirect to the card index; an error comes as a message.
+    """
+    if not register_active(ctx.group):
+        raise not_found()
+    linked = 0
+    try:
+        created = add_register_people(db, ctx.group, _ids(form.register_id), form.circle)
+        for pair in form.match[:MAX_CHOSEN]:
+            helper_text, _separator, register_text = pair.partition(":")
+            try:
+                helper = person_in_group(db, ctx.group, uuid.UUID(helper_text))
+                link_register(db, ctx.group, helper, uuid.UUID(register_text))
+            except (ValueError, LookupError):
+                continue
+            linked += 1
+    except PlanningError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(f"{helpers_path(ctx)}/register")
+    db.commit()
+    flash(
+        request,
+        ngettext(
+            "{count} Person aus der Mitgliederkartei übernommen.",
+            "{count} Personen aus der Mitgliederkartei übernommen.",
+            len(created),
+        ).format(count=len(created))
+        + (
+            " "
+            + ngettext("{count} Helfer verknüpft.", "{count} Helfer verknüpft.", linked).format(
+                count=linked
+            )
+            if linked
+            else ""
+        ),
     )
     return redirect_to(helpers_path(ctx))
 
@@ -758,19 +862,10 @@ async def confirm_import(
     project = next((p for p in _open_projects(db, ctx) if str(p.id) == project_id), None)
     try:
         report = analyze(db, ctx.group, table, mapping, project)
+        outcome = import_report(db, ctx.group, report)
     except PlanningError as error:
+        db.rollback()
         return render_import_review(request, ctx, db, table, mapping, project_id, str(error))
-    if report.importable == 0:
-        return render_import_review(
-            request,
-            ctx,
-            db,
-            table,
-            mapping,
-            project_id,
-            _("Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise."),
-        )
-    outcome = apply_import(db, ctx.group, report)
     db.commit()
     parts = [
         ngettext("{count} Person angelegt", "{count} Personen angelegt", outcome.created).format(
@@ -826,8 +921,44 @@ def show_helper(
             "status_labels": {key.value: label for key, label in STATUS_LABELS.items()},
             "base": helpers_path(ctx),
             "org_base": f"/g/{ctx.group.slug}/organisation",
+            "register_on": register_active(ctx.group),
+            "register_choices": register_candidates(db, ctx.group),
         },
     )
+
+
+@router.post("/helpers/{helper_id}/register", response_model=None)
+def link_helper_register(
+    request: Request,
+    ctx: OrganisationHelpersAccess,
+    db: DbSession,
+    person: PersonByPath,
+    form: Annotated[RegisterLinkForm, Form()],
+) -> Response:
+    """Links a helper to a person of the member register, or removes the link.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session.
+    :param person: Person from the path.
+    :param form: The register person, empty to unlink.
+    :return: Redirect to the person; an error comes as a message.
+    """
+    target = f"{helpers_path(ctx)}/{person.id}"
+    try:
+        chosen = uuid.UUID(form.register_person_id) if form.register_person_id else None
+    except ValueError:
+        flash(request, _("Diese Person steht nicht in der Mitgliederkartei."), "danger")
+        return redirect_to(target)
+    try:
+        link_register(db, ctx.group, person, chosen)
+    except PlanningError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(target)
+    db.commit()
+    flash(request, _("Verknüpfung gespeichert.") if chosen else _("Verknüpfung entfernt."))
+    return redirect_to(target)
 
 
 @router.get("/helpers/{helper_id}/edit", response_class=HTMLResponse)

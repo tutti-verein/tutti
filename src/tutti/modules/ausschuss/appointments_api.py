@@ -12,7 +12,7 @@ right too. Appointments and birthdays have no ``version``: the last change wins.
 
 import uuid
 from dataclasses import replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.clock import today
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
@@ -53,6 +54,12 @@ from tutti.modules.ausschuss.birthdays import (
 from tutti.modules.ausschuss.birthdays import values_from as birthday_values_from
 from tutti.modules.ausschuss.common import MAX_NAME, MAX_TEXT, CommitteeError
 from tutti.modules.ausschuss.loading import appointment_in_group, birthday_in_group
+from tutti.modules.ausschuss.register_birthdays import (
+    REGISTER_AHEAD_DAYS,
+    REGISTER_READ,
+    register_birthdays,
+    take_register_birthday,
+)
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
@@ -187,6 +194,24 @@ class CommitteeBirthdayOut(BaseModel):
     done: bool
     created_at: datetime
     updated_at: datetime
+
+
+class RegisterBirthdayOut(BaseModel):
+    """A round birthday of the member records that the committee may take over (#721)."""
+
+    person_id: uuid.UUID = Field(description="Id of the record in the member records")
+    name: str
+    day: date = Field(description="The birthday in the year it falls on")
+    age: int = Field(description="Age that is turned")
+    member_kind: str = Field(description="`active`, `supporting` or `honorary`")
+    taken: bool = Field(description="Whether the committee has an entry with this name and day")
+
+
+class RegisterBirthdayTake(BaseModel):
+    """The round birthday to take over from the member records."""
+
+    person_id: uuid.UUID = Field(description="Id of the record, from `GET …/birthdays/register`")
+    day: date = Field(description="The day of the birthday, as the list shows it")
 
 
 def appointments_out(
@@ -566,6 +591,79 @@ def create_birthday_api(
     except CommitteeError as error:
         db.rollback()
         raise unprocessable(error) from None
+    db.commit()
+    return birthday_out(birthday)
+
+
+@router.get("/birthdays/register")
+def list_register_birthdays_api(
+    ctx: ApiCommitteeWriteAccess,
+    db: DbSession,
+    first: Annotated[
+        date | None, Query(alias="from", description="First day, default today")
+    ] = None,
+    last: Annotated[
+        date | None, Query(alias="to", description="Last day, default a year on")
+    ] = None,
+) -> list[RegisterBirthdayOut]:
+    """Lists the round birthdays of the member records that can be taken over (#721).
+
+    Only people who consented to "Geburtstag" and are members on the day are listed; nothing is
+    stored. The year of birth is never part of the answer.
+
+    :param ctx: Group context with ``ausschuss.schreiben`` and ``mitglieder.lesen``.
+    :param db: Database session of the request.
+    :param first: First day, default today.
+    :param last: Last day, default a year on; stretches over three years are cut.
+    :return: The birthdays by day and name; empty while the module is off.
+    :raises HTTPException: 403 without ``mitglieder.lesen``.
+    """
+    if not ctx.can(REGISTER_READ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    start = first or today()
+    # A day close to the last date Python knows must not overflow
+    ahead = min(REGISTER_AHEAD_DAYS, (date.max - start).days)
+    end = last or start + timedelta(days=ahead)
+    return [
+        RegisterBirthdayOut(
+            person_id=item.person_id,
+            name=item.name,
+            day=item.day,
+            age=item.age,
+            member_kind=item.member_kind,
+            taken=item.taken,
+        )
+        for item in register_birthdays(db, ctx.group, start, end)
+    ]
+
+
+@router.post("/birthdays/from-register", status_code=status.HTTP_201_CREATED)
+def take_register_birthday_api(
+    body: RegisterBirthdayTake, ctx: ApiCommitteeWriteAccess, db: DbSession
+) -> CommitteeBirthdayOut:
+    """Takes a round birthday of the member records over as a birthday of the committee (#721).
+
+    :param body: The record and the day, as the list shows them.
+    :param ctx: Group context with ``ausschuss.schreiben`` and ``mitglieder.lesen``.
+    :param db: Database session of the request.
+    :return: The new birthday; gift, serenade and visitors are kept there.
+    :raises HTTPException: 403 without ``mitglieder.lesen``, 404 when the record has no such
+        birthday, 409 when the committee has one with this name and day already, 422 when the
+        committee refuses a value, e.g. a name of more than 200 characters.
+    """
+    if not ctx.can(REGISTER_READ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    try:
+        birthday = take_register_birthday(db, ctx.group, body.person_id, body.day)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+    except CommitteeError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    if birthday is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, _("Dieser Geburtstag steht schon in der Liste.")
+        )
     db.commit()
     return birthday_out(birthday)
 

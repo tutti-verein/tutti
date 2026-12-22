@@ -1,0 +1,89 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the section "Beziehungen" (#716), only included for whoever may edit: "Beziehung hinzufügen" (find a person
+   by name or create an external one) and "Beziehung entfernen" (confirm). Receives ``person``, ``base``,
+   ``relation_options`` (RelationOption: what the other person is to this one), ``rel_q`` and ``rel_hits`` (people found).
+   The search is a plain GET that reloads the sheet; register-relations.js reopens the dialog. A refused entry opens it
+   again (modal-retry.js). #}
+<div class="modal fade" id="relation-modal" tabindex="-1" aria-labelledby="relation-title" aria-hidden="true" data-open-on-search="{{ '1' if rel_q else '' }}">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="relation-title">{{ _("Beziehung hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <form method="get" action="{{ base }}/{{ person.id }}#beziehungen" class="mb-3" role="search" data-nw-no-retry>
+          <label class="form-label" for="relation-q">{{ _("Person suchen") }}</label>
+          <div class="input-group">
+            <input class="form-control" type="search" id="relation-q" name="rel_q" value="{{ rel_q }}" maxlength="100" placeholder="{{ _('Name oder Nummer') }}">
+            <button type="submit" class="btn btn-outline-secondary">{{ _("Suchen") }}</button>
+          </div>
+        </form>
+        <form id="relation-form" method="post" action="{{ base }}/{{ person.id }}/relations">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="relation-other">{{ _("Person") }}</label>
+          <select class="form-select" id="relation-other" name="other_id">
+            <option value="">{{ _("Neue Person (extern) anlegen") }}</option>
+            {% for hit in rel_hits %}<option value="{{ hit.id }}">{{ hit.first_name }} {{ hit.last_name }} (#{{ hit.member_number }})</option>{% endfor %}
+          </select>
+          {% if rel_q and not rel_hits %}<div class="form-text">{{ _("Keine passende Person gefunden.") }}</div>{% endif %}
+          <label class="form-label mt-3" for="relation-kind">{{ _("Was ist die andere Person für %(name)s?", name=person.first_name ~ " " ~ person.last_name) }}</label>
+          <select class="form-select" id="relation-kind" name="kind" required>
+            <option value="">{{ _("Bitte wählen") }}</option>
+            {% for option in relation_options %}<option value="{{ option.key }}">{{ option.label }}</option>{% endfor %}
+          </select>
+          <fieldset class="mt-3">
+            <legend class="form-label nw-legend-label">{{ _("Neue externe Person") }}</legend>
+            <p class="nw-muted small">{{ _("Nur ausfüllen, wenn oben „Neue Person“ steht. Sie bekommt den Status „Extern“ und zählt nicht als Mitglied.") }}</p>
+            <div class="row g-2">
+              <div class="col-6">
+                <label class="form-label" for="relation-first">{{ _("Vorname") }}</label>
+                <input class="form-control" id="relation-first" name="new_first_name" maxlength="120">
+              </div>
+              <div class="col-6">
+                <label class="form-label" for="relation-last">{{ _("Nachname") }}</label>
+                <input class="form-control" id="relation-last" name="new_last_name" maxlength="120">
+              </div>
+              <div class="col-5">
+                <label class="form-label" for="relation-contact-kind">{{ _("Kontakt") }}</label>
+                <select class="form-select" id="relation-contact-kind" name="new_contact_kind">
+                  <option value="phone">{{ _("Telefon") }}</option>
+                  <option value="mobile">{{ _("Mobil") }}</option>
+                  <option value="email">{{ _("E-Mail") }}</option>
+                </select>
+              </div>
+              <div class="col-7">
+                <label class="form-label" for="relation-contact-value">{{ _("Nummer oder Adresse") }}</label>
+                <input class="form-control" id="relation-contact-value" name="new_contact_value" maxlength="255">
+              </div>
+            </div>
+          </fieldset>
+        </form>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" form="relation-form" class="btn btn-primary">{{ _("Hinzufügen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="relation-delete-modal" tabindex="-1" aria-labelledby="relation-delete-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="relation-delete-title">{{ _("Beziehung entfernen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold" data-relation-name></p>
+        <p class="mb-0">{{ _("Die Beziehung wirklich entfernen? Die Person bleibt in der Kartei.") }}</p>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Entfernen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

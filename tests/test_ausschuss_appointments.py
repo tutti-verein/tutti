@@ -213,7 +213,9 @@ def test_changing_the_decision_resets_the_reply(db_session: Session, group: Grou
 
     assert invitation.reply_sent is False
     events = db_session.scalars(
-        select(ObjectEvent.event).where(ObjectEvent.object_id == invitation.id)
+        select(ObjectEvent.event)
+        .where(ObjectEvent.object_id == invitation.id)
+        .order_by(ObjectEvent.seq)
     ).all()
     assert events[-1] == "status"
 

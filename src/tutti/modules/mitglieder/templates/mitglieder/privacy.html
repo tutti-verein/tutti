@@ -1,0 +1,85 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Retention and erasure in the administration (privacy_page in privacy_routes.py, #724). Receives ``base``,
+   ``retention`` (erasure.Retention) and ``due`` (pairs of an erasure.DueEntry and the name of the person). Erasing
+   opens a modal per person; the settings are a plain form. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Datenschutz") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Datenschutz") }}</h1>
+    <p>{{ _("Wie lange die Daten von Ausgetretenen und Verstorbenen bleiben und wann sie gelöscht werden.") }}</p>
+  </div>
+</div>
+<section class="nw-section" aria-labelledby="retention-heading">
+  <h2 id="retention-heading">{{ _("Aufbewahrung") }}</h2>
+  <form method="post" action="{{ base }}/settings">
+    {% include "_csrf.html" %}
+    <div class="row g-2">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="left-months">{{ _("Monate nach dem Austritt") }}</label>
+        <input class="form-control" id="left-months" name="left_months" inputmode="numeric" maxlength="3" required value="{{ retention.left_months }}">
+        <div class="form-text">{{ _("So lange bleiben die Daten nach dem Austritt. Danach erscheint die Person unten zum Löschen.") }}</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="deceased-months">{{ _("Monate nach dem Tod") }}</label>
+        <input class="form-control" id="deceased-months" name="deceased_months" inputmode="numeric" maxlength="3" value="{{ retention.deceased_months if retention.deceased_months is not none else '' }}">
+        <div class="form-text">{{ _("Leer lassen, um Verstorbene für die Vereinschronik zu behalten.") }}</div>
+      </div>
+    </div>
+    <div class="form-check mt-3">
+      <input class="form-check-input" type="checkbox" id="keep-chronicle" name="keep_chronicle" value="1"{% if retention.keep_chronicle %} checked{% endif %}>
+      <label class="form-check-label" for="keep-chronicle">{{ _("Name, Nummer, Ehrungen und Zeiträume als Chronik behalten") }}</label>
+      <div class="form-text">{{ _("Ohne Haken wird die ganze Person gelöscht, sofern kein anderes Modul auf sie verweist.") }}</div>
+    </div>
+    <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="due-heading">
+  <h2 id="due-heading">{{ _("Zum Löschen fällig") }}</h2>
+  {% if due %}
+  <ol class="nw-list">
+    {% for entry, name in due %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ name or entry.person.member_number }}</strong>
+        <small class="d-block nw-muted">{{ _("Nr. %(num)s", num=entry.person.member_number) }} · {{ entry.status }} {{ _("seit %(date)s", date=entry.left_on | date_de) }} · {{ _("fällig seit %(date)s", date=entry.due_on | date_de) }}</small>
+      </div>
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#erase-{{ entry.person.id }}"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Daten löschen") }}</button>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-shield-check" aria-hidden="true"></i>
+    <strong>{{ _("Nichts fällig.") }}</strong>
+    <p>{{ _("Zurzeit ist bei keiner Person die Aufbewahrungsfrist abgelaufen.") }}</p>
+  </div>
+  {% endif %}
+</section>
+
+{% for entry, name in due %}
+<div class="modal fade" id="erase-{{ entry.person.id }}" tabindex="-1" aria-labelledby="erase-title-{{ entry.person.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ entry.person.id }}/erase">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="erase-title-{{ entry.person.id }}">{{ _("Daten von %(name)s löschen?", name=name or entry.person.member_number) }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Kontaktdaten, Bankdaten, Geburtsdaten, Anschrift, Notizen, Foto, eigene Felder, Beziehungen, Einwilligungen und Qualifikationen werden entfernt, auch aus dem Verlauf. Das lässt sich nicht rückgängig machen.") }}</p>
+        <p class="mb-0">{{ _("Beitragsbuchungen bleiben in der Buchhaltung bis zu deren Frist.") }}</p>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Daten löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

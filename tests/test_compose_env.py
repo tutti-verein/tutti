@@ -25,6 +25,21 @@ NOT_FOR_THE_APP = {
     # The image fixes /data and compose builds DATABASE_URL from the POSTGRES_* values
     "DATA_DIR",
     "DATABASE_URL",
+    # Read by the WAL-G containers of compose.backup.yaml (#142), never by the app;
+    # tests/test_walg_backup.py checks that file against .env.example
+    "WALG_ARCHIVE_TIMEOUT",
+    "WALG_BACKUP_INTERVAL_HOURS",
+    "WALG_COMPRESSION_METHOD",
+    "WALG_PG_USER",
+    "WALG_RESTORE_BACKUP",
+    "WALG_RESTORE_PG_MAJOR",
+    "WALG_RESTORE_TARGET_TIME",
+    "WALG_RETAIN_FULL",
+    "WALG_S3_ACCESS_KEY_ID",
+    "WALG_S3_ENDPOINT",
+    "WALG_S3_FORCE_PATH_STYLE",
+    "WALG_S3_PREFIX",
+    "WALG_S3_REGION",
 }
 
 VARIABLE = re.compile(r"^#?\s?([A-Z][A-Z0-9_]+)=", re.MULTILINE)

@@ -817,10 +817,14 @@ def test_extending_into_the_period_is_refused_like_an_issue(
     keeper_ctx = context(db_session, group, keeper)
     extend_loan(db_session, keeper_ctx, loan, due_on=end(), override_reservation=True)
     db_session.commit()
-    event = db_session.scalars(
+    # Pick the event by what it records, not by its position: the extensions of this test run within
+    # the same instant, so the order of the rows is not defined (#984)
+    events = db_session.scalars(
         select(ObjectEvent).where(ObjectEvent.object_id == tent.id, ObjectEvent.event == "extended")
-    ).all()[-1]
-    assert event.data["overridden_reservations"][0]["title"] == "Sommerfest"
+    ).all()
+    overriding = [event for event in events if "overridden_reservations" in event.data]
+    assert len(overriding) == 1
+    assert overriding[0].data["overridden_reservations"][0]["title"] == "Sommerfest"
 
 
 def test_a_stock_may_extend_its_own_units_into_the_free_rest(

@@ -43,6 +43,29 @@
   const items = [];
 
   /**
+   * Shows how many items have a result: the text and the bar above the outline.
+   *
+   * @returns {void}
+   */
+  function showProgress() {
+    const box = document.querySelector("[data-progress]");
+    if (!box) {
+      return;
+    }
+    const total = document.querySelectorAll("[data-jump]").length;
+    const done = document.querySelectorAll("[data-jump][data-done]").length;
+    const label = box.querySelector("[data-progress-label]");
+    if (label) {
+      label.textContent = box.dataset.progressText.replace("{done}", String(done)).replace("{total}", String(total));
+    }
+    const bar = box.querySelector("[data-progress-bar]");
+    if (bar) {
+      bar.max = total;
+      bar.value = done;
+    }
+  }
+
+  /**
    * Puts line breaks in one form so texts compare equal whatever the browser sent.
    *
    * @param {string} text Text of a field.
@@ -97,6 +120,8 @@
     // Set after an answer that a repetition cannot change (403, 404, 422): nothing is sent until the text changes
     this.stopped = false;
     this.attempt = "";
+    // Set by "Speichern und weiter": after the save has gone through, the next item without a result opens (#946)
+    this.goNext = false;
     this.lockedBox = this.form.querySelector("[data-locked]");
     this.bind();
     this.restore();
@@ -150,6 +175,7 @@
       });
       this.form.addEventListener("submit", function (event) {
         event.preventDefault();
+        self.goNext = Boolean(event.submitter && event.submitter.hasAttribute("data-save-next"));
         self.dirty = true;
         self.stopped = false;
         self.send();
@@ -312,6 +338,9 @@
      * @returns {void}
      */
     answered: function (status, data, sent, sentOutcome) {
+      if (!(status === 200 && data.ok)) {
+        this.goNext = false;
+      }
       if (status === 200 && data.ok) {
         this.version = data.version;
         this.element.dataset.version = String(data.version);
@@ -328,6 +357,10 @@
         this.dirty = false;
         this.forget();
         this.show("saved");
+        if (this.goNext) {
+          this.goNext = false;
+          this.advance();
+        }
         return;
       }
       if (status === 409 && data.conflict) {
@@ -364,6 +397,7 @@
      * @returns {void}
      */
     failedToSend: function () {
+      this.goNext = false;
       this.keep();
       this.show("offline");
       const self = this;
@@ -371,7 +405,7 @@
     },
 
     /**
-     * Marks the item in the jump bar when it has a result.
+     * Marks the item in the jump bar when it has a result and updates the progress above it.
      *
      * @returns {void}
      */
@@ -384,6 +418,33 @@
         link.setAttribute("data-done", "");
       } else {
         link.removeAttribute("data-done");
+      }
+      showProgress();
+    },
+
+    /**
+     * Opens the next item that has no result yet, else the one right after this one, else the closing section.
+     *
+     * @returns {void}
+     */
+    advance: function () {
+      const index = items.indexOf(this);
+      const later = items.slice(index + 1);
+      const target = later.find(function (item) { return !item.serverResult; }) || later[0];
+      if (!target) {
+        const end = document.getElementById("abschluss");
+        if (end) {
+          end.scrollIntoView();
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", "#abschluss");
+          }
+        }
+        return;
+      }
+      target.element.scrollIntoView();
+      target.area.focus({ preventScroll: true });
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", "#item-" + target.id);
       }
     },
 

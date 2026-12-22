@@ -1,0 +1,385 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the list and master sheet of the people of the card index (#711).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Anschrift"
+msgstr "Address"
+
+msgid "Die Kartei des Vereins am Stichtag %(day)s"
+msgstr "The club's card index on %(day)s"
+
+msgid "Eigener Verein"
+msgstr "Own club"
+
+msgid "Fax"
+msgstr "Fax"
+
+msgid "Hochzeitsdatum"
+msgstr "Wedding date"
+
+msgid "Keine Mitglieder gefunden."
+msgstr "No members found."
+
+msgid "Liste mit Suche und Filtern, Stammblatt jedes Mitglieds."
+msgstr "List with search and filters, master sheet of every member."
+
+msgid "Mitglied Nr. %(number)s"
+msgstr "Member no. %(number)s"
+
+msgid "Mitglieder ansehen"
+msgstr "View members"
+
+msgid "Mobil"
+msgstr "Mobile"
+
+msgid "Nur Vorstand"
+msgstr "Board only"
+
+msgid "Persönliches"
+msgstr "Personal"
+
+msgid "Probiere einen anderen Suchbegriff, einen anderen Stichtag oder setze die Filter zurück."
+msgstr "Try another search term or another reference date, or reset the filters."
+
+msgid "Spalten"
+msgstr "Columns"
+
+msgid "Suche nach Name, Nummer, Ort oder Telefon"
+msgstr "Search by name, number, city or phone"
+
+msgid "Verband"
+msgstr "Association"
+
+msgid "Weitergabe"
+msgstr "Sharing"
+
+msgid "geschäftlich"
+msgstr "business"
+
+msgid "Das Datum ist ungültig."
+msgstr "The date is not valid."
+
+msgid "Diese Personen haben denselben Namen und dasselbe Geburtsdatum:"
+msgstr "These people have the same name and birth date:"
+
+msgid "Kein Status"
+msgstr "No status"
+
+msgid "Kontakte bearbeiten"
+msgstr "Edit contacts"
+
+msgid "Mitglied angelegt."
+msgstr "Member added."
+
+msgid "Mitglied anlegen"
+msgstr "Add member"
+
+msgid "Mitglied gelöscht."
+msgstr "Member deleted."
+
+msgid "Mitglied löschen"
+msgstr "Delete member"
+
+msgid "Stammdaten bearbeiten"
+msgstr "Edit master data"
+
+msgid "Startstatus"
+msgstr "Start status"
+
+msgid "Status ab"
+msgstr "Status from"
+
+msgid "Trotzdem anlegen"
+msgstr "Add anyway"
+
+msgid "Wer den Verein verlassen hat, bekommt stattdessen den Status „Ausgetreten“."
+msgstr "Someone who has left the club gets the status “Ausgetreten” instead."
+
+msgid "Wert"
+msgstr "Value"
+
+msgid "Zeilen ohne Wert werden nicht gespeichert. Die Reihenfolge der Zeilen ist die Reihenfolge auf dem Stammblatt."
+msgstr "Lines without a value are not saved. The order of the lines is the order on the master sheet."
+
+msgid "privat"
+msgstr "private"
+
+msgid "„%(name)s“ mit allen Angaben, Kontakten und dem Verlauf endgültig löschen? Das ist nur für Fehleingaben gedacht."
+msgstr "Permanently delete “%(name)s” with all details, contacts and history? This is only meant for entries made by mistake."
+
+msgid "seit %(date)s"
+msgstr "since %(date)s"
+
+msgid "Bemerkung zum Zeitraum"
+msgstr "Remark on the period"
+
+msgid "Zählt für Ehrungen"
+msgstr "Counts for honours"
+
+msgid "Rang des Instruments"
+msgstr "Rank of the instrument"
+
+msgid "Unbekannter Verlauf."
+msgstr "Unknown history."
+
+msgid "Es fehlt der Wert."
+msgstr "The value is missing."
+
+msgid "Dieser Wert ist archiviert."
+msgstr "This value is archived."
+
+msgid "Die Bemerkung ist zu lang (höchstens %(max)d Zeichen)."
+msgstr "The remark is too long (at most %(max)d characters)."
+
+msgid "Der Rang muss zwischen 1 und %(max)d liegen."
+msgstr "The rank must be between 1 and %(max)d."
+
+msgid "Es fehlt das Startdatum."
+msgstr "The start date is missing."
+
+msgid "Überschneidet sich mit einem Zeitraum desselben Werts (%(span)s)."
+msgstr "Overlaps a period of the same value (%(span)s)."
+
+msgid "seit %(start)s (offen)"
+msgstr "since %(start)s (open)"
+
+msgid "bis %(end)s"
+msgstr "until %(end)s"
+
+msgid "%(start)s bis %(end)s"
+msgstr "%(start)s to %(end)s"
+
+msgid "archiviert"
+msgstr "archived"
+
+msgid "Dieser Zeitraum läuft am Stichtag nicht."
+msgstr "This period does not run on the cut-off day."
+
+msgid "Am Stichtag laufen mehrere Zeiträume, nenne den, der enden soll."
+msgstr "Several periods run on the cut-off day, name the one that should end."
+
+msgid "Der laufende Zeitraum hat schon diesen Wert."
+msgstr "The running period already has this value."
+
+msgid "Der laufende Zeitraum beginnt erst am Stichtag. Ändere ihn stattdessen oder wähle einen späteren Stichtag."
+msgstr "The running period only starts on the cut-off day. Change it instead or choose a later cut-off day."
+
+msgid "Sammelaktionen gibt es nur für Status und Bereiche."
+msgstr "Bulk actions exist only for statuses and areas."
+
+msgid "Höchstens %(max)d Personen auf einmal."
+msgstr "At most %(max)d people at once."
+
+msgid "Person nicht gefunden."
+msgstr "Person not found."
+
+msgid "Hat den Wert schon."
+msgstr "Already holds the value."
+
+msgid "Der Wert läuft an diesem Tag nicht oder endet schon."
+msgstr "The value does not run on this day or ends already."
+
+msgid "Eintrag hinzugefügt."
+msgstr "Entry added."
+
+msgid "Wechsel eingetragen."
+msgstr "Change recorded."
+
+msgid "Wähle, was geschehen soll."
+msgstr "Choose what should happen."
+
+msgid "Wähle Status oder Bereich."
+msgstr "Choose status or area."
+
+msgid "Wähle mindestens eine Person."
+msgstr "Choose at least one person."
+
+msgid "%(num)s Person erledigt."
+msgid_plural "%(num)s Personen erledigt."
+msgstr[0] "%(num)s person done."
+msgstr[1] "%(num)s people done."
+
+msgid "%(num)s Person übersprungen"
+msgid_plural "%(num)s Personen übersprungen"
+msgstr[0] "%(num)s person skipped"
+msgstr[1] "%(num)s people skipped"
+
+msgid "Bei mindestens einer Person überschneidet sich der Zeitraum."
+msgstr "For at least one person the period overlaps another one."
+
+msgid "Der laufende Zeitraum endet am Vortag, der neue beginnt am Stichtag."
+msgstr "The running period ends the day before, the new one starts on the cut-off day."
+
+msgid "Zu beendender Zeitraum"
+msgstr "Period to end"
+
+msgid "Der laufende"
+msgstr "The running one"
+
+msgid "Rang (1 = Hauptinstrument)"
+msgstr "Rank (1 = main instrument)"
+
+msgid "Diesen Eintrag endgültig löschen?"
+msgstr "Delete this entry for good?"
+
+msgid "Wer nur gewechselt hat, braucht ein Ende statt des Löschens: Wähle „Bearbeiten“ und trage das Enddatum ein."
+msgstr "Whoever only changed needs an end date instead of deleting: choose “Edit” and enter the end date."
+
+msgid "Alle auswählen"
+msgstr "Select all"
+
+msgid "{n} ausgewählt"
+msgstr "{n} selected"
+
+msgid "Sammelaktion"
+msgstr "Bulk action"
+
+msgid "%(name)s auswählen"
+msgstr "Select %(name)s"
+
+msgid "Gilt für die ausgewählten Personen dieser Seite. Wer den Wert schon hat (Zuweisen) oder nicht hat (Beenden), wird übersprungen."
+msgstr "Applies to the people selected on this page. Anyone who already has the value (assign) or does not have it (end) is skipped."
+
+msgid "Aktion"
+msgstr "Action"
+
+msgid "Zuweisen"
+msgstr "Assign"
+
+msgid "Beenden"
+msgstr "End"
+
+msgid "Gilt ab"
+msgstr "Applies from"
+
+msgid "Ausführen"
+msgstr "Run"
+
+msgid "Zeitstrahl"
+msgstr "Time line"
+
+msgid "Zeitstrahl, seitlich verschiebbar"
+msgstr "Time line, scrolls sideways"
+
+msgid "Rang"
+msgstr "Rank"
+
+msgid "%(noun)s: Wechsel"
+msgstr "%(noun)s: change"
+
+msgid "Wechsel"
+msgstr "Change"
+
+msgid "%(noun)s hinzufügen"
+msgstr "Add %(noun)s"
+
+msgid "aktiv seit %(date)s"
+msgstr "active since %(date)s"
+
+msgid "insgesamt %(years)s Jahre"
+msgstr "%(years)s years in total"
+
+msgid "bis {end}"
+msgstr "until {end}"
+
+msgid "seit {start}"
+msgstr "since {start}"
+
+msgid "Zeitstrahl der Verläufe"
+msgstr "Time line of the histories"
+
+# Access to the card index (#713): section "Zugang", access link and claim page
+msgid "Zugangslink widerrufen."
+msgstr "Access link revoked."
+
+msgid "Es gab keinen offenen Link."
+msgstr "There was no open link."
+
+msgid "Benutzer verbunden."
+msgstr "User linked."
+
+msgid "Verbindung gelöst."
+msgstr "Link removed."
+
+msgid "Du bist jetzt mit der Mitgliederverwaltung verbunden."
+msgstr "Your login is now linked to the member records."
+
+msgid "Verbunden mit %(name)s."
+msgstr "Linked to %(name)s."
+
+msgid "Diese Person ist mit keinem Konto verbunden. Ein Konto verbindest du von Hand oder die Person bestätigt einen Zugangslink."
+msgstr "This person is not linked to a login. You link a login by hand, or the person confirms an access link."
+
+msgid "Ein Zugangslink ist offen und gilt bis %(date)s."
+msgstr "An access link is open and valid until %(date)s."
+
+msgid "Verbindung lösen"
+msgstr "Remove link"
+
+msgid "Benutzer verbinden"
+msgstr "Link user"
+
+msgid "Neuer Link"
+msgstr "New link"
+
+msgid "Zugangslink erzeugen"
+msgstr "Create access link"
+
+msgid "Zugang"
+msgstr "Access"
+
+msgid "%(name)s wird von dieser Person getrennt. Mitgliedschaften, die die Mitgliederverwaltung angelegt hat, enden, von Hand angelegte bleiben. Die Daten der Person bleiben erhalten."
+msgstr "%(name)s is separated from this person. Memberships made by the member records end, ones made by hand stay. The person's data is kept."
+
+msgid "Es wird nie automatisch verbunden, auch nicht bei gleichem Namen. Du wählst das Konto selbst. Die Liste zeigt angemeldete Benutzer, die noch keiner Person zugeordnet sind."
+msgstr "Nothing is ever linked automatically, not even for the same name. You pick the login yourself. The list shows signed-in users who do not belong to a person yet."
+
+msgid "Nach Namen suchen"
+msgstr "Search by name"
+
+msgid "Benutzer"
+msgstr "User"
+
+msgid "Kein passender Benutzer gefunden."
+msgstr "No matching user found."
+
+msgid "Verbinden"
+msgstr "Link"
+
+msgid "Zugangslink für %(name)s"
+msgstr "Access link for %(name)s"
+
+msgid "Gültig bis %(date)s, einmal benutzbar."
+msgstr "Valid until %(date)s, single use."
+
+msgid "Zurück zum Stammblatt"
+msgstr "Back to the master sheet"
+
+msgid "Dieser Link wird nur jetzt angezeigt. Gib ihn nur der Person selbst, wer ihn hat, kann sich mit dem Eintrag verbinden. Du kannst ihn auf dem Stammblatt widerrufen."
+msgstr "This link is shown only now. Give it only to the person themselves, whoever holds it can link to the record. You can revoke it on the master sheet."
+
+msgid "Link und QR-Code"
+msgstr "Link and QR code"
+
+msgid "QR-Code des Zugangslinks"
+msgstr "QR code of the access link"
+
+msgid "Zugangslink"
+msgstr "Access link"
+
+msgid "Bist du %(name)s, Mitglied Nr. %(number)s bei %(club)s?"
+msgstr "Are you %(name)s, member no. %(number)s of %(club)s?"
+
+msgid "Wenn du es bist, verbindest du dein Konto mit diesem Eintrag der Mitgliederverwaltung. Du kommst dann in die Gruppen deiner Bereiche."
+msgstr "If that is you, you link your login to this record of the member records. You then join the groups of your sections."
+
+msgid "Ja, das bin ich"
+msgstr "Yes, that is me"
+
+msgid "Zur Mitgliederliste"
+msgstr "To the member list"

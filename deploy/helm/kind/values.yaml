@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values of the chart for the kind test (#188), on top of deploy/helm/tutti/values.yaml.
+# run.sh adds the image. The issuer is a placeholder: the test never logs in, it checks pods,
+# migration, worker and storage. Two web instances and two workers, so the rollout and the
+# shared queue have something to show.
+baseUrl: http://localhost:8000
+oidc:
+  provider: generic
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  backend: s3
+  s3:
+    bucket: tutti
+    endpointUrl: http://moto:5000
+    region: us-east-1
+valkey:
+  url: valkey://valkey:6379/0
+config:
+  TZ: Europe/Berlin
+metrics:
+  enabled: true
+web:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+worker:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi

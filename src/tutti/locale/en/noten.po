@@ -1895,3 +1895,34 @@ msgstr "Setlist copied."
 
 msgid "Diese Stücke gibt es nicht mehr und fehlen deshalb: %(titles)s"
 msgstr "These pieces no longer exist and are therefore missing: %(titles)s"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Instrument suchen"
+msgstr "Search instrument"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "%(shown)s von %(total)s Instrumenten"
+msgstr "%(shown)s of %(total)s instruments"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Kein Instrument gefunden."
+msgstr "No instrument found."
+
+#: modules/noten/templates/scores/_parts.html
+msgid "%(num)s Zeile"
+msgid_plural "%(num)s Zeilen"
+msgstr[0] "%(num)s line"
+msgstr[1] "%(num)s lines"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "%(num)s unvollständig"
+msgstr "%(num)s incomplete"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Weitere Aktionen für %(label)s"
+msgstr "More actions for %(label)s"
+
+msgid "%(num)s Stück ohne Dauer"
+msgid_plural "%(num)s Stücke ohne Dauer"
+msgstr[0] "%(num)s piece without a duration"
+msgstr[1] "%(num)s pieces without a duration"

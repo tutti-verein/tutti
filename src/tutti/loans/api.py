@@ -37,6 +37,7 @@ from tutti.loans.service import (
     return_loan,
     write_off_loan,
 )
+from tutti.loans.slip import MAX_LINES, HandoverLine, open_handover, return_handover
 from tutti.models import Loan, RecipientKind
 
 router = APIRouter(prefix="/api/v1/g/{slug}/loans", tags=["loans"])
@@ -66,8 +67,13 @@ class LoanOut(BaseModel):
     object_id: uuid.UUID
     object_label: str | None = Field(description="Name of the object; empty once it is deleted")
     recipient_name: str
-    recipient_kind: RecipientKind = Field(description="member or text (person without account)")
+    recipient_kind: RecipientKind = Field(
+        description="member, register (person of the member register) or text (no account)"
+    )
     recipient_membership_id: uuid.UUID | None
+    recipient_register_person_id: uuid.UUID | None = Field(
+        description="Person of the member register the loan went to (#721), empty otherwise"
+    )
     member_left: bool = Field(description="Went to a member who is no longer in the group")
     recipient_contact: str | None
     issued_on: date
@@ -109,9 +115,16 @@ class LoanInput(BaseModel):
     kind: str = Field(max_length=64, description="Kind of the object, e.g. noten.score_set")
     object_id: uuid.UUID
     recipient: str = Field(
-        min_length=1,
+        "",
         max_length=200,
-        description="Name; matches exactly one member by display name, otherwise free text",
+        description="Name; matches exactly one member by display name, otherwise free text. "
+        "Required unless register_person_id is given",
+    )
+    register_person_id: uuid.UUID | None = Field(
+        None,
+        description="Person of the member register who gets it (#721), e.g. a child without "
+        "login; needs the module Mitgliederverwaltung, 422 for a person of another club. "
+        "Replaces recipient; a name that exactly one register person has is taken as well",
     )
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
     issued_on: date | None = Field(None, description="Today when empty")
@@ -188,6 +201,7 @@ def loan_out(loan: Loan, label: str | None) -> LoanOut:
         recipient_name=api_recipient(loan.recipient_name) or loan.recipient_name,
         recipient_kind=loan.recipient_kind,
         recipient_membership_id=loan.recipient_membership_id,
+        recipient_register_person_id=loan.recipient_register_person_id,
         member_left=(
             loan.recipient_kind == RecipientKind.MEMBER and loan.recipient_membership_id is None
         ),
@@ -301,6 +315,7 @@ def create_loan(ctx: ApiGroupAccess, db: DbSession, data: LoanInput) -> LoanOut:
             kind,
             data.object_id,
             recipient=data.recipient,
+            register_person_id=data.register_person_id,
             contact=data.contact,
             issued_on=data.issued_on,
             due_on=data.due_on,
@@ -383,6 +398,75 @@ def take_back(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ReturnI
         raise _unprocessable(error) from error
     db.commit()
     return loan_out(back, _label(db, ctx, back))
+
+
+class HandoverLineInput(BaseModel):
+    """One object of a handover to take back, with its own state (#925)."""
+
+    loan_id: uuid.UUID = Field(description="Loan of the object, one of `GET …/handover`")
+    condition: ConditionInput = Field(
+        None, description="Condition at return, as for `…/return`; empty keeps it unset"
+    )
+    quantity: int | None = Field(
+        None, ge=1, description="Units that come back, all when empty (stocks only)"
+    )
+
+
+class HandoverReturnInput(BaseModel):
+    """Taking back the chosen objects of a handover (#925)."""
+
+    returned_on: date | None = Field(None, description="Today when empty")
+    note: str | None = Field(
+        None, max_length=2000, description="Free text, added to every loan taken back"
+    )
+    lines: list[HandoverLineInput] = Field(
+        min_length=1, max_length=MAX_LINES, description="The objects to take back"
+    )
+
+
+@router.get("/{loan_id}/handover")
+def get_handover(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan) -> list[LoanOut]:
+    """Lists what of a handover is still out (#925), the page the QR code of a slip opens.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: The loan the slip was printed for, open or taken back, already checked against
+        the group.
+    :return: The loans still open in the handover in the order they were made, empty once
+        everything is back.
+    """
+    return [loan_out(entry, _label(db, ctx, entry)) for entry in open_handover(db, ctx, loan)]
+
+
+@router.post("/{loan_id}/handover")
+def take_back_handover_objects(
+    ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: HandoverReturnInput
+) -> list[LoanOut]:
+    """Takes back the chosen objects of a handover, each with its own state (#925).
+
+    Only loans still open in the handover count, the others are ignored. Nothing is taken back
+    when one return is refused.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: The loan the slip was printed for, already checked against the group.
+    :param data: Day, note and the objects with state and units.
+    :return: The loans taken back; after a partial return the new closed loan with the units that
+        came back.
+    :raises HTTPException: 422 when no line names an open loan of the handover, a day, a
+        condition or a quantity is wrong.
+    """
+    try:
+        lines = [
+            HandoverLine(line.loan_id, condition=line.condition, quantity=line.quantity)
+            for line in data.lines
+        ]
+        taken = return_handover(db, ctx, loan, lines, returned_on=data.returned_on, note=data.note)
+    except LoanError as error:
+        db.rollback()
+        raise _unprocessable(error) from error
+    db.commit()
+    return [loan_out(entry, _label(db, ctx, entry)) for entry in taken]
 
 
 @router.post("/{loan_id}/write-off")

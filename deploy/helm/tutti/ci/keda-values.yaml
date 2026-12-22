@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for CI: worker scaled by KEDA from the queue in the database, web by the HPA.
+baseUrl: https://tutti.example.org
+oidc:
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  s3:
+    bucket: tutti
+web:
+  autoscaling:
+    enabled: true
+worker:
+  keda:
+    enabled: true

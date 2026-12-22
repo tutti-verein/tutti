@@ -246,6 +246,12 @@ tr {
   break-after: avoid;
 }
 
+/* Duration of the section at the right edge of its heading row, in line with the duration column (#995) */
+.heading-row .section-time {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .total {
   margin-top: 5mm;
   font-size: 10.5pt;

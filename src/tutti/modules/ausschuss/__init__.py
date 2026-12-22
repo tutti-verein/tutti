@@ -34,6 +34,7 @@ from tutti.modules.ausschuss.personal import MINE_PATH, PERSONAL_TASKS, personal
 from tutti.modules.ausschuss.project_links import PROJECT_DISCUSSIONS
 from tutti.modules.ausschuss.stats import STAT_FIGURES, overview_figures, stat_snapshot
 from tutti.modules.ausschuss.table_export import TABLE_SCHEMAS, committee_tables
+from tutti.modules.ausschuss.topic_target import TOPIC_TARGET
 from tutti.modules.ausschuss.transfer import ACCOUNT_TRANSFER
 from tutti.permissions import Permission
 
@@ -117,6 +118,9 @@ def _load_personal_api_routers() -> list[APIRouter]:
 
     :return: the routers below ``/api/v1/g/{slug}/committee/mine`` and ``…/bylaws``
     """
+    from tutti.modules.ausschuss.assembly_document_api import (
+        member_router as assembly_document_router,
+    )
     from tutti.modules.ausschuss.assembly_member_api import router as assembly_member_router
     from tutti.modules.ausschuss.bylaw_pdf_api import router as bylaw_pdf_router
     from tutti.modules.ausschuss.bylaws_api import router as bylaws_router
@@ -127,7 +131,15 @@ def _load_personal_api_routers() -> list[APIRouter]:
     # The regulations are open to members without ``ausschuss.lesen`` (#752): every route names
     # its right, the registry checks the module switch only
     # The PDF routes come first: ``…/versions/{id}.pdf`` would match ``…/versions/{id}`` otherwise
-    return [router, signing_router, bylaw_pdf_router, bylaws_router, assembly_member_router]
+    # The routes of the documents of a general meeting come before ``…/assemblies/{id}``
+    return [
+        router,
+        signing_router,
+        bylaw_pdf_router,
+        bylaws_router,
+        assembly_document_router,
+        assembly_member_router,
+    ]
 
 
 def _load_api_routers() -> list[APIRouter]:
@@ -138,6 +150,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.ausschuss.api import router
     from tutti.modules.ausschuss.appointments_api import router as appointments_router
     from tutti.modules.ausschuss.assembly_api import router as assembly_router
+    from tutti.modules.ausschuss.assembly_document_api import router as assembly_invitation_router
     from tutti.modules.ausschuss.decisions_api import router as decisions_router
     from tutti.modules.ausschuss.documents_api import router as documents_router
     from tutti.modules.ausschuss.import_api import router as import_api_router
@@ -161,6 +174,7 @@ def _load_api_routers() -> list[APIRouter]:
         offices_router,
         meetings_router,
         assembly_router,
+        assembly_invitation_router,
         minutes_router,
         appointments_router,
         tasks_router,
@@ -227,6 +241,8 @@ MODULE = ModuleSpec(
     personal_tasks=PERSONAL_TASKS,
     # The organisation shows "Besprochen im Ausschuss" at a project (#772)
     project_discussions=PROJECT_DISCUSSIONS,
+    # The card index notes the honours of a year as a topic (#717)
+    topic_target=TOPIC_TARGET,
     start_workers=_start_workers,
     housekeeping=_housekeeping,
     # No module role of its own: the standard role "Ausschuss" of the core (key ``committee``,

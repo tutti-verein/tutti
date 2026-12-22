@@ -20,6 +20,7 @@ from sqlalchemy.orm import selectinload
 from tutti.access import GroupContext, RolesAdminAccess
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.groups.membership import membership_of_group
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
@@ -29,6 +30,7 @@ from tutti.groups.role_admin import (
     list_roles,
     member_counts,
     recent_log,
+    register_roles_of,
     remove_role_member,
     role_in_group,
     role_members,
@@ -39,7 +41,7 @@ from tutti.groups.role_choices import role_groups
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import GroupRole, Membership, User
-from tutti.modules import permission_sections
+from tutti.modules import member_sheet_links, permission_sections
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/admin")
@@ -82,11 +84,7 @@ def get_member(membership_id: uuid.UUID, ctx: RolesAdminAccess, db: DbSession) -
     :return: The membership.
     :raises HTTPException: 404 when it belongs to another group.
     """
-    member = db.scalar(
-        select(Membership)
-        .where(Membership.id == membership_id, Membership.group_id == ctx.group.id)
-        .options(selectinload(Membership.roles), selectinload(Membership.user))
-    )
+    member = membership_of_group(db, ctx.group.id, membership_id, with_roles=True)
     if member is None:
         raise not_found()
     return member
@@ -138,6 +136,11 @@ def render_edit(
     """
     holders = role_members(db, ctx.group, role)
     held_by = {member.id for member in holders}
+    from_function = {
+        membership_id
+        for membership_id, role_ids in register_roles_of(db, held_by).items()
+        if role.id in role_ids
+    }
     others = db.scalars(
         select(Membership)
         .join(User, User.id == Membership.user_id)
@@ -154,6 +157,10 @@ def render_edit(
             "sections": permission_sections(ctx.group),
             "members": holders,
             "candidates": [member for member in others if member.id not in held_by],
+            # Holders whose role comes from a function (#714) cannot be removed here. Their person
+            # sheet (person id by membership id) is linked only when the viewer reads the card index
+            "register_member_ids": from_function,
+            "register_sheet_links": member_sheet_links(db, ctx, from_function),
             "error": error,
         },
         status_code=400 if error else 200,
@@ -185,6 +192,8 @@ def render_member_roles(
             "ctx": ctx,
             "member": member,
             "held": checked if checked is not None else {role.id for role in member.roles},
+            # Roles a function gave (#714): shown as fixed, the form cannot take them away
+            "register_role_ids": register_roles_of(db, [member.id]).get(member.id, set()),
             "groups": role_groups(ctx.group, list_roles(db, ctx.group)),
             "error": error,
         },
@@ -412,11 +421,13 @@ def assign_roles(
     :param role: Ids of the checked roles.
     :return: Redirect to the member list, or the page again with the reason of a refused change.
     """
+    # A disabled checkbox is not sent: the roles a function gave stay in the choice (#714)
+    chosen = set(role or []) | register_roles_of(db, [member.id]).get(member.id, set())
     try:
-        set_member_roles(db, ctx.group, member, role or [], Actor.of(ctx.user))
+        set_member_roles(db, ctx.group, member, chosen, Actor.of(ctx.user))
     except RoleError as error:
         # The checks run before anything changes, the choice is shown again with the reason
-        return render_member_roles(request, ctx, db, member, error.message, set(role or []))
+        return render_member_roles(request, ctx, db, member, error.message, chosen)
     db.commit()
     flash(request, _("Rollen von {name} gespeichert.").format(name=member.user.display_name))
     return redirect_to(f"/g/{ctx.group.slug}/admin/members")

@@ -93,8 +93,20 @@ def test_tokens_match_the_plan(key: str) -> None:
 def test_accent_text_is_readable_on_every_surface(accent) -> None:
     """Accent as text reaches 4.5:1 on all surfaces of its mode, white on the fill as well."""
     tokens = accent_tokens(accent)
-    light = [NEUTRAL_LIGHT["bg"], NEUTRAL_LIGHT["bg-2"], NEUTRAL_LIGHT["bg-3"], tokens.subtle_light]
-    dark = [NEUTRAL_DARK["bg"], NEUTRAL_DARK["bg-2"], NEUTRAL_DARK["bg-3"], tokens.subtle_dark]
+    light = [
+        NEUTRAL_LIGHT["bg"],
+        NEUTRAL_LIGHT["bg-2"],
+        NEUTRAL_LIGHT["surface"],
+        NEUTRAL_LIGHT["bg-3"],
+        tokens.subtle_light,
+    ]
+    dark = [
+        NEUTRAL_DARK["bg"],
+        NEUTRAL_DARK["bg-2"],
+        NEUTRAL_DARK["surface"],
+        NEUTRAL_DARK["bg-3"],
+        tokens.subtle_dark,
+    ]
 
     assert min(contrast(tokens.text_light, surface) for surface in light) >= 4.5
     assert min(contrast(tokens.text_dark, surface) for surface in dark) >= 4.5
@@ -120,7 +132,7 @@ def test_out_of_gamut_colors_lose_chroma_instead_of_failing() -> None:
 def test_neutral_text_contrast() -> None:
     """Body text and muted text stay readable on all neutral surfaces."""
     for neutral in (NEUTRAL_LIGHT, NEUTRAL_DARK):
-        for surface in ("bg", "bg-2", "bg-3"):
+        for surface in ("bg", "bg-2", "surface", "bg-3"):
             assert contrast(neutral["text"], neutral[surface]) >= 12.1
             assert contrast(neutral["text-muted"], neutral[surface]) >= 5.7
 
@@ -212,3 +224,14 @@ def csrf_from(client: TestClient) -> str:
     marker = '"X-CSRF-Token": "'
     start = page.index(marker) + len(marker)
     return page[start : page.index('"', start)]
+
+
+def test_surface_token_is_shared_and_readable() -> None:
+    """The sidebar and card tone (#901) stands out from the page and keeps all text readable."""
+    for neutral in (NEUTRAL_LIGHT, NEUTRAL_DARK):
+        surface = neutral["surface"]
+        assert contrast(surface, neutral["bg"]) >= 1.11
+        assert contrast(neutral["text"], surface) >= 12.1
+        assert contrast(neutral["text-muted"], surface) >= 5.7
+    assert "--nw-surface: #f3f2f0;" in theme_css("blue")
+    assert "--nw-surface: #232321;" in theme_css("blue")

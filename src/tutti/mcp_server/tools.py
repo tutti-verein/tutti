@@ -36,23 +36,37 @@ from tutti.mcp_server.committee_record_tools import register_committee_record_to
 from tutti.mcp_server.committee_setup_tools import register_committee_setup_tools
 from tutti.mcp_server.committee_tools import register_committee_tools
 from tutti.mcp_server.core_tools import register_core_tools
+from tutti.mcp_server.export_tools import register_export_tools
 from tutti.mcp_server.feedback_tools import register_feedback_tools
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
 from tutti.mcp_server.helper_tools import register_helper_tools
+from tutti.mcp_server.history_tools import register_history_tools
 from tutti.mcp_server.import_tools import register_import_tools
+from tutti.mcp_server.instrument_tools import register_instrument_tools
 from tutti.mcp_server.inventory_admin_tools import register_inventory_admin_tools
+from tutti.mcp_server.inventory_common import compact_item, done, plan, refuse
 from tutti.mcp_server.inventory_count_tools import register_inventory_count_tools
 from tutti.mcp_server.inventory_loan_tools import register_inventory_loan_tools
 from tutti.mcp_server.inventory_tools import register_inventory_tools
 from tutti.mcp_server.organisation_record_tools import register_organisation_record_tools
-from tutti.mcp_server.organisation_tools import register_organisation_tools
+from tutti.mcp_server.organisation_tools import DryRunArg, register_organisation_tools
 from tutti.mcp_server.organisation_work_tools import register_organisation_work_tools
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.print_template_tools import register_print_template_tools
+from tutti.mcp_server.profile_tools import register_profile_tools
 from tutti.mcp_server.project_tools import register_project_tools
+from tutti.mcp_server.register_fee_tools import register_register_fee_tools
+from tutti.mcp_server.register_field_tools import register_register_field_tools
+from tutti.mcp_server.register_honour_tools import register_register_honour_tools
+from tutti.mcp_server.register_overview_tools import register_register_overview_tools
+from tutti.mcp_server.register_qualification_tools import register_register_qualification_tools
+from tutti.mcp_server.register_relation_tools import register_register_relation_tools
+from tutti.mcp_server.register_tools import register_register_tools
 from tutti.mcp_server.score_tools import register_score_tools
 from tutti.mcp_server.setlist_template_tools import register_setlist_template_tools
 from tutti.mcp_server.setlist_tools import register_setlist_tools
 from tutti.mcp_server.setlist_type_tools import register_setlist_type_tools
+from tutti.mcp_server.share_handover_tools import register_share_handover_tools
 from tutti.mcp_server.shift_edit_tools import register_shift_edit_tools
 from tutti.mcp_server.shift_tools import register_shift_tools
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
@@ -328,10 +342,12 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     async def list_groups(ctx: Context) -> dict[str, Any]:
         """List the groups (clubs, bands) the signed-in member belongs to, with their roles
         (names in `role_names`, `role` is only the level member or editor), the permissions
-        they hold in each group and the switched-on modules. Start here to learn the slugs."""
+        they hold in each group and the switched-on modules. Start here to learn the slugs and
+        the group ids."""
         user = user_of(ctx)
         groups = [
             {
+                "id": group["id"],
                 "slug": group["slug"],
                 "name": group["name"],
                 "role": group["role"],
@@ -579,27 +595,94 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         }
         return await call(ctx, group, "GET", "/loans", params)
 
+    # Permission each loan kind needs to lend, extend and take back (``LoanKind.permission``).
+    LOAN_PERMISSIONS = {"noten.score_set": "noten.ausleihen", "inventar.item": "inventar.ausgeben"}
+
+    async def loaned_object(
+        ctx: Context, group: str | None, kind: str, object_id: uuid.UUID
+    ) -> dict[str, Any] | None:
+        """Loads the object of a loan for a dry run, so the answer names what would be lent.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :param kind: Kind of the object, e.g. ``noten.score_set``.
+        :param object_id: Id of the object.
+        :return: A short description of the object.
+        :raises ToolError: 422 for an unknown kind, 403 without the permission of the kind, 404
+            like the API when the group sees no such object.
+        """
+        if kind not in LOAN_PERMISSIONS:
+            raise refuse(422, f"Unknown kind of loan: {kind}")
+        await require(ctx, group, LOAN_PERMISSIONS[kind])
+        if kind == "noten.score_set":
+            found = await call(ctx, group, "GET", f"/scores/{object_id}")
+            return {"id": found["id"], "title": found["piece"]["title"], "kind": kind}
+        if kind == "inventar.item":
+            return compact_item(await call(ctx, group, "GET", f"/inventory/items/{object_id}"))
+        return None
+
+    async def open_loan(ctx: Context, group: str | None, loan_id: uuid.UUID) -> dict[str, Any]:
+        """Loads a loan for a dry run and checks the permission its kind needs.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :param loan_id: Id of the loan.
+        :return: The loan (``LoanOut``).
+        :raises ToolError: 404 when the group has no such loan, 403 without the permission of
+            its kind, like the API on the real write.
+        """
+        loan = await call(ctx, group, "GET", f"/loans/{loan_id}")
+        if loan["kind"] in LOAN_PERMISSIONS:
+            await require(ctx, group, LOAN_PERMISSIONS[loan["kind"]])
+        return loan
+
     @server.tool(annotations=WRITE)
-    async def lend(ctx: Context, data: LoanInput, group: GroupArg = None) -> Any:
+    async def lend(
+        ctx: Context, data: LoanInput, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> Any:
         """Lend a score set (kind noten.score_set) or issue an inventory item
-        (kind inventar.item) to a member or a free-text recipient."""
-        return await call(ctx, group, "POST", "/loans", body=data.model_dump(mode="json"))
+        (kind inventar.item) to a member or a free-text recipient. With dry_run=true (default)
+        it only names the object and what would be written."""
+        body = data.model_dump(mode="json")
+        if dry_run:
+            return plan(
+                object=await loaned_object(ctx, group, data.kind, data.object_id), would_lend=body
+            )
+        return done(loan=await call(ctx, group, "POST", "/loans", body=body))
 
     @server.tool(annotations=WRITE)
     async def extend_loan(
-        ctx: Context, loan_id: IdArg, data: ExtendInput, group: GroupArg = None
+        ctx: Context,
+        loan_id: IdArg,
+        data: ExtendInput,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
     ) -> Any:
-        """Set a new planned return date of an open loan (null for open-ended)."""
+        """Set a new planned return date of an open loan (null for open-ended). With
+        dry_run=true (default) it only shows the loan and the new date."""
         body = data.model_dump(mode="json")
-        return await call(ctx, group, "POST", f"/loans/{loan_id}/extend", body=body)
+        if dry_run:
+            current = await open_loan(ctx, group, loan_id)
+            return plan(loan=current, would_extend=body)
+        loan = await call(ctx, group, "POST", f"/loans/{loan_id}/extend", body=body)
+        return done(loan=loan)
 
     @server.tool(annotations=WRITE)
     async def return_loan(
-        ctx: Context, loan_id: IdArg, data: ReturnInput, group: GroupArg = None
+        ctx: Context,
+        loan_id: IdArg,
+        data: ReturnInput,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
     ) -> Any:
-        """Take back a lent score set or an issued inventory item."""
+        """Take back a lent score set or an issued inventory item. With dry_run=true (default)
+        it only shows the loan and what would be written."""
         body = data.model_dump(mode="json")
-        return await call(ctx, group, "POST", f"/loans/{loan_id}/return", body=body)
+        if dry_run:
+            current = await open_loan(ctx, group, loan_id)
+            return plan(loan=current, would_return=body)
+        loan = await call(ctx, group, "POST", f"/loans/{loan_id}/return", body=body)
+        return done(loan=loan)
 
     @server.tool(annotations=READ)
     async def search_inventory(
@@ -650,11 +733,21 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
 
     @server.tool(annotations=WRITE)
     async def record_maintenance(
-        ctx: Context, item_id: IdArg, data: MaintenanceInput, group: GroupArg = None
+        ctx: Context,
+        item_id: IdArg,
+        data: MaintenanceInput,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
     ) -> Any:
-        """Record maintenance, a repair or an inspection of an inventory item, with cost."""
+        """Record maintenance, a repair or an inspection of an inventory item, with cost. With
+        dry_run=true (default) it only names the item and what would be written."""
         body = data.model_dump(mode="json")
-        return await call(ctx, group, "POST", f"/inventory/items/{item_id}/maintenance", body=body)
+        if dry_run:
+            await require(ctx, group, "inventar.schreiben")
+            item = await call(ctx, group, "GET", f"/inventory/items/{item_id}")
+            return plan(item=compact_item(item), would_record=body)
+        path = f"/inventory/items/{item_id}/maintenance"
+        return done(maintenance=await call(ctx, group, "POST", path, body=body))
 
     @server.tool(annotations=WRITE)
     async def update_maintenance(
@@ -696,6 +789,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     # Projects, tasks and checklists of the organisation module (#455)
     register_organisation_tools(server, call)
     register_project_tools(server, call, require)
+    register_print_template_tools(server, call)
     register_organisation_record_tools(server, call, require)
     register_organisation_work_tools(server, call, require)
     # Shift plan and card index of helpers of the organisation module (#588)
@@ -714,6 +808,14 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     # Committee setup (offices, line-up, rubrics, templates, settings) and records (#864)
     register_committee_setup_tools(server, call, require)
     register_committee_record_tools(server, call, require)
+    # Member records of the club (#708)
+    register_register_tools(server, call)
+    register_register_field_tools(server, call)
+    register_register_honour_tools(server, call, require)
+    register_register_qualification_tools(server, call)
+    register_register_fee_tools(server, call)
+    register_register_relation_tools(server, call)
+    register_register_overview_tools(server, call)
     # Setlist types of a group: list, create, rename and move, delete (#853)
     register_setlist_type_tools(server, call)
     # Setlist templates and copies of setlists: list, save, rename, delete, copy (#854)
@@ -731,6 +833,16 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     # input help and label formats, and the import assistant (#861)
     register_score_tools(server, call, call_user)
     register_import_tools(server, call)
+    # The shared instrument list and its synonyms for a group (#920)
+    register_instrument_tools(server, call)
+    # The public link of a setlist and the return of a handover (#925)
+    register_share_handover_tools(server, call)
+    # Export of a single module of a group (#924)
+    register_export_tools(server, call)
+    # History and corrections of setlists, projects, tasks and committee objects (#923)
+    register_history_tools(server, call)
+    # Accent, color mode, language, start group, own instruments, score columns, recordings (#922)
+    register_profile_tools(server, call, call_user)
 
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:

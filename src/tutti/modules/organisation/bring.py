@@ -65,7 +65,7 @@ from tutti.modules.organisation.bring_slips import (
     template_in_group,
     trim_numbers,
 )
-from tutti.modules.organisation.helpers import PersonRow, member_names
+from tutti.modules.organisation.helpers import person_rows
 from tutti.modules.organisation.service import MAX_NAME, PlanningError, check_time
 from tutti.modules.organisation.shifts import DELETED, days
 
@@ -656,18 +656,13 @@ def _names(db: Session, group: Group, person_ids: Iterable[uuid.UUID]) -> dict[u
     ids = list(set(person_ids))
     if not ids:
         return {}
-    members = member_names(db, group)
     found = db.scalars(
         select(PlanningPerson).where(
             PlanningPerson.id.in_(ids), PlanningPerson.group_id == group.id
         )
     )
-    return {
-        person.id: PersonRow(
-            person, members.get(person.membership_id) if person.membership_id else None
-        ).name
-        for person in found
-    }
+    rows = person_rows(db, group, found)
+    return {row.person.id: row.name for row in rows}
 
 
 def entries_of(db: Session, group: Group, rows: Sequence[PlanningBringPledge]) -> list[Entry]:

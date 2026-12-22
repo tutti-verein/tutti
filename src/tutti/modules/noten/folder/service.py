@@ -33,6 +33,7 @@ from tutti.models import (
     ScoreSet,
     Setlist,
     SetlistEntryKind,
+    User,
 )
 from tutti.modules.noten.delivery import (
     PdfMetadata,
@@ -166,6 +167,20 @@ class FolderPlan:
         :return: Sum of the pages of all parts.
         """
         return sum(f.page_count for item in self.items for f in item.files)
+
+
+def store_show_recordings(user: User, show: bool) -> bool:
+    """Shows or hides the recording links in "Meine Mappe" for the user (#530, #922).
+
+    The choice belongs to the user, not to a group or setlist, so it holds in every folder and on
+    every device. The caller commits.
+
+    :param user: The user.
+    :param show: ``True`` shows the links.
+    :return: The stored value.
+    """
+    user.show_recordings = show
+    return show
 
 
 def since_label(since: date) -> str:

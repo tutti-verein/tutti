@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The lists of the card index to choose from (lists_index in list_routes.py, #723). Receives ``ctx``, ``kinds`` (key to
+   label), ``descriptions`` (key to a sentence) and ``base`` (path of the lists). #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Listen") }}</h1>
+    <p>{{ _("Listen für Einladungen, Gratulationen und Meldungen, als Seite, PDF und CSV. Einwilligungen und Weitergabe-Stufen gelten.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zur Mitgliederliste") }}</a>
+  </div>
+</div>
+<ul class="nw-list">
+  {% for key, label in kinds.items() %}
+  <li>
+    <a href="{{ base }}/{{ key }}">
+      <span class="nw-grow"><strong>{{ label }}</strong><small>{{ descriptions[key] }}</small></span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

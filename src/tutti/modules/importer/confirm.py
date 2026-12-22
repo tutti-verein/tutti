@@ -18,11 +18,14 @@ leaves neither rows nor files behind.
 """
 
 import hashlib
+import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
+from pypdf.generic import DictionaryObject, NameObject
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -45,11 +48,19 @@ from tutti.models import (
 from tutti.modules.importer.forscore import apply_piece_metadata, place_in_setlist
 from tutti.modules.importer.service import delete_job, job_pdf, lock_job
 from tutti.modules.noten.catalog.service import piece_for_group
-from tutti.modules.noten.scores.lineup import refresh_status
+from tutti.modules.noten.scores.lineup import (
+    LineupError,
+    lineup_from_files,
+    merge_lineup_from_files,
+    refresh_status,
+    set_lineup,
+)
 from tutti.modules.noten.scores.service import role_for_instrument
 from tutti.parts import PartError, clean_part, clean_tuning
 from tutti.stats.daily import bump
 from tutti.storage import score_file_key
+
+logger = logging.getLogger(__name__)
 
 MAX_SYNONYM_LENGTH = 60
 
@@ -177,6 +188,62 @@ def resolve_score_set(db: Session, job: ImportJob, data: ConfirmInput) -> ScoreS
     return score_set
 
 
+XOBJECT_USE = re.compile(rb"/([^\s/\[\]()<>{}%]+)\s+Do\b")
+
+
+def drop_unused_xobjects(page: PageObject) -> None:
+    """Keeps only the images and forms the page draws in its resources.
+
+    Scanned collections often share one resource dictionary that lists the scans of every page.
+    Copied unchanged, each cut part would carry the scans of the whole collection. Forms without
+    resources of their own draw from the page's resources, their names count as drawn too. When
+    nothing drawn can be found (no ``Do`` at all, for example in a damaged stream), the resources
+    stay as they are: a part too large is better than a part with a missing scan.
+
+    :param page: Page of the uploaded PDF; its resources are replaced by a reduced copy.
+    """
+    resources = page.get("/Resources")
+    contents = page.get_contents()
+    if resources is None or contents is None:
+        return
+    resources = resources.get_object()
+    xobjects = resources.get("/XObject")
+    if xobjects is None:
+        return
+    xobjects = xobjects.get_object()
+    used = drawn_names(contents.get_data())
+    pending = list(used)
+    while pending:
+        drawn = xobjects.get(NameObject("/" + pending.pop()))
+        if drawn is None:
+            continue
+        drawn = drawn.get_object()
+        if drawn.get("/Subtype") != "/Form" or "/Resources" in drawn:
+            continue
+        for name in drawn_names(drawn.get_data()) - used:
+            used.add(name)
+            pending.append(name)
+    if not used:
+        return
+    kept = DictionaryObject(
+        {NameObject(name): value for name, value in xobjects.items() if name[1:] in used}
+    )
+    reduced = DictionaryObject(resources)
+    reduced[NameObject("/XObject")] = kept
+    page[NameObject("/Resources")] = reduced
+
+
+def drawn_names(content: bytes) -> set[str]:
+    """Names a content stream draws with ``Do``, with ``#xx`` escapes decoded."""
+    return {unescape_name(name) for name in XOBJECT_USE.findall(content)}
+
+
+def unescape_name(raw: bytes) -> str:
+    """Decodes the ``#xx`` escapes of a PDF name as it appears in a content stream."""
+    decoded = re.sub(rb"#([0-9A-Fa-f]{2})", lambda match: bytes([int(match.group(1), 16)]), raw)
+    return decoded.decode("latin-1")
+
+
 def cut_pages(source: Path, pages: list[int], target: Path) -> tuple[str, int, int]:
     """Writes the given pages of a PDF into a new PDF in page order.
 
@@ -188,7 +255,10 @@ def cut_pages(source: Path, pages: list[int], target: Path) -> tuple[str, int, i
     reader = PdfReader(source)
     writer = PdfWriter()
     for page in sorted(pages):
-        writer.add_page(reader.pages[page - 1])
+        # Reduced before copying: the writer keeps every object it copied, used or not.
+        original = reader.pages[page - 1]
+        drop_unused_xobjects(original)
+        writer.add_page(original)
     with target.open("wb") as handle:
         writer.write(handle)
     content = target.read_bytes()
@@ -304,6 +374,7 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         raise ConfirmError(_("Der Import wurde inzwischen gelöscht."))
     instruments = check_parts(db, job, data.parts)
     score_set = resolve_score_set(db, job, data)
+    is_new = not data.target_score_set_id
     try:
         # A new score set needs its id for the directory; its archive number may clash right here
         db.flush()
@@ -316,6 +387,7 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         db.scalars(select(ScoreFile.sha256).where(ScoreFile.score_set_id == score_set.id))
     )
     written: list[str] = []
+    added: list[ScoreFile] = []
     kept = [part for part in data.parts if not part.discard]
     # Parts are cut into the staging directory first; whatever was not stored is removed below
     staged: list[Path] = []
@@ -336,20 +408,20 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
             written.append(key)
             store.save(key, target)
             existing.add(sha256)
-            db.add(
-                ScoreFile(
-                    score_set_id=score_set.id,
-                    role=role_for_instrument(instrument),
-                    instrument_id=instrument.id,
-                    tuning=None if instrument.is_score else clean_tuning(part.tuning),
-                    part=None if instrument.is_score else clean_part(part.part),
-                    stored_name=stored_name,
-                    sha256=sha256,
-                    size_bytes=size,
-                    page_count=page_count,
-                    uploaded_by_id=job.created_by_id,
-                )
+            new_file = ScoreFile(
+                score_set_id=score_set.id,
+                role=role_for_instrument(instrument),
+                instrument_id=instrument.id,
+                tuning=None if instrument.is_score else clean_tuning(part.tuning),
+                part=None if instrument.is_score else clean_part(part.part),
+                stored_name=stored_name,
+                sha256=sha256,
+                size_bytes=size,
+                page_count=page_count,
+                uploaded_by_id=job.created_by_id,
             )
+            db.add(new_file)
+            added.append(new_file)
         account_id = group_account_id(db, job)
         learn_synonyms(db, kept, account_id)
         count_review(db, job, account_id, kept, instruments)
@@ -368,9 +440,42 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
     finally:
         for target in staged:
             target.unlink(missing_ok=True)
-    refresh_status(db, score_set)
+    new_ids = [f.id for f in added]
+    try:
+        complete_lineup(db, score_set, new_ids, is_new=is_new)
+    except LineupError:
+        # The files are saved already: a lineup that does not fit must not end in an error page
+        logger.warning("Lineup of score set %s not completed after import", score_set.id)
+        db.rollback()
+        refresh_status(db, score_set)
     delete_job(db, settings, job)
     return score_set
+
+
+def complete_lineup(
+    db: Session, score_set: ScoreSet, new_file_ids: list[uuid.UUID], *, is_new: bool
+) -> None:
+    """Brings the lineup in line with the confirmed parts and updates the status (#903).
+
+    A new score set gets its lineup from the files. An existing one that has a lineup keeps it and
+    gets what the new parts add and nothing else (``merge_lineup_from_files``); one without lineup
+    stays without, its status is set by hand. Goes through the session, so history and sync stay
+    correct.
+
+    :param db: Database session, committed here.
+    :param score_set: The score set that got the parts, files and lineup loaded again here.
+    :param new_file_ids: Ids of the files this confirmation added.
+    :param is_new: Whether the confirmation created the score set.
+    :raises LineupError: When a merged line does not fit the limits of a lineup.
+    """
+    db.expire(score_set, ["files", "lineup"])
+    if is_new:
+        set_lineup(db, score_set, lineup_from_files(score_set))
+    elif score_set.lineup:
+        new_files = [f for f in score_set.files if f.id in set(new_file_ids)]
+        set_lineup(db, score_set, merge_lineup_from_files(score_set, new_files))
+    else:
+        refresh_status(db, score_set)
 
 
 def _remove(store: FileStore, keys: list[str]) -> None:

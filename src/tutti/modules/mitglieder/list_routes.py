@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Pages and downloads of the lists of the card index (#723): address, phone, birthdays and more.
+
+``/register/lists`` shows the lists, ``/register/lists/<list_kind>`` one of them as a page with the
+filters of the member list, ``<list_kind>.csv`` and ``<list_kind>.pdf`` download it. Reading needs
+``mitglieder.lesen`` (the registry checks it with the module switch); consents and sharing levels
+decide what a list shows (``lists.py``). An unknown kind answers 404. The fixed ``.csv`` and
+``.pdf`` paths come before ``/{list_kind}``.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import select
+
+from tutti.access import GroupAccess
+from tutti.db import DbSession
+from tutti.filestore import content_disposition, file_store
+from tutti.groups.routes import not_found
+from tutti.labels.layouts import LAYOUTS
+from tutti.models import Instrument, ValueKind
+from tutti.modules.mitglieder import lists
+from tutti.modules.mitglieder import people as service
+from tutti.modules.mitglieder.access import account_scope
+from tutti.modules.mitglieder.list_pdf import load_sheet, render_list
+from tutti.modules.mitglieder.people_routes import choices, parse_day, parse_id
+from tutti.templating import templates
+
+router = APIRouter(prefix="/g/{slug}/register/lists", tags=["register"])
+
+
+def _table(
+    db: DbSession,
+    ctx: GroupAccess,
+    list_kind: str,
+    q: str,
+    status: str,
+    area: str,
+    function: str,
+    instrument: str,
+    on: str,
+    first: str,
+    last: str,
+) -> lists.ListTable:
+    """Builds the list a request asks for.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param list_kind: Kind of list from the path.
+    :param q: Words of the search.
+    :param status: Id of a status.
+    :param area: Id of an area.
+    :param function: Id of a function.
+    :param instrument: Id of an instrument.
+    :param on: Reference day (ISO).
+    :param first: First day of the period (ISO), for birthdays and anniversaries.
+    :param last: Last day of the period (ISO).
+    :return: The table.
+    :raises HTTPException: 404 for an unknown kind or sort.
+    """
+    try:
+        return lists.build_list(
+            db,
+            account_scope(ctx),
+            list_kind,
+            service.PeopleFilter(
+                query=q.strip(),
+                status_id=parse_id(status),
+                area_id=parse_id(area),
+                function_id=parse_id(function),
+                instrument_id=parse_id(instrument),
+                on=parse_day(on),
+                sort="name",
+            ),
+            parse_day(first),
+            parse_day(last),
+        )
+    except service.RegisterPersonError as error:
+        raise not_found() from error
+
+
+Params = Annotated[str, Query(max_length=200)]
+
+
+@router.get("", response_class=HTMLResponse)
+def lists_index(request: Request, ctx: GroupAccess) -> HTMLResponse:
+    """Shows the lists to choose from.
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :return: The page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "mitglieder/lists.html",
+        {
+            "ctx": ctx,
+            "kinds": lists.KINDS,
+            "descriptions": lists.DESCRIPTIONS,
+            "base": f"/g/{ctx.group.slug}/register/lists",
+        },
+    )
+
+
+@router.get("/{list_kind}.csv", response_class=Response)
+def list_csv(
+    ctx: GroupAccess,
+    db: DbSession,
+    list_kind: str,
+    q: Params = "",
+    status: Params = "",
+    area: Params = "",
+    function: Params = "",
+    instrument: Params = "",
+    on: Params = "",
+    first: Params = "",
+    last: Params = "",
+) -> Response:
+    """Sends a list as CSV for spreadsheets and mail merge.
+
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :param db: Database session of the request.
+    :param list_kind: Kind of list.
+    :param q: Words of the search.
+    :param status: Id of a status.
+    :param area: Id of an area.
+    :param function: Id of a function.
+    :param instrument: Id of an instrument.
+    :param on: Reference day (ISO).
+    :param first: First day of the period (ISO).
+    :param last: Last day of the period (ISO).
+    :return: The CSV (semicolon, UTF-8 with byte order mark).
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
+    return Response(
+        lists.to_csv(table).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": content_disposition("attachment", f"{list_kind}.csv")},
+    )
+
+
+@router.get("/{list_kind}.pdf", response_class=Response)
+def list_pdf(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    list_kind: str,
+    q: Params = "",
+    status: Params = "",
+    area: Params = "",
+    function: Params = "",
+    instrument: Params = "",
+    on: Params = "",
+    first: Params = "",
+    last: Params = "",
+) -> Response:
+    """Sends a list as PDF in the print design of the group.
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :param db: Database session of the request.
+    :param list_kind: Kind of list.
+    :param q: Words of the search.
+    :param status: Id of a status.
+    :param area: Id of an area.
+    :param function: Id of a function.
+    :param instrument: Id of an instrument.
+    :param on: Reference day (ISO).
+    :param first: First day of the period (ISO).
+    :param last: Last day of the period (ISO).
+    :return: The PDF.
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
+    sheet = load_sheet(ctx.group, file_store(request.app.state.settings), table)
+    return Response(
+        render_list(sheet),
+        media_type="application/pdf",
+        headers={"Content-Disposition": content_disposition("attachment", f"{list_kind}.pdf")},
+    )
+
+
+@router.get("/{list_kind}", response_class=HTMLResponse)
+def list_page(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    list_kind: str,
+    q: Params = "",
+    status: Params = "",
+    area: Params = "",
+    function: Params = "",
+    instrument: Params = "",
+    on: Params = "",
+    first: Params = "",
+    last: Params = "",
+) -> HTMLResponse:
+    """Shows a list with its filters and the downloads.
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :param db: Database session of the request.
+    :param list_kind: Kind of list.
+    :param q: Words of the search.
+    :param status: Id of a status.
+    :param area: Id of an area.
+    :param function: Id of a function.
+    :param instrument: Id of an instrument.
+    :param on: Reference day (ISO).
+    :param first: First day of the period (ISO).
+    :param last: Last day of the period (ISO).
+    :return: The page.
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
+    chosen = {
+        "status": parse_id(status),
+        "area": parse_id(area),
+        "function": parse_id(function),
+        "instrument": parse_id(instrument),
+    }
+    return templates.TemplateResponse(
+        request,
+        "mitglieder/list.html",
+        {
+            "ctx": ctx,
+            "table": table,
+            "kind": list_kind,
+            "base": f"/g/{ctx.group.slug}/register/lists",
+            "query": request.url.query,
+            "q": q.strip(),
+            "chosen": chosen,
+            "on": table.on,
+            "first": table.first,
+            "last": table.last,
+            "statuses": choices(db, ctx, ValueKind.STATUS, chosen["status"]),
+            "areas": choices(db, ctx, ValueKind.AREA, chosen["area"]),
+            "functions": choices(db, ctx, ValueKind.FUNCTION, chosen["function"]),
+            "instruments": db.scalars(select(Instrument).order_by(Instrument.sort_order)).all(),
+            "period": table.first is not None,
+            "label_layouts": LAYOUTS,
+            "label_filters": {
+                "q": q.strip(),
+                "status": status,
+                "area": area,
+                "function": function,
+                "instrument": instrument,
+                "on": on,
+            },
+        },
+    )

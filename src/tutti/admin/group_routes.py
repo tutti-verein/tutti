@@ -27,47 +27,59 @@ from tutti.flash import flash
 from tutti.groups.account_export import csv_bytes
 from tutti.groups.accounts import accounts_visible
 from tutti.groups.design import (
-    HEX_COLOR,
     PRINT_FONTS,
-    clean_logo_name,
     logo_info,
-    store_heading_font,
-    store_logo,
 )
-from tutti.groups.membership import MemberAddError, add_member, users_without_membership
+from tutti.groups.membership import (
+    MemberAddError,
+    RemovalForbiddenError,
+    check_removal,
+    membership_of_group,
+    take_in,
+    users_without_membership,
+)
+from tutti.groups.membership import (
+    remove_member as remove_member_from_group,
+)
 from tutti.groups.module_order import ModuleOrderError, reset_module_order, save_module_order
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
-    check_member_removal,
     list_roles,
-    log_member_removed,
     role_in_group,
 )
-from tutti.groups.roles import standard_role
 from tutti.groups.routes import not_found, redirect_to
 from tutti.groups.service import SLUG_UNAVAILABLE, SlugError, rename_group_slug
-from tutti.i18n import N_, _
-from tutti.loans.service import (
-    OpenLoansSummary,
-    open_loan_counts,
-    open_loans_of_member,
-    summarise_open_loans,
+from tutti.groups.settings import (
+    GroupSettingsError,
+    remove_heading_font,
+    remove_logo,
+    replace_heading_font,
+    replace_logo,
+    save_group_settings,
+    save_modules,
 )
-from tutti.models import GroupRole, MemberInstrument, Membership, QuotaMetric, Role, User
-from tutti.models.base import utc_now
+from tutti.i18n import _
+from tutti.loans.service import OpenLoansSummary, open_loan_counts
+from tutti.loans.service import removal_summary as loans_removal_summary
+from tutti.models import (
+    GroupRole,
+    InstrumentSection,
+    MemberInstrument,
+    Membership,
+    User,
+)
 from tutti.modules import (
     MODULES,
     GroupStatsAccess,
     InstrumentsAccess,
+    members_managed_by,
     ordered_modules,
     stats_module_keys,
 )
 from tutti.permissions import ROLES_ADMIN
-from tutti.print_design import ensure_print_logo, is_svg_logo, print_failed_name, print_logo_name
-from tutti.quotas.entitlements import entitlements_for
-from tutti.quotas.reconcile import refresh_storage
-from tutti.quotas.usage import QuotaExceededError, ensure_room, usage_of
+from tutti.print_design import ensure_print_logo, is_svg_logo
+from tutti.quotas.usage import QuotaExceededError, usage_of
 from tutti.stats.labels import label_for
 from tutti.stats.overview import stats_charts
 from tutti.stats.page import build_stats_page
@@ -79,7 +91,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/g/{slug}/admin")
 
-INSTRUMENTS_BY_APP_ADMIN = N_("Die Instrumentenliste pflegt der App-Admin.")
 # Longest search text of the member list, longer input is cut
 MAX_SEARCH = 100
 # The previews show the saved design, so the browser asks again each time, after an upload too
@@ -214,16 +225,10 @@ def update_settings(
     :param print_font: Key of ``PRINT_FONTS``.
     :return: Redirect to the settings page, or the page with an error.
     """
-    colors_are_valid = HEX_COLOR.fullmatch(print_primary_color) and HEX_COLOR.fullmatch(
-        print_accent_color
-    )
-    if not colors_are_valid or print_font not in PRINT_FONTS or not name.strip():
-        return render_settings(request, ctx, _("Bitte die Eingaben prüfen."))
-
-    ctx.group.name = name.strip()
-    ctx.group.print_primary_color = print_primary_color
-    ctx.group.print_accent_color = print_accent_color
-    ctx.group.print_font = print_font
+    try:
+        save_group_settings(ctx.group, name, print_primary_color, print_accent_color, print_font)
+    except GroupSettingsError as error:
+        return render_settings(request, ctx, str(error))
     db.commit()
     flash(request, _("Einstellungen gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -281,14 +286,7 @@ def update_modules(
     :param modules: Keys of the ticked modules.
     :return: Redirect to the settings page.
     """
-    chosen = set(modules or [])
-    # The quota profile of the account decides which modules it includes
-    included = (
-        entitlements_for(request.app.state.settings).limits_for(db, ctx.group.account_id).modules
-    )
-    if included is not None:
-        chosen &= included
-    ctx.group.enabled_modules = [module.key for module in MODULES if module.key in chosen]
+    save_modules(request.app.state.settings, db, ctx.group, modules or [])
     db.commit()
     flash(request, _("Module gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -365,34 +363,11 @@ def upload_logo(
     :param logo: Uploaded image.
     :return: Redirect to the settings, or the settings page with an error.
     """
-    settings = request.app.state.settings
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
-    except QuotaExceededError as error:
+        replace_logo(db, request.app.state.settings, ctx.group, ctx.user, logo.file, logo.filename)
+    except (QuotaExceededError, RejectedUploadError) as error:
+        db.rollback()
         return render_settings(request, ctx, error.message)
-    store = file_store(settings)
-    try:
-        logo_name = store_logo(logo.file, store, str(ctx.group.id))
-    except RejectedUploadError as error:
-        return render_settings(request, ctx, error.message)
-
-    previous_logo = ctx.group.logo_path
-    ctx.group.logo_path = logo_name
-    ctx.group.logo_original_name = clean_logo_name(logo.filename)
-    ctx.group.logo_uploaded_at = utc_now()
-    ctx.group.logo_uploaded_by_id = ctx.user.id
-    if previous_logo:
-        store.delete(f"{ctx.group.id}/{previous_logo}")
-        store.delete(f"{ctx.group.id}/{print_logo_name(previous_logo)}")
-        store.delete(f"{ctx.group.id}/{print_failed_name(previous_logo)}")
-    # An SVG gets its print PNG now; when that fails (also a failing store) the upload still
-    # succeeds, sheets print without logo and the settings page says so (#681). The PNG is not
-    # part of ensure_room: it is a few KB and refresh_storage books it below.
-    try:
-        ensure_print_logo(store, ctx.group)
-    except Exception:  # never lose the upload over its print copy
-        logger.warning("Print logo of group %s not made", ctx.group.id, exc_info=True)
-    refresh_storage(db, store, ctx.group.account_id)
     db.commit()
     flash(request, _("Logo gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -407,17 +382,7 @@ def delete_logo(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Respo
     :param db: Database session of the request.
     :return: Redirect to the settings page.
     """
-    store = file_store(request.app.state.settings)
-    previous_logo = ctx.group.logo_path
-    ctx.group.logo_path = None
-    ctx.group.logo_original_name = None
-    ctx.group.logo_uploaded_at = None
-    ctx.group.logo_uploaded_by_id = None
-    if previous_logo:
-        store.delete(f"{ctx.group.id}/{previous_logo}")
-        store.delete(f"{ctx.group.id}/{print_logo_name(previous_logo)}")
-        store.delete(f"{ctx.group.id}/{print_failed_name(previous_logo)}")
-    refresh_storage(db, store, ctx.group.account_id)
+    remove_logo(db, request.app.state.settings, ctx.group)
     db.commit()
     flash(request, _("Logo entfernt."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -438,25 +403,13 @@ def upload_heading_font(
     :param heading_font: Uploaded font, TTF, OTF, WOFF or WOFF2.
     :return: Redirect to the settings, or the settings page with an error.
     """
-    settings = request.app.state.settings
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
-    except QuotaExceededError as error:
-        return render_settings(request, ctx, error.message)
-    store = file_store(settings)
-    try:
-        stored = store_heading_font(
-            heading_font.file, store, str(ctx.group.id), heading_font.filename or ""
+        replace_heading_font(
+            db, request.app.state.settings, ctx.group, heading_font.file, heading_font.filename
         )
-    except RejectedUploadError as error:
+    except (QuotaExceededError, RejectedUploadError) as error:
+        db.rollback()
         return render_settings(request, ctx, error.message)
-
-    previous_font = ctx.group.print_heading_font_path
-    ctx.group.print_heading_font_path = stored.file_name
-    ctx.group.print_heading_font_name = stored.display_name
-    if previous_font:
-        store.delete(f"{ctx.group.id}/{previous_font}")
-    refresh_storage(db, store, ctx.group.account_id)
     db.commit()
     flash(request, _("Schmuckschrift gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -471,13 +424,7 @@ def delete_heading_font(request: Request, ctx: GroupAdminAccess, db: DbSession) 
     :param db: Database session of the request.
     :return: Redirect to the settings page.
     """
-    store = file_store(request.app.state.settings)
-    previous_font = ctx.group.print_heading_font_path
-    ctx.group.print_heading_font_path = None
-    ctx.group.print_heading_font_name = None
-    if previous_font:
-        store.delete(f"{ctx.group.id}/{previous_font}")
-    refresh_storage(db, store, ctx.group.account_id)
+    remove_heading_font(db, request.app.state.settings, ctx.group)
     db.commit()
     flash(request, _("Schmuckschrift entfernt."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -492,11 +439,7 @@ def get_group_member(membership_id: uuid.UUID, ctx: GroupAdminAccess, db: DbSess
     :return: The membership.
     :raises HTTPException: 404 when it belongs to another group.
     """
-    member = db.scalar(
-        select(Membership).where(
-            Membership.id == membership_id, Membership.group_id == ctx.group.id
-        )
-    )
+    member = membership_of_group(db, ctx.group.id, membership_id)
     if member is None:
         raise not_found()
     return member
@@ -614,6 +557,7 @@ def members_page(
     total = db.scalar(
         select(func.count()).select_from(Membership).where(Membership.group_id == ctx.group.id)
     )
+    managed = members_managed_by(ctx.group) is not None
     return templates.TemplateResponse(
         request,
         "admin/members.html",
@@ -624,7 +568,9 @@ def members_page(
             "roles": roles,
             "q": search,
             "chosen_role": chosen_role,
-            "newcomers": users_without_membership(db, ctx.group),
+            # Where a module keeps the memberships (#713) nobody is taken in by hand
+            "managed": managed,
+            "newcomers": [] if managed else users_without_membership(db, ctx.group),
             # Only numbers: the list is for every group admin, the objects need the loan right
             "open_loans": open_loan_counts(db, ctx.group),
         },
@@ -659,13 +605,16 @@ def take_in_member(
     chosen = [role_in_group(db, ctx.group, role_id) for role_id in dict.fromkeys(role or [])]
     if None in chosen:
         raise not_found()
-    roles = [standard_role(db, ctx.group.id, Role.MEMBER)]
     owner = ctx.can(ROLES_ADMIN)
-    if owner and chosen:
-        roles = chosen
     try:
-        membership = add_member(
-            db, ctx.group, user, roles, Actor.of(ctx.user), request.app.state.settings
+        membership = take_in(
+            db,
+            ctx.group,
+            user,
+            [entry for entry in chosen if entry is not None],
+            may_choose_roles=owner,
+            actor=Actor.of(ctx.user),
+            settings=request.app.state.settings,
         )
     except (MemberAddError, QuotaExceededError) as error:
         db.rollback()
@@ -691,12 +640,10 @@ def check_removable(db: DbSession, ctx: GroupContext, member: Membership) -> Non
     :raises HTTPException: 403 when a group admin without the roles right removes an owner,
         400 for the last owner.
     """
-    # Taking an owner out of the group is the business of owners, not of group admins
-    holds_roles_right = any(ROLES_ADMIN in role.permission_keys for role in member.roles)
-    if holds_roles_right and not ctx.can(ROLES_ADMIN):
-        raise HTTPException(status.HTTP_403_FORBIDDEN)
     try:
-        check_member_removal(db, ctx.group, member)
+        check_removal(db, ctx.group, member, may_remove_owner=ctx.can(ROLES_ADMIN))
+    except RemovalForbiddenError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN) from error
     except RoleError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
 
@@ -712,9 +659,7 @@ def removal_summary(db: DbSession, ctx: GroupContext, member: Membership) -> Ope
     :param member: Membership from the path.
     :return: Open loans by kind.
     """
-    return summarise_open_loans(
-        open_loans_of_member(db, ctx.group, member), lambda kind: ctx.can(kind.permission)
-    )
+    return loans_removal_summary(db, ctx, member)
 
 
 def removal_page(
@@ -780,8 +725,7 @@ def remove_member(
     if summary.total and not confirm:
         return removal_page(request, ctx, member, summary)
     name = member.user.display_name
-    log_member_removed(db, ctx.group, member, Actor.of(ctx.user))
-    db.delete(member)
+    remove_member_from_group(db, ctx.group, member, Actor.of(ctx.user))
     db.commit()
     if summary.total:
         flash(
@@ -821,26 +765,97 @@ def instruments_page(request: Request, ctx: InstrumentsAccess, db: DbSession) ->
     )
 
 
+@router.post("/instruments/order")
+def order_instruments(
+    request: Request,
+    ctx: InstrumentsAccess,
+    db: DbSession,
+    ids: Annotated[list[uuid.UUID] | None, Form()] = None,
+) -> Response:
+    """Saves the order of the instrument list, as the drag and drop of the page sends it.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, see ``instruments_page``.
+    :param db: Database session of the request.
+    :param ids: Instrument ids in the new order; a missing field counts as empty.
+    :return: Redirect to the instrument page.
+    """
+    instruments.refuse_shared_list(db)
+    instruments.reorder_instruments(db, ids or [])
+    flash(request, _("Reihenfolge gespeichert."))
+    return redirect_to(admin_path(ctx, "/instruments"))
+
+
+@router.post("/instruments/{instrument_id}/move")
+def move_instrument(
+    request: Request,
+    ctx: InstrumentsAccess,
+    instrument: instruments.InstrumentByPath,
+    db: DbSession,
+    direction: Annotated[str, Form()],
+) -> Response:
+    """Moves an instrument one place up or down (the way without JavaScript).
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, see ``instruments_page``.
+    :param instrument: Instrument from the path.
+    :param db: Database session of the request.
+    :param direction: ``up`` or ``down``.
+    :return: Redirect to the instrument page.
+    """
+    instruments.refuse_shared_list(db)
+    instruments.move_instrument(db, instrument, direction)
+    flash(request, _("Reihenfolge gespeichert."))
+    return redirect_to(admin_path(ctx, "/instruments") + f"#instrument-{instrument.id}")
+
+
+@router.post("/instruments/{instrument_id}/edit")
+def edit_instrument(
+    request: Request,
+    ctx: InstrumentsAccess,
+    instrument: instruments.InstrumentByPath,
+    db: DbSession,
+    section: Annotated[InstrumentSection, Form()],
+) -> Response:
+    """Changes the register section of an instrument.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, see ``instruments_page``.
+    :param instrument: Instrument from the path.
+    :param db: Database session of the request.
+    :param section: New register section.
+    :return: Redirect to the instrument page.
+    """
+    instruments.refuse_shared_list(db)
+    instruments.update_instrument(db, instrument, section)
+    flash(request, _("Instrument gespeichert."))
+    return redirect_to(admin_path(ctx, "/instruments") + f"#instrument-{instrument.id}")
+
+
 @router.post("/instruments")
 def add_instrument(
     request: Request,
     ctx: InstrumentsAccess,
     db: DbSession,
     name: Annotated[str, Form(min_length=1)],
+    section: Annotated[InstrumentSection, Form()] = InstrumentSection.SONSTIGES,
+    after: Annotated[str, Form()] = "",
 ) -> Response:
-    """Adds an instrument at the end of the list.
+    """Adds an instrument at a place of the list (#904).
 
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context, see ``instruments_page``.
     :param db: Database session of the request.
     :param name: Name of the instrument.
+    :param section: Register section.
+    :param after: Id of the instrument it follows, ``start`` or empty, see
+        ``instruments.add_instrument``.
     :return: Redirect to the instrument page.
     :raises HTTPException: 403 when the installation has several accounts: the instrument list
         is shared by all of them, so only the app admin changes it then.
     """
-    if accounts_visible(db):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, _(INSTRUMENTS_BY_APP_ADMIN))
-    instruments.add_instrument(db, name)
+    instruments.refuse_shared_list(db)
+    instruments.add_instrument(db, name, section, after)
     flash(request, _("Instrument hinzugefügt."))
     return redirect_to(admin_path(ctx, "/instruments"))
 
@@ -860,9 +875,10 @@ def delete_own_synonym(
     """
     if synonym.account_id != ctx.group.account_id:
         raise not_found()
+    instrument_id = synonym.instrument_id
     instruments.delete_synonym(db, synonym)
     flash(request, _("Schreibweise entfernt."))
-    return redirect_to(admin_path(ctx, "/instruments"))
+    return redirect_to(admin_path(ctx, "/instruments") + f"#instrument-{instrument_id}")
 
 
 @router.post("/instruments/{instrument_id}/synonyms")
@@ -884,4 +900,4 @@ def add_synonym(
     """
     instruments.add_synonym(db, instrument, synonym, ctx.group.account_id)
     flash(request, _("Schreibweise hinzugefügt."))
-    return redirect_to(admin_path(ctx, "/instruments"))
+    return redirect_to(admin_path(ctx, "/instruments") + f"#instrument-{instrument.id}")

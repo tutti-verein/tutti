@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the lineup page of the member records and the instrument suggestion on the
+# profile (#721).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Wer welches Instrument spielt, am Stichtag %(day)s. Mitglieder ohne Login zählen mit."
+msgstr "Who plays which instrument on %(day)s. Members without a login count, too."
+
+msgid "Hauptinstrument"
+msgstr "Main instrument"
+
+msgid "Ohne Login"
+msgstr "Without login"
+
+msgid "Wer mehrere Instrumente spielt, zählt bei jedem. Externe Personen sind nicht dabei."
+msgstr "Anybody who plays several instruments counts for each. External people are not included."
+
+msgid "Noch keine Instrumente in der Kartei."
+msgstr "No instruments in the records yet."
+
+msgid "Trage die Instrumente am Stammblatt einer Person ein."
+msgstr "Enter the instruments on the master sheet of a person."
+
+msgid "Aus der Mitgliederverwaltung"
+msgstr "From the member records"
+
+msgid "In der Mitgliederverwaltung ist für dich eingetragen, was du spielst. Übernimm es hier, dann siehst du in den Noten deine Stimmen."
+msgstr "The member records list what you play. Take it over here and the scores show your parts first."

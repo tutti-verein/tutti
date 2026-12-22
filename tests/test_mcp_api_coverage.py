@@ -15,6 +15,9 @@ A new or changed route fails the test until it is in ``COVERED`` (with its tool)
 reason, in ``EXCEPTIONS``. Entries that point to a route or a tool that is gone fail as well.
 """
 
+from typing import Any
+
+import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
@@ -31,12 +34,25 @@ ASSISTANT_LOCK = "locked for the assistant (refuse_assistant, #602): adopting, s
 BINARY = "binary answer (PDF, CSV, spreadsheet, image or file), a tool answers with JSON"
 UPLOAD = "file upload (multipart), a tool cannot carry the file"
 RIGHTS_LOCK = "refuse_assistant: rights change (#865), roles and rights are read only through MCP"
+MEMBERSHIP_LOCK = (
+    "refuse_assistant (#919): who is in a group is decided by a person, as with rights"
+)
 SECRET_LINK = "returns the secret calendar link, a credential that stays with the member (#865)"
+APP_ADMIN = (
+    "app administration of the installation (#920, #921): the routes lie outside any group, the "
+    "MCP server reaches only routes below a group"
+)
 APP_ONLY = "only for the apps or the login (sync, forScore, demo login, server data, short links)"
 
 # Route (method, path without prefix) -> the tool that calls it. A route that a tool only reads on
 # the way (a lookup of members, templates, rubrics) counts as covered by that tool.
 COVERED: dict[str, str] = {
+    "GET /export": "list_export_parts",
+    "GET /music/overview": "get_music_overview",
+    "GET /inventory/overview": "get_inventory_overview",
+    "GET /organisation/overview": "get_organisation_overview",
+    "GET /export/{module}": "list_module_exports",
+    "POST /export/{module}": "start_module_export",
     "GET /me": "list_groups",
     "GET /scores": "search_score_sets",
     "GET /scores/{score_set_id}": "get_score_set",
@@ -68,6 +84,11 @@ COVERED: dict[str, str] = {
     "POST /scores/{score_set_id}/lineup/from-files": "create_lineup_from_files",
     "DELETE /scores/{score_set_id}/receipt": "delete_score_receipt",
     "DELETE /setlists/{setlist_id}": "delete_setlist",
+    "GET /setlists/{setlist_id}/share": "get_setlist_share",
+    "PUT /setlists/{setlist_id}/share": "share_setlist",
+    "DELETE /setlists/{setlist_id}/share": "revoke_setlist_share",
+    "GET /loans/{loan_id}/handover": "list_handover",
+    "POST /loans/{loan_id}/handover": "return_handover",
     "GET /setlist-types": "list_setlist_types",
     "POST /setlist-types": "create_setlist_type",
     "PUT /setlist-types/{type_id}": "update_setlist_type",
@@ -136,6 +157,37 @@ COVERED: dict[str, str] = {
     "GET /loans/people/members/{membership_id}": "get_person_loans",
     "GET /loans/{loan_id}": "get_loan",
     "POST /loans/{loan_id}/write-off": "write_off_loan",
+    "GET /setlists/{setlist_id}/events": "list_history_events",
+    "POST /setlists/{setlist_id}/events": "add_history_correction",
+    "GET /organisation/projects/{project_id}/events": "list_history_events",
+    "POST /organisation/projects/{project_id}/events": "add_history_correction",
+    "GET /organisation/tasks/{task_id}/events": "list_history_events",
+    "POST /organisation/tasks/{task_id}/events": "add_history_correction",
+    "GET /committee/meetings/{meeting_id}/events": "list_history_events",
+    "POST /committee/meetings/{meeting_id}/events": "add_history_correction",
+    "GET /committee/rubrics/{rubric_id}/events": "list_history_events",
+    "POST /committee/rubrics/{rubric_id}/events": "add_history_correction",
+    "GET /committee/templates/{committee_template_id}/events": "list_history_events",
+    "POST /committee/templates/{committee_template_id}/events": "add_history_correction",
+    "GET /committee/seats/{seat_id}/events": "list_history_events",
+    "POST /committee/seats/{seat_id}/events": "add_history_correction",
+    "GET /committee/offices/{office_id}/events": "list_history_events",
+    "POST /committee/offices/{office_id}/events": "add_history_correction",
+    "PATCH /me": "update_my_settings",
+    "PUT /profile/start-group": "set_my_start_group",
+    "GET /profile/instruments": "list_my_instruments",
+    "GET /profile/instruments/options": "list_my_instruments",
+    "POST /profile/instruments": "add_my_instrument",
+    "DELETE /profile/instruments/{member_instrument_id}": "remove_my_instrument",
+    "PUT /profile/columns": "set_my_score_columns",
+    "PUT /folder/recordings": "set_my_folder_recordings",
+    "GET /instruments": "list_instruments",
+    "POST /instruments": "add_instrument",
+    "PUT /instruments/order": "order_instruments",
+    "POST /instruments/{instrument_id}/move": "move_instrument",
+    "PATCH /instruments/{instrument_id}": "update_instrument",
+    "POST /instruments/{instrument_id}/synonyms": "add_instrument_synonym",
+    "DELETE /instruments/{instrument_id}/synonyms/{synonym_id}": "delete_instrument_synonym",
     "GET /shops": "list_shops",
     "PUT /shops": "set_shops",
     "GET /slip-settings": "get_slip_settings",
@@ -160,6 +212,12 @@ COVERED: dict[str, str] = {
     "GET /roles": "list_roles",
     "GET /roles/log": "list_role_log",
     "GET /usage": "get_usage",
+    "GET /settings": "get_group_settings",
+    "PUT /settings": "update_group_settings",
+    "PUT /settings/slug": "set_group_slug",
+    "PUT /settings/modules": "set_group_modules",
+    "DELETE /settings/logo": "delete_group_logo",
+    "DELETE /settings/heading-font": "delete_group_heading_font",
     "GET /committee/bylaws": "list_bylaws",
     "GET /committee/bylaws/{bylaw_id}": "get_bylaw",
     "GET /committee/bylaws/{bylaw_id}/at": "get_bylaw",
@@ -175,6 +233,10 @@ COVERED: dict[str, str] = {
     "GET /committee/meetings/{meeting_id}": "get_meeting",
     "GET /committee/assemblies": "list_assemblies",
     "GET /committee/assemblies/{meeting_id}": "get_assembly",
+    "GET /committee/assemblies/{meeting_id}/invitation": "get_assembly_invitation",
+    # The same invitation for readers of the committee: the tool reads it through the route of the
+    # assemblies, which ``ausschuss.lesen`` opens as well
+    "GET /committee/meetings/{meeting_id}/invitation": "get_assembly_invitation",
     "GET /committee/elections-due": "get_elections_due",
     "GET /committee/mine/signatures": "list_my_signatures",
     "DELETE /committee/meetings/{meeting_id}": "delete_meeting",
@@ -306,8 +368,16 @@ COVERED: dict[str, str] = {
     "GET /organisation/helper-requests/{helper_request_id}/events": "list_helper_request_events",
     "POST /organisation/helper-requests/{helper_request_id}/events": "add_helper_request_event",
     "POST /organisation/helpers/from-members": "add_helpers_from_members",
+    "POST /organisation/feedback/{feedback_id}/unmerge": "unmerge_feedback",
+    "DELETE /organisation/projects/{project_id}/info-sheet": "reset_project_info_sheet",
+    "GET /organisation/print-templates": "list_print_templates",
+    "PUT /organisation/print-templates/{print_kind}": "set_print_template",
+    "DELETE /organisation/print-templates/{print_kind}": "reset_print_template",
     "PATCH /organisation/helpers/settings": "update_helper_settings",
     "DELETE /organisation/helpers/{helper_id}": "delete_helper",
+    "GET /organisation/helpers/register-candidates": "list_helper_register_candidates",
+    "POST /organisation/helpers/from-register": "add_helpers_from_register",
+    "PUT /organisation/helpers/{helper_id}/register-person": "link_helper_to_register",
     "GET /organisation/helpers/{helper_id}": "get_helper",
     "PATCH /organisation/helpers/{helper_id}": "update_helper",
     "GET /organisation/helpers/{helper_id}/requests": "list_helper_projects",
@@ -357,6 +427,104 @@ COVERED: dict[str, str] = {
     "DELETE /organisation/references/{reference_id}": "delete_project_setlist_link",
     "DELETE /organisation/feedback/{feedback_id}": "delete_feedback",
     "GET /committee": "get_committee_info",
+    "GET /register": "get_register_info",
+    "GET /register/values": "list_register_values",
+    "POST /register/values": "create_register_value",
+    "PUT /register/values/order": "reorder_register_values",
+    "PATCH /register/values/{value_id}": "update_register_value",
+    "DELETE /register/values/{value_id}": "delete_register_value",
+    "GET /register/people": "search_register_people",
+    "POST /register/people": "create_register_person",
+    "GET /register/people/{person_id}": "get_register_person",
+    "PATCH /register/people/{person_id}": "update_register_person",
+    "DELETE /register/people/{person_id}": "delete_register_person",
+    "POST /register/people/{person_id}/access-link": "create_register_access_link",
+    "DELETE /register/people/{person_id}/access-link": "revoke_register_access_link",
+    "GET /register/users": "list_register_user_candidates",
+    "PUT /register/people/{person_id}/user": "link_register_user",
+    "DELETE /register/people/{person_id}/user": "unlink_register_user",
+    "GET /register/me": "get_my_register_entry",
+    "PATCH /register/me": "update_my_register_entry",
+    "POST /register/me/contacts": "add_my_register_contact",
+    "PATCH /register/me/contacts/{own_contact_id}": "update_my_register_contact",
+    "DELETE /register/me/contacts/{own_contact_id}": "delete_my_register_contact",
+    "PUT /register/people/{person_id}/consents": "set_register_consents",
+    "GET /register/changes": "list_register_changes",
+    "POST /register/changes/{notice_id}/done": "resolve_register_change",
+    "GET /register/fields": "list_register_fields",
+    "POST /register/fields": "create_register_field",
+    "PUT /register/fields/order": "reorder_register_fields",
+    "PATCH /register/fields/{field_id}": "update_register_field",
+    "DELETE /register/fields/{field_id}": "delete_register_field",
+    "PUT /register/people/{person_id}/fields": "set_register_field_values",
+    "DELETE /register/people/{person_id}/photo": "delete_register_person_photo",
+    "DELETE /register/me/photo": "delete_my_register_photo",
+    # Relations and guardians (#716): the own tools take the maintained child as `person`
+    "GET /register/people/{person_id}/relations": "list_register_relations",
+    "POST /register/people/{person_id}/relations": "add_register_relation",
+    "DELETE /register/people/{person_id}/relations/{relation_id}": "remove_register_relation",
+    # Honours (#717): catalogue, honours of a person and the ones falling due
+    "GET /register/honour-catalog": "list_register_honours",
+    "POST /register/honour-catalog": "create_register_honour",
+    "POST /register/honour-catalog/defaults": "create_default_register_honours",
+    "PUT /register/honour-catalog/order": "reorder_register_honours",
+    "PATCH /register/honour-catalog/{honour_id}": "update_register_honour",
+    "DELETE /register/honour-catalog/{honour_id}": "delete_register_honour",
+    "GET /register/people/{person_id}/honours": "list_register_person_honours",
+    "POST /register/people/{person_id}/honours": "add_register_person_honour",
+    "PATCH /register/people/{person_id}/honours/{honour_entry_id}": "update_register_person_honour",  # noqa: E501
+    "DELETE /register/people/{person_id}/honours/{honour_entry_id}": "delete_register_person_honour",  # noqa: E501
+    "DELETE /register/people/{person_id}/honours/{honour_entry_id}/certificate": "delete_register_certificate",  # noqa: E501
+    "GET /register/honours/due": "list_due_register_honours",
+    "GET /register/upcoming": "get_register_upcoming",
+    "GET /register/privacy": "get_register_privacy",
+    "PUT /register/privacy": "set_register_privacy",
+    "POST /register/privacy/{person_id}/erase": "erase_register_person",
+    "GET /register/bank-log": "get_register_bank_log",
+    "GET /register/lineup": "get_register_lineup",
+    "GET /register/people/{person_id}/events": "get_register_person_history",
+    "POST /register/people/{person_id}/events": "add_register_person_correction",
+    "GET /register/lists/{list_kind}": "get_register_list",
+    "POST /register/honours/plan": "plan_register_honours",
+    "POST /register/honours/award": "award_register_honours",
+    "POST /register/honours/unplan": "unplan_register_honours",
+    "POST /register/honours/topic": "submit_register_honours_topic",
+    # Fees and bank data (#719)
+    "GET /register/fee-kinds": "list_register_fee_kinds",
+    "POST /register/fee-kinds": "create_register_fee_kind",
+    "PATCH /register/fee-kinds/{fee_kind_id}": "update_register_fee_kind",
+    "DELETE /register/fee-kinds/{fee_kind_id}": "delete_register_fee_kind",
+    "GET /register/fee-settings": "get_register_fee_settings",
+    "PATCH /register/fee-settings": "update_register_fee_settings",
+    "GET /register/people/{person_id}/fees": "list_register_person_fees",
+    "POST /register/people/{person_id}/fees": "add_register_person_fee",
+    "PATCH /register/people/{person_id}/fees/{fee_id}": "update_register_person_fee",
+    "DELETE /register/people/{person_id}/fees/{fee_id}": "delete_register_person_fee",
+    "GET /register/people/{person_id}/bank": "get_register_person_bank",
+    "PATCH /register/people/{person_id}/bank": "update_register_person_bank",
+    "DELETE /register/people/{person_id}/bank": "delete_register_person_bank",
+    # Qualifications and teacher data (#718)
+    "GET /register/qualifications": "list_register_qualifications",
+    "GET /register/people/{person_id}/qualifications": "list_register_person_qualifications",
+    "POST /register/people/{person_id}/qualifications": "add_register_person_qualification",
+    "PATCH /register/people/{person_id}/qualifications/{qualification_entry_id}": "update_register_person_qualification",  # noqa: E501
+    "DELETE /register/people/{person_id}/qualifications/{qualification_entry_id}": "delete_register_person_qualification",  # noqa: E501
+    "DELETE /register/people/{person_id}/qualifications/{qualification_entry_id}/proof": "delete_register_qualification_proof",  # noqa: E501
+    "GET /register/people/{person_id}/teacher": "get_register_teacher",
+    "PATCH /register/people/{person_id}/teacher": "update_register_teacher",
+    "DELETE /register/people/{person_id}/teacher": "delete_register_teacher",
+    "GET /register/me/people": "list_my_register_people",
+    "GET /register/me/people/{person_id}": "get_my_register_entry",
+    "PATCH /register/me/people/{person_id}": "update_my_register_entry",
+    "POST /register/me/people/{person_id}/contacts": "add_my_register_contact",
+    "PATCH /register/me/people/{person_id}/contacts/{own_contact_id}": "update_my_register_contact",
+    "DELETE /register/me/people/{person_id}/contacts/{own_contact_id}": "delete_my_register_contact",  # noqa: E501
+    "DELETE /register/me/people/{person_id}/photo": "delete_my_register_photo",
+    "POST /register/people/bulk-periods": "bulk_register_periods",
+    "POST /register/people/{person_id}/{period_kind}": "add_register_period",
+    "POST /register/people/{person_id}/{period_kind}/switch": "switch_register_period",
+    "PATCH /register/people/{person_id}/{period_kind}/{period_id}": "update_register_period",
+    "DELETE /register/people/{person_id}/{period_kind}/{period_id}": "delete_register_period",
     "GET /committee/overview": "get_committee_overview",
     "GET /committee/linkable-projects": "list_linkable_projects",
     "GET /committee/appointments": "list_committee_appointments",
@@ -365,6 +533,8 @@ COVERED: dict[str, str] = {
     "DELETE /committee/appointments/{appointment_id}": "delete_committee_appointment",
     "GET /committee/birthdays": "list_committee_birthdays",
     "POST /committee/birthdays": "create_committee_birthday",
+    "GET /committee/birthdays/register": "list_committee_register_birthdays",
+    "POST /committee/birthdays/from-register": "take_committee_birthday_from_register",
     "PATCH /committee/birthdays/{birthday_id}": "update_committee_birthday",
     "DELETE /committee/birthdays/{birthday_id}": "delete_committee_birthday",
     "DELETE /committee/bylaws/{bylaw_id}": "delete_bylaw",
@@ -403,6 +573,9 @@ COVERED: dict[str, str] = {
     "PATCH /committee/rubrics/{rubric_id}": "update_committee_rubric",
     "POST /committee/seats": "create_committee_seat",
     "POST /committee/seats/order": "order_committee_seats",
+    "POST /committee/offices/order": "order_committee_offices",
+    "POST /committee/meetings/{meeting_id}/sections": "add_meeting_section",
+    "DELETE /committee/meetings/{meeting_id}/sections/{section_id}": "delete_meeting_section",
     "DELETE /committee/seats/{seat_id}": "delete_committee_seat",
     "GET /committee/seats/{seat_id}": "get_committee_seat",
     "PATCH /committee/seats/{seat_id}": "update_committee_seat",
@@ -423,6 +596,49 @@ COVERED: dict[str, str] = {
 # Routes without a tool by decision, with the reason. A new entry needs a real reason of one of the
 # kinds below; "no time" is a gap and goes nowhere: the route gets its tool.
 EXCEPTIONS: dict[str, str] = {
+    # Photos of the member records (#716): the picture is binary, the upload is multipart
+    "GET /register/people/{person_id}/photo": BINARY,
+    "POST /register/people/{person_id}/photo": UPLOAD,
+    "GET /register/me/photo": BINARY,
+    "POST /register/me/photo": UPLOAD,
+    "GET /register/me/people/{person_id}/photo": BINARY,
+    "POST /register/me/people/{person_id}/photo": UPLOAD,
+    # Certificates and the order list of the honours (#717): files and a download
+    "GET /register/people/{person_id}/honours/{honour_entry_id}/certificate": BINARY,
+    "POST /register/people/{person_id}/honours/{honour_entry_id}/certificate": UPLOAD,
+    "GET /register/honours/due.csv": BINARY,
+    # Proofs of the qualifications (#718): files
+    "GET /register/people/{person_id}/qualifications/{qualification_entry_id}/proof": BINARY,
+    "POST /register/people/{person_id}/qualifications/{qualification_entry_id}/proof": UPLOAD,
+    "GET /admin/accounts": APP_ADMIN,
+    "GET /admin/accounts/{account_id}": APP_ADMIN,
+    "GET /admin/groups": APP_ADMIN,
+    "GET /admin/stats": APP_ADMIN,
+    "GET /admin/general": APP_ADMIN,
+    "POST /admin/accounts": APP_ADMIN,
+    "POST /admin/accounts/import": APP_ADMIN,
+    "PATCH /admin/accounts/{account_id}": APP_ADMIN,
+    "POST /admin/accounts/{account_id}/groups": APP_ADMIN,
+    "POST /admin/accounts/{account_id}/owners": APP_ADMIN,
+    "DELETE /admin/accounts/{account_id}/owners/{user_id}": APP_ADMIN,
+    "PUT /admin/accounts/{account_id}/quota": APP_ADMIN,
+    "POST /admin/groups": APP_ADMIN,
+    "GET /admin/quota-profiles": APP_ADMIN,
+    "POST /admin/quota-profiles": APP_ADMIN,
+    "PUT /admin/quota-profiles/{profile_id}": APP_ADMIN,
+    "DELETE /admin/quota-profiles/{profile_id}": APP_ADMIN,
+    "GET /admin/catalog": APP_ADMIN,
+    "POST /admin/catalog": APP_ADMIN,
+    "PUT /admin/catalog/{piece_id}": APP_ADMIN,
+    "DELETE /admin/catalog/{piece_id}": APP_ADMIN,
+    "GET /admin/instruments": APP_ADMIN,
+    "POST /admin/instruments": APP_ADMIN,
+    "PUT /admin/instruments/order": APP_ADMIN,
+    "POST /admin/instruments/{instrument_id}/move": APP_ADMIN,
+    "PATCH /admin/instruments/{instrument_id}": APP_ADMIN,
+    "DELETE /admin/instruments/{instrument_id}": APP_ADMIN,
+    "POST /admin/instruments/{instrument_id}/synonyms": APP_ADMIN,
+    "DELETE /admin/instruments/{instrument_id}/synonyms/{synonym_id}": APP_ADMIN,
     # Locked for the assistant by decision (`refuse_assistant`, #602): a person does this
     "POST /committee/bylaws/{bylaw_id}/versions/{version_id}/status": ASSISTANT_LOCK,
     "POST /committee/decisions/{decision_id}/adopt-bylaw": ASSISTANT_LOCK,
@@ -440,6 +656,7 @@ EXCEPTIONS: dict[str, str] = {
     "POST /inventory/mine/confirm": ASSISTANT_LOCK,
     # Binary answer (PDF, CSV, spreadsheet, image, file): a tool answers with JSON text
     "GET /accounts/{account_id}/exports/{export_id}/download": BINARY,
+    "GET /export/{module}/{module_export_id}/download": BINARY,
     "GET /committee/bylaws/{bylaw_id}/current.pdf": BINARY,
     "GET /committee/bylaws/{bylaw_id}/versions/{version_id}.pdf": BINARY,
     "GET /committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf": BINARY,
@@ -448,6 +665,9 @@ EXCEPTIONS: dict[str, str] = {
     "GET /committee/documents/{committee_document_id}/preview": BINARY,
     "GET /committee/meetings/{meeting_id}/agenda.pdf": BINARY,
     "GET /committee/meetings/{meeting_id}/minutes.pdf": BINARY,
+    "GET /committee/meetings/{meeting_id}/invitation.pdf": BINARY,
+    "GET /committee/assemblies/{meeting_id}/invitation.pdf": BINARY,
+    "GET /committee/assemblies/{meeting_id}/minutes.pdf": BINARY,
     "GET /imports/{job_id}/pages/{page}/preview.png": BINARY,
     "GET /inventory/export": BINARY,
     "GET /inventory/items/{item_id}/attachments/{attachment_id}/file": BINARY,
@@ -466,6 +686,7 @@ EXCEPTIONS: dict[str, str] = {
     "GET /organisation/mine/info-sheet.pdf": BINARY,
     "GET /organisation/projects/{project_id}/bring-slips.pdf": BINARY,
     "GET /organisation/projects/{project_id}/info-sheets.pdf": BINARY,
+    "POST /organisation/helpers/import": UPLOAD,
     "GET /organisation/projects/{project_id}/requests/export": BINARY,
     "GET /organisation/projects/{project_id}/shift-plan.pdf": BINARY,
     "POST /scores/labels": BINARY,
@@ -475,6 +696,14 @@ EXCEPTIONS: dict[str, str] = {
     "GET /setlists/{setlist_id}/toc": BINARY,
     # File upload (multipart): a tool cannot carry the file
     "POST /committee/meetings/import": UPLOAD,
+    "GET /members/candidates": MEMBERSHIP_LOCK,
+    "POST /members": MEMBERSHIP_LOCK,
+    "DELETE /members/{membership_id}": MEMBERSHIP_LOCK,
+    "PUT /roles/{role_id}/members/{membership_id}": RIGHTS_LOCK,
+    "DELETE /roles/{role_id}/members/{membership_id}": RIGHTS_LOCK,
+    "POST /leave": MEMBERSHIP_LOCK,
+    "PUT /settings/logo": UPLOAD,
+    "PUT /settings/heading-font": UPLOAD,
     "POST /committee/meetings/{meeting_id}/documents": UPLOAD,
     "POST /forscore-sync/read": UPLOAD,
     "POST /imports": UPLOAD,
@@ -492,6 +721,7 @@ EXCEPTIONS: dict[str, str] = {
     # Only for the apps or the login: sync cursors, forScore, demo login, server data, links
     "GET /changes": APP_ONLY,
     "GET /committee/sync": APP_ONLY,
+    "GET /register/sync": APP_ONLY,
     "POST /demo/token": APP_ONLY,
     "GET /demo/users": APP_ONLY,
     "GET /folder/{setlist_id}": APP_ONLY,
@@ -522,6 +752,26 @@ GAP_ISSUES: dict[str, int] = {}
 KNOWN_GAPS: dict[str, list[str]] = {}
 
 
+# OpenAPI paths by app and number of routes. Building the schema takes 6 to 8 seconds and five
+# tests of three files ask for it; the shared app is the same object for a worker's whole run and
+# these tests add no route, so the schema is built once per worker instead of once per test (#891).
+_PATHS_BY_APP: dict[tuple[int, int], dict[str, Any]] = {}
+# One worker for these tests, so they meet in the same cache
+OPENAPI_PATHS = pytest.mark.xdist_group("openapi_paths")
+
+
+def openapi_paths(app: FastAPI) -> dict[str, Any]:
+    """Returns the ``paths`` of the OpenAPI schema, built once per app and route count.
+
+    :param app: The test app.
+    :return: The ``paths`` object of ``app.openapi()``.
+    """
+    key = (id(app), len(app.router.routes))
+    if key not in _PATHS_BY_APP:
+        _PATHS_BY_APP[key] = app.openapi()["paths"]
+    return _PATHS_BY_APP[key]
+
+
 def api_routes(app: FastAPI) -> set[str]:
     """Lists the routes of ``/api/v1`` as ``"METHOD /path"`` without prefix and group.
 
@@ -529,7 +779,7 @@ def api_routes(app: FastAPI) -> set[str]:
     :return: Keys like ``"GET /committee/bylaws/{bylaw_id}"``; routes outside the API are skipped.
     """
     keys = set()
-    for path, operations in app.openapi()["paths"].items():
+    for path, operations in openapi_paths(app).items():
         if not path.startswith(API_PREFIX):
             continue
         short = path.removeprefix(API_PREFIX).removeprefix(GROUP_PREFIX) or "/"
@@ -547,6 +797,7 @@ def gap_routes() -> list[str]:
     return [route for routes in KNOWN_GAPS.values() for route in routes]
 
 
+@OPENAPI_PATHS
 def test_every_route_has_a_tool_an_exception_or_a_known_gap(app: FastAPI) -> None:
     """A route in none of the three tables is new: it needs its MCP tool in the same PR."""
     listed = set(COVERED) | set(EXCEPTIONS) | set(gap_routes())
@@ -563,6 +814,7 @@ def test_every_route_has_a_tool_an_exception_or_a_known_gap(app: FastAPI) -> Non
     )
 
 
+@OPENAPI_PATHS
 def test_no_entry_points_to_a_route_that_is_gone(app: FastAPI) -> None:
     """A renamed or removed route must leave the tables, otherwise they rot."""
     stale = sorted((set(COVERED) | set(EXCEPTIONS) | set(gap_routes())) - api_routes(app))
@@ -631,10 +883,11 @@ def test_known_gaps_only_shrink() -> None:
 SHARED_KEYS = {"GET /ping"}
 
 
+@OPENAPI_PATHS
 def test_route_keys_are_unique(app: FastAPI) -> None:
     """A group route and a route outside the group share a key only if listed in SHARED_KEYS."""
     seen: dict[str, int] = {}
-    for path, operations in app.openapi()["paths"].items():
+    for path, operations in openapi_paths(app).items():
         if not path.startswith(API_PREFIX):
             continue
         short = path.removeprefix(API_PREFIX).removeprefix(GROUP_PREFIX) or "/"

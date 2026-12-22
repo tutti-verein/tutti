@@ -30,6 +30,7 @@ from tutti.auth.session import (
 from tutti.db import DbSession
 from tutti.i18n import N_, _
 from tutti.observability import count_idp_call
+from tutti.preferences import adopt_device_choices
 from tutti.ratelimit import client_address, enforce
 from tutti.templating import templates
 
@@ -194,6 +195,10 @@ async def callback(request: Request, db: DbSession) -> Response:
         request.session[SESSION_LOGGED_OUT_KEY] = True
         logger.info("Login refused, none of the required groups")
         raise HTTPException(status.HTTP_403_FORBIDDEN, _(LOGIN_NOT_ALLOWED)) from error
+
+    # A color mode or language chosen on this device before the login is not lost (#922)
+    if adopt_device_choices(user, request.cookies):
+        await run_in_threadpool(db.commit)
 
     # Checked again on the way out: the session only ever holds a checked path, but the redirect
     # must not depend on every writer of the key having done so

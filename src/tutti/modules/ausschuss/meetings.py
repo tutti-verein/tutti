@@ -865,6 +865,25 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
 # --- Attendance -----------------------------------------------------------------------------
 
 
+def find_attendance(
+    db: Session, meeting: CommitteeMeeting, membership_id: uuid.UUID | None, name: str | None
+) -> CommitteeAttendance | None:
+    """Finds the entry of a person on the attendance list.
+
+    :param db: Database session.
+    :param meeting: The meeting.
+    :param membership_id: The member, ``None`` for a free-text name.
+    :param name: The free-text name, used when there is no member.
+    :return: The entry, ``None`` when the person is not on the list.
+    """
+    query = select(CommitteeAttendance).where(CommitteeAttendance.meeting_id == meeting.id)
+    if membership_id is not None:
+        query = query.where(CommitteeAttendance.membership_id == membership_id)
+    else:
+        query = query.where(CommitteeAttendance.name == name)
+    return db.scalar(query)
+
+
 def set_attendance(
     db: Session,
     group: Group,
@@ -887,12 +906,7 @@ def set_attendance(
     membership_id, name = resolve_person(db, group, person, "person")
     if membership_id is None and name is None:
         raise CommitteeError(_("Die Person fehlt."), "person")
-    query = select(CommitteeAttendance).where(CommitteeAttendance.meeting_id == meeting.id)
-    if membership_id is not None:
-        query = query.where(CommitteeAttendance.membership_id == membership_id)
-    else:
-        query = query.where(CommitteeAttendance.name == name)
-    entry = db.scalar(query)
+    entry = find_attendance(db, meeting, membership_id, name)
     old = entry.status if entry else None
     if entry is None:
         entry = CommitteeAttendance(

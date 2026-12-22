@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON routes for what is coming up and for the lists of the card index (#727).
+
+``GET /api/v1/g/{slug}/register/upcoming`` gives what the start page shows under "Demnächst":
+birthdays and anniversaries, honours and qualifications falling due and, by right, mandates, open
+notices and erasures. ``GET /api/v1/g/{slug}/register/lists/{kind}`` gives one of the lists of
+the board (address, phone, birthdays, anniversaries, areas, association report) as a table of
+text. Both need ``mitglieder.lesen`` and read exactly what the web pages read: consents and
+sharing levels decide, bank data and the memo never appear. Nothing is stored.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from tutti.access import ApiGroupAccess
+from tutti.db import DbSession
+from tutti.modules.mitglieder import lists
+from tutti.modules.mitglieder import people as service
+from tutti.modules.mitglieder import qualifications as qualification_service
+from tutti.modules.mitglieder.access import account_scope
+from tutti.modules.mitglieder.qualifications_api import QualificationRowOut, entry_out
+from tutti.modules.mitglieder.start import upcoming
+
+router = APIRouter(prefix="/api/v1/g/{slug}/register", tags=["register"])
+
+
+class OccasionOut(BaseModel):
+    """A birthday or a membership anniversary within the next days."""
+
+    person_id: uuid.UUID
+    name: str
+    day: date
+    years: int = Field(description="Age turned (birthday) or full years of membership")
+    kind: str = Field(description="`birthday` or `anniversary`")
+
+
+class MandateDueOut(BaseModel):
+    """A SEPA mandate that expires soon."""
+
+    person_id: uuid.UUID
+    name: str
+    expires_on: date
+
+
+class UpcomingOut(BaseModel):
+    """What is coming up in the card index; a part the member may not see is empty or 0."""
+
+    occasions: list[OccasionOut] = Field(
+        description='Birthdays (only with the consent "Geburtstag") and anniversaries of the '
+        "next days, by day"
+    )
+    honours_due: int = Field(description="People reaching an honour this year, not yet planned")
+    qualifications: list[QualificationRowOut] = Field(
+        description="Proofs that end soon, soonest first"
+    )
+    mandates: list[MandateDueOut] = Field(
+        description="Mandates that expire soon; only with `mitglieder.beitraege`, else empty"
+    )
+    open_changes: int = Field(
+        description='Open notices "Geänderte Daten"; only with `mitglieder.bearbeiten`, else 0'
+    )
+    erasures_due: int = Field(
+        description="People whose retention period is over; only with `mitglieder.einrichten`, "
+        "else 0"
+    )
+
+
+class RegisterListOut(BaseModel):
+    """One list of the board as a table of text, as the page, the CSV and the PDF show it."""
+
+    kind: str = Field(
+        description="`address`, `phone`, `birthdays`, `anniversaries`, `areas` or `report`"
+    )
+    title: str
+    columns: list[str] = Field(description="Column headings")
+    rows: list[list[str]] = Field(description="One list of text per row, as long as `columns`")
+    note: str = Field(description="What the list leaves out; empty for nothing")
+    first: date | None = Field(
+        description="First day of the period, only for birthdays and anniversaries"
+    )
+    last: date | None = Field(description="Last day of the period")
+    on: date | None = Field(description="Reference day of the filters")
+
+
+@router.get("/upcoming", response_model=UpcomingOut)
+def get_upcoming(ctx: ApiGroupAccess, db: DbSession) -> UpcomingOut:
+    """Lists what is coming up, the same as the start page.
+
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :param db: Database session.
+    :return: The parts the member may see.
+    """
+    result = upcoming(db, ctx)
+    return UpcomingOut(
+        occasions=[
+            OccasionOut(
+                person_id=item.person_id,
+                name=item.name,
+                day=item.day,
+                years=item.years,
+                kind="birthday" if item.birthday else "anniversary",
+            )
+            for item in result.occasions
+        ],
+        honours_due=result.honours_due,
+        qualifications=[
+            QualificationRowOut(
+                **entry_out(
+                    qualification_service.QualificationEntry(row.entry, row.kind),
+                    row.state,
+                    row.days_left,
+                ).model_dump(),
+                person_id=row.person.id,
+                person_name=qualification_service.display_name(row.person),
+                member_number=row.person.member_number,
+            )
+            for row in result.qualifications
+        ],
+        mandates=[
+            MandateDueOut(person_id=item.person_id, name=item.name, expires_on=item.expires_on)
+            for item in result.mandates
+        ],
+        open_changes=result.open_changes,
+        erasures_due=result.erasures_due,
+    )
+
+
+Params = Annotated[str, Query(max_length=200)]
+
+
+@router.get("/lists/{list_kind}", response_model=RegisterListOut)
+def get_list(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    list_kind: str,
+    q: Params = "",
+    status_id: Annotated[uuid.UUID | None, Query(alias="status")] = None,
+    area: Annotated[uuid.UUID | None, Query()] = None,
+    function: Annotated[uuid.UUID | None, Query()] = None,
+    instrument: Annotated[uuid.UUID | None, Query()] = None,
+    on: date | None = None,
+    first: date | None = None,
+    last: date | None = None,
+) -> RegisterListOut:
+    """Builds one list of the board.
+
+    :param ctx: Group context with ``mitglieder.lesen``.
+    :param db: Database session.
+    :param list_kind: Kind of list from the path.
+    :param q: Words of the search.
+    :param status_id: Id of a status to filter by.
+    :param area: Id of an area.
+    :param function: Id of a function.
+    :param instrument: Id of an instrument.
+    :param on: Reference day of the filters, today when left out.
+    :param first: First day of the period, for birthdays and anniversaries.
+    :param last: Last day of the period.
+    :return: The table.
+    :raises HTTPException: 404 for an unknown kind.
+    """
+    try:
+        table = lists.build_list(
+            db,
+            account_scope(ctx),
+            list_kind,
+            service.PeopleFilter(
+                query=q.strip(),
+                status_id=status_id,
+                area_id=area,
+                function_id=function,
+                instrument_id=instrument,
+                on=on,
+                sort="name",
+            ),
+            first,
+            last,
+        )
+    except service.RegisterPersonError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    return RegisterListOut(
+        kind=table.kind,
+        title=table.title,
+        columns=list(table.columns),
+        rows=[list(row) for row in table.rows],
+        note=table.note,
+        first=table.first,
+        last=table.last,
+        on=table.on,
+    )

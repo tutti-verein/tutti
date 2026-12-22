@@ -1,0 +1,20 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Service in front of the web instances; only ready pods (/health/ready) get requests.
+*/ -}}
+{{- include "tutti.validate" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tutti.fullname" . }}
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+  selector:
+    {{- include "tutti.selectorLabels" (dict "root" . "component" "web") | nindent 4 }}

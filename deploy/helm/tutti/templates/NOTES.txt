@@ -1,0 +1,17 @@
+Tutti ist installiert ({{ include "tutti.image" . }}).
+
+Adresse: {{ .Values.baseUrl }}
+{{- if not .Values.ingress.enabled }}
+Ohne Ingress lokal erreichbar mit:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "tutti.fullname" . }} 8000:{{ .Values.service.port }}
+{{- end }}
+
+Zustand:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+Beim OIDC-Anbieter eintragen: Redirect-URI {{ trimSuffix "/" .Values.baseUrl }}/auth/callback,
+Abmelde-URL {{ trimSuffix "/" .Values.baseUrl }}/auth/logged-out.
+{{- if eq .Values.image.tag "latest" }}
+
+Hinweis: image.tag ist "latest". Für den Betrieb ein Release festlegen (YYYY.MM.N).
+{{- end }}

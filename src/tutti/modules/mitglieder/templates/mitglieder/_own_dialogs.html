@@ -1,0 +1,164 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of "Meine Daten" (#715): "Foto" (#716), "Anschrift", "Kontakt" (adding and changing, filled by static/js/register-own.js from
+   the button), deleting a contact and "Einwilligungen". Plain Bootstrap modals; a refused entry opens the dialog again
+   with the values (modal-retry.js). Receives ``person``, ``own``, ``base``, ``contact_labels``, ``sharing_labels``,
+   ``scope_labels`` and ``consent_labels``. #}
+<div class="modal fade" id="own-address-modal" tabindex="-1" aria-labelledby="own-address-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/address">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="own-address-title">{{ _("Anschrift bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label" for="own-street">{{ _("Straße") }}</label>
+            <input class="form-control" id="own-street" name="street" maxlength="200" value="{{ person.street }}" autocomplete="street-address">
+          </div>
+          <div class="col-5">
+            <label class="form-label" for="own-postal_code">{{ _("Postleitzahl") }}</label>
+            <input class="form-control" id="own-postal_code" name="postal_code" maxlength="32" value="{{ person.postal_code }}" autocomplete="postal-code">
+          </div>
+          <div class="col-7">
+            <label class="form-label" for="own-city">{{ _("Ort") }}</label>
+            <input class="form-control" id="own-city" name="city" maxlength="120" value="{{ person.city }}" autocomplete="address-level2">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="own-district">{{ _("Ortsteil") }}</label>
+            <input class="form-control" id="own-district" name="district" maxlength="120" value="{{ person.district }}">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="own-country">{{ _("Land") }}</label>
+            <input class="form-control" id="own-country" name="country" maxlength="120" value="{{ person.country }}" autocomplete="country-name">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="own-contact-modal" tabindex="-1" aria-labelledby="own-contact-title" aria-hidden="true" data-own-contact-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/contacts">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="own-contact-title">{{ _("Kontakt hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-6">
+            <label class="form-label" for="own-contact-kind">{{ _("Art") }}</label>
+            <select class="form-select" id="own-contact-kind" name="kind">
+              {% for key, label in contact_labels.items() %}<option value="{{ key.value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label" for="own-contact-scope">{{ _("Zuordnung") }}</label>
+            <select class="form-select" id="own-contact-scope" name="scope">
+              {% for key, label in scope_labels.items() %}<option value="{{ key.value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="own-contact-value">{{ _("Wert") }}</label>
+            <input class="form-control" id="own-contact-value" name="value" maxlength="255" autofocus>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="own-contact-remark">{{ _("Bemerkung") }}</label>
+            <input class="form-control" id="own-contact-remark" name="remark" maxlength="255">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="own-contact-sharing">{{ _("Weitergabe") }}</label>
+            <select class="form-select" id="own-contact-sharing" name="sharing">
+              {% for key, label in sharing_labels.items() %}<option value="{{ key.value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="own-contact-delete-modal" tabindex="-1" aria-labelledby="own-contact-delete-title" aria-hidden="true" data-own-contact-delete>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="own-contact-delete-title">{{ _("Kontakt löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Diesen Kontakt löschen?") }} <strong data-delete-name></strong></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="own-consents-modal" tabindex="-1" aria-labelledby="own-consents-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/consents">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="own-consents-title">{{ _("Einwilligungen bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Du kannst jede Einwilligung jederzeit widerrufen. Datum und Änderung werden gespeichert.") }}</p>
+        {% for row in own.consents %}
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="own-consent-{{ row.kind.value }}" name="consent" value="{{ row.kind.value }}"{% if row.granted %} checked{% endif %}>
+          <label class="form-check-label" for="own-consent-{{ row.kind.value }}">{{ consent_labels[row.kind] }}</label>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Own photo (#716): upload (multipart) and, when the card index holds one, delete #}
+<div class="modal fade" id="own-photo-modal" tabindex="-1" aria-labelledby="own-photo-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="own-photo-title">{{ _("Foto ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <form method="post" action="{{ base }}/photo" enctype="multipart/form-data" id="own-photo-form">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="own-photo-file">{{ _("Foto hochladen") }}</label>
+          <input class="form-control" id="own-photo-file" name="photo" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="own-photo-help">
+          <div class="form-text" id="own-photo-help">{{ _("PNG, JPEG oder WebP, höchstens 1 MB. Tutti verkleinert das Bild auf höchstens 256 Pixel und speichert es nur auf diesem Server. Andere Mitglieder sehen es nur mit der Einwilligung „Foto in Tutti“. Der Mitgliederwart sieht, dass du es geändert hast.") }}</div>
+        </form>
+        {% if person.photo_key %}
+        <form method="post" action="{{ base }}/photo/delete" class="mt-3" data-nw-no-retry>
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Foto entfernen") }}</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" form="own-photo-form"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>

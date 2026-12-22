@@ -1,5 +1,5 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Entries of a setlist in display mode: numbered pieces and headings, with the total duration.
+{# Entries of a setlist in display mode: numbered pieces and headings, with the total duration and the duration of each section (#995).
    Rows with a score_set_id (not played snapshots) carry the loan badge and the late hint. #}
 {% from "_loan.html" import loan_badge with context %}
 <div id="setlist-entries">
@@ -10,6 +10,10 @@
       <div class="nw-row">
         {% if row.kind.value == "heading" %}
         <span class="nw-grow"><strong>{{ row.text|setlist_heading }}</strong></span>
+        {% set section = section_durations.get(loop.index0) %}
+        {% if section and (section.duration_seconds or section.missing_durations) %}
+        <small class="nw-section-duration">{% if section.duration_seconds %}{{ section.duration_seconds|duration }}{% endif %}{% if section.missing_durations %}{% if section.duration_seconds %} · {% endif %}{{ ngettext("%(num)s Stück ohne Dauer", "%(num)s Stücke ohne Dauer", section.missing_durations) }}{% endif %}</small>
+        {% endif %}
         {% else %}
         <span class="nw-grow">
           <strong>{{ row.number }}. {{ row.title }}</strong>

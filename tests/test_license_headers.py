@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 REPOSITORY_ROOT = Path(__file__).parent.parent
-SOURCE_DIRECTORIES = ["src", "tests", "alembic", "scripts", "assets"]
+SOURCE_DIRECTORIES = ["src", "tests", "alembic", "scripts", "assets", "deploy"]
 SOURCE_SUFFIXES = {".py", ".sh", ".html", ".css", ".js", ".mako"}
 EXCLUDED_DIRECTORY_NAMES = {"vendor", "__pycache__"}
 

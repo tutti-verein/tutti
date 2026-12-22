@@ -57,6 +57,7 @@ from tutti.models import (
 )
 from tutti.modules.organisation.blueprint import COPY_PARTS, CopyPart
 from tutti.modules.organisation.contacts import EMAIL, MAX_EMAIL, MAX_PHONE, PHONE
+from tutti.modules.organisation.register_link import RegisterData, add_people, register_data
 from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
 from tutti.value_lists import CIRCLE, ValueListError, find_value, read_list, set_list
 
@@ -151,11 +152,30 @@ class PersonRow:
     :param person: The person.
     :param member_name: Current display name of the linked member, ``None`` without a link.
     :param last_asked: Day of the latest request, ``None`` when nobody asked yet.
+    :param register: Data of the linked register person (#721), ``None`` without a link or while
+        the module is off.
     """
 
     person: PlanningPerson
     member_name: str | None = None
     last_asked: date | None = None
+    register: RegisterData | None = None
+
+    @property
+    def phone(self) -> str | None:
+        """Phone number to show: the register's while linked and the module is on.
+
+        :return: The number, ``None`` when there is none to show.
+        """
+        return self.register.phone if self.register else self.person.phone
+
+    @property
+    def email(self) -> str | None:
+        """Email address to show: the register's while linked and the module is on.
+
+        :return: The address, ``None`` when there is none to show.
+        """
+        return self.register.email if self.register else self.person.email
 
     @property
     def name(self) -> str:
@@ -165,18 +185,33 @@ class PersonRow:
         """
         if self.member_name:
             return self.member_name
+        if self.register:
+            return self.register.name
         return " ".join(part for part in (self.person.first_name, self.person.last_name) if part)
 
     @property
+    def name_parts(self) -> tuple[str | None, str]:
+        """First and last name from the same source as :attr:`name`.
+
+        Members are split by the last word of their display name, linked register people use
+        the register's fields, everybody else the fields of the card index.
+
+        :return: First name (``None`` for none) and last name.
+        """
+        if self.member_name:
+            return split_name(self.member_name)
+        if self.register:
+            return self.register.first_name, self.register.last_name
+        return self.person.first_name, self.person.last_name
+
+    @property
     def sort_key(self) -> tuple[str, str]:
-        """Sorts by last name, then first name; members by the last word of their display name.
+        """Sorts by last name, then first name, from the same source as :attr:`name`.
 
         :return: The key.
         """
-        if self.member_name:
-            first, last = split_name(self.member_name)
-            return (last.casefold(), (first or "").casefold())
-        return (self.person.last_name.casefold(), (self.person.first_name or "").casefold())
+        first, last = self.name_parts
+        return (last.casefold(), (first or "").casefold())
 
 
 @dataclass(frozen=True)
@@ -481,15 +516,31 @@ def _rows(
     """
     names = member_names(db, group)
     asked = last_asked(db, group) if with_last else {}
+    people = list(people)
+    linked = register_data(
+        db, group, [each.register_person_id for each in people if each.register_person_id]
+    )
     rows = [
         PersonRow(
             person,
             names.get(person.membership_id) if person.membership_id else None,
             asked.get(person.id),
+            linked.get(person.register_person_id) if person.register_person_id else None,
         )
         for person in people
     ]
     return sorted(rows, key=lambda row: row.sort_key)
+
+
+def person_rows(db: Session, group: Group, found: Iterable[PlanningPerson]) -> list[PersonRow]:
+    """Builds the rows of some people without reading their latest request.
+
+    :param db: Database session.
+    :param group: The group.
+    :param found: The people, all of this group.
+    :return: The rows by name, with the data of the register where linked (#721).
+    """
+    return _rows(db, group, found, with_last=False)
 
 
 def stale_since(db: Session, group: Group) -> date:
@@ -549,8 +600,8 @@ def people(
             or text
             in " ".join(filter(None, (row.person.first_name, row.person.last_name))).casefold()
             or text in (row.person.affiliation or "").casefold()
-            or (details and text in (row.person.phone or "").casefold())
-            or (details and text in (row.person.email or "").casefold())
+            or (details and text in (row.phone or "").casefold())
+            or (details and text in (row.email or "").casefold())
         ]
     if chosen.stale:
         since = stale_since(db, group)
@@ -783,6 +834,22 @@ def add_members(
         created.append(person)
     db.flush()
     return created
+
+
+def add_register_people(
+    db: Session, group: Group, register_ids: Iterable[uuid.UUID], circle: str | None
+) -> list[PlanningPerson]:
+    """Takes people of the member register into the card index, linked to their record (#721).
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param register_ids: Register people of the account of the group.
+    :param circle: Circle of all of them.
+    :return: The new helpers, flushed.
+    :raises PlanningError: for an unknown circle, a person of another club or while the module
+        is off.
+    """
+    return add_people(db, group, register_ids, _circle(db, group, circle, None))
 
 
 def person_projects(db: Session, person: PlanningPerson) -> list[PersonProject]:

@@ -1,0 +1,83 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Import worker: processes the queue of the import assistant (python -m tutti.worker). Several pods
+share the queue safely (FOR UPDATE SKIP LOCKED). It serves no HTTP; the liveness check reads the
+heartbeat file the loop touches after every round.
+*/ -}}
+{{- if .Values.worker.enabled }}
+{{- include "tutti.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tutti.fullname" . }}-worker
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if not (or .Values.worker.autoscaling.enabled .Values.worker.keda.enabled) }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "tutti.selectorLabels" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tutti.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      {{- with .Values.worker.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "tutti.serviceAccountName" . }}
+      # The app never calls the Kubernetes API, so the pod gets no token
+      automountServiceAccountToken: false
+      # Time between SIGTERM and SIGKILL; the worker itself waits about 10 s for a running job
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "tutti.image" . }}
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          command: ["sh", "scripts/start.sh", "worker"]
+          env:
+            {{- include "tutti.env" (dict "root" . "importWorker" true) | nindent 12 }}
+          envFrom:
+            {{- include "tutti.envFrom" . | nindent 12 }}
+          # The heartbeat counts as stale after ten minutes (tutti.worker.HEARTBEAT_MAX_AGE_SECONDS)
+          livenessProbe:
+            exec:
+              command: ["python", "-m", "tutti.worker", "--check"]
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            {{- include "tutti.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "tutti.volumes" . | nindent 8 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

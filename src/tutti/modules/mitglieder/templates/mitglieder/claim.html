@@ -1,0 +1,24 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Confirm page of the access link (claim_page in link_routes.py, #713): "Bist du <Name>, Mitglied Nr. <n>?". Receives
+   ``name``, ``member_number``, ``club``, ``action`` (the path to post to) and optionally ``error`` (a refusal that
+   names nobody) with ``refused`` (then the confirm button stays away). Only the POST links the login. #}
+{% extends "base.html" %}
+{% block title %}{{ _("Zugangslink") }} · Tutti{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Bist du %(name)s, Mitglied Nr. %(number)s bei %(club)s?", name=name or member_number, number=member_number, club=club) }}</h1>
+  </div>
+</div>
+{% if error %}
+<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> {{ error }}</div>
+{% endif %}
+<p>{{ _("Wenn du es bist, verbindest du dein Konto mit diesem Eintrag der Mitgliederverwaltung. Du kommst dann in die Gruppen deiner Bereiche.") }}</p>
+<form method="post" action="{{ action }}">
+  {% include "_csrf.html" %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/">{{ _("Nein") }}</a>
+    {% if not refused %}<button type="submit" class="btn btn-primary" autofocus>{{ _("Ja, das bin ich") }}</button>{% endif %}
+  </div>
+</form>
+{% endblock %}

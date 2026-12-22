@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.history.api import add_event_routes
 from tutti.i18n import _
 from tutti.models import (
     Group,
@@ -45,6 +46,7 @@ from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
     MAX_NAME,
     MAX_NOTE,
+    TASK_KIND,
     TASK_STATUS_FILTERS,
     PackageValues,
     Person,
@@ -719,3 +721,15 @@ def delete_task_api(ctx: ApiOrganisationWriteAccess, db: DbSession, task: TaskBy
     delete_task(db, task)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- History of tasks (#923) -----------------------------------------------------------------
+
+add_event_routes(
+    router,
+    path="/tasks/{task_id}",
+    kind_key=TASK_KIND,
+    loader=TaskByPath,
+    name="task",
+    label="a task",
+)

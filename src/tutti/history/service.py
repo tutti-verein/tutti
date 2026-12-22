@@ -5,11 +5,13 @@ Modules write events with ``record_event`` in the same session and transaction a
 an event exists exactly when its change does. Who made the change comes from the session:
 ``set_actor`` puts the user there when the group context of a request is loaded, so services and
 mapper events need no user parameter. Events are only ever added; a mistake is answered with a
-new ``correction`` event carrying a note.
+new ``correction`` event carrying a note. An event belongs to the group of the request that made
+it; the history of an object reads that group only, except for objects of an account shared by
+several groups (the card index), whose history passes ``group_ids`` to ``events_page``.
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -168,6 +170,7 @@ def events_page(
     event: str | None = None,
     page: int = 1,
     page_size: int = PAGE_SIZE,
+    group_ids: Collection[uuid.UUID] | None = None,
 ) -> EventPage:
     """Reads one page of the history of an object, newest first.
 
@@ -178,10 +181,13 @@ def events_page(
     :param event: Only this event, ``None`` for all.
     :param page: Page from 1; pages beyond the last show the last.
     :param page_size: Events per page.
+    :param group_ids: Groups whose events are read instead of ``group_id`` alone, for objects that
+        belong to an account and not to one group (the card index). The caller passes only
+        groups of the one account that owns the object.
     :return: The page.
     """
     conditions = [
-        ObjectEvent.group_id == group_id,
+        ObjectEvent.group_id.in_(group_ids) if group_ids else ObjectEvent.group_id == group_id,
         ObjectEvent.kind == kind,
         ObjectEvent.object_id == object_id,
     ]
@@ -239,7 +245,7 @@ def anonymise_recipients(connection: Connection, kind: str, object_id: uuid.UUID
         .where(
             table.c.kind == kind,
             table.c.object_id == object_id,
-            table.c.data["recipient_kind"].astext == "text",
+            table.c.data["recipient_kind"].astext.in_(("text", "register")),
         )
         .values(
             data=table.c.data.op("||")(

@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.amounts import plain_amount
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
@@ -110,18 +111,16 @@ def parse_votes(value: str, field: str) -> int | None:
 
 
 def parse_amount(value: str, field: str = "amount") -> Decimal | None:
-    """Reads an amount in euros the way it is typed in Germany ("1.234,50") or with a dot.
+    """Reads an amount in euros the way it is typed in Germany ("1.234,50", "1.000") or with a dot.
 
     :param value: Text of the field, empty for none.
     :param field: Form field for the message.
     :return: The amount, ``None`` when empty.
     :raises CommitteeError: for a text that is no number.
     """
-    text = value.strip().replace(" ", "").replace("€", "")
+    text = plain_amount(value)
     if not text:
         return None
-    if "," in text:
-        text = text.replace(".", "").replace(",", ".")
     try:
         amount = Decimal(text)
     except InvalidOperation:

@@ -5,9 +5,10 @@ Bookings follow the rows that cause them, but a crash between file and row, a de
 database (a whole group removed) or a bug can let a counter drift. This job recomputes the storage
 counter (score files, inventory attachments, project documents, documents of committee meetings,
 running imports, logos and fonts of the groups, pictures of the slip templates of the list to
-bring) from what really exists and books the difference. Members and groups are counted from the
-tables whenever they are asked for, the monthly counters are only ever booked. A difference is
-logged, so drift gets noticed instead of hidden.
+bring, photos and certificates of the member records) from what really exists and books the
+difference. Members and groups are counted from the tables whenever they are asked for, the
+monthly counters are only ever booked. A difference is logged, so drift gets noticed instead of
+hidden.
 """
 
 import logging
@@ -30,6 +31,9 @@ from tutti.models import (
     PlanningAttachment,
     PlanningBringSlipTemplate,
     QuotaMetric,
+    RegisterPerson,
+    RegisterPersonHonour,
+    RegisterPersonQualification,
     ScoreFile,
     ScoreSet,
 )
@@ -87,7 +91,7 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
     :param account_id: The account.
     :return: Bytes of score files, receipts, inventory attachments, project documents (#449),
         documents of committee meetings (#592), running imports, logos, fonts and pictures of
-        slip templates (#608).
+        slip templates (#608), photos (#716) and certificates (#717) of the member records.
     """
     files = db.scalar(
         select(func.coalesce(func.sum(ScoreFile.size_bytes), 0))
@@ -132,6 +136,21 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         .join(Group, Group.id == CommitteeDocument.group_id)
         .where(Group.account_id == account_id)
     )
+    photos = db.scalar(
+        select(func.coalesce(func.sum(RegisterPerson.photo_size_bytes), 0)).where(
+            RegisterPerson.account_id == account_id
+        )
+    )
+    certificates = db.scalar(
+        select(func.coalesce(func.sum(RegisterPersonHonour.certificate_size_bytes), 0)).where(
+            RegisterPersonHonour.account_id == account_id
+        )
+    )
+    proofs = db.scalar(
+        select(func.coalesce(func.sum(RegisterPersonQualification.proof_size_bytes), 0)).where(
+            RegisterPersonQualification.account_id == account_id
+        )
+    )
     groups = db.scalars(select(Group).where(Group.account_id == account_id)).all()
     return (
         int(files)
@@ -140,6 +159,9 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         + int(attachments)
         + int(documents)
         + int(committee_documents)
+        + int(photos)
+        + int(certificates)
+        + int(proofs)
         + sum(asset_bytes(store, group) for group in groups)
         + sum(slip_picture_bytes(db, store, group) for group in groups)
     )

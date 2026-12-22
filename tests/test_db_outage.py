@@ -23,7 +23,7 @@ from tests.helpers import log_in
 from tutti import db_outage
 from tutti.auth.session import CurrentUser
 from tutti.config import Settings
-from tutti.db import CONNECTION_DEFAULTS, DbSession, connect_args, get_db
+from tutti.db import CONNECTION_DEFAULTS, DbSession, connect_args, engine_url, get_db, make_engine
 from tutti.db_outage import MESSAGE, NO_RETRY_PREFIXES, is_database_outage
 
 MARKER = "x-tutti-database-unavailable"
@@ -179,6 +179,35 @@ def test_database_error_without_outage_stays_a_500(app: FastAPI) -> None:
     assert "retry-after" not in response.headers
     assert MARKER not in response.headers
     assert route.calls == 1
+
+
+@pytest.mark.parametrize(
+    "plain", ["postgresql://u:p@db-rw:5432/tutti", "postgres://u:p@db-rw:5432/tutti"]
+)
+def test_plain_libpq_uris_get_the_psycopg_driver(plain: str) -> None:
+    """The URI of an operator secret (CloudNativePG ``uri``) works without editing.
+
+    :param plain: URI without a driver.
+    """
+    url = engine_url(plain)
+
+    assert url.drivername == "postgresql+psycopg"
+    assert (url.host, url.port, url.database, url.username) == ("db-rw", 5432, "tutti", "u")
+
+
+def test_urls_with_a_driver_stay_as_they_are() -> None:
+    """A URL that names its driver is not touched."""
+    assert engine_url("postgresql+psycopg://u:p@db/tutti").drivername == "postgresql+psycopg"
+    assert engine_url("sqlite://").drivername == "sqlite"
+
+
+def test_make_engine_accepts_a_plain_uri() -> None:
+    """The engine of a plain URI uses psycopg and keeps the options of the query."""
+    engine = make_engine("postgresql://u:p@db/tutti?connect_timeout=10")
+
+    assert engine.dialect.driver == "psycopg"
+    assert engine.url.query["connect_timeout"] == "10"
+    engine.dispose()
 
 
 def test_connect_args_set_defaults_for_a_plain_url() -> None:

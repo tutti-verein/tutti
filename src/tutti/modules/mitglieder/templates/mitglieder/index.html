@@ -1,0 +1,146 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Start page of the module "Mitgliederverwaltung" (register_index in routes.py, #725): figures, age chart,
+   average age per area and "Demnächst" (birthdays and anniversaries, honours, proofs, SEPA mandates, notices,
+   retention periods), then the way to the list of the members (#711). Receives ``ctx``, ``figures``, ``charts``,
+   ``areas`` (members and average age per area), ``soon`` (``Upcoming`` of start.py, parts the member may not see are
+   empty) ``soon_days`` and ``anniversary_step``. #}
+{% extends "group_base.html" %}
+{% from "_overview_figures.html" import overview_figures %}
+{% from "_chart.html" import charts as draw_charts %}
+{% block content %}
+{% set slug = ctx.group.slug %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitgliederverwaltung") }}</h1>
+    <p>{{ _("Die Kartei aller Mitglieder des Vereins.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="/g/{{ slug }}/register/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitglieder ansehen") }}</a>
+  </div>
+</div>
+
+{{ overview_figures(figures, slug) }}
+
+{% if not soon.empty %}
+<section class="nw-section" aria-labelledby="soon-heading">
+  <h2 id="soon-heading">{{ _("Demnächst") }}</h2>
+  <ul class="nw-list">
+    {% for o in soon.occasions %}
+    <li>
+      <a href="/g/{{ slug }}/register/people/{{ o.person_id }}">
+        <i class="bi {{ 'bi-gift' if o.birthday else 'bi-calendar-heart' }}" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ o.name }}</strong>
+          <small>{% if o.birthday %}{{ _("%(years)s. Geburtstag", years=o.years) }}{% else %}{{ _("%(years)s Jahre im Verein", years=o.years) }}{% endif %}</small>
+        </span>
+        <span class="nw-muted">{{ o.day | date_de }}</span>
+      </a>
+    </li>
+    {% endfor %}
+    {% if soon.honours_due %}
+    <li>
+      <a href="/g/{{ slug }}/register/honours">
+        <i class="bi bi-award" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ _("Fällige Ehrungen") }}</strong>
+          <small>{{ _("Diese Mitglieder erreichen in diesem Jahr eine Ehrung, die noch nicht vorgesehen ist.") }}</small>
+        </span>
+        <span class="nw-badge nw-badge-accent">{{ soon.honours_due }}</span>
+      </a>
+    </li>
+    {% endif %}
+    {% for row in soon.qualifications %}
+    <li>
+      <a href="/g/{{ slug }}/register/people/{{ row.person.id }}">
+        <i class="bi bi-patch-exclamation" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ row.person.first_name }} {{ row.person.last_name }}</strong>
+          <small>{{ _("%(kind)s läuft ab", kind=row.kind.name) }}</small>
+        </span>
+        <span class="nw-muted">{{ row.entry.valid_to | date_de }}</span>
+      </a>
+    </li>
+    {% endfor %}
+    {% for m in soon.mandates %}
+    <li>
+      <a href="/g/{{ slug }}/register/people/{{ m.person_id }}">
+        <i class="bi bi-bank" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ m.name }}</strong>
+          <small>{{ _("SEPA-Mandat verfällt") }}</small>
+        </span>
+        <span class="nw-muted">{{ m.expires_on | date_de }}</span>
+      </a>
+    </li>
+    {% endfor %}
+    {% if soon.open_changes %}
+    <li>
+      <a href="/g/{{ slug }}/register/changes">
+        <i class="bi bi-pencil-square" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ _("Geänderte Daten") }}</strong>
+          <small>{{ _("Was Mitglieder an ihren eigenen Angaben geändert haben.") }}</small>
+        </span>
+        <span class="nw-badge nw-badge-accent" title="{{ _('Offene Änderungen') }}">{{ soon.open_changes }}</span>
+      </a>
+    </li>
+    {% endif %}
+    {% if soon.erasures_due %}
+    <li>
+      <a href="/g/{{ slug }}/register/privacy">
+        <i class="bi bi-shield-check" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ _("Datenschutz") }}</strong>
+          <small>{{ _("Bei diesen Personen ist die Aufbewahrungsfrist abgelaufen. Ihre Daten können gelöscht werden.") }}</small>
+        </span>
+        <span class="nw-badge nw-badge-warn" title="{{ _('Zum Löschen fällig') }}">{{ soon.erasures_due }}</span>
+      </a>
+    </li>
+    {% endif %}
+  </ul>
+  {% if soon.occasions %}<p class="nw-muted small">{{ _("Geburtstage nur von Mitgliedern, die zugestimmt haben. Jubiläen alle %(step)s Jahre.", step=anniversary_step) }}</p>{% endif %}
+</section>
+{% endif %}
+
+{{ draw_charts(charts, slug) }}
+
+{% if areas %}
+<section class="nw-section" aria-labelledby="areas-heading">
+  <h2 id="areas-heading">{{ _("Durchschnittsalter je Bereich") }}</h2>
+  <div class="nw-table">
+    <table class="table mb-0">
+      <thead><tr><th scope="col">{{ _("Bereich") }}</th><th scope="col">{{ _("Mitglieder") }}</th><th scope="col" title="{{ _('Durchschnittsalter') }}">{{ _("Ø Alter") }}</th></tr></thead>
+      <tbody>
+        {% for a in areas %}
+        <tr><td>{{ a.area }}</td><td>{{ a.members }}</td><td>{% if a.average is not none %}{{ a.average }}{% else %}–{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="nw-muted small">{{ _("Der Durchschnitt erscheint erst, wenn mindestens drei Mitglieder des Bereichs ein Geburtsdatum haben.") }}</p>
+</section>
+{% endif %}
+
+<ul class="nw-list">
+  <li>
+    <a href="/g/{{ slug }}/register/people">
+      <i class="bi bi-people" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <strong>{{ _("Mitglieder") }}</strong>
+        <small>{{ _("Liste mit Suche und Filtern, Stammblatt jedes Mitglieds.") }}</small>
+      </span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  <li>
+    <a href="/g/{{ slug }}/register/honours">
+      <i class="bi bi-award" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <strong>{{ _("Ehrungen") }}</strong>
+        <small>{{ _("Wer in diesem Jahr eine Ehrung bekommt, Bestellliste und Laudatio-Spickzettel.") }}</small>
+      </span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+</ul>
+{% endblock %}

@@ -713,10 +713,15 @@ Folgerung:
   Verband mit Dutzenden Vereinen.
 - **Swarm** ist der nächste Schritt, wenn ein Server nicht mehr reicht oder Updates ohne
   Unterbrechung nötig sind, mit fast derselben Datei.
-- **Kubernetes** ist eine Übung (#188): Das Repo bekommt ein Helm-Chart (`deploy/helm/tutti`)
-  mit neutralen Werten, Web- und Worker-Deployment, Migration als Job, HPA, optional KEDA für die
-  Worker und einem Rauchtest in kind. Es zeigt automatischen Failover der Datenbank (#142) und
-  Autoscaling, ist aber keine Voraussetzung für den Betrieb.
+- **Kubernetes** ist eine Übung (#188): Das Helm-Chart unter `deploy/helm/tutti` hat neutrale
+  Werte, Web- und Worker-Deployment, die Migration als Hook-Job vor jedem Upgrade, HPA nach CPU und
+  optional KEDA für die Worker (Standard aus; Postgres-Scaler auf die wartenden Aufträge, alternativ
+  Prometheus mit `max(tutti_import_jobs{status="queued"})`). Datenbank, Valkey und Objektspeicher
+  kommen über ihre Adresse, Secrets aus einem vorhandenen Secret. Die CI prüft es mit `helm lint` und
+  `helm template`, `deploy/helm/kind/run.sh` installiert es lokal in kind (amd64 oder arm64) mit
+  Rauchtest über einen Worker-Pod und einem Upgrade ohne Migration, das `/health/ready` nie unterbrechen darf
+  ([deploy/helm/README.md](../../deploy/helm/README.md)). Zusammen mit #142 zeigt es automatischen
+  Failover der Datenbank und Autoscaling, ist aber keine Voraussetzung für den Betrieb.
 - Die eigene Umgebung steht wie bisher in der Deployment-Konfiguration außerhalb des Repos.
 
 ### Compose im Zielbild

@@ -30,6 +30,7 @@ from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.history.api import add_event_routes
 from tutti.i18n import _
 from tutti.models import (
     AttendanceStatus,
@@ -73,6 +74,7 @@ from tutti.modules.ausschuss.common import (
     person_label,
     writable_meeting,
 )
+from tutti.modules.ausschuss.history import MEETING_KIND
 from tutti.modules.ausschuss.items import ItemValues, create_item, delete_item, update_item
 from tutti.modules.ausschuss.loading import (
     item_in_group,
@@ -82,9 +84,11 @@ from tutti.modules.ausschuss.loading import (
 )
 from tutti.modules.ausschuss.meetings import (
     MeetingValues,
+    add_section,
     cancel_meeting,
     create_meeting,
     delete_meeting,
+    delete_section,
     plan_meeting,
     reinstate_meeting,
     set_own_attendance,
@@ -116,6 +120,17 @@ class CommitteePersonOut(BaseModel):
     membership_id: uuid.UUID | None = Field(description="Member of the group, `null` for a name")
     name: str | None = Field(description="Free-text name, `null` for a member")
     display_name: str | None = Field(description="Name of the member or the free text")
+
+
+class CommitteeSectionInput(BaseModel):
+    """A rubric to add to the agenda of a meeting."""
+
+    rubric_id: uuid.UUID | None = Field(
+        None, description="Rubric of the group whose name is copied; wins over `name`"
+    )
+    name: str | None = Field(
+        None, max_length=MAX_NAME, description="Name of a rubric of its own, when there is none"
+    )
 
 
 class CommitteeItemOut(BaseModel):
@@ -946,6 +961,66 @@ def save_as_template_api(
 # --- Items ----------------------------------------------------------------------------------
 
 
+@router.post("/meetings/{meeting_id}/sections", status_code=status.HTTP_201_CREATED)
+def add_section_api(
+    body: CommitteeSectionInput,
+    ctx: ApiCommitteeWriteAccess,
+    db: DbSession,
+    meeting: MeetingByPath,
+) -> CommitteeMeetingOut:
+    """Adds a rubric to the end of the agenda, from a rubric of the group or with a name.
+
+    :param body: The rubric of the group, or a name when there is none.
+    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: The meeting with the new section at the end.
+    :raises HTTPException: 404 for a rubric of another group, 409 when the minutes are closed,
+        422 without a rubric and without a name.
+    """
+    try:
+        add_section(db, ctx.group, meeting, rubric_id=body.rubric_id, name=body.name)
+    except LookupError:
+        db.rollback()
+        raise _not_found() from None
+    except CommitteeError as error:
+        db.rollback()
+        raise _refused(error) from None
+    db.commit()
+    return meeting_out(db, meeting, ctx)
+
+
+@router.delete(
+    "/meetings/{meeting_id}/sections/{section_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_section_api(
+    ctx: ApiCommitteeWriteAccess, db: DbSession, meeting: MeetingByPath, section_id: uuid.UUID
+) -> Response:
+    """Removes a rubric without items from the agenda.
+
+    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :param section_id: Section of the meeting.
+    :return: Empty answer.
+    :raises HTTPException: 404 for a section that is not one of the meeting, 409 when the
+        minutes are closed, 422 while the section still has items.
+    """
+    try:
+        section = section_in_group(db, ctx.group, section_id)
+        if section.meeting_id != meeting.id:
+            raise LookupError(section_id)
+        delete_section(db, section)
+    except LookupError:
+        db.rollback()
+        raise _not_found() from None
+    except CommitteeError as error:
+        db.rollback()
+        raise _refused(error) from None
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/meetings/{meeting_id}/items", status_code=status.HTTP_201_CREATED)
 def create_item_api(
     body: CommitteeItemInput,
@@ -1195,3 +1270,15 @@ def set_own_attendance_api(
         display_name=person_label(db, entry.membership_id, entry.name),
         status=entry.status,
     )
+
+
+# --- History of meetings (#923) --------------------------------------------------------------
+
+add_event_routes(
+    router,
+    path="/meetings/{meeting_id}",
+    kind_key=MEETING_KIND,
+    loader=MeetingByPath,
+    name="meeting",
+    label="a meeting",
+)

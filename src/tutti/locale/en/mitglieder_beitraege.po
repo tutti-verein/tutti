@@ -1,0 +1,311 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the fees and the bank data of the member records (#719): the fee kinds page, the
+# section and dialogs of the sheet, the checks of the entries and the history fields.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Beitragsarten"
+msgstr "Fee kinds"
+
+msgid "Beitragsart angelegt."
+msgstr "Fee kind created."
+
+msgid "Beitragsart gelöscht."
+msgstr "Fee kind deleted."
+
+msgid "Keine Person mit dieser Nummer gefunden."
+msgstr "No person has this number."
+
+msgid "Beitrag eingetragen."
+msgstr "Fee added."
+
+msgid "jährlich"
+msgstr "yearly"
+
+msgid "halbjährlich"
+msgstr "half-yearly"
+
+msgid "vierteljährlich"
+msgstr "quarterly"
+
+msgid "monatlich"
+msgstr "monthly"
+
+msgid "Beitrag entfernt."
+msgstr "Fee removed."
+
+msgid "Lastschrift"
+msgstr "Direct debit"
+
+msgid "Überweisung"
+msgstr "Bank transfer"
+
+msgid "bar"
+msgstr "Cash"
+
+msgid "kein Mandat"
+msgstr "No mandate"
+
+msgid "Bankdaten gespeichert."
+msgstr "Bank data saved."
+
+msgid "Mandat gültig"
+msgstr "Mandate valid"
+
+msgid "Mandat verfallen (36 Monate nicht benutzt)"
+msgstr "Mandate expired (not used for 36 months)"
+
+msgid "Bankdaten entfernt."
+msgstr "Bank data removed."
+
+msgid "Bitte einen Betrag in Euro eingeben."
+msgstr "Please enter an amount in euros."
+
+msgid "Der Betrag muss zwischen 0 und 99999,99 € liegen."
+msgstr "The amount must be between 0 and 99999.99 €."
+
+msgid "Der Betrag darf höchstens zwei Nachkommastellen haben."
+msgstr "The amount may have at most two decimal places."
+
+msgid "Bitte einen Namen mit höchstens 100 Zeichen eingeben."
+msgstr "Please enter a name of at most 100 characters."
+
+msgid "Unbekannter Rhythmus."
+msgstr "Unknown rhythm."
+
+msgid "Der Monat liegt zwischen 1 und 12."
+msgstr "The month is between 1 and 12."
+
+msgid "Der Tag liegt zwischen 1 und 28."
+msgstr "The day is between 1 and 28."
+
+msgid "Das Alter liegt zwischen 0 und 120."
+msgstr "The age is between 0 and 120."
+
+msgid "Name und Betrag sind nötig."
+msgstr "Name and amount are required."
+
+msgid "Diesen Namen gibt es schon."
+msgstr "This name exists already."
+
+msgid "Die Beitragsart ist vergeben und lässt sich nur archivieren."
+msgstr "The fee kind is in use and can only be archived."
+
+msgid "Die Bemerkung ist zu lang."
+msgstr "The remark is too long."
+
+msgid "Wer zahlt, muss eine andere Person sein."
+msgstr "The payer must be another person."
+
+msgid "Beitragsart und Beginn sind nötig."
+msgstr "Fee kind and start are required."
+
+msgid "Die Beitragsart ist archiviert."
+msgstr "The fee kind is archived."
+
+msgid "Bankdaten sind gesperrt: Der Schlüssel DATA_ENCRYPTION_KEY ist nicht gesetzt."
+msgstr "Bank data are locked: the key DATA_ENCRYPTION_KEY is not set."
+
+msgid "Unbekannte Zahlungsart."
+msgstr "Unknown payment method."
+
+msgid "Die IBAN ist ungültig."
+msgstr "The IBAN is invalid."
+
+msgid "Die BIC ist ungültig."
+msgstr "The BIC is invalid."
+
+msgid "Der Name des Kontoinhabers ist zu lang."
+msgstr "The account holder name is too long."
+
+msgid "Die Mandatsreferenz ist ungültig."
+msgstr "The mandate reference is invalid."
+
+msgid "Diese Mandatsreferenz gibt es schon."
+msgstr "This mandate reference exists already."
+
+msgid "Bankdaten geändert"
+msgstr "Bank data changed"
+
+msgid "Die Gläubiger-ID hat die Form DE98ZZZ09999999999."
+msgstr "The creditor ID has the form DE98ZZZ09999999999."
+
+msgid "Beiträge"
+msgstr "Fees"
+
+msgid "Bankdaten"
+msgstr "Bank data"
+
+msgid "Zahlungsart"
+msgstr "Payment method"
+
+msgid "IBAN"
+msgstr "IBAN"
+
+msgid "Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen."
+msgstr "The stored IBAN is never shown. Leave empty to keep it, or enter a new one to replace it."
+
+msgid "Gespeicherte IBAN entfernen"
+msgstr "Remove stored IBAN"
+
+msgid "BIC (optional)"
+msgstr "BIC (optional)"
+
+msgid "Kontoinhaber"
+msgstr "Account holder"
+
+msgid "Kontoinhaber ist Person Nr. (optional)"
+msgstr "Account holder is person no. (optional)"
+
+msgid "Mandatsreferenz"
+msgstr "Mandate reference"
+
+msgid "Leer: wird aus der Mitgliedsnummer gebildet, sobald ein Mandatsdatum steht."
+msgstr "Empty: made from the member number as soon as a mandate date is set."
+
+msgid "Mandat unterschrieben"
+msgstr "Mandate signed"
+
+msgid "Erstmals benutzt"
+msgstr "First used"
+
+msgid "Zuletzt benutzt"
+msgstr "Last used"
+
+msgid "Alle Bankdaten entfernen"
+msgstr "Remove all bank data"
+
+msgid "Abweichender Betrag (€)"
+msgstr "Different amount (€)"
+
+msgid "Leer: der Betrag der Beitragsart."
+msgstr "Empty: the amount of the fee kind."
+
+msgid "Beitragsfrei (zum Beispiel Ehrenmitglied)"
+msgstr "Exempt from the fee (for example honorary member)"
+
+msgid "Zahlt für die Familie (Mitgliedsnummer)"
+msgstr "Pays for the family (member number)"
+
+msgid "Nur beim Familienbeitrag: die Person, die für diese Person zahlt. Leer: sie zahlt selbst."
+msgstr "Family fee only: the person who pays for this person. Empty: they pay themselves."
+
+msgid "Beitrag hinzufügen"
+msgstr "Add fee"
+
+msgid "Beitrag bearbeiten"
+msgstr "Edit fee"
+
+msgid "Beitrag entfernen"
+msgstr "Remove fee"
+
+msgid "„%(name)s“ von dieser Person entfernen?"
+msgstr "Remove “%(name)s” from this person?"
+
+msgid "Beitragsart"
+msgstr "Fee kind"
+
+msgid "Passend nach Alter oder Status: %(names)s"
+msgstr "Suitable by age or status: %(names)s"
+
+msgid "beitragsfrei"
+msgstr "exempt"
+
+msgid "laufend"
+msgstr "ongoing"
+
+msgid "zahlt: %(name)s"
+msgstr "paid by: %(name)s"
+
+msgid "Noch keine Beiträge zugeordnet."
+msgstr "No fees assigned yet."
+
+msgid "Die Bankdaten sind gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY. Die Zahlungsart lässt sich ändern, die IBAN nicht."
+msgstr "The bank data are locked: the server has no DATA_ENCRYPTION_KEY. The payment method can be changed, the IBAN cannot."
+
+msgid "BIC"
+msgstr "BIC"
+
+msgid "Mandat zuletzt benutzt"
+msgstr "Mandate last used"
+
+msgid "Mandat"
+msgstr "Mandate"
+
+msgid "Keine Bankdaten gespeichert."
+msgstr "No bank data stored."
+
+msgid "Beiträge und Bankdaten"
+msgstr "Fees and bank data"
+
+msgid "Beitragsart bearbeiten"
+msgstr "Edit fee kind"
+
+msgid "Betrag (€)"
+msgstr "Amount (€)"
+
+msgid "Beitragsart löschen"
+msgstr "Delete fee kind"
+
+msgid "Die Beitragsart ist noch zugeordnet und kann nicht gelöscht werden. Archiviere sie stattdessen."
+msgstr "The fee kind is still assigned and cannot be deleted. Archive it instead."
+
+msgid "Rhythmus"
+msgstr "Rhythm"
+
+msgid "Fällig im Monat"
+msgstr "Due in month"
+
+msgid "am Tag"
+msgstr "on day"
+
+msgid "Vorschlag bis Alter (optional)"
+msgstr "Suggest up to age (optional)"
+
+msgid "Vorschlag für Status (optional)"
+msgstr "Suggest for status (optional)"
+
+msgid "Familienbeitrag (eine Person zahlt für mehrere)"
+msgstr "Family fee (one person pays for several)"
+
+msgid "Archiviert (wird nicht mehr angeboten)"
+msgstr "Archived (no longer offered)"
+
+msgid "Die Beiträge, die der Verein erhebt. Auf dem Stammblatt einer Person wird je Person eine Beitragsart eingetragen, bei Bedarf mit abweichendem Betrag."
+msgstr "The fees the club charges. On the master sheet of a person a fee kind is entered, with a different amount if needed."
+
+msgid "Beitragsart anlegen"
+msgstr "Create fee kind"
+
+msgid "Familie"
+msgstr "Family"
+
+msgid "%(num)s Zuordnung"
+msgid_plural "%(num)s Zuordnungen"
+msgstr[0] "%(num)s assignment"
+msgstr[1] "%(num)s assignments"
+
+msgid "nicht zugeordnet"
+msgstr "not assigned"
+
+msgid "bis %(age)s Jahre"
+msgstr "up to %(age)s years"
+
+msgid "Noch keine Beitragsarten."
+msgstr "No fee kinds yet."
+
+msgid "Die Bankdaten sind gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY. Ohne ihn lassen sich keine IBAN speichern oder lesen."
+msgstr "The bank data are locked: the server has no DATA_ENCRYPTION_KEY. Without it no IBAN can be stored or read."
+
+msgid "Gläubiger-Identifikationsnummer"
+msgstr "Creditor identifier"
+
+msgid "Die Nummer des Vereins für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn der Verein keine Lastschrift nutzt."
+msgstr "The club's number for SEPA direct debits, issued by the Bundesbank. Leave empty if the club does not use direct debits."
+
+msgid "ohne Rückgabetermin"
+msgstr "no return date"

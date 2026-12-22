@@ -357,6 +357,14 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         return People(await call(ctx, group, "GET", f"{BASE}/members"))
 
     @server.tool(annotations=READ)
+    async def get_organisation_overview(ctx: Context, group: GroupArg = None) -> Any:
+        """Get the start page of the organisation module as data: current figures (projects,
+        open and overdue tasks and more) and the charts of due and finished tasks. The projects
+        themselves come from list_projects, the member's own tasks from
+        get_my_organisation_tasks."""
+        return await call(ctx, group, "GET", f"{BASE}/overview")
+
+    @server.tool(annotations=READ)
     async def list_projects(
         ctx: Context,
         group: GroupArg = None,

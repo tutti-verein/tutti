@@ -90,6 +90,33 @@
   </ul>
 </section>
 {% endif %}
+{% if from_register %}
+{# Round birthdays of the card index (#721): computed, nothing stored until one is taken over #}
+<section class="nw-section">
+  <h2>{{ _("Runde Geburtstage aus der Mitgliederverwaltung") }}</h2>
+  <p class="nw-muted">{{ _("Nur Mitglieder, die der Weitergabe ihres Geburtstags zugestimmt haben. Übernehmen legt einen Geburtstag an, bei dem Geschenk, Ständchen und Besuch festgehalten werden, das Geburtsjahr wird nicht gespeichert.") }}</p>
+  <ul class="nw-list">
+    {% for entry in from_register %}
+    <li class="nw-row">
+      <span class="nw-grow">
+        <strong>{{ entry.name }}</strong>
+        <small>{{ entry.day.strftime("%d.%m.%Y") }} · {{ _("%(age)s Jahre", age=entry.age) }} · {{ kind_labels[entry.member_kind] }}</small>
+      </span>
+      {% if entry.taken %}
+      <span class="nw-badge nw-badge-muted">{{ _("Schon angelegt") }}</span>
+      {% elif can_write %}
+      <form method="post" action="{{ base }}/birthdays/from-register">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="person_id" value="{{ entry.person_id }}">
+        <input type="hidden" name="day" value="{{ entry.day.isoformat() }}">
+        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Übernehmen") }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if past %}
 <details class="nw-section nw-fold">
   <summary><h2 class="fs-4 d-inline">{{ _("Vergangene Geburtstage") }}</h2> <span class="nw-badge nw-badge-muted">{{ past|length }}</span></summary>

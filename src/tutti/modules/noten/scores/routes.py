@@ -6,33 +6,30 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import RedirectResponse, Response
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from tutti.access import GroupAccess
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
-from tutti.i18n import N_, _
-from tutti.models import Instrument, QuotaMetric, ScoreFile, ScoreSet
+from tutti.i18n import _
+from tutti.models import Instrument, ScoreFile, ScoreSet
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.catalog.routes import GroupScoreSet
 from tutti.modules.noten.delivery import FILE_MISSING, part_response
 from tutti.modules.noten.scores.lineup import refresh_status
 from tutti.modules.noten.scores.service import (
+    DuplicateFileError,
+    add_score_file,
     describe_file,
-    role_for_instrument,
 )
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
 from tutti.quotas.guard import web_error
-from tutti.quotas.usage import QuotaExceededError, ensure_room
+from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
-from tutti.storage import RejectedUploadError, score_file_key, score_set_key, store_pdf
+from tutti.storage import RejectedUploadError, score_file_key
 
 router = APIRouter(prefix="/g/{slug}/scores/{score_set_id}/files")
-
-ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
 
 
 def file_key(score_set: ScoreSet, stored_name: str) -> str:
@@ -103,52 +100,25 @@ def upload_file(
     instrument = db.get(Instrument, instrument_id) if instrument_id else None
     if instrument_id and instrument is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    is_part = instrument is not None and not instrument.is_score
-
     enforce(request, "upload", str(ctx.user.id))
-    settings = request.app.state.settings
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+        add_score_file(
+            db,
+            request.app.state.settings,
+            ctx.group,
+            score_set,
+            ctx.user,
+            file.file,
+            instrument,
+            clean_part(part),
+            clean_tuning(tuning),
+        )
     except QuotaExceededError as error:
         raise web_error(error) from error
-    store = file_store(settings)
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-    try:
-        stored = store_pdf(
-            file.file, settings, score_set_key(score_set.group_id, score_set.id), max_bytes
-        )
     except RejectedUploadError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
-
-    is_duplicate = db.scalar(
-        select(ScoreFile.id).where(
-            ScoreFile.score_set_id == score_set.id, ScoreFile.sha256 == stored.sha256
-        )
-    )
-    if is_duplicate:
-        store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED))
-
-    db.add(
-        ScoreFile(
-            score_set_id=score_set.id,
-            role=role_for_instrument(instrument),
-            instrument_id=instrument.id if instrument else None,
-            tuning=clean_tuning(tuning) if is_part else None,
-            part=clean_part(part) if is_part else None,
-            stored_name=stored.stored_name,
-            sha256=stored.sha256,
-            size_bytes=stored.size_bytes,
-            page_count=stored.page_count,
-            uploaded_by_id=ctx.user.id,
-        )
-    )
-    try:
-        db.commit()
-    except IntegrityError as error:
-        db.rollback()
-        store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED)) from error
+    except DuplicateFileError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     refresh_status(db, score_set)
     flash(request, _("Datei hochgeladen."))
     return RedirectResponse(

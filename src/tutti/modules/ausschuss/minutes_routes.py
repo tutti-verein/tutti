@@ -17,14 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from tutti.access import GroupAccess
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
-from tutti.models import AttendanceStatus, CommitteeAttendance, ItemOutcome, MeetingStatus
+from tutti.models import AttendanceStatus, ItemOutcome, MeetingStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, RELEASE, CommitteeWriteAccess
 from tutti.modules.ausschuss.assembly_views import assembly_context_of
 from tutti.modules.ausschuss.bylaw_refs import BylawLinks
@@ -48,6 +47,7 @@ from tutti.modules.ausschuss.meetings import (
     ATTENDANCE_STATUS_LABELS,
     MEETING_STATUS_LABELS,
     MeetingValues,
+    find_attendance,
     remove_attendance,
     set_attendance,
     update_meeting,
@@ -63,6 +63,7 @@ from tutti.modules.ausschuss.project_link_views import links_for_page
 from tutti.modules.ausschuss.quorum_views import quorum_view
 from tutti.modules.ausschuss.setup_forms import parse_date, parse_time, parse_uuid, refuse
 from tutti.modules.ausschuss.templates import default_template
+from tutti.modules.ausschuss.visibility import next_open_item
 from tutti.modules.ausschuss.work_views import meeting_work
 from tutti.templating import templates
 
@@ -78,6 +79,7 @@ class ResultForm(BaseModel):
     result: str = ""
     outcome: str = ""
     version: str = ""
+    next: str = ""
 
 
 class AttendanceForm(BaseModel):
@@ -304,6 +306,11 @@ def save_result_route(
     if wants_json(request):
         return JSONResponse({"ok": True, "version": item.version, "outcome": item.outcome.value})
     flash(request, _("Ergebnis gespeichert."))
+    if form.next:
+        # Without JavaScript "Speichern und weiter" still moves on, to the next open item
+        following = next_open_item(db, meeting, item, ctx.can(CONFIDENTIAL))
+        anchor = f"#item-{following.id}" if following else "#abschluss"
+        target = minutes_path(ctx, meeting, anchor)
     return redirect_to(target)
 
 
@@ -335,7 +342,7 @@ def set_attendance_route(
         if form.status == REMOVE:
             if person.membership_id is None and person.name is None:
                 raise CommitteeError(_("Die Person fehlt."), "name")
-            entry = _find_entry(db, meeting, person)
+            entry = find_attendance(db, meeting, person.membership_id, person.name)
             if entry is not None:
                 remove_attendance(db, entry)
             result: dict = {"ok": True, "removed": True}
@@ -354,22 +361,6 @@ def set_attendance_route(
         return JSONResponse(result)
     flash(request, _("Teilnahme gespeichert."))
     return redirect_to(target)
-
-
-def _find_entry(db, meeting, person: Person) -> CommitteeAttendance | None:
-    """Finds the entry of a person on the attendance list.
-
-    :param db: Database session.
-    :param meeting: The meeting.
-    :param person: A member or a free name.
-    :return: The entry, ``None`` when the person is not on the list.
-    """
-    query = select(CommitteeAttendance).where(CommitteeAttendance.meeting_id == meeting.id)
-    if person.membership_id is not None:
-        query = query.where(CommitteeAttendance.membership_id == person.membership_id)
-    else:
-        query = query.where(CommitteeAttendance.name == person.name)
-    return db.scalar(query)
 
 
 @router.post("/meetings/{meeting_id}/minutes/header", response_model=None)

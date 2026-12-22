@@ -1,0 +1,375 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List of the people of the club (people_list in people_routes.py, #711): search and filters on top, then a
+   table from tablet width and a list on phones, then the pager. A plain GET form like the lists of the organisation
+   (_list_filter.html, static/js/list-filter.js marks pending changes). Receives ``ctx``, ``result`` (PeoplePage),
+   ``pages``, ``base``, ``url``/``sort_url`` (link builders that keep the filters), ``sort``, ``query``, ``chosen``
+   (ids of the filters), ``on``, ``active``, ``columns``/``shown`` (optional columns, chosen ones), ``page_sizes``,
+   ``statuses``, ``areas``, ``functions``, ``instruments``. With ``can_write`` the page head has "Mitglied anlegen"
+   and the dialog at the end: ``next_number``, ``status_choices``, ``default_status``, ``today`` and ``duplicates``
+   (people a refused entry named as possible duplicates, shown in the reopened dialog, #711). The bulk action
+   dialog (#712) also gets ``bulk_statuses`` and ``bulk_areas`` (all values, archived ones flagged: only "Beenden" offers
+   them) and ``return_to`` (path and query of the list, to lead back to it). ``custom_fields`` (the fields the viewer may see), ``field_choice`` (the
+   chosen one) and ``field_value`` belong to the filter by a custom field (#716, static/js/register-filter.js); a row carries ``row.photo``
+   (the picture this viewer gets) for the small portrait. ``former`` shows people who left or died as well (#724). ``unguarded`` is the filter "minors without a guardian" and
+   ``row.guardian_missing`` the badge of such a row (#716). #}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script><script src="{{ url_for('static', path='js/register-filter.js') }}" defer></script>{% if can_write %}<script src="{{ url_for('static', path='js/register-bulk.js') }}" defer></script>{% endif %}{% endblock %}
+{% macro choose(name, label, options, selected) %}
+<div class="col-6 col-md-3 col-lg-2">
+  <label class="form-label" for="people-{{ name }}">{{ label }}</label>
+  <select class="form-select" id="people-{{ name }}" name="{{ name }}">
+    <option value="">{{ _("Alle") }}</option>
+    {% for option in options %}
+    <option value="{{ option.id }}"{% if option.id == selected %} selected{% endif %}>{{ option.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+{% macro head(key, label) %}
+{% set own = sort.removeprefix("-") == key %}
+<th scope="col"{% if own %} aria-sort="{{ 'descending' if sort.startswith('-') else 'ascending' }}"{% endif %}>
+  <a href="{{ sort_url(key) }}">{{ label }}{% if own %} <i class="bi {{ 'bi-caret-down-fill' if sort.startswith('-') else 'bi-caret-up-fill' }}" aria-hidden="true"></i>{% endif %}</a>
+</th>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitglieder") }}</h1>
+    <p>{{ _("Die Kartei des Vereins am Stichtag %(day)s", day=on.strftime("%d.%m.%Y")) }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/lists"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Listen") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/sheets.pdf{{ '?' ~ request.url.query if request.url.query }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Stammblätter (PDF)") }}</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/lineup"><i class="bi bi-music-note-list" aria-hidden="true"></i> {{ _("Besetzung") }}</a>
+    {% if can_write %}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#create-modal"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Mitglied anlegen") }}</button>
+    {% endif %}
+  </div>
+</div>
+
+<form class="mb-3" method="get" action="{{ base }}" role="search" aria-label="{{ _('Filter') }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="people-search">{{ _("Suche nach Name, Nummer, Ort oder Telefon") }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="people-search" name="q" value="{{ query }}" maxlength="200" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    {{ choose("status", _("Status"), statuses, chosen.status) }}
+    {{ choose("area", _("Bereich"), areas, chosen.area) }}
+    {{ choose("function", _("Funktion"), functions, chosen.function) }}
+    {{ choose("instrument", _("Instrument"), instruments, chosen.instrument) }}
+    {% if custom_fields %}
+    <div class="col-6 col-md-4 col-lg-3">
+      <label class="form-label" for="people-field">{{ _("Eigenes Feld") }}</label>
+      <select class="form-select text-truncate" id="people-field" name="field" data-field-filter>
+        <option value="">{{ _("Kein Filter") }}</option>
+        {% for each in custom_fields %}<option value="{{ each.id }}"{% if field_choice and each.id == field_choice.id %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-4 col-lg-3">
+      <label class="form-label" for="people-field-value">{{ _("Wert") }}</label>
+      <input class="form-control" id="people-field-value" data-field-value="" disabled{% if field_choice %} hidden{% endif %}>
+      {% for each in custom_fields %}
+      {% set mine = field_choice and each.id == field_choice.id %}
+      {% if each.kind.value == "bool" %}
+      <select class="form-select" name="field_value" data-field-value="{{ each.id }}" aria-label="{{ _('Wert') }}"{% if not mine %} hidden disabled{% endif %}>
+        <option value="1"{% if mine and field_value == "1" %} selected{% endif %}>{{ _("ja") }}</option>
+        <option value="0"{% if mine and field_value == "0" %} selected{% endif %}>{{ _("nein") }}</option>
+      </select>
+      {% elif each.kind.value == "choice" %}
+      <select class="form-select" name="field_value" data-field-value="{{ each.id }}" aria-label="{{ _('Wert') }}"{% if not mine %} hidden disabled{% endif %}>
+        {% for option in each.choices %}<option value="{{ option }}"{% if mine and field_value == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input class="form-control" name="field_value" data-field-value="{{ each.id }}" type="{{ 'date' if each.kind.value == 'date' else 'text' }}"{% if each.kind.value == "number" %} inputmode="decimal"{% endif %} maxlength="500" value="{{ field_value if mine else '' }}" aria-label="{{ _('Wert') }}"{% if not mine %} hidden disabled{% endif %}>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="people-on">{{ _("Stichtag") }}</label>
+      <input class="form-control" type="date" id="people-on" name="on" value="{{ on.isoformat() }}">
+    </div>
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="people-sort">{{ _("Sortierung") }}</label>
+      <select class="form-select" id="people-sort" name="sort">
+        {% for key, label in [("number", _("Nummer")), ("name", _("Name")), ("status", _("Status")), ("city", _("Ort")), ("age", _("Alter"))] %}
+        <option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>
+        <option value="-{{ key }}"{% if sort == "-" ~ key %} selected{% endif %}>{{ label }} ↓</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3 col-lg-2">
+      <label class="form-label" for="people-per-page">{{ _("Einträge pro Seite") }}</label>
+      <select class="form-select" id="people-per-page" name="per_page">
+        {% for size in page_sizes %}<option value="{{ size }}"{% if size == result.per_page %} selected{% endif %}>{{ size }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="unguarded" id="people-unguarded" value="1"{% if unguarded %} checked{% endif %}>
+        <label class="form-check-label" for="people-unguarded">{{ _("Nur Minderjährige ohne Erziehungsberechtigte") }}</label>
+      </div>
+    </div>
+    <div class="col-12">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="former" id="people-former" value="1"{% if former %} checked{% endif %}>
+        <label class="form-check-label" for="people-former">{{ _("Auch Ausgetretene und Verstorbene zeigen") }}</label>
+      </div>
+    </div>
+    <div class="col-12">
+      <fieldset>
+        <legend class="form-label nw-legend-label">{{ _("Spalten") }}</legend>
+        <div class="nw-checks-inline">
+          {% for key, label in columns.items() %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="cols" id="people-col-{{ key }}" value="{{ key }}"{% if key in shown %} checked{% endif %}>
+            <label class="form-check-label" for="people-col-{{ key }}">{{ label }}</label>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+    </div>
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+      {% if active %}<a class="btn btn-outline-secondary" href="{{ base }}"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+    </div>
+  </div>
+</form>
+
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Person", "%(num)s Personen", result.total) }}</p>
+{% if result.rows %}
+{% if can_write %}
+{# Bulk action (#712): the boxes of the rows belong to the form of the dialog (form="bulk-form"), register-bulk.js counts them #}
+<div class="nw-bulk-bar" data-bulk-bar>
+  <label class="nw-list-filter-check"><input class="form-check-input" type="checkbox" data-bulk-all> {{ _("Alle auswählen") }}</label>
+  <span class="nw-count" data-bulk-count data-text="{{ _('{n} ausgewählt') }}" aria-live="polite"></span>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bulk-open data-bs-toggle="modal" data-bs-target="#bulk-modal" disabled><i class="bi bi-ui-checks" aria-hidden="true"></i> {{ _("Sammelaktion") }}</button>
+  </div>
+</div>
+{% endif %}
+<div class="nw-table d-none d-md-block">
+  <table class="table mb-0">
+    <thead>
+      <tr>
+        {% if can_write %}<th scope="col" class="nw-pick-col"><span class="visually-hidden">{{ _("Auswahl") }}</span></th>{% endif %}
+        {{ head("number", _("Nummer")) }}
+        {{ head("name", _("Name")) }}
+        {% if "status" in shown %}{{ head("status", _("Status")) }}{% endif %}
+        {% if "areas" in shown %}<th scope="col">{{ _("Bereiche") }}</th>{% endif %}
+        {% if "city" in shown %}{{ head("city", _("Ort")) }}{% endif %}
+        {% if "age" in shown %}{{ head("age", _("Alter")) }}{% endif %}
+        {% if "birthday" in shown %}<th scope="col">{{ _("Geburtstag") }}</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in result.rows %}
+      {% set person = row.person %}
+      <tr>
+        {% if can_write %}<td class="nw-pick-col"><input class="form-check-input" type="checkbox" name="person_id" value="{{ person.id }}" form="bulk-form" aria-label="{{ _('%(name)s auswählen', name=person.first_name ~ ' ' ~ person.last_name) }}"></td>{% endif %}
+        <td class="text-nowrap">{{ person.member_number }}</td>
+        <td class="nw-name-col"><div class="d-flex flex-wrap align-items-center gap-1">{% if row.photo %}<img class="nw-avatar me-1" src="{{ base }}/{{ person.id }}/photo?v={{ row.photo.version }}" alt="" width="34" height="34" loading="lazy">{% else %}<span class="nw-avatar me-1" aria-hidden="true">{{ initials(person.first_name ~ " " ~ person.last_name) }}</span>{% endif %}<a href="{{ base }}/{{ person.id }}">{{ person.first_name }} {{ person.last_name }}</a>{% if row.guardian_missing %}<span class="w-100"></span><span class="nw-badge nw-badge-warn" title="{{ _('Minderjährig, ohne Erziehungsberechtigte') }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("ohne Erziehungsberechtigte") }}</span>{% endif %}</div></td>
+        {% if "status" in shown %}<td>{% if row.main_status %}<span class="nw-badge nw-badge-accent">{{ row.main_status.name }}</span>{% endif %}</td>{% endif %}
+        {% if "areas" in shown %}<td>{{ row.areas | map(attribute="name") | join(", ") }}</td>{% endif %}
+        {% if "city" in shown %}<td>{{ person.city }}</td>{% endif %}
+        {% if "age" in shown %}<td class="text-nowrap">{{ row.age if row.age is not none }}</td>{% endif %}
+        {# Only with the consent "Geburtstag in Listen" (#715): row.birthday is empty without it #}
+        {% if "birthday" in shown %}<td class="text-nowrap">{{ row.birthday.strftime("%d.%m.") if row.birthday }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-md-none">
+  {% for row in result.rows %}
+  {% set person = row.person %}
+  <li{% if can_write %} class="nw-list-pick"{% endif %}>
+    {% if can_write %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="person_id" value="{{ person.id }}" form="bulk-form" aria-label="{{ _('%(name)s auswählen', name=person.first_name ~ ' ' ~ person.last_name) }}"></label>{% endif %}
+    <a href="{{ base }}/{{ person.id }}">
+      {% if row.photo %}<img class="nw-avatar" src="{{ base }}/{{ person.id }}/photo?v={{ row.photo.version }}" alt="" width="34" height="34" loading="lazy">{% else %}<span class="nw-avatar" aria-hidden="true">{{ initials(person.first_name ~ " " ~ person.last_name) }}</span>{% endif %}
+      <span class="nw-grow">
+        <strong>{{ person.first_name }} {{ person.last_name }}</strong>
+        {% set details = ["#" ~ person.member_number] %}
+        {% if "city" in shown and person.city %}{% set _unused = details.append(person.city) %}{% endif %}
+        {% if "age" in shown and row.age is not none %}{% set _unused = details.append(_("%(age)s Jahre", age=row.age)) %}{% endif %}
+        {% if "areas" in shown and row.areas %}{% set _unused = details.append(row.areas | map(attribute="name") | join(", ")) %}{% endif %}
+        {% if "birthday" in shown and row.birthday %}{% set _unused = details.append(_("Geburtstag %(date)s", date=row.birthday.strftime("%d.%m."))) %}{% endif %}
+        <small>{{ details | join(" · ") }}</small>
+        {# Badges in their own line below the name, wrapping, so they never cover the name #}
+        {% if ("status" in shown and row.main_status) or row.guardian_missing %}<span class="nw-list-badges nw-list-badges-below">{% if "status" in shown and row.main_status %}<span class="nw-badge nw-badge-accent">{{ row.main_status.name }}</span>{% endif %}{% if row.guardian_missing %}<span class="nw-badge nw-badge-warn" title="{{ _('Minderjährig, ohne Erziehungsberechtigte') }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("ohne Erziehungsberechtigte") }}</span>{% endif %}</span>{% endif %}
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{{ _("Keine Mitglieder gefunden.") }}</strong>
+  {% if active %}
+  <p>{{ _("Probiere einen anderen Suchbegriff, einen anderen Stichtag oder setze die Filter zurück.") }}</p>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Filter zurücksetzen") }}</a>
+  </div>
+  {% else %}
+  <p>{{ _("Sobald Mitglieder erfasst sind, stehen sie hier.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _('Seiten') }}">
+  {% if result.page > 1 %}
+  <a class="btn btn-outline-secondary" href="{{ url(page=1) }}" aria-label="{{ _('Erste Seite') }}"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ url(page=result.page - 1) }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
+  {% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(total)s", page=result.page, total=pages) }}</span>
+  {% if result.page < pages %}
+  <a class="btn btn-outline-secondary" href="{{ url(page=result.page + 1) }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ url(page=pages) }}" aria-label="{{ _('Letzte Seite') }}"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  {% endif %}
+</nav>
+{% endif %}
+{% if can_write %}
+<div class="modal fade" id="create-modal" tabindex="-1" aria-labelledby="create-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="create-title">{{ _("Mitglied anlegen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-member_number">{{ _("Mitgliedsnummer") }}</label>
+            <input class="form-control" id="new-member_number" name="member_number" value="{{ next_number }}" maxlength="32" autofocus>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-salutation">{{ _("Anrede") }}</label>
+            <input class="form-control" id="new-salutation" name="salutation" maxlength="64">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-first_name">{{ _("Vorname") }}</label>
+            <input class="form-control" id="new-first_name" name="first_name" maxlength="120">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-last_name">{{ _("Nachname") }}</label>
+            <input class="form-control" id="new-last_name" name="last_name" maxlength="120">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-birth_date">{{ _("Geburtsdatum") }}</label>
+            <input class="form-control" type="date" id="new-birth_date" name="birth_date" max="{{ today.isoformat() }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="new-street">{{ _("Straße") }}</label>
+            <input class="form-control" id="new-street" name="street" maxlength="200">
+          </div>
+          <div class="col-5 col-sm-4">
+            <label class="form-label" for="new-postal_code">{{ _("Postleitzahl") }}</label>
+            <input class="form-control" id="new-postal_code" name="postal_code" maxlength="32">
+          </div>
+          <div class="col-7 col-sm-8">
+            <label class="form-label" for="new-city">{{ _("Ort") }}</label>
+            <input class="form-control" id="new-city" name="city" maxlength="120">
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-status_id">{{ _("Startstatus") }}</label>
+            <select class="form-select" id="new-status_id" name="status_id">
+              <option value="">{{ _("Kein Status") }}</option>
+              {% for option in status_choices %}<option value="{{ option.id }}"{% if option.id == default_status %} selected{% endif %}>{{ option.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="new-status_from">{{ _("Status ab") }}</label>
+            <input class="form-control" type="date" id="new-status_from" name="status_from" value="{{ today.isoformat() }}">
+          </div>
+          {% if duplicates %}
+          <div class="col-12">
+            <div class="alert alert-warning mb-2">
+              <p class="mb-1">{{ _("Diese Personen haben denselben Namen und dasselbe Geburtsdatum:") }}</p>
+              <ul class="mb-0">
+                {% for other in duplicates %}
+                <li><a href="{{ base }}/{{ other.id }}">{{ other.first_name }} {{ other.last_name }} ({{ _("Nr. %(number)s", number=other.member_number) }})</a></li>
+                {% endfor %}
+              </ul>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="new-confirm_duplicate" name="confirm_duplicate" value="1">
+              <label class="form-check-label" for="new-confirm_duplicate">{{ _("Trotzdem anlegen") }}</label>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% if can_write %}
+<div class="modal fade" id="bulk-modal" tabindex="-1" aria-labelledby="bulk-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" id="bulk-form" method="post" action="/g/{{ ctx.group.slug }}/register/bulk">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="bulk-title">{{ _("Sammelaktion") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{{ _("Gilt für die ausgewählten Personen dieser Seite. Wer den Wert schon hat (Zuweisen) oder nicht hat (Beenden), wird übersprungen.") }}</p>
+        <div class="row g-3">
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="bulk-action">{{ _("Aktion") }}</label>
+            <select class="form-select" id="bulk-action" name="action" data-bulk-action autofocus>
+              <option value="assign">{{ _("Zuweisen") }}</option>
+              <option value="end">{{ _("Beenden") }}</option>
+            </select>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="bulk-kind">{{ _("Art") }}</label>
+            <select class="form-select" id="bulk-kind" name="kind" data-bulk-kind>
+              <option value="status">{{ _("Status") }}</option>
+              <option value="areas">{{ _("Bereich") }}</option>
+            </select>
+          </div>
+          <div class="col-12" data-bulk-value="status">
+            <label class="form-label" for="bulk-status_value">{{ _("Status") }}</label>
+            <select class="form-select" id="bulk-status_value" name="status_value" required>
+              <option value="">{{ _("Bitte wählen") }}</option>
+              {% for option in bulk_statuses %}<option value="{{ option.id }}"{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12" data-bulk-value="areas" hidden>
+            <label class="form-label" for="bulk-areas_value">{{ _("Bereich") }}</label>
+            <select class="form-select" id="bulk-areas_value" name="areas_value" required disabled>
+              <option value="">{{ _("Bitte wählen") }}</option>
+              {% for option in bulk_areas %}<option value="{{ option.id }}"{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label" for="bulk-day"><span data-bulk-day-assign>{{ _("Gilt ab") }}</span><span data-bulk-day-end hidden>{{ _("Letzter Tag") }}</span></label>
+            <input class="form-control" type="date" id="bulk-day" name="day" value="{{ today.isoformat() }}">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Ausführen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

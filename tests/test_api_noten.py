@@ -460,6 +460,15 @@ def test_setlist_list_and_detail_with_rows(
     assert detail["rows"][1]["score_set_id"] == str(first.id)
     assert detail["total_duration_seconds"] == 150
     assert detail["missing_durations"] == 1
+    assert detail["sections"] == [
+        {
+            "row_index": 0,
+            "text": "Pause",
+            "piece_count": 2,
+            "duration_seconds": 150,
+            "missing_durations": 1,
+        }
+    ]
 
 
 def test_editor_builds_a_setlist_and_plays_it(

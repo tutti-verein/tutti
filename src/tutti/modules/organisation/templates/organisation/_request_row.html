@@ -13,7 +13,7 @@
       <strong>{% if person %}<a href="{{ helpers_base }}/{{ person.id }}">{{ row.name }}</a>{% else %}<span class="nw-muted">{{ row.name }}</span>{% endif %}</strong>
       <small class="d-block">
         {% if person and person.circle %}<span class="nw-badge nw-badge-muted">{{ person.circle }}</span>{% endif %}
-        {% if person and person.phone %}<a href="tel:{{ person.phone|replace(' ', '') }}">{{ person.phone }}</a>{% endif %}
+        {% if person and row.person.phone %}<a href="tel:{{ row.person.phone|replace(' ', '') }}">{{ row.person.phone }}</a>{% endif %}
         {% if person and person.affiliation %} · {{ person.affiliation }}{% endif %}
       </small>
       <small class="d-block nw-muted">

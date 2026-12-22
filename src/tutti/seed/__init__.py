@@ -22,6 +22,8 @@ Musterhausen, each with every module switched on and a little of everything the 
   hint (#445); in Musterhausen a project in draft (#442),
 - ``ausschuss``: a committee with seats, rubrics, a template, two closed, a running and a planned
   meeting with decisions, tasks and topics (#592),
+- ``mitglieder``: the card index of the club (#709), written once for the account: twelve invented
+  people with running and ended statuses, areas, functions, instruments and contacts,
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
 - ``figures``: eight weeks of statistics.
 
@@ -74,6 +76,19 @@ from tutti.seed.loans import (
     seed_slip_signatures,
 )
 from tutti.seed.members import seed_members
+from tutti.seed.mitglieder import (
+    seed_register,
+    seed_register_bank_log,
+    seed_register_extras,
+    seed_register_fees,
+    seed_register_helpers,
+    seed_register_honours,
+    seed_register_loans,
+    seed_register_qualifications,
+    seed_register_relations,
+    seed_register_retention,
+    seed_register_start,
+)
 from tutti.seed.noten import (
     PIECES,
     ensure_pieces,
@@ -168,6 +183,18 @@ def seed_groups(
         pieces_of_group = pieces[slug in ENGLISH_GROUPS]
         created.append(seed_group(db, settings, slug, name, pieces_of_group, number))
     by_slug = {group.slug: group for group in db.scalars(select(Group))}
+    # One card index per club, after all groups exist: its areas are the groups of the account
+    seed_register(db, default_account(db))
+    seed_register_extras(db, settings, default_account(db))
+    seed_register_relations(db, default_account(db))
+    seed_register_honours(db, default_account(db))
+    seed_register_qualifications(db, default_account(db))
+    seed_register_fees(db, settings, default_account(db))
+    seed_register_helpers(db, default_account(db))
+    seed_register_loans(db, default_account(db))
+    seed_register_retention(db, default_account(db))
+    seed_register_bank_log(db, default_account(db))
+    seed_register_start(db, default_account(db))
     owner, recipient = (by_slug.get(slug) for slug in SHARE)
     if owner in created and recipient is not None:
         seed_share(db, owner, recipient)

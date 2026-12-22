@@ -138,3 +138,45 @@ Gegenstand und Werte aus den `data-*` des Knopfs, `return_to` für das Wiederöf
 ## Zwischenspeicher für Oberfläche und Dateien
 
 `src/tutti/static_assets.py` (#679). `url_for('static', path=…)` hängt in jedem Template automatisch `?v=<Hash>` an (kurzer SHA-256 des Inhalts, je Pfad gemerkt und bei geänderter Datei neu berechnet), Templates bauen keine `/static/`-Adressen von Hand (`tests/test_static_cache.py`). `VersionedStaticFiles` antwortet mit passendem Hash `public, max-age=31536000, immutable`, sonst `no-cache`, auch bei `304`. `HtmlCacheMiddleware` setzt auf HTML-Antworten ohne eigenes `Cache-Control` `no-cache`. Erzeugte Antworten in `ui.py` (`/theme`, `/manifest`) haben keine Version in der Adresse und nutzen deshalb `no-cache` mit `ETag` statt `max-age`. Schriften in `fonts.css` und die Bootstrap Icons werden nicht umgeschrieben und bei jeder Nutzung per `304` geprüft. Hinweise für Proxy und CDN stehen in [betrieb.md](../betrieb.md).
+
+## API-Parität der Web-Aktionen
+
+Entscheidung vom 16.12.2026 („Weg C“, Meilenstein „API-Parität“, #917): Was die Oberfläche ändern kann, kann auch die
+API. Die Oberfläche bleibt serverseitig gerendert (Jinja, htmx) und ruft die API nicht selbst auf. Beide rufen dieselbe
+Funktion im Fachmodul.
+
+- **Regel:** Eine neue schreibende Web-Aktion (`POST` der Oberfläche) kommt nur zusammen mit ihrer API-Route in
+  denselben PR. Abfragen und Regeln stehen im Fachmodul, die Web-Route liest das Formular, ruft die Funktion und rendert.
+  Fehlt die Funktion, wird sie aus der Web-Route dorthin verschoben.
+- **Test:** `tests/test_web_api_parity.py` liest alle `POST`-Routen der Oberfläche (auch aus eingebundenen Routern) und
+  verlangt für jede genau einen Eintrag:
+  - `COVERED`: Web-Route → API-Methode und -Pfad (der Test prüft, dass die API-Route existiert). Die API ändert ein
+    Objekt oft ganz (`PATCH`, `PUT` mit der ganzen Gliederung), wo die Oberfläche eine Route je Feld, Schritt oder
+    Eintrag hat. Dann zeigen mehrere Web-Routen auf dieselbe API-Route.
+  - `EXCEPTIONS` mit Grund: Sitzung und Anmeldung, Werkszustand, Testmail, Zwischenschritte eines Assistenten, den die
+    API in einem Aufruf erledigt (Vorschau, Prüfung der Zuordnung), Druckblätter von Daten, die die API als JSON
+    gibt, und die Bestätigung des Zugangslinks nach der Anmeldung (#960).
+  - `KNOWN_GAPS`: echte Lücke, nach Bereich gruppiert mit dem Issue, das sie schließt. Die Tabelle schrumpft nur
+    (`MAX_KNOWN_GAPS`), ein veralteter Eintrag lässt den Test scheitern, neue Routen kommen nie hierher.
+- **Inventur vom 18.12.2026:** Von 405 Web-Aktionen haben 392 eine API-Route, 13 sind Ausnahmen, keine ist eine
+  Lücke. Der Vergleich der Pfade überzählt stark, weil die API anders benennt und Objekte ganz ändert. Die
+  Zuordnung entstand deshalb aus den aufgerufenen Funktionen der Fachmodule und den Eingabemodellen der API.
+- **Fachlogik im Fachmodul (#929):** Regeln und Änderungen stehen im Fachmodul, die Web-Route liest das Formular, ruft die
+  Funktion, übersetzt deren Fehler in die Antwort und rendert. Stand 19.12.2026: Notensatz löschen
+  (`catalog/service.remove_score_set`, Sperre durch Setlisten und Ausleihe) und Datei hochladen
+  (`scores/service.add_score_file`, Speicherplatz, PDF-Prüfung, Dublette) liegen im Fachmodul statt doppelt in Web und
+  API; ebenso die Suche nach dem Tagesordnungspunkt für „Aufgabe daraus“ (`ausschuss/tasks.appointments_item_id`), der
+  Eintrag auf der Teilnehmerliste (`ausschuss/meetings.find_attendance`), die Prüfung einer Ausleihe aus der Adresse
+  (`loans/service.open_loan_by_id`) und das Laden einer Mitgliedschaft der Gruppe (`groups/membership.membership_of_group`).
+  Geblieben sind `select(`-Abfragen, die nur Daten für die Anzeige zusammenstellen (Listen, Auswahlfelder, Namen zu
+  Ids); eine Abfrage mit Regel gehört ins Fachmodul.
+- **Lesende Seiten (#928):** `tests/test_web_api_parity_get.py` ordnet jede `GET`-Route der Oberfläche ebenso ein.
+  - `COVERED`: Seite → API-`GET`, der dieselben Daten liefert (eine Liste und ihr Fragment, eine Seite und ihr
+    Download teilen sich eine API-Route).
+  - `EXCEPTIONS` mit Grund (`REASONS` im Test): Formulare und Bestätigungsseiten, htmx-Fragmente eines Formulars,
+    Navigation, Dateien des Designs (Stylesheet, Logo, Avatar, Manifest), Anmeldung, Betrieb (`/health`, `/metrics`),
+    Kalender-Feed, öffentliche Setlist-Ansicht, Druckansichten und Exportdateien von Daten, die die API als JSON gibt.
+  - `KNOWN_GAPS`: Seite mit Daten, die die API nicht liefert, je Bereich mit Issue (#969 Startseiten und Kalender,
+    #970 Verwaltung der Instanz, #971 Einladung und Protokoll der Mitgliederversammlung). Die Tabelle schrumpft nur.
+  - Inventur vom 19.12.2026: Von 314 Web-Seiten haben 189 eine API-Route, 111 sind Ausnahmen, 14 sind Lücken. Keine
+    Felder nur für die Darstellung (Farben, Texte der Oberfläche) und kein HTML in der API.

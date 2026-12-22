@@ -1,0 +1,145 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialogs of the section "Beiträge und Bankdaten" (#719), only included with the fees right and to whoever may edit:
+   "Beitrag hinzufügen", one "bearbeiten" and one "entfernen" per fee and "Bankdaten". Receives ``person``, ``base``,
+   ``fee_rows``, ``fee_choices`` (kinds to pick, not archived), ``bank``, ``bank_available``, ``method_labels`` and
+   ``today``. The IBAN field is always empty: a new value replaces the stored one, an empty field keeps it. A refused
+   entry opens the dialog again (modal-retry.js). #}
+{% macro fee_fields(prefix, row) %}
+{% set entry = row.entry if row else none %}
+<label class="form-label" for="{{ prefix }}-kind">{{ _("Beitragsart") }}</label>
+<select class="form-select" id="{{ prefix }}-kind" name="fee_kind_id" required>
+  {% if not entry %}<option value="">{{ _("Bitte wählen") }}</option>{% endif %}
+  {% for kind in fee_choices %}<option value="{{ kind.id }}"{% if entry and entry.fee_kind_id == kind.id %} selected{% endif %}>{{ kind.name }} ({{ ("%.2f" | format(kind.amount)).replace(".", ",") }} €)</option>{% endfor %}
+  {% if entry and row.kind.archived %}<option value="{{ row.kind.id }}" selected>{{ row.kind.name }} ({{ _("archiviert") }})</option>{% endif %}
+</select>
+<div class="row g-2 mt-0">
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-from">{{ _("Von") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-from" name="valid_from" required value="{{ entry.valid_from.isoformat() if entry else today.isoformat() }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label mt-3" for="{{ prefix }}-to">{{ _("Bis") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-to" name="valid_to" value="{{ entry.valid_to.isoformat() if entry and entry.valid_to else '' }}">
+  </div>
+</div>
+<label class="form-label mt-3" for="{{ prefix }}-amount">{{ _("Abweichender Betrag (€)") }}</label>
+<input class="form-control" id="{{ prefix }}-amount" name="amount" inputmode="decimal" maxlength="10" value="{{ ('%.2f' | format(entry.amount)).replace('.', ',') if entry and entry.amount is not none else '' }}">
+<div class="form-text">{{ _("Leer: der Betrag der Beitragsart.") }}</div>
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-exempt" name="exempt" value="1"{% if entry and entry.exempt %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-exempt">{{ _("Beitragsfrei (zum Beispiel Ehrenmitglied)") }}</label>
+</div>
+<label class="form-label mt-3" for="{{ prefix }}-payer">{{ _("Zahlt für die Familie (Mitgliedsnummer)") }}</label>
+<input class="form-control" id="{{ prefix }}-payer" name="payer_number" maxlength="40" value="{{ row.payer.member_number if row and row.payer else '' }}">
+<div class="form-text">{{ _("Nur beim Familienbeitrag: die Person, die für diese Person zahlt. Leer: sie zahlt selbst.") }}</div>
+<label class="form-label mt-3" for="{{ prefix }}-remark">{{ _("Bemerkung") }}</label>
+<input class="form-control" id="{{ prefix }}-remark" name="remark" maxlength="255" value="{{ entry.remark if entry else '' }}">
+{% endmacro %}
+
+<div class="modal fade" id="fee-add-modal" tabindex="-1" aria-labelledby="fee-add-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/fees">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="fee-add-title">{{ _("Beitrag hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fee_fields("fee-add", none) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for row in fee_rows %}
+{% set entry = row.entry %}
+<div class="modal fade" id="fee-edit-{{ entry.id }}" tabindex="-1" aria-labelledby="fee-edit-title-{{ entry.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/fees/{{ entry.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="fee-edit-title-{{ entry.id }}">{{ _("Beitrag bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">{{ fee_fields("fee-edit-" ~ entry.id, row) }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="fee-delete-{{ entry.id }}" tabindex="-1" aria-labelledby="fee-delete-title-{{ entry.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/fees/{{ entry.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="fee-delete-title-{{ entry.id }}">{{ _("Beitrag entfernen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0">{{ _("„%(name)s“ von dieser Person entfernen?", name=row.kind.name) }}</p></div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Entfernen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+
+<div class="modal fade" id="bank-modal" tabindex="-1" aria-labelledby="bank-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/bank" autocomplete="off">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="bank-title">{{ _("Bankdaten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="bank-method">{{ _("Zahlungsart") }}</label>
+        <select class="form-select" id="bank-method" name="payment_method">
+          {% for key, label in method_labels.items() %}<option value="{{ key.value }}"{% if (bank.payment_method if bank else none) == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label class="form-label mt-3" for="bank-iban">{{ _("IBAN") }}</label>
+        <input class="form-control" id="bank-iban" name="iban" maxlength="50" autocomplete="off" spellcheck="false"{% if not bank_available %} disabled{% endif %} placeholder="{{ bank.iban_hint if bank and bank.iban_token else 'DE00 0000 0000 0000 0000 00' }}">
+        <div class="form-text">{{ _("Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen.") }}</div>
+        {% if bank and bank.iban_token and bank_available %}
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="bank-clear" name="clear_iban" value="1">
+          <label class="form-check-label" for="bank-clear">{{ _("Gespeicherte IBAN entfernen") }}</label>
+        </div>
+        {% endif %}
+        <label class="form-label mt-3" for="bank-bic">{{ _("BIC (optional)") }}</label>
+        <input class="form-control" id="bank-bic" name="bic" maxlength="20" value="{{ bank.bic if bank else '' }}">
+        <label class="form-label mt-3" for="bank-holder">{{ _("Kontoinhaber") }}</label>
+        <input class="form-control" id="bank-holder" name="holder_name" maxlength="100" value="{{ bank.holder_name if bank else '' }}">
+        <label class="form-label mt-3" for="bank-holder-number">{{ _("Kontoinhaber ist Person Nr. (optional)") }}</label>
+        <input class="form-control" id="bank-holder-number" name="holder_number" maxlength="40" value="{{ holder.member_number if holder else '' }}">
+        <label class="form-label mt-3" for="bank-reference">{{ _("Mandatsreferenz") }}</label>
+        <input class="form-control" id="bank-reference" name="mandate_reference" maxlength="35" value="{{ bank.mandate_reference if bank and bank.mandate_reference else '' }}">
+        <div class="form-text">{{ _("Leer: wird aus der Mitgliedsnummer gebildet, sobald ein Mandatsdatum steht.") }}</div>
+        <div class="row g-2 mt-0">
+          <div class="col-12 col-sm-4">
+            <label class="form-label mt-3" for="bank-mandate-date">{{ _("Mandat unterschrieben") }}</label>
+            <input class="form-control" type="date" id="bank-mandate-date" name="mandate_date" value="{{ bank.mandate_date.isoformat() if bank and bank.mandate_date else '' }}">
+          </div>
+          <div class="col-6 col-sm-4">
+            <label class="form-label mt-3" for="bank-first">{{ _("Erstmals benutzt") }}</label>
+            <input class="form-control" type="date" id="bank-first" name="mandate_first_used" value="{{ bank.mandate_first_used.isoformat() if bank and bank.mandate_first_used else '' }}">
+          </div>
+          <div class="col-6 col-sm-4">
+            <label class="form-label mt-3" for="bank-last">{{ _("Zuletzt benutzt") }}</label>
+            <input class="form-control" type="date" id="bank-last" name="mandate_last_used" value="{{ bank.mandate_last_used.isoformat() if bank and bank.mandate_last_used else '' }}">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer nw-actions">
+        {% if bank %}<button type="submit" class="btn btn-outline-danger me-auto" formaction="{{ base }}/{{ person.id }}/bank/delete" formnovalidate data-nw-no-retry>{{ _("Alle Bankdaten entfernen") }}</button>{% endif %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

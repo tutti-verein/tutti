@@ -48,6 +48,8 @@ Five kinds of users, chosen on the command line by class name:
   and their API lists (#593), the pages "Termine" and "Geburtstage" and their API lists (#596),
   its own tasks and the shared list "Alle meine Aufgaben" (#597), the overview and the search of
   the minutes through the API with changing words, one with a typo and one for a year (#600).
+  It also opens the start page and the info route of the member records (#708), which the
+  committee role may read.
 - ``LoginStorm`` only logs in, again and again, for the login peak of #143 (around 300 logins a
   minute with five users and the default pacing of one second).
 
@@ -1298,6 +1300,8 @@ class CommitteeMember(WebUser):
     token = ""
     # Cursor of the offline sync of the committee (#601); ``None`` makes the next call a full sync
     committee_cursor: str | None = None
+    # Cursor of the offline sync of the member records (#726)
+    register_cursor: str | None = None
 
     def choose(self) -> dict:
         """Picks a user with the committee role.
@@ -1324,6 +1328,336 @@ class CommitteeMember(WebUser):
             headers={"Authorization": f"Bearer {self.token}"},
             name="/api/v1/g/[slug]/committee",
         )
+
+    @task(1)
+    def register_page(self) -> None:
+        """Opens the start page of the member records (#708); the committee role may read them."""
+        self.page(f"/g/{self.slug}/register", name="/g/[slug]/register")
+
+    @task(1)
+    def register_upcoming_and_lists(self) -> None:
+        """Reads what is coming up and the association report through the API (#727).
+
+        Both build their answer from the whole card index of the club, like the pages do.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        self.client.get(
+            f"{base}/upcoming", headers=headers, name="/api/v1/g/[slug]/register/upcoming"
+        )
+        self.client.get(
+            f"{base}/lists/report", headers=headers, name="/api/v1/g/[slug]/register/lists/[kind]"
+        )
+
+    @task(1)
+    def register_sync(self) -> None:
+        """Syncs the member records for the app: in full, then the delta by cursor (#726)."""
+        self.register_cursor = sync_pages(
+            self.client,
+            f"/api/v1/g/{self.slug}/register/sync",
+            "/api/v1/g/[slug]/register/sync",
+            self.token,
+            self.register_cursor,
+        )
+
+    @task(1)
+    def register_honours(self) -> None:
+        """Opens the page of the honours falling due, reads the same through the API and the
+        honours of the first person, and fetches the order list and the speech notes (#717).
+
+        The due list computes the years of every person of the club in a few queries, the PDF
+        draws one block per person; nothing is written.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        self.page(f"/g/{self.slug}/register/honours", name="/g/[slug]/register/honours")
+        self.client.get(
+            f"{base}/honours/due", headers=headers, name="/api/v1/g/[slug]/register/honours/due"
+        )
+        self.client.get(
+            f"{base}/honour-catalog",
+            headers=headers,
+            name="/api/v1/g/[slug]/register/honour-catalog",
+        )
+        self.page(
+            f"/g/{self.slug}/register/honours/due.csv", name="/g/[slug]/register/honours/due.csv"
+        )
+        self.page(
+            f"/g/{self.slug}/register/honours/laudatio.pdf",
+            name="/g/[slug]/register/honours/laudatio.pdf",
+        )
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name", "per_page": 25},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = people.json().get("people", []) if people.ok else []
+        if rows:
+            self.client.get(
+                f"{base}/people/{rows[0]['id']}/honours",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people/[person_id]/honours",
+            )
+
+    @task(1)
+    def register_qualifications(self) -> None:
+        """Opens the overview of the qualifications (page and API, with the expiring filter) and
+        the qualifications and teacher data of the first person (#718); nothing is written."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        self.page(
+            f"/g/{self.slug}/register/qualifications", name="/g/[slug]/register/qualifications"
+        )
+        self.client.get(
+            f"{base}/qualifications",
+            params={"state": "expiring"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/qualifications",
+        )
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name", "per_page": 25},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = people.json().get("people", []) if people.ok else []
+        if rows:
+            for part in ("qualifications", "teacher"):
+                self.client.get(
+                    f"{base}/people/{rows[0]['id']}/{part}",
+                    headers=headers,
+                    name=f"/api/v1/g/[slug]/register/people/[person_id]/{part}",
+                )
+
+    @task(1)
+    def register_info(self) -> None:
+        """Reads the info route of the member records through the API (#708)."""
+        self.client.get(
+            f"/api/v1/g/{self.slug}/register",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/register",
+        )
+
+    @task(1)
+    def register_values(self) -> None:
+        """Reads the value lists of the member records through the API (#710)."""
+        self.client.get(
+            f"/api/v1/g/{self.slug}/register/values",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/register/values",
+        )
+
+    @task(2)
+    def register_people(self) -> None:
+        """Lists the people of the card index and opens the master sheet of the first one (#711)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register/people"
+        response = self.client.get(
+            base,
+            params={"q": "a", "sort": "name"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = response.json().get("people", []) if response.ok else []
+        if rows:
+            self.client.get(
+                f"{base}/{rows[0]['id']}",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people/[person_id]",
+            )
+
+    @task(1)
+    def register_user_candidates(self) -> None:
+        """Lists the logins a person may be linked to and reads a sheet with its login state (#713).
+
+        Both routes need ``mitglieder.bearbeiten``, which the committee role may lack; the refusal
+        (403 or 404) of the club's own route counts as the expected answer, not as a failure.
+        Nothing is written: creating a link or linking a login would change the seeded data.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        with self.client.get(
+            f"{base}/users",
+            params={"q": "a"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/users",
+            catch_response=True,
+        ) as response:
+            if response.status_code in (200, 403, 404):
+                response.success()
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = people.json().get("people", []) if people.ok else []
+        if rows:
+            self.client.get(
+                f"{base}/people/{rows[-1]['id']}",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people/[person_id]",
+            )
+
+    @task(1)
+    def register_person_sheet(self) -> None:
+        """Opens the master sheet of a person as a page and tries a bulk action as a dry run (#712).
+
+        The page loads the four histories, the time line and (with the right to edit) the dialogs.
+        The bulk call uses ``dry_run`` so the load test never changes data; it needs
+        ``mitglieder.bearbeiten``, which the committee role may lack, so the refusal (404) of the
+        club's own route counts as the expected answer and not as a failure.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = people.json().get("people", []) if people.ok else []
+        if not rows:
+            return
+        self.page(
+            f"/g/{self.slug}/register/people/{rows[0]['id']}",
+            name="/g/[slug]/register/people/[person_id]",
+        )
+        values = self.client.get(
+            f"{base}/values",
+            params={"kind": "status"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/values",
+        )
+        statuses = [v for v in values.json() if not v["archived"]] if values.ok else []
+        if not statuses:
+            return
+        with self.client.post(
+            f"{base}/bulk-periods",
+            json={
+                "action": "assign",
+                "kind": "status",
+                "person_ids": [row["id"] for row in rows[:20]],
+                "value_id": statuses[0]["id"],
+                "dry_run": True,
+            },
+            headers=headers,
+            name="/api/v1/g/[slug]/register/bulk-periods",
+            catch_response=True,
+        ) as response:
+            if response.status_code in (200, 404):
+                response.success()
+
+    @task(1)
+    def register_own_and_changes(self) -> None:
+        """Opens "Meine Daten" and the list "Geänderte Daten" as page and through the API (#715).
+
+        The own sheet needs a login linked to a person and the notices need
+        ``mitglieder.bearbeiten``; the committee role may lack either, so the refusal (403 or 404)
+        of the club's own routes counts as the expected answer, not as a failure. Nothing is
+        written, so the seeded data stays as it is.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for path, name, use_token in (
+            (f"/api/v1/g/{self.slug}/register/me", "/api/v1/g/[slug]/register/me", True),
+            (f"/api/v1/g/{self.slug}/register/changes", "/api/v1/g/[slug]/register/changes", True),
+            (f"/g/{self.slug}/register/me", "/g/[slug]/register/me", False),
+            (f"/g/{self.slug}/register/changes", "/g/[slug]/register/changes", False),
+        ):
+            with self.client.get(
+                path,
+                headers=headers if use_token else None,
+                name=name,
+                allow_redirects=False,
+                catch_response=True,
+            ) as response:
+                if response.status_code in (200, 403, 404):
+                    response.success()
+
+    @task(1)
+    def register_fields_and_photos(self) -> None:
+        """Reads the custom fields, filters the people by one and loads a photo (#716).
+
+        The list of fields needs only the read right; the filter holds for a field the caller may
+        see (404 for a restricted one, which the committee role may meet), and the photo of the
+        first person with one answers 200, or 404 without the consent. Nothing is written.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        fields = self.client.get(
+            f"{base}/fields", headers=headers, name="/api/v1/g/[slug]/register/fields"
+        )
+        rows = fields.json() if fields.ok else []
+        choice = next((row for row in rows if row["kind"] == "choice"), None)
+        if choice is not None:
+            self.client.get(
+                f"{base}/people",
+                params={"field": choice["id"], "field_value": choice["choices"][0]},
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people",
+            )
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name", "per_page": 100},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        shown = [p for p in people.json().get("people", []) if p["has_photo"]] if people.ok else []
+        if shown:
+            with self.client.get(
+                f"{base}/people/{shown[0]['id']}/photo",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people/[person_id]/photo",
+                catch_response=True,
+            ) as response:
+                if response.status_code in (200, 404):
+                    response.success()
+
+    @task(1)
+    def register_relations_and_guardians(self) -> None:
+        """Reads the relations of a person, the list of minors without a guardian and the people a
+        guardian maintains in "Meine Daten" (#716).
+
+        The relations need only the read right; ``/me/people`` and the page of a maintained child
+        need a login linked to a person, so the refusal (403 or 404) counts as the expected answer.
+        Nothing is written.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        page = self.client.get(
+            f"{base}/people",
+            params={"unguarded": "true", "per_page": 25},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = page.json().get("people", []) if page.ok else []
+        if rows:
+            self.client.get(
+                f"{base}/people/{rows[0]['id']}/relations",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/people/[person_id]/relations",
+            )
+        maintained: list[dict] = []
+        with self.client.get(
+            f"{base}/me/people",
+            headers=headers,
+            name="/api/v1/g/[slug]/register/me/people",
+            catch_response=True,
+        ) as response:
+            if response.status_code in (200, 403, 404):
+                response.success()
+                maintained = response.json() if response.status_code == 200 else []
+        children = [p for p in maintained if not p["own"]]
+        if children:
+            with self.client.get(
+                f"{base}/me/people/{children[0]['id']}",
+                headers=headers,
+                name="/api/v1/g/[slug]/register/me/people/[person_id]",
+                catch_response=True,
+            ) as response:
+                if response.status_code in (200, 404):
+                    response.success()
 
     @task(2)
     def committee_sync(self) -> None:

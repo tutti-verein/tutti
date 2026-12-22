@@ -12,7 +12,9 @@ off disappears from navigation and overview, and its group routes answer 404, as
 exist. Public routes of a module (share links) are not under a group path and check it themselves.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+import logging
+import uuid
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
@@ -36,7 +38,7 @@ from tutti.history.kinds import HistoryKind
 from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
 from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
-from tutti.models import Group
+from tutti.models import Group, User
 from tutti.overview_prefs import merge_order, read_prefs
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
 from tutti.personal_tasks.kinds import PersonalTaskSource, TaskTarget
@@ -45,6 +47,9 @@ from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
 from tutti.suggest.fields import SuggestField
+from tutti.topic_requests.kinds import TopicTarget
+
+logger = logging.getLogger(__name__)
 
 # Path of the list of loans below ``/g/{slug}``, a part of the core
 LOANS_PATH = "/loans"
@@ -111,10 +116,13 @@ class ModuleRole:
 
     :param key: Key of the standard role in every group, at most 16 characters.
     :param name: German name of the role.
+    :param without: Permission keys of the module the role does not hold (the member records
+        keep ``mitglieder.beitraege`` from the "Mitgliederwart", #708).
     """
 
     key: str
     name: str
+    without: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -331,6 +339,9 @@ class ModuleSpec:
         ``tutti.project_links``. ``None`` for a module without projects.
     :param project_discussions: Tells a project where the minutes dealt with it (#772, the
         organisation shows "Besprochen im Ausschuss"); ``None`` for a module without minutes.
+    :param topic_target: Accepts a topic handed over from another module (#717, the card index
+        notes the honours of a year as a topic for the committee), see ``tutti.topic_requests``.
+        ``None`` for a module that takes none.
     :param table_export: Describes everything the module stores as tables for the readable export
         (#728, `tables/` of the account export, XLSX and CSV): called with the group, returns the
         tables (`ExportTable.from_schema(schema, rows)`, one row per record with its `id`) and the
@@ -349,6 +360,23 @@ class ModuleSpec:
         test "does the requester hold this permission" and returns them without what they may not
         read (``table_export.restrict`` drops declared tables, columns and files, this hook drops
         rows, such as confidential ones). ``None`` for a module without restricted rows.
+    :param on_enable: Called when a group switches the module from off to on (``switch_modules``),
+        e.g. to create default values; must be safe to call again. Not called for a module that was
+        on already. ``None`` for a module with nothing to set up.
+    :param on_disable: Called when a group switches the module from on to off (``switch_modules``),
+        e.g. to hand over what the module kept up to date by itself (#713: register memberships
+        become manual ones); must be safe to call again. ``None`` for a module with nothing to do.
+    :param on_login: Called with every login of a user, in the transaction of the login (#713),
+        e.g. to bring memberships up to date; a failure is logged and never stops the login.
+        ``None`` for a module that has nothing to do at login.
+    :param manages_members: Tells that the module keeps the memberships of the groups that have it
+        switched on (#713, the card index adds and ends them); taking members in by hand is refused
+        there (``members_managed_by``). ``False`` for every other module.
+    :param member_sheet_links: Links to the sheet of each member the module manages (#714): called
+        with the database session, the group context of the viewer and the membership ids, returns
+        the URL by membership id. Only members the module knows and the viewer may read get one,
+        so the core shows a link where one comes back and a plain badge otherwise (see
+        ``member_sheet_links``). ``None`` for a module that has no such sheets.
     """
 
     key: str
@@ -394,6 +422,7 @@ class ModuleSpec:
     personal_tasks: PersonalTaskSource | None = None
     task_target: TaskTarget | None = None
     project_links: ProjectLinkProvider | None = None
+    topic_target: TopicTarget | None = None
     project_discussions: ProjectDiscussionSource | None = None
     table_export: Callable[[Session, Group], ModuleTables] | None = None
     table_schemas: tuple[TableSchema, ...] = ()
@@ -402,6 +431,13 @@ class ModuleSpec:
     export_restrict: Callable[[ModuleTables, Callable[[str | None], bool]], ModuleTables] | None = (
         None
     )
+    on_enable: Callable[[Session, Group], None] | None = None
+    on_disable: Callable[[Session, Group], None] | None = None
+    on_login: Callable[[Session, User], None] | None = None
+    manages_members: bool = False
+    member_sheet_links: (
+        Callable[[Session, GroupContext, set[uuid.UUID]], dict[uuid.UUID, str]] | None
+    ) = None
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -414,10 +450,11 @@ def _registered_modules() -> tuple[ModuleSpec, ...]:
     from tutti.modules.ausschuss import MODULE as AUSSCHUSS
     from tutti.modules.importer import MODULE as IMPORT
     from tutti.modules.inventar import MODULE as INVENTAR
+    from tutti.modules.mitglieder import MODULE as MITGLIEDER
     from tutti.modules.noten import MODULE as NOTEN
     from tutti.modules.organisation import MODULE as ORGANISATION
 
-    return (NOTEN, IMPORT, INVENTAR, ORGANISATION, AUSSCHUSS)
+    return (NOTEN, IMPORT, INVENTAR, ORGANISATION, AUSSCHUSS, MITGLIEDER)
 
 
 MODULES: tuple[ModuleSpec, ...] = _registered_modules()
@@ -444,6 +481,9 @@ def all_permissions() -> tuple[Permission, ...]:
 def module_roles() -> dict[str, tuple[str, frozenset[str]]]:
     """Collects the ready-made roles of the modules with the permissions they hold.
 
+    The role holds every permission of its module except those in ``ModuleRole.without``
+    (the "Mitgliederwart" lacks ``mitglieder.beitraege``, #708).
+
     :return: Name and permission keys by role key, in registry order; modules naming the same
         key share one role.
     """
@@ -452,7 +492,7 @@ def module_roles() -> dict[str, tuple[str, frozenset[str]]]:
         if module.role is None:
             continue
         name, held = roles.get(module.role.key, (module.role.name, frozenset()))
-        granted = {permission.key for permission in module.permissions}
+        granted = {permission.key for permission in module.permissions} - module.role.without
         roles[module.role.key] = (name, held | granted)
     return roles
 
@@ -480,6 +520,111 @@ def module_enabled(group: Group, key: str) -> bool:
     :return: ``True`` when the key is in the list of the group.
     """
     return key in group.enabled_modules
+
+
+def switch_modules(db: Session, group: Group, keys: Collection[str]) -> list[str]:
+    """Sets the modules a group has switched on and runs the `on_enable` and `on_disable` hooks.
+
+    The place where a module goes from off to on, so the hook runs for every way of switching;
+    the import of an account sets the modules with the group and calls ``run_enable_hooks``
+    itself. Only a real change calls a hook; a module that was on already is left alone, and
+    the `on_disable` hook of a module that goes from on to off runs after the switch. Flushed, not
+    committed.
+
+    :param db: Database session.
+    :param group: The group.
+    :param keys: Keys of the modules that are to be on; unknown keys are ignored.
+    :return: Keys of the modules that were switched on just now, in registry order.
+    """
+    before = set(group.enabled_modules or [])
+    group.enabled_modules = [module.key for module in MODULES if module.key in keys]
+    db.flush()
+    started = [
+        module.key
+        for module in MODULES
+        if module.key in group.enabled_modules and module.key not in before
+    ]
+    stopped = [
+        module.key
+        for module in MODULES
+        if module.key in before and module.key not in group.enabled_modules
+    ]
+    run_enable_hooks(db, group, started)
+    run_disable_hooks(db, group, stopped)
+    return started
+
+
+def run_enable_hooks(db: Session, group: Group, keys: Collection[str]) -> None:
+    """Runs the `on_enable` hook of the given modules, in registry order.
+
+    :param db: Database session.
+    :param group: The group that has just switched the modules on (flushed, with an account).
+    :param keys: Keys of the modules that went from off to on; others are ignored.
+    """
+    for module in MODULES:
+        if module.key in keys and module.on_enable is not None:
+            module.on_enable(db, group)
+
+
+def run_disable_hooks(db: Session, group: Group, keys: Collection[str]) -> None:
+    """Runs the `on_disable` hook of the given modules, in registry order.
+
+    :param db: Database session.
+    :param group: The group that has just switched the modules off (flushed).
+    :param keys: Keys of the modules that went from on to off; others are ignored.
+    """
+    for module in MODULES:
+        if module.key in keys and module.on_disable is not None:
+            module.on_disable(db, group)
+
+
+def run_login_hooks(db: Session, user: User) -> None:
+    """Runs the `on_login` hook of every module for a user who has just logged in (#713).
+
+    Each hook runs in a savepoint: a failure is logged and undone, so a broken module never keeps
+    anybody from logging in.
+
+    :param db: Database session of the login; the caller commits.
+    :param user: The user who logged in.
+    """
+    for module in MODULES:
+        if module.on_login is None:
+            continue
+        try:
+            with db.begin_nested():
+                module.on_login(db, user)
+        except Exception:  # noqa: BLE001 - the login must go through whatever a module does
+            logger.exception("Login hook of module %s failed", module.key)
+
+
+def members_managed_by(group: Group) -> ModuleSpec | None:
+    """Names the module that keeps the memberships of a group, if one does (#713).
+
+    :param group: Group to ask.
+    :return: The first module the group has on whose ``manages_members`` is set, ``None`` when the
+        board takes members in by hand.
+    """
+    return next(
+        (module for module in enabled_modules(group) if module.manages_members),
+        None,
+    )
+
+
+def member_sheet_links(
+    db: Session, ctx: GroupContext, membership_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Collects the links to the sheets of members from the module that manages them (#714).
+
+    :param db: Database session of the request.
+    :param ctx: Group context of the viewer.
+    :param membership_ids: Memberships of the group.
+    :return: URL by membership id; empty when no module manages the members or the viewer may
+        not read the sheets.
+    """
+    module = members_managed_by(ctx.group)
+    if module is None or module.member_sheet_links is None or not membership_ids:
+        return {}
+    return module.member_sheet_links(db, ctx, membership_ids)
 
 
 def enabled_modules(group: Group) -> tuple[ModuleSpec, ...]:
@@ -1354,6 +1499,9 @@ def may_manage_instruments(ctx: GroupContext) -> bool:
 # them by, the rule above decides
 InstrumentsAccess = Annotated[
     GroupContext, Depends(RequireRight("noten.schreiben", may_manage_instruments))
+]
+ApiInstrumentsAccess = Annotated[
+    GroupContext, Depends(RequireApiRight("noten.schreiben", may_manage_instruments))
 ]
 GroupStatsAccess = Annotated[GroupContext, Depends(RequireRight(GROUP_ADMIN, may_see_stats))]
 ApiGroupStatsAccess = Annotated[GroupContext, Depends(RequireApiRight(GROUP_ADMIN, may_see_stats))]

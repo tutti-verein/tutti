@@ -8,12 +8,16 @@ at start; there is no build step and no ``.mo`` file in the repository.
 
 Which language a request gets, in this order:
 
-1. the language chosen in the user menu (cookie ``LANGUAGE_COOKIE``, per device like the color
-   mode, so it also applies before the login),
+1. the language chosen in the user menu: at the user once logged in (#922, so it holds on every
+   device; ``use_user_language`` applies it as soon as the user is loaded), else the cookie
+   ``LANGUAGE_COOKIE`` (login page, share links),
 2. the browser's ``Accept-Language``, if it names a supported language,
 3. ``DEFAULT_LANGUAGE`` of the installation (German unless set).
 
-``LanguageMiddleware`` decides once per request and keeps the result in a context variable.
+``LanguageMiddleware`` decides once per request and keeps the result in a context variable; it
+runs before the user is loaded, so ``use_user_language`` corrects the language of web pages
+afterwards. The API never reads the choice at the user: apps name their language in
+``Accept-Language``.
 Code then translates with ``gettext`` (alias ``_``) and ``ngettext``; Jinja gets the same
 functions through the i18n extension (``{{ _("…") }}``, ``{% trans %}``). Texts defined at import
 time (labels in dictionaries, module descriptions) use ``lazy_gettext`` (alias ``_l``), which
@@ -226,6 +230,21 @@ def cookie_value(header: str | None, name: str) -> str | None:
     return None
 
 
+def use_user_language(scope: Scope, language: str | None) -> None:
+    """Switches the running request to the language the user chose at their account (#922).
+
+    Called once the user is loaded, after ``LanguageMiddleware`` decided with cookie and header
+    only. Without a choice, or for an unsupported value, nothing changes. Works for code that runs
+    later in the same request (the context variable) and for ``Content-Language`` (the scope).
+
+    :param scope: ASGI scope of the request.
+    :param language: ``User.language``, may be empty.
+    """
+    if language in SUPPORTED:
+        scope["language"] = language
+        _current.set(language)  # type: ignore[arg-type]
+
+
 def choose_language(chosen: str | None, accept_language: str | None, default: Language) -> Language:
     """Decides the language of a request (see the module docstring for the order).
 
@@ -278,7 +297,9 @@ class LanguageMiddleware:
             # and caches that the answer depends on the language. A route may set its own.
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.setdefault("Content-Language", language)
+                # The scope holds the final language: a logged-in user's own choice replaces the
+                # first guess once the user is loaded
+                headers.setdefault("Content-Language", scope.get("language", language))
                 vary = headers.get("vary")
                 if not vary:
                     headers["Vary"] = "Accept-Language"

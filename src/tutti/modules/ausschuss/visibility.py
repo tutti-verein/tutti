@@ -95,6 +95,27 @@ def visible_items(
     )
 
 
+def next_open_item(
+    db: Session, meeting: CommitteeMeeting, current: CommitteeItem, can_confidential: bool
+) -> CommitteeItem | None:
+    """Finds the item after ``current`` that has no result yet, for "Speichern und weiter" (#946).
+
+    :param db: Database session.
+    :param meeting: The meeting, loaded with ``loading.meeting_in_group``.
+    :param current: The item just saved.
+    :param can_confidential: Whether the reader holds the right for confidential items.
+    :return: The next visible item without a result; the plain next one when all later items have
+        one; ``None`` after the last item.
+    """
+    items = visible_items(db, meeting, can_confidential)
+    try:
+        index = [item.id for item in items].index(current.id)
+    except ValueError:
+        return None
+    later = items[index + 1 :]
+    return next((item for item in later if not item.result), later[0] if later else None)
+
+
 def item_numbers(
     db: Session, meeting: CommitteeMeeting, can_confidential: bool
 ) -> dict[uuid.UUID, int]:

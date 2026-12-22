@@ -67,12 +67,16 @@ from tutti.models import (
     ObjectLink,
     Piece,
     RecipientKind,
+    RegisterPerson,
+    RegisterStatusPeriod,
+    RegisterValue,
     Role,
     ScoreSet,
     Setlist,
     UsageDaily,
     UsageEvent,
     User,
+    ValueKind,
     account_owners,
 )
 from tutti.modules.inventar.service import ensure_default_categories
@@ -182,6 +186,14 @@ def fill_account(db: Session, settings: Settings, account: Account, tag: str) ->
         (settings.data_dir / str(group.id) / "cache").mkdir(parents=True, exist_ok=True)
         (settings.data_dir / str(group.id) / "cache" / "ordner.zip").write_bytes(b"zip")
         groups.append(group)
+    # Member records (#709) belong to the account and go with it through ON DELETE CASCADE
+    status = RegisterValue(account_id=account.id, kind=ValueKind.STATUS, name=f"Aktiv {tag}")
+    person = RegisterPerson(account_id=account.id, member_number="1", last_name="Muster")
+    db.add_all([status, person])
+    db.flush()
+    db.add(
+        RegisterStatusPeriod(person_id=person.id, value_id=status.id, valid_from=date(2020, 1, 1))
+    )
     db.add(Piece(account_id=account.id, title=f"Katalogstück {tag}"))
     db.add(
         AccountUsage(account_id=account.id, metric="vision_pages", period=date(1970, 1, 1), value=9)
@@ -234,6 +246,15 @@ def rows_of(db: Session, account_id: uuid.UUID, group_ids: list[uuid.UUID]) -> d
         "committee_meetings": count(CommitteeMeeting, CommitteeMeeting.group_id.in_(group_ids)),
         "committee_items": count(CommitteeItem, CommitteeItem.group_id.in_(group_ids)),
         "committee_topics": count(CommitteeTopic, CommitteeTopic.group_id.in_(group_ids)),
+        "register_people": count(RegisterPerson, RegisterPerson.account_id == account_id),
+        "register_values": count(RegisterValue, RegisterValue.account_id == account_id),
+        "register_status_periods": db.scalar(
+            select(func.count())
+            .select_from(RegisterStatusPeriod)
+            .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
+            .where(RegisterPerson.account_id == account_id)
+        )
+        or 0,
     }
 
 

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON routes of the offices of the committee below ``/api/v1/g/{slug}/committee`` (#753).
 
-``GET|POST …/offices``, ``PATCH|DELETE …/offices/{office_id}``, ``POST …/offices/defaults`` (add the
-usual offices that are missing), ``GET …/offices/history`` (the chronicle), ``GET …/offices/hints``,
-``GET …/elections-due`` and ``GET|PUT …/office-settings``. Reading needs the read permission of the
-module (checked by the registry), everything that changes needs ``ausschuss.vorlagen``. An office
-of another group answers 404, a value that breaks a rule 422 with a German message. Offices grant
-no rights.
+``GET|POST …/offices``, ``PATCH|DELETE …/offices/{office_id}``, ``POST …/offices/order`` (sort),
+``POST …/offices/defaults`` (add the usual offices that are missing), ``GET …/offices/history``
+(the chronicle), ``GET …/offices/hints``, ``GET …/elections-due`` and
+``GET|PUT …/office-settings``. Reading needs the read permission of the module (checked by the
+registry), everything that changes needs ``ausschuss.vorlagen``. An office of another group
+answers 404, a value that breaks a rule 422 with a German message. Offices grant no rights.
 """
 
 import uuid
@@ -18,10 +18,12 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.history.api import add_event_routes
 from tutti.models import CommitteeOffice, OfficeAppointment, SeatKind
 from tutti.modules.ausschuss.access import TEMPLATES, ApiCommitteeTemplatesAccess
 from tutti.modules.ausschuss.api import unprocessable
 from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError, person_label
+from tutti.modules.ausschuss.history import OFFICE_KIND
 from tutti.modules.ausschuss.loading import office_in_group
 from tutti.modules.ausschuss.offices import (
     MAX_BYLAW_REF,
@@ -43,10 +45,12 @@ from tutti.modules.ausschuss.offices import (
     office_history,
     office_settings,
     offices_of,
+    order_offices,
     store_office_settings,
     update_office,
 )
 from tutti.modules.ausschuss.seats import is_current
+from tutti.modules.ausschuss.setup_api import CommitteeOrderInput
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
@@ -254,6 +258,31 @@ def create_office_api(
         raise unprocessable(error) from None
     db.commit()
     return office_out(office, 0)
+
+
+@router.post("/offices/order")
+def order_offices_api(
+    body: CommitteeOrderInput, ctx: ApiCommitteeTemplatesAccess, db: DbSession
+) -> list[OfficeOut]:
+    """Sorts the offices: the listed ids come first, the rest follows in its old order.
+
+    :param body: Office ids in the wanted order.
+    :param ctx: Group context with ``ausschuss.vorlagen``.
+    :param db: Database session of the request.
+    :return: All offices in the new order.
+    :raises HTTPException: 404 for an office of another group, 422 for an id listed twice.
+    """
+    try:
+        order_offices(db, ctx.group, body.ids)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+    except CommitteeError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    held = holders_of(db, ctx.group)
+    return [office_out(office, held.get(office.id, 0)) for office in offices_of(db, ctx.group)]
 
 
 @router.post("/offices/defaults")
@@ -479,3 +508,15 @@ def _due_out(db: DbSession, due: ElectionsDue) -> ElectionsDueOut:
         seats=[seat_out(each) for each in due.seats],
         vacancies=[_vacancy_out(each) for each in due.vacancies],
     )
+
+
+# --- History of offices (#923) ---------------------------------------------------------------
+
+add_event_routes(
+    router,
+    path="/offices/{office_id}",
+    kind_key=OFFICE_KIND,
+    loader=OfficeByPath,
+    name="office",
+    label="an office",
+)

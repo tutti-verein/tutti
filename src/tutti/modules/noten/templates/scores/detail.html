@@ -147,3 +147,7 @@
 {% endif %}
 </div>
 {% endblock %}
+{% block scripts %}
+{# Filter and section folding of a big lineup (#904) #}
+{% if overview.is_big %}<script src="{{ url_for('static', path='js/parts-filter.js') }}" defer></script>{% endif %}
+{% endblock %}

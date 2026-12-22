@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Section "Ausleihen" of the master sheet (#721): what the person has right now, per kind the user may lend. Receives
+   ``loan_sections`` (KindLoans with LoanRow, from loans/people.py) and ``ctx``. Only the open loans, names of the
+   objects link to them. #}
+{% if loan_sections %}
+<section class="nw-section" id="ausleihen" aria-labelledby="loans-heading">
+  <h2 id="loans-heading">{{ _("Ausleihen") }}</h2>
+  {% for section in loan_sections %}
+  <h3 class="h6">{{ section.heading }}</h3>
+  <ul class="nw-list">
+    {% for row in section.rows %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        {% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ _("%(kind)s (gelöscht)", kind=row.kind.label) }}</span>{% endif %}
+        <small class="d-block nw-muted">{{ _("seit %(date)s", date=row.loan.issued_on|date_de) }} · {% if row.loan.due_on %}{{ _("bis %(date)s", date=row.loan.due_on|date_de) }}{% else %}{{ _("ohne Rückgabetermin") }}{% endif %}{% if row.overdue %} <span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}</small>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</section>
+{% endif %}

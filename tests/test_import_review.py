@@ -9,7 +9,14 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,6 +24,7 @@ from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_import_recognition import text_pdf
+from tests.test_lineup import add_file
 from tutti.config import Settings
 from tutti.models import (
     Group,
@@ -32,8 +40,14 @@ from tutti.models import (
     ScoreSetStatus,
     User,
 )
+from tutti.modules.importer.confirm import cut_pages
 from tutti.modules.importer.service import create_job, import_directory, run_one
-from tutti.modules.noten.scores.lineup import LineupInput, set_lineup
+from tutti.modules.noten.scores.lineup import (
+    LineupError,
+    LineupInput,
+    parts_overview,
+    set_lineup,
+)
 from tutti.modules.noten.scores.service import download_filename
 from tutti.storage import score_set_directory
 
@@ -280,7 +294,8 @@ def test_confirm_creates_the_score_set_with_cut_parts(
         == "M-7_Egerländer Musikantenmarsch_Trompete in B 1.pdf"
     )
     assert db_session.get(ImportJob, job.id) is None and not directory.exists()
-    assert score_set.status.value == "incomplete"
+    # The lineup comes from the cut parts (#903), so the new set is complete
+    assert score_set.status.value == "complete"
 
 
 def test_score_part_gets_the_score_role_and_no_part_or_tuning(
@@ -907,3 +922,290 @@ def test_review_offers_both_ways_after_confirming(
     assert "btn-primary" in buttons[-1] and 'value="score_set"' in buttons[-1]
     primary = page.index('btn btn-primary" name="after"')
     assert primary > page.index("Anlegen und weiter importieren")
+
+
+def shared_resources_pdf(
+    pages: int,
+    page_content: str = "q /Fm{number} Do Q",
+    extra_forms: dict[str, bytes] | None = None,
+) -> bytes:
+    """Builds a PDF whose pages share one resource dictionary listing a large form per page.
+
+    :param pages: Number of pages, each with its own form ``/Fm<n>``.
+    :param page_content: Content of every page, ``{number}`` is the page index.
+    :param extra_forms: Further forms without resources of their own, by name without slash.
+    """
+    writer = PdfWriter()
+    forms = DictionaryObject()
+    for number in range(pages):
+        form = DecodedStreamObject()
+        form.set_data(b"0 0 m 10 10 l S\n" + b"%" + bytes([65 + number]) * 50_000 + b"\n")
+        form[NameObject("/Type")] = NameObject("/XObject")
+        form[NameObject("/Subtype")] = NameObject("/Form")
+        form[NameObject("/BBox")] = ArrayObject(
+            [FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]
+        )
+        forms[NameObject(f"/Fm{number}")] = writer._add_object(form)
+    for name, data in (extra_forms or {}).items():
+        form = DecodedStreamObject()
+        form.set_data(data)
+        form[NameObject("/Type")] = NameObject("/XObject")
+        form[NameObject("/Subtype")] = NameObject("/Form")
+        form[NameObject("/BBox")] = ArrayObject(
+            [FloatObject(0), FloatObject(0), FloatObject(10), FloatObject(10)]
+        )
+        forms[NameObject(f"/{name}")] = writer._add_object(form)
+    resources = writer._add_object(DictionaryObject({NameObject("/XObject"): forms}))
+    for number in range(pages):
+        page = writer.add_blank_page(width=100, height=100)
+        content = DecodedStreamObject()
+        content.set_data(page_content.format(number=number).encode())
+        page[NameObject("/Contents")] = writer._add_object(content)
+        page[NameObject("/Resources")] = resources
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def test_cut_pages_drops_the_forms_of_other_pages(tmp_path: Path) -> None:
+    """A part cut from a collection with shared resources keeps only what its pages draw."""
+    source = tmp_path / "sammel.pdf"
+    source.write_bytes(shared_resources_pdf(6))
+    target = tmp_path / "stimme.pdf"
+
+    _checksum, size, page_count = cut_pages(source, [2, 3], target)
+
+    assert page_count == 2
+    assert size < 2 * 50_000 + 20_000
+    reader = PdfReader(target)
+    drawn = [sorted(page["/Resources"]["/XObject"].keys()) for page in reader.pages]
+    assert drawn == [["/Fm1"], ["/Fm2"]]
+
+
+def test_cut_pages_keeps_what_a_form_without_resources_draws(tmp_path: Path) -> None:
+    """A form without resources of its own draws from the page, its scans stay with the part."""
+    source = tmp_path / "sammel.pdf"
+    source.write_bytes(
+        shared_resources_pdf(
+            3, "q /Wrap{number} Do Q", {f"Wrap{n}": f"/Fm{n} Do".encode() for n in range(3)}
+        )
+    )
+    target = tmp_path / "stimme.pdf"
+
+    cut_pages(source, [2], target)
+
+    page = PdfReader(target).pages[0]
+    assert sorted(page["/Resources"]["/XObject"].keys()) == ["/Fm1", "/Wrap1"]
+
+
+def test_cut_pages_keeps_all_resources_when_nothing_drawn_is_found(tmp_path: Path) -> None:
+    """Without any ``Do`` (a damaged stream, for example) nothing is dropped."""
+    source = tmp_path / "sammel.pdf"
+    source.write_bytes(shared_resources_pdf(3, "q Q"))
+    target = tmp_path / "stimme.pdf"
+
+    cut_pages(source, [1], target)
+
+    page = PdfReader(target).pages[0]
+    assert sorted(page["/Resources"]["/XObject"].keys()) == ["/Fm0", "/Fm1", "/Fm2"]
+
+
+def shape_of_lineup(db: Session, score_set: ScoreSet) -> dict[tuple[str, str | None], list[str]]:
+    """Describes the lineup of a score set by instrument name and tuning.
+
+    :param db: Database session.
+    :param score_set: The score set.
+    :return: Parts of each line.
+    """
+    db.refresh(score_set)
+    return {(e.instrument.name, e.tuning): list(e.parts) for e in score_set.lineup}
+
+
+def test_confirm_merges_the_lineup_of_an_existing_set(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    existing = make_score_set(
+        db_session, group, "Egerländer Musikantenmarsch", composer="Ernst Mosch"
+    )
+    flugel, tuba = instrument(db_session, "Flügelhorn"), instrument(db_session, "Tuba")
+    set_lineup(
+        db_session,
+        existing,
+        [LineupInput(flugel.id, "B", ("1", "2")), LineupInput(tuba.id, "B", ("1", "2", "3"))],
+    )
+    job = prepared()
+    log_in(client, editor, settings)
+
+    client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts_of(db_session, job), target=f"set:{existing.id}"),
+        follow_redirects=False,
+    )
+
+    lines = shape_of_lineup(db_session, existing)
+    # New instruments are added, rows kept on purpose (nothing imported for them) stay as they are
+    assert lines[("Trompete", "B")] == ["1", "2"]
+    assert "Posaune" in {name for name, _ in lines}
+    assert lines[("Flügelhorn", "B")] == ["1", "2"]
+    assert lines[("Tuba", "B")] == ["1", "2", "3"]
+    assert existing.status is ScoreSetStatus.INCOMPLETE
+    overview = parts_overview(existing, existing.files, [])
+    assert "Sonstiges" not in [group.title for group in overview.groups]
+
+
+def test_confirm_gives_a_new_set_its_lineup_from_the_files(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    job = prepared()
+    log_in(client, editor, settings)
+
+    client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts_of(db_session, job)),
+        follow_redirects=False,
+    )
+
+    created = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).one()
+    lines = shape_of_lineup(db_session, created)
+    assert lines[("Trompete", "B")] == ["1", "2"]
+    assert "Posaune" in {name for name, _ in lines}
+    assert created.status is ScoreSetStatus.COMPLETE
+
+
+def test_confirm_leaves_a_gap_of_an_untouched_row_alone(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    existing = make_score_set(db_session, group, "Egerländer Musikantenmarsch")
+    flugel = instrument(db_session, "Flügelhorn")
+    set_lineup(db_session, existing, [LineupInput(flugel.id, "B", ("1", "3"))])
+    for number in (1, 3):
+        add_file(db_session, existing, "Flügelhorn", number, "B")
+    job = prepared()
+    log_in(client, editor, settings)
+
+    client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts_of(db_session, job), target=f"set:{existing.id}"),
+        follow_redirects=False,
+    )
+
+    lines = shape_of_lineup(db_session, existing)
+    assert lines[("Flügelhorn", "B")] == ["1", "3"]
+    assert lines[("Trompete", "B")] == ["1", "2"]
+    # The gap in the Flügelhorn row is wanted: every listed part is there, nothing is missing
+    assert existing.status is ScoreSetStatus.COMPLETE
+
+
+def test_confirm_into_a_set_without_lineup_keeps_it_empty(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    existing = make_score_set(db_session, group, "Egerländer Musikantenmarsch")
+    status_before = existing.status
+    job = prepared()
+    log_in(client, editor, settings)
+
+    client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts_of(db_session, job), target=f"set:{existing.id}"),
+        follow_redirects=False,
+    )
+
+    assert shape_of_lineup(db_session, existing) == {}
+    assert existing.status is status_before
+
+
+def test_confirm_survives_a_lineup_that_cannot_be_completed(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    existing = make_score_set(db_session, group, "Egerländer Musikantenmarsch")
+    set_lineup(
+        db_session, existing, [LineupInput(instrument(db_session, "Tuba").id, "B", ("1", "2"))]
+    )
+    job = prepared()
+    log_in(client, editor, settings)
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise LineupError("too long")
+
+    monkeypatch.setattr("tutti.modules.importer.confirm.merge_lineup_from_files", broken)
+
+    response = client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts_of(db_session, job), target=f"set:{existing.id}"),
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db_session.refresh(existing)
+    assert len(existing.files) == 4
+
+
+def test_api_confirm_into_an_existing_set_merges_the_lineup(
+    client: TestClient,
+    app: FastAPI,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    idp = FakeIdp()
+    use_fake_idp(app, settings, idp)
+    headers = bearer(idp.token(sub=editor.oidc_subject, email=editor.email))
+    existing = make_score_set(db_session, group, "Egerländer Musikantenmarsch")
+    set_lineup(
+        db_session, existing, [LineupInput(instrument(db_session, "Flügelhorn").id, "B", ("1",))]
+    )
+    job = prepared()
+    base = f"/api/v1/g/beispiel/imports/{job.id}"
+    review = client.get(f"{base}/review", headers=headers).json()
+
+    confirmed = client.post(
+        f"{base}/confirm",
+        json={
+            "target_score_set_id": str(existing.id),
+            "parts": [
+                {
+                    "instrument_id": p["instrument_id"],
+                    "part": p["part"],
+                    "tuning": p["tuning"],
+                    "pages": p["pages"],
+                }
+                for p in review["parts"]
+                if p["instrument_id"]
+            ],
+        },
+        headers=headers,
+    )
+
+    assert confirmed.status_code == 201
+    lines = shape_of_lineup(db_session, existing)
+    assert lines[("Trompete", "B")] == ["1", "2"] and ("Flügelhorn", "B") in lines
+    assert "Posaune" in {name for name, _ in lines}
+    assert existing.status is ScoreSetStatus.INCOMPLETE

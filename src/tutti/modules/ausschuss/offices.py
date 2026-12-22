@@ -18,6 +18,7 @@ ends stays with its last day, so the chronicle needs no table of its own.
 
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -46,6 +47,7 @@ from tutti.modules.ausschuss.common import (
     values_of,
 )
 from tutti.modules.ausschuss.history import OFFICE_FIELDS, OFFICE_KIND
+from tutti.modules.ausschuss.loading import office_in_group
 from tutti.modules.ausschuss.seats import add_years, seats_of, seats_without_read
 from tutti.shared_state import SharedState
 
@@ -319,6 +321,29 @@ def update_office(
             data={"changes": changes},
         )
     return office
+
+
+def order_offices(db: Session, group: Group, ids: Sequence[uuid.UUID]) -> list[CommitteeOffice]:
+    """Sorts the offices: the listed ones come first in the given order, the rest follows.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the committee.
+    :param ids: Office ids in the wanted order.
+    :return: All offices of the group in the new order.
+    :raises CommitteeError: when an id occurs twice.
+    :raises LookupError: when an id is not an office of the group.
+    """
+    named = set(ids)
+    if len(named) != len(ids):
+        raise CommitteeError(_("Ein Amt kommt mehrfach in der Reihenfolge vor."), "ids")
+    chosen = [office_in_group(db, group, office_id) for office_id in ids]
+    rest = [office for office in offices_of(db, group) if office.id not in named]
+    ordered = [*chosen, *rest]
+    for position, office in enumerate(ordered):
+        if office.position != position:
+            office.position = position
+    db.flush()
+    return ordered
 
 
 def delete_office(db: Session, office: CommitteeOffice) -> None:

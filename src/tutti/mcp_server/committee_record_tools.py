@@ -274,6 +274,57 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
             return planned(would_create=body)
         return done(birthday=await write(ctx, group, "POST", "/birthdays", body))
 
+    @server.tool(annotations=READ)
+    async def list_committee_register_birthdays(
+        ctx: Context,
+        group: GroupArg = None,
+        from_day: Annotated[
+            str | None, Field(description="First day (YYYY-MM-DD), default today")
+        ] = None,
+        to_day: Annotated[
+            str | None, Field(description="Last day (YYYY-MM-DD), default a year on")
+        ] = None,
+    ) -> dict[str, Any]:
+        """List the round birthdays of the member records that the committee can take over (needs
+        ausschuss.schreiben and mitglieder.lesen): only members who consented to "Geburtstag".
+        The year of birth is not part of the answer. take_committee_birthday_from_register
+        takes one over."""
+        await require(ctx, group, "ausschuss.schreiben")
+        params = {"from": from_day, "to": to_day}
+        rows = await get(
+            ctx, group, "/birthdays/register", {k: v for k, v in params.items() if v is not None}
+        )
+        return listed("birthdays", rows)
+
+    @server.tool(annotations=WRITE)
+    async def take_committee_birthday_from_register(
+        ctx: Context,
+        person_id: Annotated[
+            uuid.UUID,
+            Field(description="UUID of the record (see list_committee_register_birthdays)"),
+        ],
+        day: Annotated[
+            str, Field(description="Day of the birthday (YYYY-MM-DD) as the list shows it")
+        ],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Take a round birthday of the member records over as a birthday of the committee, where
+        gift, serenade and visitors are kept (needs ausschuss.schreiben and mitglieder.lesen).
+        With dry_run=true (default) it only names the entry; one that is taken already is
+        refused with 409."""
+        await require(ctx, group, "ausschuss.schreiben")
+        if dry_run:
+            offered = await get(ctx, group, "/birthdays/register", {"from": day, "to": day})
+            entry = next((row for row in offered if row["person_id"] == str(person_id)), None)
+            if entry is None:
+                raise refuse(404, "Dieser Geburtstag steht nicht in der Liste.")
+            if entry["taken"]:
+                raise refuse(409, "Dieser Geburtstag steht schon in der Liste.")
+            return planned(would_take=entry)
+        body = {"person_id": str(person_id), "day": day}
+        return done(birthday=await write(ctx, group, "POST", "/birthdays/from-register", body))
+
     @server.tool(annotations=WRITE)
     async def update_committee_birthday(
         ctx: Context,

@@ -23,7 +23,7 @@
 
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  {% if ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
+  {% if managed %}{{ _("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.") }}{% if ctx.can("mitglieder.lesen") %} <a href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>{% endif %}{% elif ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
 </div>
 
 <form method="get" action="{{ base }}" class="nw-filters mb-3" role="search">
@@ -74,7 +74,10 @@
       <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Rollen bearbeiten") }}<span class="visually-hidden"> {{ _("von %(name)s", name=member.user.display_name) }}</span></a>
       {% endif %}
       {% set open_count = open_loans.get(member.id, 0) %}
-      {% if open_count %}
+      {% if member.source.value == "register" and managed %}
+      {# The card index keeps this member (#714): the sync would take them in again #}
+      <small class="text-body-secondary">{{ _("Kommt aus der Mitgliederverwaltung") }}</small>
+      {% elif open_count %}
       {# Members who still have objects of the group get the page that lists them (#424) #}
       <a class="btn btn-outline-danger" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Entfernen") }}</a>
       {% else %}
@@ -97,10 +100,11 @@
 <div class="nw-empty">
   <i class="bi bi-people" aria-hidden="true"></i>
   <strong>{{ _("Noch keine Mitglieder.") }}</strong>
-  <p>{{ _("Nimm unten angemeldete Benutzer auf.") }}</p>
+  <p>{% if managed %}{{ _("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.") }}{% if ctx.can("mitglieder.lesen") %} <a href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>{% endif %}{% else %}{{ _("Nimm unten angemeldete Benutzer auf.") }}{% endif %}</p>
 </div>
 {% endif %}
 
+{% if not managed %}
 <section class="nw-section" aria-labelledby="newcomers-heading">
 <h2 id="newcomers-heading">{{ _("Angemeldet, aber nicht in der Gruppe") }}</h2>
 {% if newcomers %}
@@ -123,4 +127,5 @@
 <p>{{ _("Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung.") }}</p>
 {% endif %}
 </section>
+{% endif %}
 {% endblock %}

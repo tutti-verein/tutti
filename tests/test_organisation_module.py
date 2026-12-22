@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import log_in, rights_of_every_role
 from tutti.config import Settings
 from tutti.groups.roles import standard_role, sync_standard_roles
 from tutti.models import Group, Role
@@ -118,7 +118,7 @@ def test_standard_roles_hold_the_organisation_permissions_after_sync(
 
     organisation = standard_role(db_session, group.id, "organisation")
     assert organisation.name == "Organisation"
-    assert organisation.permission_keys == MODULE_PERMISSIONS
+    assert organisation.permission_keys - rights_of_every_role() == MODULE_PERMISSIONS
     assert (
         standard_role(db_session, group.id, Role.MEMBER).permission_keys & MODULE_PERMISSIONS
         == MEMBER_PERMISSIONS

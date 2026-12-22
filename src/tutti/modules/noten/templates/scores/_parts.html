@@ -2,10 +2,77 @@
 {# Parts and lineup of a score set in one overview (#731): one folding group per lineup line (or per instrument
    without a lineup) with its PDFs, a group "Sonstiges" for the rest. Members see their own parts first, editors
    upload, correct (instrument, tuning, part; #284), delete and change the lineup; the forms are Bootstrap modals (#760),
-   so the buttons keep their place and only one form is open at a time.
+   so the buttons keep their place and only one form is open at a time. A big lineup (from 12 lines, #904) is grouped
+   by register section under folding headings and gets a client-side filter (static/js/parts-filter.js); each part
+   row has one main action and a "…" menu for the rest.
    Needs ``overview`` (scores/lineup.py ``parts_overview``), ``visible``, ``own_instruments`` and ``instruments``. #}
 {% set base_url = "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id %}
 {% set is_editor = ctx.can("noten.schreiben") %}
+{# One instrument line of the overview as a folding group with its parts (a list item). Each part has one main action
+   (Ansehen) and the rest (Laden, Bearbeiten, Löschen) in a menu, so a row stays one line on a phone (#904). #}
+{% macro parts_group(group) %}
+{% set gap = group.gap %}
+<li id="{{ group.anchor }}" data-parts-row data-parts-name="{{ group.title|lower }}">
+  {# Native details: works without JS #}
+  <details class="nw-parts-group"{% if group.open %} open{% endif %}>
+    <summary class="nw-parts-head">
+      <i class="bi bi-chevron-right nw-parts-chevron" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <strong>{{ group.title }}</strong>
+        {% if gap and gap.entry.parts %}<small>{{ _("Stimmen %(parts)s", parts=gap.entry.parts|join(", ")) }}</small>{% elif gap %}<small>{{ _("1 Stimme") }}</small>{% endif %}
+      </span>
+      {% if gap and gap.complete %}
+      <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("vollständig") }}</span>
+      {% elif gap %}
+      <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ gap.description }}</span>
+      {% endif %}
+    </summary>
+    <div class="nw-parts-body">
+      {% if group.files %}
+      <ul class="nw-parts-files">
+        {% for score_file in group.files %}
+        <li class="nw-row nw-file-row" id="file-{{ score_file.id }}">
+          <span class="nw-grow">
+            <strong data-part-label>{{ score_file.label }}</strong>
+            <small>PDF · {{ ngettext("%(num)s Seite", "%(num)s Seiten", score_file.page_count) }}</small>
+          </span>
+          <span class="nw-file-actions">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}?disposition=inline" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Ansehen") }}</span><span class="visually-hidden"> {{ _("%(label)s (neuer Tab)", label=score_file.label) }}</span></a>
+            {# The menu: a fixed position so the list's rounded box does not cut it off #}
+            <div class="dropdown">
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="{{ _("Weitere Aktionen für %(label)s", label=score_file.label) }}" title="{{ _("Weitere Aktionen") }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+              <div class="dropdown-menu dropdown-menu-end nw-menu nw-file-menu">
+                <a class="dropdown-item" href="{{ base_url }}/files/{{ score_file.id }}"><i class="bi bi-download" aria-hidden="true"></i>{{ _("Laden") }}<span class="visually-hidden"> {{ score_file.label }}</span></a>
+                {% if is_editor %}
+                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#edit-file-{{ score_file.id }}"><i class="bi bi-pencil" aria-hidden="true"></i>{{ _("Bearbeiten") }}<span class="visually-hidden"> {{ score_file.label }}</span></button>
+                <form method="post" action="{{ base_url }}/files/{{ score_file.id }}/delete">
+                  {% include "_csrf.html" %}
+                  <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>{{ _("Löschen") }}<span class="visually-hidden"> {{ score_file.label }}</span></button>
+                </form>
+                {% endif %}
+              </div>
+            </div>
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% elif group.covered_by %}
+      <p class="nw-muted nw-parts-empty">{{ _("Abgedeckt durch:") }}
+        {% for title, anchor in group.covered_by %}<a href="#{{ anchor }}">{{ title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      {% else %}
+      <p class="nw-muted nw-parts-empty">{{ _("Noch keine Datei für diese Zeile.") }}</p>
+      {% endif %}
+      {% if gap and is_editor %}
+      <form method="post" action="{{ base_url }}/lineup/{{ gap.entry.instrument_id }}/delete" class="nw-parts-remove">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="tuning" value="{{ gap.entry.tuning or '-' }}">
+        <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Aus der Besetzung entfernen") }}<span class="visually-hidden"> {{ group.title }}</span></button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+</li>
+{% endmacro %}
 <section class="nw-section" aria-labelledby="parts-heading">
   <div class="nw-section-head">
     <h2 id="parts-heading">{{ _("Stimmen und Besetzung") }}</h2>
@@ -43,66 +110,44 @@
   {% endif %}
 
   {% if overview.groups %}
+  {% set total = overview.groups|length %}
+  {% if overview.is_big %}
+  {# Filter (#904): client-side (static/js/parts-filter.js); without JavaScript the field is not shown and every row is visible #}
+  <div class="nw-parts-filter" data-parts-filter hidden>
+    <label class="visually-hidden" for="parts-filter-input">{{ _("Instrument suchen") }}</label>
+    <input class="form-control" id="parts-filter-input" type="search" data-parts-filter-input autocomplete="off" placeholder="{{ _("Instrument suchen") }}" aria-controls="parts-list">
+    <p class="nw-muted nw-parts-filter-count" role="status" aria-live="polite" data-parts-filter-count data-template="{{ _("%(shown)s von %(total)s Instrumenten", shown="{shown}", total=total) }}"></p>
+  </div>
+  <p class="nw-muted" data-parts-filter-empty hidden>{{ _("Kein Instrument gefunden.") }}</p>
+  {% endif %}
+  <div id="parts-list">
+  {% if overview.is_big %}
+  {# Big lineup: one folding section per register, its lines in a list below the heading #}
+  {% set section_labels = {"partitur": _("Partitur/Direktion"), "holz": _("Holz"), "blech": _("Blech"), "schlagwerk": _("Schlagwerk"), "sonstiges": _("Sonstiges")} %}
+  {% for section in overview.sections %}
+  <details class="nw-parts-section"{% if section.open %} open{% endif %} data-parts-section>
+    <summary class="nw-parts-section-head">
+      <i class="bi bi-chevron-right nw-parts-chevron" aria-hidden="true"></i>
+      <h3 class="nw-grow">{{ section_labels[section.section.value] }}{% if section.lines %} <small>{{ ngettext("%(num)s Zeile", "%(num)s Zeilen", section.lines|length) }}</small>{% endif %}</h3>
+      {% if overview.has_lineup and section.lines %}
+      {% if section.complete %}
+      <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("vollständig") }}</span>
+      {% else %}
+      <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("%(num)s unvollständig", num=section.missing_count) }}</span>
+      {% endif %}
+      {% endif %}
+    </summary>
+    <ul class="nw-list nw-parts">
+      {% for group in section.groups %}{{ parts_group(group) }}{% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+  {% else %}
   <ul class="nw-list nw-parts">
-    {% for group in overview.groups %}
-    {% set gap = group.gap %}
-    <li id="{{ group.anchor }}">
-      {# Native details: works without JS #}
-      <details class="nw-parts-group"{% if group.open %} open{% endif %}>
-        <summary class="nw-parts-head">
-          <i class="bi bi-chevron-right nw-parts-chevron" aria-hidden="true"></i>
-          <span class="nw-grow">
-            <strong>{{ group.title }}</strong>
-            {% if gap and gap.entry.parts %}<small>{{ _("Stimmen %(parts)s", parts=gap.entry.parts|join(", ")) }}</small>{% elif gap %}<small>{{ _("1 Stimme") }}</small>{% endif %}
-          </span>
-          {% if gap and gap.complete %}
-          <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("vollständig") }}</span>
-          {% elif gap %}
-          <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ gap.description }}</span>
-          {% endif %}
-        </summary>
-        <div class="nw-parts-body">
-          {% if group.files %}
-          <ul class="nw-parts-files">
-            {% for score_file in group.files %}
-            <li class="nw-row nw-file-row" id="file-{{ score_file.id }}">
-              <span class="nw-grow">
-                <strong data-part-label>{{ score_file.label }}</strong>
-                <small>PDF · {{ ngettext("%(num)s Seite", "%(num)s Seiten", score_file.page_count) }}</small>
-              </span>
-              {# One button group: the buttons never wrap apart #}
-              <span class="nw-file-actions">
-              <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}?disposition=inline" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Ansehen") }}</span><span class="visually-hidden"> {{ _("%(label)s (neuer Tab)", label=score_file.label) }}</span></a>
-              <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Laden") }}</span><span class="visually-hidden"> {{ score_file.label }}</span></a>
-              {% if is_editor %}
-              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#edit-file-{{ score_file.id }}" aria-label="{{ _("%(label)s bearbeiten", label=score_file.label) }}"><i class="bi bi-pencil" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Bearbeiten") }}</span></button>
-              <form method="post" action="{{ base_url }}/files/{{ score_file.id }}/delete">
-                {% include "_csrf.html" %}
-                <button class="btn btn-sm btn-outline-danger" aria-label="{{ _("%(label)s löschen", label=score_file.label) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
-              </form>
-              {% endif %}
-              </span>
-            </li>
-            {% endfor %}
-          </ul>
-          {% elif group.covered_by %}
-          <p class="nw-muted nw-parts-empty">{{ _("Abgedeckt durch:") }}
-            {% for title, anchor in group.covered_by %}<a href="#{{ anchor }}">{{ title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
-          {% else %}
-          <p class="nw-muted nw-parts-empty">{{ _("Noch keine Datei für diese Zeile.") }}</p>
-          {% endif %}
-          {% if gap and is_editor %}
-          <form method="post" action="{{ base_url }}/lineup/{{ gap.entry.instrument_id }}/delete" class="nw-parts-remove">
-            {% include "_csrf.html" %}
-            <input type="hidden" name="tuning" value="{{ gap.entry.tuning or '-' }}">
-            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Aus der Besetzung entfernen") }}<span class="visually-hidden"> {{ group.title }}</span></button>
-          </form>
-          {% endif %}
-        </div>
-      </details>
-    </li>
-    {% endfor %}
+    {% for group in overview.groups %}{{ parts_group(group) }}{% endfor %}
   </ul>
+  {% endif %}
+  </div>
   {% if is_editor %}
   {% set datalist_id = "edit_file_tunings" %}{% include "_tunings_datalist.html" %}
   {% endif %}

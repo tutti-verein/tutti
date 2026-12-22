@@ -36,6 +36,12 @@ class Permission:
     :param assistant_blocked: whether an AI assistant never holds it, whatever the member holds:
         calls through the MCP server are made without it (``access.load_group_context``), because
         what the server delivers goes to the provider of the model (#602)
+    :param for_committee: whether the standard role "Ausschuss" holds it. Almost every permission
+        goes to the committee (#658); a module that keeps part of its rights from it (the member
+        records give it reading only, #708) sets ``False``
+    :param for_every_role: whether every standard role holds it, not only "Mitglied": a personal
+        right that each linked member needs whatever level or module role they hold (the editor
+        replaces "Mitglied", so "Notenwart" would lack it otherwise; ``mitglieder.selbst``, #715)
     """
 
     key: str
@@ -43,6 +49,8 @@ class Permission:
     for_members: bool = False
     personal: bool = False
     assistant_blocked: bool = False
+    for_committee: bool = True
+    for_every_role: bool = False
 
 
 CORE_PERMISSIONS = (

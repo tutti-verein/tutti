@@ -46,7 +46,8 @@
       <tbody>
         {% for row in rows %}
         {% if row.kind.value == "heading" %}
-        <tr class="heading-row"><td colspan="{{ options.column_count }}">{{ row.text|setlist_heading }}</td></tr>
+        {% set section = section_durations.get(loop.index0) %}
+        <tr class="heading-row"><td colspan="{{ options.column_count }}">{{ row.text|setlist_heading }}{% if "duration" in options.columns and section and section.duration_seconds %}<span class="section-time">{{ section.duration_seconds|duration }}</span>{% endif %}</td></tr>
         {% else %}
         <tr>
           <td class="number">{{ row.number }}</td>

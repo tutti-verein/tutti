@@ -1,0 +1,125 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Web instances: uvicorn on port 8000 behind the Service. Rolling updates start a new pod before an
+old one goes; /health/ready keeps a pod out of the Service until the database answers and the
+schema matches its code. A release with a migration still has a short gap: after the migration
+hook the old pods report 503 until the first new one is ready (see deploy/helm/README.md).
+*/ -}}
+{{- include "tutti.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tutti.fullname" . }}-web
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  {{- if not .Values.web.autoscaling.enabled }}
+  replicas: {{ .Values.web.replicas }}
+  {{- end }}
+  strategy:
+    {{- if eq (include "tutti.webStrategy" .) "Recreate" }}
+    # A volume that only one node mounts (ReadWriteOnce) cannot be shared by an old and a new pod
+    type: Recreate
+    {{- else }}
+    # One new pod at a time, an old one only goes when a new one is ready
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "tutti.selectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tutti.labels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+      {{- with .Values.web.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "tutti.serviceAccountName" . }}
+      # The app never calls the Kubernetes API, so the pod gets no token
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "tutti.image" . }}
+          {{- with .Values.image.pullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          command: ["sh", "scripts/start.sh", "web"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "tutti.env" (dict "root" . "importWorker" (not .Values.worker.enabled)) | nindent 12 }}
+          envFrom:
+            {{- include "tutti.envFrom" . | nindent 12 }}
+          # The first start may wait for the database; liveness only begins after it
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          # Only the process: a database outage must not restart every instance
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          # Database reachable and schema up to date, otherwise no traffic
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 2
+          # The Service drops the pod first; requests already on their way still find it
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            {{- include "tutti.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "tutti.volumes" . | nindent 8 }}
+      {{- if .Values.web.spreadOverNodes }}
+      # Preferably one instance per node, so a node failure takes only part of them; a soft rule,
+      # pods still start when there are fewer nodes than instances
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "tutti.selectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+      {{- end }}
+      {{- with .Values.web.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

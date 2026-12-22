@@ -51,7 +51,15 @@ from tutti.loans.service import (
     stock_of,
     write_off_loan,
 )
-from tutti.loans.slip import MAX_LINES, SlipError, build_slip, open_handover, slip_filename
+from tutti.loans.slip import (
+    MAX_LINES,
+    HandoverLine,
+    SlipError,
+    build_slip,
+    open_handover,
+    return_handover,
+    slip_filename,
+)
 from tutti.loans.slip_render import render_slip
 from tutti.models import Loan
 from tutti.ratelimit import enforce
@@ -637,34 +645,17 @@ def take_back_handover(
     conditions = dict(zip(row, condition, strict=False))
     quantities = dict(zip(row, quantity, strict=False))
     values = {"returned_on": returned_on, "note": note}
-    chosen = [entry for entry in open_handover(db, ctx, loan) if entry.id in set(take)]
-    if not chosen:
-        return render_handover(
-            request,
-            db,
-            ctx,
-            kind,
-            loan,
-            values=values,
-            taken=set(take),
-            conditions=conditions,
-            quantities=quantities,
-            error=_("Wähle mindestens eine Zeile."),
-        )
     try:
         day = parse_day(returned_on)
-        for entry in chosen:
-            # Locked one by one, like the single return, so a parallel return cannot pass twice
-            locked, _kind = loan_in_group(db, ctx, entry.id)
-            return_loan(
-                db,
-                ctx,
-                locked,
-                returned_on=day,
-                condition=conditions.get(entry.id),
-                note=note,
-                quantity=parse_quantity(quantities.get(entry.id, "")),
+        lines = [
+            HandoverLine(
+                entry,
+                condition=conditions.get(entry),
+                quantity=parse_quantity(quantities.get(entry, "")),
             )
+            for entry in dict.fromkeys(take)
+        ]
+        taken = return_handover(db, ctx, loan, lines, returned_on=day, note=note)
     except LoanError as error:
         db.rollback()
         return render_handover(
@@ -680,9 +671,11 @@ def take_back_handover(
             error=str(error),
         )
     db.commit()
-    count = len(chosen)
-    taken = ngettext("%(num)s Objekt zurückgenommen.", "%(num)s Objekte zurückgenommen.", count)
-    flash(request, f"{taken % {'num': count}} {_(RECEIPT_HINT)}")
+    count = len(taken)
+    taken_text = ngettext(
+        "%(num)s Objekt zurückgenommen.", "%(num)s Objekte zurückgenommen.", count
+    )
+    flash(request, f"{taken_text % {'num': count}} {_(RECEIPT_HINT)}")
     return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
 
 

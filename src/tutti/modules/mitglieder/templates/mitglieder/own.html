@@ -1,0 +1,157 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Meine Daten" (own_page in own_routes.py, #715): the own master sheet of a member. Receives ``ctx``, ``sheet``
+   (PersonSheet), ``own`` (OwnSheet: contacts, consents, bank_rows), ``person``, ``name``, ``base`` (path of the page),
+   ``contact_labels``, ``sharing_labels``, ``scope_labels`` and ``consent_labels``. ``own.photo`` is the own picture (#716, dialog "Foto" of
+   _own_dialogs.html) and ``own.fields`` the custom fields visible to members, read only. Shown read only: name, birth data,
+   status, areas, functions, instruments (the keeper maintains them; no memo). Kept up to date by the member in
+   modals (_own_dialogs.html): address, contacts with their sharing level, consents. A guardian also gets ``maintained``
+   (the records they maintain, the own one first), ``root`` (the path of the own page) and ``is_child`` (the page shows a
+   child, then ``base`` leads below ``/people/<id>``): a switch above the page jumps between them (#716). #}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/register-own.js') }}" defer></script>{% endblock %}
+{% macro day(value) %}{% if value %}{{ value.strftime("%d.%m.%Y") }}{% endif %}{% endmacro %}
+{% macro fact(label, value, wide=false, nowrap=false) %}
+{% if value %}<div{% if wide %} class="nw-facts-wide"{% endif %}><dt>{{ label }}</dt><dd{% if nowrap %} class="text-nowrap"{% endif %}>{{ value }}</dd></div>{% endif %}
+{% endmacro %}
+{% block content %}
+{% set address = [person.street, ((person.postal_code ~ " " ~ person.city) | trim), person.district, person.country] | select | join(", ") %}
+{% set birth = (person.birth_date.strftime("%d.%m.%Y") ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
+{% if maintained | length > 1 %}
+<nav aria-label="{{ _('Person wählen') }}" class="mb-3">
+  <ul class="nav nav-pills">
+    {% for each in maintained %}
+    {% set own_entry = each.user_id == ctx.user.id %}
+    <li class="nav-item">
+      <a class="nav-link{% if each.id == person.id %} active{% endif %}" {% if each.id == person.id %}aria-current="page"{% endif %} href="{{ root if own_entry else root ~ '/people/' ~ each.id }}">{% if own_entry %}{{ _("Ich") }}{% else %}{{ each.first_name }}{% endif %}</a>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endif %}
+<div class="nw-page-head">
+  <div class="d-flex align-items-center gap-3">
+    {% if own.photo %}
+    <img class="nw-avatar nw-avatar-lg" src="{{ base }}/photo?v={{ own.photo.version }}" alt="" width="72" height="72">
+    {% else %}
+    <span class="nw-avatar nw-avatar-lg" aria-hidden="true">{{ initials(name) }}</span>
+    {% endif %}
+    <div>
+      <h1>{% if is_child %}{{ _("Daten von %(name)s", name=name) }}{% else %}{{ _("Meine Daten") }}{% endif %}</h1>
+      <p>{{ name or person.member_number }} · {{ _("Mitglied Nr. %(number)s", number=person.member_number) }}{% if sheet.main_status %} · <span class="nw-badge nw-badge-accent">{{ sheet.main_status.name }}</span>{% endif %}</p>
+    </div>
+  </div>
+</div>
+{% if is_child %}
+<p class="nw-muted">{{ _("Du pflegst diese Daten als erziehungsberechtigte Person, solange das Kind minderjährig ist und sich nicht selbst angemeldet hat. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage.") }}</p>
+{% else %}
+<p class="nw-muted">{{ _("Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage.") }}</p>
+{% endif %}
+
+<section class="nw-section" id="foto" aria-labelledby="photo-heading">
+  <div class="nw-section-head">
+    <h2 id="photo-heading">{{ _("Foto") }}</h2>
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#own-photo-modal"><i class="bi bi-camera" aria-hidden="true"></i> {{ _("Foto ändern") }}</button>
+    </div>
+  </div>
+  {% if own.photo and own.photo.source == "register" %}
+  <p class="nw-muted">{{ _("Dein Foto in der Kartei.") }} {% if own.photo.consent %}{{ _("Andere Mitglieder sehen es, denn du hast der Anzeige zugestimmt.") }}{% else %}{{ _("Andere Mitglieder sehen es nicht, solange du nicht „Foto in Tutti“ zugestimmt hast.") }}{% endif %}</p>
+  {% elif own.photo %}
+  <p class="nw-muted">{{ _("Es erscheint dein Profilbild. Lade ein Foto hoch, wenn die Kartei ein eigenes zeigen soll.") }}</p>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch kein Foto. Es erscheinen deine Initialen.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="anschrift" aria-labelledby="address-heading">
+  <div class="nw-section-head">
+    <h2 id="address-heading">{{ _("Anschrift") }}</h2>
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#own-address-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    </div>
+  </div>
+  {% if address %}<p>{{ address }}</p>{% else %}<p class="nw-muted">{{ _("Noch keine Anschrift eingetragen.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" id="kontakt" aria-labelledby="contact-heading">
+  <div class="nw-section-head">
+    <h2 id="contact-heading">{{ _("Kontakt") }}</h2>
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#own-contact-modal" data-mode="add" data-title="{{ _('Kontakt hinzufügen') }}" data-action="{{ base }}/contacts"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+  </div>
+  {% if own.contacts %}
+  <ul class="nw-list">
+    {% for contact in own.contacts %}
+    <li class="nw-row nw-contact-row nw-own-contact">
+      <div class="nw-grow">
+        <strong>{{ contact_labels[contact.kind] }}{% if contact.scope.value == "business" %} ({{ _("geschäftlich") }}){% endif %}</strong>
+        <small>{{ contact.value }}{% if contact.remark %} · {{ contact.remark }}{% endif %}</small>
+      </div>
+      <span class="nw-badge" title="{{ _('Weitergabe') }}"><i class="bi bi-share" aria-hidden="true"></i> {{ sharing_labels[contact.sharing] }}</span>
+      <div class="nw-period-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#own-contact-modal" data-mode="edit" data-title="{{ _('Kontakt bearbeiten') }}" data-action="{{ base }}/contacts/{{ contact.id }}/edit" data-kind="{{ contact.kind.value }}" data-scope="{{ contact.scope.value }}" data-value="{{ contact.value }}" data-remark="{{ contact.remark }}" data-sharing="{{ contact.sharing.value }}" aria-label="{{ _('%(name)s bearbeiten', name=contact_labels[contact.kind]) }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#own-contact-delete-modal" data-action="{{ base }}/contacts/{{ contact.id }}/delete" data-name="{{ contact.value }}" aria-label="{{ _('%(name)s löschen', name=contact_labels[contact.kind]) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Kontakte eingetragen.") }}</p>
+  {% endif %}
+  <p class="nw-muted small">{{ _("Bei „Weitergabe“ legst du fest, wer den Kontakt sehen darf: nur der Vorstand, der eigene Verein oder auch der Verband.") }}</p>
+</section>
+
+<section class="nw-section" id="einwilligungen" aria-labelledby="consent-heading">
+  <div class="nw-section-head">
+    <h2 id="consent-heading">{{ _("Einwilligungen") }}</h2>
+    <div class="nw-actions nw-actions-full">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#own-consents-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    </div>
+  </div>
+  {% include "mitglieder/_consent_list.html" %}
+</section>
+
+<section class="nw-section" aria-labelledby="personal-heading">
+  <h2 id="personal-heading">{{ _("Persönliches") }}</h2>
+  <dl class="nw-facts nw-facts-stacked">
+    {{ fact(_("Name"), name) }}
+    {{ fact(_("Geburtsdatum"), birth, nowrap=true) }}
+    {{ fact(_("Geburtsname"), person.birth_name) }}
+    {{ fact(_("Geburtsort"), person.birth_place) }}
+    {{ fact(_("Familienstand"), person.marital_status) }}
+    {{ fact(_("Hochzeitsdatum"), day(person.wedding_date)) }}
+    {{ fact(_("Beruf"), person.occupation) }}
+  </dl>
+</section>
+
+{% if own.fields | selectattr("value") | list %}
+<section class="nw-section" id="eigene-felder" aria-labelledby="fields-heading">
+  <h2 id="fields-heading">{{ _("Weitere Angaben") }}</h2>
+  <dl class="nw-facts nw-facts-stacked">
+    {% for row in own.fields if row.value %}{{ fact(row.field.name, row.display) }}{% endfor %}
+  </dl>
+</section>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="membership-heading">
+  <h2 id="membership-heading">{{ _("Mitgliedschaft") }}</h2>
+  <dl class="nw-facts nw-facts-stacked">
+    {% macro running(rows) %}{{ rows | selectattr("current") | map(attribute="name") | join(", ") }}{% endmacro %}
+    {{ fact(_("Status"), running(sheet.statuses)) }}
+    {{ fact(_("Bereiche"), running(sheet.areas)) }}
+    {{ fact(_("Funktionen"), running(sheet.functions)) }}
+    {{ fact(_("Instrumente"), running(sheet.instruments)) }}
+    {{ fact(_("Aktiv seit"), day(sheet.active_years.since)) }}
+  </dl>
+</section>
+
+{% if own.bank_rows %}
+<section class="nw-section" aria-labelledby="bank-heading">
+  <h2 id="bank-heading">{{ _("Bankverbindung") }}</h2>
+  <ul class="nw-list">{% for line in own.bank_rows %}<li class="nw-row"><div class="nw-grow">{{ line }}</div></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% include "mitglieder/_own_dialogs.html" %}
+{% endblock %}

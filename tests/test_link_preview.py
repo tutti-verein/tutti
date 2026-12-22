@@ -24,7 +24,7 @@ def tags(page: str) -> dict[str, str]:
     :return: Map from property or name to content.
     """
     found = re.findall(
-        r'<meta (?:property|name)="((?:og|twitter):[a-z_]+|description)" content="([^"]*)"', page
+        r'<meta (?:property|name)="((?:og|twitter):[a-z_:]+|description)" content="([^"]*)"', page
     )
     return dict(found)
 
@@ -69,7 +69,7 @@ def test_signed_in_page_shows_no_page_content(
 
 
 def test_anonymous_page_call_gets_the_interim_page(client: TestClient, app: FastAPI) -> None:
-    """A protected page answers anonymous GETs with tags and a meta refresh to the login."""
+    """A protected page answers anonymous GETs with tags and a link a script follows to login."""
     app.state.settings = app.state.settings.model_copy(
         update={"base_url": "https://tutti.example.org", "instance_name": "Exampleton"}
     )
@@ -82,12 +82,14 @@ def test_anonymous_page_call_gets_the_interim_page(client: TestClient, app: Fast
     assert response.headers["cache-control"] == "no-store"
     assert found["og:title"] == "Exampleton"
     assert found["og:url"] == "https://tutti.example.org/g/geheimname/scores"
-    # The "&" of the next parameter is escaped in HTML, the browser reads it back
-    refresh = re.search(r'<meta http-equiv="refresh" content="0; url=([^"]*)"', page)
-    assert refresh is not None
-    assert refresh.group(1).replace("&amp;", "&") == login
-    assert f'href="{login}"'.replace("&", "&amp;") in page
-    assert "<script>" not in page.split("</head>")[1]
+    # The "&" of the next parameter is escaped in HTML, the browser reads it back; the script
+    # follows this link, there is no meta refresh a crawler could follow to the identity provider
+    link = re.search(r'<a href="([^"]*)"[^>]*data-login-redirect', page)
+    assert link is not None
+    assert link.group(1).replace("&amp;", "&") == login
+    assert "http-equiv" not in page
+    assert "js/login-redirect.js" in page
+    assert "<script>" not in page
     assert "noindex" in page
     # Nothing of the page shows up besides the target the visitor asked for
     assert "geheimname" not in "".join(v for k, v in found.items() if k != "og:url")
@@ -99,11 +101,11 @@ def test_interim_page_keeps_the_next_check(client: TestClient) -> None:
     response = client.get("/", follow_redirects=False)
 
     assert response.status_code == 200
-    assert 'content="0; url=/auth/login?next=%2F"' in response.text
+    assert 'href="/auth/login?next=%2F"' in response.text
 
 
 def test_unsafe_next_targets_fall_back_to_the_root(app: FastAPI) -> None:
-    """Targets that a browser reads as another host never reach the refresh or the link."""
+    """Targets that a browser reads as another host never reach the link the script follows."""
     request = Request(
         {
             "type": "http",
@@ -119,7 +121,6 @@ def test_unsafe_next_targets_fall_back_to_the_root(app: FastAPI) -> None:
         response = asyncio.run(redirect_to_login(request, LoginRequiredError(evil)))
         page = bytes(response.body).decode()
 
-        assert 'url=/auth/login?next=%2F"' in page
         assert 'href="/auth/login?next=%2F"' in page
         assert "evil" not in page
 
@@ -148,3 +149,40 @@ def test_api_calls_keep_their_answer(client: TestClient) -> None:
 
     assert response.status_code == 401
     assert "og:title" not in response.text
+
+
+def test_crawler_gets_the_tags_in_the_first_answer(client: TestClient, app: FastAPI) -> None:
+    """Telegram and WhatsApp see status 200, the generic tags and no redirect of any kind (#589).
+
+    The crawlers send no cookie. Whatever they follow (a redirect, a meta refresh) must not lead
+    away from the tags, so the answer carries them and nothing else points elsewhere.
+    """
+    app.state.settings = app.state.settings.model_copy(
+        update={"base_url": "https://tutti.example.org", "instance_name": "Exampleton"}
+    )
+    for agent in ("TelegramBot (like TwitterBot)", "WhatsApp/2.23.20.0 A"):
+        response = client.get(
+            "/g/geheimname/scores", headers={"user-agent": agent}, follow_redirects=False
+        )
+        found = tags(response.text)
+
+        assert response.status_code == 200
+        assert "location" not in response.headers
+        assert "http-equiv" not in response.text
+        assert found["og:title"] == "Exampleton"
+        assert found["og:image:width"] == found["og:image:height"] == "512"
+        assert found["og:image:type"] == "image/png"
+        assert found["og:locale"] == "de_DE"
+
+
+def test_preview_locale_follows_the_language_of_the_request(client: TestClient) -> None:
+    """A crawler asking for English gets ``en_US``, everyone else ``de_DE`` (#589)."""
+    english = client.get(
+        "/g/geheimname/scores", headers={"accept-language": "en"}, follow_redirects=False
+    )
+    german = client.get(
+        "/g/geheimname/scores", headers={"accept-language": "de"}, follow_redirects=False
+    )
+
+    assert tags(english.text)["og:locale"] == "en_US"
+    assert tags(german.text)["og:locale"] == "de_DE"

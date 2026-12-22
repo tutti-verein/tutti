@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from tutti.access import ApiGroupAccess, GroupContext
+from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import FolderExport, FolderExportFormat, FolderExportStatus
@@ -38,12 +38,37 @@ from tutti.modules.noten.folder.routes import (
     load_export,
     queue_or_none,
 )
-from tutti.modules.noten.folder.service import FolderItem, plan_folder
+from tutti.modules.noten.folder.service import FolderItem, plan_folder, store_show_recordings
 from tutti.modules.noten.scores.service import download_filename
 from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
 
 router = APIRouter(prefix="/api/v1/g/{slug}/folder", tags=["noten"])
+
+
+class ShowRecordingsIn(BaseModel):
+    """Whether "Meine Mappe" shows the recording link of each piece."""
+
+    show: bool = Field(description="`true` shows the links, `false` hides them")
+
+
+@router.put("/recordings")
+def set_show_recordings(
+    body: ShowRecordingsIn, ctx: ApiMemberAccess, db: DbSession
+) -> ShowRecordingsIn:
+    """Shows or hides the recording links in Meine Mappe, stored for the user (#530, #922).
+
+    The choice belongs to the user, not to a group or setlist, so it holds in every folder and on
+    every device; `GET /api/v1/me` returns it as `show_recordings`.
+
+    :param body: The choice.
+    :param ctx: Group context of the Bearer token's user, a member.
+    :param db: Database session of the request.
+    :return: The stored choice.
+    """
+    shown = store_show_recordings(ctx.user, body.show)
+    db.commit()
+    return ShowRecordingsIn(show=shown)
 
 
 class FolderFile(BaseModel):

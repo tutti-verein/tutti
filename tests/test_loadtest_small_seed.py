@@ -44,6 +44,7 @@ from tutti.models import (
     Piece,
     PlanningAttachment,
     QuotaMetric,
+    RegisterPerson,
     Role,
     ScoreFile,
     ScoreSet,
@@ -192,9 +193,19 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
     ).all()
     assert any(row.url for row in meeting_documents)
     assert any(not row.url for row in meeting_documents)
-    assert current(db_session, group.account_id, QuotaMetric.STORAGE) == sum(
-        row[0].size_bytes for row in files
-    ) + sum(documents) + sum(row.size_bytes for row in meeting_documents)
+    # ... and the photos of the member records (#716)
+    photos = db_session.scalar(
+        select(func.coalesce(func.sum(RegisterPerson.photo_size_bytes), 0)).where(
+            RegisterPerson.account_id == group.account_id
+        )
+    )
+    assert photos
+    assert current(db_session, group.account_id, QuotaMetric.STORAGE) == (
+        sum(row[0].size_bytes for row in files)
+        + sum(documents)
+        + sum(row.size_bytes for row in meeting_documents)
+        + photos
+    )
 
     assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
     assert len(data["groups"]["lastgruppe-000"]["score_sets"]) == 4
@@ -784,3 +795,174 @@ def test_seed_saves_templates_and_a_copy_with_its_origin(db_session: Session, se
             )
         ).one()
         assert created.data["origin"] == {"type": "copy", "name": "Konzert 1"}
+
+
+def test_seed_writes_a_card_index_per_group_with_running_and_ended_statuses(
+    db_session: Session,
+) -> None:
+    """Each account has ``register`` people, linked members and ended statuses (#709)."""
+    from tutti.models import (
+        RegisterAccessLink,
+        RegisterPerson,
+        RegisterStatusPeriod,
+        RegisterValue,
+    )
+    from tutti.modules.mitglieder.register import main_status
+
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        people = db_session.scalars(
+            select(RegisterPerson)
+            .where(RegisterPerson.account_id == group.account_id)
+            .order_by(RegisterPerson.member_number)
+        ).all()
+        assert len(people) == SMALL.register
+        assert sum(1 for person in people if person.user_id) == SMALL.members
+        names = {
+            db_session.get(RegisterValue, main_status(db_session, person).value_id).name
+            for person in people
+            if main_status(db_session, person)
+        }
+        assert {"Aktiv", "Ausgetreten"} <= names
+        ended = db_session.scalar(
+            select(func.count())
+            .select_from(RegisterStatusPeriod)
+            .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
+            .where(
+                RegisterPerson.account_id == group.account_id,
+                RegisterStatusPeriod.valid_to.is_not(None),
+            )
+        )
+        assert ended >= 1
+        # People without a login hold open access links, people with one never do (#713)
+        linked_links = db_session.scalar(
+            select(func.count())
+            .select_from(RegisterAccessLink)
+            .join(RegisterPerson, RegisterPerson.id == RegisterAccessLink.person_id)
+            .where(
+                RegisterAccessLink.account_id == group.account_id,
+                RegisterPerson.user_id.is_not(None),
+            )
+        )
+        assert linked_links == 0
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(RegisterAccessLink)
+            .where(RegisterAccessLink.account_id == group.account_id)
+        )
+        # Consents "Geburtstag in Listen" and open notices of changed data (#715)
+        from tutti.models import RegisterChangeNotice, RegisterConsent
+
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(RegisterConsent)
+            .join(RegisterPerson, RegisterPerson.id == RegisterConsent.person_id)
+            .where(RegisterPerson.account_id == group.account_id)
+        )
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(RegisterChangeNotice)
+            .where(RegisterChangeNotice.account_id == group.account_id)
+        )
+
+
+def test_seed_writes_a_catalogue_of_honours_with_awarded_and_planned_ones(
+    db_session: Session,
+) -> None:
+    """Each account has the catalogue and some honours awarded and planned for this year (#717)."""
+    from tutti.models import HonourState, RegisterHonour, RegisterPersonHonour
+
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        assert (
+            db_session.scalar(
+                select(func.count())
+                .select_from(RegisterHonour)
+                .where(RegisterHonour.account_id == group.account_id)
+            )
+            == 8
+        )
+        states = set(
+            db_session.scalars(
+                select(RegisterPersonHonour.state).where(
+                    RegisterPersonHonour.account_id == group.account_id
+                )
+            )
+        )
+        assert states == {HonourState.AWARDED, HonourState.PLANNED}
+
+
+def test_seed_lets_functions_give_register_roles(db_session: Session) -> None:
+    """Some linked members hold a role by a running function, the sync wrote it (#714)."""
+    from tutti.models import RoleSource, membership_roles
+
+    given = db_session.scalar(
+        select(func.count())
+        .select_from(membership_roles)
+        .where(membership_roles.c.source == RoleSource.REGISTER)
+    )
+    assert given
+
+
+def test_seed_writes_custom_fields_values_and_stand_in_photos(
+    db_session: Session, settings: Settings, seeded: dict
+) -> None:
+    """The card index has the custom fields with values and some photos in the store (#716)."""
+    from tutti.filestore import file_store
+    from tutti.models import RegisterField, RegisterFieldValue, RegisterPerson
+
+    store = file_store(settings)
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        fields = db_session.scalars(
+            select(RegisterField).where(RegisterField.account_id == group.account_id)
+        ).all()
+        assert len(fields) == 4
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(RegisterFieldValue)
+            .where(RegisterFieldValue.field_id.in_([f.id for f in fields]))
+        )
+        with_photo = db_session.scalars(
+            select(RegisterPerson).where(
+                RegisterPerson.account_id == group.account_id,
+                RegisterPerson.photo_key.is_not(None),
+            )
+        ).all()
+        assert with_photo
+        assert all(store.size(p.photo_key) == p.photo_size_bytes for p in with_photo)
+
+
+def test_seed_writes_relations_parents_and_minors_without_a_guardian(
+    db_session: Session, seeded: dict
+) -> None:
+    """Login members are parents of minors without a login; other minors have no guardian (#716)."""
+    from tutti.models import RegisterRelation, RegisterValue, ValueKind
+    from tutti.modules.mitglieder.access import maintainable_people
+    from tutti.modules.mitglieder.register import people_without_guardian
+
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        relations = db_session.scalars(
+            select(RegisterRelation).where(RegisterRelation.account_id == group.account_id)
+        ).all()
+        kinds = {
+            value.id: value.name
+            for value in db_session.scalars(
+                select(RegisterValue).where(
+                    RegisterValue.account_id == group.account_id,
+                    RegisterValue.kind == ValueKind.RELATION,
+                )
+            )
+        }
+        assert {kinds[r.kind_value_id] for r in relations} >= {"Erziehungsberechtigte(r)"}
+        parents = [r for r in relations if kinds[r.kind_value_id] == "Erziehungsberechtigte(r)"]
+        maintained = set()
+        for parent in parents:
+            user_id = db_session.get(RegisterPerson, parent.person_a_id).user_id
+            assert user_id is not None
+            mine = maintainable_people(db_session, db_session.get(User, user_id), group.account_id)
+            maintained |= {p.id for p in mine}
+        assert {r.person_b_id for r in parents} & maintained
+        everyone = list(
+            db_session.scalars(
+                select(RegisterPerson.id).where(RegisterPerson.account_id == group.account_id)
+            )
+        )
+        assert people_without_guardian(db_session, everyone)

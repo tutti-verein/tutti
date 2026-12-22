@@ -583,6 +583,21 @@ def demo_api_user(request: Request, db: DbSession, token: str) -> User:
 ApiUser = Annotated[User, Depends(get_api_user)]
 
 
+def require_api_admin(user: ApiUser) -> User:
+    """Lets only app admins through, for API routes outside of a group.
+
+    :param user: User of the Bearer token.
+    :return: The user when they are an app admin.
+    :raises HTTPException: 403 for everyone else, like ``require_admin`` of the web interface.
+    """
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    return user
+
+
+ApiAdminUser = Annotated[User, Depends(require_api_admin)]
+
+
 def get_api_group_context(
     request: Request, slug: str, user: ApiUser, db: DbSession
 ) -> GroupContext:
@@ -599,6 +614,27 @@ def get_api_group_context(
 
 
 ApiGroupAccess = Annotated[GroupContext, Depends(get_api_group_context)]
+
+
+def get_api_group_context_for_leaving(
+    request: Request, slug: str, user: ApiUser, db: DbSession
+) -> GroupContext:
+    """Group context of an API route that must also work in a read-only account (#919).
+
+    Leaving a group is allowed there, like on the web (``get_group_context_for_leaving``). The
+    MCP gateway overrides this dependency like ``get_api_group_context``.
+
+    :param request: Current request.
+    :param slug: Slug of the group from the path.
+    :param user: User of the token.
+    :param db: Database session of the request.
+    :return: Context with group, user, membership and permissions.
+    :raises HTTPException: 404 when the group does not exist or the user is no member.
+    """
+    return load_group_context(slug, user, db, request, write_allowed=True)
+
+
+ApiGroupAccessForLeaving = Annotated[GroupContext, Depends(get_api_group_context_for_leaving)]
 
 
 def get_api_member_context(context: ApiGroupAccess) -> GroupContext:

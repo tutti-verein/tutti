@@ -160,4 +160,5 @@ def test_failed_import_keeps_the_rest_of_the_demo(
     # Beispielstadt gets an import job (Exampleton too, in the full demo)
     assert len(jobs) == 1
     assert {job.status for job in jobs} == {ImportJobStatus.FAILED}
-    assert count(db_session, ScoreSet) == 5
+    # Five demo sets and the big one of the concert band (#904)
+    assert count(db_session, ScoreSet) == 6

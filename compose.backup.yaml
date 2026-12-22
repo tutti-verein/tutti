@@ -1,0 +1,197 @@
+# Optional continuous backup of the database with WAL-G (#142), an override of compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.backup.yaml --env-file .env --env-file .env.local up -d --build
+#
+# The db service archives every WAL segment into S3-compatible storage, walg-backup adds a full
+# base backup every WALG_BACKUP_INTERVAL_HOURS. Together they restore the database to any point
+# in time since the oldest kept base backup. Restore ("--profile restore") and the restore check
+# ("--profile restore-check") are described in docs/sicherung-und-updates.md.
+#
+# The files under TUTTI_DATA_DIR are not part of this, they are backed up as before.
+
+# Settings of WAL-G, shared by every service that talks to the storage. The secret key comes from
+# .env.local, never from .env.
+x-walg-environment: &walg-environment
+  # Bucket and path of this database, e.g. s3://backups/tutti-pg18. A new major of Postgres gets
+  # a new path (see docs/sicherung-und-updates.md)
+  WALG_S3_PREFIX: ${WALG_S3_PREFIX:?WALG_S3_PREFIX must be set}
+  # Address of a self-hosted store (MinIO, Garage); empty uses AWS
+  AWS_ENDPOINT: ${WALG_S3_ENDPOINT:-}
+  AWS_REGION: ${WALG_S3_REGION:-us-east-1}
+  # Most self-hosted stores need path-style addresses (endpoint/bucket instead of bucket.endpoint)
+  AWS_S3_FORCE_PATH_STYLE: ${WALG_S3_FORCE_PATH_STYLE:-true}
+  AWS_ACCESS_KEY_ID: ${WALG_S3_ACCESS_KEY_ID:?WALG_S3_ACCESS_KEY_ID must be set}
+  AWS_SECRET_ACCESS_KEY: ${WALG_S3_SECRET_ACCESS_KEY:?WALG_S3_SECRET_ACCESS_KEY must be set}
+  # lz4 is fastest, zstd smaller; brotli is missing in the static build
+  WALG_COMPRESSION_METHOD: ${WALG_COMPRESSION_METHOD:-zstd}
+
+# Limits and hardening of the helper services, see the security rules of the handbook
+x-walg-limits: &walg-limits
+  security_opt:
+    - no-new-privileges=true
+  deploy:
+    resources:
+      limits:
+        cpus: "1"
+        memory: 512M
+        # Never as pids_limit next to this block, Compose rejects both (see the handbook)
+        pids: 200
+
+services:
+  # Copies WAL-G into the volume walg-bin before the database starts, then exits
+  walg-install:
+    <<: *walg-limits
+    build: deploy/walg
+    # Built locally from deploy/walg, never pulled
+    image: tutti-walg:local
+    pull_policy: build
+    restart: "no"
+    command: ["install.sh"]
+    volumes:
+      - walg-bin:/opt/walg
+    # Only copies files, needs no network
+    network_mode: none
+
+  db:
+    # Archive every finished WAL segment; archive_timeout closes a segment after that many
+    # seconds even when little is written, so at most that much is lost with the server
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/opt/walg/wal-g wal-push %p
+      - -c
+      - archive_timeout=${WALG_ARCHIVE_TIMEOUT:-60}
+    environment:
+      <<: *walg-environment
+    volumes:
+      - walg-bin:/opt/walg:ro
+    depends_on:
+      walg-install:
+        condition: service_completed_successfully
+
+  # Full base backup at start and then every WALG_BACKUP_INTERVAL_HOURS, keeps WALG_RETAIN_FULL
+  walg-backup:
+    <<: *walg-limits
+    # Built by walg-install above, never pulled
+    image: tutti-walg:local
+    pull_policy: never
+    restart: unless-stopped
+    # Owner of the data directory: postgres of the Alpine image (70:70), Debian variant 999:999
+    user: "${WALG_PG_USER:-70:70}"
+    command: ["backup.sh"]
+    environment:
+      <<: *walg-environment
+      WALG_BACKUP_INTERVAL_HOURS: ${WALG_BACKUP_INTERVAL_HOURS:-24}
+      WALG_RETAIN_FULL: ${WALG_RETAIN_FULL:-7}
+      # WAL-G starts and stops the backup over this connection and reads the files below
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      # Same path as in the db container, read-only: WAL-G only reads the data files
+      - type: bind
+        source: ${TUTTI_DB_DIR}
+        target: /var/lib/postgresql
+        read_only: true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - tutti
+
+  # Writes a base backup into the empty data directory of the stopped database, see "Zurückspielen"
+  # in docs/sicherung-und-updates.md: docker compose ... --profile restore run --rm walg-restore
+  walg-restore:
+    <<: *walg-limits
+    image: tutti-walg:local
+    pull_policy: never
+    profiles: ["restore"]
+    restart: "no"
+    # root, because the entrypoint of Postgres created <TUTTI_DB_DIR>/<major> as root; the script
+    # hands everything it writes to WALG_PG_OWNER
+    user: "0:0"
+    command: ["restore.sh"]
+    environment:
+      <<: *walg-environment
+      WALG_PG_OWNER: ${WALG_PG_USER:-70:70}
+      # Major of Postgres; the backup lands in /var/lib/postgresql/<major>/docker
+      PG_MAJOR: ${WALG_RESTORE_PG_MAJOR:-19}
+      # Name from "wal-g backup-list", LATEST takes the newest
+      WALG_RESTORE_BACKUP: ${WALG_RESTORE_BACKUP:-LATEST}
+      # Point in time to stop at, e.g. 2026-11-30 14:05:00+01; empty replays everything archived
+      WALG_RESTORE_TARGET_TIME: ${WALG_RESTORE_TARGET_TIME:-}
+    volumes:
+      - type: bind
+        source: ${TUTTI_DB_DIR}
+        target: /var/lib/postgresql
+    networks:
+      - tutti
+
+  # Restore check, part 1: the newest backup in a scratch database next to the real one
+  restore-check-db:
+    <<: *walg-limits
+    # Same image as db, so the restored files fit the server
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    profiles: ["restore-check"]
+    restart: "no"
+    # The database user of the image, as in walg-backup
+    user: "${WALG_PG_USER:-70:70}"
+    entrypoint: ["/opt/walg/restore-check-db.sh"]
+    environment:
+      <<: *walg-environment
+      WALG_RESTORE_BACKUP: ${WALG_RESTORE_BACKUP:-LATEST}
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      - walg-bin:/opt/walg:ro
+      # Scratch space, emptied by every check; never the data directory of db
+      - restore-check-data:/var/lib/postgresql
+    healthcheck:
+      # Healthy once the WAL is replayed and the database accepts writes
+      test: ["CMD-SHELL", "psql -tAc 'select pg_is_in_recovery()' | grep -qx f"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1G
+          pids: 200
+    networks:
+      - tutti
+
+  # Restore check, part 2: "start.sh check" counts accounts, groups, users, score sets and items
+  # in the restored database and exits with 0 (fine), 1 (empty or broken) or 2 (unreachable):
+  # docker compose ... --profile restore-check run --rm restore-check; afterwards
+  # docker compose ... --profile restore-check down restore-check-db
+  restore-check:
+    <<: *walg-limits
+    # Same image as the tutti service in compose.yaml; change both together when pinning a release
+    image: tutti:latest
+    profiles: ["restore-check"]
+    restart: "no"
+    user: "${PUID}:${PGID}"
+    command: ["sh", "scripts/start.sh", "check"]
+    environment:
+      TZ: ${TZ}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@restore-check-db:5432/${POSTGRES_DB}
+    # A one-off command; the healthcheck of the image asks the web server on port 8000
+    healthcheck:
+      disable: true
+    depends_on:
+      restore-check-db:
+        condition: service_healthy
+    networks:
+      - tutti
+
+volumes:
+  # WAL-G and the start script of the restore check, filled by walg-install
+  walg-bin:
+  # Scratch data directory of the restore check
+  restore-check-data:

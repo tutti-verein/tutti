@@ -246,6 +246,67 @@ def ensure_pieces(db: Session, *, english: bool = False) -> list[Piece]:
     return pieces
 
 
+# One big score set of the concert bands (#904): a full band with 25 lineup lines and 41 parts
+# (Posaune 3 is missing), so the detail page shows sections, filter and compact rows.
+BIG_PIECE = ("Festouvertüre für großes Orchester", "Fritz Fanfare", None, "Konzert", 540)
+BIG_PIECE_EN = ("Grand Festival Overture", "Fiona Fanfare", None, "Concert", 540)
+BIG_LINEUP = [
+    SCORE_LINE,
+    LineupLine("Piccolo"),
+    LineupLine("Flöte", None, ("1", "2")),
+    LineupLine("Oboe", None, ("1", "2")),
+    LineupLine("Fagott", None, ("1", "2")),
+    LineupLine("Klarinette", "Es"),
+    LineupLine("Klarinette", "B", ("1", "2", "3")),
+    LineupLine("Bassklarinette"),
+    LineupLine("Altsaxophon", "Es", ("1", "2")),
+    LineupLine("Tenorsaxophon", "B"),
+    LineupLine("Baritonsaxophon", "Es"),
+    LineupLine("Kornett", "B", ("1", "2")),
+    LineupLine("Trompete", "B", ("1", "2", "3")),
+    LineupLine("Flügelhorn", "B", ("1", "2")),
+    LineupLine("Horn", "F", ("1", "2")),
+    LineupLine("Althorn", "Es", ("1", "2")),
+    LineupLine("Tenorhorn", "B", ("1", "2")),
+    LineupLine("Bariton", "B"),
+    LineupLine("Euphonium"),
+    LineupLine("Posaune", None, ("1", "2", "3")),
+    LineupLine("Bassposaune"),
+    LineupLine("Tuba"),
+    LineupLine("Schlagwerk", None, ("1", "2")),
+    LineupLine("Pauken"),
+    LineupLine("Mallets"),
+]
+# The part it lacks (so a section shows a gap), and how the comment names it in English
+BIG_MISSING_PART = ("Posaune", "3")
+BIG_MISSING_COMMENT_EN = "Trombone 3 is missing"
+# Groups that get it: the concert bands
+BIG_GROUPS = ("beispielstadt", "exampleton")
+
+
+def ensure_big_piece(db: Session, *, english: bool = False) -> Piece:
+    """Creates the piece of the big demo score set in the default account, or finds it.
+
+    :param db: Database session, the caller commits.
+    :param english: The English title instead of the German one (#576).
+    :return: The piece.
+    """
+    title, composer, arranger, genre, duration_seconds = BIG_PIECE_EN if english else BIG_PIECE
+    piece = db.scalar(select(Piece).where(Piece.title == title))
+    if piece is None:
+        piece = Piece(
+            account_id=default_account(db).id,
+            title=title,
+            composer=composer,
+            arranger=arranger,
+            genre=genre,
+            duration_seconds=duration_seconds,
+        )
+        db.add(piece)
+        db.flush()
+    return piece
+
+
 def header_of(line: LineupLine, part: str | None) -> str:
     """Writes the header of a part as a printed part would, e.g. ``Klarinette in B 2``.
 
@@ -433,6 +494,29 @@ def seed_scores(
             purchase_cost=Decimal("42.00"),
         ),
     )
+    if group.slug in BIG_GROUPS:
+        # Not in the returned list: setlists and loans refer to the five pieces by position
+        number = len(score_sets) + 1
+        big = ScoreSet(
+            group_id=group.id,
+            piece=ensure_big_piece(db, english=in_english),
+            archive_number=f"A-{number:03d}",
+            storage_location=(
+                f"Cabinet 2, shelf {number}" if in_english else f"Schrank 2, Fach {number}"
+            ),
+            status=ScoreSetStatus.INCOMPLETE,
+        )
+        db.add(big)
+        db.flush()
+        add_files(db, store, big, BIG_LINEUP, BIG_MISSING_PART, "Page" if in_english else "Seite")
+        body = (
+            BIG_MISSING_COMMENT_EN
+            if in_english
+            else f"{BIG_MISSING_PART[0]} {BIG_MISSING_PART[1]} fehlt"
+        )
+        db.add(ScoreSetComment(score_set_id=big.id, body=body))
+        db.flush()
+        big.status = lineup_status(big) or big.status
     return score_sets
 
 

@@ -49,8 +49,11 @@ Neben dem Kontoexport gibt es in der Verwaltung jedes Moduls (und für „Allgem
 | Inventar | `inventar.schreiben` | `inventar.lesen` |
 | Organisation | `organisation.vorlagen` | `organisation.lesen` |
 | Ausschuss | `ausschuss.vorlagen` | `ausschuss.lesen` |
+| Mitgliederverwaltung | `mitglieder.einrichten` | `mitglieder.lesen` |
 
 Der Export braucht das Einrichtungsrecht **und** das Leserecht des Moduls, denn er enthält nie mehr, als die Person in der App sieht. Fehlt eines davon, antwortet die Seite mit 403 (Anzeige, Start und Download), und der Eintrag „Export“ steht nicht in der Seitenleiste. Eine fremde Gruppe oder ein ausgeschaltetes Modul antwortet mit 404. Auch der Download prüft die Rechte noch einmal und verlangt zusätzlich die eingeschränkten Rechte, mit denen der Export gebaut wurde: Wer eines davon nicht (mehr) hat, sieht den Export nicht in der Liste, und der Download antwortet mit 404. Schaltet jemand das Modul zwischen Start und Lauf aus, endet der Export als fehlgeschlagen. Läuft schon ein Export des Moduls (auch von jemand anderem), sperrt die Seite den Knopf und nennt nur, dass einer läuft; ein Modulexport blockiert den Kontoexport nicht.
+
+Dieselben Schritte gehen über die API unter `/api/v1/g/<Kurzname>/export` (Teile nennen, Exporte listen, starten, ZIP laden), mit denselben Rechten und Antworten; siehe [API](api/endpunkte.md).
 
 Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoexport enthält immer alles und ist den Besitzern des Kontos vorbehalten. Ohne das jeweilige Recht fehlt:
 
@@ -117,6 +120,7 @@ Die Mitglieder der Gruppe, eine Zeile je Mitgliedschaft. Ohne Anmeldedaten des A
 | `instruments` | Text | Instrumente, durch Semikolon getrennt |
 | `roles` | Text | Namen der Rollen, durch Komma getrennt |
 | `last_seen_on` | Datum | Tag, an dem das Mitglied zuletzt die App benutzt hat |
+| `source` | Text | Herkunft der Mitgliedschaft: `manual` (vom Vorstand aufgenommen) oder `register` (von der Mitgliederverwaltung angelegt, sie endet mit dem Bereich der Person) |
 
 ### roles
 
@@ -141,6 +145,7 @@ Welches Mitglied welche Rolle hat, eine Zeile je Paar.
 | `display_name` | Text | Name des Mitglieds |
 | `role_id` | ID | ID der Rolle (`roles.id`) |
 | `role_name` | Text | Name der Rolle |
+| `source` | Text | Herkunft der Rolle: `manual` (vom Vorstand vergeben) oder `register` (von einer laufenden Funktion der Mitgliederverwaltung vergeben, sie endet mit der Funktion) |
 
 ### history
 
@@ -172,9 +177,10 @@ Jede Ausleihe oder Ausgabe aller Module, offen und zurückgegeben, ältere zuers
 | `quantity` | Zahl | Zahl der Einheiten, 1 bei einem Einzelstück |
 | `stock` | ja/nein | Stammt aus einem Bestand |
 | `written_off` | ja/nein | Als verloren ausgebucht, nicht zurückgegeben |
-| `recipient_kind` | Text | `member` (Mitglied der Gruppe) oder `text` (Freitext) |
+| `recipient_kind` | Text | `member` (Mitglied der Gruppe), `register` (Person der Mitgliederkartei) oder `text` (Freitext) |
 | `recipient_membership_id` | ID | ID der Mitgliedschaft des Empfängers, leer bei Freitext oder nach dem Austritt |
 | `recipient_user_id` | ID | ID des Benutzers des Empfängers |
+| `recipient_register_person_id` | ID | ID der Person in der Mitgliederkartei (`register_people`), leer ohne Verknüpfung (#721) |
 | `recipient_name` | Text | Name des Empfängers |
 | `recipient_contact` | Text | Kontaktangabe des Empfängers |
 | `issued_on` | Datum | Tag der Ausgabe |
@@ -1662,6 +1668,7 @@ Die Helferkartei: Personen, die bei Veranstaltungen helfen, Mitglieder oder Exte
 | `note` | Text | Notiz |
 | `membership_id` | ID | ID der Mitgliedschaft, wenn die Person Mitglied ist |
 | `membership_name` | Text | Name der Mitgliedschaft, wenn die Person Mitglied ist |
+| `register_person_id` | ID | ID der Person in der Mitgliederkartei (`register_people`), wenn die Helferin oder der Helfer dort verknüpft ist (#721) |
 | `archived` | ja/nein | Die Person ist archiviert |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
@@ -1956,3 +1963,412 @@ Rückmeldungen zu einem Projekt (was lief gut, was ändern wir). Die Zeilen kön
 | `applied_change` | Text | Was an der Vorlage geändert wurde, als JSON |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+## Mitgliederverwaltung
+
+Arbeitsmappe `mitglieder.xlsx`.
+
+Alle Tabellen beginnen mit `register_`. Die Kartei gehört dem Verein (dem Konto), nicht der Gruppe: Der Export einer Gruppe mit eingeschaltetem Modul enthält die ganze Kartei des Kontos, alle Personen und alle Wertelisten. Im Kontoexport steht sie deshalb in jedem Gruppenordner mit dem Modul, mit denselben Daten. Das Geburtsdatum gehört dazu. Die Notiz (`memo`) steht im Kontoexport immer drin, im Export des Moduls nur mit dem Recht „Mitglieder bearbeiten“ (`mitglieder.bearbeiten`). Die Dateien (Fotos, Urkunden der Ehrungen, Nachweise der Qualifikationen) liegen im Archiv unter `files/<Gruppenordner>/mitglieder/`, die Spalten `photo_file`, `certificate_file` und `proof_file` nennen den Pfad (#726). Im Export des Moduls gibt es sie nur mit dem Recht „Mitglieder bearbeiten“. Nicht exportiert sind nur die internen Schlüssel im Dateispeicher.
+
+### register_values
+
+Die Wertelisten des Vereins: Status, Bereiche und Funktionen, je Eintrag eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `kind` | Text | Liste: `status`, `area`, `function`, `qualification` oder `relation` |
+| `name` | Text | Name des Eintrags |
+| `position` | Zahl | Stelle in der Liste, ab 0; der erste laufende Status ist der Hauptstatus |
+| `group_id` | ID | Nur bei Bereichen: ID der Gruppe, für die der Bereich steht |
+| `group_name` | Text | Name dieser Gruppe |
+| `role_id` | ID | Nur bei Funktionen: ID der Rolle, die der Inhaber hat, solange die Funktion läuft |
+| `role_name` | Text | Name dieser Rolle |
+| `archived` | ja/nein | Ob der Eintrag nicht mehr angeboten wird |
+| `reverse_name` | Text | Nur bei Beziehungsarten: der Name von der anderen Seite, leer wenn beide Seiten gleich heißen |
+| `guardian` | ja/nein | Nur bei Beziehungsarten: Person A ist erziehungsberechtigt für Person B |
+
+### register_people
+
+Die Stammblätter, je Person eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Person |
+| `member_number` | Text | Mitgliedsnummer |
+| `salutation` | Text | Anrede |
+| `first_name` | Text | Vorname |
+| `last_name` | Text | Nachname |
+| `birth_name` | Text | Geburtsname |
+| `birth_date` | Datum | Geburtsdatum |
+| `birth_place` | Text | Geburtsort |
+| `marital_status` | Text | Familienstand |
+| `wedding_date` | Datum | Hochzeitstag |
+| `occupation` | Text | Beruf |
+| `street` | Text | Straße und Hausnummer |
+| `postal_code` | Text | Postleitzahl |
+| `city` | Text | Ort |
+| `district` | Text | Ortsteil |
+| `country` | Text | Land |
+| `remark` | Text | Kurze Bemerkung, die in Listen steht |
+| `memo` | Text | Notiz, der lange Text nur für Bearbeiter (im Modulexport nur mit „bearbeiten“) |
+| `gema_free` | ja/nein | Ob die Person von der GEMA-Gebühr des Vereins befreit ist |
+| `user_id` | ID | ID des Benutzers, wenn die Person sich anmelden kann |
+| `user_name` | Text | Name dieses Benutzers |
+| `has_photo` | ja/nein | Ob ein Foto gespeichert ist |
+| `photo_file` | Text | Pfad des Fotos im Archiv (`files/<Gruppenordner>/mitglieder/photos/…`), leer ohne Foto; im Export des Moduls nur mit `mitglieder.bearbeiten` |
+| `erased_on` | Datum | Tag, an dem die persönlichen Daten nach der Aufbewahrungsfrist gelöscht wurden (#724), sonst leer |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_contacts
+
+Telefonnummern und E-Mail-Adressen der Personen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Kontakts |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `kind` | Text | Art: `phone`, `mobile`, `fax` oder `email` |
+| `scope` | Text | `private` oder `business` |
+| `value` | Text | Nummer oder Adresse |
+| `remark` | Text | Bemerkung |
+| `sharing` | Text | Bis zu welcher Stufe der Wert weitergegeben werden darf: `intern` (nur Vorstand), `verein` (eigener Verein), `verband` (Verband) |
+| `position` | Zahl | Stelle in der Liste der Person |
+
+### register_status_periods
+
+Die Status der Personen mit Zeitraum, mehrere gleichzeitig möglich.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `value_id` | ID | ID des Status in `register_values` |
+| `value_name` | Text | Name des Status |
+| `valid_from` | Datum | Erster Tag |
+| `valid_to` | Datum | Letzter Tag, leer solange er läuft |
+| `remark` | Text | Bemerkung |
+| `counts_for_honours` | ja/nein | Ob die Zeit für die Jahre der Mitgliedschaft bei Ehrungen zählt |
+
+### register_area_periods
+
+Die Bereiche (Registergruppen, Jugend, Förderer), zu denen eine Person gehört.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `value_id` | ID | ID des Bereichs in `register_values` |
+| `value_name` | Text | Name des Bereichs |
+| `valid_from` | Datum | Erster Tag |
+| `valid_to` | Datum | Letzter Tag, leer solange er läuft |
+| `remark` | Text | Bemerkung |
+
+### register_function_periods
+
+Die Funktionen (Vorsitz, Kassier, Dirigent), die eine Person für eine Zeit innehat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `value_id` | ID | ID der Funktion in `register_values` |
+| `value_name` | Text | Name der Funktion |
+| `valid_from` | Datum | Erster Tag |
+| `valid_to` | Datum | Letzter Tag, leer solange sie läuft |
+| `remark` | Text | Bemerkung |
+
+### register_instruments
+
+Die Instrumente, die eine Person spielt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `instrument_id` | ID | ID des Instruments |
+| `instrument_name` | Text | Name des Instruments |
+| `rank` | Zahl | Rang, 1 ist das Hauptinstrument |
+| `valid_from` | Datum | Erster Tag, leer wenn unbekannt |
+| `valid_to` | Datum | Letzter Tag, leer solange es gespielt wird |
+| `remark` | Text | Bemerkung |
+
+### register_access_links
+
+Die persönlichen Zugangslinks der Personen (#713), auch benutzte, abgelaufene und widerrufene. Das Token und sein Hash sind nie dabei, nur wer den Link wann angelegt hat und was daraus wurde.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Links |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `created_by_id` | ID | ID des Benutzers, der den Link angelegt hat, leer nach dessen Löschung |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `expires_at` | Zeit | Bis wann der Link gilt |
+| `used_at` | Zeit | Wann die Person den Link bestätigt hat, leer solange er unbenutzt ist |
+| `used_by_id` | ID | ID des Benutzers, der ihn bestätigt hat |
+| `used_by_name` | Text | Name dieses Benutzers |
+| `revoked_at` | Zeit | Wann der Link widerrufen oder durch einen neuen ersetzt wurde |
+
+### register_consents
+
+Die Einwilligungen der Personen (#715): „Foto auf der Website“, „Foto in Tutti“, „Weitergabe an Verband“ und „Geburtstag in Listen“. Eine Zeile gibt es erst, wenn eine Einwilligung einmal gesetzt wurde; ein widerrufener Eintrag bleibt mit dem Datum des Widerrufs stehen. Der Verlauf jeder Änderung steht im Verlauf der Person.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Einwilligung |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `kind` | Text | Welche Einwilligung: `photo_web`, `photo_tutti`, `association` oder `birthday` |
+| `granted` | ja/nein | Ob die Einwilligung jetzt erteilt ist |
+| `changed_at` | Zeit | Wann sie zuletzt erteilt oder widerrufen wurde |
+| `changed_by_id` | ID | ID des Benutzers, der sie zuletzt gesetzt hat (die Person selbst oder der Mitgliederwart auf Papier), leer nach dessen Löschung |
+| `changed_by_name` | Text | Name dieses Benutzers |
+
+### register_change_notices
+
+Die Hinweise „Geänderte Daten“ (#715): was ein Mitglied an der eigenen Anschrift, den Kontakten, der Weitergabe oder den Einwilligungen geändert hat. Ein Hinweis nennt nie die Werte, nur den Teil.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Hinweises |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `part` | Text | Was sich geändert hat: `address`, `contact`, `sharing`, `consent` oder `photo` |
+| `changed_at` | Zeit | Zeitpunkt der letzten Änderung dieses Teils |
+| `changed_by_id` | ID | ID des Benutzers, der geändert hat |
+| `changed_by_name` | Text | Name dieses Benutzers |
+| `done_at` | Zeit | Wann der Mitgliederwart den Hinweis erledigt hat, leer solange er offen ist |
+| `done_by_id` | ID | ID des Benutzers, der ihn erledigt hat |
+| `done_by_name` | Text | Name dieses Benutzers |
+
+### register_fields
+
+Die eigenen Felder des Vereins (#716), also die Definitionen, nicht die Werte. Der Name ist im Verein eindeutig.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Feldes |
+| `name` | Text | Name des Feldes |
+| `kind` | Text | Art der Werte: `text`, `number`, `date`, `bool` oder `choice` |
+| `choices` | Text | Die Optionen eines Auswahlfeldes, durch „; “ getrennt, sonst leer |
+| `visibility` | Text | Wer die Werte sieht: `lesen` (alle, die die Kartei lesen) oder `bearbeiten` (nur wer Mitglieder bearbeiten darf) |
+| `position` | Zahl | Stelle in der Liste, die erste ist 0 |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### register_field_values
+
+Die Werte der eigenen Felder (#716), die alle sehen, die die Kartei lesen (Sichtbarkeit `lesen`). Zahlen stehen mit Punkt, Daten als `JJJJ-MM-TT`, Ja/Nein als `1` oder `0`, eine Auswahl mit ihrem Namen. Eine Zeile gibt es nur, wo die Person einen Wert hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Wertes |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `field_id` | ID | ID des Feldes |
+| `field_name` | Text | Name des Feldes |
+| `value` | Text | Der Wert |
+
+### register_field_values_restricted
+
+Wie `register_field_values`, aber für die Felder mit der Sichtbarkeit `bearbeiten` (#716). Diese Tabelle steht im Export des Moduls nur mit dem Recht „Mitglieder bearbeiten“ (`mitglieder.bearbeiten`), im Kontoexport immer.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Wertes |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `field_id` | ID | ID des Feldes |
+| `field_name` | Text | Name des Feldes |
+| `value` | Text | Der Wert |
+
+### register_relations
+
+Die Beziehungen zwischen Personen (#716), je Beziehung eine Zeile: „Person A ist <Beziehungsart> von Person B“. Die Beziehungsarten stehen in `register_values` (Liste `relation`).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Beziehung |
+| `person_a_id` | ID | ID von Person A |
+| `person_a_name` | Text | Name von Person A |
+| `kind_value_id` | ID | ID der Beziehungsart in `register_values` |
+| `kind_name` | Text | Name der Beziehungsart (was A für B ist) |
+| `person_b_id` | ID | ID von Person B |
+| `person_b_name` | Text | Name von Person B |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `created_by_id` | ID | ID des Benutzers, der sie angelegt hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+
+### register_honours
+
+Der Ehrungskatalog des Vereins (#717), je Ehrung eine Zeile. Der Name ist im Verein eindeutig.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Ehrung |
+| `name` | Text | Name der Ehrung |
+| `issuer` | Text | Wer sie verleiht: `verband`, `verein` oder `kreis` |
+| `basis` | Text | Was die Jahre zählen: `active_years` (aktive Jahre), `member_years` (Mitgliedsjahre), `function_years` (Funktionsjahre) oder `none` (ohne Regel, wird nie fällig) |
+| `years` | Zahl | Volle Jahre, die erreicht sein müssen, leer ohne Regel |
+| `function_id` | ID | ID der Funktion in `register_values`, nur bei `function_years` (leer: jede Funktion) |
+| `function_name` | Text | Name dieser Funktion |
+| `position` | Zahl | Stelle im Katalog, die erste ist 0 |
+| `archived` | Ja/Nein | Ob die Ehrung archiviert ist (wird nicht mehr angeboten und nicht berechnet) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### register_person_honours
+
+Die Ehrungen der Personen (#717), je Ehrung einer Person eine Zeile: vorgesehen für ein Jahr oder verliehen an einem Tag. Eine Person hat jede Ehrung des Katalogs höchstens einmal. Die Urkunde selbst liegt als Datei im Archiv, `certificate_file` nennt den Pfad, `has_certificate` sagt, ob eine gespeichert ist.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `honour_id` | ID | ID der Ehrung in `register_honours` |
+| `honour_name` | Text | Name der Ehrung |
+| `state` | Text | `planned` (vorgesehen) oder `awarded` (verliehen) |
+| `year` | Zahl | Jahr der Ehrung, bei vorgesehenen Ehrungen das geplante Jahr |
+| `awarded_on` | Datum | Tag der Verleihung, nur bei verliehenen Ehrungen |
+| `occasion` | Text | Anlass (Jahreskonzert, Generalversammlung, frei) |
+| `remark` | Text | Bemerkung |
+| `has_certificate` | Ja/Nein | Ob eine Urkunde gespeichert ist |
+| `certificate_name` | Text | Dateiname der Urkunde |
+| `certificate_file` | Text | Pfad der Urkunde im Archiv, leer ohne Urkunde; im Export des Moduls nur mit `mitglieder.bearbeiten` |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `created_by_id` | ID | ID des Benutzers, der sie angelegt hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_qualifications
+
+Die Qualifikationen der Personen (#718), je Eintrag eine Zeile: ein Abzeichen, ein Kurs oder eine Karte mit Erwerbstag und optionalem Ablauf. Eine Person kann dieselbe Qualifikation mehrfach haben (ein erneuerter Erste-Hilfe-Kurs). Der Nachweis selbst liegt als Datei im Archiv, `proof_file` nennt den Pfad, `has_proof` sagt, ob einer gespeichert ist.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `kind_value_id` | ID | ID der Qualifikation in `register_values` (Liste `qualification`) |
+| `kind_name` | Text | Name der Qualifikation |
+| `obtained_on` | Datum | Tag, an dem sie erworben oder (beim Führungszeugnis) eingesehen wurde |
+| `valid_to` | Datum | Letzter Tag, an dem sie gilt, leer wenn sie nie abläuft |
+| `remark` | Text | Bemerkung |
+| `has_proof` | Ja/Nein | Ob ein Nachweis gespeichert ist |
+| `proof_name` | Text | Dateiname des Nachweises |
+| `proof_file` | Text | Pfad des Nachweises im Archiv, leer ohne Nachweis; im Export des Moduls nur mit `mitglieder.bearbeiten` |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `created_by_id` | ID | ID des Benutzers, der sie angelegt hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_teachers
+
+Die Ausbilder-Angaben der Personen (#718), eine Zeile je Person, die unterrichtet. Der Stundensatz gehört zu den Beiträgen und steht nicht in dieser Tabelle.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `instruments` | Text | Unterrichtete Instrumente, freier Text |
+| `students` | Zahl | Anzahl der Schüler, leer wenn nicht angegeben |
+| `weekly_hours` | Text | Wochenstunden als Dezimalzahl, leer wenn nicht angegeben |
+| `remark` | Text | Bemerkung |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_fee_kinds
+
+Die Beitragsarten des Vereins (#719), eine Zeile je Beitragsart. Die vier Tabellen zu Beiträgen und Bankdaten enthält der Export nur für Mitglieder mit dem Recht „Beiträge und Bankdaten“.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Beitragsart |
+| `name` | Text | Name |
+| `amount` | Text | Betrag in Euro mit zwei Nachkommastellen |
+| `rhythm` | Text | `yearly`, `half_yearly`, `quarterly` oder `monthly` |
+| `due_month` | Zahl | Fällig im Monat (1 bis 12) |
+| `due_day` | Zahl | Fällig am Tag (1 bis 28) |
+| `suggest_max_age` | Zahl | Wird bis zu diesem Alter vorgeschlagen, leer ohne Vorschlag |
+| `suggest_status_id` | ID | ID des Status, für den die Art vorgeschlagen wird |
+| `suggest_status_name` | Text | Name dieses Status |
+| `family` | Ja/Nein | Familienbeitrag: eine Person zahlt für mehrere |
+| `archived` | Ja/Nein | Archiviert, wird nicht mehr angeboten |
+| `position` | Zahl | Reihenfolge in der Liste |
+| `created_at` | Zeit | Zeitpunkt der Anlage |
+
+### register_person_fees
+
+Die Beiträge der Personen (#719), eine Zeile je Zuordnung einer Beitragsart zu einer Person mit Zeitraum.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zuordnung |
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `fee_kind_id` | ID | ID der Beitragsart |
+| `fee_kind_name` | Text | Name der Beitragsart |
+| `valid_from` | Datum | Erster Tag, an dem der Beitrag gilt |
+| `valid_to` | Datum | Letzter Tag, leer wenn offen |
+| `amount` | Text | Eigener Betrag in Euro, leer wenn der Betrag der Beitragsart gilt |
+| `exempt` | Ja/Nein | Beitragsfrei |
+| `payer_person_id` | ID | ID der Person, die beim Familienbeitrag zahlt |
+| `payer_name` | Text | Name dieser Person |
+| `remark` | Text | Bemerkung |
+
+### register_bank_accounts
+
+Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Die IBAN steht nie im Export: Sie ist in der Datenbank verschlüsselt, der Export enthält nur die verkürzte Fassung (`DE•• •••• 3000`).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `payment_method` | Text | `direct_debit`, `transfer` oder `cash` |
+| `has_iban` | Ja/Nein | Ob eine IBAN gespeichert ist |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `bic` | Text | BIC |
+| `holder_name` | Text | Kontoinhaber |
+| `holder_person_id` | ID | ID der Person, die Kontoinhaber ist, leer wenn nur Text |
+| `mandate_reference` | Text | Mandatsreferenz |
+| `mandate_date` | Datum | Tag der Unterschrift unter das SEPA-Mandat |
+| `mandate_first_used` | Datum | Tag der ersten Lastschrift |
+| `mandate_last_used` | Datum | Tag der letzten Lastschrift |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_settings
+
+Die Einstellungen der Kartei (#719), eine Zeile, sobald die Gläubiger-ID gesetzt ist.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `creditor_id` | Text | Gläubiger-Identifikationsnummer des Vereins für SEPA-Lastschriften |
+
+### register_retention
+
+Die Aufbewahrungsfristen der Kartei (#724), eine Zeile, sobald sie gespeichert wurden.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `left_months` | Zahl | Monate nach dem Austritt, bis die Daten gelöscht werden dürfen |
+| `deceased_months` | Zahl | Monate nach dem Tod, leer: Verstorbene bleiben für die Chronik |
+| `keep_chronicle` | ja/nein | Ob nach dem Löschen Name, Nummer, Ehrungen und Zeiträume als Chronik bleiben |
+
+### register_bank_access
+
+Wer Bankdaten angesehen, geändert, gelöscht oder in eine Auskunft übernommen hat (#724), nur mit `mitglieder.protokoll`. Die Bankdaten selbst stehen nicht darin.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `at` | Zeit | Zeitpunkt |
+| `action` | Text | `view`, `change`, `delete` oder `information` |
+| `person_id` | ID | ID der Person, leer wenn sie gelöscht wurde |
+| `member_number` | Text | Mitgliedsnummer der Person |
+| `user_id` | ID | ID des Benutzers, leer wenn er gelöscht wurde |
+| `user_name` | Text | Name des Benutzers |

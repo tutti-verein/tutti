@@ -23,8 +23,8 @@ from fastapi import (
 )
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
+from tutti import preferences
 from tutti.access import (
     READ_ONLY_MESSAGE,
     AdminUser,
@@ -57,11 +57,11 @@ from tutti.groups.design import (
     design_css,
     logo_media_type,
 )
-from tutti.groups.membership import leave_group
+from tutti.groups.membership import leave_group, membership_of_group
 from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
 from tutti.i18n import N_, _
-from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
+from tutti.loans.service import own_open_loans
 from tutti.mcp_setup import mcp_setup_context
 from tutti.models import (
     AccountState,
@@ -73,7 +73,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules import OverviewSection, overview_sections
-from tutti.onboarding import choose_state, finish_if_complete, onboarding_status
+from tutti.onboarding import choose_state, onboarding_status
 from tutti.overview_edit import (
     OverviewNotCustomizable,
     UnknownOverviewKey,
@@ -82,8 +82,9 @@ from tutti.overview_edit import (
     set_tile_hidden,
 )
 from tutti.overview_prefs import KEY_PATTERN
-from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
+from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH
 from tutti.permissions import GROUP_ADMIN
+from tutti.preferences import UnknownInstrumentError
 from tutti.quotas.usage import usage_of
 from tutti.ratelimit import enforce
 from tutti.responses import file_with_etag
@@ -602,36 +603,13 @@ def get_member_of_group(membership_id: uuid.UUID, ctx: GroupAccess, db: DbSessio
     :return: The membership.
     :raises HTTPException: 404 when it belongs to another group.
     """
-    member = db.scalar(
-        select(Membership).where(
-            Membership.id == membership_id, Membership.group_id == ctx.group.id
-        )
-    )
+    member = membership_of_group(db, ctx.group.id, membership_id)
     if member is None:
         raise not_found()
     return member
 
 
 MemberOfGroup = Annotated[Membership, Depends(get_member_of_group)]
-
-
-def own_open_loans(db: DbSession, ctx: GroupContext) -> OpenLoansSummary:
-    """Lists what the member asking still has of the group, before they leave (#424).
-
-    The names of their own objects of a kind need its ``LoanKind.own_permission`` (scores
-    ``noten.lesen``, inventory ``inventar.eigene``, so the group decides as for "Meine
-    Ausrüstung"); without it the member sees only the number. Leaving stays possible either way.
-
-    :param db: Database session of the request.
-    :param ctx: Group context of a member.
-    :return: Open loans by kind, empty for an app admin without membership.
-    """
-    if not ctx.is_member:
-        return OpenLoansSummary(kinds=())
-    return summarise_open_loans(
-        open_loans_of_member(db, ctx.group, ctx.membership),
-        lambda kind: kind.own_permission is None or ctx.can(kind.own_permission),
-    )
 
 
 @group_router.post("/leave")
@@ -775,6 +753,9 @@ OwnInstrument = Annotated[MemberInstrument, Depends(get_own_instrument)]
 def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResponse:
     """Shows the own profile with the instruments played in the group.
 
+    With the card index switched on, the instruments it lists for the member and the profile lacks
+    are offered as a suggestion (#721).
+
     While the onboarding of a new member runs (#534) the page opens with its steps.
 
     :param request: Current request.
@@ -782,6 +763,9 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
     :param db: Database session of the request.
     :return: Rendered profile page.
     """
+    # Imported here: the module package imports this one while the application is built
+    from tutti.modules.mitglieder.lineup import suggested_instruments
+
     instruments = db.scalars(select(Instrument).order_by(Instrument.sort_order)).all()
     return templates.TemplateResponse(
         request,
@@ -790,6 +774,8 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
             "ctx": ctx,
             "onboarding": onboarding_status(db, ctx.user),
             "instruments": instruments,
+            # Instruments of the card index (#721) the profile lacks; empty with the module off
+            "register_instruments": suggested_instruments(db, ctx.group, ctx.user),
             "open_loans": own_open_loans(db, ctx),
             "picture_source": picture_source(request.app.state.settings, ctx.user),
             "picture_upload": request.app.state.settings.profile_picture_upload,
@@ -816,12 +802,9 @@ def set_start_group(
     """
     user = db.get(User, ctx.user.id)
     assert user is not None
-    if start:
-        user.default_group_id = ctx.group.id
+    if preferences.set_start_group(user, ctx.group, start):
         message = _("{name} öffnet sich jetzt beim Start.").format(name=ctx.group.name)
     else:
-        if user.default_group_id == ctx.group.id:
-            user.default_group_id = None
         message = _("Beim Start erscheint wieder die Übersicht deiner Gruppen.")
     db.commit()
     flash(request, message)
@@ -848,30 +831,15 @@ def add_own_instrument(
     :return: Redirect to the profile page.
     :raises HTTPException: 404 when the instrument does not exist.
     """
-    instrument = db.get(Instrument, instrument_id)
-    if instrument is None:
-        raise not_found()
-
-    is_part = not instrument.is_score
-    db.add(
-        MemberInstrument(
-            membership_id=ctx.membership.id,
-            instrument_id=instrument_id,
-            tuning=clean_tuning(tuning) if is_part else None,
-            part=clean_part(part) if is_part else None,
-        )
-    )
     try:
-        db.commit()
-    except IntegrityError:
-        # The entry already exists, which is the state the user asked for
-        db.rollback()
-    else:
+        result = preferences.add_own_instrument(
+            db, ctx.user, ctx.membership, instrument_id, tuning, part
+        )
+    except UnknownInstrumentError as error:
+        raise not_found() from error
+    if result.created:
         flash(request, _("Instrument hinzugefügt."))
-    # The instrument is the step of the onboarding (#534); with it the profile is set up. The
-    # user of the context belongs to this session, so the change is committed with it
-    if finish_if_complete(db, ctx.user):
-        db.commit()
+    if result.onboarding_finished:
         flash(request, _("Dein Profil ist eingerichtet."))
     return redirect_to(f"/g/{ctx.group.slug}/profile")
 
@@ -888,7 +856,7 @@ def remove_own_instrument(
     :param db: Database session of the request.
     :return: Redirect to the profile page.
     """
-    db.delete(own)
+    preferences.remove_own_instrument(db, own)
     db.commit()
     flash(request, _("Instrument entfernt."))
     return redirect_to(f"/g/{ctx.group.slug}/profile")

@@ -806,6 +806,18 @@ def test_decision_is_noted_numbered_on_closing_and_found_in_the_book(
     assert "Ja 5 · Nein 1" in book
 
 
+def test_a_thousands_dot_in_the_amount_of_a_decision(
+    writer: TestClient, db_session: Session, meeting
+) -> None:
+    """ "1.000" without a comma is stored as a thousand euros, not as one euro (#1013)."""
+    writer.post(
+        f"{BASE}/meetings/{meeting.id}/decisions",
+        data={"text": "Neue Pauken kaufen", "result": "accepted", "amount": "1.000"},
+    )
+    decision = db_session.scalars(select(CommitteeDecision)).one()
+    assert decision.amount == Decimal("1000.00")
+
+
 def test_refused_decision_entries(
     writer: TestClient, db_session: Session, group: Group, meeting
 ) -> None:

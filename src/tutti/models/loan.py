@@ -37,10 +37,12 @@ from tutti.models.base import Base, string_enum, utc_now
 
 
 class RecipientKind(StrEnum):
-    """Whether a loan went to a member of the group or to someone named in free text."""
+    """Whether a loan went to a member, a person of the member records or someone in free text."""
 
     MEMBER = "member"
     TEXT = "text"
+    # A person of the member records, with or without a login (#721)
+    REGISTER = "register"
 
 
 class Loan(Base):
@@ -68,6 +70,10 @@ class Loan(Base):
     recipient_kind: Mapped[RecipientKind] = mapped_column(string_enum(RecipientKind))
     recipient_membership_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    # Person of the member records the loan went to (#721); empty once the person was deleted
+    recipient_register_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_people.id", ondelete="SET NULL"), index=True
     )
     recipient_name: Mapped[str]
     recipient_contact: Mapped[str | None]

@@ -64,6 +64,12 @@ class User(Base):
     picture_source: Mapped[str | None] = mapped_column(String(16))
     # Accent of the interface from the fixed palette (key), empty for the installation default
     accent: Mapped[str | None]
+    # Color mode of the interface (#922): "light", "dark" or "system"; empty means no choice yet,
+    # so the cookie of the device decides. Stored here so the choice holds on every device.
+    color_mode: Mapped[str | None] = mapped_column(String(8))
+    # Language of the web pages (#922): "de" or "en"; empty means "follow the browser". The API
+    # never reads it, API clients name their language in Accept-Language.
+    language: Mapped[str | None] = mapped_column(String(8))
     # Fields the score list shows next to the title (keys, see the module "noten"), empty for the
     # default; an empty list is a deliberate choice of the title only
     score_columns: Mapped[list[str] | None] = mapped_column(ARRAY(String))

@@ -1,0 +1,40 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The new access link of a person, shown once (create_access_link_route in link_routes.py, #713). Receives ``ctx``,
+   ``person``, ``name``, ``back`` (path of the sheet), ``url`` (with the token), ``expires_at``, ``token`` (for the print sheet) and ``qr`` (SVG
+   markup drawn by tutti.links.qr, numbers only, no script or style). The token is not stored, so the page cannot
+   be opened again. #}
+{% extends "group_base.html" %}
+{% block title %}{{ _("Zugangslink") }} · {{ ctx.group.name }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/copy.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Zugangslink für %(name)s", name=name or person.member_number) }}</h1>
+    <p>{{ _("Gültig bis %(date)s, einmal benutzbar.", date=expires_at | date_de) }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ back }}#zugang"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Zurück zum Stammblatt") }}</a>
+  </div>
+</div>
+<div class="alert alert-warning" role="note">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  {{ _("Dieser Link wird nur jetzt angezeigt. Gib ihn nur der Person selbst, wer ihn hat, kann sich mit dem Eintrag verbinden. Du kannst ihn auf dem Stammblatt widerrufen.") }}
+</div>
+<form id="sheet-form" method="post" action="{{ back }}/access-link/sheet.pdf">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="token" value="{{ token }}">
+</form>
+<section class="nw-section" aria-labelledby="link-heading">
+  <h2 id="link-heading" class="visually-hidden">{{ _("Link und QR-Code") }}</h2>
+  <div class="nw-qr">
+    <div class="nw-qr-img" role="img" aria-label="{{ _('QR-Code des Zugangslinks') }}">{{ qr | safe }}</div>
+    <div class="nw-qr-body">
+      <p><code id="access-url" class="nw-qr-url">{{ url }}</code></p>
+      <div class="nw-actions">
+        <button type="submit" form="sheet-form" class="btn btn-primary"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Druckblatt als PDF") }}</button>
+        <button type="button" class="btn btn-outline-secondary nw-copy" data-copy-target="access-url" data-copied="{{ _('Kopiert') }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">{{ _("Link kopieren") }}</span></button>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

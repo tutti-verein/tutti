@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for CI: worker scaled by KEDA from the metric in Prometheus.
+baseUrl: https://tutti.example.org
+oidc:
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  s3:
+    bucket: tutti
+metrics:
+  enabled: true
+worker:
+  keda:
+    enabled: true
+    source: prometheus
+    prometheus:
+      serverAddress: http://prometheus:9090
