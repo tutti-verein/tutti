@@ -382,7 +382,7 @@ def test_api_reads_and_writes_responsibles(
         "Anna Beispiel",
         "Bernd Beispiel",
     ]
-    listed = client.get(f"{API}/topics", headers=maintainer).json()
+    listed = client.get(f"{API}/topics", headers=maintainer).json()["items"]
     assert listed[0]["effective_responsibles"] == body["effective_responsibles"]
     assert client.get(f"{API}/topics/{topic.id}", headers=maintainer).json()["responsibles"]
     assert client.get(f"{API}/rubrics", headers=maintainer).json()[0]["responsible_ids"] == [anna]

@@ -327,7 +327,10 @@ def open_tasks(db: Session, group: Group, where: Sequence[object] = ()) -> list[
         )
     ).all()
     entries = [OpenTask(task, project, is_overdue(task, day)) for task, project in rows]
-    return sorted(entries, key=lambda entry: (due_order(entry.task), entry.project.name.lower()))
+    return sorted(
+        entries,
+        key=lambda entry: (due_order(entry.task), entry.project.name.lower(), entry.task.id),
+    )
 
 
 def open_tasks_by_person(db: Session, group: Group) -> list[PersonTasks]:

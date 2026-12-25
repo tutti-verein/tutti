@@ -1,0 +1,50 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What was left of the drinks at the end (#1005, drink_routes._render_rest), made for a phone in the cold store: per
+   article the full containers that go back and, in portions, what is left of an opened one, was given away or broke.
+   Each row names the version of its article and what it held when the form was opened: only rows that differ are saved, so
+   two people can count different articles at the same time. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block content %}
+{% macro number_field(row, name, label, mode) %}
+{% set id = name ~ "-" ~ row.article.id %}
+{% set field = name ~ "_" ~ row.article.id %}
+<label class="form-label" for="{{ id }}">{{ label }}</label>
+<input {{ field_attrs(errors, field) }} id="{{ id }}" name="{{ name }}" value="{{ row[name] }}" inputmode="{{ mode }}" maxlength="10" autocomplete="off" placeholder="0">
+<input type="hidden" name="was_{{ name }}" value="{{ row.was[name] }}">
+{{ field_error(errors, field) }}
+{% endmacro %}
+{{ back_link(back, _("Getränke")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Rückgabe und Rest") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{{ refusals(errors) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <p class="nw-muted mb-0">{{ _("„Voll zurück“ zählt ganze Gebinde. Rest, Freigetränke und Bruch zählen in Portionen, also Flaschen oder Gläsern.") }}</p>
+  {% for row in rows %}
+  <fieldset class="nw-card">
+    <legend>{{ row.article.name }}</legend>
+    <p class="nw-muted">{{ _("%(container)s mit %(portions)s Portionen", container=container_labels[row.article.container], portions=number(row.article.portions)) }} · {{ _("%(count)s geliefert", count=row.delivered) }}</p>
+    {% if row.stale %}<p class="text-danger">{{ _("Jemand hat diese Zahlen inzwischen geändert. Hier steht der neue Stand.") }}</p>{% endif %}
+    <input type="hidden" name="article" value="{{ row.article.id }}">
+    <input type="hidden" name="version" value="{{ row.version }}">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-3">{{ number_field(row, "returned", _("Voll zurück"), "numeric") }}</div>
+      <div class="col-6 col-md-3">{{ number_field(row, "leftover", _("Angebrochener Rest"), "decimal") }}</div>
+      <div class="col-6 col-md-3">{{ number_field(row, "free", _("Freigetränke"), "decimal") }}</div>
+      <div class="col-6 col-md-3">{{ number_field(row, "broken", _("Bruch"), "decimal") }}</div>
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

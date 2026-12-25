@@ -11,12 +11,15 @@ def build_security_headers(idp_origin: str) -> dict[str, str]:
     ``form-action`` also names the IdP, because the logout form redirects to its end session
     endpoint and browsers check every redirect of a form submission against this directive.
 
+    Only Tutti itself may frame a page (``frame-ancestors``): the pages of a receipt show their PDF
+    in a frame, any other site could lay an invisible page of Tutti under its own buttons (#1046).
+
     :param idp_origin: Origin of the identity provider.
     :return: Header names mapped to their values.
     """
     return {
         "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
-        f"base-uri 'self'; form-action 'self' {idp_origin}",
+        f"base-uri 'self'; frame-ancestors 'self'; form-action 'self' {idp_origin}",
         "Referrer-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
     }

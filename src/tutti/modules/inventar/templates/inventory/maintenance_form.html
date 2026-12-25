@@ -4,17 +4,10 @@
    names the reporter (``reporter``) and the member's own text (``report_text``) above the form.
    An inspection names its kind from the list of the item's category (#488, ``check_kinds``); the select shows only when it has kinds. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% block content %}
-{# Message of a field: shown below the input, linked through aria-describedby #}
-{% macro field_error(errors, name) -%}
-{% if errors and errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}
-{%- endmacro %}
-{% macro invalid(errors, name) -%}
-{% if errors and errors.get(name) %}is-invalid" aria-describedby="{{ name }}-error{% endif %}
-{%- endmacro %}
-
 {% set editing = record is not none %}
 {{ back_link(item_path, item.number ~ " · " ~ item.name) }}
 <div class="nw-page-head">
@@ -27,9 +20,9 @@
     <p class="nw-hint nw-muted">{{ _("Das Mitglied sieht nur seinen Text und den Stand, nie „Arbeit“, Kosten, Firma oder Bemerkung.") }}</p>{% endif %}
   </div>
 </div>
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" class="nw-form" data-warn-unsaved action="{{ item_path }}/maintenance{{ ('/' ~ record.id) if editing else '' }}">
+<form method="post" class="nw-form" data-warn-unsaved action="{{ item_path }}/maintenance{{ ('/' ~ record.id) if editing else '' }}" data-nw-no-retry>
   {% include "_csrf.html" %}
 
   <fieldset class="nw-card">
@@ -37,7 +30,7 @@
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="kind">{{ _("Art") }}</label>
-        <select class="form-select {{ invalid(errors, 'kind') }}" id="kind" name="kind">
+        <select {{ field_attrs(errors, "kind", "form-select") }} id="kind" name="kind">
           {% for k, label in kind_labels.items() %}
           <option value="{{ k.value }}" {{ "selected" if k.value == values.kind }}>{{ label }}</option>
           {% endfor %}
@@ -46,7 +39,7 @@
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="status">{{ _("Status") }}</label>
-        <select class="form-select {{ invalid(errors, 'status') }}" id="status" name="status">
+        <select {{ field_attrs(errors, "status", "form-select") }} id="status" name="status">
           {% for s, label in status_labels.items() %}
           <option value="{{ s.value }}" {{ "selected" if s.value == values.status }}>{{ label }}</option>
           {% endfor %}
@@ -56,7 +49,7 @@
       {% if check_kinds %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="check_kind">{{ _("Prüfart") }}</label>
-        <select class="form-select {{ invalid(errors, 'check_kind') }}" id="check_kind" name="check_kind" aria-describedby="check_kind-help">
+        <select {{ field_attrs(errors, "check_kind", "form-select", help="check_kind-help") }} id="check_kind" name="check_kind">
           <option value="">{{ _("– keine –") }}</option>
           {% for k in check_kinds %}
           <option value="{{ k }}" {{ "selected" if k == values.check_kind }}>{{ k }}</option>
@@ -68,23 +61,23 @@
       {% endif %}
       <div class="col-12">
         <label class="form-label" for="description">{{ _("Beschreibung / Arbeit") }}</label>
-        <input class="form-control {{ invalid(errors, 'description') }}" id="description" name="description" value="{{ values.description }}" maxlength="500" required placeholder="{{ _("z. B. Ventil klemmt, jährliche Elektroprüfung") }}">
+        <input {{ field_attrs(errors, "description") }} id="description" name="description" value="{{ values.description }}" maxlength="500" required placeholder="{{ _("z. B. Ventil klemmt, jährliche Elektroprüfung") }}">
         {{ field_error(errors, "description") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="reported_on">{{ _("Gemeldet am") }}</label>
-        <input class="form-control {{ invalid(errors, 'reported_on') }}" type="date" id="reported_on" name="reported_on" value="{{ values.reported_on }}" max="{{ today.isoformat() }}">
+        <input {{ field_attrs(errors, "reported_on") }} type="date" id="reported_on" name="reported_on" value="{{ values.reported_on }}" max="{{ today.isoformat() }}">
         {{ field_error(errors, "reported_on") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="done_on">{{ _("Erledigt am") }}</label>
-        <input class="form-control {{ invalid(errors, 'done_on') }}" type="date" id="done_on" name="done_on" value="{{ values.done_on }}" max="{{ today.isoformat() }}" aria-describedby="done_on-help">
+        <input {{ field_attrs(errors, "done_on", help="done_on-help") }} type="date" id="done_on" name="done_on" value="{{ values.done_on }}" max="{{ today.isoformat() }}">
         <p class="form-text" id="done_on-help">{{ _("Nur bei Status Erledigt.") }}</p>
         {{ field_error(errors, "done_on") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="result">{{ _("Ergebnis") }}</label>
-        <textarea class="form-control {{ invalid(errors, 'result') }}" id="result" name="result" rows="3" maxlength="5000">{{ values.result }}</textarea>
+        <textarea {{ field_attrs(errors, "result") }} id="result" name="result" rows="3" maxlength="5000">{{ values.result }}</textarea>
         {{ field_error(errors, "result") }}
       </div>
     </div>
@@ -95,23 +88,23 @@
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="provider">{{ _("Firma") }}</label>
-        <input class="form-control {{ invalid(errors, 'provider') }}" id="provider" name="provider" value="{{ values.provider }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.maintenance_provider", "provider") }}>
+        <input {{ field_attrs(errors, "provider") }} id="provider" name="provider" value="{{ values.provider }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.maintenance_provider", "provider") }}>
         {{ suggest_list("provider") }}
         {{ field_error(errors, "provider") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="invoice_number">{{ _("Rechnungsnummer") }}</label>
-        <input class="form-control {{ invalid(errors, 'invoice_number') }}" id="invoice_number" name="invoice_number" value="{{ values.invoice_number }}" maxlength="200" autocomplete="off">
+        <input {{ field_attrs(errors, "invoice_number") }} id="invoice_number" name="invoice_number" value="{{ values.invoice_number }}" maxlength="200" autocomplete="off">
         {{ field_error(errors, "invoice_number") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="cost">{{ _("Kosten in €") }}</label>
-        <input class="form-control {{ invalid(errors, 'cost') }}" id="cost" name="cost" value="{{ values.cost }}" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 49,90") }}">
+        <input {{ field_attrs(errors, "cost") }} id="cost" name="cost" value="{{ values.cost }}" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 49,90") }}">
         {{ field_error(errors, "cost") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="next_due_on">{{ _("Nächste Prüfung") }}</label>
-        <input class="form-control {{ invalid(errors, 'next_due_on') }}" type="date" id="next_due_on" name="next_due_on" value="{{ values.next_due_on }}" aria-describedby="next_due_on-help">
+        <input {{ field_attrs(errors, "next_due_on", help="next_due_on-help") }} type="date" id="next_due_on" name="next_due_on" value="{{ values.next_due_on }}">
         <p class="form-text" id="next_due_on-help">{{ _("Leer lassen, dann gilt das Prüfintervall.") }}</p>
         {{ field_error(errors, "next_due_on") }}
       </div>
@@ -121,7 +114,7 @@
   <fieldset class="nw-card">
     <legend>{{ _("Notiz") }}</legend>
     <label class="form-label visually-hidden" for="note">{{ _("Notiz") }}</label>
-    <textarea class="form-control {{ invalid(errors, 'note') }}" id="note" name="note" rows="3" maxlength="5000">{{ values.note }}</textarea>
+    <textarea {{ field_attrs(errors, "note") }} id="note" name="note" rows="3" maxlength="5000">{{ values.note }}</textarea>
     {{ field_error(errors, "note") }}
   </fieldset>
 

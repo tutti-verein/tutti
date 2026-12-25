@@ -3,11 +3,13 @@
    Texts of the front, picture, contact with the one phone number, sections on or off, and a preview of front and back
    (PNG from info_sheet_routes.info_sheet_preview). A project without own texts shows those of the group's print
    templates; saving gives it its own, "reset" drops them again.
-   Context: ctx, project, values (SheetValues), own, fields (key, label, help), placeholders, images (photos of the
+   Context: ctx, project, values (SheetValues), seen_form (SheetForm, for _seen.html), own, fields (key, label, help), placeholders, images (photos of the
    project), max_text, max_name, error (PlanningError with .field, or none), base, project_url, plan_url, print_url,
    templates_url, preview_stamp (cache busting of the preview). #}
 {% extends "group_base.html" %}
+{% set page_title = _("Infozettel") ~ " · " ~ project.name %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
 {{ back_link(plan_url, _("Schichtplan")) }}
 <div class="nw-page-head">
@@ -20,7 +22,8 @@
   </div>
 </div>
 
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{% set errors = errors_at(error) %}
+{{ refusals(errors, besides=("form",)) }}
 
 {% if own %}
 <form method="post" action="{{ base }}/reset" class="mb-3" data-confirm="{{ _("Die eigenen Texte dieses Projekts verwerfen und die Druckvorlage der Gruppe übernehmen?") }}">
@@ -31,16 +34,17 @@
 <p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Die Texte kommen aus den Druckvorlagen der Gruppe. Sobald du speicherst, bekommt das Projekt eigene Texte.") }} <a href="{{ templates_url }}">{{ _("Druckvorlagen") }}</a></p>
 {% endif %}
 
-<form method="post" action="{{ base }}" class="nw-form">
+<form method="post" action="{{ base }}" class="nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% with values=seen_form, stored_url=base %}{% include "organisation/_seen.html" %}{% endwith %}
 
   <section class="nw-card">
     <h2 class="fs-5">{{ _("Texte der Vorderseite") }}</h2>
     {% for field in fields %}
     <div class="mb-3">
       <label class="form-label" for="sheet-{{ field.key }}">{{ field.label }}</label>
-      <textarea class="form-control{% if error and error.field == field.key %} is-invalid{% endif %}" id="sheet-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}"{% if field.help %} aria-describedby="sheet-{{ field.key }}-help"{% endif %}>{{ values[field.key] or "" }}</textarea>
-      {% if error and error.field == field.key %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+      <textarea {{ field_attrs(errors, field.key, help="sheet-" ~ field.key ~ "-help" if field.help else "") }} id="sheet-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}">{{ values[field.key] or "" }}</textarea>
+      {{ field_error(errors, field.key) }}
       {% if field.help %}<p class="form-text mb-0" id="sheet-{{ field.key }}-help">{{ field.help }}</p>{% endif %}
     </div>
     {% endfor %}
@@ -56,16 +60,16 @@
   <fieldset class="nw-card">
     <legend class="h2 fs-5">{{ _("Bild") }}</legend>
     <div class="form-check">
-      <input class="form-check-input{% if error and error.field == 'image_id' %} is-invalid{% endif %}" type="radio" name="image_id" id="sheet-image-none" value=""{% if not values.image_id %} checked{% endif %}>
+      <input {{ field_attrs(errors, "image_id", "form-check-input") }} type="radio" name="image_id" id="sheet-image-none" value=""{% if not values.image_id %} checked{% endif %}>
       <label class="form-check-label" for="sheet-image-none">{{ _("Kein Bild") }}</label>
     </div>
     {% for image in images %}
     <div class="form-check">
-      <input class="form-check-input{% if error and error.field == 'image_id' %} is-invalid{% endif %}" type="radio" name="image_id" id="sheet-image-{{ image.id }}" value="{{ image.id }}"{% if values.image_id == image.id %} checked{% endif %}>
+      <input {{ field_attrs(errors, "image_id", "form-check-input") }} type="radio" name="image_id" id="sheet-image-{{ image.id }}" value="{{ image.id }}"{% if values.image_id == image.id %} checked{% endif %}>
       <label class="form-check-label" for="sheet-image-{{ image.id }}">{{ image.title or image.filename }}</label>
     </div>
     {% endfor %}
-    {% if error and error.field == 'image_id' %}<div class="invalid-feedback d-block">{{ error }}</div>{% endif %}
+    {{ field_error(errors, "image_id") }}
     {% if not images %}<p class="form-text mb-0">{{ _("Du kannst ein Foto aus den Dokumenten und Fotos des Projekts wählen. Lade es dort zuerst hoch.") }}</p>{% endif %}
   </fieldset>
 
@@ -73,13 +77,13 @@
     <h2 class="fs-5">{{ _("Ansprechpartner") }}</h2>
     <div class="mb-3">
       <label class="form-label" for="sheet-contact-name">{{ _("Name") }}</label>
-      <input class="form-control{% if error and error.field == 'contact_name' %} is-invalid{% endif %}" type="text" id="sheet-contact-name" name="contact_name" value="{{ values.contact_name or '' }}" maxlength="{{ max_name }}">
-      {% if error and error.field == 'contact_name' %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+      <input {{ field_attrs(errors, "contact_name") }} type="text" id="sheet-contact-name" name="contact_name" value="{{ values.contact_name or '' }}" maxlength="{{ max_name }}">
+      {{ field_error(errors, "contact_name") }}
     </div>
     <div>
       <label class="form-label" for="sheet-contact-phone">{{ _("Telefonnummer") }}</label>
-      <input class="form-control{% if error and error.field == 'contact_phone' %} is-invalid{% endif %}" type="tel" id="sheet-contact-phone" name="contact_phone" value="{{ values.contact_phone or '' }}" maxlength="50" aria-describedby="sheet-contact-phone-help">
-      {% if error and error.field == 'contact_phone' %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+      <input {{ field_attrs(errors, "contact_phone", help="sheet-contact-phone-help") }} type="tel" id="sheet-contact-phone" name="contact_phone" value="{{ values.contact_phone or '' }}" maxlength="50">
+      {{ field_error(errors, "contact_phone") }}
       <p class="form-text mb-0" id="sheet-contact-phone-help">{{ _("Die einzige Telefonnummer auf dem Zettel. Nummern aus der Helferkartei erscheinen nie.") }}</p>
     </div>
   </section>

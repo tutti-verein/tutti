@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for CI: MCP server under /mcp on the host of the app, several instances of it.
+baseUrl: https://tutti.example.org
+oidc:
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  s3:
+    bucket: tutti
+valkey:
+  url: valkey://tutti-valkey:6379/0
+config:
+  MCP_OIDC_SCOPES: openid profile email groups access
+  MCP_OIDC_CLIENT_ID: tutti-mcp
+  MCP_ASSISTANTS: claude
+ingress:
+  enabled: true
+  className: nginx
+  host: tutti.example.org
+  tlsSecretName: tutti-tls
+mcp:
+  enabled: true
+  audience: https://tutti.example.org/mcp
+  replicas: 2

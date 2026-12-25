@@ -12,18 +12,21 @@ form offers to write lost units off (``/write-off``).
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.api.errors import ApiError
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.display_text import shown_unit
 from tutti.filestore import content_disposition, file_store
 from tutti.flash import flash
+from tutti.forms import errors_at, read_optional_day
 from tutti.i18n import N_, _, ngettext, pgettext
 from tutti.loans.kinds import LoanKind, LoanObject
 from tutti.loans.receipt import ReceiptError, build_receipt, receipt_filename
@@ -44,6 +47,7 @@ from tutti.loans.service import (
     loan_in_group,
     loan_kind_for,
     loan_kinds,
+    lock_returning,
     may_write_off,
     object_for,
     return_companions,
@@ -67,7 +71,7 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/loans", tags=["loans"])
 
-INVALID_DATE = N_("Bitte ein gültiges Datum angeben.")
+INVALID_DATE = N_("Bitte ein gültiges Datum eingeben.")
 # Added to the message after a return, the toast carries no links
 RECEIPT_HINT = N_("Den Rücknahmebeleg gibt es unter „Zurückgegeben“.")
 
@@ -77,20 +81,26 @@ DateText = Annotated[str, Form(max_length=20)]
 NumberText = Annotated[str, Form(max_length=10)]
 
 
-def parse_day(value: str) -> date | None:
+def parse_day(value: str, field: str | None = None) -> date | None:
     """Reads a date from a form field.
 
     :param value: ``YYYY-MM-DD`` or empty.
+    :param field: Name of the field, for the place of the message.
     :return: The date, ``None`` when empty.
     :raises LoanError: When it is not a date.
     """
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError as error:
-        raise LoanError(_(INVALID_DATE)) from error
+    return read_optional_day(value, LoanError(_(INVALID_DATE), field))
+
+
+def form_errors(error: LoanError, names: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """Tells a form where to show why a step was refused (#1077).
+
+    :param error: The error of the step.
+    :param names: Name in the form by the name the service gives a field, where they differ.
+    :return: ``field_errors`` with the message by its field, ``form`` for one without; the page
+        shows a message whose field it does not have at the top (``templates/_field_error.html``).
+    """
+    return {"field_errors": errors_at(error, {"membership_id": "recipient", **(names or {})})}
 
 
 def quantity_or_one(value: str) -> int:
@@ -100,14 +110,15 @@ def quantity_or_one(value: str) -> int:
     :return: The number as entered, also 0 or below (``issue_loan`` refuses it), 1 when empty.
     :raises LoanError: When it is no whole number.
     """
-    quantity = parse_quantity(value)
+    quantity = parse_quantity(value, "quantity")
     return 1 if quantity is None else quantity
 
 
-def parse_quantity(value: str) -> int | None:
+def parse_quantity(value: str, field: str | None = None) -> int | None:
     """Reads a quantity from a form field (#483).
 
     :param value: A whole number or empty.
+    :param field: Name of the field, for the place of the message.
     :return: The number, ``None`` when empty.
     :raises LoanError: When it is no whole number.
     """
@@ -117,7 +128,7 @@ def parse_quantity(value: str) -> int | None:
     try:
         return int(text)
     except ValueError as error:
-        raise LoanError(_("Die Menge muss eine ganze Zahl sein.")) from error
+        raise LoanError(_("Die Menge muss eine ganze Zahl sein."), field) from error
 
 
 def aligned(values: list[str], index: int) -> str:
@@ -225,11 +236,11 @@ def render_form(
     values: dict[str, str],
     loan: Loan | None = None,
     object_id: uuid.UUID | None = None,
-    error: str | None = None,
+    field_errors: dict[str, str] | None = None,
     companions: list[LoanObject] | None = None,
     free: FreeUnits | None = None,
     unit: str = "",
-    write_off_error: str | None = None,
+    write_off_errors: dict[str, str] | None = None,
     can_write_off: bool = False,
     notice: IssueNotice | None = None,
 ) -> HTMLResponse:
@@ -243,12 +254,13 @@ def render_form(
     :param values: Values of the fields.
     :param loan: The loan, for extend and return.
     :param object_id: Id of the object, for issue.
-    :param error: Message at the form, 422 when given.
+    :param field_errors: Messages by field (``form_errors``), 422 when given.
     :param companions: Objects that go out (issue) or come back (return) with it, if any.
     :param free: Units of a stock and how many are free, for issue (#483); ``None`` for a single
         object.
     :param unit: Unit of a stock, for the return of a loan with several units.
-    :param write_off_error: Message at the section to write lost units off, 422 when given.
+    :param write_off_errors: Messages by field of the section to write lost units off, 422 when
+        given.
     :param can_write_off: Whether the return form offers "Als verloren ausbuchen"
         (``service.may_write_off``).
     :param notice: Reservations of the object (#453) for issue and extend, with the offer to
@@ -266,18 +278,18 @@ def render_form(
             "values": values,
             "loan": loan,
             "object_id": object_id,
-            "error": error,
+            "field_errors": field_errors or {},
             "companions": companions or [],
             "free": free,
             "unit": unit,
-            "write_off_error": write_off_error,
+            "write_off_errors": write_off_errors or {},
             # Lost units of a stock are written off on the return form (#483)
             "can_write_off": can_write_off,
             # Projects that reserved the object (#453), named before it goes out
             "notice": notice,
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
-        if error or write_off_error
+        if field_errors or write_off_errors
         else status.HTTP_200_OK,
     )
 
@@ -385,8 +397,8 @@ def create_loan(
             object_id,
             recipient=recipient,
             contact=contact,
-            issued_on=parse_day(issued_on),
-            due_on=parse_day(due_on),
+            issued_on=parse_day(issued_on, "issued_on"),
+            due_on=parse_day(due_on, "due_on"),
             condition=condition,
             note=note,
             quantity=quantity_or_one(quantity),
@@ -402,7 +414,7 @@ def create_loan(
             target=target,
             values=values,
             object_id=object_id,
-            error=str(error),
+            **form_errors(error),
             companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
             free=free_units(db, loan_kind, object_id),
             notice=issue_notice(db, ctx, loan_kind, [object_id], today()),
@@ -451,7 +463,7 @@ def slip_response(
         settings = request.app.state.settings
         slip = build_slip(db, ctx, file_store(settings), loan_id, settings.base_url)
     except SlipError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise ApiError(status.HTTP_409_CONFLICT, "already_done", str(error)) from error
     return pdf_response(render_slip(slip), slip_filename(slip))
 
 
@@ -472,7 +484,7 @@ def receipt_response(
     try:
         receipt = build_receipt(db, ctx, file_store(request.app.state.settings), loan_id)
     except ReceiptError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise ApiError(status.HTTP_409_CONFLICT, "conflict", str(error)) from error
     return pdf_response(render_receipt(receipt), receipt_filename(receipt))
 
 
@@ -530,7 +542,7 @@ def render_handover(
     taken: set[uuid.UUID] | None = None,
     conditions: dict[uuid.UUID, str] | None = None,
     quantities: dict[uuid.UUID, str] | None = None,
-    error: str | None = None,
+    field_errors: dict[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the page that takes back what is left of a handover (#340).
 
@@ -543,7 +555,7 @@ def render_handover(
     :param taken: Ticked loans, all open ones when left out.
     :param conditions: State at return per loan, as entered.
     :param quantities: Units to take back per loan of a stock, as entered (#483).
-    :param error: Message at the form, 422 when given.
+    :param field_errors: Messages by field (``form_errors``), 422 when given.
     :return: Rendered page.
     """
     open_loans = open_handover(db, ctx, loan)
@@ -571,13 +583,13 @@ def render_handover(
             "loan": loan,
             "rows": rows,
             "values": values,
-            "error": error,
+            "field_errors": field_errors or {},
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else status.HTTP_200_OK,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if field_errors else status.HTTP_200_OK,
     )
 
 
-@router.get("/{loan_id}/handover", response_model=None)
+@router.get("/{loan_id}/handover", response_class=HTMLResponse, response_model=None)
 def handover_form(
     request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID
 ) -> Response:
@@ -646,7 +658,7 @@ def take_back_handover(
     quantities = dict(zip(row, quantity, strict=False))
     values = {"returned_on": returned_on, "note": note}
     try:
-        day = parse_day(returned_on)
+        day = parse_day(returned_on, "returned_on")
         lines = [
             HandoverLine(
                 entry,
@@ -668,7 +680,7 @@ def take_back_handover(
             taken=set(take),
             conditions=conditions,
             quantities=quantities,
-            error=str(error),
+            **form_errors(error),
         )
     db.commit()
     count = len(taken)
@@ -751,7 +763,7 @@ def extend(
             db,
             ctx,
             loan,
-            due_on=parse_day(due_on),
+            due_on=parse_day(due_on, "due_on"),
             note=note,
             override_reservation=override_reservation,
         )
@@ -769,7 +781,7 @@ def extend(
                 "override_reservation": "1" if override_reservation else "",
             },
             loan=loan,
-            error=str(error),
+            **form_errors(error),
             notice=issue_notice(db, ctx, kind, [loan.object_id], today()),
         )
     db.commit()
@@ -833,16 +845,19 @@ def take_back(
     :param quantity: Units of a stock that come back (#483), all when empty.
     :return: Redirect to the object, or the form with an error.
     """
+    if with_parts:
+        main, kind = loan_in_group(db, ctx, loan_id, lock=False)
+        lock_returning(db, ctx, kind, [main], with_companions=True)
     loan, kind, target = _open_loan(db, ctx, loan_id)
     try:
         back = return_loan(
             db,
             ctx,
             loan,
-            returned_on=parse_day(returned_on),
+            returned_on=parse_day(returned_on, "returned_on"),
             condition=condition,
             note=note,
-            quantity=parse_quantity(quantity),
+            quantity=parse_quantity(quantity, "quantity"),
         )
     except LoanError as error:
         db.rollback()
@@ -860,7 +875,7 @@ def take_back(
                 "quantity": quantity,
             },
             loan=loan,
-            error=str(error),
+            **form_errors(error),
             companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
             unit=stock_unit(db, kind, loan),
             can_write_off=may_write_off(db, ctx, kind, loan),
@@ -917,9 +932,9 @@ def write_off(
         raise HTTPException(status.HTTP_403_FORBIDDEN, _(WRITE_OFF_DENIED))
     try:
         if not confirm:
-            raise LoanError(_("Bitte bestätigen, dass die Einheiten verloren sind."))
+            raise LoanError(_("Bitte bestätigen, dass die Einheiten verloren sind."), "confirm")
         lost = write_off_loan(
-            db, ctx, kind, loan, quantity=parse_quantity(lost_quantity), note=lost_note
+            db, ctx, kind, loan, quantity=parse_quantity(lost_quantity, "quantity"), note=lost_note
         )
     except LoanError as error:
         db.rollback()
@@ -939,7 +954,7 @@ def write_off(
             companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
             unit=stock_unit(db, kind, loan),
             can_write_off=may_write_off(db, ctx, kind, loan),
-            write_off_error=str(error),
+            write_off_errors=errors_at(error, {"quantity": "lost_quantity", "note": "lost_note"}),
         )
     db.commit()
     flash(request, _("{count} als verloren ausgebucht.").format(count=lost.quantity))

@@ -659,7 +659,7 @@ def tick_birthday_route(
 def delete_birthday_route(
     request: Request, ctx: CommitteeWriteAccess, db: DbSession, birthday: BirthdayByPath
 ) -> RedirectResponse:
-    """Deletes a birthday; closed minutes keep it in their snapshot.
+    """Deletes a birthday; only minutes closed before 2026-12-23 still show it (#1112).
 
     :param request: Current request.
     :param ctx: Group context with ``ausschuss.schreiben``.

@@ -134,7 +134,7 @@ With identical names, the second file wins. Without `COMPOSE_ENV_FILES`, every `
 The proxy serves `https://noten.example.org` and forwards all paths to `127.0.0.1:8000`. The following applies:
 
 - It sets `X-Forwarded-Proto`, otherwise the app considers the connection unencrypted, and it replaces `X-Forwarded-For` with the client's address. If it only appends, a client can claim a foreign address and bypass the per-address limits. Caddy and Traefik do both on their own.
-- It lets uploads through up to `MAX_UPLOAD_MB` (default 100 MB), with nginx via `client_max_body_size`.
+- It lets uploads through up to `MAX_UPLOAD_MB` (default 100 MB), with nginx via `client_max_body_size`. The import of an account needs more, see [Backup and updates](sicherung-und-updates.md).
 - No additional login in front: Tutti signs users in itself through the provider, and public setlist links under `/s/…` as well as the apps' API must be reachable without it.
 
 Caddy:

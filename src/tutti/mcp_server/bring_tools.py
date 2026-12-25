@@ -324,7 +324,7 @@ def register_bring_tools(server: MCPServer, call: CallApi, require: Require) -> 
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Create a slip template without a picture (needs organisation.vorlagen): name,
-        heading, text of the front and the ingredients. 422 for a name the group has."""
+        heading, text of the front and the ingredients. 409 for a name the group has."""
         await require(ctx, group, TEMPLATES_RIGHT)
         body = dump(data)
         if dry_run:

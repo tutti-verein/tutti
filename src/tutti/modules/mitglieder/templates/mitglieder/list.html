@@ -5,6 +5,7 @@
    birthdays and anniversaries, ``period`` tells whether it applies), ``statuses``, ``areas``, ``functions`` and
    ``instruments``. #}
 {% extends "group_base.html" %}
+{% set page_title = table.title %}
 {% macro choose(name, label, options, selected) %}
 <div class="col-6 col-md-3 col-lg-2">
   <label class="form-label" for="list-{{ name }}">{{ label }}</label>
@@ -20,7 +21,7 @@
 <div class="nw-page-head">
   <div>
     <h1>{{ table.title }}</h1>
-    <p>{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", table.rows|length) }}{% if period %} · {{ first.strftime("%d.%m.%Y") }} – {{ last.strftime("%d.%m.%Y") }}{% endif %}</p>
+    <p>{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", table.rows|length) }}{% if period %} · {{ first|date_de }} – {{ last|date_de }}{% endif %}</p>
   </div>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="{{ base }}"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Alle Listen") }}</a>

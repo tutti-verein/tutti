@@ -1,0 +1,148 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of an expense claim (#699), for the member (own_expense_routes.py, ``own``) and for the treasurer who enters or
+   corrects it (expense_routes.py). Receives ``form`` (expense_form.ExpenseForm), ``claim`` (None for a new one),
+   ``people`` (whose claim it can be), ``centers``, ``iban_hint`` (masked IBAN that stays when the field is empty),
+   ``draft`` (one of the member that is not handed in yet, #707), ``choose_again`` (a receipt was sent with the refused
+   form), ``kept`` (remembered bank data), ``can_store`` (a key for bank data is there), ``errors``, ``today``,
+   ``limits``, ``path`` of the list and ``labels``. The receipt comes first: on a phone one starts with the photo. #}
+{% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, file_again, refusals %}
+{% from "buchhaltung/_expense_macros.html" import center_options with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/expense-form.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set heading = _("Auslage bearbeiten") if claim else _("Entwurf einer Auslage") if draft else _("Auslage einreichen") if own else _("Auslage eintragen") %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Meine Auslagen") if own else _("Auslagen") }}</a></li>{% if claim %}<li class="breadcrumb-item"><a href="{{ path }}/{{ claim.id }}">{{ claim.label }}</a></li>{% endif %}<li class="breadcrumb-item active" aria-current="page">{{ _("Bearbeiten") if claim else _("Entwurf") if draft else _("Neu") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ heading }}</h1>
+    {% if not own and not claim %}<p>{{ _("Für ein Mitglied, das dir den Beleg auf Papier gibt.") }}</p>{% endif %}
+    {% if draft %}<p>{{ _("Noch nicht eingereicht, nur du siehst den Entwurf. Ohne Änderung löscht Tutti ihn nach einem Jahr.") }}</p>{% endif %}
+  </div>
+  {% if draft %}<div class="nw-actions"><button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#draft-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button></div>{% endif %}
+</div>
+{{ refusals(errors, besides=errors if outdated else ()) }}
+{% with stored_url=(path ~ "/" ~ claim.id ~ "/edit") if claim else (path ~ "/drafts/" ~ draft.id) if draft else "" %}{% include "buchhaltung/_outdated.html" %}{% endwith %}
+{{ file_again(errors and choose_again and "receipt" not in errors) }}
+<form class="nw-form" method="post" action="{{ path }}{% if claim %}/{{ claim.id }}{% elif draft %}/drafts/{{ draft.id }}/submit{% endif %}" enctype="multipart/form-data" data-expense-form data-nw-no-retry>
+  {% include "_csrf.html" %}
+  {% if claim or draft %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
+
+  {% if own and claim and claim.status.value == "question" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Rückfrage") }}</legend>
+    <div>
+      <p>{{ claim.question }}</p>
+      <label class="form-label" for="expense-answer">{{ _("Deine Antwort") }}</label>
+      <textarea {{ field_attrs(errors, "answer") }} id="expense-answer" name="answer" rows="3" maxlength="{{ limits.MAX_TEXT }}" required>{{ form.answer }}</textarea>
+      {{ field_error(errors, "answer") }}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Beleg") }}</legend>
+    <div>
+      {% if claim %}<p>{{ _("Bisher: %(name)s. Wähle nur dann eine Datei, wenn du ihn ersetzen willst.", name=claim.filename) }}</p>{% endif %}
+      {% if draft and draft.storage_key %}<p>{{ _("Bisher: %(name)s. Wähle nur dann eine Datei, wenn du ihn ersetzen willst.", name=draft.filename) }} <a href="{{ path }}/drafts/{{ draft.id }}/file" target="_blank" rel="noopener">{{ _("Ansehen") }}</a></p>{% elif draft %}<p>{{ _("Der Beleg fehlt noch. Ohne ihn lässt sich die Auslage nicht einreichen.") }}</p>{% endif %}
+      {# One receipt, chosen in either of the two fields: both have the message, a desktop shows only the second #}
+      {% set photo = {"photo": errors.receipt} if errors and errors.receipt else {} %}
+      <div class="nw-camera-only mb-3">
+        <label class="form-label" for="expense-photo">{{ _("Foto aufnehmen") }}</label>
+        <input {{ field_attrs(photo, "photo") }} type="file" id="expense-photo" name="photo" accept="image/jpeg,image/png" capture="environment">
+        {{ field_error(photo, "photo") }}
+      </div>
+      <label class="form-label" for="expense-receipt">{{ _("Datei") }}</label>
+      <input {{ field_attrs(errors, "receipt", help="expense-receipt-help") }} type="file" id="expense-receipt" name="receipt" accept="application/pdf,image/jpeg,image/png">
+      {{ field_error(errors, "receipt") }}
+      <div class="form-text" id="expense-receipt-help">{{ _("PDF, JPEG oder PNG, höchstens 10 MB.") }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Auslage") }}</legend>
+    <div class="row g-3">
+      {% if not own and not claim %}
+      <div class="col-12">
+        <label class="form-label" for="expense-user">{{ _("Mitglied") }}</label>
+        <select {{ field_attrs(errors, "user_id", "form-select") }} id="expense-user" name="user_id" required>
+          <option value="">{{ _("Bitte wählen") }}</option>
+          {% for person in people %}<option value="{{ person.id }}"{% if person.id|string == form.user_id %} selected{% endif %}>{{ person.display_name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "user_id") }}
+      </div>
+      {% endif %}
+      <div class="col-6">
+        <label class="form-label" for="expense-amount">{{ _("Betrag in Euro") }}</label>
+        <input {{ field_attrs(errors, "amount") }} id="expense-amount" name="amount" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.amount }}" required>
+        {{ field_error(errors, "amount") }}
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="expense-day">{{ _("Datum des Belegs") }}</label>
+        <input {{ field_attrs(errors, "spent_on") }} type="date" id="expense-day" name="spent_on" value="{{ form.spent_on }}" max="{{ today }}" required>
+        {{ field_error(errors, "spent_on") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="expense-purpose">{{ _("Wofür") }}</label>
+        <input {{ field_attrs(errors, "purpose") }} id="expense-purpose" name="purpose" maxlength="{{ limits.MAX_PURPOSE }}" autocomplete="off" value="{{ form.purpose }}" placeholder="{{ _("z. B. Notenpapier für das Frühjahrskonzert") }}" required>
+        {{ field_error(errors, "purpose") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="expense-center">{{ _("Gruppe oder Projekt (optional)") }}</label>
+        <select {{ field_attrs(errors, "cost_center_id", "form-select") }} id="expense-center" name="cost_center_id">{{ center_options(centers, form.cost_center_id, _("Weiß ich nicht") if own else _("Keine"), hidden or ()) }}</select>
+        {{ field_error(errors, "cost_center_id") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Erstattung") }}</legend>
+    <div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="expense-donate" name="donate" value="1"{% if form.donate %} checked{% endif %} aria-describedby="expense-donate-help" data-donate>
+        <label class="form-check-label" for="expense-donate">{{ _("Ich will das Geld nicht zurück und spende es dem Verein") if own else _("Das Mitglied verzichtet auf das Geld und spendet es dem Verein") }}</label>
+        <div class="form-text" id="expense-donate-help">{{ _("Das geht nur freiwillig und wenn der Verein das Geld wirklich zahlen könnte.") }}</div>
+      </div>
+      <div class="row g-3" data-bank>
+        {% if can_store %}
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="expense-iban">{{ _("IBAN") }}</label>
+          <input {{ field_attrs(errors, "iban", help="expense-iban-help") }} id="expense-iban" name="iban" maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" value="{{ form.iban }}"{% if iban_hint %} placeholder="{{ iban_hint }}"{% endif %} data-iban data-invalid="{{ _("Diese IBAN stimmt nicht. Bitte prüfe sie.") }}">
+          {{ field_error(errors, "iban") }}
+          <div class="form-text" id="expense-iban-help">{% if iban_hint %}{{ _("Leer lassen, um %(iban)s zu behalten.", iban=iban_hint) }}{% else %}{{ _("Sie wird verschlüsselt gespeichert, nur der Kassier sieht sie.") }}{% endif %}</div>
+        </div>
+        {% else %}
+        <div class="col-12"><div class="alert alert-warning mb-0" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Bankverbindungen lassen sich hier nicht speichern. Gib deine IBAN dem Kassier.") if own else _("Bankverbindungen lassen sich nicht speichern, solange der Betreiber keinen Schlüssel (DATA_ENCRYPTION_KEY) eingerichtet hat.") }}</div></div>
+        <input type="hidden" name="iban" value="" data-iban>
+        {% endif %}
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="expense-holder">{{ _("Kontoinhaber") }}</label>
+          <input {{ field_attrs(errors, "account_holder") }} id="expense-holder" name="account_holder" maxlength="{{ limits.MAX_HOLDER }}" autocomplete="{{ 'name' if own else 'off' }}" value="{{ form.account_holder }}">
+          {{ field_error(errors, "account_holder") }}
+        </div>
+        {% if can_store and own %}
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="expense-remember" name="remember" value="1"{% if form.remember %} checked{% endif %}>
+            <label class="form-check-label" for="expense-remember">{{ _("Bankverbindung für das nächste Mal merken") }}</label>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ path }}{% if claim %}/{{ claim.id }}{% endif %}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary{% if own and not claim %} order-1{% endif %}">{{ _("Speichern") if claim or not own else _("Einreichen") }}</button>
+    {# Second in the page, so the enter key hands in; it leaves out the checks of the browser #}
+    {% if own and not claim %}<button type="submit" class="btn btn-outline-secondary" formaction="{{ path }}/drafts{% if draft %}/{{ draft.id }}{% endif %}" formnovalidate>{{ _("Als Entwurf speichern") }}</button>{% endif %}
+  </div>
+  {% if own and not claim %}<p class="form-text">{{ _("Ein Entwurf darf unvollständig sein, auch der Beleg kann später dazukommen. Eine neu eingegebene IBAN speichern wir erst beim Einreichen.") }}</p>{% endif %}
+</form>
+{% if draft %}
+{% call dialog("draft-delete", _("Entwurf löschen"), _("Löschen"), action=path ~ "/drafts/" ~ draft.id ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("Den Entwurf und seinen Beleg wirklich löschen?") if draft.storage_key else _("Den Entwurf wirklich löschen?") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What the dialog says before a person is deleted (delete_check in people_routes.py) or their data are erased
+   (erase_check in privacy_routes.py), part of ``_erasure_part.html``. Context: ``person``, ``name``, ``erasing``
+   (data of someone who is due, else the whole person) and ``findings`` (tutti.erasure.Finding), none while they are
+   being fetched. With an open loan there is no button to delete. #}
+{% set blocked = findings and findings|selectattr("found.blocks")|list %}
+<div class="modal-body">
+  {% if blocked %}
+  <div class="alert alert-danger" role="alert">
+    <strong>{{ _("Löschen geht noch nicht.") }}</strong>
+    {{ _("„%(name)s“ hat noch etwas ausgeliehen.", name=name or person.member_number) }}
+  </div>
+  {% elif erasing %}
+  <p>{{ _("Kontaktdaten, Bankdaten, Geburtsdaten, Anschrift, Notizen, Foto, eigene Felder, Beziehungen, Einwilligungen und Qualifikationen werden entfernt, auch aus dem Verlauf. Das lässt sich nicht rückgängig machen.") }}</p>
+  <p>{{ _("Beitragsbuchungen bleiben in der Buchhaltung bis zu deren Frist.") }}</p>
+  {% else %}
+  <p>{{ _("„%(name)s“ mit allen Angaben, Kontakten und dem Verlauf endgültig löschen? Das ist nur für Fehleingaben gedacht.", name=name or person.member_number) }}</p>
+  <p class="nw-muted">{{ _("Wer den Verein verlassen hat, bekommt stattdessen den Status „Ausgetreten“.") }}</p>
+  {% endif %}
+  {% if findings is none %}
+  <p class="nw-muted mb-0" role="status">{{ _("Tutti sieht nach, was andere Module über die Person gespeichert haben …") }}</p>
+  {% elif findings %}
+  <h3 class="fs-6">{{ _("In anderen Modulen") }}</h3>
+  <ul class="nw-list mb-0">
+    {% for each in findings if each.found.blocks or not blocked %}
+    <li class="nw-note">
+      <div class="nw-note-head">
+        <strong>{{ each.label }}</strong>
+        <small>{{ each.module_name }}</small>
+      </div>
+      <p>{{ each.found.effect }}</p>
+      {% if each.found.details %}
+      <ul class="small nw-muted mb-0">
+        {% for text in each.found.details %}
+        <li>{{ text }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if each.found.removal and not blocked %}
+      <div class="form-check mt-2">
+        <input class="form-check-input" type="checkbox" id="remove-{{ each.found.key }}-{{ person.id }}" name="remove" value="{{ each.found.key }}">
+        <label class="form-check-label" for="remove-{{ each.found.key }}-{{ person.id }}">{{ each.found.removal }}</label>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Andere Module haben nichts über die Person gespeichert, das mitgelöscht wird.") }}</p>
+  {% endif %}
+</div>
+<div class="modal-footer nw-actions">
+  {% if blocked %}
+  <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
+  {% else %}
+  <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+  {% if findings is not none %}
+  <button type="submit" class="btn btn-danger">{{ _("Daten löschen") if erasing else _("Löschen") }}</button>
+  {% endif %}
+  {% endif %}
+</div>

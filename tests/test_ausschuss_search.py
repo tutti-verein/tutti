@@ -555,13 +555,13 @@ def test_the_route_answers_with_hits_year_and_parts(
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert (body["query"], body["total"], body["limit"], body["offset"]) == (
+    assert (body["q"], body["total"], body["page"], body["per_page"]) == (
         "Dachsanierung",
         2,
-        20,
-        0,
+        1,
+        50,
     )
-    item = next(hit for hit in body["hits"] if hit["kind"] == "item")
+    item = next(hit for hit in body["items"] if hit["kind"] == "item")
     assert (item["year"], item["rubric_name"], item["meeting_status"]) == (
         2024,
         "Vorstand",
@@ -580,7 +580,7 @@ def test_the_route_refuses_a_text_of_blanks(
     assert client.get(f"{BASE}/search", params={"q": "   "}, headers=reader).status_code == 422
     padded = client.get(f"{BASE}/search", params={"q": "  Dachsanierung  "}, headers=reader)
     assert padded.status_code == 200
-    assert padded.json()["query"] == "Dachsanierung"
+    assert padded.json()["q"] == "Dachsanierung"
 
 
 def test_the_route_filters_and_pages(
@@ -588,21 +588,21 @@ def test_the_route_filters_and_pages(
 ) -> None:
     """Year, rubric and paging are query parameters; a bad value is 422."""
     in_2030 = client.get(f"{BASE}/search?q=Dach&year=2030", headers=reader).json()
-    page = client.get(f"{BASE}/search?q=Dach&limit=1&offset=1", headers=reader).json()
+    page = client.get(f"{BASE}/search?q=Dach&per_page=1&page=2", headers=reader).json()
     by_rubric = client.get(
         f"{BASE}/search", params={"q": "Dach", "rubric_id": str(world.finanzen.id)}, headers=reader
     ).json()
 
-    assert [hit["title"] for hit in in_2030["hits"]] == ["Dachfest planen"]
-    assert (page["limit"], page["offset"], len(page["hits"])) == (1, 1, 1)
+    assert [hit["title"] for hit in in_2030["items"]] == ["Dachfest planen"]
+    assert (page["per_page"], page["page"], len(page["items"])) == (1, 2, 1)
     assert page["total"] > 1
     assert by_rubric["total"] == 0
     for query in (
         "",
         "?q=",
-        "?q=x&limit=0",
-        f"?q=x&limit={MAX_LIMIT + 1}",
-        "?q=x&offset=-1",
+        "?q=x&per_page=0",
+        "?q=x&per_page=201",
+        "?q=x&page=0",
         "?q=x&year=abc",
         "?q=x&rubric_id=nope",
     ):
@@ -620,9 +620,9 @@ def test_the_route_hides_confidential_hits_without_the_right(
     """Readers and writers get nothing of it, the committee role does."""
     for headers in (reader, writer):
         body = client.get(f"{BASE}/search?q=Zeppelin", headers=headers).json()
-        assert (body["total"], body["hits"]) == (0, [])
+        assert (body["total"], body["items"]) == (0, [])
         typo = client.get(f"{BASE}/search?q=Zepelin", headers=headers).json()
-        assert (typo["total"], typo["hits"]) == (0, [])
+        assert (typo["total"], typo["items"]) == (0, [])
     shared = client.get(f"{BASE}/search?q=Probenraum", headers=reader).json()
     assert shared["total"] == 1
     assert "Zeppelin" not in str(shared) and "Personalie" not in str(shared)

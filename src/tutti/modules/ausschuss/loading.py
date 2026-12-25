@@ -8,7 +8,7 @@ exist, which routes turn into 404. ``can_confidential`` has no default so no rou
 
 import uuid
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from tutti.models import (
     CommitteeAppointment,
@@ -40,7 +40,8 @@ def meeting_in_group(db: Session, group: Group, meeting_id: uuid.UUID) -> Commit
     :return: The meeting.
     :raises LookupError: when it does not exist in this group.
     """
-    meeting = db.get(CommitteeMeeting, meeting_id)
+    # With the stored minutes, so status and minutes of the one meeting come from the same read
+    meeting = db.get(CommitteeMeeting, meeting_id, options=[undefer(CommitteeMeeting.snapshot)])
     if meeting is None or meeting.group_id != group.id:
         raise LookupError(meeting_id)
     return meeting

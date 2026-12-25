@@ -1,0 +1,77 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of an article of the drinks (#1005, drink_routes._render_article): container with its portions, prices and the cash
+   register, its kind of income or the area it is compared with. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Artikel bearbeiten") if article else _("Neuer Artikel") %}
+{% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block content %}
+{% macro field(name, label, hint="", placeholder="", mode="decimal", required=false) %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<input {{ field_attrs(errors, name, help=name ~ "-hint") }} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" inputmode="{{ mode }}" autocomplete="off"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if required %} required{% endif %}>
+{{ field_error(errors, name) }}
+<small class="form-text" id="{{ name }}-hint">{{ hint }}</small>
+{% endmacro %}
+{{ back_link(back, _("Getränke")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Artikel bearbeiten") if article else _("Neuer Artikel") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{{ refusals(errors, besides=("outdated",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="version" value="{{ values.version }}">
+  {% include "organisation/_outdated.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Artikel") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ values.name }}" required maxlength="{{ max_name }}" placeholder="{{ _("z. B. Bier 0,5 l") }}">
+        {{ field_error(errors, "name") }}
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="container">{{ _("Gebinde") }}</label>
+        <select {{ field_attrs(errors, "container", "form-select") }} id="container" name="container">
+          {% for kind, label in container_labels.items() %}<option value="{{ kind.value }}"{% if kind.value == values.container %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "container") }}
+      </div>
+      <div class="col-6 col-md-3">{{ field("portions", _("Portionen je Gebinde"), _("Kiste mit 20 Flaschen: 20. Fass 50 l bei 0,4 l: 125."), required=true) }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Preise in Euro") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-4">{{ field("price", _("Verkaufspreis je Portion"), _("Ohne Pfand für Glas oder Becher."), "3,50", required=true) }}</div>
+      <div class="col-6 col-md-4">{{ field("purchase_price", _("Einkaufspreis je Gebinde"), _("Für den Wareneinsatz, darf leer bleiben."), "18,90") }}</div>
+      <div class="col-6 col-md-4">{{ field("deposit", _("Pfand je Gebinde"), _("Kommt mit dem Leergut zurück, darf leer bleiben."), "3,10") }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Vergleich mit der Kasse") }}</legend>
+    <label class="form-label" for="target">{{ _("Wo wird der Artikel verkauft?") }}</label>
+    <select {{ field_attrs(errors, "target", "form-select", help="target-hint") }} id="target" name="target">
+      <option value="">{{ _("– nicht vergleichen –") }}</option>
+      {% if registers %}<optgroup label="{{ _("Kassen") }}">
+        {% for value, label in registers %}<option value="{{ value }}"{% if value == values.target %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if areas %}<optgroup label="{{ _("Bereiche im Schichtplan") }}">
+        {% for value, label in areas %}<option value="{{ value }}"{% if value == values.target %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </optgroup>{% endif %}
+    </select>
+    {{ field_error(errors, "target") }}
+    <small class="form-text" id="target-hint">{{ _("Verkauft eine Kasse auch Speisen, wähle ihre Zeile für Getränke. Ein Bereich zählt alle seine Kassen zusammen.") }}</small>
+  </fieldset>
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

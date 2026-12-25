@@ -131,12 +131,17 @@ class LoanKind:
         units. Called with the ids and ``lock``. A stock goes out in parts, several open loans at
         once, each with a quantity. Without it every object is single.
     :param write_off: Lowers the stock of an object by a number of lost units (#483,
-        ``service.write_off_loan``); raises ``ValueError`` with a German message when that is not
-        possible. Called with the object id and the number. Without it nothing is written off.
+        ``service.write_off_loan``); raises ``ValueError`` with a German message when the object
+        has fewer units or is gone (``owner_of`` finds none). Called with the object id and the
+        number. Without it nothing is written off.
     :param may_write_off: Tells whether the user may write units of an object off, which changes
         the object itself and so needs more than the right to lend it (#483; inventory: change
         the item, with level ``write`` for a shared one). Called with the group context and the
         object id. Without it the right to lend is enough.
+    :param lock: Locks an object until the end of the transaction and tells whether it still exists
+        (#1085), so nobody deletes it while it is being issued; the module's deletion takes the
+        same lock. Called with the object id. For kinds without ``stocks``, whose lock does the
+        same. Without it an object can be deleted at the very moment it goes out.
     :param reservable: Whether other modules may reserve objects of the kind for a period (#453,
         ``ReservationSource``); a reserved object does not go out to others in that period.
     :param override_permission: Permission of the kind's own module that may issue an object
@@ -193,6 +198,7 @@ class LoanKind:
     )
     write_off: Callable[[Session, uuid.UUID, int], None] | None = None
     may_write_off: "Callable[[Session, GroupContext, uuid.UUID], bool] | None" = None
+    lock: Callable[[Session, uuid.UUID], bool] | None = None
     reservable: bool = False
     override_permission: str | None = None
     unavailable: (

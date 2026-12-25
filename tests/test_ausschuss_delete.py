@@ -35,7 +35,7 @@ from tutti.models import (
     ObjectEvent,
     TopicStatus,
 )
-from tutti.modules.ausschuss.common import MeetingLocked, Person
+from tutti.modules.ausschuss.common import MeetingLocked, MinutesKept, Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision, delete_decision
 from tutti.modules.ausschuss.documents import file_key
 from tutti.modules.ausschuss.items import ItemValues, delete_item, schedule_topic, update_item
@@ -43,6 +43,7 @@ from tutti.modules.ausschuss.meetings import (
     cancel_meeting,
     close_meeting,
     delete_meeting,
+    reopen_meeting,
     start_meeting,
     submit_for_review,
 )
@@ -277,6 +278,47 @@ def test_closed_minutes_cannot_be_deleted(
 
     db_session.rollback()
     assert db_session.get(CommitteeMeeting, meeting.id) is not None
+
+
+@pytest.mark.parametrize("with_decision", [True, False])
+def test_reopened_minutes_cannot_be_deleted(
+    db_session: Session, group: Group, settings: Settings, with_decision: bool
+) -> None:
+    """Reopening does not free closed minutes: the version and given numbers stay (#1112)."""
+    meeting = make_committee_meeting(db_session, group)
+    if with_decision:
+        create_decision(db_session, group, meeting, DecisionValues(text="Probenraum mieten"))
+    start_meeting(db_session, meeting)
+    submit_for_review(db_session, meeting)
+    close_meeting(db_session, meeting, make_user(db_session), require_signatures=False)
+    reopen_meeting(db_session, meeting, "Korrektur")
+    db_session.commit()
+
+    with pytest.raises(MinutesKept):
+        delete_meeting(db_session, meeting, file_store(settings))
+
+    db_session.rollback()
+    assert db_session.get(CommitteeMeeting, meeting.id) is not None
+
+
+def test_a_numbered_decision_alone_keeps_the_meeting(
+    db_session: Session, group: Group, settings: Settings
+) -> None:
+    """A number that came with an account import counts too, a decision without one does not."""
+    meeting = make_committee_meeting(db_session, group)
+    decision = create_decision(db_session, group, meeting, DecisionValues(text="Kaufen!"))
+    decision.year, decision.number = 2027, 4
+    db_session.commit()
+
+    with pytest.raises(MinutesKept):
+        delete_meeting(db_session, meeting, file_store(settings))
+
+    db_session.rollback()
+    decision.number = None
+    db_session.commit()
+    delete_meeting(db_session, meeting, file_store(settings))
+    db_session.commit()
+    assert db_session.scalars(select(CommitteeMeeting.id)).all() == []
 
 
 def test_cancelled_and_planned_meetings_can_be_deleted(

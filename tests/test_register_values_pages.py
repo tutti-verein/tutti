@@ -28,6 +28,7 @@ from tutti.models import (
     RegisterStatusPeriod,
     RegisterValue,
     Role,
+    StatusMeaning,
     User,
     ValueKind,
 )
@@ -208,6 +209,34 @@ def test_rename_keeps_the_usage(
     assert post(client, f"{PAGE}/{status.id}", name="Aktiv (neu)").status_code == 303
     assert value(db_session, group, ValueKind.STATUS, "Aktiv (neu)").id == status.id
     assert "1 Verwendung" in client.get(PAGE).text
+
+
+def test_edit_keeps_and_changes_the_meaning_of_a_status(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The dialog shows what a status means; an unknown meaning is refused (#1066)."""
+    gone = value(db_session, group, ValueKind.STATUS, "Ausgetreten")
+    assert '<option value="left" selected>' in client.get(PAGE).text
+    path = f"{PAGE}/{gone.id}"
+    assert post(client, path, name="Austritt", meaning="left").status_code == 303
+    assert value(db_session, group, ValueKind.STATUS, "Austritt").meaning == StatusMeaning.LEFT
+    post(client, path, name="Austritt", meaning="nonsense")
+    assert value(db_session, group, ValueKind.STATUS, "Austritt").meaning == StatusMeaning.LEFT
+    # A page opened before the select existed sends no meaning and must not clear one
+    post(client, path, name="Fort")
+    assert value(db_session, group, ValueKind.STATUS, "Fort").meaning == StatusMeaning.LEFT
+    post(client, path, name="Pause", meaning="none")
+    assert value(db_session, group, ValueKind.STATUS, "Pause").meaning is None
+    assert '<option value="none" selected>' in client.get(PAGE).text
+    post(client, PAGE, kind="status", name="Ausgetreten", meaning="none")
+    assert value(db_session, group, ValueKind.STATUS, "Ausgetreten").meaning is None
+    gone = value(db_session, group, ValueKind.STATUS, "Ausgetreten")
+    db_session.delete(gone)
+    db_session.commit()
+    post(client, PAGE, kind="status", name="Ausgetreten", meaning="")
+    assert value(db_session, group, ValueKind.STATUS, "Ausgetreten").meaning == StatusMeaning.LEFT
+    post(client, PAGE, kind="status", name="Weg", meaning="deceased")
+    assert value(db_session, group, ValueKind.STATUS, "Weg").meaning == StatusMeaning.DECEASED
 
 
 def test_archive_and_restore(

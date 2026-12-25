@@ -15,12 +15,15 @@ without membership (an app admin or the service user of an MCP client).
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.answers import UNCHANGED
+from tutti.api.errors import refused_field
+from tutti.api.models import OptionalText, RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.i18n import _
@@ -52,6 +55,7 @@ from tutti.modules.organisation.shifts import MyDuty, my_duties
 from tutti.modules.organisation.task_api import NoteInput, NoteOut, TaskOut, note_out, task_fields
 from tutti.print_sheets import SheetFormat
 from tutti.ratelimit import enforce
+from tutti.responses import json_with_etag
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
@@ -71,17 +75,19 @@ class MyChecklistItemOut(ChecklistItemOut):
     project_name: str
 
 
-class MyShiftOut(BaseModel):
+class MyShiftOut(ResponseModel):
     """A shift or duty of the member in the shift plan (#541), read only."""
 
     project_id: uuid.UUID
     project_name: str
     day: date = Field(description="Day of the plan")
-    kind: str = Field(
+    kind: Literal["shift", "lead", "first", "last"] = Field(
         description="`shift` for a place in a shift, else the duty: `lead`, `first` or `last`"
     )
     title: str = Field(description="Area of the shift or name of the duty, as on the page")
-    time_text: str = Field(description="Time of the shift (own time if set), empty for a duty")
+    time_text: OptionalText = Field(
+        description="Time of the shift (own time if set), `null` for a duty"
+    )
     shift_id: uuid.UUID | None = Field(description="The shift, `null` for a duty")
     tentative: bool = Field(description="Assigned as „vorläufig“")
 
@@ -105,7 +111,7 @@ def my_shift_out(entry: MyDuty) -> MyShiftOut:
     )
 
 
-class MyTasksOut(BaseModel):
+class MyTasksOut(ResponseModel):
     """What the member has to do in the organisation module."""
 
     open: list[MyTaskOut] = Field(
@@ -120,11 +126,11 @@ class MyTasksOut(BaseModel):
     )
     shifts: list[MyShiftOut] = Field(
         description="Shifts and duties of the member in the shift plans of projects that are not "
-        "over, from today on, by day and time (#541)"
+        "over, from today on, by day and time; a night shift of yesterday until it ends (#541)"
     )
 
 
-class MyStatusInput(BaseModel):
+class MyStatusInput(RequestModel):
     """A new status of the member's own task."""
 
     status: TaskStatus = Field(description="`open`, `in_progress` or `done`; `dropped` is refused")
@@ -198,10 +204,11 @@ def get_my_item(
 MyItemByPath = Annotated[MyChecklistItem, Depends(get_my_item)]
 
 
-@router.get("/mine")
-def my_tasks_api(ctx: ApiOrganisationOwnAccess, db: DbSession) -> MyTasksOut:
+@router.get("/mine", response_model=MyTasksOut, responses=UNCHANGED)
+def my_tasks_api(request: Request, ctx: ApiOrganisationOwnAccess, db: DbSession) -> Response:
     """Lists the tasks assigned to the member: open ones and those finished recently.
 
+    :param request: Current request, with ``If-None-Match`` when the app has an answer.
     :param ctx: Group context with ``organisation.eigene``.
     :param db: Database session of the request.
     :return: The tasks.
@@ -211,12 +218,13 @@ def my_tasks_api(ctx: ApiOrganisationOwnAccess, db: DbSession) -> MyTasksOut:
         require_member(ctx)
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
-    return MyTasksOut(
+    answer = MyTasksOut(
         open=[my_task_out(entry) for entry in my_open_tasks(db, ctx)],
         recently_done=[my_task_out(entry) for entry in my_recently_done(db, ctx)],
         checklist_items=[my_item_out(entry) for entry in my_checklist_items(db, ctx)],
         shifts=[my_shift_out(entry) for entry in my_duties(db, ctx)],
     )
+    return json_with_etag(request, answer)
 
 
 @router.post("/mine/{task_id}/status")
@@ -234,9 +242,7 @@ def my_task_status_api(
         the organisers dropped or of a closed project.
     """
     if body.status not in OWN_TASK_STATUSES:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Status setzen die Organisatoren.")
-        )
+        raise refused_field("status", _("Diesen Status setzen die Organisatoren."))
     try:
         check_own_change(entry)
     except PlanningError as error:

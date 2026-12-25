@@ -1,10 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Comparison of two versions of a regulation (#752, compare_page in bylaw_read_routes.py). Receives ``bylaw``, ``versions`` (all the
-   reader may see), ``earlier`` and ``later`` (none while fewer than two versions exist), ``sections`` (bylaw_read.CompareSection,
+   reader may see), ``statuses`` (status of each today), ``earlier`` and ``later`` (none while fewer than two versions exist), ``sections`` (bylaw_read.CompareSection,
    words as DiffPiece with ``op`` same/added/removed), ``only_changes``, ``change_labels``, ``status_labels``, ``base``, ``bylaw_url``,
    ``compare_url``, ``query`` (``from=…&to=…``), ``pdf_url``, ``earlier_url`` and ``later_url``. The marks are ins and del with the
    words as plain text, escaped like everything else; the kind of change also stands in words, never in colour alone. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Vergleich") ~ ": " ~ bylaw.title %}
 {% macro words(pieces) -%}
 {%- for piece in pieces -%}
 {%- if piece.op.value == "added" -%}<ins class="nw-diff-ins">{{ piece.text }}</ins>
@@ -30,13 +31,13 @@
   <div>
     <label class="form-label" for="compare-from">{{ _("Bisher") }}</label>
     <select class="form-select" id="compare-from" name="from">
-      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == earlier.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[each.status] }})</option>{% endfor %}
+      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == earlier.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[statuses[each.id]] }})</option>{% endfor %}
     </select>
   </div>
   <div>
     <label class="form-label" for="compare-to">{{ _("Neu") }}</label>
     <select class="form-select" id="compare-to" name="to">
-      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == later.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[each.status] }})</option>{% endfor %}
+      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == later.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[statuses[each.id]] }})</option>{% endfor %}
     </select>
   </div>
   {% if not only_changes %}<input type="hidden" name="all" value="1">{% endif %}

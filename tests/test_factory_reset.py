@@ -3,7 +3,6 @@
 
 import logging
 import re
-import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -209,10 +208,9 @@ def test_route_resets_the_content_and_ends_every_session(
 def test_a_login_after_the_reset_counts(
     client: TestClient, db_session: Session, settings: Settings
 ) -> None:
-    """Only sessions from before the reset end."""
+    """Only sessions from before the reset end, a login in the very same second counts too."""
     admin = make_user(db_session, is_admin=True)
     reset_content(db_session, settings, admin, INSTANCE)
-    time.sleep(1)
     log_in(client, admin, settings)
 
     assert client.get("/admin/reset").status_code == 200

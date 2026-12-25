@@ -28,6 +28,7 @@ from enum import StrEnum
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.clock import today
 from tutti.i18n import _l
 from tutti.models import BylawStatus, CommitteeBylaw, CommitteeBylawVersion
 from tutti.modules.ausschuss import bylaws
@@ -228,8 +229,8 @@ def default_version(
     :param ctx: Group context of the request.
     :param bylaw: The regulation.
     :param at: A day (``?at=``) to show what applied then; ``None`` for what applies now.
-    :return: The version that applied on ``at``; without a day the one in force, or the newest
-        superseded one while none is in force.
+    :return: The version that applied on ``at``; without a day the one that applies today, or the
+        newest public one while none does.
     :raises LookupError: when no version applied on that day or none is public.
     """
     if at is not None:
@@ -238,11 +239,11 @@ def default_version(
             raise LookupError(at)
         return found
     public = bylaws.list_versions(db, bylaw, bylaws.PUBLIC_STATUSES)
-    in_force = next((each for each in public if each.status == BylawStatus.IN_FORCE), None)
+    in_force = bylaws.applying_version(public, today())
     if in_force is not None:
         return in_force
     if public:
-        return public[0]
+        return bylaws.upcoming_version(public, today()) or public[0]
     # Only a maintainer gets here (``readable_bylaw``): the newest of what exists
     every = versions_for(db, ctx, bylaw)
     if every:
@@ -251,17 +252,19 @@ def default_version(
 
 
 def version_in_force(db: Session, bylaw: CommitteeBylaw) -> CommitteeBylawVersion:
-    """Finds the version in force, the one "Aktuelle Fassung" stands for.
+    """Finds the version that applies today, the one "Aktuelle Fassung" stands for.
 
     :param db: Database session.
     :param bylaw: The regulation.
-    :return: The version in force; it is public, every reader may see it.
-    :raises LookupError: while none is in force (the pages answer 404).
+    :return: The version; it is public, every reader may see it.
+    :raises LookupError: while none applies (the pages answer 404).
     """
-    found = bylaws.list_versions(db, bylaw, (BylawStatus.IN_FORCE,))
-    if not found:
+    found = bylaws.applying_version(
+        bylaws.list_versions(db, bylaw, bylaws.PUBLIC_STATUSES), today()
+    )
+    if found is None:
         raise LookupError(bylaw.id)
-    return found[0]
+    return found
 
 
 def default_pair(

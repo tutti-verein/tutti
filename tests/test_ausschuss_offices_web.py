@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in, without_ids
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import (
@@ -350,7 +350,8 @@ def test_the_history_of_an_office_is_shown(
         f'hx-get="{BASE}/offices/{office.id}/history"'
         in maintainer.get(f"{BASE}/offices?history={office.id}").text
     )
-    assert "Kassier → Kassenwart" in maintainer.get(f"{BASE}/offices/{office.id}/history").text
+    shown = maintainer.get(f"{BASE}/offices/{office.id}/history", headers=HTMX).text
+    assert "Kassier → Kassenwart" in shown
 
 
 # --- Line-up --------------------------------------------------------------------------------
@@ -563,7 +564,7 @@ def test_the_term_end_ignores_an_office_of_another_group(
         f"{BASE}/seats/term-end", params={"office": str(foreign.id), "elected_on": "2026-03-20"}
     ).text
 
-    assert "2031" not in page
+    assert "2031" not in without_ids(page)
 
 
 def test_seats_move_within_their_office(
@@ -770,7 +771,10 @@ def test_elections_due_without_anything_says_so(reader: TestClient) -> None:
 
 def test_a_broken_cutoff_falls_back_to_the_default(reader: TestClient) -> None:
     """A link with an unreadable day still opens."""
-    assert reader.get(f"{BASE}/elections?cutoff=bald").status_code == 200
+    broken = reader.get(f"{BASE}/elections?cutoff=bald")
+    assert broken.status_code == 200 and "ein Jahr ab heute" in broken.text
+    for day in ("2028-04-01", " 20280401"):
+        assert "ein Jahr ab heute" not in reader.get(f"{BASE}/elections?cutoff={day}").text
 
 
 def test_the_start_page_counts_the_elections_due(
@@ -887,3 +891,26 @@ def test_default_offices_are_created_by_the_service_for_the_page(
 
     assert "1. Vorsitz" in page
     assert "Person fehlt" in page
+
+
+def test_a_successor_who_starts_later_does_not_overstaff_the_office(
+    maintainer: TestClient, db_session: Session, group: Group
+) -> None:
+    """Both are listed, only the one in office today takes the place (#1088)."""
+    change = today() + timedelta(days=30)
+    chair = CommitteeOffice(group_id=group.id, name="Vorsitz", seats_min=1, seats_max=1)
+    db_session.add(chair)
+    db_session.flush()
+    for name, start, end in (("Anna", None, change), ("Berta", change + timedelta(days=1), None)):
+        db_session.add(
+            CommitteeSeat(
+                group_id=group.id, name=name, office_id=chair.id, active_from=start, active_to=end
+            )
+        )
+    db_session.commit()
+
+    page = maintainer.get(f"{BASE}/seats").text
+
+    assert "Anna" in page and "Berta" in page
+    assert "1 von 1 Platz" in page
+    assert "überbesetzt" not in page

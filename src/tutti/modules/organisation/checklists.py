@@ -42,6 +42,7 @@ from tutti.modules.organisation.service import (
     PlanningError,
     check_time,
     resolve_person,
+    with_roles,
 )
 
 
@@ -263,7 +264,8 @@ def create_checklist(
     group: Group,
     project: PlanningProject,
     values: ChecklistValues,
-    entries: Iterable[ItemValues] = (),
+    entries: Sequence[ItemValues] = (),
+    roles: Sequence[str | None] | None = None,
 ) -> PlanningChecklist:
     """Adds a checklist at the end of a project, with its items at once.
 
@@ -274,8 +276,10 @@ def create_checklist(
     :param project: The project, loaded with ``project_in_group``.
     :param values: Name and work package.
     :param entries: Items in their order.
+    :param roles: Function of each item, one per entry, for a plan with functions.
     :return: The new checklist, flushed.
-    :raises PlanningError: when a value breaks a rule.
+    :raises PlanningError: when a value breaks a rule, for an item with its place
+        (``items.1.title``).
     """
     last = db.scalar(
         select(func.max(PlanningChecklist.position)).where(
@@ -292,8 +296,21 @@ def create_checklist(
     )
     db.add(checklist)
     db.flush()
-    for entry in entries:
-        create_item(db, group, checklist, entry)
+    # Placed in memory and written at once; one by one, each item would read the whole list
+    ordered: list[PlanningChecklistItem] = []
+    for place, (entry, role) in enumerate(with_roles(entries, roles)):
+        item = PlanningChecklistItem(
+            id=uuid.uuid4(), group_id=group.id, checklist_id=checklist.id, assignee_role=role
+        )
+        try:
+            _apply_item(db, group, item, entry)
+        except PlanningError as error:
+            error.field = f"items.{place}.{error.field}"
+            raise
+        ordered = _place(ordered, item)
+    _number(ordered)
+    db.add_all(ordered)
+    db.flush()
     return checklist
 
 

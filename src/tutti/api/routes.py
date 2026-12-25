@@ -21,6 +21,8 @@ from tutti.access import (
     is_assistant_call,
     without_assistant_blocked,
 )
+from tutti.api.answers import JPEG, PNG, WEBP, file_answer
+from tutti.api.errors import refusal, refused_field
 from tutti.api.schemas import (
     AvatarOut,
     GroupInfo,
@@ -78,18 +80,23 @@ def server_features(settings: Settings) -> list[str]:
     :param settings: Settings of the installation.
     :return: Feature keys, sorted.
     """
-    # The delta sync of the offline folder (GET /api/v1/g/{slug}/changes), that of the inventory
-    # (GET /api/v1/g/{slug}/inventory/changes, where the group has the module), that of the planning
-    # (GET /api/v1/g/{slug}/organisation/changes, #451), the committee sync
-    # (GET /api/v1/g/{slug}/committee/sync, #601) and short links in QR codes
-    # (GET /api/v1/links/{code})
+    # The delta sync of the offline folder (GET /api/v1/g/{slug}/sync), that of the inventory
+    # (GET /api/v1/g/{slug}/inventory/sync, where the group has the module), that of the planning
+    # (GET /api/v1/g/{slug}/organisation/sync, #451), the committee sync
+    # (GET /api/v1/g/{slug}/committee/sync, #601), that of the books and of the own expense claims
+    # (GET /api/v1/g/{slug}/accounting/sync, #706), that of the card index
+    # (GET /api/v1/g/{slug}/register/sync) and short links in QR codes (GET /api/v1/links/{code})
     features = {
-        "changes",
-        "committee_changes",
+        "accounting_sync",
+        "committee_sync",
         # Old group slugs redirect to the current one (302 for reading, 307 otherwise, #830)
         "group_slug_redirects",
-        "inventory_changes",
-        "organisation_changes",
+        # A writing request with an Idempotency-Key can be sent again (#1061)
+        "idempotency_keys",
+        "inventory_sync",
+        "organisation_sync",
+        "register_sync",
+        "score_sync",
         "short_links",
     }
     # Limits apply with quotas and on a demo installation, 409 quota_exceeded is possible then
@@ -193,7 +200,7 @@ def overview_areas(
     :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden``; otherwise
         they are left out and ``hidden`` is always false.
     :return: Areas in sidebar order with their tiles; paths are relative to the group.
-        ``order`` is the position in the list (rising in list order).
+        ``position`` is the place in the list (rising in list order).
     """
     base = f"/g/{context.group.slug}"
     return [
@@ -201,7 +208,7 @@ def overview_areas(
             key=section.area.key,
             title=section.title,
             icon=section.area.icon,
-            order=position,
+            position=position,
             tiles=[
                 OverviewTileOut(
                     key=tile.key,
@@ -264,7 +271,7 @@ def set_overview_preferences(
     separate for every group.
 
     :param request: Current request.
-    :param body: Tiles per area and hidden tiles, by key; ``areas`` of older clients is ignored.
+    :param body: Tiles per area and hidden tiles, by key.
     :param context: Group context of the Bearer token's user, a member.
     :param db: Database session of the request.
     :return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``
@@ -275,7 +282,7 @@ def set_overview_preferences(
         save_layout(db, context, body.tiles, body.hidden)
     except InvalidOverviewPrefs as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except OverviewNotCustomizable as error:  # pragma: no cover - guarded by the dependency
         raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     db.commit()
@@ -367,7 +374,7 @@ def me(
         color_mode=user.color_mode if user.color_mode in COLOR_MODES else None,
         language=user.language if user.language in SUPPORTED else None,
         start_group=next((g.slug for g in visible if g.id == user.default_group_id), None),
-        avatar_url=own_avatar_url(user),
+        avatar_path=own_avatar_path(user),
         score_columns=user.score_columns,
         onboarding=onboarding_info(db, user),
         show_recordings=user.show_recordings,
@@ -400,7 +407,9 @@ def update_me(
     try:
         if "accent" in sent:
             if body.accent is None:
-                raise InvalidPreferenceError(_("Die Akzentfarbe lässt sich nicht zurücknehmen."))
+                raise InvalidPreferenceError(
+                    _("Die Akzentfarbe lässt sich nicht zurücknehmen."), "accent"
+                )
             set_accent(user, body.accent)
         # The demo users are shared, so these two never reach the account there (like the web)
         keeps = not request.app.state.settings.demo_mode
@@ -410,7 +419,7 @@ def update_me(
             set_language(user, body.language)
     except InvalidPreferenceError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return me(request, user, db, assistant)
 
@@ -450,7 +459,11 @@ def set_onboarding(body: OnboardingInput, user: ApiUser, db: DbSession) -> Onboa
     return onboarding_info(db, user)
 
 
-@router.get("/me/avatar")
+@router.get(
+    "/me/avatar",
+    response_class=Response,
+    responses=file_answer(PNG, JPEG, WEBP, ranges=True, etag=True),
+)
 def own_avatar(request: Request, user: ApiUser) -> Response:
     """Sends the own profile picture through the delivery path of the web.
 
@@ -485,9 +498,9 @@ def upload_own_avatar(
     try:
         save_own_picture(request, user, file)
     except RejectedUploadError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refused_field("file", error.message) from error
     db.commit()
-    return AvatarOut(avatar_url=own_avatar_url(user))
+    return AvatarOut(avatar_path=own_avatar_path(user))
 
 
 @router.delete("/me/avatar", status_code=status.HTTP_204_NO_CONTENT)
@@ -507,7 +520,7 @@ def delete_own_avatar(request: Request, user: ApiUser, db: DbSession) -> Respons
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def own_avatar_url(user: User) -> str | None:
+def own_avatar_path(user: User) -> str | None:
     """Builds the API path of the own picture, with the checksum that changes with the picture.
 
     :param user: The user.

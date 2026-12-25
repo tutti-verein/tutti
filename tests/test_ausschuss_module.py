@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the module Ausschuss (#590): it registers itself, groups switch it on or off."""
 
+from collections.abc import Callable, Iterator
+from typing import Annotated
+
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.dependencies.models import Dependant
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -10,10 +14,13 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in
+from tests.test_tenant_isolation import all_routes
+from tutti.access import GroupContext
 from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role, sync_standard_roles
 from tutti.models import Group, GroupRole, Role
 from tutti.modules import permission_sections
+from tutti.modules.ausschuss.access import WRITE, RequireApiToChange, RequireToChange
 
 PAGE = "/g/beispiel/committee"
 API = "/api/v1/g/beispiel/committee"
@@ -104,7 +111,7 @@ def test_api_info_for_a_reader_and_403_for_a_plain_member(
 
     response = client.get(API, headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"module": "ausschuss", "enabled": True}
+    assert response.json() == {"module": "ausschuss"}
 
 
 def test_plain_member_sees_neither_menu_nor_tile_and_gets_403(
@@ -184,3 +191,108 @@ def test_role_administration_offers_the_permissions_only_while_the_module_is_on(
     enable_ausschuss(db_session, group)
 
     assert offered() >= MODULE_PERMISSIONS
+
+
+# Changing routes that do not lock the group before they load: the own answer and the own signature
+# (the service locks the meeting and reads it again), the own task (``tasks.update_own_task`` does
+# the same), mail (it may take long, #1200) and uploads (reading the file may take long as well;
+# afterwards the route locks and loads the item and the meeting again, #1227)
+LOADED_BEFORE_THE_LOCK = {
+    "/meetings/import",
+    "/meetings/{meeting_id}/attendance",
+    "/meetings/{meeting_id}/attendance/me",
+    "/meetings/{meeting_id}/documents",
+    "/meetings/{meeting_id}/send",
+    "/meetings/{meeting_id}/sign",
+    "/meetings/{meeting_id}/signatures",
+    "/mine/{committee_task_id}",
+    "/mine/tasks/{committee_task_id}",
+}
+
+
+def calls_in_order(dependant: Dependant) -> Iterator[Callable]:
+    """Walks through what a route depends on, in the order in which FastAPI calls it.
+
+    :param dependant: Dependencies of the route or of one of its dependencies.
+    :return: Iterator over the callables, what one of them needs comes first.
+    """
+    for dependency in dependant.dependencies:
+        yield from calls_in_order(dependency)
+        yield dependency.call
+
+
+def loads_before_the_lock(dependant: Dependant) -> bool:
+    """Tells whether a route runs code of the committee before it holds the group (#1227).
+
+    Whatever its name, a dependency of the module may load an object; the permission checks come
+    from the core.
+
+    :param dependant: Dependencies of the route.
+    :return: ``True`` when it does, or never takes the lock.
+    """
+    for call in calls_in_order(dependant):
+        if isinstance(call, RequireToChange | RequireApiToChange):
+            return False
+        if call.__module__.startswith("tutti.modules.ausschuss"):
+            return True
+    return True
+
+
+def test_changing_routes_lock_the_group_before_they_load_an_object() -> None:
+    """What a route changes is read after the lock, so nobody changes it in between (#1200)."""
+    checked, before_the_lock = 0, set()
+    for route in all_routes():
+        _prefix, found, path = route.path.partition("/g/{slug}/committee")
+        if not found or not route.methods - {"GET", "HEAD"}:
+            continue
+        if path.endswith(("/events", "/history")):
+            continue  # A note to the history changes no object
+        checked += 1
+        if loads_before_the_lock(route.dependant):
+            before_the_lock.add(path)
+    assert checked > 100
+    assert sorted(before_the_lock) == sorted(LOADED_BEFORE_THE_LOCK)
+
+
+def test_the_sweep_finds_a_loader_by_its_module() -> None:
+    """A loader counts under any name, also as a dependency of another one (#1227)."""
+
+    def fetch_topic() -> str:
+        """Stands for a loader of the committee.
+
+        :return: An object.
+        """
+        return "topic"
+
+    fetch_topic.__module__ = "tutti.modules.ausschuss.topic_routes"
+    topic = Annotated[str, Depends(fetch_topic)]
+
+    def with_topic(found: topic) -> str:
+        """Stands for a helper elsewhere that needs the object.
+
+        :param found: The object.
+        :return: The object.
+        """
+        return found
+
+    lock = Annotated[GroupContext, Depends(RequireToChange(WRITE))]
+    router = APIRouter()
+
+    @router.post("/late")
+    def late(found: topic, ctx: lock) -> None:
+        """Loads, then locks."""
+
+    @router.post("/hidden")
+    def hidden(found: Annotated[str, Depends(with_topic)], ctx: lock) -> None:
+        """Loads inside another dependency, then locks."""
+
+    @router.post("/never")
+    def never() -> None:
+        """Takes no lock at all."""
+
+    @router.post("/right")
+    def right(ctx: lock, found: topic) -> None:
+        """Locks, then loads."""
+
+    found = {route.path: loads_before_the_lock(route.dependant) for route in router.routes}
+    assert found == {"/late": True, "/hidden": True, "/never": True, "/right": False}

@@ -18,11 +18,12 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import Omittable, RequestModel, ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import PlanningContact, PlanningContactLink
 from tutti.modules.organisation.access import (
     ApiOrganisationHelpersAccess,
@@ -51,7 +52,7 @@ from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, Planni
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class ContactOut(BaseModel):
+class ContactOut(ResponseModel):
     """A contact of the group; phone, email and note only with ``organisation.helfer``."""
 
     id: uuid.UUID
@@ -65,7 +66,11 @@ class ContactOut(BaseModel):
     updated_at: datetime
 
 
-class ContactInput(BaseModel):
+class ContactPage(PageOut[ContactOut]):
+    """One page of the contacts."""
+
+
+class ContactInput(RequestModel):
     """A new contact."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -75,17 +80,17 @@ class ContactInput(BaseModel):
     note: str | None = Field(None, max_length=MAX_DESCRIPTION)
 
 
-class ContactPatch(BaseModel):
+class ContactPatch(RequestModel):
     """Changes to a contact; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     company: str | None = Field(None, max_length=MAX_NAME)
     phone: str | None = Field(None, max_length=MAX_PHONE)
     email: str | None = Field(None, max_length=MAX_EMAIL)
     note: str | None = Field(None, max_length=MAX_DESCRIPTION)
 
 
-class ContactLinkOut(BaseModel):
+class ContactLinkOut(ResponseModel):
     """A contact in a project with its role there."""
 
     id: uuid.UUID
@@ -95,14 +100,14 @@ class ContactLinkOut(BaseModel):
     contact: ContactOut | None = Field(description="The contact, `null` once it was deleted")
 
 
-class ContactLinkInput(BaseModel):
+class ContactLinkInput(RequestModel):
     """A contact linked to a project."""
 
     contact_id: uuid.UUID
     role: str | None = Field(None, max_length=MAX_NAME)
 
 
-class ContactLinkPatch(BaseModel):
+class ContactLinkPatch(RequestModel):
     """The changed role of a contact in a project."""
 
     role: str | None = Field(None, max_length=MAX_NAME)
@@ -206,17 +211,21 @@ def _single_link(db: DbSession, ctx: GroupContext, link: PlanningContactLink) ->
 def list_contacts(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[str, Query(max_length=200, description="Search in name and company")] = "",
-) -> list[ContactOut]:
+) -> ContactPage:
     """Lists the contacts of the group by name.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: Search text.
     :return: The contacts.
     """
     details = _details(ctx)
-    return [contact_out(contact, details) for contact in contacts(db, ctx.group, q)]
+    return ContactPage(
+        **paging.cut(contacts(db, ctx.group, q), lambda contact: contact_out(contact, details))
+    )
 
 
 @router.post("/contacts", status_code=status.HTTP_201_CREATED)
@@ -265,11 +274,6 @@ def update_contact_api(
     :raises HTTPException: 422 for a value that breaks a rule or an emptied name.
     """
     sent = body.model_fields_set
-    if "name" in sent and body.name is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Das Feld {field} braucht einen Wert.").format(field="name"),
-        )
     fields = ("name", "company", "phone", "email", "note")
     values = ContactValues(
         **{name: getattr(body if name in sent else contact, name) for name in fields}

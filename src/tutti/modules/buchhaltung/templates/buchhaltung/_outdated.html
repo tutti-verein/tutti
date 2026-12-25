@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The message above a form somebody else was faster than (#1307), instead of the one of ``refusals``: the form keeps its
+   old version, so it is refused every time, and loading its page again only sends it again.
+   Context: outdated, errors (the refusal), stored_url (the form with the stored state). #}
+{% if outdated %}
+<p class="alert alert-danger" role="alert" tabindex="-1" data-nw-refusal="form-error"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ errors.values()|join(" ") }} {{ _("Dieses Formular lässt sich nicht mehr speichern. Übertrage deine Eingaben in den gespeicherten Stand.") }} <a class="alert-link" href="{{ stored_url }}" target="_blank" rel="noopener">{{ _("Gespeicherten Stand öffnen") }}</a></p>
+{% endif %}

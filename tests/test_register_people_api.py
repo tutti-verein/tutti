@@ -3,8 +3,8 @@
 
 Covers ``/api/v1/g/{slug}/register/people`` and the service ``people.py``: the filters hold on a
 day, the list needs the same number of queries for 50 and 500 people, a reader never sees the
-memo, a possible duplicate and a taken member number answer 409, deleting asks the registered
-checks, the history keeps no sensitive values, and the rights and the 404 for another club.
+memo, a possible duplicate and a taken member number answer 409, deleting asks the other
+modules, the history keeps no sensitive values, and the rights and the 404 for another club.
 All people are invented.
 """
 
@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import make_group, make_user
+from tests.helpers import without_ids
+from tests.register_link_helpers import lend_to
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
@@ -129,7 +131,7 @@ def ids(page: dict) -> list[str]:
     :param page: Answer of the list.
     :return: The numbers in order.
     """
-    return [row["member_number"] for row in page["people"]]
+    return [row["member_number"] for row in page["items"]]
 
 
 def test_filter_by_area_holds_on_the_day(env: Env) -> None:
@@ -153,7 +155,7 @@ def test_filter_by_area_holds_on_the_day(env: Env) -> None:
 
     def listed(day: str) -> list[str]:
         response = env.client.get(
-            PEOPLE, params={"area": str(area.id), "on": day}, headers=env.headers
+            PEOPLE, params={"area_id": str(area.id), "on": day}, headers=env.headers
         )
         assert response.status_code == 200
         return ids(response.json())
@@ -181,7 +183,7 @@ def test_row_shows_main_status_areas_and_age(env: Env) -> None:
         ]
     )
     env.db.commit()
-    row = env.client.get(PEOPLE, params={"on": "2024-06-14"}, headers=env.headers).json()["people"][
+    row = env.client.get(PEOPLE, params={"on": "2024-06-14"}, headers=env.headers).json()["items"][
         0
     ]
     assert row["main_status"]["name"] == "Aktiv"
@@ -189,7 +191,7 @@ def test_row_shows_main_status_areas_and_age(env: Env) -> None:
     assert row["age"] == 33
     assert row["name"] == "Anna Beispiel"
     older = env.client.get(PEOPLE, params={"on": "2024-06-15"}, headers=env.headers).json()
-    assert older["people"][0]["age"] == 34
+    assert older["items"][0]["age"] == 34
 
 
 def test_search_sort_and_paging(env: Env) -> None:
@@ -215,7 +217,10 @@ def test_search_sort_and_paging(env: Env) -> None:
     page = get(per_page=10)
     assert page["total"] == 3
     assert env.client.get(PEOPLE, params={"sort": "x"}, headers=env.headers).status_code == 422
-    assert env.client.get(PEOPLE, params={"per_page": 7}, headers=env.headers).status_code == 422
+    assert get(per_page=2, page=2)["items"][0]["member_number"] == "10"
+    for size in (0, 201):
+        refused = env.client.get(PEOPLE, params={"per_page": size}, headers=env.headers)
+        assert refused.status_code == 422
 
 
 def count_queries(db: Session, run) -> int:  # noqa: ANN001
@@ -293,6 +298,19 @@ def test_reader_never_sees_the_memo(env: Env) -> None:
     assert response.json()["memo"] is None
     assert "Vorstand" not in response.text
     assert "memo" not in env.client.get(PEOPLE, headers=env.headers).text
+
+
+def test_the_first_status_follows_the_rules_of_a_period(env: Env) -> None:
+    """A helper does not collect time for the honours, and the history has the status (#1069)."""
+    body = {
+        "last_name": "Hilft",
+        "initial_status_id": str(env.value(ValueKind.STATUS, "Aushilfe").id),
+    }
+    created = env.client.post(PEOPLE, json=body, headers=env.headers)
+    assert created.status_code == 201
+    assert created.json()["statuses"][0]["counts_for_honours"] is False
+    history = env.client.get(f"{PEOPLE}/{created.json()['id']}/events", headers=env.headers)
+    assert "Aushilfe" in history.text
 
 
 def test_create_with_defaults_status_and_contacts(env: Env) -> None:
@@ -404,14 +422,16 @@ def test_patch_changes_fields_and_replaces_contacts(env: Env) -> None:
     )
     assert patched.status_code == 200
     sheet = patched.json()
-    assert (sheet["city"], sheet["last_name"], sheet["first_name"]) == ("", "Muster", "Anna")
+    assert (sheet["city"], sheet["last_name"], sheet["first_name"]) == (None, "Muster", "Anna")
     assert [c["value"] for c in sheet["contacts"]] == ["222", "333"]
     assert (
         env.client.patch(url, json={"member_number": None}, headers=env.headers).status_code == 422
     )
     blank = {"first_name": "", "last_name": ""}
     assert env.client.patch(url, json=blank, headers=env.headers).status_code == 422
-    cleared = env.client.patch(url, json={"contacts": None}, headers=env.headers).json()
+    nothing = env.client.patch(url, json={"contacts": None}, headers=env.headers)
+    assert nothing.status_code == 422
+    cleared = env.client.patch(url, json={"contacts": []}, headers=env.headers).json()
     assert cleared["contacts"] == []
 
 
@@ -433,7 +453,14 @@ def test_history_names_fields_but_never_sensitive_values(env: Env) -> None:
         },
         headers=env.headers,
     )
+    stored = env.db.scalars(
+        select(ObjectEvent.data).where(
+            ObjectEvent.object_id == uuid.UUID(created["id"]), ObjectEvent.event == "updated"
+        )
+    ).one()
+    assert stored["city"] == ["", "Musterhausen"]
     env.client.delete(url, headers=env.headers)
+    env.db.expire_all()
     events = list(
         env.db.scalars(
             select(ObjectEvent)
@@ -442,16 +469,16 @@ def test_history_names_fields_but_never_sensitive_values(env: Env) -> None:
         )
     )
     assert [e.event for e in events] == ["created", "updated", "deleted"]
-    assert events[1].data["city"] == ["", "Musterhausen"]
+    assert events[1].data["city"] == [None, None], "deleting clears the values (#1067)"
     assert set(events[1].data) == {"city", "birth_date", "memo", "contacts"}
-    dump = " ".join(str(e.data) for e in events)
+    dump = without_ids(" ".join(str(e.data) for e in events))
     for secret in ("1990", "1991", "Streng", "0999", "Beispiel", "Anna"):
         assert secret not in dump
     assert all(e.group_id == env.group.id for e in events)
 
 
-def test_delete_removes_dependents_and_asks_the_checks(env: Env) -> None:
-    """Deleting takes contacts and periods along; a registered check can veto with a 409."""
+def test_delete_removes_dependents_and_asks_the_other_modules(env: Env) -> None:
+    """Deleting takes contacts and periods along; an open loan refuses it with a 409."""
     person = env.person("1", "Anna", "Beispiel")
     status = env.value(ValueKind.STATUS, "Aktiv")
     env.db.add_all(
@@ -464,14 +491,13 @@ def test_delete_removes_dependents_and_asks_the_checks(env: Env) -> None:
     )
     env.db.commit()
     url = f"{PEOPLE}/{person.id}"
-    people.DELETE_CHECKS.append(lambda db, p: "hat noch Ausleihen")
-    try:
-        blocked = env.client.delete(url, headers=env.headers)
-        assert blocked.status_code == 409
-        assert "Ausleihen" in blocked.json()["detail"]
-        assert "Austritt" in blocked.json()["detail"]
-    finally:
-        people.DELETE_CHECKS.clear()
+    loan = lend_to(env.db, env.group, person)
+    blocked = env.client.delete(url, headers=env.headers)
+    assert blocked.status_code == 409
+    assert "Ausleihe" in blocked.json()["detail"]["message"]
+    assert "Ausgetreten" in blocked.json()["detail"]["message"]
+    loan.returned_on = date(2026, 1, 1)
+    env.db.commit()
     assert env.client.delete(url, headers=env.headers).status_code == 204
     assert env.client.get(url, headers=env.headers).status_code == 404
     env.db.expire_all()
@@ -493,7 +519,7 @@ def test_rights_module_switch_and_other_club(env: Env) -> None:
         assert env.client.patch(path, json={"city": "X"}, headers=env.headers).status_code == 404
         assert env.client.delete(path, headers=env.headers).status_code == 404
     assert [
-        r["member_number"] for r in env.client.get(PEOPLE, headers=env.headers).json()["people"]
+        r["member_number"] for r in env.client.get(PEOPLE, headers=env.headers).json()["items"]
     ] == ["1"]
 
     env.give(None)

@@ -4,8 +4,10 @@
 Tables of the projects with their packages, tasks, milestones, dependencies, checklists, notes,
 documents and contacts; the templates with their parts; the card index of helpers with requests;
 the shift plan (days, areas, shifts, assignments, duties), the info sheets, the lists to bring
-with their slip templates; reservations and links to other modules; the feedback entries and the
-settings of the module. Each schema is a constant, ``organisation_tables`` fills them with rows;
+with their slip templates; reservations and links to other modules; the feedback entries; the cash
+registers with their counts and expenses (#698) and the drinks with their deliveries (#1005); the
+settings of the module.
+Each schema is a constant, ``organisation_tables`` fills them with rows;
 ``docs/export.md`` documents every column (``tests/test_export_docs.py``).
 
 Rules: every row has its ``id``; a reference is ``<x>_id`` plus the readable name beside it; a
@@ -25,8 +27,11 @@ tokens belong to the core and are not part of it.
 """
 
 import uuid
+from collections import defaultdict
+from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.groups.table_export import (
@@ -48,16 +53,28 @@ from tutti.groups.table_helpers import (
     stored_file_path,
 )
 from tutti.models import (
+    AccountingLedgerAccount,
+    AccountingMoneyAccount,
+    CashCountKind,
     Group,
     PlanningAttachment,
     PlanningBringCategory,
     PlanningBringPledge,
     PlanningBringSlipTemplate,
+    PlanningCashConfirmation,
+    PlanningCashCount,
+    PlanningCashExpense,
+    PlanningCashLine,
+    PlanningCashPerson,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
     PlanningContactLink,
     PlanningDependency,
+    PlanningDrinkArticle,
+    PlanningDrinkDelivery,
+    PlanningDrinkDeliveryItem,
     PlanningFeedback,
     PlanningInfoSheet,
     PlanningInfoSheetPrint,
@@ -84,15 +101,18 @@ from tutti.models import (
     PlanningTemplatePackage,
     PlanningTemplateTask,
 )
-from tutti.modules.organisation.access import FEEDBACK, HELPERS, SHIFTS
+from tutti.modules.organisation.access import CASH, FEEDBACK, HELPERS, SHIFTS
+from tutti.modules.organisation.cash_figures import ZERO, CashResult
+from tutti.modules.organisation.drink_figures import DrinkFigures
 
-_TEXT, _INT, _BOOL, _DATE, _DATETIME, _ID = (
+_TEXT, _INT, _BOOL, _DATE, _DATETIME, _ID, _DECIMAL = (
     ColumnKind.TEXT,
     ColumnKind.INT,
     ColumnKind.BOOL,
     ColumnKind.DATE,
     ColumnKind.DATETIME,
     ColumnKind.ID,
+    ColumnKind.DECIMAL,
 )
 
 
@@ -281,6 +301,7 @@ ORG_ATTACHMENTS_SCHEMA = TableSchema(
         ExportColumn("task_id", "Aufgabe-ID", _ID),
         ExportColumn("task_title", "Aufgabe", _TEXT),
         ExportColumn("feedback_id", "Rückmeldung-ID", _ID),
+        ExportColumn("cash_register_id", "Kasse-ID", _ID),
         ExportColumn("kind", "Art", _TEXT),
         ExportColumn("title", "Titel", _TEXT),
         ExportColumn("filename", "Dateiname", _TEXT),
@@ -464,6 +485,7 @@ ORG_PEOPLE_SCHEMA = TableSchema(
         ExportColumn("membership_id", "Mitgliedschaft-ID", _ID),
         ExportColumn("membership_name", "Mitgliedschaft", _TEXT),
         ExportColumn("register_person_id", "Mitgliederkartei-ID", _ID),
+        ExportColumn("former_register_person_id", "Mitgliederkartei-ID (früheres Mitglied)", _ID),
         ExportColumn("archived", "Archiviert", _BOOL),
         ExportColumn("created_at", "Angelegt am", _DATETIME),
         ExportColumn("updated_at", "Geändert am", _DATETIME),
@@ -767,6 +789,187 @@ ORG_FEEDBACK_SCHEMA = TableSchema(
     requires=FEEDBACK,
 )
 
+ORG_CASH_REGISTERS_SCHEMA = TableSchema(
+    "org_cash_registers",
+    "Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("project_id", "Projekt-ID", _ID),
+        ExportColumn("project_name", "Projekt", _TEXT),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("position", "Position", _INT),
+        ExportColumn("area_id", "Bereich-ID", _ID),
+        ExportColumn("area_name", "Bereich", _TEXT),
+        ExportColumn("money_account_id", "Geldkonto-ID", _ID),
+        ExportColumn("money_account_name", "Geldkonto", _TEXT),
+        ExportColumn("status", "Status", _TEXT),
+        ExportColumn("start_amount", "Wechselgeld", _DECIMAL),
+        ExportColumn("counted_amount", "Gezählt", _DECIMAL),
+        ExportColumn("expenses_amount", "Ausgaben", _DECIMAL),
+        ExportColumn("income_amount", "Einnahmen", _DECIMAL),
+        ExportColumn("split_basis", "Grundlage der Aufteilung", _TEXT),
+        ExportColumn("closed_at", "Abgeschlossen am", _DATETIME),
+        ExportColumn("protocol_id", "Abrechnung (Dokument-ID)", _ID),
+        ExportColumn("version", "Version", _INT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_CASH_LINES_SCHEMA = TableSchema(
+    "org_cash_lines",
+    "Einnahmen der Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("position", "Position", _INT),
+        ExportColumn("text", "Bezeichnung", _TEXT),
+        ExportColumn("ledger_account_id", "Sachkonto-ID", _ID),
+        ExportColumn("ledger_account_name", "Sachkonto", _TEXT),
+        ExportColumn("sphere", "Steuerlicher Bereich", _TEXT),
+        ExportColumn("tax_key", "Steuerschlüssel", _TEXT),
+        ExportColumn("amount", "Betrag", _DECIMAL),
+    ),
+    requires=CASH,
+)
+
+ORG_CASH_COUNTS_SCHEMA = TableSchema(
+    "org_cash_counts",
+    "Zählungen der Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("kind", "Art", _TEXT),
+        ExportColumn("pieces", "Scheine und Münzen (JSON)", _TEXT),
+        ExportColumn("amount", "Betrag", _DECIMAL),
+        ExportColumn("counted_at", "Gezählt am", _DATETIME),
+        ExportColumn("note", "Notiz", _TEXT),
+        ExportColumn("client_id", "ID aus der App", _ID),
+        ExportColumn("created_by_id", "Eingetragen von-ID", _ID),
+        ExportColumn("created_by_name", "Eingetragen von", _TEXT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_CASH_EXPENSES_SCHEMA = TableSchema(
+    "org_cash_expenses",
+    "Ausgaben der Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("text", "Bezeichnung", _TEXT),
+        ExportColumn("amount", "Betrag", _DECIMAL),
+        ExportColumn("receipt_id", "Beleg (Dokument-ID)", _ID),
+        ExportColumn("client_id", "ID aus der App", _ID),
+        ExportColumn("created_by_id", "Eingetragen von-ID", _ID),
+        ExportColumn("created_by_name", "Eingetragen von", _TEXT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_CASH_PEOPLE_SCHEMA = TableSchema(
+    "org_cash_people",
+    "Personen der Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("count_id", "Zählung-ID", _ID),
+        ExportColumn("position", "Position", _INT),
+        ExportColumn("membership_id", "Mitgliedschaft", _ID),
+        ExportColumn("name", "Name", _TEXT),
+    ),
+    requires=CASH,
+)
+
+ORG_CASH_CONFIRMATIONS_SCHEMA = TableSchema(
+    "org_cash_confirmations",
+    "Bestätigungen der Kassen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("user_id", "Bestätigt von-ID", _ID),
+        ExportColumn("name", "Bestätigt von", _TEXT),
+        ExportColumn("counted", "An der Zählung beteiligt", _BOOL),
+        ExportColumn("confirmed_at", "Bestätigt am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_DRINK_ARTICLES_SCHEMA = TableSchema(
+    "org_drink_articles",
+    "Getränke",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("project_id", "Projekt-ID", _ID),
+        ExportColumn("project_name", "Projekt", _TEXT),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("position", "Position", _INT),
+        ExportColumn("container", "Gebinde", _TEXT),
+        ExportColumn("portions", "Portionen je Gebinde", _DECIMAL),
+        ExportColumn("price", "Verkaufspreis je Portion", _DECIMAL),
+        ExportColumn("purchase_price", "Einkaufspreis je Gebinde", _DECIMAL),
+        ExportColumn("deposit", "Pfand je Gebinde", _DECIMAL),
+        ExportColumn("register_id", "Kasse-ID", _ID),
+        ExportColumn("register_name", "Kasse", _TEXT),
+        ExportColumn("line_id", "Einnahmenzeile-ID", _ID),
+        ExportColumn("line_text", "Einnahmenzeile", _TEXT),
+        ExportColumn("area_id", "Bereich-ID", _ID),
+        ExportColumn("area_name", "Bereich", _TEXT),
+        ExportColumn("delivered", "Geliefert (Gebinde)", _INT),
+        ExportColumn("returned", "Voll zurück (Gebinde)", _INT),
+        ExportColumn("leftover", "Rest (Portionen)", _DECIMAL),
+        ExportColumn("free", "Freigetränke (Portionen)", _DECIMAL),
+        ExportColumn("broken", "Bruch (Portionen)", _DECIMAL),
+        ExportColumn("used", "Verbrauch (Portionen)", _DECIMAL),
+        ExportColumn("expected_amount", "Soll-Einnahmen", _DECIMAL),
+        ExportColumn("cost_amount", "Wareneinsatz", _DECIMAL),
+        ExportColumn("version", "Version", _INT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_DRINK_DELIVERIES_SCHEMA = TableSchema(
+    "org_drink_deliveries",
+    "Getränkelieferungen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("project_id", "Projekt-ID", _ID),
+        ExportColumn("project_name", "Projekt", _TEXT),
+        ExportColumn("delivered_on", "Geliefert am", _DATE),
+        ExportColumn("note", "Notiz", _TEXT),
+        ExportColumn("version", "Version", _INT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=CASH,
+)
+
+ORG_DRINK_DELIVERY_ITEMS_SCHEMA = TableSchema(
+    "org_drink_delivery_items",
+    "Positionen der Lieferungen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("delivery_id", "Lieferung-ID", _ID),
+        ExportColumn("delivered_on", "Geliefert am", _DATE),
+        ExportColumn("article_id", "Artikel-ID", _ID),
+        ExportColumn("article_name", "Artikel", _TEXT),
+        ExportColumn("quantity", "Anzahl (Gebinde)", _INT),
+    ),
+    requires=CASH,
+)
+
 TABLE_SCHEMAS: tuple[TableSchema, ...] = (
     ORG_PROJECTS_SCHEMA,
     ORG_PACKAGES_SCHEMA,
@@ -802,6 +1005,15 @@ TABLE_SCHEMAS: tuple[TableSchema, ...] = (
     ORG_RESERVATIONS_SCHEMA,
     ORG_REFERENCES_SCHEMA,
     ORG_FEEDBACK_SCHEMA,
+    ORG_CASH_REGISTERS_SCHEMA,
+    ORG_CASH_LINES_SCHEMA,
+    ORG_CASH_COUNTS_SCHEMA,
+    ORG_CASH_EXPENSES_SCHEMA,
+    ORG_CASH_PEOPLE_SCHEMA,
+    ORG_CASH_CONFIRMATIONS_SCHEMA,
+    ORG_DRINK_ARTICLES_SCHEMA,
+    ORG_DRINK_DELIVERIES_SCHEMA,
+    ORG_DRINK_DELIVERY_ITEMS_SCHEMA,
 )
 
 
@@ -851,6 +1063,15 @@ _ORDER: tuple[tuple[Any, tuple[str, ...]], ...] = (
     (PlanningReservation, ("project_id", "starts_on")),
     (PlanningReference, ("project_id", "created_at")),
     (PlanningFeedback, ("project_id", "noted_at")),
+    (PlanningCashRegister, ("project_id", "position")),
+    (PlanningCashLine, ("register_id", "position")),
+    (PlanningCashCount, ("register_id", "counted_at")),
+    (PlanningCashExpense, ("register_id", "created_at")),
+    (PlanningCashPerson, ("register_id", "count_id", "position")),
+    (PlanningCashConfirmation, ("register_id", "confirmed_at")),
+    (PlanningDrinkArticle, ("project_id", "position")),
+    (PlanningDrinkDelivery, ("project_id", "delivered_on")),
+    (PlanningDrinkDeliveryItem, ("delivery_id",)),
     (PlanningInfoSheet, ("project_id",)),
 )
 
@@ -1275,6 +1496,7 @@ def _helper_and_shift_tables(rows: dict[Any, list[Any]], look: _Lookup) -> list[
             "note": p.note,
             **_ref("membership", p.membership_id, names.person(p.membership_id, None)),
             "register_person_id": p.register_person_id,
+            "former_register_person_id": p.former_register_person_id,
             "archived": p.archived,
             **stamps(p),
         }
@@ -1406,14 +1628,18 @@ def _document_tables(
     attachments = []
     for d in rows[PlanningAttachment]:
         path = stored_file_path("organisation", "documents", d.id, d.filename)
-        # A photo of a feedback entry is as private as the entry (``documents.visible_to``)
+        # A photo of a feedback entry is as private as the entry (``documents.visible_to``), a
+        # receipt or sheet as private as its cash register
+        requires = CASH if d.cash_register_id is not None else None
+        if d.feedback_id is not None:
+            requires = FEEDBACK
         files.append(
             ExportFile(
                 file_key(d),
                 path,
                 "org_attachments",
                 "file",
-                FEEDBACK if d.feedback_id is not None else None,
+                requires,
             )
         )
         attachments.append(
@@ -1422,6 +1648,7 @@ def _document_tables(
                 **_ref("project", d.project_id, look.project.get(d.project_id)),
                 **_ref("task", d.task_id, look.task.get(d.task_id), "task_title"),
                 "feedback_id": d.feedback_id,
+                "cash_register_id": d.cash_register_id,
                 "kind": enum_text(d.kind),
                 "title": d.title,
                 "filename": d.filename,
@@ -1638,6 +1865,244 @@ def _plan_tables(
     ]
 
 
+def _cash_tables(db: Session, rows: dict[Any, list[Any]], look: _Lookup) -> list[ExportTable]:
+    """Builds the cash registers with their lines, counts, expenses, people and confirmations.
+
+    :param db: Database session.
+    :param rows: Rows of the group by model.
+    :param look: Names and parents.
+    :return: The tables, not yet in schema order.
+    """
+    registers = rows[PlanningCashRegister]
+    register_names = {register.id: register.name for register in registers}
+    register_of_count = {count.id: count.register_id for count in rows[PlanningCashCount]}
+    money = dict(
+        db.execute(
+            select(AccountingMoneyAccount.id, AccountingMoneyAccount.name).where(
+                AccountingMoneyAccount.id.in_(
+                    {r.money_account_id for r in registers if r.money_account_id}
+                )
+            )
+        ).all()
+    )
+    ledgers = {
+        ledger_id: f"{number} {name}"
+        for ledger_id, number, name in db.execute(
+            select(
+                AccountingLedgerAccount.id,
+                AccountingLedgerAccount.number,
+                AccountingLedgerAccount.name,
+            ).where(
+                AccountingLedgerAccount.id.in_(
+                    {x.ledger_account_id for x in rows[PlanningCashLine] if x.ledger_account_id}
+                )
+            )
+        )
+    }
+
+    def register(register_id: uuid.UUID | None) -> dict[str, Any]:
+        return _ref("register", register_id, register_names.get(register_id))
+
+    # Added up from the rows at hand, the relationships would ask once per register
+    sums: dict[tuple[uuid.UUID, str], Decimal] = defaultdict(lambda: ZERO)
+    for count in rows[PlanningCashCount]:
+        key = "start" if count.kind == CashCountKind.FLOAT else "counted"
+        sums[(count.register_id, key)] += count.amount
+    for expense in rows[PlanningCashExpense]:
+        sums[(expense.register_id, "expenses")] += expense.amount
+    results = {
+        r.id: CashResult(sums[(r.id, "start")], sums[(r.id, "counted")], sums[(r.id, "expenses")])
+        for r in registers
+    }
+    return [
+        ExportTable.from_schema(
+            ORG_CASH_REGISTERS_SCHEMA,
+            [
+                {
+                    "id": r.id,
+                    **_ref("project", r.project_id, look.project.get(r.project_id)),
+                    "name": r.name,
+                    "position": r.position,
+                    **_ref("area", r.area_id, look.area.get(r.area_id)),
+                    **_ref("money_account", r.money_account_id, money.get(r.money_account_id)),
+                    "status": enum_text(r.status),
+                    "start_amount": results[r.id].start,
+                    "counted_amount": results[r.id].counted,
+                    "expenses_amount": results[r.id].expenses,
+                    "income_amount": results[r.id].income,
+                    "split_basis": r.split_basis,
+                    "closed_at": r.closed_at,
+                    "protocol_id": r.protocol_id,
+                    "version": r.version,
+                    **stamps(r),
+                }
+                for r in registers
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_CASH_LINES_SCHEMA,
+            [
+                {
+                    "id": line.id,
+                    **register(line.register_id),
+                    "position": line.position,
+                    "text": line.text,
+                    **_ref(
+                        "ledger_account",
+                        line.ledger_account_id,
+                        ledgers.get(line.ledger_account_id),
+                    ),
+                    "sphere": enum_text(line.sphere),
+                    "tax_key": enum_text(line.tax_key),
+                    "amount": line.amount,
+                }
+                for line in rows[PlanningCashLine]
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_CASH_COUNTS_SCHEMA,
+            [
+                {
+                    "id": count.id,
+                    **register(count.register_id),
+                    "kind": enum_text(count.kind),
+                    "pieces": json_text(count.pieces),
+                    "amount": count.amount,
+                    "counted_at": count.counted_at,
+                    "note": count.note,
+                    "client_id": count.client_id,
+                    **_ref("created_by", count.created_by_id, look.names.user(count.created_by_id)),
+                    **stamps(count),
+                }
+                for count in rows[PlanningCashCount]
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_CASH_EXPENSES_SCHEMA,
+            [
+                {
+                    "id": expense.id,
+                    **register(expense.register_id),
+                    "text": expense.text,
+                    "amount": expense.amount,
+                    "receipt_id": expense.receipt_id,
+                    "client_id": expense.client_id,
+                    **_ref(
+                        "created_by", expense.created_by_id, look.names.user(expense.created_by_id)
+                    ),
+                    **stamps(expense),
+                }
+                for expense in rows[PlanningCashExpense]
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_CASH_PEOPLE_SCHEMA,
+            [
+                {
+                    "id": person.id,
+                    **register(person.register_id or register_of_count.get(person.count_id)),
+                    "count_id": person.count_id,
+                    "position": person.position,
+                    "membership_id": person.membership_id,
+                    "name": person.name,
+                }
+                for person in rows[PlanningCashPerson]
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_CASH_CONFIRMATIONS_SCHEMA,
+            [
+                {
+                    "id": each.id,
+                    **register(each.register_id),
+                    "user_id": each.user_id,
+                    "name": each.name,
+                    "counted": each.counted,
+                    "confirmed_at": each.confirmed_at,
+                }
+                for each in rows[PlanningCashConfirmation]
+            ],
+        ),
+    ]
+
+
+def _drink_tables(rows: dict[Any, list[Any]], look: _Lookup) -> list[ExportTable]:
+    """Builds the drinks of the projects with their deliveries.
+
+    :param rows: Rows of the group by model.
+    :param look: Names and parents.
+    :return: The tables, not yet in schema order.
+    """
+    names = {article.id: article.name for article in rows[PlanningDrinkArticle]}
+    days = {delivery.id: delivery.delivered_on for delivery in rows[PlanningDrinkDelivery]}
+    registers = {register.id: register.name for register in rows[PlanningCashRegister]}
+    lines = {line.id: line.text for line in rows[PlanningCashLine]}
+    delivered: dict[uuid.UUID, int] = defaultdict(int)
+    for item in rows[PlanningDrinkDeliveryItem]:
+        delivered[item.article_id] += item.quantity
+    figures = [DrinkFigures(a, delivered[a.id]) for a in rows[PlanningDrinkArticle]]
+    return [
+        ExportTable.from_schema(
+            ORG_DRINK_ARTICLES_SCHEMA,
+            [
+                {
+                    "id": a.id,
+                    **_ref("project", a.project_id, look.project.get(a.project_id)),
+                    "name": a.name,
+                    "position": a.position,
+                    "container": enum_text(a.container),
+                    "portions": a.portions,
+                    "price": a.price,
+                    "purchase_price": a.purchase_price,
+                    "deposit": a.deposit,
+                    **_ref("register", a.register_id, registers.get(a.register_id)),
+                    **_ref("line", a.line_id, lines.get(a.line_id), "line_text"),
+                    **_ref("area", a.area_id, look.area.get(a.area_id)),
+                    "delivered": figure.delivered,
+                    "returned": a.returned,
+                    "leftover": a.leftover,
+                    "free": a.free,
+                    "broken": a.broken,
+                    "used": figure.used,
+                    "expected_amount": figure.expected,
+                    "cost_amount": figure.cost,
+                    "version": a.version,
+                    **stamps(a),
+                }
+                for figure in figures
+                for a in (figure.article,)
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_DRINK_DELIVERIES_SCHEMA,
+            [
+                {
+                    "id": d.id,
+                    **_ref("project", d.project_id, look.project.get(d.project_id)),
+                    "delivered_on": d.delivered_on,
+                    "note": d.note,
+                    "version": d.version,
+                    **stamps(d),
+                }
+                for d in rows[PlanningDrinkDelivery]
+            ],
+        ),
+        ExportTable.from_schema(
+            ORG_DRINK_DELIVERY_ITEMS_SCHEMA,
+            [
+                {
+                    "id": item.id,
+                    "delivery_id": item.delivery_id,
+                    "delivered_on": days.get(item.delivery_id),
+                    **_ref("article", item.article_id, names.get(item.article_id)),
+                    "quantity": item.quantity,
+                }
+                for item in rows[PlanningDrinkDeliveryItem]
+            ],
+        ),
+    ]
+
+
 def organisation_tables(db: Session, group: Group) -> ModuleTables:
     """Describes everything the organisation stores about a group as tables.
 
@@ -1680,6 +2145,8 @@ def organisation_tables(db: Session, group: Group) -> ModuleTables:
         *_template_tables(rows, look),
         *_helper_and_shift_tables(rows, look),
         *_plan_tables(db, group, rows, look),
+        *_cash_tables(db, rows, look),
+        *_drink_tables(rows, look),
         ExportTable.from_schema(ORG_SETTINGS_SCHEMA, [settings_row]),
     ]
     order = {schema.name: index for index, schema in enumerate(TABLE_SCHEMAS)}

@@ -1,0 +1,71 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the fee runs and charges share (#720); import it ``with context``. #}
+
+{# The tabs above both lists #}
+{% macro fee_tabs(active) %}
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  <li class="nav-item"><a class="nav-link {% if active == 'runs' %}active{% endif %}" href="/g/{{ ctx.group.slug }}/register/fee-runs"{% if active == "runs" %} aria-current="page"{% endif %}>{{ _("Beitragsläufe") }}</a></li>
+  <li class="nav-item"><a class="nav-link {% if active == 'charges' %}active{% endif %}" href="/g/{{ ctx.group.slug }}/register/fee-charges"{% if active == "charges" %} aria-current="page"{% endif %}>{{ _("Berechnete Beiträge") }}</a></li>
+</ul>
+{% endmacro %}
+
+{# A dialog around a form. ``fill`` lets the button that opens it bring its values (dialog-fill.js). A dialog with
+   ``danger`` only asks and stays closed after a refusal, unless ``retry`` says that it has a field to put right #}
+{% macro dialog(id, title, submit, action="", fill=false, danger=false, retry=false) %}
+<div class="modal fade" id="{{ id }}" tabindex="-1" aria-labelledby="{{ id }}-title" aria-hidden="true"{% if fill %} data-nw-fill{% endif %}>
+  <div class="modal-dialog{% if not danger %} modal-dialog-scrollable modal-fullscreen-sm-down{% endif %}">
+    <form class="modal-content" method="post" action="{{ action }}"{% if danger and not retry %} data-nw-no-retry{% endif %}>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="{{ id }}-title">{{ title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ caller() }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn {{ 'btn-danger' if danger else 'btn-primary' }}">{{ submit }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# The fields of a run (_form_context in fee_run_routes.py) #}
+{% macro run_fields(prefix) %}
+<label class="form-label" for="{{ prefix }}-title-field">{{ _("Bezeichnung") }}</label>
+<input class="form-control" id="{{ prefix }}-title-field" name="title" maxlength="{{ title_length }}" value="{{ values.title }}" required>
+<fieldset class="mt-3">
+  <legend class="form-label fs-6">{{ _("Beitragsarten") }}</legend>
+  {% for kind in kinds %}
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="{{ prefix }}-kind-{{ kind.id }}" name="fee_kind_id" value="{{ kind.id }}"{% if kind.id in chosen %} checked{% endif %}>
+    <label class="form-check-label" for="{{ prefix }}-kind-{{ kind.id }}">{{ kind.name }} <span class="nw-muted">{{ kind.amount|money_grouped }}</span></label>
+  </div>
+  {% endfor %}
+</fieldset>
+<div class="row g-2 mt-1">
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-from">{{ _("Fällig von") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-from" name="due_from" value="{{ values.due_from }}" required>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-to">{{ _("bis (Stichtag)") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-to" name="due_to" value="{{ values.due_to }}" required>
+  </div>
+</div>
+<div class="form-text">{{ _("Berechnet wird, was in diesen Tagen fällig ist und noch nicht berechnet wurde.") }}</div>
+<label class="form-label mt-3" for="{{ prefix }}-collect">{{ _("Einzug am") }}</label>
+<input class="form-control" type="date" id="{{ prefix }}-collect" name="collect_on" value="{{ values.collect_on }}" min="{{ earliest }}" max="{{ latest }}" required>
+<div class="form-text">{{ _("Ein Bankarbeitstag, frühestens am %(day)s. Kündige den Mitgliedern den Einzug mindestens %(count)s Tage vorher an, wenn ihr nichts anderes vereinbart habt.", day=earliest|date_de, count=notice_days) }}</div>
+{% endmacro %}
+
+{# Previous and next page #}
+{% macro pager(page, pages, query="") %}
+{% if pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if page > 1 %}<a class="btn btn-outline-secondary" href="?{% if query %}{{ query }}&{% endif %}page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
+  {% if page < pages %}<a class="btn btn-outline-secondary" href="?{% if query %}{{ query }}&{% endif %}page={{ page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

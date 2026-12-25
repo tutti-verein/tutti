@@ -5,17 +5,11 @@
    with the path of its tab, `base` the path of the pages, `new_path` the one of the form that adds a category.
    Below the table: the lists of makers and models of the area (#490, macro value_chips from _value_chips.html). #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% from "_value_chips.html" import value_chips %}
 {% block admin_title %}{{ _("Kategorien") }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
 <script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
-
-{# Error box shown inside the row or form named by error_at #}
-{% macro error_box(at) -%}
-  {%- if error and error_at == at -%}
-  <div class="alert alert-danger mb-0 nw-cat-error" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>
-  {%- endif -%}
-{%- endmacro %}
 
 {% block admin_content %}
 <div class="nw-page-head">
@@ -39,7 +33,7 @@
 {% set item_type = area %}
 <section class="nw-section" aria-labelledby="area-{{ item_type.key }}">
   <h2 id="area-{{ item_type.key }}"><i class="bi bi-{{ item_type.icon }}" aria-hidden="true"></i> {{ item_type.label }}</h2>
-  {{ error_box("list") }}
+  {{ refusals(errors if error_at == "list") }}
   {% if categories %}
   <div class="nw-table">
     <table class="table mb-0">
@@ -70,28 +64,28 @@
 <section class="nw-section" id="makers" aria-labelledby="makers-heading">
   <h2 id="makers-heading">{{ _("Hersteller und Modelle") }}</h2>
   <p class="nw-muted">{{ _("Beim Gegenstand wählst du Hersteller und Modell aus diesen Listen. Gegenstände behalten ihre Werte, auch wenn du sie hier entfernst. Entfernst du einen Hersteller, entfällt auch seine Modellliste.") }}</p>
-  <form method="post" action="{{ makers_action }}" class="nw-card nw-cat-form" data-highlight-save>
+  {{ refusals(errors if error_at == "makers") }}
+  <form method="post" action="{{ makers_action }}" class="nw-card nw-cat-form" data-highlight-save data-nw-no-retry>
     {% include "_csrf.html" %}
     <input type="hidden" name="area" value="{{ item_type.key }}">
     <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
-    {{ value_chips("manufacturer", _("Hersteller"), makers, "makers", max_length, true, error_at == "makers", _("z. B. Yamaha")) }}
+    {{ value_chips("manufacturer", _("Hersteller"), makers, "makers", max_length, true, errors if error_at == "makers", _("z. B. Yamaha")) }}
     <div class="nw-actions">
       <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
     </div>
-    {{ error_box("makers") }}
   </form>
   {% for maker in makers %}
   {% set at = "models-" ~ loop.index %}
-  <form method="post" action="{{ makers_action }}/models" class="nw-card nw-cat-form" id="{{ at }}" data-highlight-save>
+  {{ refusals(errors if error_at == at) }}
+  <form method="post" action="{{ makers_action }}/models" class="nw-card nw-cat-form" id="{{ at }}" data-highlight-save data-nw-no-retry>
     {% include "_csrf.html" %}
     <input type="hidden" name="area" value="{{ item_type.key }}">
     <input type="hidden" name="manufacturer" value="{{ maker }}">
     <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
-    {{ value_chips("model", _("Modelle von %(maker)s", maker=maker), models[maker], at, max_length, true, error_at == at, _("z. B. YTR-2330")) }}
+    {{ value_chips("model", _("Modelle von %(maker)s", maker=maker), models[maker], at, max_length, true, errors if error_at == at, _("z. B. YTR-2330")) }}
     <div class="nw-actions">
       <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
     </div>
-    {{ error_box(at) }}
   </form>
   {% endfor %}
 </section>

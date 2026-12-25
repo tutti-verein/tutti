@@ -28,6 +28,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import N_, SUPPORTED, _, gettext, translations
 from tutti.models import (
@@ -146,14 +148,14 @@ def office_state(office: CommitteeOffice) -> dict[str, object]:
 
 
 def holders_of(db: Session, group: Group) -> dict[uuid.UUID, int]:
-    """Counts the current seats of each office.
+    """Counts the seats of each office that are held today.
 
     :param db: Database session.
     :param group: Group of the committee.
-    :return: Number of seats that have not ended, by office id; offices without seats are missing.
+    :return: Number of seats by office id; offices without seats are missing.
     """
     counts: dict[uuid.UUID, int] = defaultdict(int)
-    for seat in seats_of(db, group, current_only=True):
+    for seat in seats_of(db, group, on=today()):
         if seat.office_id is not None:
             counts[seat.office_id] += 1
     return dict(counts)
@@ -197,7 +199,9 @@ def _checked(
     if own_id is not None:
         statement = statement.where(CommitteeOffice.id != own_id)
     if db.scalar(statement):
-        raise CommitteeError(_("Es gibt schon ein Amt mit diesem Namen."), "name")
+        raise coded(
+            CommitteeError(_("Es gibt schon ein Amt mit diesem Namen."), "name"), "already_exists"
+        )
     if not 0 <= values.seats_min <= MAX_PLACES:
         raise CommitteeError(
             _("Die Mindestzahl der Plätze liegt zwischen 0 und {limit}.").format(limit=MAX_PLACES),
@@ -254,7 +258,9 @@ def _flush_unique(db: Session) -> None:
         with db.begin_nested():
             db.flush()
     except IntegrityError as error:
-        raise CommitteeError(_("Es gibt schon ein Amt mit diesem Namen."), "name") from error
+        raise coded(
+            CommitteeError(_("Es gibt schon ein Amt mit diesem Namen."), "name"), "already_exists"
+        ) from error
 
 
 def create_office(db: Session, group: Group, values: OfficeValues) -> CommitteeOffice:
@@ -449,8 +455,10 @@ def store_office_settings(db: Session, group: Group, values: OfficeSettings) -> 
     :param group: Group of the committee.
     :param values: The new settings.
     :return: The settings as stored.
+    :raises CommitteeError: for a day of a year that cannot be meant.
     """
     row = db.get(CommitteeSettings, group.id)
+    check_days(CommitteeError, row, next_assembly_on=values.next_assembly_on)
     if row is None:
         row = CommitteeSettings(group_id=group.id)
         db.add(row)
@@ -584,7 +592,8 @@ def elections_due(db: Session, group: Group, cutoff: date | None = None) -> Elec
     :param group: Group of the committee.
     :param cutoff: The day of the general meeting; empty takes the setting, else a year from today.
     :return: Seats whose term ends on or before the cut-off, all by-elections and acting seats,
-        and offices below their minimum.
+        and offices below their minimum on that day. Somebody who starts until then fills a place,
+        a seat in the first list is not counted as free once more.
     """
     if cutoff is not None:
         day, source = cutoff, CutoffSource.GIVEN
@@ -594,7 +603,7 @@ def elections_due(db: Session, group: Group, cutoff: date | None = None) -> Elec
         day, source = add_years(today(), 1), CutoffSource.DEFAULT
     offices = {office.id: office for office in offices_of(db, group)}
     due: list[DueSeat] = []
-    for seat in seats_of(db, group, current_only=True):
+    for seat in seats_of(db, group, on=today()):
         office = offices.get(seat.office_id) if seat.office_id else None
         if seat.kind in (SeatKind.BY_ELECTION, SeatKind.ACTING):
             reason = DueReason(seat.kind.value)
@@ -605,11 +614,14 @@ def elections_due(db: Session, group: Group, cutoff: date | None = None) -> Elec
         overdue = seat.elected_until is not None and seat.elected_until < today()
         due.append(DueSeat(seat, office, reason, overdue))
     due.sort(key=lambda each: (each.seat.elected_until or day, each.seat.position))
-    held = holders_of(db, group)
+    # A cut-off in the past asks for today, nobody can be elected for yesterday
+    seats = {seat.id: seat for seat in seats_of(db, group, on=max(day, today()))}
+    seats |= {each.seat.id: each.seat for each in due}
+    held = Counter(seat.office_id for seat in seats.values())
     vacancies = [
-        Vacancy(office, held.get(office.id, 0), office.seats_min - held.get(office.id, 0))
+        Vacancy(office, held[office.id], office.seats_min - held[office.id])
         for office in offices.values()
-        if held.get(office.id, 0) < office.seats_min
+        if held[office.id] < office.seats_min
     ]
     return ElectionsDue(day, source, due, vacancies)
 
@@ -661,7 +673,7 @@ def office_hints(
     """
     settings = office_settings(db, group)
     offices = {office.id: office for office in offices_of(db, group)}
-    seats = [seat for seat in seats_of(db, group, current_only=True) if seat.office_id in offices]
+    seats = [seat for seat in seats_of(db, group, on=today()) if seat.office_id in offices]
     names = membership_names(db, (seat.membership_id for seat in seats))
 
     def label(seat: CommitteeSeat) -> str:

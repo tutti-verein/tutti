@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Section "Beitragskonto" of the master sheet (#720), only included with the fees right and once a fee run charged
+   something: what the person owed and paid by year, with what others pay for them. Receives ``person``,
+   ``fee_account`` (AccountYear, the latest first), ``method_labels`` and ``period_label``. #}
+<section class="nw-section" id="beitragskonto" aria-labelledby="account-heading">
+  <div class="nw-section-head">
+    <h2 id="account-heading">{{ _("Beitragskonto") }}</h2>
+    <div class="nw-actions nw-actions-full"><a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/fee-charges?tab=all&q={{ person.member_number|urlencode }}">{{ _("In der Liste anzeigen") }}</a></div>
+  </div>
+  {% for year in fee_account %}
+  <h3 class="fs-6 mt-3">{{ year.year }} <span class="nw-muted fw-normal">{{ _("bezahlt %(sum)s", sum=year.paid|money_grouped) }}{% if year.open %} · {{ _("offen %(sum)s", sum=year.open|money_grouped) }}{% endif %}{% if year.waived %} · {{ _("erlassen %(sum)s", sum=year.waived|money_grouped) }}{% endif %}</span></h3>
+  <ul class="nw-list">
+    {% for charge in year.charges %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ charge.title }} {{ period_label(charge.period_from, charge.period_to) }}</strong>
+        <small>{{ _("fällig am %(day)s", day=charge.due_on|date_de) }}{% if charge.payer_person_id != person.id %} · {{ _("zahlt: %(name)s", name=charge.payer_name) }}{% elif charge.person_id != person.id %} · {{ _("für %(name)s", name=charge.person_name) }}{% endif %}{% if charge.waive_reason %} · {{ _("Grund: %(reason)s", reason=charge.waive_reason) }}{% endif %}</small>
+        <span class="nw-list-badges nw-list-badges-below">{% if charge.status.value == "open" %}<span class="nw-badge nw-badge-warn">{{ _("offen") }}</span>{% elif charge.status.value == "waived" %}<span class="nw-badge">{{ _("erlassen am %(day)s", day=charge.waived_on|date_de) }}</span>{% elif charge.paid_via.value == "direct_debit" %}<span class="nw-badge nw-badge-ok">{{ _("Lastschrift zum %(day)s", day=charge.paid_on|date_de) }}</span>{% else %}<span class="nw-badge nw-badge-ok">{{ _("bezahlt am %(day)s", day=charge.paid_on|date_de) }} · {{ method_labels[charge.paid_via] }}</span>{% endif %}</span>
+      </div>
+      <span class="nw-num nw-amount">{{ charge.amount|money_grouped }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</section>

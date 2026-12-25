@@ -29,6 +29,7 @@ from tutti.auth.oidc import (
     LOGIN_TIMEOUT_SECONDS,
     METADATA_TTL_SECONDS,
     LoginNotAllowedError,
+    PartialClaims,
     apply_claims,
     build_oauth,
     expire_old_metadata,
@@ -852,16 +853,28 @@ def test_read_claims_asks_userinfo_for_a_missing_email() -> None:
     assert claims["roles"] == ["r"]
 
 
-def test_read_claims_goes_on_when_userinfo_fails_but_the_groups_are_there() -> None:
-    """Email is optional: a failing userinfo call keeps the ID token claims and the login."""
+@pytest.mark.parametrize(
+    ("error", "partial"),
+    [(KeyError("userinfo_endpoint"), False), (httpx2.ConnectError("down"), True)],
+    ids=["no userinfo endpoint", "unreachable"],
+)
+def test_read_claims_goes_on_when_userinfo_fails_but_the_groups_are_there(
+    error: Exception, partial: bool
+) -> None:
+    """Email is optional: a failing userinfo call keeps the ID token claims and the login.
+
+    :param error: What the call raises; Authlib raises a KeyError without an endpoint.
+    :param partial: Whether a missing claim says nothing about the user (#1043).
+    """
     idp = AsyncMock()
-    idp.userinfo.side_effect = KeyError("userinfo_endpoint")
+    idp.userinfo.side_effect = error
 
     claims = asyncio.run(
         read_claims(idp, {"userinfo": {"sub": "abc", "roles": ["r"]}}, groups_claim="roles")
     )
 
     assert claims == {"sub": "abc", "roles": ["r"]}
+    assert isinstance(claims, PartialClaims) is partial
 
 
 def test_read_claims_ignores_userinfo_of_another_subject_when_groups_are_there() -> None:
@@ -874,6 +887,7 @@ def test_read_claims_ignores_userinfo_of_another_subject_when_groups_are_there()
     )
 
     assert claims == {"sub": "abc", "roles": ["r"]}
+    assert isinstance(claims, PartialClaims)
 
 
 def test_read_claims_fails_when_groups_are_missing_and_userinfo_fails() -> None:

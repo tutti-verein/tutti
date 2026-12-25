@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What a refused form of the shared dialog held (#1314), above the outline on the page of a version (render_version in
+   bylaw_routes.py). Receives ``error`` (the reason), ``typed`` (TypedEntry) and ``correctable``: then the form comes back
+   filled and marks the refused field (``errors``), else the fields are read-only to copy them. ``page``, ``editable``
+   and ``outline`` come from the page. #}
+{% from "_field_error.html" import field_attrs, field_error %}
+{% macro field(item, readonly, errors) %}
+<div class="mb-3">
+  <label class="form-label" for="refused-{{ item.name }}">{{ item.label }}</label>
+  {% if item.rows %}
+  <textarea {{ field_attrs(errors, item.name) }} id="refused-{{ item.name }}" name="{{ item.name }}" rows="{{ item.rows }}" maxlength="{{ item.limit }}"{% if readonly %} readonly{% endif %}>{{ item.value }}</textarea>
+  {% else %}
+  <input {{ field_attrs(errors, item.name) }} id="refused-{{ item.name }}" name="{{ item.name }}" value="{{ item.value }}" maxlength="{{ item.limit }}"{% if readonly %} readonly{% endif %}>
+  {% endif %}
+  {{ field_error(errors, item.name) }}
+</div>
+{% endmacro %}
+<section class="nw-section" id="refused" aria-labelledby="refused-heading">
+  <h2 id="refused-heading">{{ _("Nicht gespeichert") }}</h2>
+  <div class="alert alert-danger" role="alert" tabindex="-1" autofocus><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ error }} {{ _("Dein Text steht noch hier, ist aber nicht gespeichert.") }}{% if editable and not correctable %} {{ _("Kopiere ihn und trage ihn unten in den neuen Stand ein.") }}{% endif %}</div>
+  {% if correctable %}
+  <form class="nw-card" method="post" action="{{ page }}{{ typed.action }}"{% if typed.replaces and outline %} data-confirm="{{ _("Die bisherige Gliederung des Entwurfs wird ersetzt. Fortfahren?") }}"{% endif %} data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="stamp" value="{{ typed.stamp }}">
+    {% if typed.place %}<input type="hidden" name="place" value="{{ typed.place }}">
+    <p><strong>{{ typed.place }}</strong></p>{% endif %}
+    {% for item in typed.fields %}{{ field(item, false, errors) }}{% endfor %}
+    <div class="nw-actions">
+      <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      <a class="btn btn-outline-secondary" href="{{ page }}">{{ _("Verwerfen") }}</a>
+    </div>
+  </form>
+  {% else %}
+  <div class="nw-card">
+    {% if typed.place %}<p><strong>{{ typed.place }}</strong></p>{% endif %}
+    {% for item in typed.fields %}{{ field(item, true, {}) }}{% endfor %}
+  </div>
+  {% endif %}
+</section>

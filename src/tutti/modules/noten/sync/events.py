@@ -2,25 +2,27 @@
 """Mapper events that number every change of score sets and setlists per group.
 
 Whatever changes what the app keeps offline gets the next change number of its group: a score set
-when its own row, one of its files or its piece changes, a setlist when its row, one of its entries
-or the piece of an entry changes, or when its setlist type is renamed. A deleted score set or
-setlist leaves a ``SyncDeletion``. The number comes from ``groups.change_seq``; raising it locks the
-group row until the transaction ends, so a reader never sees number 7 before number 6 is committed
-and a cursor cannot skip a change.
+when its own row, one of its files, its lineup or its piece changes, a setlist when its row, one of
+its entries, or the piece or archive number of an entry changes, or when its setlist type is
+renamed. A deleted score set or setlist leaves a ``SyncDeletion``. The number comes from
+``groups.change_seq``; raising it locks the group row until the transaction ends, so a reader never
+sees number 7 before number 6 is committed and a cursor cannot skip a change.
 
 Like the quota events, this relies on rows being written through the session; bulk ``update()``
 and ``delete()`` statements fire no events and must not be used on these tables.
 """
 
 import uuid
+from collections.abc import Iterable
 
-from sqlalchemy import Connection, event, select, update
+from sqlalchemy import ColumnElement, Connection, Row, event, inspect, select, update
 
 from tutti.change_seq import has_changes, next_change
 from tutti.models import (
     Piece,
     ScoreFile,
     ScoreSet,
+    ScoreSetLineupEntry,
     Setlist,
     SetlistEntry,
     SetlistType,
@@ -30,6 +32,8 @@ from tutti.models.base import utc_now
 
 SCORE_SET = "score_set"
 SETLIST = "setlist"
+# Columns of a score set that the API shows in the lines of a setlist (``RowOut``)
+SETLIST_COLUMNS = ("archive_number", "piece_id")
 
 
 def mark_changed(connection: Connection, table: type, object_id: uuid.UUID) -> None:
@@ -44,6 +48,37 @@ def mark_changed(connection: Connection, table: type, object_id: uuid.UUID) -> N
         return
     seq = next_change(connection, group_id)
     connection.execute(update(table).where(table.id == object_id).values(change_seq=seq))
+
+
+def number_rows(
+    connection: Connection, table: type, rows: Iterable[Row[tuple[uuid.UUID, uuid.UUID]]]
+) -> None:
+    """Gives each row the next change number of its group.
+
+    :param connection: Connection of the flush.
+    :param table: ``ScoreSet`` or ``Setlist``.
+    :param rows: Id and group of each row, ordered by group.
+    """
+    for object_id, group_id in rows:
+        seq = next_change(connection, group_id)
+        connection.execute(update(table).where(table.id == object_id).values(change_seq=seq))
+
+
+def mark_setlists(connection: Connection, condition: ColumnElement[bool]) -> None:
+    """Numbers the setlists that list certain score sets.
+
+    :param connection: Connection of the flush.
+    :param condition: Which score sets.
+    """
+    setlists = connection.execute(
+        select(Setlist.id, Setlist.group_id)
+        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
+        .join(ScoreSet, ScoreSet.id == SetlistEntry.score_set_id)
+        .where(condition)
+        .distinct()
+        .order_by(Setlist.group_id, Setlist.id)
+    ).all()
+    number_rows(connection, Setlist, setlists)
 
 
 @event.listens_for(ScoreSet, "after_insert")
@@ -63,12 +98,21 @@ def numbered_on_insert(mapper, connection, target) -> None:  # noqa: ANN001
 def numbered_on_update(mapper, connection, target) -> None:  # noqa: ANN001
     """Numbers a changed score set or setlist.
 
+    The lines of a setlist show some columns of the score set, so its setlists follow when one of
+    them changes (#1084).
+
     :param mapper: Mapper of the class.
     :param connection: Connection of the flush.
     :param target: The changed row.
     """
-    if has_changes(target):
-        mark_changed(connection, type(target), target.id)
+    if not has_changes(target):
+        return
+    mark_changed(connection, type(target), target.id)
+    attributes = inspect(target).attrs
+    if isinstance(target, ScoreSet) and any(
+        attributes[name].history.has_changes() for name in SETLIST_COLUMNS
+    ):
+        mark_setlists(connection, ScoreSet.id == target.id)
 
 
 @event.listens_for(ScoreSet, "after_delete")
@@ -97,23 +141,34 @@ def recorded_on_delete(mapper, connection, target) -> None:  # noqa: ANN001
 
 @event.listens_for(ScoreFile, "after_insert")
 @event.listens_for(ScoreFile, "after_delete")
-def file_added_or_removed(mapper, connection, target: ScoreFile) -> None:  # noqa: ANN001
-    """Numbers the score set of a new or deleted file.
+@event.listens_for(ScoreSetLineupEntry, "after_insert")
+@event.listens_for(ScoreSetLineupEntry, "after_delete")
+def part_added_or_removed(
+    mapper,  # noqa: ANN001
+    connection,  # noqa: ANN001
+    target: ScoreFile | ScoreSetLineupEntry,
+) -> None:
+    """Numbers the score set of a new or deleted file or line of the lineup.
 
-    :param mapper: Mapper of ``ScoreFile``.
+    :param mapper: Mapper of the class.
     :param connection: Connection of the flush.
-    :param target: The file.
+    :param target: The file or line.
     """
     mark_changed(connection, ScoreSet, target.score_set_id)
 
 
 @event.listens_for(ScoreFile, "after_update")
-def file_changed(mapper, connection, target: ScoreFile) -> None:  # noqa: ANN001
-    """Numbers the score set of a changed file (instrument, part number, role).
+@event.listens_for(ScoreSetLineupEntry, "after_update")
+def part_changed(
+    mapper,  # noqa: ANN001
+    connection,  # noqa: ANN001
+    target: ScoreFile | ScoreSetLineupEntry,
+) -> None:
+    """Numbers the score set of a changed file or line of the lineup (instrument, part).
 
-    :param mapper: Mapper of ``ScoreFile``.
+    :param mapper: Mapper of the class.
     :param connection: Connection of the flush.
-    :param target: The file.
+    :param target: The file or line.
     """
     if has_changes(target):
         mark_changed(connection, ScoreSet, target.score_set_id)
@@ -161,18 +216,8 @@ def piece_changed(mapper, connection, target: Piece) -> None:  # noqa: ANN001
         .where(ScoreSet.piece_id == target.id)
         .order_by(ScoreSet.group_id, ScoreSet.id)
     ).all()
-    setlists = connection.execute(
-        select(Setlist.id, Setlist.group_id)
-        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
-        .join(ScoreSet, ScoreSet.id == SetlistEntry.score_set_id)
-        .where(ScoreSet.piece_id == target.id)
-        .distinct()
-        .order_by(Setlist.group_id, Setlist.id)
-    ).all()
-    for table, rows in ((ScoreSet, score_sets), (Setlist, setlists)):
-        for object_id, group_id in rows:
-            seq = next_change(connection, group_id)
-            connection.execute(update(table).where(table.id == object_id).values(change_seq=seq))
+    number_rows(connection, ScoreSet, score_sets)
+    mark_setlists(connection, ScoreSet.piece_id == target.id)
 
 
 @event.listens_for(SetlistType, "after_update")

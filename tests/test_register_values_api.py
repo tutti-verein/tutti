@@ -10,6 +10,7 @@ to groups and roles of the account, and the rights: reading needs ``mitglieder.l
 import uuid
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -167,7 +168,7 @@ def test_create_appends_and_refuses_a_taken_name(env: Env) -> None:
         VALUES, json={"kind": "function", "name": "beisitzer(in)"}, headers=env.headers
     )
     assert clash.status_code == 409
-    assert "schon" in clash.json()["detail"]
+    assert "schon" in clash.json()["detail"]["message"]
     # Another list may use the name
     other = env.client.post(
         VALUES, json={"kind": "relation", "name": "Beisitzer(in)"}, headers=env.headers
@@ -229,7 +230,7 @@ def test_delete_only_unused_values_and_say_how_often_it_is_used(env: Env) -> Non
 
     refused = env.client.delete(f"{VALUES}/{status['id']}", headers=env.headers)
     assert refused.status_code == 409
-    assert "2-mal" in refused.json()["detail"]
+    assert "2-mal" in refused.json()["detail"]["message"]
     assert env.named("status", "Aktiv")["usage"] == 2
 
     spare = env.named("status", "Extern")
@@ -363,7 +364,7 @@ def test_linking_a_role_needs_the_right_to_manage_roles_in_its_group(env: Env) -
     # A keeper without the right to manage roles may not hand out the board's rights
     denied = env.client.post(VALUES, json=body, headers=env.headers)
     assert denied.status_code == 403
-    assert "Rolle" in denied.json()["detail"]
+    assert "Rolle" in denied.json()["detail"]["message"]
     plain = env.client.post(VALUES, json={**body, "role_id": None}, headers=env.headers)
     assert plain.status_code == 201
     url = f"{VALUES}/{plain.json()['id']}"
@@ -412,3 +413,33 @@ def test_names_are_unique_ignoring_case_in_the_database(env: Env) -> None:
         VALUES, json={"kind": "relation", "name": "pARTNER"}, headers=env.headers
     )
     assert clash.status_code == 409
+
+
+def test_a_status_has_a_meaning_apart_from_its_name(env: Env) -> None:
+    """A known name brings its meaning, a rename keeps it, another list has none (#1066)."""
+    gone = env.named("status", "Ausgetreten")
+    assert gone["meaning"] == "left"
+    url = f"{VALUES}/{gone['id']}"
+    renamed = env.client.patch(url, json={"name": "Austritt"}, headers=env.headers).json()
+    assert (renamed["name"], renamed["meaning"]) == ("Austritt", "left")
+
+    def create(**body: str | None) -> Any:
+        return env.client.post(VALUES, json=body, headers=env.headers)
+
+    none = create(kind="status", name="Ausgetreten", meaning=None).json()
+    assert none["meaning"] is None
+    env.client.delete(f"{VALUES}/{none['id']}", headers=env.headers)
+    assert create(kind="status", name="AUSGETRETEN").json()["meaning"] == "left"
+    own = create(kind="status", name="Ruht").json()
+    assert own["meaning"] is None
+    assert create(kind="status", name="Weggezogen", meaning="left").json()["meaning"] == "left"
+    changed = env.client.patch(
+        f"{VALUES}/{own['id']}", json={"meaning": "guest"}, headers=env.headers
+    )
+    assert changed.json()["meaning"] == "guest"
+    cleared = env.client.patch(f"{VALUES}/{own['id']}", json={"meaning": None}, headers=env.headers)
+    assert cleared.json()["meaning"] is None
+
+    assert create(kind="function", name="Ausgetreten").json()["meaning"] is None
+    assert create(kind="function", name="Beirat", meaning="left").status_code == 422
+    assert create(kind="status", name="Neu", meaning="unknown").status_code == 422

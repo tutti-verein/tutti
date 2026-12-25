@@ -11,12 +11,14 @@ sharing levels decide, bank data and the memo never appear. Nothing is stored.
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import OptionalText, ResponseModel
 from tutti.db import DbSession
 from tutti.modules.mitglieder import lists
 from tutti.modules.mitglieder import people as service
@@ -28,17 +30,17 @@ from tutti.modules.mitglieder.start import upcoming
 router = APIRouter(prefix="/api/v1/g/{slug}/register", tags=["register"])
 
 
-class OccasionOut(BaseModel):
+class OccasionOut(ResponseModel):
     """A birthday or a membership anniversary within the next days."""
 
     person_id: uuid.UUID
     name: str
     day: date
     years: int = Field(description="Age turned (birthday) or full years of membership")
-    kind: str = Field(description="`birthday` or `anniversary`")
+    kind: Literal["birthday", "anniversary"] = Field(description="`birthday` or `anniversary`")
 
 
-class MandateDueOut(BaseModel):
+class MandateDueOut(ResponseModel):
     """A SEPA mandate that expires soon."""
 
     person_id: uuid.UUID
@@ -46,7 +48,7 @@ class MandateDueOut(BaseModel):
     expires_on: date
 
 
-class UpcomingOut(BaseModel):
+class UpcomingOut(ResponseModel):
     """What is coming up in the card index; a part the member may not see is empty or 0."""
 
     occasions: list[OccasionOut] = Field(
@@ -69,20 +71,20 @@ class UpcomingOut(BaseModel):
     )
 
 
-class RegisterListOut(BaseModel):
+class RegisterListOut(ResponseModel):
     """One list of the board as a table of text, as the page, the CSV and the PDF show it."""
 
-    kind: str = Field(
+    kind: Literal["address", "phone", "birthdays", "anniversaries", "areas", "report"] = Field(
         description="`address`, `phone`, `birthdays`, `anniversaries`, `areas` or `report`"
     )
     title: str
     columns: list[str] = Field(description="Column headings")
     rows: list[list[str]] = Field(description="One list of text per row, as long as `columns`")
-    note: str = Field(description="What the list leaves out; empty for nothing")
-    first: date | None = Field(
+    note: OptionalText = Field(description="What the list leaves out; `null` for nothing")
+    starts_on: date | None = Field(
         description="First day of the period, only for birthdays and anniversaries"
     )
-    last: date | None = Field(description="Last day of the period")
+    ends_on: date | None = Field(description="Last day of the period")
     on: date | None = Field(description="Reference day of the filters")
 
 
@@ -138,13 +140,13 @@ def get_list(
     db: DbSession,
     list_kind: str,
     q: Params = "",
-    status_id: Annotated[uuid.UUID | None, Query(alias="status")] = None,
-    area: Annotated[uuid.UUID | None, Query()] = None,
-    function: Annotated[uuid.UUID | None, Query()] = None,
-    instrument: Annotated[uuid.UUID | None, Query()] = None,
+    status_id: Annotated[uuid.UUID | None, Query()] = None,
+    area_id: Annotated[uuid.UUID | None, Query()] = None,
+    function_id: Annotated[uuid.UUID | None, Query()] = None,
+    instrument_id: Annotated[uuid.UUID | None, Query()] = None,
     on: date | None = None,
-    first: date | None = None,
-    last: date | None = None,
+    starts_on: date | None = None,
+    ends_on: date | None = None,
 ) -> RegisterListOut:
     """Builds one list of the board.
 
@@ -153,14 +155,14 @@ def get_list(
     :param list_kind: Kind of list from the path.
     :param q: Words of the search.
     :param status_id: Id of a status to filter by.
-    :param area: Id of an area.
-    :param function: Id of a function.
-    :param instrument: Id of an instrument.
+    :param area_id: Id of an area.
+    :param function_id: Id of a function.
+    :param instrument_id: Id of an instrument.
     :param on: Reference day of the filters, today when left out.
-    :param first: First day of the period, for birthdays and anniversaries.
-    :param last: Last day of the period.
+    :param starts_on: First day of the period, for birthdays and anniversaries.
+    :param ends_on: Last day of the period.
     :return: The table.
-    :raises HTTPException: 404 for an unknown kind.
+    :raises ApiError: 404 for an unknown kind, 422 for a period out of reach.
     """
     try:
         table = lists.build_list(
@@ -170,24 +172,24 @@ def get_list(
             service.PeopleFilter(
                 query=q.strip(),
                 status_id=status_id,
-                area_id=area,
-                function_id=function,
-                instrument_id=instrument,
+                area_id=area_id,
+                function_id=function_id,
+                instrument_id=instrument_id,
                 on=on,
                 sort="name",
             ),
-            first,
-            last,
+            starts_on,
+            ends_on,
         )
     except service.RegisterPersonError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+        raise refusal(error.status, error) from error
     return RegisterListOut(
         kind=table.kind,
         title=table.title,
         columns=list(table.columns),
         rows=[list(row) for row in table.rows],
         note=table.note,
-        first=table.first,
-        last=table.last,
+        starts_on=table.first,
+        ends_on=table.last,
         on=table.on,
     )

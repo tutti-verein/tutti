@@ -62,11 +62,13 @@
 
 {# The dialog: the saved lines and one empty one, so it works without the script as well; with it
    the buttons add and remove lines. One POST replaces the whole list. #}
-{% macro recordings_modal(ctx, setlist, max_lines) -%}
+{% macro recordings_modal(ctx, setlist, max_lines, version) -%}
 <div class="modal fade" id="recordings-modal" tabindex="-1" aria-labelledby="recordings-modal-title" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
-    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/setlists/{{ setlist.id }}/recordings" data-recordings-form data-max-lines="{{ max_lines }}">
+    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/setlists/{{ setlist.id }}/recordings" data-recordings-form data-nw-renew-version data-max-lines="{{ max_lines }}">
       {% include "_csrf.html" %}
+      {# Tells the server which save the lines come from, so it notices one in between (#1300) #}
+      <input type="hidden" name="version" value="{{ version }}">
       <div class="modal-header">
         <h2 class="modal-title fs-5" id="recordings-modal-title">{{ _("Aufnahmen") }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>

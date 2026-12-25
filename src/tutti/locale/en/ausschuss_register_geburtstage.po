@@ -16,3 +16,11 @@ msgstr "Only members who agreed to share their birthday. Taking one over creates
 
 msgid "Schon angelegt"
 msgstr "Already created"
+
+msgid "Der Eintrag im Ausschuss wird gelöscht."
+msgstr "The entry in the committee is deleted."
+
+msgid "%(count)s Geburtstag"
+msgid_plural "%(count)s Geburtstage"
+msgstr[0] "%(count)s birthday"
+msgstr[1] "%(count)s birthdays"

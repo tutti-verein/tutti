@@ -11,8 +11,10 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import InventoryShare, ShareLevel
@@ -29,7 +31,7 @@ from tutti.modules.inventar.sharing import (
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
 
-class ShareOut(BaseModel):
+class ShareOut(ResponseModel):
     """A grant between two groups of the same account."""
 
     id: uuid.UUID
@@ -44,7 +46,7 @@ class ShareOut(BaseModel):
     )
 
 
-class SharesOut(BaseModel):
+class SharesOut(ResponseModel):
     """The grants of a group in both directions."""
 
     given: list[ShareOut] = Field(description="Grants this group gave to other groups")
@@ -53,7 +55,7 @@ class SharesOut(BaseModel):
     )
 
 
-class ShareInput(BaseModel):
+class ShareInput(RequestModel):
     """A grant to create, or the new level of the grant with the same group and scope."""
 
     recipient_group_id: uuid.UUID = Field(description="Another group of the same account")
@@ -118,13 +120,13 @@ def put_share(data: ShareInput, ctx: ApiInventoryShareAccess, db: DbSession) -> 
     :param ctx: Group context of a member who may share.
     :param db: Database session of the request.
     :return: The new or changed grant.
-    :raises HTTPException: 400 for a group outside the account or the group itself, 404 for a
+    :raises HTTPException: 422 for a group outside the account or the group itself, 404 for a
         category of another group.
     """
     try:
         share = set_grant(db, ctx.group, data.recipient_group_id, data.level, data.category_id)
     except InventoryError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except LookupError:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, _("Diese Kategorie gibt es nicht.")
@@ -146,6 +148,6 @@ def delete_share(ctx: ApiInventoryShareAccess, share: ShareByPath, db: DbSession
     try:
         revoke_grant(db, share)
     except InventoryConflict as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

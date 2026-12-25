@@ -8,6 +8,7 @@ are invented, no test calls ``today()`` at import time.
 
 import uuid
 from datetime import timedelta
+from itertools import count
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,11 +29,15 @@ from tutti.models import (
     RegisterStatusPeriod,
     RegisterValue,
     Role,
+    StatusMeaning,
     ValueKind,
 )
 from tutti.modules import switch_modules
 from tutti.modules.mitglieder.lineup import lineup, suggested_instruments
 from tutti.modules.mitglieder.register import ensure_non_member_statuses
+
+# Makes names unique. Random text would now and then hold just what a test looks for on a page.
+NUMBERS = count(1)
 
 
 @pytest.fixture
@@ -55,7 +60,7 @@ def instrument(db: Session, name: str) -> Instrument:
     :param name: Readable part of the name.
     :return: The instrument.
     """
-    found = Instrument(name=f"{name} {uuid.uuid4().hex[:6]}", sort_order=900)
+    found = Instrument(name=f"{name} {next(NUMBERS)}", sort_order=900)
     db.add(found)
     db.flush()
     return found
@@ -74,7 +79,7 @@ def person(
     """
     found = RegisterPerson(
         account_id=group.account_id,
-        member_number=f"{last}-{uuid.uuid4().hex[:6]}",
+        member_number=f"{last}-{next(NUMBERS)}",
         first_name="Erika",
         last_name=last,
         user_id=user_id,
@@ -176,7 +181,12 @@ def test_lineup_counts_people_without_login_and_skips_externals(
         )
     )
     if status is None:
-        status = RegisterValue(account_id=group.account_id, kind=ValueKind.STATUS, name="Extern")
+        status = RegisterValue(
+            account_id=group.account_id,
+            kind=ValueKind.STATUS,
+            name="Extern",
+            meaning=StatusMeaning.EXTERNAL,
+        )
         db_session.add(status)
         db_session.flush()
     db_session.add(
@@ -214,7 +224,15 @@ def test_pages_offer_the_suggestion_and_show_the_lineup(
     assert "Aus der Mitgliederverwaltung" not in again.text
     assert page.status_code == 200 and horn.name in page.text
     assert "/register/lineup" in list_page.text
-    assert client.get("/g/beispiel/register/lineup?on=nonsense").status_code == 200
+    for asked, shown in (
+        ("2026-06-01", "2026-06-01"),
+        ("20260601", "2026-06-01"),
+        ("nonsense", today().isoformat()),
+        (" 20260601", today().isoformat()),
+        ("", today().isoformat()),
+    ):
+        answer = client.get(f"/g/beispiel/register/lineup?on={asked}")
+        assert answer.status_code == 200 and f'value="{shown}"' in answer.text, asked
 
 
 def test_lineup_page_needs_the_read_permission(

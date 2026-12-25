@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
+from tutti.file_cleanup import delete_after_rollback
 from tutti.filestore import file_store
 from tutti.i18n import N_, _
 from tutti.models import (
@@ -34,6 +35,13 @@ ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
 
 class DuplicateFileError(Exception):
     """The same PDF is already part of the score set; the message is German."""
+
+    api_code = "already_exists"
+    field = "file"
+
+
+class ScoreSetGoneError(LookupError):
+    """The score set was deleted while a change of it or a file for it was being stored."""
 
 
 @dataclass(frozen=True)
@@ -177,23 +185,24 @@ def add_score_file(
     :raises QuotaExceededError: when the storage of the account is full.
     :raises RejectedUploadError: when the upload is no valid PDF or too big.
     :raises DuplicateFileError: when the same PDF is already part of the score set.
+    :raises ScoreSetGoneError: when somebody has deleted the score set in the meantime.
     """
     is_part = instrument is not None and not instrument.is_score
-    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE, score_set.group_id)
     store = file_store(settings)
     max_bytes = settings.max_upload_mb * 1024 * 1024
     stored = store_pdf(upload, settings, score_set_key(score_set.group_id, score_set.id), max_bytes)
 
-    def forget() -> None:
-        store.delete(score_file_key(score_set.group_id, score_set.id, stored.stored_name))
-
+    # Kept by itself: after a failed commit the score set cannot be read any more
+    score_set_id = score_set.id
+    key = score_file_key(score_set.group_id, score_set_id, stored.stored_name)
     is_duplicate = db.scalar(
         select(ScoreFile.id).where(
             ScoreFile.score_set_id == score_set.id, ScoreFile.sha256 == stored.sha256
         )
     )
     if is_duplicate:
-        forget()
+        store.delete(key)
         raise DuplicateFileError(_(ALREADY_UPLOADED))
 
     score_file = ScoreFile(
@@ -208,11 +217,15 @@ def add_score_file(
         page_count=stored.page_count,
         uploaded_by_id=user.id,
     )
+    # Whatever refuses the row (a duplicate in the meantime, a character that cannot be stored), the
+    # file must not stay behind without it
+    delete_after_rollback(db, store, [key])
     db.add(score_file)
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        forget()
+        if db.scalar(select(ScoreSet.id).where(ScoreSet.id == score_set_id)) is None:
+            raise ScoreSetGoneError from error
         raise DuplicateFileError(_(ALREADY_UPLOADED)) from error
     return score_file

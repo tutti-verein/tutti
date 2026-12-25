@@ -8,12 +8,6 @@ msgstr ""
 "Language: en\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Das Feld {name} braucht einen Wert."
-msgstr "The field {name} needs a value."
-
-msgid "Das Feld status braucht einen Wert."
-msgstr "The field status needs a value."
-
 msgid "Bitte eine Notiz angeben."
 msgstr "Please enter a note."
 
@@ -144,10 +138,10 @@ msgid_plural "{count} Anfragen für „{project}“"
 msgstr[0] "{count} request for “{project}”"
 msgstr[1] "{count} requests for “{project}”"
 
-msgid "{count} Zeile übersprungen"
-msgid_plural "{count} Zeilen übersprungen"
-msgstr[0] "{count} row skipped"
-msgstr[1] "{count} rows skipped"
+msgid "{count} mit ungültiger Telefonnummer oder E-Mail (siehe Notiz)"
+msgid_plural "{count} mit ungültigen Telefonnummern oder E-Mails (siehe Notiz)"
+msgstr[0] "{count} with an invalid phone number or email (see note)"
+msgstr[1] "{count} with invalid phone numbers or emails (see note)"
 
 msgid "Import abgeschlossen: {parts}."
 msgstr "Import finished: {parts}."
@@ -236,9 +230,6 @@ msgstr "Shifts accepted"
 
 msgid "Antwort geändert"
 msgstr "Answer changed"
-
-msgid "Diese Felder dürfen nicht leer sein: {fields}."
-msgstr "These fields must not be empty: {fields}."
 
 msgid "Schichtplan {project}"
 msgstr "Shift plan {project}"
@@ -647,10 +638,10 @@ msgstr "Archived"
 msgid "Bearbeiten"
 msgstr "Edit"
 
-msgid "Seit über %(num)s Jahr nicht mehr angefragt."
-msgid_plural "Seit über %(num)s Jahren nicht mehr angefragt."
-msgstr[0] "Not asked for over %(num)s year."
-msgstr[1] "Not asked for over %(num)s years."
+msgid "Seit über %(num)s Jahr weder angefragt noch eingeplant."
+msgid_plural "Seit über %(num)s Jahren weder angefragt noch eingeplant."
+msgstr[0] "Neither asked nor planned in for over %(num)s year."
+msgstr[1] "Neither asked nor planned in for over %(num)s years."
 
 msgid "Wird die Person nicht mehr gefragt, lösche sie unten aus der Kartei."
 msgstr "If the person is no longer asked, delete them from the directory below."
@@ -852,11 +843,11 @@ msgstr "e.g. fire brigade"
 msgid "Personen behalten ihren Kreis, auch wenn du ihn hier entfernst. Eine leere Liste stellt Aktiv, Passiv und Extern wieder her."
 msgstr "People keep their circle even if you remove it here. An empty list restores Active, Passive and External."
 
-msgid "Löschvorschlag nach Jahren ohne Anfrage"
-msgstr "Suggest deletion after years without a request"
+msgid "Löschvorschlag nach Jahren ohne Anfrage und Einsatz"
+msgstr "Suggest deletion after years without a request or duty"
 
-msgid "Wer so lange nicht angefragt wurde, erscheint in der Kartei als Löschvorschlag. Gelöscht wird nur auf Klick."
-msgstr "Anyone not asked for that long appears in the directory as a deletion suggestion. Deleting only happens on click."
+msgid "Wer so lange weder angefragt wurde noch in einem Schichtplan oder einer Mitbringliste stand, erscheint in der Kartei als Löschvorschlag. Gelöscht wird nur auf Klick."
+msgstr "Anyone neither asked nor in a shift plan or bring list for that long appears in the directory as a deletion suggestion. Deleting only happens on click."
 
 msgid "Die Kartei aller Personen, die bei Festen helfen oder gefragt werden, auch ohne Konto. Telefonnummern und Notizen sehen nur Personen mit dem Recht, die Kartei zu pflegen."
 msgstr "The directory of everyone who helps at events or is asked to, also without an account. Phone numbers and notes are only visible to people allowed to maintain the directory."
@@ -872,16 +863,16 @@ msgid_plural "%(num)s Personen wurden"
 msgstr[0] "%(num)s person was"
 msgstr[1] "%(num)s people were"
 
-msgid "seit über %(num)s Jahr nicht mehr angefragt."
-msgid_plural "seit über %(num)s Jahren nicht mehr angefragt."
-msgstr[0] "not asked for over %(num)s year."
-msgstr[1] "not asked for over %(num)s years."
+msgid "seit über %(num)s Jahr weder angefragt noch eingeplant."
+msgid_plural "seit über %(num)s Jahren weder angefragt noch eingeplant."
+msgstr[0] "neither asked nor planned in for over %(num)s year."
+msgstr[1] "neither asked nor planned in for over %(num)s years."
 
 msgid "Ansehen und löschen"
 msgstr "View and delete"
 
-msgid "Personen ohne Anfrage seit dem %(date)s. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href=\"%(url)s\">Zurück zur Kartei</a>"
-msgstr "People without a request since %(date)s. Delete them one by one on their page if they should no longer be asked; their old requests stay in the projects without names. <a href=\"%(url)s\">Back to the directory</a>"
+msgid "Personen ohne Anfrage und Einsatz seit dem %(date)s. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href=\"%(url)s\">Zurück zur Kartei</a>"
+msgstr "People without a request or duty since %(date)s. Delete them one by one on their page if they should no longer be asked; their old requests stay in the projects without names. <a href=\"%(url)s\">Back to the directory</a>"
 
 msgid "Suche"
 msgstr "Search"
@@ -1621,3 +1612,18 @@ msgstr "Off"
 
 msgid "An"
 msgstr "On"
+
+msgid "Die Vorlage gibt es nicht mehr."
+msgstr "The template no longer exists."
+
+msgid "{field} „{text}“ ist ungültig und kommt in die Notiz."
+msgstr "{field} \"{text}\" is invalid and goes to the note."
+
+msgid "Inzwischen wurde hier etwas anderes gespeichert. Deine Eingaben stehen noch da. Speicherst du noch einmal, ersetzen sie den gespeicherten Stand."
+msgstr "Something else has been saved here in the meantime. Your entries are still here. If you save again, they replace the stored state."
+
+msgid "Gespeicherten Stand ansehen"
+msgstr "View the stored state"
+
+msgid "Die Liste der Kreise ist voll, „{name}“ wird weggelassen."
+msgstr "The list of circles is full, \"{name}\" is left out."

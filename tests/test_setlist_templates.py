@@ -28,7 +28,6 @@ from tests.factories import (
 from tests.test_api_noten import BASE, auth, editor, group, idp, member
 from tutti.config import Settings
 from tutti.groups.account_export import _group_data
-from tutti.groups.account_import import _import_setlist_templates
 from tutti.history.service import record_event  # noqa: F401
 from tutti.models import (
     Group,
@@ -54,6 +53,7 @@ from tutti.modules.noten.setlists.templates import (
     rename_template,
     save_as_template,
 )
+from tutti.modules.noten.transfer import _import_setlist_templates
 
 
 def make_folder(db: Session, group: Group, name: str = "Marschmappe") -> Setlist:

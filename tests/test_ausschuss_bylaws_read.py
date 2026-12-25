@@ -11,7 +11,7 @@ names and texts are invented.
 """
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pymupdf
 import pytest
@@ -23,6 +23,7 @@ from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import make_group
 from tests.helpers import log_in
 from tests.test_ausschuss_bylaws_admin import with_permissions
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import (
     BylawKind,
@@ -517,7 +518,9 @@ def test_api_pdfs_follow_the_visibility_of_the_api(
     base = f"/api/v1/g/beispiel/committee/bylaws/{statute.bylaw.id}/versions"
 
     version = client.get(f"{base}/{statute.current.id}.pdf", headers=headers)
-    diff = client.get(f"{base}/{statute.old.id}/diff.pdf?to={statute.current.id}", headers=headers)
+    diff = client.get(
+        f"{base}/{statute.old.id}/diff.pdf?to_version_id={statute.current.id}", headers=headers
+    )
 
     assert version.status_code == diff.status_code == 200
     assert version.headers["content-type"] == diff.headers["content-type"] == "application/pdf"
@@ -525,8 +528,54 @@ def test_api_pdfs_follow_the_visibility_of_the_api(
     assert client.get(f"{base}/{statute.draft.id}.pdf", headers=headers).status_code == 404
     assert (
         client.get(
-            f"{base}/{statute.old.id}/diff.pdf?to={statute.draft.id}", headers=headers
+            f"{base}/{statute.old.id}/diff.pdf?to_version_id={statute.draft.id}", headers=headers
         ).status_code
         == 404
     )
     assert client.get(f"{base}/{statute.old.id}/diff.pdf", headers=headers).status_code == 422
+
+
+def test_a_version_of_next_year_does_not_apply_yet(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Until the day comes, members see the earlier version as the one that applies (#1088)."""
+    bylaw = bylaws.create_bylaw(db_session, group, BylawKind.STATUTE, "Satzung")
+    coming = today() + timedelta(days=200)
+    versions = []
+    for text, day in (("Beitrag 50 Euro", date(2020, 1, 1)), ("Beitrag 90 Euro", coming)):
+        version = bylaws.create_version(db_session, bylaw, None, text)
+        paragraphs = [ParagraphInput(text, "1")]
+        bylaws.replace_outline(db_session, version, [SectionInput("1", "Beitrag", paragraphs)])
+        bylaws.adopt_version(
+            db_session, version, adopted_on=date(2020, 1, 1), adopted_by="Versammlung"
+        )
+        bylaws.put_in_force(db_session, version, in_force_from=day)
+        versions.append(version)
+    db_session.commit()
+    now, later = versions
+    log_in(client, with_permissions(db_session, group, "Lena", SATZUNG, READ), settings)
+
+    listed = client.get(BASE).text
+    page = client.get(f"{BASE}/{bylaw.id}").text
+    ahead = client.get(f"{BASE}/{bylaw.id}/versions/{later.id}").text
+    printed = pdf_text(client.get(f"{BASE}/{bylaw.id}/current.pdf").content)
+    ahead_printed = pdf_text(client.get(f"{BASE}/{bylaw.id}/versions/{later.id}.pdf").content)
+    hits = client.get("/g/beispiel/committee/search?q=Beitrag").text
+
+    assert "Beitrag 50 Euro, in Kraft seit 01.01.2020" in " ".join(listed.split())
+    assert f"ab {coming:%d.%m.%Y} gilt: Beitrag 90 Euro" in listed
+    assert "frühere Fassung" not in listed
+    assert "nicht mehr gültig" not in page and "Beitrag 50 Euro" in page
+    assert f"Diese Fassung gilt erst ab {coming:%d.%m.%Y}." in ahead
+    assert "Du siehst sie, weil" not in ahead
+    assert "50 Euro" in printed and "Abgelöst" not in printed
+    assert "Diese Fassung gilt noch nicht" in ahead_printed
+    assert "50 Euro" in hits and "90 Euro" not in hits
+    # The draft that comes next still builds on the newest text
+    assert bylaws.create_version(db_session, bylaw, None, "Neu").based_on_id == later.id
+
+    every = bylaws.list_versions(db_session, bylaw)
+    assert bylaws.applying_version(every, today()) == now
+    assert bylaws.applying_version(every, coming) == later
+    assert bylaws.shown_statuses(every, coming)[now.id].value == "superseded"
+    assert bylaws.upcoming_version(every, coming) is None

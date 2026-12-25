@@ -27,6 +27,7 @@ assignment, role or project of another group answers 404.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 from urllib.parse import quote
@@ -40,6 +41,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import (
@@ -54,6 +56,7 @@ from tutti.models import (
 )
 from tutti.modules.organisation.access import HELPERS, SHIFTS, OrganisationShiftsAccess
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, outdated, refuse_stale
 from tutti.modules.organisation.service import PlanningError, member_choices
 from tutti.modules.organisation.shift_pdf import (
     ShiftMarks,
@@ -92,9 +95,11 @@ from tutti.modules.organisation.shifts import (
     delete_day,
     delete_role,
     delete_shift,
+    overlaps_elsewhere,
     overlaps_of,
     people_duties,
     person_choices,
+    plan_people,
     remove_assignment,
     role_in_group,
     shift_in_group,
@@ -114,7 +119,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 
 
-class DayForm(BaseModel):
+class DayForm(SeenForm):
     """Fields of a day of the plan, as text."""
 
     day: str = Field("", max_length=20)
@@ -122,7 +127,7 @@ class DayForm(BaseModel):
     title: str = Field("", max_length=1000)
 
 
-class AreaForm(BaseModel):
+class AreaForm(SeenForm):
     """Fields of an area, as text."""
 
     name: str = Field("", max_length=1000)
@@ -155,6 +160,28 @@ class AssignForm(BaseModel):
     ends_at: str = Field("", max_length=10)
     tentative: bool = False
     version: str = Field("", max_length=10)
+
+
+@dataclass(frozen=True)
+class RefusedAssignment:
+    """A form to fill a place that was refused; the forms come back with it (#1264).
+
+    :param form: What was entered.
+    :param error: The refusal.
+    """
+
+    form: AssignForm
+    error: PlanningError
+
+    @property
+    def field(self) -> str:
+        """Names the field its message stands at.
+
+        :return: The field, empty for a note above the form: another save in between ("version")
+            has none.
+        """
+        name = self.error.field
+        return name if name in AssignForm.model_fields and name != "version" else ""
 
 
 class VersionForm(BaseModel):
@@ -350,6 +377,7 @@ def cell_context(
     message: str | None = None,
     warnings: list[Duty] | None = None,
     in_modal: bool = False,
+    refused: RefusedAssignment | None = None,
 ) -> dict[str, object]:
     """Gives what the partials of a cell need.
 
@@ -362,6 +390,7 @@ def cell_context(
     :param warnings: Other shifts of the person just assigned that overlap.
     :param in_modal: Whether the forms are loaded into the modal of the plan (htmx, #764) and answer
         with the cell as an out-of-band swap; without, they stand on their own page.
+    :param refused: What the form to add somebody sent when it was refused.
     :return: The context.
     """
     taken = {each.assignment.person_id for each in view.entries if each.assignment.person_id}
@@ -381,6 +410,8 @@ def cell_context(
         if editing
         else [],
         "max_places": MAX_PLACES,
+        "errors": errors_at(refused.error) if refused and refused.field else {},
+        "typed": refused.form if refused else AssignForm(),
     }
 
 
@@ -392,6 +423,7 @@ def render_cell(
     editing: bool = False,
     message: str | None = None,
     warnings: list[Duty] | None = None,
+    refused: RefusedAssignment | None = None,
 ) -> HTMLResponse:
     """Renders one cell alone, for htmx: the plain box, or with ``editing`` the forms for the modal.
 
@@ -403,6 +435,7 @@ def render_cell(
         as an out-of-band swap) and not the plain box.
     :param message: Note in the forms.
     :param warnings: Overlaps of the person just assigned.
+    :param refused: What the form to add somebody sent when it was refused.
     :return: The partial.
     """
     project = _project(db, shift.project_id)
@@ -410,7 +443,9 @@ def render_cell(
     return templates.TemplateResponse(
         request,
         "organisation/_shift_assign.html" if editing else "organisation/_shift_cell.html",
-        cell_context(ctx, db, project, view, editing, message, warnings, in_modal=editing),
+        cell_context(
+            ctx, db, project, view, editing, message, warnings, in_modal=editing, refused=refused
+        ),
     )
 
 
@@ -420,7 +455,11 @@ def _overlap_message(warnings: list[Duty]) -> str:
     :param warnings: The overlapping shifts.
     :return: The text.
     """
-    listed = ", ".join(f"{each.title} {each.day.day:%d.%m.} {each.time_text}" for each in warnings)
+    listed = ", ".join(
+        f"{each.title} {each.day.day:%d.%m.} {each.time_text}"
+        + (f" ({each.project_name})" if each.project_name else "")
+        for each in warnings
+    )
     return _("Achtung, überschneidet sich mit: {listed}.").format(listed=listed)
 
 
@@ -523,6 +562,27 @@ def assign_form(
     """
     if is_htmx(request):
         return render_cell(request, ctx, db, shift, editing=True)
+    return _assign_page(request, ctx, db, shift)
+
+
+def _assign_page(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    shift: PlanningShift,
+    refused: RefusedAssignment | None = None,
+) -> HTMLResponse:
+    """Renders the forms to fill a cell on a page of their own, without htmx.
+
+    :param request: Current request.
+    :param ctx: Group context.
+    :param db: Database session.
+    :param shift: The shift.
+    :param refused: What the form to add somebody sent when it was refused.
+    :return: The page, 422 after a refusal.
+    """
+    message = str(refused.error) if refused and not refused.field else None
+    view = shift_view(db, ctx.group, shift)
     project = _project(db, shift.project_id)
     day = db.get(PlanningShiftDay, shift.day_id)
     area = db.get(PlanningShiftArea, shift.area_id)
@@ -530,13 +590,14 @@ def assign_form(
         request,
         "organisation/shift_assign.html",
         {
-            **cell_context(ctx, db, project, shift_view(db, ctx.group, shift), editing=True),
+            **cell_context(ctx, db, project, view, editing=True, message=message, refused=refused),
             "project": project,
             "day": day,
             "area": area,
             "back": f"{plan_path(ctx, project.id, day.day if day else None)}#shift-{shift.id}",
             **_labels(),
         },
+        status_code=422 if refused else 200,
     )
 
 
@@ -548,8 +609,11 @@ def _after_cell_change(
     error: PlanningError | None = None,
     warnings: list[Duty] | None = None,
     done: str = "",
+    refused: RefusedAssignment | None = None,
 ) -> Response:
     """Answers a change of a cell: the cell for htmx, else a redirect to the page of the cell.
+
+    A refused form to add somebody gets that page as the answer, so it keeps what was typed.
 
     :param request: Current request.
     :param ctx: Group context.
@@ -558,15 +622,20 @@ def _after_cell_change(
     :param error: A refused change, shown in the cell or as message.
     :param warnings: Overlaps of the person just assigned.
     :param done: Message after a change without htmx.
+    :param refused: What the form to add somebody sent, instead of ``error``; its message stands at
+        the field, or above without one.
     :return: The answer.
     """
     shift = db.get(PlanningShift, shift_id)
     if shift is None:
         return Response(status_code=404)
     project_page = f"{org_path(ctx)}/shifts/{shift.id}/assign"
-    message = str(error) if error is not None else None
+    refusal = refused.error if refused and not refused.field else error
+    message = str(refusal) if refusal is not None else None
     if is_htmx(request):
-        return render_cell(request, ctx, db, shift, True, message, warnings)
+        return render_cell(request, ctx, db, shift, True, message, warnings, refused)
+    if refused is not None:
+        return _assign_page(request, ctx, db, shift, refused)
     if error is not None:
         flash(request, str(error), "danger")
     elif warnings:
@@ -591,7 +660,8 @@ def add_assignment_route(
     :param db: Database session.
     :param shift: Shift from the path.
     :param form: Person or placeholder, own time, "vorläufig" and the version seen.
-    :return: The cell for htmx, else a redirect; a conflict shows the fresh cell with a note.
+    :return: The cell for htmx, else a redirect; a refusal shows the forms again as typed, a
+        conflict with a note and the fresh cell.
     """
     try:
         values = AssignmentValues(
@@ -603,14 +673,23 @@ def add_assignment_route(
             tentative=form.tentative,
         )
         assignment = add_assignment(db, ctx.group, shift, values, _version(form.version))
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except PlanningError as error:
         db.rollback()
-        return _after_cell_change(request, ctx, db, shift.id, error)
+        refused = RefusedAssignment(form, error)
+        return _after_cell_change(request, ctx, db, shift.id, refused=refused)
     db.commit()
     warnings: list[Duty] = []
     if assignment.person_id is not None:
-        plan = shift_plan(db, ctx.group, _project(db, shift.project_id))
-        warnings = overlaps_of(plan, assignment.person_id, shift.id)
+        project = _project(db, shift.project_id)
+        plan = shift_plan(db, ctx.group, project)
+        person = [row for row in people_duties(plan) if row.person_id == assignment.person_id]
+        warnings = [
+            *overlaps_of(plan, assignment.person_id, shift.id),
+            *overlaps_elsewhere(db, project, person).get(assignment.id, []),
+        ]
     return _after_cell_change(request, ctx, db, shift.id, warnings=warnings, done=_("Eingeteilt."))
 
 
@@ -642,6 +721,9 @@ def update_assignment_route(
             tentative=form.tentative,
         )
         update_assignment(db, ctx.group, assignment, values, _version(form.version))
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except PlanningError as error:
         db.rollback()
         return _after_cell_change(request, ctx, db, shift_id, error)
@@ -669,6 +751,9 @@ def remove_assignment_route(
     shift_id = assignment.shift_id
     try:
         remove_assignment(db, assignment, _version(form.version))
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except ShiftConflict as error:
         db.rollback()
         return _after_cell_change(request, ctx, db, shift_id, error)
@@ -837,13 +922,20 @@ def update_shift_route(
     project = _project(db, shift.project_id)
     try:
         update_shift(db, ctx.group, project, shift, _shift_values(form), _version(form.version))
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except PlanningError as error:
         db.rollback()
-        if isinstance(error, ShiftConflict):
-            fresh = db.get(PlanningShift, shift.id)
-            form.version = str(fresh.version if fresh else "")
+        errors = outdated(error, form, shift.version)
         return render_shift_form(
-            request, ctx, db, project, form, shift, {error.field or "starts_at": str(error)}
+            request,
+            ctx,
+            db,
+            project,
+            form,
+            shift,
+            errors or {error.field or "starts_at": str(error)},
         )
     db.commit()
     day = db.get(PlanningShiftDay, shift.day_id)
@@ -872,6 +964,9 @@ def delete_shift_route(
     back = plan_path(ctx, shift.project_id, day.day if day else None)
     try:
         delete_shift(db, shift, _version(form.version))
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except ShiftConflict as error:
         db.rollback()
         flash(request, str(error), "danger")
@@ -897,6 +992,30 @@ def _kind(value: str) -> ShiftDayKind:
         raise PlanningError(_("Bitte eine Art des Tages wählen."), "kind") from None
 
 
+def day_form_of(day: PlanningShiftDay) -> DayForm:
+    """Fills the form of a day with its values.
+
+    :param day: The day.
+    :return: The form.
+    """
+    return DayForm(day=day.day.isoformat(), kind=day.kind.value, title=day.title or "")
+
+
+def area_form_of(area: PlanningShiftArea) -> AreaForm:
+    """Fills the form of an area with its values.
+
+    :param area: The area.
+    :return: The form.
+    """
+    return AreaForm(
+        name=area.name,
+        position=str(area.position),
+        color=area.color or "",
+        location=area.location or "",
+        hint=area.hint or "",
+    )
+
+
 def render_setup(
     request: Request,
     ctx: GroupContext,
@@ -905,6 +1024,7 @@ def render_setup(
     day_form: DayForm | None = None,
     area_form: AreaForm | None = None,
     errors: dict[str, str] | None = None,
+    refused: tuple[uuid.UUID, DayForm | AreaForm] | None = None,
 ) -> HTMLResponse:
     """Renders the page with the days and areas of the plan.
 
@@ -914,10 +1034,16 @@ def render_setup(
     :param project: The project.
     :param day_form: Values of the form of a new day.
     :param area_form: Values of the form of a new area.
-    :param errors: Messages by field, ``day_*`` or ``area_*``.
+    :param errors: Messages by field, ``day_*`` or ``area_*``, ``form`` for ``refused``.
+    :param refused: A day or an area somebody else changed meanwhile, with its form as sent.
     :return: The page, 422 with errors.
     """
     plan = shift_plan(db, ctx.group, project)
+    rows = {each.id: day_form_of(each).stamped() for each in plan.days} | {
+        each.id: area_form_of(each).stamped() for each in plan.areas
+    }
+    if refused:
+        rows[refused[0]] = refused[1]
     default_day = project.event_starts_on.isoformat() if project.event_starts_on else ""
     return templates.TemplateResponse(
         request,
@@ -928,6 +1054,8 @@ def render_setup(
             "plan": plan,
             "day_values": day_form or DayForm(day="" if plan.days else default_day),
             "area_values": area_form or AreaForm(),
+            "rows": rows,
+            "refused_id": refused[0] if refused else None,
             "errors": errors or {},
             "base": plan_path(ctx, project.id),
             "org_base": org_path(ctx),
@@ -999,14 +1127,20 @@ def update_day_route(
     :param db: Database session.
     :param day: Day from the path.
     :param form: The sent form.
-    :return: Redirect to the setup; an error comes as a message.
+    :return: Redirect to the setup; an error comes as a message, a change somebody else made
+        meanwhile at the day.
     """
     project = _project(db, day.project_id)
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: day_form_of(day))
         update_day(db, project, day, DayValues(_day(form.day, "day"), _kind(form.kind), form.title))
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        if error.field == "form":
+            return render_setup(
+                request, ctx, db, project, errors={"form": str(error)}, refused=(day.id, form)
+            )
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(f"{plan_path(ctx, project.id)}/setup#tage")
     db.commit()
     flash(request, _("Tag gespeichert."))
@@ -1092,14 +1226,20 @@ def update_area_route(
     :param db: Database session.
     :param area: Area from the path.
     :param form: The sent form.
-    :return: Redirect to the setup; an error comes as a message.
+    :return: Redirect to the setup; an error comes as a message, a change somebody else made
+        meanwhile at the area.
     """
     project = _project(db, area.project_id)
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: area_form_of(area))
         update_area(db, project, area, _area_values(form))
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        if error.field == "form":
+            return render_setup(
+                request, ctx, db, project, errors={"form": str(error)}, refused=(area.id, form)
+            )
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(f"{plan_path(ctx, project.id)}/setup#bereiche")
     db.commit()
     flash(request, _("Bereich gespeichert."))
@@ -1306,6 +1446,8 @@ def shift_people(
 ) -> HTMLResponse:
     """Lists every person of the plan with their shifts and duties and warns of overlaps.
 
+    Shifts of other open projects of the group at the same time are named as well (#1182).
+
     :param request: Current request.
     :param ctx: Group context; the registry checked the read permission.
     :param db: Database session.
@@ -1313,17 +1455,16 @@ def shift_people(
     :param overlaps: Only people with overlapping shifts.
     :return: The page.
     """
-    rows = people_duties(shift_plan(db, ctx.group, project))
-    if overlaps:
-        rows = [each for each in rows if each.overlaps]
+    people = plan_people(db, ctx.group, project, only_overlaps=overlaps)
     return templates.TemplateResponse(
         request,
         "organisation/shift_people.html",
         {
             "ctx": ctx,
             "project": project,
-            "rows": rows,
+            "people": people,
             "overlaps": overlaps,
+            "org_base": org_path(ctx),
             # Links to the card index only for those who may open it
             "helpers_base": f"{org_path(ctx)}/helpers" if ctx.can(HELPERS) else None,
             # Print page of the info sheets (#607), only for those who may print them

@@ -26,6 +26,9 @@ msgstr "The score set does not belong to this group."
 msgid "Der Import läuft gerade."
 msgstr "The import is running right now."
 
+msgid "Der Import ist gescheitert."
+msgstr "The import has failed."
+
 msgid "Der Import ist noch nicht fertig."
 msgstr "The import is not finished yet."
 
@@ -56,8 +59,11 @@ msgstr "Enter a title."
 msgid "Die Gruppe gibt es nicht mehr."
 msgstr "The group no longer exists."
 
-msgid "Der Import wurde inzwischen gelöscht."
-msgstr "The import has been deleted in the meantime."
+msgid "Der Import wurde inzwischen bestätigt oder gelöscht."
+msgstr "The import has been confirmed or deleted in the meantime."
+
+msgid "Der Import ist gespeichert, aber der Notensatz wurde inzwischen gelöscht."
+msgstr "The import has been saved, but the score set has been deleted in the meantime."
 
 msgid "Die Archivnummer ist in der Gruppe schon vergeben."
 msgstr "The archive number is already taken in the group."

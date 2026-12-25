@@ -1,0 +1,23 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What became of a purchase or repair in the books of the club (#697). ``found`` is a ShownState of
+   tutti.accounting_sources.service or none; nothing is shown without books, without the right to edit the purchase and
+   while no costs are entered. Number, link and reason are only in it for members who may read the books. #}
+{% macro accounting_text(found) %}
+{%- set state = found.state -%}
+{%- if state.status.value == "booked" -%}
+{{ _("gebucht am %(day)s", day=state.booked_on|date_de) }}{% if found.url %} · <a href="{{ found.url }}">{{ state.number }}</a>{% endif %}
+{%- elif state.status.value == "open" -%}
+{% if found.url %}<a href="{{ found.url }}">{{ _("noch nicht gebucht") }}</a>{% else %}{{ _("noch nicht gebucht") }}{% endif %}
+{%- elif state.status.value == "rejected" -%}
+{% if found.url %}<a href="{{ found.url }}">{{ _("wird nicht gebucht") }}</a>{% else %}{{ _("wird nicht gebucht") }}{% endif %}{% if state.reason %}: {{ state.reason }}{% endif %}
+{%- elif found.missing == "day" -%}
+{{ _("Ohne Datum entsteht kein Vorschlag, bitte nachtragen.") }}
+{%- else -%}
+{{ _("kein Vorschlag") }}
+{%- endif -%}
+{% endmacro %}
+
+{# The same as a fact of a ``dl.nw-facts`` #}
+{% macro accounting_fact(found) %}
+{% if found and found.missing != "amount" %}<div><dt>{{ _("Buchhaltung") }}</dt><dd>{{ accounting_text(found) }}</dd></div>{% endif %}
+{% endmacro %}

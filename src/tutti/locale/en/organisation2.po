@@ -229,9 +229,6 @@ msgstr "Every category needs a name."
 msgid "Eine Kategorie steht zweimal am selben Tag."
 msgstr "A category appears twice on the same day."
 
-msgid "Das Feld {name} braucht einen Wert."
-msgstr "The field {name} needs a value."
-
 msgid "Bitte eine Zahl von {low} bis {high} eingeben."
 msgstr "Please enter a number from {low} to {high}."
 
@@ -431,6 +428,9 @@ msgstr "Please give either anchor or days."
 
 msgid "Das Projekt hat keinen Tag, an dem es hängt; bitte days angeben."
 msgstr "The project has no day it hangs on; please give days."
+
+msgid "Das Projekt hat keinen Tag, an dem es hängt. Bitte gib eine Zahl von Tagen an."
+msgstr "The project has no day it hangs on. Please give a number of days."
 
 msgid "Bitte eine ganze Zahl von Tagen eingeben."
 msgstr "Please enter a whole number of days."

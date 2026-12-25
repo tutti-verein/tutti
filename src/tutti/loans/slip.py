@@ -42,7 +42,13 @@ from tutti.filestore import FileStore
 from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind, counted_label
-from tutti.loans.service import LoanError, loan_in_group, return_loan
+from tutti.loans.service import (
+    LoanError,
+    loan_in_group,
+    loan_kind_for,
+    lock_returning,
+    return_loan,
+)
 from tutti.loans.slip_settings import slip_settings
 from tutti.loans.terms import slip_terms
 from tutti.models import Loan, User
@@ -342,10 +348,10 @@ def return_handover(
     """Takes back the chosen objects of a handover, each with its own state.
 
     Web page and API call this. Only loans still open in the handover count, any other id is
-    ignored. Each loan is locked on its own, like the single return, so a parallel return cannot
-    pass twice. The caller commits, or rolls back on an error.
+    ignored. The loans are locked first and then the groups of their objects, both in one go, so a
+    parallel return cannot pass twice (#1259). The caller commits, or rolls back on an error.
 
-    :param db: Database session.
+    :param db: Database session that has locked none of the loans.
     :param ctx: Group context of the lending group.
     :param loan: The loan the slip was printed for; it may be taken back already.
     :param lines: Objects to take back with state at return and units (all when empty).
@@ -353,18 +359,23 @@ def return_handover(
     :param note: Free text, added to every loan taken back.
     :return: The loans taken back, in the order they were made; after a partial return the new
         closed loan with the units that came back.
-    :raises LoanError: when no line names an open loan of the handover, or a return is refused.
+    :raises LoanError: when no line names an open loan of the handover, or a return is refused;
+        what is wrong with one line has its place in ``field``, as in ``lines.2.quantity``.
     """
-    wanted = {line.loan_id: line for line in lines}
+    wanted = {line.loan_id: (place, line) for place, line in enumerate(lines)}
     chosen = [entry for entry in open_handover(db, ctx, loan) if entry.id in wanted]
     if not chosen:
-        raise LoanError(_("Wähle mindestens eine Zeile."))
+        raise LoanError(_("Wähle mindestens eine Zeile."), "lines")
+    kind = loan_kind_for(ctx, loan.kind)
+    lock_returning(db, ctx, kind, chosen)
+    if kind.stocks is not None:
+        kind.stocks(db, [entry.object_id for entry in chosen], True)
     taken = []
     for entry in chosen:
         locked, _kind = loan_in_group(db, ctx, entry.id)
-        line = wanted[entry.id]
-        taken.append(
-            return_loan(
+        place, line = wanted[entry.id]
+        try:
+            back = return_loan(
                 db,
                 ctx,
                 locked,
@@ -373,7 +384,11 @@ def return_handover(
                 note=note,
                 quantity=line.quantity,
             )
-        )
+        except LoanError as error:
+            if error.field in ("condition", "quantity"):
+                error.field = f"lines.{place}.{error.field}"
+            raise
+        taken.append(back)
     return taken
 
 

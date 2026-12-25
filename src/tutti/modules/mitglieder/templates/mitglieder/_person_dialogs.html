@@ -130,14 +130,9 @@
         <h2 class="modal-title fs-5" id="delete-title">{{ _("Mitglied löschen") }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
       </div>
-      <div class="modal-body">
-        <p>{{ _("„%(name)s“ mit allen Angaben, Kontakten und dem Verlauf endgültig löschen? Das ist nur für Fehleingaben gedacht.", name=name or person.member_number) }}</p>
-        <p class="nw-muted mb-0">{{ _("Wer den Verein verlassen hat, bekommt stattdessen den Status „Ausgetreten“.") }}</p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
-        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
-      </div>
+      {% with check_url = base ~ "/" ~ person.id ~ "/erasure", erasing = false, findings = none %}
+      {% include "mitglieder/_erasure_part.html" %}
+      {% endwith %}
     </form>
   </div>
 </div>

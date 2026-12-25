@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from tutti.access import GroupAccess
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import read_optional_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
 from tutti.models import ValueKind
@@ -73,7 +74,9 @@ def refuse(
     """
     if error.status == 404:
         raise not_found() from error
-    flash(request, str(error), "danger", field=error.field)
+    # The API calls the upload ``file``, the dialog of the sheet has more than one field
+    field = "proof" if error.field == "file" else error.field
+    flash(request, str(error), "danger", field=field)
     return redirect_to(target)
 
 
@@ -85,14 +88,9 @@ def parse_day(raw: str, field: str) -> date | None:
     :return: The day, ``None`` for an empty value.
     :raises RegisterQualificationError: 422 for text that is no day.
     """
-    if not raw.strip():
-        return None
-    try:
-        return date.fromisoformat(raw.strip())
-    except ValueError as error:
-        raise service.RegisterQualificationError(
-            _("Das Datum ist nicht möglich."), 422, field
-        ) from error
+    return read_optional_day(
+        raw, service.RegisterQualificationError(_("Bitte ein gültiges Datum eingeben."), 422, field)
+    )
 
 
 def sheet_path(ctx: GroupAccess, person_id: uuid.UUID, anchor: str = "qualifikationen") -> str:
@@ -214,7 +212,7 @@ def add_entry_route(
     :param db: Database session of the request.
     :param person_id: The person of the sheet.
     :param kind_value_id: Id of the qualification of the list.
-    :param obtained_on: Day it was earned.
+    :param obtained_on: Day it was earned, empty when nobody knows it.
     :param valid_to: Last day it counts, empty for none.
     :param remark: Free remark.
     :param proof: The proof, a PDF or a picture.
@@ -276,7 +274,7 @@ def update_entry_route(
     :param db: Database session of the request.
     :param person_id: The person of the sheet.
     :param qualification_entry_id: The entry.
-    :param obtained_on: Day it was earned.
+    :param obtained_on: Day it was earned, empty when nobody knows it.
     :param valid_to: Last day it counts, empty for none.
     :param remark: Free remark.
     :param remove_proof: Any value removes the stored proof.

@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.date_limits import check_days
 from tutti.i18n import _, format_number
 from tutti.models import Group, PlanningNote, PlanningPackage, PlanningProject, User
 from tutti.models.base import utc_now
@@ -162,6 +163,7 @@ def _apply_note(db: Session, note: PlanningNote, values: NoteValues) -> None:
             ),
             "title",
         )
+    check_days(PlanningError, note, noted_on=values.noted_on)
     note.title = title
     note.body = _clean(values.body, "body", _("Der Text"), MAX_TEXT)
     note.noted_on = values.noted_on or note.noted_on or today()

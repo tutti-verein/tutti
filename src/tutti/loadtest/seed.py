@@ -48,11 +48,12 @@ from pathlib import Path
 from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
+from tutti.access import GroupContext
 from tutti.calendar_feed.service import hash_token
 from tutti.clock import now as clock_now
 from tutti.clock import today
 from tutti.config import Settings, get_settings
-from tutti.db import make_engine
+from tutti.db import SETTINGS, make_engine, settings_of
 from tutti.filestore import FileStore, file_store
 from tutti.forscore import encode_key
 from tutti.groups.accounts import create_account
@@ -62,6 +63,7 @@ from tutti.groups.roles import (
     set_standard_role,
     standard_role,
 )
+from tutti.loadtest.accounting import seed_accounting
 from tutti.loadtest.identities import Identity, group_slug, identities, identity
 from tutti.loans.service import record_confirmation, record_loan
 from tutti.loans.slip_settings import store_slip_settings
@@ -69,6 +71,7 @@ from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
     Account,
     CalendarFeed,
+    CashCountKind,
     ChangeGroup,
     CommitteeAppointment,
     CommitteeAttendance,
@@ -101,6 +104,8 @@ from tutti.models import (
     ConsentKind,
     ContactKind,
     ContactScope,
+    DrinkContainer,
+    FeeChargeStatus,
     FeeRhythm,
     FieldKind,
     FieldVisibility,
@@ -125,11 +130,17 @@ from tutti.models import (
     PlanningBringCategory,
     PlanningBringPledge,
     PlanningBringSlipTemplate,
+    PlanningCashCount,
+    PlanningCashLine,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
     PlanningContactLink,
     PlanningDependency,
+    PlanningDrinkArticle,
+    PlanningDrinkDelivery,
+    PlanningDrinkDeliveryItem,
     PlanningFeedback,
     PlanningInfoSheet,
     PlanningMilestone,
@@ -191,8 +202,8 @@ from tutti.models.base import utc_now
 from tutti.modules import MODULES
 from tutti.modules.ausschuss.offices import DEFAULT_OFFICES
 from tutti.modules.ausschuss.seats import add_years
-from tutti.modules.ausschuss.signature_checksum import signature_fields_checksum
-from tutti.modules.ausschuss.snapshot import build_snapshot, snapshot_checksum
+from tutti.modules.ausschuss.signature_checksum import seal
+from tutti.modules.ausschuss.snapshot import closing_snapshot, snapshot_checksum
 from tutti.modules.inventar.checks import set_checks
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.maintenance import MaintenanceValues, Report, create_record
@@ -205,6 +216,9 @@ from tutti.modules.inventar.service import (
     item_type,
 )
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.modules.leading import claim_free
+from tutti.modules.mitglieder import fee_charges, fee_preview, fee_runs
+from tutti.modules.mitglieder.access import FEES, READ
 from tutti.modules.mitglieder.honours import DEFAULT_HONOURS
 from tutti.modules.mitglieder.membership_sync import sync_person
 from tutti.modules.mitglieder.photos import photo_key_for
@@ -390,6 +404,9 @@ class SeedSize:
     :ivar slip_templates: Slip templates per group (#608), without picture; the first ones go to
         the categories of ``BRING_CATEGORIES`` that have one, whose firm pledges of the first half
         carry numbers as if printed once; 0 for none.
+    :ivar cash_registers: Counted cash registers per project (#698), still open; 0 for none.
+    :ivar drinks: Drinks sold per project (#1005), round the registers, with ``DRINK_DELIVERIES``
+        deliveries of all of them; 0 for none.
     :ivar reservations: Items each open project reserves for its event day and the day before
         (#453), different items per project, so issuing them in that period is refused; 0 for
         none. Needs ``items``.
@@ -435,6 +452,10 @@ class SeedSize:
         the members of the group. Minors have a login member as parent or no guardian and some
         adults a spouse (relations, #716), and a catalogue of honours with some awarded and some
         planned ones (#717). 0 for none.
+    :ivar bookings: Entries in the books of each account (#692), spread over about three years,
+        every eighth with a receipt, the newest ones drafts; with chart of accounts, money
+        accounts and cost centers. Every eighth paid a claim of a member back (#699), twelve more
+        claims wait. Every sixth is a donation, every second of them confirmed (#700). 0 for none.
     :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the start page
         (#672), see ``CUSTOM_LAYOUT_AREAS``; 0 for none.
     """
@@ -462,6 +483,8 @@ class SeedSize:
     shifts: int = 120
     full_day: int = 60
     pledges: int = 60
+    cash_registers: int = 3
+    drinks: int = 12
     slip_templates: int = 2
     reservations: int = 6
     linked_setlists: int = 2
@@ -478,6 +501,7 @@ class SeedSize:
     appointments: int = 60
     birthdays: int = 40
     register: int = 300
+    bookings: int = 800
     custom_layouts: float = 0.3
 
 
@@ -641,7 +665,7 @@ def seed_inventory(
 
 def seed_group(
     db: Session,
-    store: FileStore,
+    settings: Settings,
     number: int,
     size: SeedSize,
     instruments: list[Instrument],
@@ -650,12 +674,13 @@ def seed_group(
     """Creates one group with its account, members, score sets, files and setlists.
 
     :param db: Database session, committed here.
-    :param store: File store for the parts.
+    :param settings: App settings, for the file store.
     :param number: Number of the group, from 0.
     :param size: Amounts per group.
     :param instruments: Instruments of the parts.
     :param pdfs: One PDF per instrument, same order.
     """
+    store = file_store(settings)
     rng = random.Random(number)
     first = number * size.members
     people = [identity(index, size.members) for index in range(first, first + size.members)]
@@ -664,9 +689,11 @@ def seed_group(
     editor = users[0]
     account = create_account(db, f"Lastverein {number:03d}", [editor])
     group = Group(slug=group_slug(number), name=f"Lastgruppe {number:03d}", account_id=account.id)
-    # Every module, the inventory included, which new groups start without
-    group.enabled_modules = [module.key for module in MODULES]
     db.add(group)
+    db.flush()
+    # Every module, the inventory included, which new groups start without; each group has an
+    # account of its own, so it leads the bookkeeping too
+    group.enabled_modules = claim_free(db, group, [module.key for module in MODULES])
     db.flush()
     create_standard_roles(db, group)
 
@@ -825,6 +852,9 @@ def seed_group(
     # After the shift plan, whose days it uses, and without random numbers (#544)
     if size.projects and size.helpers and size.shifts and size.pledges:
         seed_bring(db, group, size.pledges, size.slip_templates)
+    # After the projects and without random numbers, so no other data changes (#698, #1005)
+    if size.projects and (size.cash_registers or size.drinks):
+        seed_festival_money(db, group, size.cash_registers, size.drinks)
     # After the projects and without random numbers, so no other data changes (#453)
     if size.projects and (size.reservations or size.linked_setlists):
         seed_project_links(db, group, size.reservations, size.linked_setlists)
@@ -859,6 +889,11 @@ def seed_group(
     # Without random numbers, so no other data changes (#709)
     if size.register:
         seed_register(db, group, size.register, members, store)
+    # Without random numbers, so no other data changes (#692)
+    if size.bookings and pdfs:
+        seed_accounting(
+            db, settings, group, size.bookings, store, pdfs[0], [user for _, user in members]
+        )
     # Last and without random numbers, so no other data changes (#604)
     if size.calendar_feeds:
         seed_calendar_feeds(db, users[: size.calendar_feeds])
@@ -1440,7 +1475,7 @@ def _sign_recent_minutes(
     for row in closed[-SIGNED_MEETINGS:]:
         db.flush()
         meeting = db.get(CommitteeMeeting, row["id"])
-        meeting.snapshot = build_snapshot(db, meeting)
+        meeting.snapshot = closing_snapshot(db, meeting)
         checksum = snapshot_checksum(meeting.snapshot)
         for role, key in (
             ("chair", "chair_membership_id"),
@@ -1461,7 +1496,11 @@ def _sign_recent_minutes(
                 "snapshot_sha256": checksum,
                 "signed_at": utc_now(),
             }
-            fields["fields_sha256"] = signature_fields_checksum(CommitteeSignature(**fields))
+            sealed = CommitteeSignature(**fields)
+            seal(sealed, user.display_name)
+            for name in ("signer_name", "signer_membership_ref", "signer_account_ref"):
+                fields[name] = getattr(sealed, name)
+            fields["fields_sha256"] = sealed.fields_sha256
             rows.append(fields)
     if rows:
         db.execute(insert(CommitteeSignature), rows)
@@ -1656,6 +1695,8 @@ REGISTER_HONOUR_EVERY = 25
 # ahead (expired, expiring, valid), every n-th one also teacher data (#718)
 REGISTER_QUALIFICATION_EVERY = 4
 REGISTER_TEACHER_EVERY = 50
+# Every n-th person comes from an old list that names no day a status, area or course began (#722)
+REGISTER_UNKNOWN_EVERY = 12
 # Every n-th person who has not left has a fee, every third of them also bank data (#719)
 REGISTER_FEE_EVERY = 2
 REGISTER_SPOUSE_EVERY = 20
@@ -1795,6 +1836,7 @@ def seed_register(
         start = base - timedelta(days=400 + index * 9)
         gone = index % REGISTER_LEFT_EVERY == REGISTER_LEFT_EVERY - 1
         end = start + timedelta(days=200) if gone else None
+        unknown = index % REGISTER_UNKNOWN_EVERY == REGISTER_UNKNOWN_EVERY - 4
         rows[RegisterPerson].append(
             {
                 "id": person_id,
@@ -1844,7 +1886,7 @@ def seed_register(
                 "id": uuid.uuid4(),
                 "person_id": person_id,
                 "value_id": statuses[index % len(statuses)].id,
-                "valid_from": start,
+                "valid_from": None if unknown else start,
                 "valid_to": end,
             }
         )
@@ -1879,7 +1921,7 @@ def seed_register(
                     "account_id": account.id,
                     "person_id": person_id,
                     "kind_value_id": qualification_ids[index % len(qualification_ids)],
-                    "obtained_on": base - timedelta(days=400),
+                    "obtained_on": None if unknown else base - timedelta(days=400),
                     "valid_to": base + timedelta(days=(index % 5) * 40 - 40),
                     "created_at": moment,
                     "updated_at": moment,
@@ -1928,7 +1970,7 @@ def seed_register(
                     "id": uuid.uuid4(),
                     "person_id": person_id,
                     "value_id": left.id,
-                    "valid_from": end,
+                    "valid_from": None if unknown else end,
                     "valid_to": None,
                 }
             )
@@ -1937,7 +1979,7 @@ def seed_register(
                 "id": uuid.uuid4(),
                 "person_id": person_id,
                 "value_id": areas[index % len(areas)].id,
-                "valid_from": start,
+                "valid_from": None if unknown else start,
                 "valid_to": end,
             }
         )
@@ -2052,6 +2094,53 @@ def seed_register(
     _seed_register_roles(db, group, account, functions, members, bool(count))
     _link_helpers_to_register(db, group, account)
     _lend_to_register_person(db, group, account)
+    if count and members:
+        _seed_fee_runs(db, group, members[0], fee_kind_ids)
+
+
+def _seed_fee_runs(
+    db: Session, group: Group, member: tuple[Membership, User], kind_ids: list[uuid.UUID]
+) -> None:
+    """Charges the first fee kind of the year and prepares a run for the others (#720).
+
+    The run is closed through the service, every second charge is paid and a few are waived
+    (#1225). The draft makes its page
+    compute the preview from all people with one of the other fees. There is no key for the bank
+    data, so nobody is debited.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, its account holds the card index.
+    :param member: Membership and user who makes the runs.
+    :param kind_ids: The fee kinds.
+    """
+    membership, user = member
+    ctx = GroupContext(group, user, membership, frozenset({READ, FEES}))
+    settings, base = settings_of(db), today()
+    runs = [
+        fee_runs.create_run(
+            db,
+            ctx,
+            fee_runs.RunFields(
+                title=title,
+                due_to=base,
+                collect_on=fee_preview.earliest_collection(),
+                kind_ids=kinds,
+            ),
+        )
+        for title, kinds in (("Beiträge", kind_ids[:1]), ("Beiträge, Rest", kind_ids[1:]))
+    ]
+    preview = fee_preview.build(db, settings, runs[0])
+    if not preview.positions:
+        return
+    fee_runs.close_run(db, settings, ctx, runs[0].id, preview.fingerprint)
+    charges, _total, _amount = fee_charges.list_charges(db, group.account_id)
+    for charge in charges[::2]:
+        charge.status, charge.to_collect = FeeChargeStatus.PAID, False
+        charge.paid_on, charge.paid_via = base, PaymentMethod.TRANSFER
+    for charge in charges[1::20]:
+        charge.status, charge.to_collect = FeeChargeStatus.WAIVED, False
+        charge.waived_on, charge.waive_reason = base, "Beschluss des Vorstands"
+    db.flush()
 
 
 def _lend_to_register_person(db: Session, group: Group, account: Account) -> None:
@@ -3373,6 +3462,97 @@ def seed_bring(db: Session, group: Group, count: int, slip_templates: int = 0) -
         db.execute(insert(PlanningBringPledge), pledges)
 
 
+# Deliveries of drinks per project (#1005), each brings every article
+DRINK_DELIVERIES = 3
+
+
+def seed_festival_money(db: Session, group: Group, registers: int, drinks: int) -> None:
+    """Writes counted cash registers (#698) and drinks with deliveries (#1005) in bulk.
+
+    Every project gets ``registers`` registers with one kind of income, change and the count at
+    the end, and ``drinks`` articles that go round them, each delivered ``DRINK_DELIVERIES`` times.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its projects.
+    :param registers: Registers per project.
+    :param drinks: Articles per project.
+    """
+    rows: dict[type, list[dict]] = {
+        model: []
+        for model in (
+            PlanningCashRegister,
+            PlanningCashLine,
+            PlanningCashCount,
+            PlanningDrinkArticle,
+            PlanningDrinkDelivery,
+            PlanningDrinkDeliveryItem,
+        )
+    }
+    projects = db.scalars(
+        select(PlanningProject.id)
+        .where(PlanningProject.group_id == group.id)
+        .order_by(PlanningProject.id)
+    ).all()
+    for project_id in projects:
+        of_project = {"group_id": group.id, "project_id": project_id}
+        register_ids = [uuid.uuid4() for _number in range(registers)]
+        for position, register_id in enumerate(register_ids):
+            name = f"Kasse {position + 1}"
+            part = {"group_id": group.id, "register_id": register_id}
+            rows[PlanningCashRegister].append(
+                {"id": register_id, "name": name, "position": position + 1, **of_project}
+            )
+            rows[PlanningCashLine].append({"position": 1, "text": name, **part})
+            rows[PlanningCashCount] += [
+                {"kind": kind, "pieces": pieces, "amount": amount, "counted_at": utc_now(), **part}
+                for kind, pieces, amount in (
+                    (CashCountKind.FLOAT, {"1000": 10}, Decimal(100)),
+                    (CashCountKind.FINAL, {"5000": 30}, Decimal(1500)),
+                )
+            ]
+        articles = [
+            {
+                "id": uuid.uuid4(),
+                "position": number,
+                "name": f"Getränk {number + 1}",
+                "container": list(DrinkContainer)[number % len(DrinkContainer)],
+                "portions": Decimal(20),
+                "price": Decimal("3.50"),
+                "purchase_price": Decimal("18.90"),
+                "deposit": Decimal("3.10"),
+                "register_id": register_ids[number % registers] if registers else None,
+                "returned": 1,
+                "leftover": Decimal(number % 7),
+                "free": Decimal(number % 4),
+                **of_project,
+            }
+            for number in range(drinks)
+        ]
+        rows[PlanningDrinkArticle] += articles
+        for number in range(DRINK_DELIVERIES if drinks else 0):
+            delivery_id = uuid.uuid4()
+            rows[PlanningDrinkDelivery].append(
+                {
+                    "id": delivery_id,
+                    "delivered_on": today() - timedelta(days=number),
+                    "note": f"Lieferschein {number + 1}",
+                    **of_project,
+                }
+            )
+            rows[PlanningDrinkDeliveryItem] += [
+                {
+                    "group_id": group.id,
+                    "delivery_id": delivery_id,
+                    "article_id": article["id"],
+                    "quantity": 2 + number,
+                }
+                for article in articles
+            ]
+    for model, values in rows.items():
+        if values:
+            db.execute(insert(model), values)
+
+
 def seed_project_links(db: Session, group: Group, reservations: int, setlists: int) -> None:
     """Reserves items for the open projects and links setlists to every project in bulk (#453).
 
@@ -3785,10 +3965,12 @@ def seed(db: Session, settings: Settings, size: SeedSize) -> dict:
     instruments = part_instruments(db, size.parts)
     pdfs = [part_pdf(f"{instrument.name} 1", "Lasttest") for instrument in instruments]
     store = file_store(settings)
+    # What listens on the session needs them too, the bookkeeping keeps receipts (#699)
+    db.info[SETTINGS] = settings
     for number in range(size.groups):
         if group_slug(number) in existing:
             continue
-        seed_group(db, store, number, size, instruments, pdfs)
+        seed_group(db, settings, number, size, instruments, pdfs)
         if (number + 1) % 10 == 0:
             logger.warning("Seeded %s of %s groups", number + 1, size.groups)
     reconcile_all(db, store)
@@ -3877,6 +4059,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--notes", type=int, default=defaults.notes)
     parser.add_argument("--contacts", type=int, default=defaults.contacts)
     parser.add_argument("--documents", type=int, default=defaults.documents)
+    parser.add_argument("--bookings", type=int, default=defaults.bookings)
     parser.add_argument("--meetings", type=int, default=defaults.meetings)
     parser.add_argument("--meeting-interval-days", type=int, default=defaults.meeting_interval_days)
     args = parser.parse_args(argv)
@@ -3888,29 +4071,10 @@ def main(argv: list[str] | None = None) -> int:
     records = (args.checklist_items, args.notes, args.contacts, args.documents)
     if args.meeting_interval_days < 1:
         parser.error("--meeting-interval-days must be at least 1")
-    if min(*amounts, *rest, *records, args.meetings) < 0:
+    if min(*amounts, *rest, *records, args.bookings, args.meetings) < 0:
         parser.error("amounts must not be negative")
-    size = SeedSize(
-        args.groups,
-        args.members,
-        args.score_sets,
-        args.parts,
-        args.setlists,
-        args.entries,
-        args.items,
-        args.repertoire,
-        args.returns,
-        args.reserved,
-        args.stocks,
-        args.projects,
-        args.tasks,
-        args.checklist_items,
-        args.notes,
-        args.contacts,
-        args.documents,
-        meetings=args.meetings,
-        meeting_interval_days=args.meeting_interval_days,
-    )
+    # By name: in the order of the options most amounts would end up in the field next to theirs
+    size = SeedSize(**{name: value for name, value in vars(args).items() if name != "out"})
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     # The reconciliation reports every account as off, which is expected after the bulk insert
     logging.getLogger("tutti.quotas.reconcile").setLevel(logging.ERROR)

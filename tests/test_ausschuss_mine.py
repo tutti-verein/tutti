@@ -189,7 +189,7 @@ def test_member_sets_only_the_statuses_a_member_may_set(
     after_drop = client.patch(url, headers=headers, json={"note": "x"})
 
     assert in_progress.json()["status"] == "in_progress"
-    assert (dropped.status_code, empty.status_code, after_drop.status_code) == (422, 422, 422)
+    assert (dropped.status_code, empty.status_code, after_drop.status_code) == (422, 422, 409)
 
 
 def test_own_task_routes_rights_and_module_switch(
@@ -288,9 +288,27 @@ def test_handover_creates_the_task_in_the_project_and_keeps_a_reference(
     again = client.post(
         f"{API}/tasks/{task.id}/handover", headers=maintainer, json={"project_id": str(project.id)}
     )
-    assert again.status_code == 422
-    listed = client.get(f"{API}/tasks", headers=maintainer).json()[0]
+    assert again.status_code == 409
+    listed = client.get(f"{API}/tasks", headers=maintainer).json()["items"][0]
     assert listed["handover"]["id"] == body["handover"]["id"]
+
+
+def test_handover_takes_an_old_slip_in_the_due_day_along(
+    client: TestClient, db_session: Session, group: Group, maintainer: dict[str, str]
+) -> None:
+    """The day was stored before the rule for days (#1183), nobody enters it here."""
+    project = make_project(db_session, group, "Sommerfest")
+    task = a_task(db_session, group, "Ben Gast")
+    task.due_on = date(26, 5, 10)
+    db_session.commit()
+
+    response = client.post(
+        f"{API}/tasks/{task.id}/handover", headers=maintainer, json={"project_id": str(project.id)}
+    )
+
+    assert response.status_code == 200, response.text
+    created = db_session.get(PlanningTask, response.json()["handover"]["id"])
+    assert created.due_on == date(26, 5, 10)
 
 
 def test_a_handed_over_task_is_not_reopened(
@@ -307,7 +325,7 @@ def test_a_handed_over_task_is_not_reopened(
     reopened = client.patch(f"{API}/tasks/{task.id}", headers=maintainer, json={"status": "open"})
     still_done = client.patch(f"{API}/tasks/{task.id}", headers=maintainer, json={"status": "done"})
 
-    assert reopened.status_code == 422
+    assert reopened.status_code == 409
     assert still_done.status_code == 200
     db_session.expire_all()
     assert db_session.get(CommitteeTask, task.id).status == CommitteeTaskStatus.DONE
@@ -383,9 +401,9 @@ def test_handover_refusals(
             f"{API}/tasks/{task.id}/handover", headers=maintainer, json={"project_id": target}
         ).status_code
 
-    assert hand(secret, str(project.id)) == 422
-    assert hand(done, str(project.id)) == 422
-    assert hand(open_task, str(finished.id)) == 422
+    assert hand(secret, str(project.id)) == 409
+    assert hand(done, str(project.id)) == 409
+    assert hand(open_task, str(finished.id)) == 409
     assert hand(open_task, str(other.id)) == 404
     assert db_session.scalars(select(PlanningTask)).all() == []
 

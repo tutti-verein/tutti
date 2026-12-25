@@ -38,8 +38,9 @@ from tutti.access import get_api_user
 from tutti.auth.providers import check_api_issuer
 from tutti.build_info import build_info
 from tutti.config import Settings
+from tutti.i18n import reset_language, set_language
 from tutti.main import create_app
-from tutti.mcp_server.gateway import ApiGateway, McpUser, install_overrides
+from tutti.mcp_server.gateway import ApiGateway, McpUser, install_overrides, limit_statements
 from tutti.mcp_server.prompts import register_prompts
 from tutti.mcp_server.tools import USER_STATE_KEY, register_tools
 from tutti.mcp_setup import MCP_PATH, public_url
@@ -65,8 +66,10 @@ INSTRUCTIONS = (
     "Tutti manages sheet music, setlists, loans and the inventory of music groups. You act as "
     "the signed-in member, with their groups and permissions. Call list_groups first to learn "
     "the groups and your permissions in each. Dates are ISO (YYYY-MM-DD), amounts are decimal "
-    "text in euros. Writing tools change data at once and appear in the history under the name "
-    "of the member. Tutti does not search the web: research details of a score set (duration, "
+    "text in euros. Most writing tools only show the change until you call them with "
+    "dry_run=false: nothing is saved while the answer says dry_run true. Tools without the "
+    "argument dry_run write at once. Every change appears in the history under the name of the "
+    "member. Tutti does not search the web: research details of a score set (duration, "
     "GEMA work number, grade) with your own web search, then write them with update_score_set."
 )
 
@@ -162,7 +165,7 @@ class OAuthMiddleware:
         try:
             with self.api.state.session_factory() as db:
                 user = get_api_user(request, db)
-                return McpUser(user.id, user.display_name)
+                return McpUser(user.id, user.display_name, user.is_admin)
         except SQLAlchemyError as error:
             logger.exception("MCP token check: database not reachable")
             raise HTTPException(
@@ -190,7 +193,13 @@ class OAuthMiddleware:
             await self._refuse(error, has_token)(scope, receive, send)
             return
         scope.setdefault("state", {})[USER_STATE_KEY] = user
-        await self.app(scope, receive, send)
+        # The gateway names no language, so the API answers in the one of the installation; what a
+        # tool refuses itself with a text of the API must not differ from that (#1124)
+        language = set_language(self.settings.default_language)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_language(language)
 
     def _refuse(self, error: HTTPException, has_token: bool) -> Response:
         """Turns a refusal of ``get_api_user`` into the answer of the MCP server.
@@ -234,23 +243,37 @@ def build_server(
     """
     api = api_app or create_app(settings)
     install_overrides(api)
+    limit_statements(api.state.engine)
     gateway = ApiGateway(api)
     server = MCPServer(
         "Tutti", instructions=INSTRUCTIONS, version=build_info().label, website_url=None
     )
+    # MCPServer sets the root logger to INFO, where httpx2 writes every request to the API with its
+    # query: names somebody searched for do not belong into the log of the container (#1081)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     register_tools(server, gateway)
     register_prompts(server)
+
+    def ask_database() -> None:
+        """Runs a query that needs nothing but a reachable database.
+
+        :raises sqlalchemy.exc.SQLAlchemyError: When the database cannot be reached.
+        """
+        with api.state.session_factory() as db:
+            db.execute(text("SELECT 1"))
 
     @server.custom_route(HEALTH_PATH, methods=["GET"])
     async def health(request: Request) -> Response:
         """Answers the health check of the container, with a look at the database.
 
+        The query runs in a thread: a database that hangs must not stop the event loop, and with
+        it the liveness probe and every other request.
+
         :param request: The request, without token.
         :return: 200 with ``ok``, 503 when the database cannot be reached.
         """
         try:
-            with api.state.session_factory() as db:
-                db.execute(text("SELECT 1"))
+            await anyio.to_thread.run_sync(ask_database)
         except Exception:  # noqa: BLE001 - any failure of the database means "not healthy"
             logger.exception("MCP health check: database not reachable")
             return JSONResponse({"status": "database unavailable"}, status_code=503)

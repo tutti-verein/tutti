@@ -2,25 +2,40 @@
 """Tests for the import assistant's upload and job queue: rights, upload, worker, recovery."""
 
 import io
+import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, delete, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.factories import add_member, make_group, make_score_set, make_user
+from tests.factories import add_member, forget_usage, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_score_files import make_pdf
+from tutti.background import stop_workers
 from tutti.config import Settings
-from tutti.models import Group, ImportJob, ImportJobStatus, Role, User
+from tutti.main import create_app
+from tutti.models import (
+    Group,
+    ImportJob,
+    ImportJobStatus,
+    ImportPart,
+    Instrument,
+    Piece,
+    Role,
+    ScoreSet,
+    User,
+)
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
-from tutti.modules.importer import service
+from tutti.modules.importer import confirm, service
+from tutti.modules.importer.confirm import ConfirmInput, PartInput
 from tutti.modules.importer.service import (
     MAX_ATTEMPTS,
     ImportWorker,
@@ -29,8 +44,8 @@ from tutti.modules.importer.service import (
     import_directory,
     requeue_stale,
     run_one,
-    stop_workers,
 )
+from tutti.modules.noten.folder import jobs as folder_jobs
 
 BASE = "/g/beispiel/admin/imports"
 
@@ -359,7 +374,7 @@ def test_two_workers_never_take_the_same_job(migrated_engine, settings: Settings
         group = make_group(setup, "wettlauf")
         user = make_user(setup, "Notenwart")
         queue(setup, settings, group, user)
-        group_id = group.id
+        group_id, user_id = group.id, user.id
     try:
         holder = factory()
         # Worker A is in the middle of taking the job: it holds the row lock
@@ -378,7 +393,85 @@ def test_two_workers_never_take_the_same_job(migrated_engine, settings: Settings
     finally:
         with factory() as cleanup:
             cleanup.delete(cleanup.get(Group, group_id))
-            cleanup.commit()
+            cleanup.execute(delete(User).where(User.id == user_id))
+            forget_usage(cleanup)
+
+
+# Sessions of this database that wait for a lock; other workers have databases of their own
+BLOCKED = (
+    "SELECT count(*) FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
+
+
+def test_confirming_twice_creates_one_score_set(
+    migrated_engine, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second one waits at the lock while the first cuts the PDF, then the import is gone.
+
+    Uses real commits on two connections, so it cleans up after itself.
+    """
+    factory = sessionmaker(bind=migrated_engine, expire_on_commit=False)
+    with factory() as setup:
+        group = make_group(setup, "doppelt")
+        user = make_user(setup, "Notenwart")
+        job = queue(setup, settings, group, user)
+        job.status, job.page_count = ImportJobStatus.DONE, 1
+        setup.commit()
+        group_id, job_id, user_id = group.id, job.id, user.id
+        stored = import_directory(settings.data_dir, group_id, job_id)
+        instrument_id = setup.scalar(select(Instrument.id).where(Instrument.name == "Trompete"))
+    assert list(stored.iterdir())
+    data = ConfirmInput(title="Doppelt bestätigt", parts=[PartInput(instrument_id, "1", [1])])
+    cutting, waiting = threading.Event(), threading.Event()
+    real = confirm.cut_pages
+
+    def slow(*args):  # noqa: ANN002, ANN202
+        cutting.set()
+        assert waiting.wait(timeout=10)
+        return real(*args)
+
+    monkeypatch.setattr(confirm, "cut_pages", slow)
+    results: list[object] = []
+
+    def run() -> None:
+        with factory() as db:
+            try:
+                results.append(
+                    confirm.confirm_import(db, settings, db.get_one(ImportJob, job_id), data)
+                )
+            except confirm.ConfirmError as error:
+                results.append(error)
+
+    try:
+        first, second = threading.Thread(target=run), threading.Thread(target=run)
+        first.start()
+        assert cutting.wait(timeout=10)
+        second.start()
+        with factory() as watcher:
+            for _attempt in range(200):
+                if watcher.scalar(text(BLOCKED)):
+                    break
+                time.sleep(0.05)
+        waiting.set()
+        first.join()
+        second.join()
+        # The second answer may be there first, the first one still completes the lineup
+        assert {type(result) for result in results} == {ScoreSet, confirm.ImportGoneError}
+        assert len(results) == 2
+        with factory() as check:
+            sets = select(func.count(ScoreSet.id)).where(ScoreSet.group_id == group_id)
+            assert check.scalar(sets) == 1
+            assert check.get(ImportJob, job_id) is None
+        assert not stored.exists() or not list(stored.iterdir())
+    finally:
+        waiting.set()
+        with factory() as cleanup:
+            cleanup.delete(cleanup.get(Group, group_id))
+            cleanup.flush()
+            cleanup.execute(delete(Piece).where(Piece.title == data.title))
+            cleanup.execute(delete(User).where(User.id == user_id))
+            forget_usage(cleanup)
 
 
 def test_worker_thread_processes_the_queue(
@@ -395,22 +488,24 @@ def test_worker_thread_processes_the_queue(
     )
 
     worker.start()
-    assert idle.wait(timeout=10), "the worker never reached an empty queue"
-    worker.stop()
+    try:
+        assert idle.wait(timeout=10), "the worker never reached an empty queue"
+    finally:
+        assert stop_workers([worker], timeout=10)
 
     assert reload(db_session, job).status == ImportJobStatus.DONE
 
 
-def test_worker_is_started_with_the_app_when_enabled(app: FastAPI, settings: Settings) -> None:
-    app.state.settings = settings.model_copy(
-        update={"import_worker": True, "import_poll_seconds": 0.05}
-    )
+def test_every_import_thread_is_named_by_the_module(settings: Settings) -> None:
+    """The module names as many threads as ``IMPORT_WORKER_THREADS`` says, not started yet."""
     importer = next(m for m in MODULES if m.key == "import")
 
-    stop = importer.start_workers(app)
+    workers = importer.workers(
+        sessionmaker(), settings.model_copy(update={"import_worker_threads": 3})
+    )
 
-    assert stop is not None
-    stop()
+    assert [worker.name for worker in workers] == ["import-worker"] * 3
+    assert not any(worker.healthy for worker in workers)
 
 
 class SlowJobs:
@@ -488,37 +583,119 @@ def test_stopping_workers_share_one_deadline(
     assert jobs.calls == 2
 
 
-def test_app_stops_its_workers_with_the_configured_timeout(
-    app: FastAPI, settings: Settings, monkeypatch: pytest.MonkeyPatch
+def test_app_stops_all_workers_together(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app.state.settings = settings.model_copy(
-        update={
-            "import_worker": True,
-            "import_poll_seconds": 0.05,
-            "import_stop_timeout_seconds": 7,
-        }
+    """Ending the web process costs one deadline and no worker takes new work meanwhile (#1096)."""
+    export, imports = SlowJobs(), SlowJobs()
+    monkeypatch.setattr(folder_jobs, "run_one", export)
+    monkeypatch.setattr(service, "run_one", imports)
+    app = create_app(
+        settings.model_copy(update={"import_worker": True, "import_stop_timeout_seconds": 1.0})
     )
-    timeouts = []
-    real_stop = service.stop_workers
 
-    def recording_stop(workers: list[ImportWorker], timeout: float) -> bool:
-        timeouts.append(timeout)
-        return real_stop(workers, timeout)
+    with TestClient(app):
+        assert export.wait_for(1) and imports.wait_for(1)
+        began = time.monotonic()
+        # The import ends while the export still holds up the stop
+        threading.Timer(0.3, imports.release.set).start()
+    elapsed = time.monotonic() - began
+    export.release.set()
 
-    monkeypatch.setattr(service, "stop_workers", recording_stop)
-    importer = next(m for m in MODULES if m.key == "import")
-
-    stop = importer.start_workers(app)
-    assert stop is not None
-    stop()
-
-    assert timeouts == [7]
+    # Less than one deadline each; the number of calls shows that nobody took new work
+    assert elapsed < 2.0
+    assert (imports.calls, export.calls) == (1, 1)
 
 
-def test_worker_stays_off_without_the_setting(app: FastAPI) -> None:
-    importer = next(m for m in MODULES if m.key == "import")
+def test_app_starts_no_module_worker_without_the_setting(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``IMPORT_WORKER=false`` leaves all module workers to another process and says so."""
+    before = {thread.name for thread in threading.enumerate()}
 
-    assert importer.start_workers(app) is None
+    with caplog.at_level(logging.WARNING, logger="tutti.main"), TestClient(create_app(settings)):
+        started = {thread.name for thread in threading.enumerate()} - before
+
+    assert not started & {"import-worker", "export-worker", "committee-reminders"}
+    assert "reminders" in caplog.text and "tutti.worker" in caplog.text
+
+
+def test_a_worker_that_was_replaced_does_not_write_its_result(
+    factory: sessionmaker[Session],
+    db_session: Session,
+    settings: Settings,
+    group: Group,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker that stood still for long leaves the job to its successor (#1096)."""
+    job = queue(db_session, settings, group, editor)
+
+    def slow(db: Session, conf: Settings, claimed: ImportJob) -> None:
+        """Lets another worker claim the job while this one works on it."""
+        claimed.attempts += 1
+        claimed.message = "Seite 2 von 9 gelesen"
+        db.commit()
+
+    monkeypatch.setattr(service, "process_job", slow)
+
+    assert run_one(factory, settings) is True
+
+    current = reload(db_session, job)
+    assert (current.status, current.message) == (ImportJobStatus.RUNNING, "Seite 2 von 9 gelesen")
+    assert current.finished_at is None
+
+
+def test_progress_of_a_replaced_worker_ends_its_work(
+    factory: sessionmaker[Session],
+    db_session: Session,
+    settings: Settings,
+    group: Group,
+    editor: User,
+) -> None:
+    """The next progress report notices the successor, so no page is overwritten."""
+    job = queue(db_session, settings, group, editor)
+    with factory() as db:
+        claimed = claim_next(db)
+        assert claimed is not None
+        db.execute(
+            update(ImportJob).values(attempts=2).execution_options(synchronize_session=False)
+        )
+        db.commit()
+
+        with pytest.raises(service.JobTakenOverError):
+            service.report(db, claimed, 50, "Seite 1 von 2 gelesen")
+
+    assert reload(db_session, job).progress == 0
+
+
+@pytest.mark.parametrize("step", [service.assign_parts, service.suggest_for])
+def test_a_replaced_worker_leaves_parts_and_suggestions_alone(
+    factory: sessionmaker[Session],
+    db_session: Session,
+    settings: Settings,
+    group: Group,
+    editor: User,
+    step: Callable[..., None],
+) -> None:
+    """The steps after the last progress report check the attempt as well."""
+    job = queue(db_session, settings, group, editor)
+    with factory() as db:
+        claimed = claim_next(db)
+        assert claimed is not None
+        db.execute(
+            update(ImportJob).values(attempts=2).execution_options(synchronize_session=False)
+        )
+        db.add(ImportPart(job_id=job.id, position=0, pages=[1], confidence=90, uncertain=False))
+        db.commit()
+        arguments = (db, settings, claimed) if step is service.assign_parts else (db, claimed)
+
+        with pytest.raises(service.JobTakenOverError):
+            step(*arguments)
+
+    stored = db_session.scalars(select(ImportPart).where(ImportPart.job_id == job.id)).all()
+    assert [part.confidence for part in stored] == [90]
+    assert reload(db_session, job).suggested_title is None
 
 
 # --- the API ---------------------------------------------------------------------------------
@@ -541,7 +718,7 @@ def test_api_upload_list_get_and_delete(
         base, files=[("files", ("a.pdf", make_pdf(2), "application/pdf"))], headers=headers
     )
     job_id = created.json()[0]["id"]
-    listed = client.get(base, headers=headers).json()
+    listed = client.get(base, headers=headers).json()["items"]
     single = client.get(f"{base}/{job_id}", headers=headers).json()
     refused = client.post(
         base, files=[("files", ("x.pdf", b"no", "application/pdf"))], headers=headers
@@ -551,8 +728,8 @@ def test_api_upload_list_get_and_delete(
     assert created.status_code == 201
     assert (single["status"], single["page_count"], single["progress"]) == ("queued", 2, 0)
     assert [j["id"] for j in listed] == [job_id]
-    assert refused.status_code == 400
-    assert deleted.status_code == 204 and client.get(base, headers=headers).json() == []
+    assert refused.status_code == 422
+    assert deleted.status_code == 204 and client.get(base, headers=headers).json()["items"] == []
 
 
 # --- target score set (#165) ---------------------------------------------------------------

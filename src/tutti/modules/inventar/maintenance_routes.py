@@ -31,7 +31,7 @@ from tutti.models import InventoryMaintenance, MaintenanceKind, MaintenanceStatu
 from tutti.modules.inventar.access import WRITE, InventoryWriteAccess
 from tutti.modules.inventar.damage import open_reports
 from tutti.modules.inventar.field_values import find_option
-from tutti.modules.inventar.forms import form_day, form_field
+from tutti.modules.inventar.forms import form_day, form_errors
 from tutti.modules.inventar.item_routes import AreaByPath, ItemByPath, item_path
 from tutti.modules.inventar.maintenance import (
     DUE_SOON_DAYS,
@@ -100,13 +100,13 @@ def read_maintenance_form(form: MaintenanceForm) -> MaintenanceValues:
         kind=kind,
         status=record_status,
         description=form.description,
-        reported_on=form_day(form.reported_on, "reported_on", _("Gemeldet am")),
-        done_on=form_day(form.done_on, "done_on", _("Erledigt am")),
+        reported_on=form_day(form.reported_on, "reported_on"),
+        done_on=form_day(form.done_on, "done_on"),
         result=form.result,
         provider=form.provider,
         invoice_number=form.invoice_number,
         cost=cost,
-        next_due_on=form_day(form.next_due_on, "next_due_on", _("Nächste Prüfung")),
+        next_due_on=form_day(form.next_due_on, "next_due_on"),
         note=form.note,
         check_kind=form.check_kind,
     )
@@ -198,7 +198,6 @@ def render_form(
     :param error: Error to show at its field, or above the form.
     :return: Rendered form.
     """
-    field = form_field(error) if error else ""
     kinds = record_kinds(visible.item)
     chosen = values.check_kind.strip()
     return templates.TemplateResponse(
@@ -220,8 +219,7 @@ def render_form(
             + ([chosen] if chosen and find_option(kinds, chosen) is None else []),
             "today": today(),
             "item_path": item_path(ctx, area, visible.item.id),
-            "errors": {field: str(error)} if error and field else {},
-            "error": str(error) if error and not field else None,
+            "errors": form_errors(error),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )

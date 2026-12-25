@@ -186,7 +186,7 @@ def test_an_item_links_several_projects_and_the_answer_lists_them(
     )
     listed = client.get(f"{API}/items/{item.id}/links", headers=maintainer).json()
 
-    assert again.status_code == 422
+    assert again.status_code == 409
     assert sorted(entry["label"] for entry in listed) == ["Jugendlager", "Sommerfest"]
     assert all(entry["visible"] and not entry["gone"] for entry in listed)
 
@@ -496,10 +496,10 @@ def test_a_deleted_project_stays_as_a_link_that_is_gone(
         assert entry["gone"] is True and entry["label"] == "Sommerfest"
         assert entry["status"] is None and entry["path"] is None
     assert state.status_code == 200 and state.json()["gone"] and state.json()["stand"] is None
-    assert adopt.status_code == 422
+    assert adopt.status_code == 409
 
 
-def test_taking_over_before_the_meeting_runs_is_422(
+def test_taking_over_before_the_meeting_runs_is_refused(
     client: TestClient, db_session: Session, group: Group, maintainer: dict[str, str]
 ) -> None:
     """The API takes the state over only while the meeting runs or is in review, like the page."""
@@ -512,7 +512,7 @@ def test_taking_over_before_the_meeting_runs_is_422(
         f"{API}/items/{item.id}/links/{created['id']}/status/adopt", headers=maintainer, json={}
     )
 
-    assert adopt.status_code == 422
+    assert adopt.status_code == 409
     assert db_session.get(CommitteeItem, item.id).result in (None, "")
 
 

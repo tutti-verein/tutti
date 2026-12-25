@@ -58,7 +58,7 @@ def test_several_roles_follow_the_order_of_the_role_editor(db_session: Session) 
         Role.EDITOR,
         extra_roles=("inventar", "board"),
     )
-    own = GroupRole(group_id=group.id, name="Kassier")
+    own = GroupRole(group_id=group.id, name="Zeugwart")
     db_session.add(own)
     membership.roles.append(own)
     db_session.commit()
@@ -67,7 +67,7 @@ def test_several_roles_follow_the_order_of_the_role_editor(db_session: Session) 
         "Vorstand",
         "Notenwart",
         "Inventarwart",
-        "Kassier",
+        "Zeugwart",
     ]
 
 

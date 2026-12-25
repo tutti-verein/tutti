@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the history of a person of the member records (#1245).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "%(name)s ab %(start)s"
+msgstr "%(name)s from %(start)s"
+
+msgid "%(name)s ab %(start)s bis %(end)s"
+msgstr "%(name)s from %(start)s to %(end)s"
+
+msgid "eigener Betrag"
+msgstr "own amount"
+
+msgid "Noch keine Angaben zur Mitgliedschaft eingetragen."
+msgstr "No membership details entered yet."

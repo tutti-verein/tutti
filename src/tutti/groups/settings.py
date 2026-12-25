@@ -23,9 +23,10 @@ from tutti.groups.design import (
     store_logo,
 )
 from tutti.i18n import N_, _
+from tutti.input_limits import check_text
 from tutti.models import Group, QuotaMetric, User
 from tutti.models.base import utc_now
-from tutti.modules import MODULES, switch_modules
+from tutti.modules import MODULES, ModuleSpec, switch_modules
 from tutti.print_design import ensure_print_logo, print_failed_name, print_logo_name
 from tutti.quotas.entitlements import entitlements_for
 from tutti.quotas.reconcile import refresh_storage
@@ -40,6 +41,15 @@ NOT_A_MODULE = N_("Unbekanntes Modul.")
 class GroupSettingsError(ValueError):
     """A setting of the group was refused; ``str()`` is the message for the user."""
 
+    def __init__(self, message: str, field: str) -> None:
+        """Stores the message and the field.
+
+        :param message: Text for the user, translated.
+        :param field: Name of the refused setting in the API.
+        """
+        super().__init__(message)
+        self.field = field
+
 
 def save_group_settings(
     group: Group, name: str, print_primary_color: str, print_accent_color: str, print_font: str
@@ -52,12 +62,19 @@ def save_group_settings(
     :param print_accent_color: Accent color as ``#rrggbb``.
     :param print_font: Key of ``PRINT_FONTS``.
     :raises GroupSettingsError: for an empty name, a color that is no ``#rrggbb``, an unknown font.
+    :raises InputLimitError: for a new name that is too long.
     """
-    colors_are_valid = HEX_COLOR.fullmatch(print_primary_color) and HEX_COLOR.fullmatch(
-        print_accent_color
-    )
-    if not colors_are_valid or print_font not in PRINT_FONTS or not name.strip():
-        raise GroupSettingsError(_(CHECK_INPUT))
+    check_text("name", _("Name"), name, stored=group.name)
+    valid = {
+        "name": bool(name.strip()),
+        "print_primary_color": HEX_COLOR.fullmatch(print_primary_color) is not None,
+        "print_accent_color": HEX_COLOR.fullmatch(print_accent_color) is not None,
+        "print_font": print_font in PRINT_FONTS,
+    }
+    if not valid["name"]:
+        raise GroupSettingsError(_("Bitte einen Namen angeben."), "name")
+    if refused := next((field for field, is_valid in valid.items() if not is_valid), None):
+        raise GroupSettingsError(_(CHECK_INPUT), refused)
     group.name = name.strip()
     group.print_primary_color = print_primary_color
     group.print_accent_color = print_accent_color
@@ -79,23 +96,51 @@ def save_modules(
     :param keys: Keys of the modules that are on afterwards, nothing is a valid choice.
     :param strict: Raise for an unknown key instead of ignoring it (a form cannot send one).
     :return: The keys newly asked for that the quota profile does not include, now off. A module
-        that is already on and no longer included is kept off silently, as the web form does.
+        that is already on and no longer included goes off silently, as the web form does, but only
+        once no partner group needs it any more.
     :raises GroupSettingsError: for an unknown key when ``strict``.
+    :raises ModuleTakenError: when another group of the account leads a module that runs in one
+        group only (``tutti.modules.leading``).
+    :raises GroupMovedError: when the group has just moved to another account.
+    :raises ModuleNeededError: when a module the profile includes may not go off right now, e.g. the
+        inventory while a partner group has issued something of it (#1110).
     """
     chosen = set(keys)
     known = {module.key for module in MODULES}
     if strict and not chosen <= known:
-        raise GroupSettingsError(_(NOT_A_MODULE))
+        raise GroupSettingsError(_(NOT_A_MODULE), "modules")
     included = entitlements_for(settings).limits_for(db, group.account_id).modules
     refused = sorted(
         key
         for key in chosen & known - set(group.enabled_modules)
         if included is not None and key not in included
     )
+    dropped: set[str] = set()
     if included is not None:
+        # Nobody chose to switch off what the profile dropped, so it stays on while a partner group
+        # needs it instead of refusing every other change (#1110)
+        dropped = set(group.enabled_modules) - included
         chosen &= included
-    switch_modules(db, group, chosen)
+    switch_modules(db, group, chosen, keep_needed=dropped)
     return refused
+
+
+def dropped_modules(settings: Settings, db: DbSession, group: Group) -> list[ModuleSpec]:
+    """Lists the modules that are on although the quota profile no longer includes them (#1110).
+
+    :param settings: Settings of the app, they decide about the quota profile.
+    :param db: Database session.
+    :param group: The group.
+    :return: The modules; right after ``save_modules`` those a partner group still needs.
+    """
+    included = entitlements_for(settings).limits_for(db, group.account_id).modules
+    if included is None:
+        return []
+    return [
+        module
+        for module in MODULES
+        if module.key in group.enabled_modules and module.key not in included
+    ]
 
 
 def _delete_logo_files(store: FileStore, group: Group, logo_path: str | None) -> None:
@@ -130,7 +175,7 @@ def replace_logo(
     :raises QuotaExceededError: when the storage of the account is full.
     :raises RejectedUploadError: when the file is too large or no supported image.
     """
-    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE, group.id)
     store = file_store(settings)
     logo_name = store_logo(upload, store, str(group.id))
     previous_logo = group.logo_path
@@ -181,7 +226,7 @@ def replace_heading_font(
     :raises QuotaExceededError: when the storage of the account is full.
     :raises RejectedUploadError: when the file is no usable font.
     """
-    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE, group.id)
     store = file_store(settings)
     stored = store_heading_font(upload, store, str(group.id), filename or "")
     previous_font = group.print_heading_font_path

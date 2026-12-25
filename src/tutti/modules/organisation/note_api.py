@@ -16,11 +16,11 @@ from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import PlanningNote, PlanningProject
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
@@ -40,7 +40,7 @@ from tutti.modules.organisation.service import MAX_NAME, PlanningError
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class ProjectNoteOut(BaseModel):
+class ProjectNoteOut(ResponseModel):
     """A note of a project."""
 
     id: uuid.UUID
@@ -56,7 +56,7 @@ class ProjectNoteOut(BaseModel):
     updated_at: datetime
 
 
-class ProjectNoteInput(BaseModel):
+class ProjectNoteInput(RequestModel):
     """A new note."""
 
     title: str = Field(min_length=1, max_length=MAX_NAME)
@@ -65,16 +65,16 @@ class ProjectNoteInput(BaseModel):
     package_id: uuid.UUID | None = Field(None, description="Work package of the same project")
 
 
-class ProjectNotePatch(BaseModel):
+class ProjectNotePatch(RequestModel):
     """Changes to a note; only the fields sent change."""
 
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     body: str | None = Field(None, max_length=MAX_TEXT)
-    noted_on: date | None = None
+    noted_on: Omittable[date] = None
     package_id: uuid.UUID | None = None
 
 
-class ReviewOut(BaseModel):
+class ReviewOut(ResponseModel):
     """The review of a project."""
 
     project_id: uuid.UUID
@@ -83,7 +83,7 @@ class ReviewOut(BaseModel):
     updated_by_name: str | None = Field(description="Who wrote it last")
 
 
-class ReviewInput(BaseModel):
+class ReviewInput(RequestModel):
     """The review of a project; an empty text removes it."""
 
     text: str | None = Field(None, max_length=MAX_TEXT)
@@ -202,15 +202,10 @@ def update_note_api(
     :raises HTTPException: 422 for a value that breaks a rule or an emptied title.
     """
     sent = body.model_fields_set
-    if "title" in sent and body.title is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Das Feld {field} braucht einen Wert.").format(field="title"),
-        )
     values = NoteValues(
         title=body.title if "title" in sent else note.title,  # type: ignore[arg-type]
         body=body.body if "body" in sent else note.body,
-        noted_on=body.noted_on if "noted_on" in sent and body.noted_on else note.noted_on,
+        noted_on=body.noted_on if "noted_on" in sent else note.noted_on,
         package_id=body.package_id if "package_id" in sent else note.package_id,
     )
     try:

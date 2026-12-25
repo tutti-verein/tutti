@@ -21,8 +21,9 @@ from tests.factories import (
 )
 from tests.helpers import log_in
 from tutti.config import Settings
+from tutti.groups.table_export import safe_cell
 from tutti.models import Group, Role, SetlistEntryKind, User
-from tutti.modules.noten.setlists.export import gema_csv, safe_cell
+from tutti.modules.noten.setlists.export import gema_csv
 from tutti.modules.noten.setlists.service import SetlistRow, mark_played
 
 
@@ -90,7 +91,6 @@ def test_columns_order_and_umlauts(
 def test_cells_that_look_like_formulas_are_neutralized(start: str) -> None:
     assert safe_cell(f"{start}SUM(A1)") == f"'{start}SUM(A1)"
     assert safe_cell("Normaler Titel") == "Normaler Titel"
-    assert safe_cell(None) == ""
 
 
 def test_injection_in_every_text_column() -> None:

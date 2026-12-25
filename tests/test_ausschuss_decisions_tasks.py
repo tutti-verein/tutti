@@ -24,6 +24,7 @@ from tests.factories import (
     make_rubric,
     make_user,
 )
+from tests.race_helpers import wait_for_locks
 from tutti.models import (
     CommitteeDecision,
     CommitteeMeeting,
@@ -410,8 +411,7 @@ def test_numbered_decisions_of_two_meetings_closed_at_once_are_consecutive(
             )
             thread = threading.Thread(target=second_closing)
             thread.start()
-            thread.join(timeout=1.0)
-            assert thread.is_alive()  # waits for the lock of the first session
+            wait_for_locks(factory, thread)  # waits for the lock of the first session
             first.commit()
         thread.join(timeout=15)
         assert not thread.is_alive()
@@ -518,7 +518,7 @@ def test_assignee_must_be_a_member_of_the_group(
             TaskValues(title="x", assignees=(AssigneeValues(Person(membership_id=stranger.id)),)),
         )
 
-    assert raised.value.field == "assignees"
+    assert raised.value.field == "assignees.0.membership_id"
 
 
 def test_task_status_and_deleting(db_session: Session, group: Group) -> None:
@@ -688,7 +688,7 @@ def test_a_seat_of_another_group_is_refused(
             TaskValues(title="x", assignees=(AssigneeValues(seat_id=seat.id),)),
         )
 
-    assert raised.value.field == "assignees"
+    assert raised.value.field == "assignees.0.seat_id"
 
 
 def test_lists_filter_by_status_overdue_person_and_meeting(
@@ -715,7 +715,7 @@ def test_lists_filter_by_status_overdue_person_and_meeting(
         second,
         TaskValues(
             title="Später",
-            due_on=date(2999, 1, 1),
+            due_on=date(2099, 1, 1),
             assignees=(AssigneeValues(Person(name="Ben")),),
         ),
     )

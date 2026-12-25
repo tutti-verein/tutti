@@ -190,6 +190,8 @@ class RequestMetricsMiddleware:
         incoming = headers.get(REQUEST_ID_HEADER.encode(), b"").decode("latin-1")
         request_id = incoming if VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
+        # For the answer to a crash, which is written outside of this middleware
+        scope["request_id"] = request_id
         started = time.perf_counter()
         status_code = 500
 

@@ -10,7 +10,7 @@ decide what a list shows (``lists.py``). An unknown kind answers 404. The fixed 
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 
@@ -57,7 +57,7 @@ def _table(
     :param first: First day of the period (ISO), for birthdays and anniversaries.
     :param last: Last day of the period (ISO).
     :return: The table.
-    :raises HTTPException: 404 for an unknown kind or sort.
+    :raises HTTPException: 404 for an unknown kind, 422 for a period out of reach.
     """
     try:
         return lists.build_list(
@@ -77,6 +77,8 @@ def _table(
             parse_day(last),
         )
     except service.RegisterPersonError as error:
+        if error.status == 422:
+            raise HTTPException(422, str(error)) from error
         raise not_found() from error
 
 
@@ -131,7 +133,7 @@ def list_csv(
     :param first: First day of the period (ISO).
     :param last: Last day of the period (ISO).
     :return: The CSV (semicolon, UTF-8 with byte order mark).
-    :raises HTTPException: 404 for an unknown kind.
+    :raises HTTPException: 404 for an unknown kind, 422 for a period out of reach.
     """
     table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
     return Response(
@@ -171,7 +173,7 @@ def list_pdf(
     :param first: First day of the period (ISO).
     :param last: Last day of the period (ISO).
     :return: The PDF.
-    :raises HTTPException: 404 for an unknown kind.
+    :raises HTTPException: 404 for an unknown kind, 422 for a period out of reach.
     """
     table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
     sheet = load_sheet(ctx.group, file_store(request.app.state.settings), table)
@@ -212,7 +214,7 @@ def list_page(
     :param first: First day of the period (ISO).
     :param last: Last day of the period (ISO).
     :return: The page.
-    :raises HTTPException: 404 for an unknown kind.
+    :raises HTTPException: 404 for an unknown kind, 422 for a period out of reach.
     """
     table = _table(db, ctx, list_kind, q, status, area, function, instrument, on, first, last)
     chosen = {

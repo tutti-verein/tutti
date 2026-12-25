@@ -10,6 +10,10 @@ come from the register, never from the copy stored with the helper:
   (``Sharing.CLUB`` or ``Sharing.ASSOCIATION``); contacts that are for the board only stay out.
 - With the module off the helper shows the values stored with it, the link stays in the data.
 
+Seeing who is in the register and choosing somebody from it needs ``mitglieder.lesen`` besides
+``organisation.helfer`` (#1113), the callers ask ``may_choose``; removing a link and reading a
+linked helper does not. People who left, died or whose data was erased are never offered.
+
 The module reads the register through its models only, it does not call the logic of the
 module. Register people are scoped by the account of the group, so a person of another club is
 never found: such an id raises ``PlanningError`` like any unknown value.
@@ -19,26 +23,40 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
-from tutti.i18n import _
+from tutti.access import GroupContext
+from tutti.change_seq import lock_groups
+from tutti.clock import today
+from tutti.error_codes import coded
+from tutti.i18n import N_, _
 from tutti.models import (
     ContactKind,
     Group,
     PlanningPerson,
     RegisterContact,
     RegisterPerson,
+    RegisterStatusPeriod,
+    RegisterValue,
     Sharing,
+    StatusMeaning,
+    ValueKind,
 )
+from tutti.modules.organisation.duplicates import refuse_duplicate
 from tutti.modules.organisation.service import PlanningError
 
 # Key of the register module in ``Group.enabled_modules``
 REGISTER_MODULE = "mitglieder"
+# Right to read the register, needed besides ``organisation.helfer`` to choose somebody from it
+REGISTER_READ = "mitglieder.lesen"
+# Meaning of the running statuses after which nobody is offered as a helper, whatever else runs
+LEFT = (StatusMeaning.LEFT, StatusMeaning.DECEASED)
 # Contacts a helper may show: the club may see them
 SHAREABLE = (Sharing.CLUB, Sharing.ASSOCIATION)
 PHONE_KINDS = (ContactKind.MOBILE, ContactKind.PHONE)
 MAX_PERSON_NAME = 100
+UNKNOWN_PERSON = N_("Diese Person steht nicht in der Mitgliederkartei oder ist ausgetreten.")
 
 
 @dataclass(frozen=True)
@@ -72,6 +90,40 @@ def active(group: Group) -> bool:
     :return: ``True`` when the module "Mitgliederverwaltung" is on.
     """
     return REGISTER_MODULE in (group.enabled_modules or [])
+
+
+def may_choose(ctx: GroupContext) -> bool:
+    """Tells whether somebody may see the names of the register and choose from them (#1113).
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :return: ``True`` with ``mitglieder.lesen``.
+    """
+    return ctx.can(REGISTER_READ)
+
+
+def _present(group: Group) -> Select[tuple[RegisterPerson]]:
+    """Selects the people of the register who can become a helper.
+
+    :param group: The group, its account is the club.
+    :return: Statement without those who left, died or whose data was erased.
+    """
+    day = today()
+    gone = (
+        select(RegisterStatusPeriod.person_id)
+        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+        .where(
+            RegisterValue.account_id == group.account_id,
+            RegisterValue.kind == ValueKind.STATUS,
+            RegisterValue.meaning.in_(LEFT),
+            or_(RegisterStatusPeriod.valid_from.is_(None), RegisterStatusPeriod.valid_from <= day),
+            or_(RegisterStatusPeriod.valid_to.is_(None), RegisterStatusPeriod.valid_to >= day),
+        )
+    )
+    return select(RegisterPerson).where(
+        RegisterPerson.account_id == group.account_id,
+        RegisterPerson.erased_on.is_(None),
+        RegisterPerson.id.not_in(gone),
+    )
 
 
 def _contacts(db: Session, register_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, str]]:
@@ -159,9 +211,7 @@ def candidates(db: Session, group: Group) -> list[tuple[uuid.UUID, str]]:
         return []
     linked = _linked(db, group)
     people = db.scalars(
-        select(RegisterPerson)
-        .where(RegisterPerson.account_id == group.account_id)
-        .order_by(RegisterPerson.last_name, RegisterPerson.first_name)
+        _present(group).order_by(RegisterPerson.last_name, RegisterPerson.first_name)
     )
     return [(person.id, _name(person)) for person in people if person.id not in linked]
 
@@ -197,9 +247,7 @@ def suggestions(db: Session, group: Group) -> list[tuple[PlanningPerson, uuid.UU
         return []
     taken = _linked(db, group)
     by_name: dict[str, list[RegisterPerson]] = {}
-    for person in db.scalars(
-        select(RegisterPerson).where(RegisterPerson.account_id == group.account_id)
-    ):
+    for person in db.scalars(_present(group)):
         if person.id not in taken:
             by_name.setdefault(_key(person.first_name, person.last_name), []).append(person)
     helpers = db.scalars(
@@ -226,13 +274,15 @@ def _register_person(db: Session, group: Group, register_id: uuid.UUID) -> Regis
     :param group: The group.
     :param register_id: Id of the register person.
     :return: The person.
-    :raises PlanningError: when the module is off or the person is not of this club.
+    :raises PlanningError: when the module is off, the person is not of this club or has left.
     """
-    person = db.get(RegisterPerson, register_id) if active(group) else None
-    if person is None or person.account_id != group.account_id:
-        raise PlanningError(
-            _("Diese Person steht nicht in der Mitgliederkartei."), "register_person_id"
-        )
+    person = (
+        db.scalar(_present(group).where(RegisterPerson.id == register_id))
+        if active(group)
+        else None
+    )
+    if person is None:
+        raise PlanningError(_(UNKNOWN_PERSON), "register_person_id")
     return person
 
 
@@ -246,20 +296,29 @@ def link(db: Session, group: Group, helper: PlanningPerson, register_id: uuid.UU
     :raises PlanningError: for an unknown person, one already linked to another helper of the
         group, or a helper that is linked to a member already.
     """
+    # Before the helper is written, as ``add_people`` does: the other way round both would wait
+    lock_groups(db, [group.id])
     if register_id is None:
         helper.register_person_id = None
         return
     if helper.register_person_id == register_id:
         return
     if helper.membership_id is not None:
-        raise PlanningError(_("Mitglieder der Gruppe sind schon verknüpft."), "register_person_id")
-    _register_person(db, group, register_id)
-    if register_id in _linked(db, group):
-        raise PlanningError(
-            _("Diese Person ist schon als Helfer eingetragen."), "register_person_id"
+        raise coded(
+            PlanningError(_("Mitglieder der Gruppe sind schon verknüpft."), "register_person_id"),
+            "already_exists",
         )
-    helper.register_person_id = register_id
-    db.flush()
+    _register_person(db, group, register_id)
+    taken = coded(
+        PlanningError(_("Diese Person ist schon als Helfer eingetragen."), "register_person_id"),
+        "already_exists",
+    )
+    if register_id in _linked(db, group):
+        raise taken
+    with refuse_duplicate(db, taken):
+        helper.register_person_id = register_id
+        # Whoever links the card decides whose it is, not the membership it had before (#1152)
+        helper.former_register_person_id = None
 
 
 def add_people(
@@ -280,6 +339,8 @@ def add_people(
     :return: The new helpers, flushed.
     :raises PlanningError: for a person of another club or while the module is off.
     """
+    # People added by somebody else at the same moment have to be seen, they are skipped
+    lock_groups(db, [group.id])
     taken = _linked(db, group)
     created = []
     for register_id in dict.fromkeys(register_ids):

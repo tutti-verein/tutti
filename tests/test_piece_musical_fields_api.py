@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import (
     add_member,
     add_piece_entry,
@@ -29,8 +29,9 @@ from tests.factories import (
 from tests.test_accounts import build_world, exported_archive
 from tests.test_mcp_server import call_tool, mcp_client, member, payload, token
 from tutti.config import Settings
-from tutti.groups.account_import import import_archive, musical_fields
+from tutti.groups.account_import import import_archive
 from tutti.models import Group, Role, ScoreSet, User
+from tutti.modules.noten.transfer import musical_fields
 
 BASE = "/api/v1/g/beispiel"
 
@@ -153,9 +154,9 @@ def test_invalid_values_are_refused_with_422(
     score_set = make_score_set(db_session, group, "Marsch")
 
     created = client.post(f"{BASE}/scores", json={"title": "Neu", **bad}, headers=headers)
-    updated = client.put(
-        f"{BASE}/scores/{score_set.id}", json={"title": "Marsch", **bad}, headers=headers
-    )
+    url = f"{BASE}/scores/{score_set.id}"
+    version = seen(client, url, headers)
+    updated = client.put(url, json={"title": "Marsch", **version, **bad}, headers=headers)
 
     assert created.status_code == 422
     assert updated.status_code == 422
@@ -174,8 +175,9 @@ def test_update_without_the_fields_keeps_them(
         headers=headers,
     ).json()["id"]
 
+    url = f"{BASE}/scores/{score_set_id}"
     updated = client.put(
-        f"{BASE}/scores/{score_set_id}", json={"title": "Marsch neu"}, headers=headers
+        url, json={"title": "Marsch neu", **seen(client, url, headers)}, headers=headers
     )
 
     piece = updated.json()["piece"]
@@ -198,9 +200,16 @@ def test_update_with_null_clears_the_fields(
         headers=headers,
     ).json()["id"]
 
+    url = f"{BASE}/scores/{score_set_id}"
     updated = client.put(
-        f"{BASE}/scores/{score_set_id}",
-        json={"title": "Marsch", "tempo_bpm": None, "time_signature": None, "musical_key": None},
+        url,
+        json={
+            "title": "Marsch",
+            "tempo_bpm": None,
+            "time_signature": None,
+            "musical_key": None,
+            **seen(client, url, headers),
+        },
         headers=headers,
     )
 
@@ -218,9 +227,15 @@ def test_update_changes_the_fields(
         f"{BASE}/scores", json={"title": "Marsch", "tempo_bpm": 100}, headers=headers
     ).json()["id"]
 
+    url = f"{BASE}/scores/{score_set_id}"
     updated = client.put(
-        f"{BASE}/scores/{score_set_id}",
-        json={"title": "Marsch", "tempo_bpm": 140, "musical_key": "Am"},
+        url,
+        json={
+            "title": "Marsch",
+            "tempo_bpm": 140,
+            "musical_key": "Am",
+            **seen(client, url, headers),
+        },
         headers=headers,
     )
 
@@ -316,6 +331,20 @@ def test_import_of_an_export_without_the_fields_leaves_them_empty(
     piece = piece_of_import(db_session, account.id)
     assert notes == []
     assert (piece.tempo_bpm, piece.time_signature, piece.musical_key) == (None, None, None)
+
+
+def test_import_stores_every_tag_once(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """Older exports can have duplicate tags; they arrive as the form would store them (#1312)."""
+    piece = {"title": "Marsch", "tags": ["Polka", " Fest", "Polka", ""]}
+    archive = archive_with_piece(tmp_path / "doppelt.zip", piece)
+
+    account, notes = import_archive(db_session, settings, archive, [make_user(db_session)])
+    db_session.flush()
+
+    assert notes == []
+    assert piece_of_import(db_session, account.id).tags == ["Fest", "Polka"]
 
 
 def test_import_drops_invalid_values_with_a_note_and_keeps_the_piece(

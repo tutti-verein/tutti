@@ -3,10 +3,11 @@
    with quick buttons, finishing and retiring missing items. The target of a stock is what should be in the store,
    ``issued_out`` names its units out beside it (#483). #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import refusals %}
+{% set page_title = scope %}
 {% from "_back.html" import back_link %}
 
 {% block content %}
-{% set has_stock = count.entries|rejectattr("single")|list|length > 0 %}
 {{ back_link(list_path, _("Inventur")) }}
 <div class="nw-page-head">
   <div>
@@ -16,7 +17,7 @@
   </div>
 </div>
 
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{{ refusals({"form": error}) }}
 
 <section class="nw-section nw-card" aria-labelledby="count-progress-heading">
   <h2 id="count-progress-heading" class="h5">{{ _("Fortschritt") }}</h2>
@@ -66,9 +67,9 @@
             {% if item_paths.get(entry.id) %}<a href="{{ item_paths[entry.id] }}">{{ entry.number }} · {{ entry.name }}</a>{% else %}{{ entry.number }} · {{ entry.name }}{% endif %}
           </strong>
           <small>
-            {% if entry.expected_quantity == 0 %}{{ _("nicht auf der Liste") }}
+            {% if not entry.listed %}{{ _("nicht auf der Liste") }}
             {%- elif entry.single %}{{ _("Einzelstück") }}
-            {%- else %}{{ _("Soll: %(quantity)s %(unit)s", quantity=entry.expected_quantity, unit=entry.unit|unit_label) }}{% endif %}
+            {%- else %}{{ _("Soll: %(quantity)s %(unit)s", quantity=targets[entry.id], unit=entry.unit|unit_label) }}{% endif %}
             {%- if checked and not entry.single %} · {{ _("gezählt: %(quantity)s %(unit)s", quantity=entry.counted_quantity, unit=entry.unit|unit_label) }}{% endif %}
             {%- if issued_out.get(entry.id) %} · {{ issued_out[entry.id] }}{% endif %}
           </small>
@@ -109,6 +110,20 @@
     </li>
     {% endfor %}
   </ul>
+  {% if pages > 1 %}
+  {% set query = "?" ~ ("show=" ~ shown ~ "&" if shown != "all" else "") ~ "page=" %}
+  <nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+    {% if page > 1 %}
+    <a class="btn btn-outline-secondary" href="{{ base }}{{ query }}1" aria-label="{{ _("Erste Seite") }}"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+    <a class="btn btn-outline-secondary" href="{{ base }}{{ query }}{{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
+    {% endif %}
+    <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
+    {% if page < pages %}
+    <a class="btn btn-outline-secondary" href="{{ base }}{{ query }}{{ page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    <a class="btn btn-outline-secondary" href="{{ base }}{{ query }}{{ pages }}" aria-label="{{ _("Letzte Seite") }}"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+    {% endif %}
+  </nav>
+  {% endif %}
   {% else %}
   <div class="nw-empty"><i class="bi bi-clipboard" aria-hidden="true"></i><p>{{ _("Keine Gegenstände in dieser Ansicht.") }}</p></div>
   {% endif %}
@@ -157,9 +172,9 @@
   <div class="nw-card">
     <h2 id="count-finish-heading" class="h5">{{ _("Abschließen") }}</h2>
     <p>{{ _("Beim Abschließen gehen die Ergebnisse an die Gegenstände (zuletzt geprüft, Zustand). Nicht geprüfte Einträge bleiben unverändert.") }}</p>
-    <form method="post" action="{{ base }}/finish">
+    <form method="post" action="{{ base }}/finish" data-nw-no-retry>
       {% include "_csrf.html" %}
-      {% if has_stock %}
+      {% if summary.stocks %}
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="adopt-quantities" name="adopt_quantities" value="true">
         <label class="form-check-label" for="adopt-quantities">{{ _("Gezählte Mengen in den Bestand übernehmen") }}</label>
@@ -177,7 +192,7 @@
 </section>
 {% elif missing %}
 <section class="nw-section" aria-labelledby="count-retire-heading">
-  <form method="post" action="{{ base }}/retire" class="nw-card">
+  <form method="post" action="{{ base }}/retire" class="nw-card" data-nw-no-retry>
     {% include "_csrf.html" %}
     <h2 id="count-retire-heading" class="h5">{{ _("Fehlende Gegenstände aussondern") }}</h2>
     {# The reason is stored as key and day (retire_reason.missing_reason), the page writes it #}

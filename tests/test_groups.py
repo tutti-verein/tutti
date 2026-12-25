@@ -315,8 +315,8 @@ def test_duplicate_instrument_and_synonym_are_rejected(
         f"/g/beispiel/admin/instruments/{instrument.id}/synonyms", data={"synonym": "FLUGELHORN"}
     )
 
-    assert duplicate_name.status_code == 400
-    assert duplicate_synonym.status_code == 400
+    assert duplicate_name.status_code == 409
+    assert duplicate_synonym.status_code == 409
 
 
 def test_instrument_in_use_cannot_be_deleted(
@@ -335,7 +335,7 @@ def test_instrument_in_use_cannot_be_deleted(
 
     response = client.post(f"/admin/instruments/{instrument.id}/delete")
 
-    assert response.status_code == 400
+    assert response.status_code == 409
     assert "noch verwendet" in response.text
     assert db_session.get(Instrument, instrument.id) is not None
 

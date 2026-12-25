@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_task, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import Group, ObjectEvent, PlanningProject, ProjectStatus, Role, TaskStatus
@@ -158,7 +158,7 @@ def test_editor_opens_history_part(db_session: Session, group: Group, client: Te
     """The history part of a project answers 200 for an editor."""
     project = make_project(db_session, group)
 
-    assert client.get(f"{BASE}/{project.id}/history").status_code == 200
+    assert client.get(f"{BASE}/{project.id}/history", headers=HTMX).status_code == 200
 
 
 # --- Web: create, edit ------------------------------------------------------------------------
@@ -502,7 +502,7 @@ def test_api_list_shows_progress_and_next_milestone(
     response = client.get(API, headers=bearer(idp.token()))
 
     assert response.status_code == 200
-    (row,) = response.json()
+    (row,) = response.json()["items"]
     assert row["progress"] == {"done": 1, "open": 1, "total": 2, "percent": 50}
     assert row["next_milestone"]["name"] == "Anmeldeschluss"
     assert row["next_milestone"]["due_on"] == due.isoformat()
@@ -646,7 +646,7 @@ def test_api_project_of_another_group_answers_404(
     assert client.delete(one, headers=headers).status_code == 404
     assert client.get(f"{API}/{uuid4()}", headers=headers).status_code == 404
     assert stored(db_session, "Fremdfest") is not None
-    assert client.get(API, headers=headers).json() == []
+    assert client.get(API, headers=headers).json()["items"] == []
 
 
 def test_api_unknown_status_filter_is_rejected(
@@ -674,7 +674,7 @@ def test_api_closed_list_orders_newest_closing_day_first(
     response = client.get(API, params={"show": "closed"}, headers=bearer(idp.token()))
 
     assert response.status_code == 200
-    assert [row["name"] for row in response.json()] == ["Neu", "Mitte", "Alt"]
+    assert [row["name"] for row in response.json()["items"]] == ["Neu", "Mitte", "Alt"]
 
 
 def test_api_progress_ignores_dropped_tasks(

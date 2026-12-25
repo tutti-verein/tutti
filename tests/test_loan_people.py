@@ -331,10 +331,10 @@ def test_overview_pages_have_no_gaps_and_no_doubles(
     lend(db_session, group, ITEM, item(db_session, group, "Tuba").id, membership=erika, due_on=late)
     headers = auth(idp, board)
 
-    whole = client.get(API, params={**params, "limit": 200}, headers=headers).json()
+    whole = client.get(API, params={**params, "per_page": 200}, headers=headers).json()
     seen = []
-    for offset in range(0, expected + 2, 2):
-        page = client.get(API, params={**params, "limit": 2, "offset": offset}, headers=headers)
+    for number in range(1, expected // 2 + 2):
+        page = client.get(API, params={**params, "per_page": 2, "page": number}, headers=headers)
         assert page.json()["total"] == expected
         seen += [(entry["name"], entry["membership_id"]) for entry in page.json()["items"]]
 

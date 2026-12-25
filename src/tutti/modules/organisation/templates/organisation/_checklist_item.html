@@ -25,7 +25,7 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="checked" value="{{ 'false' if checked else 'true' }}">
     <input type="hidden" name="view" value="{{ view }}">
-    <button class="nw-check-toggle" aria-pressed="{{ 'true' if checked else 'false' }}" title="{{ _('Haken entfernen') if checked else _('Abhaken') }}">{{ body() }}</button>
+    <button id="item-check-{{ item.id }}" class="nw-check-toggle" aria-pressed="{{ 'true' if checked else 'false' }}" title="{{ _('Haken entfernen') if checked else _('Abhaken') }}">{{ body() }}</button>
   </form>
   {% else %}
   <div class="nw-check-static">{{ body() }}</div>

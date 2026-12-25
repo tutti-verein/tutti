@@ -5,8 +5,9 @@ Kontingente, Statistiken, Kennzahlen, Demo, geteilter Zustand, IdP-Ausfall und M
 - **Kontingente** (`quotas/`): Zähler (`account_usage`, `usage_events`, `book`) laufen immer, Grenzen nur mit
   `QUOTAS_ENABLED`. Gebucht wird über Mapper-Events an `ScoreFile` und `ImportJob` (`quotas/events.py`), wer
   Dateien daneben speichert (Logo, Schrift), ruft `refresh_storage`. Vor einer verbrauchenden Aktion
-  `ensure_room(db, settings, account_id, metric)` (sperrt die Zeile, lehnt erst ab, wenn die Grenze schon
-  erreicht ist, wirft `QuotaExceededError`, Web 409 mit Text, API 409 mit `code` `quota_exceeded`). Grenzen kommen
+  `ensure_room(db, settings, account_id, metric, group_id)` (sperrt die Zeile, vorher `group_id`, denn überall gilt
+  erst die Gruppe, dann der Zähler, #1085; wer die Gruppe schon hält, lässt sie weg; lehnt erst ab, wenn die Grenze
+  schon erreicht ist, wirft `QuotaExceededError`, Web 409 mit Text, API 409 mit `code` `quota_exceeded`). Grenzen kommen
   aus `entitlements_for(settings)`. `quotas/reconcile.py` gleicht beim Start und nachts ab (`QUOTA_RECONCILE`, in
   Tests aus), vorher ruft `run_housekeeping` die `ModuleSpec.housekeeping` aller Module. Mitgliedergrenzen sperren nie bestehende Mitglieder aus und gelten beim Aufnehmen eines Mitglieds. Ungeprüft bleiben bewusst Konto-Import, Seed und
   Admin-Handgriffe.
@@ -43,7 +44,8 @@ Kontingente, Statistiken, Kennzahlen, Demo, geteilter Zustand, IdP-Ausfall und M
   `max_upload_mb`. Tests dafür laufen gegen eine eigene Datenbank (`tests/test_demo.py`, Fixture `reset_database`).
 - **Geteilter Zustand** (`shared_state.py`, `ratelimit.py`): Rate-Limits und Caches über `request.app.state.shared`
   (Valkey mit `VALKEY_URL`, sonst Speicher des Prozesses, bei Ausfall Rückfall, Werte mit HMAC aus `SECRET_KEY` signiert). Nur Beschleunigung, nie für
-  Korrektheit: Gecachte Berechtigungen hängen an `groups.rights_version`, das Trigger aus Migration `0033` hochzählen.
+  Korrektheit: Gecachte Berechtigungen hängen an `groups.rights_version`, das Trigger hochzählen (Migration `0033`, seit `0151` einmal je
+  Anweisung statt je Zeile).
   Neue Limits in `DEFAULT_LIMITS`, angewandt mit `enforce(request, "<name>", <nutzer oder adresse>)`.
 - **IdP-Ausfall** (#143): `api/tokens.py` liest Discovery (`DISCOVERY_TTL_SECONDS`) und JWKS (`JWKS_TTL_SECONDS`) selten und teilt
   sie mit Zeitpunkt über `shared_state` (`oidc:discovery`, `oidc:jwks`), bei Ausfall bleiben die letzten Schlüssel in Gebrauch.

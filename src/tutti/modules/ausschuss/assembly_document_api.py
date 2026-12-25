@@ -18,12 +18,13 @@ and the read permission for ``router``; ``member_router`` is a personal router a
 itself.
 """
 
-from datetime import date, time
+from datetime import date
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ClockTime, ResponseModel
 from tutti.db import DbSession
 from tutti.models import CommitteeMeeting, MeetingStatus
 from tutti.modules.ausschuss.access import READ, ApiBylawReadAccess
@@ -35,7 +36,8 @@ from tutti.modules.ausschuss.assembly_invitation import (
     invitation_of,
     invitation_text,
 )
-from tutti.modules.ausschuss.assembly_member_api import AssemblyByPath, may_see_agenda
+from tutti.modules.ausschuss.assembly_member_api import AssemblyByPath
+from tutti.modules.ausschuss.assembly_rules import may_see_agenda
 from tutti.modules.ausschuss.assembly_views import is_assembly
 from tutti.modules.ausschuss.meetings_api import MeetingByPath
 from tutti.modules.ausschuss.pdf import PdfOptions, pdf_response
@@ -47,29 +49,29 @@ member_router = APIRouter(prefix="/api/v1/g/{slug}/committee/assemblies", tags=[
 _PDF = {200: {"content": {"application/pdf": {}}, "description": "The PDF file"}}
 
 
-class AssemblyInvitationSectionOut(BaseModel):
+class AssemblyInvitationSectionOut(ResponseModel):
     """A heading of the agenda with the titles of its points."""
 
     name: str
     points: list[str] = Field(description="Titles of the points that are not confidential")
 
 
-class AssemblyInvitationAnnouncementOut(BaseModel):
+class AssemblyInvitationAnnouncementOut(ResponseModel):
     """A change of the statute the agenda announces."""
 
     statute: str = Field(description="Title of the regulations")
     version: str = Field(description="Name of the new version; `Entwurf` or its translation")
 
 
-class AssemblyInvitationOut(BaseModel):
+class AssemblyInvitationOut(ResponseModel):
     """The invitation to a general meeting: its facts and the text for the gazette."""
 
     group_name: str
     title: str
     extraordinary: bool
     day: date
-    starts_at: time | None
-    ends_at: time | None
+    starts_at: ClockTime | None = Field(serialization_alias="start_time")
+    ends_at: ClockTime | None = Field(serialization_alias="end_time")
     location: str | None
     online_url: str | None
     notice_form: str | None = Field(description="How it is published, e.g. `Amtsblatt`")

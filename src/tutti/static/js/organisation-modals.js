@@ -111,7 +111,7 @@
     });
     // The elements that issue the requests (link, form) are outside or replaced, so the events are read on the document.
     // The forms of the shift could not be loaded: the note replaces "loading"; the text comes translated from the page
-    document.addEventListener("htmx:responseError", function (event) {
+    const showLoadError = function (event) {
       const trigger = event.detail.requestConfig.elt;
       const body = document.getElementById("shift-assign-body");
       if (event.detail.requestConfig.verb !== "get" || !trigger.matches('[data-bs-target="#shift-assign-modal"]')) { return; }
@@ -120,9 +120,13 @@
       note.setAttribute("role", "alert");
       note.textContent = body.dataset.error || "";
       body.replaceChildren(note);
-    });
-    // After every swap into the modal the focus goes to the person field, so the keyboard continues where the forms are
+    };
+    document.addEventListener("htmx:responseError", showLoadError);
+    document.addEventListener("htmx:sendError", showLoadError);
+    // After every swap into the modal the focus goes to the person field, so the keyboard continues where the forms are;
+    // after a refusal modal-retry.js moves it to the faulty field
     document.addEventListener("htmx:afterSettle", function () {
+      if (document.querySelector('#shift-assign-body [aria-invalid="true"]')) { return; }
       const field = document.querySelector('#shift-assign-body [id^="shift-edit-"] select[name="person_id"]');
       if (field && assign.classList.contains("show")) { field.focus(); }
     });

@@ -31,7 +31,7 @@ class IcalEvent:
     :param starts: Start of a timed event, aware; ``None`` for all-day.
     :param ends: End of a timed event, aware.
     :param location: Place, ``None`` for none.
-    :param url: Address of the page in Tutti.
+    :param url: Address of the page in Tutti, ``None`` for none.
     :param categories: Name of the group, so a calendar can colour or filter by it.
     :param changed: Last change, written as ``LAST-MODIFIED``.
     """

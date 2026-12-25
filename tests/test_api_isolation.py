@@ -36,6 +36,8 @@ API_GROUP_PREFIX = "/api/v1/g/{slug}"
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file or receipt, no rendered page)
 ROUTES_WITHOUT_DATA = {
+    # The sample club has no picture of a signature (#700)
+    "/api/v1/g/{slug}/accounting/setup/donations/signature",
     # The sample export of one module has no ZIP in the store (#924)
     "/api/v1/g/{slug}/export/{module}/{module_export_id}/download",
     # The sample synonym is a standard one; a group deletes only synonyms of its own account (#920)
@@ -88,6 +90,8 @@ MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me",
     # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show
     "/api/v1/g/{slug}/register/me",
+    # "Meine Auslagen" (#699): the own expense claims
+    "/api/v1/g/{slug}/accounting/my-expenses",
     # Leaving the group (#919): only a real member can leave
     "/api/v1/g/{slug}/leave",
     # Personal settings (#922): start group, own instruments and score columns hang on the user
@@ -138,6 +142,7 @@ API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/admin/catalog",
     "/api/v1/admin/catalog/{piece_id}",
     "/api/v1/accounts/{account_id}/stats",
+    "/api/v1/accounts/{account_id}/modules/{key}/group",
     "/api/v1/accounts/{account_id}/exports",
     "/api/v1/accounts/{account_id}/exports/{export_id}/download",
 }
@@ -145,6 +150,7 @@ API_ROUTES_OUTSIDE_GROUPS = {
 
 # API routes that check their right in the body or a dependency, not with ``RequirePermission``
 # (the shop list, ``modules.may_manage_shops``); a plain member gets the listed status
+_CASH = "/api/v1/g/{slug}/organisation/cash-registers/{cash_register_id}"
 API_ROUTES_WITH_CUSTOM_CHECK = {
     ("PUT", "/api/v1/g/{slug}/shops"): 403,
     # The export of a part asks for the setup right of that module (#924), looked up by the key
@@ -152,6 +158,24 @@ API_ROUTES_WITH_CUSTOM_CHECK = {
     ("GET", "/api/v1/g/{slug}/export/{module}"): 403,
     ("POST", "/api/v1/g/{slug}/export/{module}"): 403,
     ("GET", "/api/v1/g/{slug}/export/{module}/{module_export_id}/download"): 403,
+    # A cash register shows itself to those who work at it (#698), to other members it does not
+    # exist
+    ("GET", "/api/v1/g/{slug}/organisation/projects/{project_id}/cash-registers"): 404,
+    ("GET", _CASH): 404,
+    ("GET", f"{_CASH}/events"): 404,
+    ("POST", f"{_CASH}/events"): 404,
+    ("GET", f"{_CASH}/files/{{cash_file_id}}"): 404,
+    ("GET", f"{_CASH}/sheet"): 404,
+    ("POST", f"{_CASH}/counts"): 404,
+    ("PUT", f"{_CASH}/counts/{{cash_count_id}}"): 404,
+    ("DELETE", f"{_CASH}/counts/{{cash_count_id}}"): 404,
+    ("POST", f"{_CASH}/expenses"): 404,
+    ("PUT", f"{_CASH}/expenses/{{cash_expense_id}}"): 404,
+    ("DELETE", f"{_CASH}/expenses/{{cash_expense_id}}"): 404,
+    ("PUT", f"{_CASH}/expenses/{{cash_expense_id}}/receipt"): 404,
+    ("DELETE", f"{_CASH}/expenses/{{cash_expense_id}}/receipt"): 404,
+    ("POST", f"{_CASH}/split"): 404,
+    ("POST", f"{_CASH}/confirm"): 404,
 }
 
 

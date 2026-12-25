@@ -8,11 +8,20 @@ role "Mitglied". When no such period runs any more, the membership ends. The syn
 touches memberships with ``source = register``; a membership the board made by hand stays, and so
 does everything in groups without the module.
 
-Triggers: every change of the area history (``periods.py``), linking and unlinking a login
-(``user_link.py``, ``access_links.py``), switching the module on (``adopt_group_members``), the
-login of the user (``sync_login``) and a round of the worker for periods that began or ended by
-the calendar (``sync_account_due``). Everything is idempotent: a second run changes nothing.
+Triggers: every change of the area history (``periods.py``), another group for an area or another
+role for a function (``values.py``), linking and unlinking a login (``user_link.py``,
+``access_links.py``), switching the module on (``adopt_group_members``), the login of the user
+(``sync_login``) and a round of the worker for periods that began or ended by the calendar
+(``sync_account_due``). Everything is idempotent: a second run changes nothing.
 Time comes from ``clock.today()``; nothing here commits, the caller owns the transaction.
+
+Every group whose memberships may change is locked before the first change, all in one go
+(``change_seq.py``, #1213), and before that all of them are kept in their account (#1100).
+Whoever changes the card index calls ``lock_groups_of_people`` or ``lock_groups_of_value`` first
+and hands the result on as ``held``; the sync then leaves every other group alone, it cannot take
+one that late. Without ``held`` (worker, login) the sync finds out itself where something is due
+and locks those groups. What the calendar or a change at the very same moment leaves open, the next
+round does.
 
 A new membership gets the instruments the person plays as ``MemberInstrument``, so the notes
 fit from the first day; the person confirms them in the onboarding. Only new memberships get
@@ -33,17 +42,20 @@ the person sheet). A read-only account only loses roles, it never gets new ones.
 
 import logging
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 
 from pydantic import ValidationError
-from sqlalchemy import delete, insert, select
+from sqlalchemy import ColumnElement, Select, and_, delete, insert, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import loans_of_members, lock_groups_needed
 from tutti.clock import today
 from tutti.config import Settings, get_settings
+from tutti.groups.account_lock import stay_in_account
 from tutti.groups.membership import ensure_member_room
 from tutti.groups.role_admin import (
     Actor,
@@ -73,14 +85,18 @@ from tutti.models import (
     RegisterValue,
     Role,
     RoleSource,
+    StatusMeaning,
     User,
     ValueKind,
     membership_roles,
 )
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
 from tutti.modules.mitglieder.access import MODULE_KEY
+from tutti.modules.mitglieder.events import lock_people
 from tutti.modules.mitglieder.history import PERSON_KIND
 from tutti.modules.mitglieder.register import (
+    OUTSIDE,
+    add_numbered_person,
     current_statuses,
     ensure_default_values,
     next_member_number,
@@ -92,13 +108,14 @@ logger = logging.getLogger(__name__)
 
 # Writes the audit log entries of the sync when no person acts (worker, login, calendar day)
 SYSTEM_ACTOR = Actor(None, "Mitgliederverwaltung")
-# Status a person taken in from a group starts with (the first value of the default list)
-ADOPTION_STATUS = "Aktiv"
 # Name particles that belong to the last name ("Hans von Muster" is Hans / von Muster)
 _PARTICLES = frozenset(
     {"von", "van", "vom", "zu", "zum", "zur", "de", "der", "den", "da", "di", "del", "ten", "ter"}
 )
 _MAX_NAME = 120
+
+# A user with their record of the club, ``None`` for a user without one
+Pair = tuple[User, RegisterPerson | None]
 
 
 @dataclass
@@ -210,6 +227,180 @@ def register_account_ids(db: Session) -> list[uuid.UUID]:
     )
 
 
+def groups_of_people(
+    db: Session,
+    account_id: uuid.UUID,
+    person_ids: Collection[uuid.UUID],
+    *,
+    value_ids: Collection[uuid.UUID] = (),
+    period_id: uuid.UUID | None = None,
+    user_ids: Collection[uuid.UUID] = (),
+    all_groups: bool = False,
+) -> set[uuid.UUID]:
+    """Finds the groups whose memberships a change of some people may touch.
+
+    :param db: Database session.
+    :param account_id: The club; people and groups of others are ignored.
+    :param person_ids: The people. Those without a login touch no group.
+    :param value_ids: Values they are about to get, for the group of a new area.
+    :param period_id: An area period about to change, also one that does not run today.
+    :param user_ids: Logins the people are about to be linked to.
+    :param all_groups: Every group the logins are a member of counts as well, however they came in
+        and whether or not it has the module on.
+    :return: Ids of groups with the module on: those of the areas that run today, of the values
+        named and of the register memberships there are.
+    """
+    people = select(RegisterPerson.id).where(
+        RegisterPerson.account_id == account_id, RegisterPerson.id.in_(person_ids)
+    )
+    linked = people.where(RegisterPerson.user_id.is_not(None))
+    users = {*user_ids, *db.scalars(linked.with_only_columns(RegisterPerson.user_id))}
+    if not users:
+        return set()
+    running = select(RegisterAreaPeriod.value_id).where(
+        RegisterAreaPeriod.person_id.in_(people if user_ids else linked),
+        running_on(RegisterAreaPeriod, today()),
+    )
+    changed = select(RegisterAreaPeriod.value_id).where(RegisterAreaPeriod.id == period_id)
+    areas = select(RegisterValue.group_id).where(
+        or_(
+            RegisterValue.id.in_(running),
+            RegisterValue.id.in_(changed),
+            RegisterValue.id.in_(value_ids),
+        )
+    )
+    memberships = select(Membership.group_id).where(
+        Membership.user_id.in_(users), Membership.source == MembershipSource.REGISTER
+    )
+    due = and_(
+        Group.enabled_modules.any(MODULE_KEY),
+        or_(Group.id.in_(areas), Group.id.in_(memberships)),
+    )
+    if all_groups:
+        joined = select(Membership.group_id).where(Membership.user_id.in_(users))
+        due = or_(due, Group.id.in_(joined))
+    return set(db.scalars(select(Group.id).where(Group.account_id == account_id, due)))
+
+
+def loans_of_people(
+    db: Session,
+    person_ids: Select[tuple[uuid.UUID]],
+    user_ids: Collection[uuid.UUID] = (),
+    all_of: uuid.UUID | None = None,
+) -> set[uuid.UUID]:
+    """Finds the loans of the memberships the card index made for some people (#1221).
+
+    Such a membership may end with a change of the people, and the loan then no longer names it.
+
+    :param db: Database session.
+    :param person_ids: Query for the people.
+    :param user_ids: Logins they are about to be linked to.
+    :param all_of: A club whose memberships made by hand count as well: a loan notes whose they
+        are when the login changes (#1152).
+    :return: Ids of the loans.
+    """
+    users = select(RegisterPerson.user_id).where(RegisterPerson.id.in_(person_ids))
+    ends = Membership.source == MembershipSource.REGISTER
+    if all_of is not None:
+        groups = select(Group.id).where(Group.account_id == all_of)
+        ends = or_(ends, Membership.group_id.in_(groups))
+    memberships = select(Membership.id).where(
+        ends,
+        or_(Membership.user_id.in_(users), Membership.user_id.in_(user_ids)),
+    )
+    return loans_of_members(db, db.scalars(memberships).all())
+
+
+def lock_groups_of_people(
+    db: Session,
+    account_id: uuid.UUID,
+    person_ids: Collection[uuid.UUID],
+    *,
+    value_ids: Collection[uuid.UUID] = (),
+    period_id: uuid.UUID | None = None,
+    user_ids: Collection[uuid.UUID] = (),
+    all_groups: bool = False,
+) -> set[uuid.UUID]:
+    """Locks the groups of ``groups_of_people``, before anything of the card index changes (#1213).
+
+    The loans of these people come before the groups, a membership may end (#1221).
+
+    Another request may have changed the people during the wait. Whoever loaded them before calls
+    ``db.expire`` when a group was locked.
+
+    :param db: Database session, the locks hold until the commit.
+    :param account_id: The club.
+    :param person_ids: The people about to change.
+    :param value_ids: Values they are about to get.
+    :param period_id: An area period about to change.
+    :param user_ids: Logins the people are about to be linked to.
+    :param all_groups: See ``groups_of_people``.
+    :return: The locked groups, to be handed to the sync as ``held``.
+    """
+    stay_in_account(db, account_id)
+    return lock_groups_needed(
+        db,
+        lambda: groups_of_people(
+            db,
+            account_id,
+            person_ids,
+            value_ids=value_ids,
+            period_id=period_id,
+            user_ids=user_ids,
+            all_groups=all_groups,
+        ),
+        lambda: loans_of_people(
+            db,
+            select(RegisterPerson.id).where(RegisterPerson.id.in_(person_ids)),
+            user_ids,
+            account_id if all_groups else None,
+        ),
+    )
+
+
+def lock_groups_of_value(
+    db: Session,
+    value: RegisterValue,
+    *,
+    group_id: uuid.UUID | None = None,
+    role_id: uuid.UUID | None = None,
+) -> set[uuid.UUID]:
+    """Locks the groups an area or a function points at, before that changes (#1213, #1071).
+
+    :param db: Database session, the locks hold until the commit.
+    :param value: The area or function, not changed yet.
+    :param group_id: The new group of an area, ``None`` for no other one.
+    :param role_id: The new role of a function, ``None`` for no other one.
+    :return: The locked groups, those of today among them, to be handed to ``sync_value_people``
+        as ``held``.
+    """
+    account_id = value.account_id
+    current = select(RegisterValue).where(RegisterValue.id == value.id)
+    groups = current.with_only_columns(RegisterValue.group_id)
+    roles = current.with_only_columns(RegisterValue.role_id)
+    of_roles = select(GroupRole.group_id).where(
+        or_(GroupRole.id == role_id, GroupRole.id.in_(roles))
+    )
+    stay_in_account(db, account_id)
+
+    def needed() -> set[uuid.UUID]:
+        """Reads the groups of today and the new ones.
+
+        :return: The groups with the module on.
+        """
+        return set(
+            db.scalars(
+                select(Group.id).where(
+                    Group.account_id == account_id,
+                    Group.enabled_modules.any(MODULE_KEY),
+                    or_(Group.id == group_id, Group.id.in_(groups), Group.id.in_(of_roles)),
+                )
+            )
+        )
+
+    return lock_groups_needed(db, needed, lambda: loans_of_people(db, _holders(value)))
+
+
 def wanted_areas(
     db: Session, person_ids: Iterable[uuid.UUID], group_ids: Iterable[uuid.UUID], day: date
 ) -> dict[uuid.UUID, set[uuid.UUID]]:
@@ -241,10 +432,117 @@ def wanted_areas(
     return wanted
 
 
+def _due_groups(
+    db: Session, groups: dict[uuid.UUID, Group], pairs: Sequence[Pair], day: date
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Finds the groups in which ``_reconcile`` has something to do, and what it will end.
+
+    :param db: Database session.
+    :param groups: Groups with the module on, by id.
+    :param pairs: Users with their record of the club.
+    :param day: The day the areas and functions are read on.
+    :return: Group ids, also those where the last owner or the member limit is in the way, and the
+        ids of the memberships that end.
+    """
+    due: set[uuid.UUID] = set()
+    ending: set[uuid.UUID] = set()
+    if not groups or not pairs:
+        return due, ending
+    person_ids = [person.id for _, person in pairs if person is not None]
+    areas = wanted_areas(db, person_ids, groups, day)
+    functions = _wanted_roles(db, person_ids, list(groups), day)
+    held: dict[uuid.UUID, dict[uuid.UUID, tuple[uuid.UUID, MembershipSource]]] = {}
+    for membership_id, user_id, group_id, source in db.execute(
+        select(Membership.id, Membership.user_id, Membership.group_id, Membership.source).where(
+            Membership.user_id.in_([pair[0].id for pair in pairs]),
+            Membership.group_id.in_(list(groups)),
+        )
+    ):
+        held.setdefault(user_id, {})[group_id] = (membership_id, source)
+    roles = _held_roles(db, [entry[0] for each in held.values() for entry in each.values()])
+    for user, person in pairs:
+        wanted = areas.get(person.id, set()) if person is not None else set()
+        existing = held.get(user.id, {})
+        due |= {
+            group_id
+            for group_id in wanted - existing.keys()
+            if groups[group_id].account.state == AccountState.ACTIVE
+        }
+        for group_id, (membership_id, source) in existing.items():
+            if source != MembershipSource.REGISTER:
+                continue
+            have = roles.get(membership_id, {})
+            want = functions.get((person.id, group_id), {}) if person is not None else {}
+            from_function = {rid for rid, origin in have.items() if origin == RoleSource.REGISTER}
+            if group_id not in wanted:
+                ending.add(membership_id)
+            if group_id not in wanted or want.keys() - have.keys() or from_function - want.keys():
+                due.add(group_id)
+    return due, ending
+
+
+def _sync(
+    db: Session,
+    clubs: dict[uuid.UUID, Callable[[], Sequence[Pair]]],
+    day: date | None,
+    actor: Actor | None = None,
+    settings: Settings | None = None,
+    held: Collection[uuid.UUID] | None = None,
+    *,
+    look_first: bool = False,
+) -> SyncResult:
+    """Brings the memberships of some users up to date in the groups that are locked for it.
+
+    :param db: Database session; flushed, not committed.
+    :param clubs: By account a function that reads the users to look at with their records.
+    :param day: The day the areas are read on, today (``clock.today()``) when left out.
+    :param actor: Who is named in the audit log, the system by default.
+    :param settings: App settings for the member limit, the process settings when left out.
+    :param held: Groups the caller has locked; left out, those with something due are locked here.
+    :param look_first: Lock nothing and wait for nobody when nothing is due right now. What a move
+        or an import of members under way is about to change is left to the next sync.
+    :return: Counts of the changes.
+    """
+    on = day or today()
+    ending: set[uuid.UUID] = set()
+
+    def due() -> set[uuid.UUID]:
+        """Reads where something is due in all the clubs, and which memberships end.
+
+        :return: The groups.
+        """
+        found: set[uuid.UUID] = set()
+        for account_id, load in clubs.items():
+            groups, over = _due_groups(db, register_groups_by_id(db, account_id), load(), on)
+            found |= groups
+            ending.update(over)
+        return found
+
+    if held is None:
+        if look_first and not due():
+            return SyncResult()
+        # A group that moves away takes its members along by hand. A sync that read the groups
+        # before the move and the areas afterwards would throw all of them out (#1100)
+        for account_id in sorted(clubs):
+            stay_in_account(db, account_id)
+        held = lock_groups_needed(db, due, lambda: loans_of_members(db, ending))
+    result = SyncResult()
+    if not held:
+        return result
+    for account_id, load in clubs.items():
+        groups = {
+            group_id: group
+            for group_id, group in register_groups_by_id(db, account_id).items()
+            if group_id in held
+        }
+        result += _reconcile(db, groups, load(), on, actor or SYSTEM_ACTOR, settings)
+    return result
+
+
 def _reconcile(
     db: Session,
     groups: dict[uuid.UUID, Group],
-    pairs: Sequence[tuple[User, RegisterPerson | None]],
+    pairs: Sequence[Pair],
     day: date,
     actor: Actor,
     settings: Settings | None = None,
@@ -252,7 +550,7 @@ def _reconcile(
     """Makes the register memberships of some users match their running areas.
 
     :param db: Database session.
-    :param groups: Groups with the module on, by id; nothing else is looked at.
+    :param groups: Groups with the module on, by id, locked; nothing else is looked at.
     :param pairs: Users with their record of the club, ``None`` for a user without one (they
         belong to no group of the card index).
     :param day: The day the areas are read on.
@@ -441,7 +739,7 @@ def _plan_removals(
 def _sync_roles(
     db: Session,
     groups: dict[uuid.UUID, Group],
-    pairs: Sequence[tuple[User, RegisterPerson | None]],
+    pairs: Sequence[Pair],
     day: date,
     actor: Actor,
 ) -> SyncResult:
@@ -662,35 +960,52 @@ def kept_roles(db: Session, person: RegisterPerson, day: date | None = None) -> 
     return sorted(found, key=lambda entry: (entry.group_name, entry.role_name))
 
 
-def sync_value_people(db: Session, value: RegisterValue, day: date | None = None) -> SyncResult:
-    """Brings the roles of everybody up to date who holds or held a function (#714).
+def _holders(value: RegisterValue) -> Select[tuple[uuid.UUID]]:
+    """Finds who holds or held an area or a function.
 
-    Called when the role a function points at changes: the old role goes away and the new one is
-    given in the same pass.
+    :param value: The area or function.
+    :return: Query for the ids of the people.
+    """
+    model = RegisterAreaPeriod if value.kind == ValueKind.AREA else RegisterFunctionPeriod
+    return select(model.person_id).where(model.value_id == value.id)
+
+
+def sync_value_people(
+    db: Session,
+    value: RegisterValue,
+    day: date | None = None,
+    held: Collection[uuid.UUID] | None = None,
+) -> SyncResult:
+    """Brings everybody up to date who holds or held an area or a function.
+
+    Called when the group an area stands for changes (#1071) or the role a function points at
+    (#714): the old membership or role goes away and the new one is given in the same pass.
 
     :param db: Database session; flushed, not committed.
-    :param value: The function value that changed.
-    :param day: The day the functions are read on, today (``clock.today()``) when left out.
+    :param value: The area or function that changed.
+    :param day: The day the periods are read on, today (``clock.today()``) when left out.
+    :param held: Groups locked before the change (``lock_groups_of_value``).
     :return: Counts of the changes.
     """
-    people = db.scalars(
-        select(RegisterPerson)
-        .join(RegisterFunctionPeriod, RegisterFunctionPeriod.person_id == RegisterPerson.id)
-        .where(RegisterFunctionPeriod.value_id == value.id, RegisterPerson.user_id.is_not(None))
-        .distinct()
-    ).all()
-    users = {
-        user.id: user
-        for user in db.scalars(
-            select(User).where(User.id.in_([p.user_id for p in people if p.user_id is not None]))
-        )
-    }
-    pairs = [(users[p.user_id], p) for p in people if p.user_id in users]
-    if not pairs:
-        return SyncResult()
     # All holders in one pass; a value belongs to one account, so one set of groups is enough
-    groups = register_groups_by_id(db, value.account_id)
-    return _reconcile(db, groups, pairs, day or today(), SYSTEM_ACTOR)
+    clubs = {value.account_id: lambda: _linked(db, RegisterPerson.id.in_(_holders(value)))}
+    return _sync(db, clubs, day, held=held)
+
+
+def _linked(db: Session, *where: ColumnElement[bool]) -> list[Pair]:
+    """Reads people who are linked to a login, as they are by now.
+
+    :param db: Database session; pending changes are flushed.
+    :param where: Which people.
+    :return: Their logins with them.
+    """
+    rows = db.execute(
+        select(User, RegisterPerson)
+        .join(RegisterPerson, RegisterPerson.user_id == User.id)
+        .where(*where)
+        .execution_options(populate_existing=True)
+    )
+    return [(user, person) for user, person in rows]
 
 
 def _process_settings() -> Settings | None:
@@ -809,6 +1124,7 @@ def sync_person(
     day: date | None = None,
     actor: Actor | None = None,
     settings: Settings | None = None,
+    held: Collection[uuid.UUID] | None = None,
 ) -> SyncResult:
     """Brings the register memberships of a linked person up to date.
 
@@ -819,15 +1135,25 @@ def sync_person(
     :param day: The day the areas are read on, today (``clock.today()``) when left out.
     :param actor: Who is named in the audit log, the system by default.
     :param settings: App settings for the member limit, the process settings when left out.
+    :param held: Groups locked before the change (``lock_groups_of_people``).
     :return: Counts of the changes.
     """
     if person.user_id is None:
         return SyncResult()
-    user = db.get(User, person.user_id)
-    if user is None:
-        return SyncResult()
-    groups = register_groups_by_id(db, person.account_id)
-    return _reconcile(db, groups, [(user, person)], day or today(), actor or SYSTEM_ACTOR, settings)
+    clubs = {person.account_id: lambda: _linked(db, RegisterPerson.id == person.id)}
+    return _sync(db, clubs, day, actor, settings, held)
+
+
+def _with_record(db: Session, account_id: uuid.UUID, user: User) -> list[Pair]:
+    """Reads the record a user is linked to in a club.
+
+    :param db: Database session; pending changes are flushed.
+    :param account_id: The club.
+    :param user: The user.
+    :return: One pair, without a person when no record is linked.
+    """
+    pairs = _linked(db, RegisterPerson.account_id == account_id, RegisterPerson.user_id == user.id)
+    return pairs or [(user, None)]
 
 
 def sync_user(
@@ -837,6 +1163,7 @@ def sync_user(
     day: date | None = None,
     actor: Actor | None = None,
     settings: Settings | None = None,
+    held: Collection[uuid.UUID] | None = None,
 ) -> SyncResult:
     """Brings the register memberships of a user in one club up to date.
 
@@ -849,26 +1176,21 @@ def sync_user(
     :param day: The day the areas are read on, today (``clock.today()``) when left out.
     :param actor: Who is named in the audit log, the system by default.
     :param settings: App settings for the member limit, the process settings when left out.
+    :param held: Groups locked before the change (``lock_groups_of_people``).
     :return: Counts of the changes.
     """
-    groups = register_groups_by_id(db, account.id)
-    if not groups:
-        return SyncResult()
-    person = db.scalar(
-        select(RegisterPerson).where(
-            RegisterPerson.account_id == account.id, RegisterPerson.user_id == user.id
-        )
-    )
-    return _reconcile(db, groups, [(user, person)], day or today(), actor or SYSTEM_ACTOR, settings)
+    clubs = {account.id: lambda: _with_record(db, account.id, user)}
+    return _sync(db, clubs, day, actor, settings, held)
 
 
 def sync_login(
     db: Session, user: User, day: date | None = None, settings: Settings | None = None
 ) -> SyncResult:
-    """Runs ``sync_user`` for every club the user has a record or a register membership in.
+    """Does what ``sync_user`` does for every club the user has a record or a membership in.
 
     Meant for the login (``ModuleSpec.on_login``): cheap and enough for instances without a
-    worker. A user of no club costs two small queries.
+    worker. A user of no club costs two small queries. The groups of all clubs are locked in one
+    go. Nearly always nothing is due, then nobody has to wait until a long import is through.
 
     :param db: Database session; flushed, not committed.
     :param user: The user who logged in.
@@ -889,12 +1211,11 @@ def sync_login(
             )
         )
     )
-    result = SyncResult()
-    for account_id in sorted(account_ids):
-        account = db.get(Account, account_id)
-        if account is not None:
-            result += sync_user(db, account, user, day, settings=settings)
-    return result
+    clubs = {
+        account_id: partial(_with_record, db, account_id, user)
+        for account_id in sorted(account_ids)
+    }
+    return _sync(db, clubs, day, settings=settings, look_first=True)
 
 
 def sync_account(
@@ -916,23 +1237,20 @@ def sync_account(
     """
     if account.state == AccountState.DELETION:
         return SyncResult()
-    groups = register_groups_by_id(db, account.id)
+    return _sync(db, {account.id: partial(_everybody, db, account.id)}, day, settings=settings)
+
+
+def _everybody(db: Session, account_id: uuid.UUID) -> list[Pair]:
+    """Reads the linked people of a club and the logins with a register membership but no record.
+
+    :param db: Database session; pending changes are flushed.
+    :param account_id: The club.
+    :return: The logins with their records; empty when the module is on nowhere in the club.
+    """
+    groups = register_groups_by_id(db, account_id)
     if not groups:
-        return SyncResult()
-    people = list(
-        db.scalars(
-            select(RegisterPerson).where(
-                RegisterPerson.account_id == account.id, RegisterPerson.user_id.is_not(None)
-            )
-        )
-    )
-    users = {
-        user.id: user
-        for user in db.scalars(select(User).where(User.id.in_([p.user_id for p in people])))
-    }
-    pairs: list[tuple[User, RegisterPerson | None]] = [
-        (users[p.user_id], p) for p in people if p.user_id in users
-    ]
+        return []
+    pairs = _linked(db, RegisterPerson.account_id == account_id)
     # A register membership whose record is gone belongs to nobody any more and ends
     orphans = (
         select(User)
@@ -941,10 +1259,10 @@ def sync_account(
             Membership.group_id.in_(list(groups)), Membership.source == MembershipSource.REGISTER
         )
     )
-    if users:
-        orphans = orphans.where(User.id.not_in(list(users)))
+    if pairs:
+        orphans = orphans.where(User.id.not_in([user.id for user, _ in pairs]))
     pairs.extend((user, None) for user in db.scalars(orphans.distinct()))
-    return _reconcile(db, groups, pairs, day or today(), SYSTEM_ACTOR, settings)
+    return pairs
 
 
 def sync_account_due(
@@ -974,8 +1292,8 @@ def ensure_adoption_status(db: Session, account_id: uuid.UUID) -> RegisterValue 
 
     :param db: Database session.
     :param account_id: The club.
-    :return: The status named "Aktiv" (ignoring case); when the club renamed it, the first status
-        that is not archived; ``None`` for a club without statuses.
+    :return: The first status that means an active member, else the first that is a membership,
+        archived ones left out; ``None`` for a club without such a status.
     """
     values = list(
         db.scalars(
@@ -988,8 +1306,8 @@ def ensure_adoption_status(db: Session, account_id: uuid.UUID) -> RegisterValue 
             .order_by(RegisterValue.position, RegisterValue.name)
         )
     )
-    named = next((v for v in values if v.name.casefold() == ADOPTION_STATUS.casefold()), None)
-    return named or (values[0] if values else None)
+    active = next((v for v in values if v.meaning == StatusMeaning.ACTIVE), None)
+    return active or next((v for v in values if v.meaning not in OUTSIDE), None)
 
 
 def adopt_group_members(db: Session, group: Group, day: date | None = None) -> AdoptResult:
@@ -1031,6 +1349,12 @@ def adopt_group_members(db: Session, group: Group, day: date | None = None) -> A
         )
         .order_by(User.display_name, User.id)
     ).all()
+    # All records at once: the first new one holds the account, whoever has a later one waits for it
+    records = select(RegisterPerson.id).where(
+        RegisterPerson.account_id == group.account_id,
+        RegisterPerson.user_id.in_([membership.user_id for membership in members]),
+    )
+    lock_people(db, db.scalars(records).all())
     counts = {"people": 0, "statuses": 0, "areas": 0, "taken": 0}
     number = int(next_member_number(db, group.account_id))
     for membership in members:
@@ -1042,17 +1366,15 @@ def adopt_group_members(db: Session, group: Group, day: date | None = None) -> A
         )
         if person is None:
             first, last = split_name(user.display_name)
-            person = RegisterPerson(
-                id=uuid.uuid4(),
-                account_id=group.account_id,
-                member_number=str(number),
+            person = add_numbered_person(
+                db,
+                group.account_id,
+                str(number),
                 first_name=first,
                 last_name=last,
                 user_id=user.id,
             )
-            number += 1
-            db.add(person)
-            db.flush()
+            number = int(person.member_number) + 1
             record_event(
                 db,
                 group_id=group.id,

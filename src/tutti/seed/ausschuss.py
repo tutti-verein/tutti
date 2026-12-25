@@ -9,8 +9,8 @@ rubrics) and a default template that lists them, with the blocks appointments an
 "Vorstand". Four meetings are written through the services, so checks, history and the snapshot
 are those of the app:
 
-- two closed ones (``final``, with the snapshot of the living appointments and birthdays), the
-  older one with a decision that has votes and a task that was ticked off later,
+- two closed ones (``final``, with the snapshot of the living appointments), the older one
+  with a decision that has votes and a task that was ticked off later,
 - a running one with preparation and results as Markdown lists, a confidential item, a decision
   with an amount and tasks for several people, one of them "unsure",
 - a planned one with a topic taken from the topic store,
@@ -28,6 +28,7 @@ Exampleton (#576) gets the same in English, ``say(group)`` picks the text. Names
 from datetime import date, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -82,7 +83,7 @@ from tutti.modules.ausschuss.decisions import (
     create_decision,
     set_replaced,
 )
-from tutti.modules.ausschuss.documents import add_document, add_link
+from tutti.modules.ausschuss.documents import add_document, add_link, store_file
 from tutti.modules.ausschuss.handover import hand_over_to
 from tutti.modules.ausschuss.imports import import_minutes
 from tutti.modules.ausschuss.items import (
@@ -449,7 +450,7 @@ def _setup(
 
 
 def _living_objects(db: Session, group: Group) -> None:
-    """Writes the appointments and birthdays the minutes show and the snapshot freezes.
+    """Writes the appointments and birthdays a meeting shows; the snapshot freezes the first.
 
     :param db: Database session.
     :param group: The group.
@@ -1187,17 +1188,12 @@ def _imported_meeting(
     """
     t = say(group)
     last_year = today().year - 1
-    import_minutes(
+    original = store_file(
         db,
         settings,
-        group,
-        members[0][1],
-        MeetingValues(
-            day=date(last_year, 11, 12),
-            title=t(
-                "Ausschusssitzung November (übernommen)", "Committee meeting November (imported)"
-            ),
-        ),
+        group.id,
+        uuid4(),
+        AttachmentKind.DOCUMENT,
         letter_pdf(
             t("Ausschuss Beispielstadt", "Exampleton Committee"),
             t("Protokoll der Sitzung vom 12.11.", "Minutes of the meeting of 12 Nov."),
@@ -1211,6 +1207,19 @@ def _imported_meeting(
             footer=t("Beispieldaten, kein echtes Protokoll", "Sample data, not real minutes"),
         ),
         t("protokoll-november.pdf", "minutes-november.pdf"),
+    )
+    import_minutes(
+        db,
+        settings,
+        group,
+        members[0][1],
+        MeetingValues(
+            day=date(last_year, 11, 12),
+            title=t(
+                "Ausschusssitzung November (übernommen)", "Committee meeting November (imported)"
+            ),
+        ),
+        original,
         close=True,
     )
 

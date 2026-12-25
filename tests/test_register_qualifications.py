@@ -17,6 +17,7 @@ from datetime import date, timedelta
 from pypdf import PdfWriter
 from sqlalchemy import select
 
+from tests.helpers import without_ids
 from tests.test_register_people_api import PEOPLE, Env, env  # noqa: F401
 from tutti.clock import today
 from tutti.filestore import file_store
@@ -144,7 +145,9 @@ def test_a_qualification_is_entered_changed_and_removed(env: Env) -> None:
     assert [e["name"] for e in env.client.get(path, headers=env.headers).json()] == [
         "Dirigentenkurs"
     ]
-    events = env.db.scalars(select(ObjectEvent).where(ObjectEvent.object_id == anna.id)).all()
+    events = env.db.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == anna.id).order_by(ObjectEvent.seq)
+    ).all()
     texts = [e.data["qualifications"] for e in events if "qualifications" in e.data]
     assert texts[0][0] is None and "Erste Hilfe" in texts[0][1]
     assert texts[-1][1] is None
@@ -195,9 +198,9 @@ def test_states_follow_the_end_and_a_renewal_replaces_the_old_entry(env: Env) ->
         for e in env.client.get(f"{PEOPLE}/{anna.id}/qualifications", headers=env.headers).json()
     }
     assert by_id[old["id"]]["state"] == "superseded"
-    assert [r["state"] for r in env.client.get(OVERVIEW, headers=env.headers).json()].count(
-        "expired"
-    ) == 0
+    assert [
+        r["state"] for r in env.client.get(OVERVIEW, headers=env.headers).json()["items"]
+    ].count("expired") == 0
 
 
 def test_the_overview_filters_and_leaves_out_people_who_left(env: Env) -> None:
@@ -213,18 +216,22 @@ def test_the_overview_filters_and_leaves_out_people_who_left(env: Env) -> None:
     enter(env, carl, "Erste Hilfe", date(2020, 1, 1), today() + timedelta(days=5))
     enter(env, anna, "Dirigentenkurs", date(2015, 1, 1), None)
 
-    everything = env.client.get(OVERVIEW, headers=env.headers).json()
+    everything = env.client.get(OVERVIEW, headers=env.headers).json()["items"]
     assert [r["person_name"] for r in everything][:3] == ["Berta Still", "Carl Fort", "Anna Treu"]
     assert everything[-1]["valid_to"] is None
-    expiring = env.client.get(OVERVIEW, params={"state": "expiring"}, headers=env.headers).json()
+    expiring = env.client.get(OVERVIEW, params={"state": "expiring"}, headers=env.headers).json()[
+        "items"
+    ]
     assert [r["person_name"] for r in expiring] == ["Anna Treu"]
-    expired = env.client.get(OVERVIEW, params={"state": "expired"}, headers=env.headers).json()
+    expired = env.client.get(OVERVIEW, params={"state": "expired"}, headers=env.headers).json()[
+        "items"
+    ]
     assert [r["person_name"] for r in expired] == ["Berta Still"]
     only = env.client.get(
         OVERVIEW, params={"kind_value_id": str(kind(env, "Dirigentenkurs").id)}, headers=env.headers
-    ).json()
+    ).json()["items"]
     assert [r["name"] for r in only] == ["Dirigentenkurs"]
-    named = env.client.get(OVERVIEW, params={"q": "still"}, headers=env.headers).json()
+    named = env.client.get(OVERVIEW, params={"q": "still"}, headers=env.headers).json()["items"]
     assert [r["member_number"] for r in named] == ["2"]
     assert (
         env.client.get(OVERVIEW, params={"state": "gone"}, headers=env.headers).status_code == 422
@@ -312,7 +319,7 @@ def test_teacher_data_hourly_rate_needs_the_fees_right_and_stays_out_of_the_hist
     anna = env.person("1", "Anna", "Treu")
     path = f"{PEOPLE}/{anna.id}/teacher"
     empty = env.client.get(path, headers=env.headers).json()
-    assert empty["exists"] is False and empty["students"] is None and empty["instruments"] == ""
+    assert empty["exists"] is False and empty["students"] is None and empty["instruments"] is None
 
     saved = env.client.patch(
         path,
@@ -337,7 +344,11 @@ def test_teacher_data_hourly_rate_needs_the_fees_right_and_stays_out_of_the_hist
     )
     events = env.db.scalars(select(ObjectEvent).where(ObjectEvent.object_id == anna.id)).all()
     logged = str([e.data for e in events if "teacher" in e.data])
-    assert "Trompete" in logged and "Stundensatz geändert" in logged and "32" not in logged
+    assert (
+        "Trompete" in logged
+        and "Stundensatz geändert" in logged
+        and "32" not in without_ids(logged)
+    )
 
     env.give("mitglieder")
     assert env.client.get(path, headers=env.headers).json()["hourly_rate"] is None

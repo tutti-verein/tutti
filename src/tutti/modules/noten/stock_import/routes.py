@@ -12,10 +12,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.datastructures import FormData
 
 from tutti.db import DbSession
 from tutti.flash import flash
-from tutti.i18n import N_, ngettext
+from tutti.forms import SubmittedForm, errors_at, text_fields
+from tutti.i18n import N_, _, ngettext
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.stock_import.service import (
     FIELDS,
@@ -29,6 +31,7 @@ from tutti.modules.noten.stock_import.service import (
     parse_table,
     suggest_mapping,
 )
+from tutti.parts import short_number
 from tutti.ratelimit import enforce
 from tutti.table_import import read_upload
 from tutti.templating import templates
@@ -48,9 +51,9 @@ def mapping_from_form(form: dict[str, str], table: Table) -> Mapping:
     """
     mapping: Mapping = {}
     for key in FIELDS:
-        value = form.get(f"map_{key}", "")
-        if value.isdigit() and int(value) < len(table.headers):
-            mapping[key] = int(value)
+        column = short_number(form.get(f"map_{key}", ""))
+        if column is not None and column < len(table.headers):
+            mapping[key] = column
     return mapping
 
 
@@ -60,7 +63,7 @@ def render_review(
     db: DbSession,
     table: Table,
     mapping: Mapping,
-    error: str | None = None,
+    error: ImportFileError | str | None = None,
 ) -> HTMLResponse:
     """Renders the mapping with preview and the report of the dry run.
 
@@ -77,7 +80,7 @@ def render_review(
         try:
             report = analyze(db, ctx.group.id, ctx.group.account_id, table, mapping)
         except ImportFileError as problem:
-            error = str(problem)
+            error = problem
     return templates.TemplateResponse(
         request,
         "stock_import/review.html",
@@ -89,7 +92,8 @@ def render_review(
             "mapping": mapping,
             "FIELDS": FIELDS,
             "report": report,
-            "error": error,
+            # The one column that has to be chosen
+            "errors": errors_at(error, {"mapping": "map_title"}),
             "base": f"/g/{ctx.group.slug}/admin/stock-import",
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
@@ -154,50 +158,56 @@ def upload_table(
     return render_review(request, ctx, db, table, suggest_mapping(table.headers))
 
 
-async def read_step(request: Request) -> tuple[Table, Mapping, dict[str, str]]:
+def read_step(submitted: FormData) -> tuple[Table, Mapping, dict[str, str]]:
     """Reads table and mapping that the review page sends on to the next step.
 
-    :param request: Current request with the form of the review page.
+    :param submitted: The form of the review page.
     :return: Table, mapping and the raw form.
     :raises ImportFileError: When the table field is missing or broken.
     """
-    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    form = text_fields(submitted)
     try:
         table = Table.from_json(json.loads(form.get("table", "")))
     except (ValueError, TypeError) as error:
         raise ImportFileError(
-            "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
         ) from error
     return table, mapping_from_form(form, table), form
 
 
 @router.post("/check", response_class=HTMLResponse)
-async def check_mapping(request: Request, ctx: WriteAccess, db: DbSession) -> HTMLResponse:
+def check_mapping(
+    request: Request, ctx: WriteAccess, db: DbSession, form: SubmittedForm
+) -> HTMLResponse:
     """Checks the table again with the mapping chosen on the review page.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context, editor role.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: The review page with the new report.
     """
     try:
-        table, mapping, _ = await read_step(request)
+        table, mapping, _ = read_step(form)
     except ImportFileError as error:
         return render_upload(request, ctx, str(error))
     return render_review(request, ctx, db, table, mapping)
 
 
 @router.post("/confirm", response_model=None)
-async def confirm_import(request: Request, ctx: WriteAccess, db: DbSession) -> Response:
+def confirm_import(
+    request: Request, ctx: WriteAccess, db: DbSession, form: SubmittedForm
+) -> Response:
     """Creates the score sets of all rows without errors, in one transaction.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context, editor role.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: Redirect to the score list, or the review page with an error.
     """
     try:
-        table, mapping, _ = await read_step(request)
+        table, mapping, _ = read_step(form)
         report = analyze(db, ctx.group.id, ctx.group.account_id, table, mapping)
     except ImportFileError as error:
         return render_upload(request, ctx, str(error))

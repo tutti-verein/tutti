@@ -38,8 +38,10 @@ from tutti.mcp_server.inventory_common import (
     refuse,
 )
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.modules.inventar.attachments_api import AttachmentPatch
 from tutti.modules.inventar.items_api import ItemInput, ItemPatch, PartsInput, RetireInput
+from tutti.modules.inventar.types import AreaKey
 
 BASE = "/inventory"
 
@@ -96,7 +98,7 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change an inventory item (needs inventar.schreiben, only the group that owns it).
-        Fields left out stay, null clears a field; details replaces all extra fields and
+        Fields left out stay, null clears an optional field; details replaces all extra fields and
         purchase all purchase fields. The area never changes."""
         current = await item_of(ctx, group, item)
         body = dump(data, only_set=True)
@@ -105,7 +107,7 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         changed = await call(ctx, group, "PATCH", f"{BASE}/items/{current['id']}", body=body)
         return done(item=changed)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def retire_inventory_item(
         ctx: Context,
         item: ItemArg,
@@ -147,9 +149,12 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Delete an inventory item for good, with its history, maintenance and attachments
         (needs inventar.schreiben, only the group that owns it). Meant for items entered by
-        mistake; use retire_inventory_item for everything that existed. With dry_run=true
-        (default) it only names the item; call again with dry_run=false to delete."""
+        mistake; use retire_inventory_item for everything that existed. Refused with 409 while
+        it is issued, also by a group it is shared with. With dry_run=true (default) it only
+        names the item; call again with dry_run=false to delete."""
         current = await item_of(ctx, group, item)
+        if current["issued"]:
+            raise refuse(409, "Der Gegenstand ist noch ausgegeben.")
         if dry_run:
             return plan(would_delete=compact_item(current))
         await call(ctx, group, "DELETE", f"{BASE}/items/{current['id']}")
@@ -163,7 +168,7 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         event: Annotated[str | None, Field(max_length=32, description="Only this event")] = None,
         page: Annotated[int, Field(ge=1, le=10000)] = 1,
     ) -> Any:
-        """Read the history of an inventory item, newest first, 25 events per page (needs
+        """Read the history of an inventory item, newest first, 50 events per page (needs
         inventar.schreiben, only the group that owns the item)."""
         current = await item_of(ctx, group, item)
         params = {"event": event, "page": page}
@@ -191,7 +196,8 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         """List the maintenance records of one inventory item (own item only), open ones first,
         then the newest. list_maintenance shows what is due across the whole inventory."""
         current = await item_of(ctx, group, item)
-        records = await call(ctx, group, "GET", f"{BASE}/items/{current['id']}/maintenance")
+        path = f"{BASE}/items/{current['id']}/maintenance"
+        records = await read_all(lambda page: call(ctx, group, "GET", path, page))
         return listed("records", records)
 
     @server.tool(annotations=DELETE)
@@ -214,7 +220,8 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         shown: dict[str, Any] | None = None
         if item is not None:
             current = await item_of(ctx, group, item)
-            records = await call(ctx, group, "GET", f"{BASE}/items/{current['id']}/maintenance")
+            path = f"{BASE}/items/{current['id']}/maintenance"
+            records = await read_all(lambda page: call(ctx, group, "GET", path, page))
             shown = next((r for r in records if r["id"] == str(maintenance_id)), None)
             if shown is None:
                 raise not_found("Den Wartungseintrag")
@@ -263,7 +270,7 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
         query: Annotated[
             str, Field(max_length=200, description="Words of number, name, maker")
         ] = "",
-        area: Annotated[str | None, Field(description="Only this area")] = None,
+        area: Annotated[AreaKey | None, Field(description="Only this area")] = None,
         category_id: Annotated[uuid.UUID | None, Field(description="Only this category")] = None,
         page: Annotated[int, Field(ge=1)] = 1,
     ) -> Any:
@@ -374,7 +381,7 @@ def register_inventory_tools(server: MCPServer, call: CallApi) -> None:
     async def list_inventory_sizes(
         ctx: Context,
         group: GroupArg = None,
-        area: Annotated[str, Field(description="An area whose items have sizes")] = "clothing",
+        area: Annotated[AreaKey, Field(description="An area whose items have sizes")] = "clothing",
     ) -> Any:
         """Count the inventory items in use per category, part and size, e.g. how many uniform
         jackets of size 50 are in stock, free or issued."""

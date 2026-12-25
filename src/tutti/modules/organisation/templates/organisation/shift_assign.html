@@ -3,6 +3,7 @@
    JavaScript; with htmx the same forms (_shift_assign.html) open in the modal of the plan (#764). Context: project,
    day, area, back and the cell context. #}
 {% extends "group_base.html" %}
+{% set page_title = area.name %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {{ back_link(back, _("Schichtplan")) }}

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_task, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import standard_role
@@ -371,7 +371,7 @@ def test_editor_edits_moves_and_deletes(
         follow_redirects=False,
     )
     noted = client.post(f"{ORG}/tasks/{first.id}/note", data={"note": "Läuft"})
-    history = client.get(f"{ORG}/tasks/{first.id}/history")
+    history = client.get(f"{ORG}/tasks/{first.id}/history", headers=HTMX)
     client.post(f"{ORG}/tasks/{second.id}/move", data={"direction": "up"})
     client.post(f"{ORG}/packages/{other.id}/move", data={"direction": "up"})
     client.post(f"{ORG}/tasks/{second.id}/delete")
@@ -407,6 +407,8 @@ def test_quick_tick_answers_htmx_with_the_row(
 
     assert row.status_code == 200
     assert row.text.lstrip().startswith(f'<li class="nw-task nw-task-closed" id="task-{task.id}"')
+    # htmx gives the focus back to the element with the same id in the new row (#1103)
+    assert row.text.count(f'<button id="task-check-{task.id}"') == 1
     assert back.status_code == 303
     assert back.headers["location"].endswith(f"/organisation/tasks#task-{task.id}")
     assert [entry.data["status"] for entry in events(db_session, task, "status")] == [
@@ -667,7 +669,7 @@ def test_api_packages_and_tasks(
     assert [each["name"] for each in listed.json()] == ["Essen", "Getränke"]
     assert listed.json()[1]["progress"]["total"] == 1
     assert [each["id"] for each in overdue.json()] == [task_id]
-    assert open_all.json()[0]["project_name"] == "Sommerfest Beispielstadt"
+    assert open_all.json()["items"][0]["project_name"] == "Sommerfest Beispielstadt"
     assert noted.status_code == 201 and noted.json()["notes"][0]["note"] == "Läuft"
     assert done.json()["status"] == "done" and done.json()["completed_at"]
     assert bad_filter.status_code == 422
@@ -794,9 +796,9 @@ def test_api_mine_refuses_dropped_and_closed_tasks(
     note = client.post(f"{API}/mine/{task.id}/notes", json={"note": "doch"}, headers=headers)
     tick = client.post(f"{API}/mine/{closed.id}/status", json={"status": "done"}, headers=headers)
 
-    assert revive.status_code == 422
-    assert note.status_code == 422
-    assert tick.status_code == 422
+    assert revive.status_code == 409
+    assert note.status_code == 409
+    assert tick.status_code == 409
 
 
 def test_api_mine_is_404_without_membership(

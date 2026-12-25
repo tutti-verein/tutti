@@ -1,0 +1,122 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The report for the general assembly (Kassenbericht, #703; annual_page in report_routes.py). Receives ``report``
+   (annual_report.AnnualReport, None without a fiscal year), ``years``, ``centers`` (whether the cost centers follow),
+   ``journal`` (path of the entries behind a ledger account), ``drafts_text``, ``base`` and ``labels``. "Präsentieren"
+   shows the part ``#report`` on the whole screen (js/present.js). #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_report_macros.html" import tabs, downloads, filters, period, no_year with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script><script src="{{ url_for('static', path='js/present.js') }}" defer></script>{% endblock %}
+{% macro row(name, amount, previous, link="", class="") %}
+<span class="nw-report-row{% if class %} {{ class }}{% endif %}">
+  <span class="nw-report-name">{% if link %}<a href="{{ link }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</span>
+  <span class="nw-report-amount">{% if report.previous %}<span class="visually-hidden">{{ report.year.name }}: </span>{% endif %}{{ amount|money_grouped }}</span>
+  {% if report.previous %}<span class="nw-report-amount nw-report-before"><span class="nw-report-label">{{ report.previous.name }}: </span>{{ previous|money_grouped }}</span>{% endif %}
+</span>
+{% endmacro %}
+{% macro head() %}
+<div class="nw-report-row nw-report-head" aria-hidden="true"><span></span><span class="nw-report-amount">{{ report.year.name }}</span>{% if report.previous %}<span class="nw-report-amount">{{ report.previous.name }}</span>{% endif %}</div>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kassenbericht") }}</h1>
+    <p>{{ _("Bestände, Einnahmen und Ausgaben eines Geschäftsjahres für die Mitgliederversammlung.") }}</p>
+  </div>
+  {% if report and not report.empty %}
+  <div class="nw-actions">
+    <button class="btn btn-outline-secondary" type="button" data-present="#report" hidden><i class="bi bi-easel" aria-hidden="true"></i> {{ _("Präsentieren") }}</button>
+    {{ downloads("annual", "&centers=1" if centers else "") }}
+  </div>
+  {% endif %}
+</div>
+{{ tabs("annual") }}
+{% if not report %}
+{{ no_year() }}
+{% else %}
+{% call filters("annual") %}
+<div class="col-12 col-md-auto">
+  <div class="form-check mb-md-2">
+    <input class="form-check-input" type="checkbox" id="report-centers" name="centers" value="1"{% if centers %} checked{% endif %}>
+    <label class="form-check-label" for="report-centers">{{ _("Auch nach Kostenstellen") }}</label>
+  </div>
+</div>
+{% endcall %}
+{{ period() }}
+{% if report.empty %}
+<div class="nw-empty">
+  <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
+  <strong>{{ _("Im Geschäftsjahr %(name)s ist noch nichts gebucht.", name=report.year.name) }}</strong>
+</div>
+{% else %}
+<div class="nw-report-stage{% if report.previous %} nw-report-compared{% endif %}" id="report">
+  <p class="nw-report-title">{{ ctx.group.name }} · {{ _("Kassenbericht") }} {{ report.year.name }}{% if report.provisional %} ({{ pgettext("report", "vorläufig") }}){% endif %}</p>
+  <dl class="nw-facts nw-facts-compact">
+    <div><dt>{{ _("Bestand am Anfang") }}</dt><dd class="text-nowrap">{{ report.opening|money_grouped }}</dd></div>
+    <div><dt>{{ _("Einnahmen") }}</dt><dd class="text-nowrap">{{ report.income.amount|money_grouped }}</dd></div>
+    <div><dt>{{ pgettext("money", "Ausgaben") }}</dt><dd class="text-nowrap">{{ report.expenses.amount|money_grouped }}</dd></div>
+    <div><dt>{{ _("Bestand am Ende") }}</dt><dd class="text-nowrap">{{ report.closing|money_grouped }}</dd></div>
+  </dl>
+  <section class="nw-section" aria-labelledby="money-heading">
+    <h2 id="money-heading">{{ _("Bestände") }}</h2>
+    <div class="nw-report nw-report-3">
+      <div class="nw-report-row nw-report-head" aria-hidden="true"><span></span><span class="nw-report-amount">{{ _("Anfang") }}</span><span class="nw-report-amount">{{ _("Veränderung") }}</span><span class="nw-report-amount">{{ _("Ende") }}</span></div>
+      {% for line in report.money %}
+      <div class="nw-report-row">
+        <span class="nw-report-name">{{ line.money.name }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Anfang") }}: </span>{{ line.opening|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Veränderung") }}: </span>{{ line.change|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-last"><span class="nw-report-label visually-hidden">{{ _("Ende") }}: </span>{{ line.closing|money_grouped }}</span>
+      </div>
+      {% endfor %}
+      <div class="nw-report-row nw-report-sum">
+        <span class="nw-report-name">{{ _("Zusammen") }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Anfang") }}: </span>{{ report.opening|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Veränderung") }}: </span>{{ (report.closing - report.opening)|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-last"><span class="nw-report-label visually-hidden">{{ _("Ende") }}: </span>{{ report.closing|money_grouped }}</span>
+      </div>
+    </div>
+  </section>
+  {% for side in (report.income, report.expenses) %}
+  <section class="nw-section" aria-labelledby="side-{{ side.direction.value }}">
+    <h2 id="side-{{ side.direction.value }}">{{ labels.SIDES[side.direction] }}</h2>
+    <div class="nw-report">
+      {{ head() }}
+      {% for part in side.groups %}
+      <details class="nw-report-group">
+        <summary>{{ row(part.group.name if part.group else _("Ohne Kontengruppe"), part.amount, part.previous) }}</summary>
+        {% for line in part.rows %}{{ row(line.ledger.number ~ " " ~ line.ledger.name, line.amount, line.previous, journal(line.ledger.id), "nw-report-detail") }}{% endfor %}
+      </details>
+      {% endfor %}
+      {{ row(_("Summe %(side)s", side=labels.SIDES[side.direction]), side.amount, side.previous, class="nw-report-sum") }}
+    </div>
+  </section>
+  {% endfor %}
+  <section class="nw-section" aria-labelledby="result-heading">
+    <h2 id="result-heading">{{ _("Ergebnis") }}</h2>
+    <div class="nw-report">
+      {{ head() }}
+      {{ row(_("Einnahmen minus Ausgaben"), report.result, report.previous_result, class="nw-report-sum") }}
+      {% if report.transit or report.previous_transit %}{{ row(_("Durchlaufende Posten, z. B. Pfand oder Wechselgeld"), report.transit, report.previous_transit) }}{% endif %}
+    </div>
+  </section>
+  {% if centers and report.centers %}
+  <section class="nw-section" aria-labelledby="centers-heading">
+    <h2 id="centers-heading">{{ _("Nach Kostenstellen") }}</h2>
+    <div class="nw-report nw-report-{{ 4 if report.previous else 3 }}">
+      <div class="nw-report-row nw-report-head" aria-hidden="true"><span></span><span class="nw-report-amount">{{ _("Einnahmen") }}</span><span class="nw-report-amount">{{ pgettext("money", "Ausgaben") }}</span><span class="nw-report-amount">{{ _("Ergebnis") }}</span>{% if report.previous %}<span class="nw-report-amount">{{ _("Ergebnis %(year)s", year=report.previous.name) }}</span>{% endif %}</div>
+      {% for line in report.centers %}
+      <div class="nw-report-row">
+        <span class="nw-report-name">{{ line.center.name if line.center else _("Ohne Kostenstelle") }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Einnahmen") }}: </span>{{ line.income|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ pgettext("money", "Ausgaben") }}: </span>{{ line.expenses|money_grouped }}</span>
+        <span class="nw-report-amount nw-report-last"><span class="nw-report-label visually-hidden">{{ _("Ergebnis") }}: </span>{{ line.result|money_grouped }}</span>
+        {% if report.previous %}<span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Ergebnis %(year)s", year=report.previous.name) }}: </span>{{ line.previous_result|money_grouped }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

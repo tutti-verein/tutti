@@ -69,9 +69,10 @@ class Loan(Base):
     object_id: Mapped[uuid.UUID]
     recipient_kind: Mapped[RecipientKind] = mapped_column(string_enum(RecipientKind))
     recipient_membership_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("memberships.id", ondelete="SET NULL")
+        ForeignKey("memberships.id", ondelete="SET NULL"), index=True
     )
-    # Person of the member records the loan went to (#721); empty once the person was deleted
+    # Person of the member records the loan went to (#721), also of a member who has left the group
+    # or lost the login since (#1152, ``loans/erasure.py``); empty once the person was deleted
     recipient_register_person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_people.id", ondelete="SET NULL"), index=True
     )

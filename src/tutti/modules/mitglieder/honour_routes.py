@@ -26,6 +26,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import read_optional_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
 from tutti.models import (
@@ -86,7 +87,9 @@ def refuse(
     """
     if error.status == 404:
         raise not_found() from error
-    flash(request, str(error), "danger", field=field or error.field)
+    # The API calls the upload ``file``, the dialog of the sheet has more than one field
+    named = "certificate" if error.field == "file" else error.field
+    flash(request, str(error), "danger", field=field or named)
     return redirect_to(target)
 
 
@@ -115,12 +118,9 @@ def parse_day(raw: str, field: str) -> date | None:
     :return: The day, ``None`` for an empty value.
     :raises RegisterHonourError: 422 for text that is no day.
     """
-    if not raw.strip():
-        return None
-    try:
-        return date.fromisoformat(raw.strip())
-    except ValueError as error:
-        raise service.RegisterHonourError(_("Das Datum ist nicht möglich."), 422, field) from error
+    return read_optional_day(
+        raw, service.RegisterHonourError(_("Bitte ein gültiges Datum eingeben."), 422, field)
+    )
 
 
 def parse_year(raw: str, field: str = "year") -> int | None:

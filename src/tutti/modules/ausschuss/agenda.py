@@ -81,7 +81,8 @@ def carry_over_candidates(
     """Lists the open items of the meeting before that can be taken into a meeting.
 
     Not offered are items whose topic already is on the agenda of this meeting (they were carried
-    over or scheduled from the topic store), and confidential items for readers without the right.
+    over or scheduled from the topic store), and for readers without the right confidential items
+    and those of a confidential topic: the new item would be confidential as well (#1087).
 
     :param db: Database session.
     :param meeting: The meeting that takes them over, loaded with ``loading.meeting_in_group``.
@@ -92,15 +93,24 @@ def carry_over_candidates(
     if previous is None or meeting.imported:
         return []
     taken = {
-        item.topic_id
-        for item in visible_items(db, meeting, can_confidential)
-        if item.topic_id is not None
+        item.topic_id for item in visible_items(db, meeting, True) if item.topic_id is not None
     }
-    return [
+    offered = [
         item
         for item in visible_items(db, previous, can_confidential)
         if item.outcome == ItemOutcome.OPEN and item.topic_id not in taken
     ]
+    if can_confidential:
+        return offered
+    secret = set(
+        db.scalars(
+            select(CommitteeTopic.id).where(
+                CommitteeTopic.id.in_([item.topic_id for item in offered if item.topic_id]),
+                CommitteeTopic.confidential.is_(True),
+            )
+        )
+    )
+    return [item for item in offered if item.topic_id not in secret]
 
 
 def _section_for(
@@ -139,6 +149,25 @@ def _section_for(
     )
 
 
+def _lock_topics_of(db: Session, item_ids: Sequence[uuid.UUID]) -> None:
+    """Locks the topics of some items and reads both freshly, in a fixed order.
+
+    Somebody may flag a topic confidential at the same moment; the new item has to follow it.
+
+    :param db: Database session.
+    :param item_ids: Ids of the items.
+    """
+    items = select(CommitteeItem.topic_id).where(CommitteeItem.id.in_(item_ids))
+    for query in (
+        select(CommitteeTopic)
+        .where(CommitteeTopic.id.in_(items))
+        .order_by(CommitteeTopic.id)
+        .with_for_update(),
+        select(CommitteeItem).where(CommitteeItem.id.in_(item_ids)),
+    ):
+        db.scalars(query.execution_options(populate_existing=True)).all()
+
+
 def carry_over(
     db: Session,
     group: Group,
@@ -167,6 +196,7 @@ def carry_over(
     meeting = writable_meeting(db, meeting.id)
     if len(set(item_ids)) != len(item_ids):
         raise CommitteeError(_("Ein Punkt ist mehrfach genannt."), "item_ids")
+    _lock_topics_of(db, item_ids)
     candidates = {
         item.id: item
         for item in carry_over_candidates(db, meeting, can_confidential=can_confidential)
@@ -193,7 +223,7 @@ def carry_over(
                 ItemValues(
                     title=origin.title,
                     preparation=origin.preparation,
-                    confidential=origin.confidential,
+                    confidential=origin.confidential or topic.confidential,
                 ),
                 topic=topic,
             )
@@ -276,8 +306,9 @@ def order_meeting(
     visible = {item.id: item for item in visible_items(db, meeting, can_confidential)}
     items = items or {}
     listed = [item_id for ids in items.values() for item_id in ids]
-    if len(set(listed)) != len(listed) or len(set(sections or ())) != len(sections or ()):
-        raise CommitteeError(_("Ein Eintrag ist mehrfach genannt."))
+    for field, named in (("sections", sections or ()), ("items", listed)):
+        if len(set(named)) != len(named):
+            raise CommitteeError(_("Ein Eintrag ist mehrfach genannt."), field)
     if any(section_id not in by_section for section_id in (*(sections or ()), *items)):
         raise LookupError("section")
     if any(item_id not in visible for item_id in listed):

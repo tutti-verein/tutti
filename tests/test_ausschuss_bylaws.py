@@ -530,7 +530,8 @@ def create_via_api(client: TestClient, headers: dict[str, str]) -> dict:
                     "paragraphs": [{"number": "1", "text": "Der Verein heißt Beispielkapelle."}],
                 },
                 {"number": "2", "heading": "Zweck", "paragraphs": [{"text": "- Musik\n- Pflege"}]},
-            ]
+            ],
+            "version": version.json()["version"],
         },
     )
     assert patched.status_code == 200, patched.text
@@ -563,29 +564,32 @@ def test_maintainer_runs_the_whole_workflow_through_the_api(
     ]
     assert client.get(f"{BYLAWS}/{bylaw_id}", headers=maintainer).json()["kind"] == "statute"
     second = client.post(BYLAWS, headers=maintainer, json={"kind": "statute", "title": "Zweite"})
-    assert second.status_code == 422
+    assert second.status_code == 409
     renamed = client.patch(
         f"{BYLAWS}/{bylaw_id}", headers=maintainer, json={"title": "Vereinssatzung"}
     )
     assert renamed.json()["title"] == "Vereinssatzung"
 
 
-def test_api_edit_rules_return_422(client: TestClient, maintainer: dict[str, str]) -> None:
+def test_api_refuses_what_the_edit_rules_forbid(
+    client: TestClient, maintainer: dict[str, str]
+) -> None:
     """A version that is no draft cannot be changed or deleted, steps must follow in order."""
     made = create_via_api(client, maintainer)
     bylaw_id, version_id = made["bylaw"]["id"], made["version"]["id"]
     path = f"{BYLAWS}/{bylaw_id}/versions/{version_id}"
 
-    assert client.patch(path, headers=maintainer, json={"label": "x"}).status_code == 422
-    assert client.patch(path, headers=maintainer, json={"sections": []}).status_code == 422
-    assert client.delete(path, headers=maintainer).status_code == 422
-    assert client.delete(f"{BYLAWS}/{bylaw_id}", headers=maintainer).status_code == 422
+    assert client.patch(path, headers=maintainer, json={"label": "x"}).status_code == 409
+    emptied = {"sections": [], "version": made["version"]["version"]}
+    assert client.patch(path, headers=maintainer, json=emptied).status_code == 409
+    assert client.delete(path, headers=maintainer).status_code == 409
+    assert client.delete(f"{BYLAWS}/{bylaw_id}", headers=maintainer).status_code == 409
     skip = client.post(
         f"{path}/status",
         headers=maintainer,
         json={"status": "in_force", "in_force_from": "2021-01-01"},
     )
-    assert skip.status_code == 422
+    assert skip.status_code == 409
     superseded = client.post(f"{path}/status", headers=maintainer, json={"status": "superseded"})
     assert superseded.status_code == 422
 
@@ -593,7 +597,7 @@ def test_api_edit_rules_return_422(client: TestClient, maintainer: dict[str, str
     draft_id = draft.json()["id"]
     assert [s["number"] for s in draft.json()["sections"]] == ["1", "2"]
     assert (
-        client.post(f"{BYLAWS}/{bylaw_id}/versions", headers=maintainer, json={}).status_code == 422
+        client.post(f"{BYLAWS}/{bylaw_id}/versions", headers=maintainer, json={}).status_code == 409
     )
     assert (
         client.delete(f"{BYLAWS}/{bylaw_id}/versions/{draft_id}", headers=maintainer).status_code
@@ -615,7 +619,10 @@ def test_member_with_only_satzung_reads_versions_in_force_and_superseded(
     client.patch(
         f"{BYLAWS}/{bylaw_id}/versions/{draft['id']}",
         headers=maintainer,
-        json={"sections": [{"number": "1", "paragraphs": [{"text": "Neuer Text."}]}]},
+        json={
+            "sections": [{"number": "1", "paragraphs": [{"text": "Neuer Text."}]}],
+            "version": draft["version"],
+        },
     )
 
     # While only a draft exists beside the version in force, the member sees one version
@@ -640,7 +647,9 @@ def test_member_with_only_satzung_reads_versions_in_force_and_superseded(
         client.get(f"{BYLAWS}/{bylaw_id}/versions/{draft['id']}", headers=member).status_code == 404
     )
     diff_hidden = client.get(
-        f"{BYLAWS}/{bylaw_id}/versions/{first_id}/diff", headers=member, params={"to": draft["id"]}
+        f"{BYLAWS}/{bylaw_id}/versions/{first_id}/diff",
+        headers=member,
+        params={"to_version_id": draft["id"]},
     )
     assert diff_hidden.status_code == 404
 
@@ -798,7 +807,10 @@ def test_version_of_another_regulation_and_foreign_decision_are_refused(
     client.patch(
         f"{BYLAWS}/{other_bylaw}/versions/{draft['id']}",
         headers=maintainer,
-        json={"sections": [{"number": "1", "paragraphs": [{"text": "Betrag."}]}]},
+        json={
+            "sections": [{"number": "1", "paragraphs": [{"text": "Betrag."}]}],
+            "version": draft["version"],
+        },
     )
     response = client.post(
         f"{BYLAWS}/{other_bylaw}/versions/{draft['id']}/status",
@@ -836,7 +848,10 @@ def test_decision_of_the_group_is_linked_and_shown_only_to_readers_of_the_minute
     client.patch(
         path,
         headers=maintainer,
-        json={"sections": [{"number": "1", "paragraphs": [{"text": "Text."}]}]},
+        json={
+            "sections": [{"number": "1", "paragraphs": [{"text": "Text."}]}],
+            "version": draft["version"],
+        },
     )
     body = {
         "status": "adopted",
@@ -891,14 +906,15 @@ def test_diff_and_at_through_the_api(client: TestClient, maintainer: dict[str, s
                 },
                 {"number": "2", "heading": "Zweck", "paragraphs": [{"text": "- Musik"}]},
                 {"number": "3", "heading": "Neu", "paragraphs": [{"text": "Etwas Neues."}]},
-            ]
+            ],
+            "version": draft["version"],
         },
     )
 
     diff = client.get(
         f"{BYLAWS}/{bylaw_id}/versions/{first_id}/diff",
         headers=maintainer,
-        params={"to": draft["id"]},
+        params={"to_version_id": draft["id"]},
     )
 
     assert diff.status_code == 200
@@ -971,7 +987,7 @@ def test_parse_refuses_a_version_that_is_no_draft(
         json={"text": "§ 1 A"},
     )
 
-    assert answer.status_code == 422
+    assert answer.status_code == 409
 
 
 def test_an_assistant_cannot_adopt_or_put_in_force(

@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Form for a new group (U4) with the names of the OIDC groups to create at the identity provider. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Neue Gruppe") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,24 +10,27 @@
     <p>{{ _("Du wirst das erste Mitglied und Notenwart der Gruppe.") }}</p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
-<form method="post" action="/admin/groups" class="nw-card nw-form">
+{{ refusals(errors) }}
+<form method="post" action="/admin/groups" class="nw-card nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <div>
     <label class="form-label" for="name">{{ _("Name") }}</label>
-    <input class="form-control" id="name" name="name" value="{{ name }}" required>
+    <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ name }}" required>
+    {{ field_error(errors, "name") }}
   </div>
   <div>
     <label class="form-label" for="slug">{{ _("Kurzname für die Adresse (optional)") }}</label>
-    <input class="form-control" id="slug" name="slug" value="{{ slug }}" pattern="[a-zA-Z0-9\-]*" aria-describedby="slug-hint">
+    <input {{ field_attrs(errors, "slug", help="slug-hint") }} id="slug" name="slug" value="{{ slug }}" pattern="[a-zA-Z0-9\-]*">
+    {{ field_error(errors, "slug") }}
     <div class="form-text" id="slug-hint">{{ _("Ohne Angabe entsteht er aus dem Namen. Er steht in allen Adressen der Gruppe und lässt sich später unter Einstellungen ändern.") }}</div>
   </div>
   {% if accounts %}
   <div>
     <label class="form-label" for="account">{{ _("Konto") }}</label>
-    <select class="form-select" id="account" name="account">
-      {% for account in accounts %}<option value="{{ account.id }}">{{ account.name }}</option>{% endfor %}
+    <select {{ field_attrs(errors, "account_id", "form-select") }} id="account" name="account">
+      {% for account in accounts %}<option value="{{ account.id }}"{% if account.id == chosen %} selected{% endif %}>{{ account.name }}</option>{% endfor %}
     </select>
+    {{ field_error(errors, "account_id") }}
   </div>
   {% endif %}
   <div class="alert alert-info mb-0" role="note">

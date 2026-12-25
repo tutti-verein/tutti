@@ -1,0 +1,60 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A claim of the member (#699; own_expense_page in own_expense_routes.py): state in words, facts and receipt. Receives
+   ``row`` (expenses.ClaimRow), ``claim``, ``iban`` (in full, it is theirs), ``can_change``, ``can_delete``, ``path`` of
+   the list and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = claim.purpose %}
+{% from "buchhaltung/_expense_macros.html" import state, receipt, talk with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block content %}
+{% set own = path ~ "/" ~ claim.id %}
+{% set status = claim.status.value %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Meine Auslagen") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ claim.label }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ claim.purpose }}</h1>
+    <p>{{ claim.label }} · {{ claim.amount|money_grouped }}</p>
+    <span class="nw-list-badges nw-list-badges-below">{{ state(claim) }}</span>
+  </div>
+  <div class="nw-actions">
+    {% if can_delete %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#expense-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    {% if can_change %}<a class="btn {{ 'btn-primary' if status == 'question' else 'btn-outline-secondary' }}" href="{{ own }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Antworten") if status == "question" else _("Bearbeiten") }}</a>{% endif %}
+  </div>
+</div>
+{% if status == "question" %}
+<div class="alert alert-warning" role="status"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ _("Der Kassier fragt: %(question)s", question=claim.question) }}</div>
+{% elif status == "rejected" %}
+<div class="alert alert-danger" role="status"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Abgelehnt: %(reason)s", reason=claim.reason) }}</div>
+{% else %}
+<p>{{ {
+  "submitted": _("Der Kassier hat deine Auslage und prüft sie."),
+  "second_approval": _("Der Kassier hat zugestimmt. Wegen der Höhe gibt sie noch eine zweite Person frei."),
+  "approved": _("Deine Auslage ist freigegeben. Das Geld wird bald überwiesen."),
+  "handed_over": _("Die Überweisung ist vorbereitet. Das Geld sollte in den nächsten Tagen ankommen."),
+  "reimbursed": _("Das Geld wurde überwiesen."),
+  "donated": _("Danke! Du hast auf das Geld verzichtet und es dem Verein gespendet."),
+}[status] }}</p>
+{% endif %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Betrag") }}</dt><dd class="text-nowrap">{{ claim.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Datum des Belegs") }}</dt><dd>{{ claim.spent_on|date_de }}</dd></div>
+  <div><dt>{{ _("Eingereicht") }}</dt><dd>{{ claim.created_at|datetime_de }}</dd></div>
+  <div><dt>{{ _("Gruppe oder Projekt") }}</dt><dd>{{ _("Vom Kassier zugeordnet") if claim.cost_center_id in hidden else claim.cost_center.name if claim.cost_center else "–" }}</dd></div>
+  {% if row.entry %}<div><dt>{{ _("Überwiesen am") }}</dt><dd>{{ row.entry.booked_on|date_de }}</dd></div>{% endif %}
+  {% if claim.donate %}
+  <div><dt>{{ _("Erstattung") }}</dt><dd>{{ _("gespendet") if status == "donated" else _("nein, als Spende") }}</dd></div>
+  {% elif iban or claim.iban_hint %}
+  <div><dt>{{ _("IBAN") }}</dt><dd>{{ iban or claim.iban_hint }}</dd></div>
+  <div><dt>{{ _("Kontoinhaber") }}</dt><dd>{{ claim.account_holder }}</dd></div>
+  {% else %}
+  <div><dt>{{ _("IBAN") }}</dt><dd>{{ _("nicht angegeben") }}</dd></div>
+  {% endif %}
+</dl>
+{% if status != "question" %}{{ talk(claim) }}{% endif %}
+{{ receipt(claim, own ~ "/file") }}
+{% if can_delete %}
+{% call dialog("expense-delete", _("Auslage löschen"), _("Löschen"), action=own ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("„%(name)s“ wirklich löschen? Auch der Beleg ist danach weg.", name=claim.purpose) }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

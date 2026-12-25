@@ -1,5 +1,5 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# One regulation in the administration (#752, show_bylaw in bylaw_routes.py). Receives ``bylaw``, ``versions`` (newest first),
+{# One regulation in the administration (#752, show_bylaw in bylaw_routes.py). Receives ``bylaw``, ``versions`` (newest first), ``statuses`` (status of each today),
    ``has_draft``, ``has_kept`` (a version beyond a draft exists, so the regulation cannot be deleted), ``kinds``,
    ``kind_labels``, ``status_labels``, ``base`` (list), ``page`` (this regulation) and ``read_base`` (the reading pages of this regulation, they draw the PDFs). Forms are modals (#760). #}
 {% extends "admin/group_base.html" %}
@@ -23,10 +23,11 @@
   {% if versions %}
   <div class="d-grid gap-3">
     {% for version in versions %}
+    {% set status = statuses[version.id] %}
     <div class="nw-card" id="version-{{ version.id }}">
       <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
         <a class="nw-grow" href="{{ page }}/versions/{{ version.id }}"><strong>{{ version.label or _("Fassung ohne Namen") }}</strong></a>
-        <span class="nw-badge {% if version.status.value == 'in_force' %}nw-badge-ok{% elif version.status.value == 'draft' %}nw-badge-warn{% elif version.status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[version.status] }}</span>
+        <span class="nw-badge {% if status.value == 'in_force' %}nw-badge-ok{% elif status.value == 'draft' %}nw-badge-warn{% elif status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[status] }}</span>
       </div>
       <p class="nw-muted mb-0 mt-1">
         {% if version.adopted_on %}{{ _("Beschlossen am") }} {{ version.adopted_on|date_de }}{% if version.adopted_by %} ({{ version.adopted_by }}){% endif %}{% else %}{{ _("Noch nicht beschlossen") }}{% endif %}

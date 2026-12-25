@@ -11,6 +11,7 @@ for confidential items as well.
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.error_codes import passed_on
 from tutti.i18n import _
 from tutti.modules.ausschuss.access import CONFIDENTIAL, WRITE
 from tutti.modules.ausschuss.common import CommitteeError, Person
@@ -42,7 +43,7 @@ def accept(db: Session, ctx: GroupContext, request: TopicRequest) -> TopicRefere
             ),
         )
     except CommitteeError as error:
-        raise TopicTargetError(str(error)) from error
+        raise passed_on(TopicTargetError(str(error)), error) from error
     return TopicReference(topic.id, topic.title, "/committee/topics")
 
 

@@ -22,6 +22,7 @@ from tests.factories import make_project
 from tests.test_inventar_pages import member_with
 from tests.test_mcp_server import (
     OTHER_SUBJECT,
+    all_tools,
     call_tool,
     error_text,
     idp,  # noqa: F401
@@ -29,9 +30,9 @@ from tests.test_mcp_server import (
     member,
     organisation_group,
     payload,
-    rpc,
     token,
 )
+from tutti.api.errors import STATUS_MESSAGES
 from tutti.config import Settings
 from tutti.mcp_server.feedback_tools import (
     NOT_EVALUATING,
@@ -108,10 +109,18 @@ def test_text_problem_and_author_match() -> None:
 
 def test_reword_explains_bare_403_and_404() -> None:
     """A 403 without a message names the right, a 404 the reasons; 422 stays as it is."""
-    assert str(reword(ToolError('Tutti antwortet 403: "Forbidden"'))) == NOT_EVALUATING
-    assert str(reword(ToolError('Tutti antwortet 404: "Not Found"'))) == NOT_FOUND
-    kept = ToolError('Tutti antwortet 422: "Bitte einen Text eingeben."')
-    assert reword(kept) is kept
+    bare = {
+        status: ToolError(f"Tutti antwortet {status}: {STATUS_MESSAGES[status]}")
+        for status in (403, 404)
+    }
+    assert str(reword(bare[403])) == NOT_EVALUATING
+    assert str(reword(bare[404])) == NOT_FOUND
+    for text in (
+        "403: Dafür fehlt das Recht organisation.lesen.",
+        "422: Bitte einen Text eingeben.",
+    ):
+        kept = ToolError(f"Tutti antwortet {text}")
+        assert reword(kept) is kept
 
 
 # --- Listing ----------------------------------------------------------------------------------
@@ -122,7 +131,7 @@ def test_feedback_tools_are_listed(
 ) -> None:
     """tools/list offers the four feedback tools."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
     names = {tool["name"] for tool in tools}
     assert {
         "get_feedback",

@@ -7,10 +7,14 @@ member reads it, replacing it needs the right to write in a module that records 
 gets 403, a value that is too long or too many values 422. Removing a shop changes no object.
 """
 
+from typing import Annotated
+
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
 from tutti.modules import may_manage_shops
 from tutti.value_lists import MAX_LENGTH, MAX_VALUES, SHOP, ValueListError, read_list, set_list
@@ -18,17 +22,17 @@ from tutti.value_lists import MAX_LENGTH, MAX_VALUES, SHOP, ValueListError, read
 router = APIRouter(prefix="/api/v1/g/{slug}/shops", tags=["groups"])
 
 
-class ShopsOut(BaseModel):
+class ShopsOut(ResponseModel):
     """The shop list of a group."""
 
     values: list[str] = Field(description="The shops in their order, empty without a list")
     editable: bool = Field(description="Whether the caller may replace the list")
 
 
-class ShopsIn(BaseModel):
+class ShopsIn(RequestModel):
     """The new shop list."""
 
-    values: list[str] = Field(
+    values: list[Annotated[str, Shown(max_length=MAX_LENGTH)]] = Field(
         max_length=1000,
         description=(
             f"The shops in their order; each at most {MAX_LENGTH} characters, at most "
@@ -74,6 +78,6 @@ def put_shops(ctx: ApiGroupAccess, db: DbSession, body: ShopsIn) -> ShopsOut:
     try:
         set_list(db, ctx.group.id, SHOP, "", body.values, field="values")
     except ValueListError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return shops_out(db, ctx)

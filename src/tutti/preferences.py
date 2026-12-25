@@ -38,6 +38,15 @@ LanguageChoice = Literal["de", "en"]
 class InvalidPreferenceError(ValueError):
     """Raised for a value that is not a valid choice; the message is shown to the user."""
 
+    def __init__(self, message: str, field: str) -> None:
+        """Stores the message and the field.
+
+        :param message: Text for the user, translated.
+        :param field: Name of the setting.
+        """
+        super().__init__(message)
+        self.field = field
+
 
 class UnknownInstrumentError(LookupError):
     """Raised when an instrument id names no instrument."""
@@ -51,7 +60,7 @@ def set_accent(user: User, accent: str) -> None:
     :raises InvalidPreferenceError: When the key is not in the palette.
     """
     if accent not in {entry.key for entry in ACCENTS}:
-        raise InvalidPreferenceError(_("Diese Farbe gibt es nicht."))
+        raise InvalidPreferenceError(_("Diese Farbe gibt es nicht."), "accent")
     user.accent = accent
 
 
@@ -63,7 +72,7 @@ def set_color_mode(user: User, mode: str | None) -> None:
     :raises InvalidPreferenceError: For any other value.
     """
     if mode is not None and mode not in COLOR_MODES:
-        raise InvalidPreferenceError(_("Diesen Farbmodus gibt es nicht."))
+        raise InvalidPreferenceError(_("Diesen Farbmodus gibt es nicht."), "color_mode")
     user.color_mode = mode
 
 
@@ -75,7 +84,7 @@ def set_language(user: User, language: str | None) -> None:
     :raises InvalidPreferenceError: For an unsupported language.
     """
     if language is not None and language not in SUPPORTED:
-        raise InvalidPreferenceError(_("Diese Sprache gibt es nicht."))
+        raise InvalidPreferenceError(_("Diese Sprache gibt es nicht."), "language")
     user.language = language
 
 

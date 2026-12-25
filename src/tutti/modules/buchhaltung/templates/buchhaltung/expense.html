@@ -1,0 +1,151 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# An expense claim for the treasurer and the second person (#699; expense_page in expense_routes.py): what to do next,
+   facts, receipt and history. Receives ``row`` (expenses.ClaimRow), ``claim``, ``iban`` (in full, only for who pays),
+   ``old``/``old_after`` (the receipt was older than so many months), ``limit`` (amount from which two approve), ``open``,
+   ``to_pay``, ``may_second``, ``second_blocked``, ``may_reject``, ``ledgers`` (kind to ledger accounts),
+   ``chosen_ledger``, ``centers``, ``money``, ``today``, ``limits``, ``sees_books``, ``donation_id`` (what a donated claim became), ``path``, ``base``, ``can_write``
+   and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = claim.purpose %}
+{% from "buchhaltung/_expense_macros.html" import state, receipt, talk, center_options with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/copy.js') }}" defer></script>{% endblock %}
+{% macro version() %}<input type="hidden" name="version" value="{{ claim.change_seq }}">{% endmacro %}
+{% macro copy_row(label, id, value) %}
+<div>
+  <span class="form-label" id="{{ id }}-label">{{ label }}</span>
+  <div class="nw-copy-row">
+    <span class="nw-copy-value" id="{{ id }}" aria-labelledby="{{ id }}-label">{{ value }}</span>
+    <button type="button" class="btn btn-outline-secondary nw-copy" data-copy="{{ value|replace(' ', '') if id == 'copy-iban' else value }}" data-copied="{{ _("Kopiert") }}" aria-label="{{ _("%(name)s kopieren", name=label) }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">{{ _("Kopieren") }}</span></button>
+  </div>
+</div>
+{% endmacro %}
+{% block content %}
+{% set own = path ~ "/" ~ claim.id %}
+{% set status = claim.status.value %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Auslagen") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ claim.label }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ claim.purpose }}</h1>
+    <p>{{ claim.label }} · {{ claim.member_name }} · {{ claim.amount|money_grouped }}</p>
+    <span class="nw-list-badges nw-list-badges-below">{{ state(claim) }}{% if claim.donate and status != "donated" %}<span class="nw-badge nw-badge-muted">{{ _("als Spende") }}</span>{% endif %}</span>
+  </div>
+  <div class="nw-actions">
+    {% if may_reject %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#expense-reject"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Ablehnen") }}</button>{% endif %}
+    {% if can_write and open %}
+    <a class="btn btn-outline-secondary" href="{{ own }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#expense-ask"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ _("Rückfrage") }}</button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#expense-approve"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Freigeben") }}</button>
+    {% elif can_write and status in ("second_approval", "approved") %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#expense-take-back"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Freigabe zurücknehmen") }}</button>
+    {% elif can_write and status == "handed_over" %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#expense-take-out"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Aus der Zahlungsdatei nehmen") }}</button>
+    {% endif %}
+    {% if may_second %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#expense-second"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Freigeben") }}</button>{% endif %}
+    {% if can_write and to_pay and money %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#expense-pay"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Als bezahlt eintragen") }}</button>{% endif %}
+  </div>
+</div>
+{% if second_blocked %}<div class="alert alert-info" role="status"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Diese Auslage braucht eine zweite Person. Wer sie zuerst freigegeben hat oder das Geld bekommt, kann das nicht sein.") }}</div>
+{% elif status == "second_approval" and not may_second %}<div class="alert alert-info" role="status"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Wartet auf die zweite Freigabe.") }}</div>{% endif %}
+{% if status == "question" %}<div class="alert alert-info" role="status"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ _("Wartet auf die Antwort des Mitglieds.") }}</div>{% endif %}
+{% if status == "rejected" %}<div class="alert alert-danger" role="status"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Abgelehnt: %(reason)s", reason=claim.reason) }}</div>{% endif %}
+{% if old and status in ("submitted", "question", "second_approval") %}<div class="alert alert-warning" role="status"><i class="bi bi-calendar-x" aria-hidden="true"></i> {{ _("Der Beleg war beim Einreichen älter als %(count)s Monate.", count=old_after) }}{% if claim.donate %} {{ _("Ein Verzicht zählt steuerlich nur, wenn er bald nach der Ausgabe kommt.") }}{% endif %}</div>{% endif %}
+
+{% if can_write and open and claim.user_id == ctx.user.id %}<div class="alert alert-info" role="status"><i class="bi bi-person" aria-hidden="true"></i> {{ _("Das ist deine eigene Auslage. Wenn möglich, lass sie jemand anderen freigeben.") }}</div>{% endif %}
+
+{% if can_write and to_pay %}
+<section class="nw-section" aria-labelledby="transfer-heading">
+  <h2 id="transfer-heading">{{ _("Überweisung") }}</h2>
+  {% if status == "handed_over" and claim.payment %}<p>{{ _("Sie steht in der Zahlungsdatei für den %(day)s.", day=claim.payment.execute_on|date_de) }} <a href="{{ path }}?tab=pay">{{ _("Zu den Zahlungsdateien") }}</a></p>{% endif %}
+  {% if iban %}
+  <div class="nw-copy-list mb-3">
+    {{ copy_row(_("Empfänger"), "copy-holder", claim.account_holder) }}
+    {{ copy_row(_("IBAN"), "copy-iban", iban) }}
+    {{ copy_row(_("Verwendungszweck"), "copy-purpose", claim.label ~ " " ~ claim.purpose) }}
+  </div>
+  {% elif claim.iban_token %}
+  <div class="alert alert-warning" role="status"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Die IBAN (%(iban)s) lässt sich nicht lesen, weil der Schlüssel (DATA_ENCRYPTION_KEY) fehlt oder ein anderer ist. Der Betreiber kann helfen.", iban=claim.iban_hint) }}</div>
+  {% else %}
+  <p>{{ _("Das Mitglied hat keine IBAN angegeben. Frag nach, oder nimm die Freigabe zurück und trag sie ein.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Betrag") }}</dt><dd class="text-nowrap">{{ claim.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Datum des Belegs") }}</dt><dd>{{ claim.spent_on|date_de }}</dd></div>
+  <div><dt>{{ _("Mitglied") }}</dt><dd>{{ claim.member_name }}</dd></div>
+  <div><dt>{{ _("Eingereicht") }}</dt><dd>{{ claim.created_at|datetime_de }}{% if claim.created_by and claim.created_by_id != claim.user_id %} {{ _("von %(name)s", name=claim.created_by.display_name) }}{% endif %}</dd></div>
+  <div><dt>{{ _("Gruppe oder Projekt") }}</dt><dd>{{ claim.cost_center.name if claim.cost_center else "–" }}</dd></div>
+  {% if claim.ledger_account %}<div><dt>{{ _("Sachkonto") }}</dt><dd>{{ claim.ledger_account.number }} {{ claim.ledger_account.name }}</dd></div>{% endif %}
+  {% if claim.approved_at %}<div><dt>{{ _("Freigegeben") }}</dt><dd>{{ claim.approved_at|datetime_de }}{% if claim.approved_by %} {{ _("von %(name)s", name=claim.approved_by.display_name) }}{% endif %}</dd></div>{% endif %}
+  {% if claim.second_approved_at %}<div><dt>{{ _("Zweite Freigabe") }}</dt><dd>{{ claim.second_approved_at|datetime_de }}{% if claim.second_approved_by %} {{ _("von %(name)s", name=claim.second_approved_by.display_name) }}{% endif %}</dd></div>{% endif %}
+  {% if donation_id and sees_books %}<div><dt>{{ _("Spende") }}</dt><dd><a href="{{ base }}/donations/{{ donation_id }}">{{ _("Zur Spende") }}</a></dd></div>{% endif %}
+  {% if claim.iban_hint and (can_write or sees_books) and not (can_write and to_pay) %}<div><dt>{{ _("IBAN") }}</dt><dd>{{ iban or claim.iban_hint }}</dd></div>{% endif %}
+  {% if row.entry and sees_books %}<div><dt>{{ _("Buchung") }}</dt><dd><a href="{{ base }}/entries/{{ row.entry.id }}">{{ row.entry.display_number or _("Entwurf") }}</a>, {{ row.entry.booked_on|date_de }}</dd></div>{% endif %}
+</dl>
+{{ talk(claim) }}
+{{ receipt(claim, own ~ "/file") }}
+{% if sees_books %}<div id="verlauf" hx-get="{{ own }}/history" hx-trigger="load" hx-swap="outerHTML"></div>{% endif %}
+
+{% if can_write and open %}
+{% call dialog("expense-ask", _("Rückfrage stellen"), _("Senden"), action=own ~ "/ask") %}
+{{ version() }}
+<label class="form-label" for="expense-question">{{ _("Was willst du wissen?") }}</label>
+<textarea class="form-control" id="expense-question" name="question" rows="4" maxlength="{{ limits.MAX_TEXT }}" required aria-describedby="expense-question-help"></textarea>
+<div class="form-text" id="expense-question-help">{{ _("Das Mitglied sieht sie unter „Meine Auslagen“ und antwortet dort.") }}</div>
+{% endcall %}
+{% call dialog("expense-approve", _("Auslage freigeben"), _("Freigeben"), action=own ~ "/approve") %}
+{{ version() }}
+<label class="form-label" for="approve-ledger">{{ _("Sachkonto") }}</label>
+<select class="form-select" id="approve-ledger" name="ledger_account_id" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for kind, rows in ledgers.items() %}<optgroup label="{{ labels.LEDGER_KINDS[kind] }}">{% for each in rows %}<option value="{{ each.id }}"{% if each.id == chosen_ledger %} selected{% endif %}>{{ each.number }} {{ each.name }}</option>{% endfor %}</optgroup>{% endfor %}
+</select>
+<label class="form-label mt-3" for="approve-center">{{ _("Gruppe oder Projekt") }}</label>
+<select class="form-select" id="approve-center" name="cost_center_id">{{ center_options(centers, claim.cost_center_id|string, _("Keine")) }}</select>
+{% if claim.donate %}<p class="mt-3 mb-0">{{ _("Das Mitglied verzichtet auf das Geld. Mit der Freigabe gilt die Auslage als gespendet, überwiesen wird nichts.") }}</p>
+{% elif limit is not none and claim.amount >= limit %}<p class="mt-3 mb-0">{{ _("Ab %(amount)s gibt danach noch eine zweite Person frei.", amount=limit|money_grouped) }}</p>{% endif %}
+{% endcall %}
+{% endif %}
+{% if can_write and status in ("second_approval", "approved") %}
+{% call dialog("expense-take-back", _("Freigabe zurücknehmen"), _("Zurücknehmen"), action=own ~ "/take-back") %}
+{{ version() }}
+<p class="mb-0">{{ _("Die Auslage steht danach wieder auf „Eingereicht“ und du kannst sie ändern, nachfragen oder ablehnen.") }}</p>
+{% endcall %}
+{% endif %}
+{% if can_write and status == "handed_over" %}
+{% call dialog("expense-take-out", _("Aus der Zahlungsdatei nehmen"), _("Herausnehmen"), action=own ~ "/take-out") %}
+{{ version() }}
+<p>{{ _("Zum Beispiel, weil die Bank die Überweisung abgelehnt hat. Hast du die Datei schon freigegeben, würde sie doppelt überwiesen.") }}</p>
+<p class="mb-0">{{ _("Gib die alte Datei danach nicht mehr frei. Stehen noch andere Auslagen darin, lade die neue herunter.") }}</p>
+{% endcall %}
+{% endif %}
+{% if may_second %}
+{% call dialog("expense-second", _("Auslage freigeben"), _("Freigeben"), action=own ~ "/approve-second") %}
+{{ version() }}
+<p class="mb-0">{{ _("Du bist die zweite Person, die %(name)s über %(amount)s freigibt. Hast du den Beleg angesehen?", name=claim.label, amount=claim.amount|money_grouped) }}</p>
+{% endcall %}
+{% endif %}
+{% if may_reject %}
+{% call dialog("expense-reject", _("Auslage ablehnen"), _("Ablehnen"), action=own ~ "/reject") %}
+{{ version() }}
+<label class="form-label" for="expense-reason">{{ _("Warum?") }}</label>
+<textarea class="form-control" id="expense-reason" name="reason" rows="3" maxlength="{{ limits.MAX_TEXT }}" required aria-describedby="expense-reason-help"></textarea>
+<div class="form-text" id="expense-reason-help">{{ _("Das Mitglied liest den Grund.") }}</div>
+{% endcall %}
+{% endif %}
+{% if can_write and to_pay and money %}
+{% call dialog("expense-pay", _("Als bezahlt eintragen"), _("Eintragen"), action=own ~ "/pay") %}
+{{ version() }}
+<p>{{ _("Hast du das Geld schon überwiesen? Dann entsteht jetzt die Buchung als Entwurf und die Auslage gilt als erstattet. Liest du Kontoauszüge ein, passiert das von selbst.") }}</p>
+<label class="form-label" for="pay-money">{{ _("Von Geldkonto") }}</label>
+<select class="form-select" id="pay-money" name="money_account_id" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for each in money %}<option value="{{ each.id }}"{% if (claim.payment and claim.payment.money_account_id == each.id) or money|length == 1 %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+</select>
+<label class="form-label mt-3" for="pay-day">{{ _("Bezahlt am") }}</label>
+<input class="form-control" type="date" id="pay-day" name="paid_on" value="{{ today }}" max="{{ today }}" required>
+{% endcall %}
+{% endif %}
+{% endblock %}

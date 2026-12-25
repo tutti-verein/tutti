@@ -123,6 +123,7 @@ def store_photo(
     content: bytes,
     *,
     group_id: uuid.UUID | None = None,
+    max_bytes: int = MAX_PICTURE_BYTES,
 ) -> None:
     """Checks a picture and stores it as the photo of a person, without history and notice.
 
@@ -133,10 +134,11 @@ def store_photo(
     :param person: The person.
     :param content: The uploaded bytes.
     :param group_id: Group the storage booking belongs to, for the statistics.
+    :param max_bytes: Largest accepted size of the upload.
     :raises RejectedUploadError: When the file is no usable picture (message for the user).
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    prepared, picture_type = prepare_upload(content)
+    prepared, picture_type = prepare_upload(content, max_bytes)
     # Replacing a photo by a smaller one needs no room, so a full storage never blocks that
     if not person.photo_key or len(prepared) > person.photo_size_bytes:
         ensure_room(db, settings, person.account_id, QuotaMetric.STORAGE)
@@ -167,6 +169,7 @@ def set_photo(
     content: bytes,
     *,
     by_member: bool,
+    max_bytes: int = MAX_PICTURE_BYTES,
 ) -> None:
     """Stores a photo for a person and replaces the previous one; the change is recorded.
 
@@ -176,10 +179,11 @@ def set_photo(
     :param person: The person.
     :param content: The uploaded bytes.
     :param by_member: ``True`` when the person changes their own photo: the keeper gets a notice.
+    :param max_bytes: Largest accepted size of the upload.
     :raises RejectedUploadError: When the file is no usable picture (message for the user).
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    store_photo(db, settings, person, content, group_id=ctx.group.id)
+    store_photo(db, settings, person, content, group_id=ctx.group.id, max_bytes=max_bytes)
     _record(db, ctx, person, by_member)
 
 

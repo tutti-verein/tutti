@@ -42,9 +42,6 @@ msgstr "ends soon"
 msgid "erneuert"
 msgstr "renewed"
 
-msgid "Das Datum fehlt."
-msgstr "The date is missing."
-
 msgid "Das Ende darf nicht vor dem Datum liegen."
 msgstr "The end must not lie before the date."
 
@@ -162,3 +159,6 @@ msgstr "No entries for this filter."
 
 msgid "Noch keine Qualifikationen eingetragen. Sie entstehen am Stammblatt jeder Person."
 msgstr "No qualifications entered yet. They are entered on the sheet of each person."
+
+msgid "Datum unbekannt"
+msgstr "Date unknown"

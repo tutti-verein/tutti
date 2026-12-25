@@ -4,7 +4,7 @@
 Below ``/api/v1/g/{slug}/organisation``:
 
 - ``GET|POST …/projects/{project_id}/feedback`` list the entries of a project (filters as on the
-  page: ``category``, ``author``, ``status``, ``q``, ``sort``) and note one. ``client_id`` makes
+  page: ``category``, ``author_id``, ``status``, ``q``, ``sort``) and note one. ``client_id`` makes
   noting idempotent for the app that captured entries offline: the first request answers 201, a
   repeat with the same id 200 with the entry made first, an id that names an entry of another
   project or author 409 with the code ``client_id_taken``. ``noted_at`` is the moment the app
@@ -33,7 +33,7 @@ storage 409 with the code ``quota_exceeded``.
 
 import uuid
 from dataclasses import replace
-from datetime import datetime, time
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -47,11 +47,15 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.api.answers import JPEG, UPLOADED, file_answer, repeated_answer
+from tutti.api.errors import refusal
+from tutti.api.models import ClockTime, Omittable, OptionalText, RequestModel, ResponseModel
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.i18n import _
@@ -64,14 +68,13 @@ from tutti.models import (
     PlanningFeedback,
     PlanningProject,
 )
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.organisation import feedback as service
 from tutti.modules.organisation.access import TEMPLATES, ApiOrganisationFeedbackAccess
 from tutti.modules.organisation.api import unprocessable
 from tutti.modules.organisation.blueprint import read_template
-from tutti.modules.organisation.blueprint_doc import document_keys
+from tutti.modules.organisation.blueprint_doc import Offset, document_keys
 from tutti.modules.organisation.document_api import FILE_HEADERS, DocumentOut, document_out
-from tutti.modules.organisation.documents import file_key, preview_key, read_upload
+from tutti.modules.organisation.documents import file_key, preview_key
 from tutti.modules.organisation.service import MAX_NAME, PlanningError, project_in_group
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
@@ -79,14 +82,20 @@ from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
-# Code in the error body when a ``client_id`` names an entry of another project or author
-CLIENT_ID_TAKEN = "client_id_taken"
 # Most entries one request merges, far more than an evaluation ever needs
 MAX_MERGE = 500
+# Fields of a change of a template by their name in the service and in the form
+CHANGE_FIELDS = {
+    "package": "package_id",
+    "checklist": "checklist_id",
+    "task": "task_id",
+    "starts": "starts_offset",
+    "due": "due_offset",
+}
 SortKey = Literal["newest", "oldest", "category", "status", "importance"]
 
 
-class FeedbackMergedOut(BaseModel):
+class FeedbackMergedOut(ResponseModel):
     """An entry merged into another, shown at it with its author."""
 
     id: uuid.UUID
@@ -96,7 +105,7 @@ class FeedbackMergedOut(BaseModel):
     noted_at: datetime
 
 
-class FeedbackOut(BaseModel):
+class FeedbackOut(ResponseModel):
     """A feedback entry of a project."""
 
     id: uuid.UUID
@@ -139,7 +148,7 @@ class FeedbackOut(BaseModel):
     updated_at: datetime
 
 
-class FeedbackInput(BaseModel):
+class FeedbackInput(RequestModel):
     """A new feedback entry; only the text is needed."""
 
     text: str = Field(min_length=1, max_length=service.MAX_TEXT)
@@ -156,13 +165,13 @@ class FeedbackInput(BaseModel):
     shift_id: uuid.UUID | None = Field(None, description="Shift of the same project")
 
 
-class FeedbackPatch(BaseModel):
+class FeedbackPatch(RequestModel):
     """Changes to an entry; only the fields sent change, author and moment stay."""
 
-    text: str | None = Field(None, min_length=1, max_length=service.MAX_TEXT)
+    text: Omittable[str] = Field(None, min_length=1, max_length=service.MAX_TEXT)
     category: FeedbackCategory | None = Field(None, description="`null` removes it")
     importance: FeedbackImportance | None = Field(None, description="`null` removes it")
-    status: FeedbackStatus | None = Field(
+    status: Omittable[FeedbackStatus] = Field(
         None, description="Only with the right to evaluate the project, else 403"
     )
     package_id: uuid.UUID | None = Field(None, description="`null` removes the link")
@@ -170,7 +179,7 @@ class FeedbackPatch(BaseModel):
     shift_id: uuid.UUID | None = Field(None, description="`null` removes the link")
 
 
-class FeedbackMergeInput(BaseModel):
+class FeedbackMergeInput(RequestModel):
     """Entries of the same project merged into one."""
 
     target_id: uuid.UUID = Field(description="Entry that stays in the list")
@@ -179,7 +188,7 @@ class FeedbackMergeInput(BaseModel):
     )
 
 
-class ApplyToTemplateInput(BaseModel):
+class ApplyToTemplateInput(RequestModel):
     """A change of a template made from an entry.
 
     ``package_id``, ``checklist_id`` and ``task_id`` take the short keys of the template document
@@ -204,10 +213,10 @@ class ApplyToTemplateInput(BaseModel):
     package_id: str | None = Field(
         None, max_length=64, description="New task: work package of the template (key such as `p1`)"
     )
-    starts_offset: int | None = Field(
+    starts_offset: Offset | None = Field(
         None, description="First day, days from the event day, negative before it"
     )
-    due_offset: int | None = Field(
+    due_offset: Offset | None = Field(
         None, description="Due day, days from the event day, negative before it"
     )
     role: str | None = Field(
@@ -219,13 +228,13 @@ class ApplyToTemplateInput(BaseModel):
     checklist_name: str | None = Field(
         None, max_length=MAX_NAME, description="New item: name of a new checklist without one"
     )
-    at_time: time | None = Field(None, description="New item: time of day on a quarter hour")
+    at_time: ClockTime | None = Field(None, description="New item: time of day on a quarter hour")
     task_id: str | None = Field(
         None, max_length=64, description="Reschedule: task of the template (key such as `t1`)"
     )
 
 
-class TemplateChangeOut(BaseModel):
+class TemplateChangeOut(ResponseModel):
     """What a change of a template does or did."""
 
     template_id: uuid.UUID
@@ -233,9 +242,11 @@ class TemplateChangeOut(BaseModel):
     kind: service.ChangeKind
     summary: str = Field(description="One line naming the change, in the language of the caller")
     title: str = Field(description="Title of the new or moved task, or of the new item")
-    before: str = Field(description="Days of a moved task before, empty otherwise")
+    before: OptionalText = Field(description="Days of a moved task before, `null` otherwise")
     after: str = Field(description="Days of the new or moved task, or the time of the item")
-    target: str = Field(description="Checklist or work package it goes into, empty for none")
+    target: OptionalText = Field(
+        description="Checklist or work package it goes into, `null` for none"
+    )
     origin: str = Field(description="Name of the project the template entry names as origin")
     applied: bool = Field(description="`true` when written, `false` for a preview")
 
@@ -359,13 +370,13 @@ def photo_out(ctx: GroupContext, entry: PlanningFeedback, photo: PlanningAttachm
     :param ctx: Group context of the request.
     :param entry: The entry the photo belongs to.
     :param photo: The photo.
-    :return: The photo with ``file_url`` and ``preview_url`` of the entry.
+    :return: The photo with ``file_path`` and ``preview_path`` of the entry.
     """
     base = f"/api/v1/g/{ctx.group.slug}/organisation/feedback/{entry.id}/photos/{photo.id}"
     return document_out(ctx, photo).model_copy(
         update={
-            "file_url": f"{base}/file",
-            "preview_url": f"{base}/preview" if photo.preview_stored_name else None,
+            "file_path": f"{base}/file",
+            "preview_path": f"{base}/preview" if photo.preview_stored_name else None,
         }
     )
 
@@ -456,7 +467,9 @@ def list_feedback(
         FeedbackCategory | Literal["none"] | None,
         Query(description="Only this category, `none` for entries without one"),
     ] = None,
-    author: Annotated[uuid.UUID | None, Query(description="Only entries of this account")] = None,
+    author_id: Annotated[
+        uuid.UUID | None, Query(description="Only entries of this account")
+    ] = None,
     status_: Annotated[
         FeedbackStatus | None, Query(alias="status", description="Only this status")
     ] = None,
@@ -474,7 +487,7 @@ def list_feedback(
     :param db: Database session of the request.
     :param project: Project from the path, one the caller may note feedback in.
     :param category: Only this category, ``none`` for entries without one.
-    :param author: Only entries of this account.
+    :param author_id: Only entries of this account.
     :param status_: Only this status.
     :param q: Words the text must contain, case does not matter.
     :param sort: ``newest``, ``oldest``, ``category``, ``status`` or ``importance``.
@@ -482,13 +495,17 @@ def list_feedback(
     """
     own_only = None if service.may_evaluate(ctx, project) else ctx.user.id
     filters = service.FeedbackFilter(
-        category=category, author_id=author, status=status_, query=q, sort=sort
+        category=category, author_id=author_id, status=status_, query=q, sort=sort
     )
     rows = service.feedback_rows(db, project, author_id=own_only, filters=filters)
     return [feedback_out(ctx, project, row) for row in rows]
 
 
-@router.post("/projects/{project_id}/feedback", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/projects/{project_id}/feedback",
+    status_code=status.HTTP_201_CREATED,
+    responses=repeated_answer(FeedbackOut),
+)
 def create_feedback_api(
     body: FeedbackInput,
     response: Response,
@@ -528,9 +545,7 @@ def create_feedback_api(
         )
     except service.FeedbackConflictError as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, {"code": CLIENT_ID_TAKEN, "message": str(error)}
-        ) from None
+        raise refusal(status.HTTP_409_CONFLICT, error) from None
     except PlanningError as error:
         db.rollback()
         raise unprocessable(error) from None
@@ -575,12 +590,6 @@ def update_feedback_api(
     """
     entry, project = found
     sent = body.model_fields_set
-    for name in ("text", "status"):
-        if name in sent and getattr(body, name) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {field} braucht einen Wert.").format(field=name),
-            )
     evaluate = service.may_evaluate(ctx, project)
     if "status" in sent and body.status != entry.status and not evaluate:
         raise HTTPException(status.HTTP_403_FORBIDDEN)
@@ -664,7 +673,7 @@ def add_feedback_photo_api(
         raise api_error(error) from error
     except AttachmentFileError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except LookupError:
         db.rollback()
         raise _not_found() from None
@@ -672,7 +681,11 @@ def add_feedback_photo_api(
     return photo_out(ctx, entry, photo)
 
 
-@router.get("/feedback/{feedback_id}/photos/{photo_id}/file")
+@router.get(
+    "/feedback/{feedback_id}/photos/{photo_id}/file",
+    response_class=Response,
+    responses=file_answer(UPLOADED, ranges=True),
+)
 def feedback_photo_file(
     request: Request,
     ctx: ApiOrganisationFeedbackAccess,
@@ -704,7 +717,11 @@ def feedback_photo_file(
         raise _not_found() from None
 
 
-@router.get("/feedback/{feedback_id}/photos/{photo_id}/preview")
+@router.get(
+    "/feedback/{feedback_id}/photos/{photo_id}/preview",
+    response_class=Response,
+    responses=file_answer(JPEG, ranges=True),
+)
 def feedback_photo_preview(
     request: Request,
     ctx: ApiOrganisationFeedbackAccess,
@@ -893,7 +910,9 @@ def apply_to_template_api(
             preview = service.preview_template_change(db, ctx.group, project, entry, change)
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        # A rule of the template names the changed entry in it (``tasks.4.due``)
+        error.field = (error.field or "").rpartition(".")[2] or None
+        raise unprocessable(error, CHANGE_FIELDS) from None
     if body.confirm:
         db.commit()
     return TemplateChangeOut(

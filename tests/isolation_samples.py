@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One object per path parameter, owned by the foreign group of the isolation sweep."""
 
+import hashlib
 import uuid
 from datetime import date, time
 from decimal import Decimal
@@ -23,14 +24,49 @@ from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import (
     AccountExport,
+    AccountingAudit,
+    AccountingBankImport,
+    AccountingBankRule,
+    AccountingBankTransaction,
+    AccountingBudgetLine,
+    AccountingCostCenter,
+    AccountingDocument,
+    AccountingDocumentKind,
+    AccountingDonation,
+    AccountingDonationReceipt,
+    AccountingDonationReceiptItem,
+    AccountingDonor,
+    AccountingEntry,
+    AccountingExpenseClaim,
+    AccountingExpenseDraft,
+    AccountingExpensePayment,
+    AccountingFiscalYear,
+    AccountingLedgerAccount,
+    AccountingLedgerGroup,
+    AccountingMoneyAccount,
+    AccountingProposal,
+    AccountingRecurringEntry,
+    AccountingVatPeriod,
     AttachmentKind,
+    AuditAdvice,
+    BankFileFormat,
     BylawKind,
+    CashCountKind,
+    CashRegisterStatus,
     ChangeGroup,
     CommitteeDecisionLink,
     CommitteeItemLink,
     CommitteeMeetingVersion,
     ContactKind,
+    CostCenterKind,
+    DebitSequence,
+    DonationKind,
+    DonationReceiptKind,
+    DrinkContainer,
+    EntryDirection,
+    ExpenseStatus,
     ExportState,
+    FeeRunStatus,
     FieldKind,
     FolderExport,
     FolderExportFormat,
@@ -48,21 +84,35 @@ from tutti.models import (
     InventoryItem,
     InventoryMaintenance,
     InventoryShare,
+    LedgerKind,
     Loan,
     MaintenanceKind,
     MaintenanceStatus,
     MeetingKind,
     MemberInstrument,
+    MoneyAccountKind,
     Piece,
     PlanningAttachment,
+    PlanningCashCount,
+    PlanningCashExpense,
+    PlanningCashLine,
+    PlanningCashRegister,
+    PlanningDrinkArticle,
+    PlanningDrinkDelivery,
+    PlanningDrinkDeliveryItem,
     PlanningReference,
     PlanningReservation,
+    ProposalStatus,
     QuotaProfile,
     RecipientKind,
+    RecurringRhythm,
     RegisterBankAccount,
     RegisterChangeNotice,
     RegisterContact,
+    RegisterFeeCharge,
+    RegisterFeeDebit,
     RegisterFeeKind,
+    RegisterFeeRun,
     RegisterField,
     RegisterHonour,
     RegisterPerson,
@@ -88,7 +138,9 @@ from tutti.models import (
     ShareLevel,
     ShiftRoleKind,
     ValueKind,
+    VatStatus,
 )
+from tutti.models.base import utc_now
 from tutti.modules.ausschuss import bylaws as committee_bylaws
 from tutti.modules.ausschuss.appointments import AppointmentValues as CommitteeAppointmentValues
 from tutti.modules.ausschuss.appointments import create_appointment as create_committee_appointment
@@ -108,6 +160,7 @@ from tutti.modules.ausschuss.tasks import TaskValues as CommitteeTaskValues
 from tutti.modules.ausschuss.tasks import create_task as create_committee_task
 from tutti.modules.ausschuss.templates import SectionValues, TemplateValues
 from tutti.modules.ausschuss.templates import create_template as create_committee_template
+from tutti.modules.buchhaltung.documents import document_file_key
 from tutti.modules.noten.setlists.types import setlist_types
 from tutti.modules.organisation.blueprint import (
     Blueprint,
@@ -168,8 +221,22 @@ from tutti.modules.organisation.shifts import (
 # the catalogue and "honour_entry_id" an honour of a person (#717, covered in
 # test_register_honours.py) and "qualification_entry_id" a qualification of a person (#718, covered
 # in test_register_qualifications.py), "fee_kind_id" a fee kind and "fee_id" a fee of a person
-# (#719, covered in test_register_fees.py), "list_kind" a list of the card index (#723, covered in
-# test_register_lists.py)
+# (#719, covered in test_register_fees.py), "fee_run_id" a fee run, "fee_debit_id" a direct debit
+# of it and "fee_charge_id" what somebody owes (#720, covered in test_register_fee_runs_api.py),
+# "list_kind" a list of the card index (#723, covered in
+# test_register_lists.py); "ledger_account_id", "money_account_id", "cost_center_id",
+# "fiscal_year_id" and "vat_period_id" belong to the books of the account (#693, covered in
+# test_buchhaltung_setup_api.py), as do "accounting_entry_id" and "accounting_document_id" (#694,
+# covered in test_buchhaltung_entries_api.py), "recurring_entry_id" (#1004, covered in
+# test_buchhaltung_recurring_api.py), "bank_import_id", "bank_transaction_id" and "bank_rule_id"
+# (#696, covered in test_buchhaltung_bank_api.py), "accounting_proposal_id" (#697, covered in
+# test_buchhaltung_proposals_api.py), "accounting_expense_claim_id" and
+# "accounting_expense_payment_id" (#699, covered in test_buchhaltung_expenses_api.py),
+# "accounting_expense_draft_id" (#707, covered in test_buchhaltung_expense_drafts.py), and
+# "accounting_donor_id", "accounting_donation_id" and "accounting_donation_receipt_id" (#700,
+# covered in test_buchhaltung_donations_api.py), "ledger_group_id" and "budget_line_id" (#701,
+# covered in test_buchhaltung_budget_api.py), "accounting_audit_id" (#704, covered in
+# test_buchhaltung_audit_pages.py)
 GLOBAL_PARAMETERS = {
     "module",
     "instrument_id",
@@ -191,10 +258,34 @@ GLOBAL_PARAMETERS = {
     "qualification_entry_id",
     "fee_kind_id",
     "fee_id",
+    "fee_run_id",
+    "fee_debit_id",
+    "fee_charge_id",
     "period_id",
     "period_kind",
     "own_contact_id",
     "notice_id",
+    "ledger_account_id",
+    "money_account_id",
+    "cost_center_id",
+    "fiscal_year_id",
+    "vat_period_id",
+    "accounting_entry_id",
+    "accounting_document_id",
+    "recurring_entry_id",
+    "bank_import_id",
+    "bank_transaction_id",
+    "bank_rule_id",
+    "accounting_proposal_id",
+    "accounting_expense_claim_id",
+    "accounting_expense_draft_id",
+    "accounting_expense_payment_id",
+    "accounting_donor_id",
+    "accounting_donation_id",
+    "accounting_donation_receipt_id",
+    "ledger_group_id",
+    "budget_line_id",
+    "accounting_audit_id",
 }
 
 # Bytes of the stored files of the sample photo; the routes send them as they are
@@ -202,10 +293,10 @@ SAMPLE_FILE = b"sample"
 
 
 def store_sample_files(db: Session, settings: Settings, objects: dict[str, str]) -> None:
-    """Writes the files of the sample photo into the file store of the running test.
+    """Writes the files of the sample photo and receipt into the file store of the running test.
 
     The world is built once per module, but every test has a file store of its own, so the files
-    cannot be created with the rows. Without them the photo routes would answer 404 for the sample
+    cannot be created with the rows. Without them their routes would answer 404 for the sample
     and the sweep could not tell that from a refused request (#620).
 
     :param db: Database session of the test.
@@ -216,6 +307,20 @@ def store_sample_files(db: Session, settings: Settings, objects: dict[str, str])
     store = file_store(settings)
     store.write_bytes(file_key(photo), SAMPLE_FILE)
     store.write_bytes(str(preview_key(photo)), SAMPLE_FILE)
+    cash_file = db.get_one(PlanningAttachment, uuid.UUID(objects["cash_file_id"]))
+    store.write_bytes(file_key(cash_file), SAMPLE_FILE)
+    receipt = db.get_one(AccountingDocument, uuid.UUID(objects["accounting_document_id"]))
+    store.write_bytes(document_file_key(receipt), SAMPLE_FILE)
+    claim = db.get_one(AccountingExpenseClaim, uuid.UUID(objects["accounting_expense_claim_id"]))
+    store.write_bytes(claim.storage_key, SAMPLE_FILE)
+    draft = db.get_one(AccountingExpenseDraft, uuid.UUID(objects["accounting_expense_draft_id"]))
+    store.write_bytes(str(draft.storage_key), SAMPLE_FILE)
+    confirmation = db.get_one(
+        AccountingDonationReceipt, uuid.UUID(objects["accounting_donation_receipt_id"])
+    )
+    store.write_bytes(confirmation.storage_key, SAMPLE_FILE)
+    audit = db.get_one(AccountingAudit, uuid.UUID(objects["accounting_audit_id"]))
+    store.write_bytes(str(audit.storage_key), SAMPLE_FILE)
 
 
 def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
@@ -348,6 +453,44 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
             RegisterSettings(account_id=foreign.account_id, creditor_id=""),
         ]
     )
+    register_fee_run = RegisterFeeRun(
+        account_id=foreign.account_id,
+        group_id=foreign.id,
+        title="Fremder Lauf",
+        due_from=date(2020, 1, 1),
+        due_to=date(2020, 12, 31),
+        collect_on=date(2021, 1, 4),
+        status=FeeRunStatus.CANCELLED,
+        reference="FREMD-1",
+        closed_at=utc_now(),
+    )
+    db.add(register_fee_run)
+    db.flush()
+    register_fee_charge = RegisterFeeCharge(
+        account_id=foreign.account_id,
+        run_id=register_fee_run.id,
+        payer_name="Fremde Person",
+        payer_number="1",
+        person_name="Fremde Person",
+        person_number="1",
+        title="Fremder Beitrag",
+        due_on=date(2020, 1, 1),
+        amount=Decimal("10.00"),
+    )
+    register_fee_debit = RegisterFeeDebit(
+        account_id=foreign.account_id,
+        run_id=register_fee_run.id,
+        payer_name="Fremde Person",
+        payer_number="1",
+        holder_name="Fremde Person",
+        mandate_reference="FREMD",
+        mandate_date=date(2020, 1, 1),
+        sequence=DebitSequence.FIRST,
+        amount=Decimal("10.00"),
+        end_to_end_id="FREMD-1-1",
+        purpose="Fremder Beitrag",
+    )
+    db.add_all([register_fee_charge, register_fee_debit])
     db.add_all([own_instrument, piece, score_set, comment, score_file, setlist, import_job, role])
     db.flush()
     setlist_template = SetlistTemplate(
@@ -419,6 +562,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
             name=item.name,
             unit="Stück",
             single=True,
+            listed=True,
             expected_quantity=1,
         )
     ]
@@ -543,6 +687,66 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     db.add(feedback_photo)
     db.commit()
+    # A cash register with a count and an expense with its receipt (#698)
+    register = PlanningCashRegister(
+        group_id=foreign.id,
+        project_id=project.id,
+        name="Fremde Kasse",
+        position=1,
+        status=CashRegisterStatus.OPEN,
+        version=1,
+        lines=[PlanningCashLine(group_id=foreign.id, position=1, text="Fremde Einnahmen")],
+    )
+    db.add(register)
+    db.flush()
+    cash_file = PlanningAttachment(
+        group_id=foreign.id,
+        project_id=project.id,
+        cash_register_id=register.id,
+        kind=AttachmentKind.DOCUMENT,
+        filename="fremd.pdf",
+        stored_name="fremder-beleg.pdf",
+        content_type="application/pdf",
+        size_bytes=len(SAMPLE_FILE),
+        sha256="2" * 64,
+    )
+    db.add(cash_file)
+    db.flush()
+    cash_count = PlanningCashCount(
+        group_id=foreign.id,
+        kind=CashCountKind.FLOAT,
+        pieces={},
+        amount=Decimal("50.00"),
+        counted_at=utc_now(),
+    )
+    cash_expense = PlanningCashExpense(
+        group_id=foreign.id, text="Fremdes Eis", amount=Decimal("5.00"), receipt_id=cash_file.id
+    )
+    register.counts.append(cash_count)
+    register.expenses.append(cash_expense)
+    # Drinks of that project (#1005)
+    drink_article = PlanningDrinkArticle(
+        id=uuid.uuid4(),
+        group_id=foreign.id,
+        project_id=project.id,
+        name="Fremdes Bier",
+        container=DrinkContainer.CRATE,
+        portions=Decimal("20.00"),
+        price=Decimal("3.00"),
+        position=1,
+    )
+    db.add(drink_article)
+    db.flush()
+    drink_delivery = PlanningDrinkDelivery(
+        group_id=foreign.id,
+        project_id=project.id,
+        delivered_on=utc_now().date(),
+        items=[
+            PlanningDrinkDeliveryItem(group_id=foreign.id, article_id=drink_article.id, quantity=4)
+        ],
+    )
+    db.add(drink_delivery)
+    db.commit()
     checklist_item = checklist_items(db, checklist)[0]
     # A template made from the project, with one entry of every kind (#448)
     template = create_template(
@@ -648,7 +852,238 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     committee_bylaw_draft = committee_bylaws.create_version(db, committee_bylaw, None)
     db.commit()
 
+    # The books of the club (#693): one row per kind the setup names in a path
+    chart_account = AccountingLedgerAccount(
+        account_id=foreign.account_id, number="18000", name="Fremde Bank", kind=LedgerKind.MONEY
+    )
+    fiscal_year = AccountingFiscalYear(
+        account_id=foreign.account_id,
+        name="2026",
+        starts_on=date(2026, 1, 1),
+        ends_on=date(2026, 12, 31),
+    )
+    vat_period = AccountingVatPeriod(
+        account_id=foreign.account_id, valid_from=date(2026, 1, 1), status=VatStatus.SMALL_BUSINESS
+    )
+    cost_center = AccountingCostCenter(
+        account_id=foreign.account_id, name="Fremd", code="FREMD", kind=CostCenterKind.CUSTOM
+    )
+    db.add_all([chart_account, fiscal_year, vat_period, cost_center])
+    db.flush()
+    money_account = AccountingMoneyAccount(
+        account_id=foreign.account_id,
+        name="Fremdes Konto",
+        kind=MoneyAccountKind.BANK,
+        ledger_account_id=chart_account.id,
+    )
+    db.add(money_account)
+    db.flush()
+    # What they plan to spend, for a group of accounts (#701)
+    ledger_group = AccountingLedgerGroup(
+        account_id=foreign.account_id,
+        name="Fremde Ausgaben",
+        direction=EntryDirection.OUT,
+        position=1,
+    )
+    db.add(ledger_group)
+    db.flush()
+    budget_line = AccountingBudgetLine(
+        account_id=foreign.account_id,
+        fiscal_year_id=fiscal_year.id,
+        ledger_group_id=ledger_group.id,
+        amount=Decimal("25.00"),
+    )
+    db.add(budget_line)
+    # An entry and a receipt of these books (#694)
+    accounting_entry = AccountingEntry(
+        account_id=foreign.account_id,
+        booked_on=date(2026, 5, 4),
+        direction=EntryDirection.OUT,
+        amount=Decimal("25.00"),
+        money_account_id=money_account.id,
+    )
+    accounting_document = AccountingDocument(
+        account_id=foreign.account_id,
+        storage_key="fremd/beleg.pdf",
+        filename="fremd.pdf",
+        content_type="application/pdf",
+        size=1,
+        sha256="0" * 64,
+        kind=AccountingDocumentKind.INVOICE,
+    )
+    # A payment that comes again (#1004)
+    recurring_entry = AccountingRecurringEntry(
+        account_id=foreign.account_id,
+        name="Fremde Miete",
+        rhythm=RecurringRhythm.MONTHLY,
+        next_on=date(2030, 1, 1),
+        due_day=1,
+        direction=EntryDirection.OUT,
+        amount=Decimal("25.00"),
+        money_account_id=money_account.id,
+    )
+    # How its bank transactions are booked (#696)
+    bank_rule = AccountingBankRule(
+        account_id=foreign.account_id,
+        direction=EntryDirection.OUT,
+        search_text="Fremd",
+        ledger_account_id=chart_account.id,
+    )
+    db.add_all([accounting_entry, accounting_document, recurring_entry, bank_rule])
+    db.flush()
+    # A statement of the bank with one transaction (#696)
+    bank_import = AccountingBankImport(
+        account_id=foreign.account_id,
+        money_account_id=money_account.id,
+        document_id=accounting_document.id,
+        file_format=BankFileFormat.CAMT,
+        starts_on=date(2026, 5, 4),
+        ends_on=date(2026, 5, 4),
+        turnover=Decimal("-25.00"),
+        transaction_count=1,
+        duplicate_count=0,
+        ignored_count=0,
+    )
+    db.add(bank_import)
+    db.flush()
+    bank_transaction = AccountingBankTransaction(
+        account_id=foreign.account_id,
+        money_account_id=money_account.id,
+        import_id=bank_import.id,
+        position=1,
+        booked_on=date(2026, 5, 4),
+        amount=Decimal("-25.00"),
+        counterparty="Fremd",
+        fingerprint="0" * 64,
+    )
+    db.add(bank_transaction)
+    # A purchase that waits to be booked (#697)
+    accounting_proposal = AccountingProposal(
+        account_id=foreign.account_id,
+        group_id=foreign.id,
+        source_kind="noten.score_set",
+        source_id=score_set.id,
+        direction=EntryDirection.OUT,
+        amount=Decimal("25.00"),
+        occurred_on=date(2026, 5, 4),
+        text="Fremde Noten",
+        status=ProposalStatus.OPEN,
+    )
+    db.add(accounting_proposal)
+    # What a member paid for the club, on its way to them (#699)
+    expense_payment = AccountingExpensePayment(
+        account_id=foreign.account_id,
+        money_account_id=money_account.id,
+        reference="TUTTI-FREMD",
+        execute_on=date(2026, 5, 4),
+    )
+    db.add(expense_payment)
+    db.flush()
+    expense_claim = AccountingExpenseClaim(
+        account_id=foreign.account_id,
+        number=1,
+        user_id=foreign_user.id,
+        member_name="Fremder",
+        status=ExpenseStatus.HANDED_OVER,
+        amount=Decimal("25.00"),
+        spent_on=date(2026, 5, 4),
+        purpose="Fremder Kaffee",
+        storage_key="fremd/auslage.pdf",
+        filename="auslage.pdf",
+        content_type="application/pdf",
+        size=1,
+        payment_id=expense_payment.id,
+    )
+    db.add(expense_claim)
+    # One they have only begun (#707)
+    expense_draft = AccountingExpenseDraft(
+        account_id=foreign.account_id,
+        user_id=foreign_user.id,
+        purpose="Fremder Entwurf",
+        storage_key="fremd/entwurf.pdf",
+        filename="entwurf.pdf",
+        content_type="application/pdf",
+        size=1,
+    )
+    db.add(expense_draft)
+    # A donation with its receipt (#700)
+    donor = AccountingDonor(account_id=foreign.account_id, name="Fremder Spender")
+    db.add(donor)
+    db.flush()
+    donation = AccountingDonation(
+        account_id=foreign.account_id,
+        donor_id=donor.id,
+        kind=DonationKind.MONEY,
+        amount=Decimal("25.00"),
+        donated_on=date(2026, 5, 4),
+    )
+    donation_receipt = AccountingDonationReceipt(
+        account_id=foreign.account_id,
+        year=2026,
+        number=1,
+        kind=DonationReceiptKind.MONEY,
+        donor_id=donor.id,
+        donor_name="Fremder Spender",
+        donor_street="Fremdweg 1",
+        donor_postal_code="12345",
+        donor_city="Fremdstadt",
+        amount=Decimal("25.00"),
+        period_start=date(2026, 5, 4),
+        period_end=date(2026, 5, 4),
+        issued_on=date(2026, 5, 4),
+        storage_key="fremd/bestaetigung.pdf",
+        size=len(SAMPLE_FILE),
+        sha256=hashlib.sha256(SAMPLE_FILE).hexdigest(),
+    )
+    db.add_all([donation, donation_receipt])
+    db.flush()
+    db.add(
+        AccountingDonationReceiptItem(
+            account_id=foreign.account_id,
+            receipt_id=donation_receipt.id,
+            donation_id=donation.id,
+        )
+    )
+    # A closed audit with its report (#704). A year is only audited once something is booked in it,
+    # so numbers have been given out; the draft above is no part of it
+    fiscal_year.last_number = 1
+    audit = AccountingAudit(
+        account_id=foreign.account_id,
+        fiscal_year_id=fiscal_year.id,
+        starts_on=fiscal_year.starts_on,
+        ends_on=fiscal_year.ends_on,
+        first_auditor_name="Fremder Prüfer",
+        advice=AuditAdvice.DISCHARGE,
+        storage_key="fremd/pruefbericht.pdf",
+        size=len(SAMPLE_FILE),
+        sha256=hashlib.sha256(SAMPLE_FILE).hexdigest(),
+        closed_at=utc_now(),
+    )
+    db.add(audit)
+    db.commit()
+
     return {
+        "ledger_account_id": str(chart_account.id),
+        "fiscal_year_id": str(fiscal_year.id),
+        "vat_period_id": str(vat_period.id),
+        "ledger_group_id": str(ledger_group.id),
+        "budget_line_id": str(budget_line.id),
+        "cost_center_id": str(cost_center.id),
+        "money_account_id": str(money_account.id),
+        "accounting_entry_id": str(accounting_entry.id),
+        "accounting_document_id": str(accounting_document.id),
+        "recurring_entry_id": str(recurring_entry.id),
+        "bank_import_id": str(bank_import.id),
+        "bank_transaction_id": str(bank_transaction.id),
+        "bank_rule_id": str(bank_rule.id),
+        "accounting_proposal_id": str(accounting_proposal.id),
+        "accounting_expense_claim_id": str(expense_claim.id),
+        "accounting_expense_draft_id": str(expense_draft.id),
+        "accounting_expense_payment_id": str(expense_payment.id),
+        "accounting_donor_id": str(donor.id),
+        "accounting_donation_id": str(donation.id),
+        "accounting_donation_receipt_id": str(donation_receipt.id),
+        "accounting_audit_id": str(audit.id),
         "instrument_id": str(instrument.id),
         "synonym_id": str(synonym.id),
         "comment_id": str(comment.id),
@@ -680,6 +1115,9 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "qualification_entry_id": str(register_qualification.id),
         "fee_kind_id": str(register_fee_kind.id),
         "fee_id": str(register_fee.id),
+        "fee_run_id": str(register_fee_run.id),
+        "fee_debit_id": str(register_fee_debit.id),
+        "fee_charge_id": str(register_fee_charge.id),
         "account_id": str(foreign.account_id),
         "piece_id": str(piece.id),
         "profile_id": str(profile.id),
@@ -720,6 +1158,12 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "shift_assignment_id": str(shift_assignment.id),
         "feedback_id": str(feedback.id),
         "photo_id": str(feedback_photo.id),
+        "cash_register_id": str(register.id),
+        "cash_count_id": str(cash_count.id),
+        "cash_expense_id": str(cash_expense.id),
+        "cash_file_id": str(cash_file.id),
+        "drink_article_id": str(drink_article.id),
+        "drink_delivery_id": str(drink_delivery.id),
         "shift_role_id": str(shift_role.id),
         "bring_category_id": str(bring_category.id),
         "bring_pledge_id": str(bring_pledge.id),

@@ -2,6 +2,7 @@
 {# Review of an import: every found part with page previews, corrected before anything is saved.
    ``form`` holds the submitted values after an error, so the editor's input is kept. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% block title %}{{ _("Import prüfen") }} · {{ ctx.group.name }} · Tutti{% endblock %}
 {% block content %}
@@ -13,12 +14,10 @@
     <p>{{ job.filename }} · {{ ngettext("%(num)s Seite", "%(num)s Seiten", job.page_count) }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
+{{ refusals(errors) }}
 <p class="alert alert-info"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Das ist nur ein Vorschlag. Erst „Notensatz anlegen“ oder „Anlegen und weiter importieren“ speichert etwas, bis dahin kannst du alles ändern oder den Import verwerfen.") }}</p>
 
-<form method="post" action="{{ base }}/{{ job.id }}/confirm">
+<form method="post" action="{{ base }}/{{ job.id }}/confirm" data-nw-no-retry>
   {% include "_csrf.html" %}
 
   <section class="nw-card" aria-labelledby="piece-heading">
@@ -30,6 +29,7 @@
     <div class="mb-3">
       <label class="form-label" for="target">{{ _("Wohin?") }}</label>
       <div id="target-box">{% include "importer/_target_select.html" %}</div>
+      {{ field_error(errors, "target") }}
       {# The input belongs to no form on purpose (form="…" names none): Enter must not save the import #}
       <label class="form-label mt-2" for="target-search">{{ _("Anderen Notensatz suchen") }}</label>
       <input class="form-control" type="search" id="target-search" name="q" form="target-search-form" autocomplete="off" placeholder="{{ _("Titel, Komponist oder Arrangeur") }}" hx-get="{{ base }}/{{ job.id }}/targets" hx-trigger="input changed delay:300ms, search" hx-target="#target-box" hx-swap="innerHTML">
@@ -38,19 +38,23 @@
     <div class="row g-3">
       <div class="col-md-6">
         <label class="form-label" for="title">{{ _("Titel") }}</label>
-        <input class="form-control" id="title" name="title" value="{{ f.get('title', job.suggested_title or '') }}">
+        <input {{ field_attrs(errors, "title") }} id="title" name="title" value="{{ f.get('title', job.suggested_title or '') }}">
+        {{ field_error(errors, "title") }}
       </div>
       <div class="col-md-6">
         <label class="form-label" for="archive_number">{{ _("Archivnummer") }}</label>
-        <input class="form-control" id="archive_number" name="archive_number" value="{{ f.get('archive_number', '') }}">
+        <input {{ field_attrs(errors, "archive_number") }} id="archive_number" name="archive_number" value="{{ f.get('archive_number', '') }}">
+        {{ field_error(errors, "archive_number") }}
       </div>
       <div class="col-md-6">
         <label class="form-label" for="composer">{{ _("Komponist") }}</label>
-        <input class="form-control" id="composer" name="composer" value="{{ f.get('composer', job.suggested_composer or '') }}">
+        <input {{ field_attrs(errors, "composer") }} id="composer" name="composer" value="{{ f.get('composer', job.suggested_composer or '') }}">
+        {{ field_error(errors, "composer") }}
       </div>
       <div class="col-md-6">
         <label class="form-label" for="arranger">{{ _("Arrangeur") }}</label>
-        <input class="form-control" id="arranger" name="arranger" value="{{ f.get('arranger', job.suggested_arranger or '') }}">
+        <input {{ field_attrs(errors, "arranger") }} id="arranger" name="arranger" value="{{ f.get('arranger', job.suggested_arranger or '') }}">
+        {{ field_error(errors, "arranger") }}
       </div>
     </div>
   </section>
@@ -81,21 +85,24 @@
       <div class="row g-3 align-items-end">
         <div class="col-md-3">
           <label class="form-label" for="{{ key }}instrument">{{ _("Instrument") }}</label>
-          <select class="form-select" id="{{ key }}instrument" name="{{ key }}instrument">
+          <select {{ field_attrs(errors, key ~ "instrument", "form-select") }} id="{{ key }}instrument" name="{{ key }}instrument">
             <option value="">{{ _("– wählen –") }}</option>
             {% for i in instruments %}
             {% set picked = f.get(key ~ "instrument", part.instrument_id|string) %}
             <option value="{{ i.id }}"{% if picked == i.id|string %} selected{% endif %}>{{ i.name }}</option>
             {% endfor %}
           </select>
+          {{ field_error(errors, key ~ "instrument") }}
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label" for="{{ key }}tuning">{{ _("Stimmung") }}</label>
-          <input class="form-control" id="{{ key }}tuning" name="{{ key }}tuning" maxlength="20" list="review_tunings" value="{{ f.get(key ~ 'tuning', part.tuning or '') }}">
+          <input {{ field_attrs(errors, key ~ "tuning") }} id="{{ key }}tuning" name="{{ key }}tuning" maxlength="20" list="review_tunings" value="{{ f.get(key ~ 'tuning', part.tuning or '') }}">
+          {{ field_error(errors, key ~ "tuning") }}
         </div>
         <div class="col-6 col-md-2">
           <label class="form-label" for="{{ key }}part">{{ _("Stimme") }}</label>
-          <input class="form-control" id="{{ key }}part" name="{{ key }}part" maxlength="20" value="{{ f.get(key ~ 'part', part.part or '') }}">
+          <input {{ field_attrs(errors, key ~ "part") }} id="{{ key }}part" name="{{ key }}part" maxlength="20" value="{{ f.get(key ~ 'part', part.part or '') }}">
+          {{ field_error(errors, key ~ "part") }}
         </div>
         <div class="col-md-3">
           {% if part.vision_suggested %}

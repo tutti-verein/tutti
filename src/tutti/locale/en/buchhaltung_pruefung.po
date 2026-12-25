@@ -1,0 +1,545 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the audit of the books by the auditors of the club (#704).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Kassenprüfung"
+msgstr "Audit"
+
+msgid "Stichproben ziehen, Rückfragen klären, Prüfbericht erstellen."
+msgstr "Draw samples, settle questions, create the audit report."
+
+msgid "Kassenprüfung angelegt"
+msgstr "Audit started"
+
+msgid "Kassenprüfung gelöscht"
+msgstr "Audit deleted"
+
+msgid "Kassenprüfung abgeschlossen"
+msgstr "Audit closed"
+
+msgid "Umfang der Prüfung"
+msgstr "Scope of the audit"
+
+msgid "Im Zeitraum ist %(num)s Buchung gebucht: Einnahmen %(income)s, Ausgaben %(expenses)s."
+msgid_plural "Im Zeitraum sind %(num)s Buchungen gebucht: Einnahmen %(income)s, Ausgaben %(expenses)s."
+msgstr[0] "%(num)s booking was made in the period: income %(income)s, expenses %(expenses)s."
+msgstr[1] "%(num)s bookings were made in the period: income %(income)s, expenses %(expenses)s."
+
+msgid "Stichprobe vom {day}: {sample}."
+msgstr "Sample of {day}: {sample}."
+
+msgid "Geprüft wurde %(num)s Buchung mit einem Umsatz von %(amount)s."
+msgid_plural "Geprüft wurden %(num)s Buchungen mit einem Umsatz von zusammen %(amount)s."
+msgstr[0] "%(num)s booking of %(amount)s was checked."
+msgstr[1] "%(num)s bookings of %(amount)s in total were checked."
+
+msgid "%(num)s gezogene Buchung wurde nicht geprüft oder danach geändert."
+msgid_plural "%(num)s gezogene Buchungen wurden nicht geprüft oder danach geändert."
+msgstr[0] "%(num)s drawn booking was not checked or was changed afterwards."
+msgstr[1] "%(num)s drawn bookings were not checked or were changed afterwards."
+
+msgid "Stand der Bücher"
+msgstr "State of the books"
+
+msgid "Bücher {day}"
+msgstr "Books {day}"
+
+msgid "Auszug vom"
+msgstr "Statement of"
+
+msgid "Auszug"
+msgstr "Statement"
+
+msgid "Unterschied"
+msgstr "Difference"
+
+msgid "Der Unterschied vergleicht den Auszug mit den Büchern am Tag des Auszugs. Er entsteht zum Beispiel, wenn ein Umsatz noch nicht gebucht ist."
+msgstr "The difference compares the statement with the books on the day of the statement. It comes up, for example, when a transaction is not booked yet."
+
+msgid "Feststellungen"
+msgstr "Findings"
+
+msgid "Es gab keine Rückfragen und keine Beanstandungen."
+msgstr "There were no questions and no objections."
+
+msgid "Ergebnis: nicht geprüft"
+msgstr "Result: not checked"
+
+msgid "Ergebnis: geklärt"
+msgstr "Result: settled"
+
+msgid "Ergebnis: ohne Antwort"
+msgstr "Result: no answer"
+
+msgid "Ergebnis: beantwortet, nicht abschließend geprüft"
+msgstr "Result: answered, not finally checked"
+
+msgid "Ergebnis: beanstandet"
+msgstr "Result: objected to"
+
+msgid "{result}. Die Buchung wurde danach geändert."
+msgstr "{result}. The booking was changed afterwards."
+
+msgid "Kassenprüfung {period}"
+msgstr "Audit {period}"
+
+msgid "{title} (Vorschau)"
+msgstr "{title} (preview)"
+
+msgid "Geprüft von"
+msgstr "Audited by"
+
+msgid "Empfehlung"
+msgstr "Recommendation"
+
+msgid "Noch keine, die Prüfung läuft."
+msgstr "None yet, the audit is still going on."
+
+msgid "Unterschrift {name}"
+msgstr "Signature {name}"
+
+msgid "Von/An"
+msgstr "From/To"
+
+msgid "Die Datei des Prüfberichts fehlt oder wurde verändert."
+msgstr "The file of the audit report is missing or was changed."
+
+msgid "Der Text darf höchstens %(count)s Zeichen haben."
+msgstr "The text may have at most %(count)s characters."
+
+msgid "Bitte schreib, warum ihr die Entlastung nicht empfehlt."
+msgstr "Please write why you do not recommend to discharge the board."
+
+msgid "Es ist noch keine Buchung geprüft. Zieh zuerst eine Stichprobe."
+msgstr "No booking has been checked yet. Draw a sample first."
+
+msgid "Kassenprüfung angelegt."
+msgstr "Audit started."
+
+msgid "Die Datei fehlt."
+msgstr "The file is missing."
+
+msgid "Stichprobe gezogen."
+msgstr "Sample drawn."
+
+msgid "Als geprüft vermerkt."
+msgstr "Marked as checked."
+
+msgid "Beanstandung vermerkt."
+msgstr "Objection noted."
+
+msgid "Vermerk zurückgenommen."
+msgstr "Note taken back."
+
+msgid "Antwort gespeichert."
+msgstr "Answer saved."
+
+msgid "Kassenprüfung abgeschlossen, der Bericht ist fertig."
+msgstr "Audit closed, the report is ready."
+
+msgid "Kassenprüfung gelöscht."
+msgstr "Audit deleted."
+
+msgid "Belegnummern"
+msgstr "Booking numbers"
+
+msgid "Es fehlt %(num)s Nummer: %(numbers)s"
+msgid_plural "Es fehlen %(num)s Nummern: %(numbers)s"
+msgstr[0] "%(num)s number is missing: %(numbers)s"
+msgstr[1] "%(num)s numbers are missing: %(numbers)s"
+
+msgid "Lückenlos bis {last}, keine Nummer fehlt."
+msgstr "Complete up to {last}, no number is missing."
+
+msgid "%(num)s Buchung hat keinen Beleg, die Begründung steht dabei."
+msgid_plural "%(num)s Buchungen haben keinen Beleg, die Begründung steht jeweils dabei."
+msgstr[0] "%(num)s booking has no receipt, the reason is given with it."
+msgstr[1] "%(num)s bookings have no receipt, the reason is given with each."
+
+msgid "Jede Buchung hat einen Beleg."
+msgstr "Every booking has a receipt."
+
+msgid "Belegdateien"
+msgstr "Receipt files"
+
+msgid "%(num)s Storno"
+msgid_plural "%(num)s Stornos"
+msgstr[0] "%(num)s reversal"
+msgstr[1] "%(num)s reversals"
+
+msgid "Keine."
+msgstr "None."
+
+msgid "%(num)s Buchung wurde nach dem Buchen geändert. Was, steht in ihrem Verlauf."
+msgid_plural "%(num)s Buchungen wurden nach dem Buchen geändert. Was, steht in ihrem Verlauf."
+msgstr[0] "%(num)s booking was changed after it was made. Its history says what."
+msgstr[1] "%(num)s bookings were changed after they were made. Their history says what."
+
+msgid "Änderungen nach dem Buchen"
+msgstr "Changes after booking"
+
+msgid "Festschreibung"
+msgstr "Locking"
+
+msgid "Der ganze Zeitraum ist festgeschrieben, niemand kann ihn noch ändern."
+msgstr "The whole period is locked, nobody can change it any more."
+
+msgid "Nur bis {day} festgeschrieben. Danach lassen sich Buchungen noch ändern."
+msgstr "Locked only up to {day}. Bookings after that can still be changed."
+
+msgid "Der Zeitraum ist nicht festgeschrieben, Buchungen lassen sich noch ändern."
+msgstr "The period is not locked, bookings can still be changed."
+
+msgid "%(num)s Entwurf ist noch nicht gebucht."
+msgid_plural "%(num)s Entwürfe sind noch nicht gebucht."
+msgstr[0] "%(num)s draft is not booked yet."
+msgstr[1] "%(num)s drafts are not booked yet."
+
+msgid "%(num)s Einkauf aus einem anderen Bereich ist noch nicht gebucht."
+msgid_plural "%(num)s Einkäufe aus anderen Bereichen sind noch nicht gebucht."
+msgstr[0] "%(num)s purchase from another area is not booked yet."
+msgstr[1] "%(num)s purchases from other areas are not booked yet."
+
+msgctxt "accounting"
+msgid "Protokoll"
+msgstr "Audit log"
+
+msgid "Tutti hat das Protokoll noch nicht geprüft."
+msgstr "Tutti has not checked the audit log yet."
+
+msgid "Protokoll und festgeschriebene Buchungen sind unverändert, geprüft am {moment}."
+msgstr "Audit log and locked bookings are unchanged, checked on {moment}."
+
+msgid "noch zu prüfen"
+msgstr "to be checked"
+
+msgid "geprüft"
+msgstr "checked"
+
+msgid "%(num)s Buchung ab %(amount)s, von %(all)s Buchungen"
+msgid_plural "Alle %(num)s Buchungen ab %(amount)s, von %(all)s Buchungen"
+msgstr[0] "%(num)s booking from %(amount)s, of %(all)s bookings"
+msgstr[1] "All %(num)s bookings from %(amount)s, of %(all)s bookings"
+
+msgid "Rückfrage offen"
+msgstr "question open"
+
+msgid "%(num)s von %(all)s Buchungen zufällig gezogen (Startwert %(seed)s)"
+msgid_plural "%(num)s von %(all)s Buchungen zufällig gezogen (Startwert %(seed)s)"
+msgstr[0] "%(num)s of %(all)s bookings drawn at random (seed %(seed)s)"
+msgstr[1] "%(num)s of %(all)s bookings drawn at random (seed %(seed)s)"
+
+msgid "beanstandet"
+msgstr "objected to"
+
+msgid "Die Kassenprüfer empfehlen der Mitgliederversammlung, den Vorstand zu entlasten."
+msgstr "The auditors recommend to the general assembly to discharge the board."
+
+msgid "Die Kassenprüfer empfehlen der Mitgliederversammlung, den Vorstand nicht zu entlasten."
+msgstr "The auditors recommend to the general assembly not to discharge the board."
+
+msgid "Zurückgesetzt"
+msgstr "Reset"
+
+msgid "Geprüft"
+msgstr "Checked"
+
+msgid "Beanstandung"
+msgstr "Objection"
+
+msgid "Stichprobe"
+msgstr "Sample"
+
+msgid "Noch zu prüfen"
+msgstr "Still to check"
+
+msgid "Mit Rückfrage"
+msgstr "With a question"
+
+msgid "Beanstandet"
+msgstr "Objected to"
+
+msgid "Ohne Beleg"
+msgstr "Without a receipt"
+
+msgid "Stornos"
+msgstr "Reversals"
+
+msgid "Entlastung empfehlen"
+msgstr "Recommend to discharge the board"
+
+msgid "Entlastung nicht empfehlen"
+msgstr "Do not recommend it"
+
+msgid "Bitte wähle, wer prüft."
+msgstr "Please choose who audits."
+
+msgid "Bitte wähle zwei verschiedene Personen."
+msgstr "Please choose two different people."
+
+msgid "Prüfen kann nur, wer die Rolle „Kassenprüfer“ hat und selbst nicht bucht. Die Rolle vergibt die Verwaltung der Gruppe."
+msgstr "Only somebody with the role \"Auditor\" who does not enter bookings can audit. The administrators of the group assign the role."
+
+msgid "Diese Kassenprüfung ist abgeschlossen und lässt sich nicht mehr ändern."
+msgstr "This audit is closed and can no longer be changed."
+
+msgid "Das können nur die Personen, die für diese Kassenprüfung eingetragen sind."
+msgstr "Only the people named in this audit can do that."
+
+msgid "Geprüft wird ein Zeitraum, der vorbei ist. Wähle als Ende höchstens heute."
+msgstr "An audit covers a period that is over. Choose today at the latest as its end."
+
+msgid "Für diesen Zeitraum läuft schon eine Kassenprüfung. Schließe sie zuerst ab."
+msgstr "An audit of this period is already going on. Close it first."
+
+msgid "In diesem Zeitraum ist nichts gebucht, es gibt nichts zu prüfen."
+msgstr "Nothing is booked in this period, there is nothing to audit."
+
+msgid "Gib entweder eine Anzahl oder einen Betrag an."
+msgstr "Enter either a number or an amount."
+
+msgid "Eine Stichprobe hat 1 bis %(count)s Buchungen."
+msgstr "A sample has 1 to %(count)s bookings."
+
+msgid "Keine Buchung ist so groß."
+msgstr "No booking is that large."
+
+msgid "Zu dieser Buchung gibt es inzwischen einen neuen Vermerk. Bitte sieh ihn dir an."
+msgstr "There is a new note about this booking. Please look at it."
+
+msgid "Bitte schreib, was du wissen möchtest."
+msgstr "Please write what you want to know."
+
+msgid "Bitte schreib, was du beanstandest."
+msgstr "Please write what you object to."
+
+msgid "Diese Buchung liegt nicht im geprüften Zeitraum."
+msgstr "This booking is not in the audited period."
+
+msgid "Bitte schreib eine Antwort."
+msgstr "Please write an answer."
+
+msgid "Zu dieser Buchung ist keine Rückfrage offen."
+msgstr "There is no open question about this booking."
+
+msgid "Das Löschen einer Kassenprüfung"
+msgstr "Deleting an audit"
+
+msgid "Das Abhaken oder Beanstanden einer Buchung"
+msgstr "Ticking off a booking or objecting to it"
+
+msgid "Das Abschließen einer Kassenprüfung"
+msgstr "Closing an audit"
+
+msgid "danach geändert"
+msgstr "changed afterwards"
+
+msgid "Antwort an die Kassenprüfer"
+msgstr "Answer to the auditors"
+
+msgid "Rückfrage, Beanstandung oder Bemerkung"
+msgstr "Question, objection or remark"
+
+msgid "Eine Rückfrage sieht der Kassier auf seiner Startseite. Rückfragen und Beanstandungen stehen im Prüfbericht."
+msgstr "The treasurer sees a question on their start page. Questions and objections are printed in the audit report."
+
+msgid "Vermerk zurücknehmen"
+msgstr "Take note back"
+
+msgid "Beanstanden"
+msgstr "Object"
+
+msgid "Geldkonten am %(day)s"
+msgstr "Money accounts on %(day)s"
+
+msgid "Kontoauszug vom %(day)s: %(amount)s"
+msgstr "Bank statement of %(day)s: %(amount)s"
+
+msgid "Unterschied %(amount)s"
+msgstr "Difference %(amount)s"
+
+msgid "Bücher und Auszug stimmen überein"
+msgstr "Books and statement match"
+
+msgid "Kein Kontoauszug mit Saldo eingelesen, bitte auf Papier vergleichen."
+msgstr "No statement with a balance was imported, please compare on paper."
+
+msgid "Zählprotokolle der Festkassen"
+msgstr "Counts of the event cash registers"
+
+msgid "Kassenprüfung abschließen"
+msgstr "Close audit"
+
+msgid "%(num)s gezogene Buchung ist noch nicht geprüft. Der Bericht nennt das."
+msgid_plural "%(num)s gezogene Buchungen sind noch nicht geprüft. Der Bericht nennt das."
+msgstr[0] "%(num)s drawn booking has not been checked yet. The report says so."
+msgstr[1] "%(num)s drawn bookings have not been checked yet. The report says so."
+
+msgid "%(num)s Rückfrage ist noch offen. Der Bericht nennt sie."
+msgid_plural "%(num)s Rückfragen sind noch offen. Der Bericht nennt sie."
+msgstr[0] "%(num)s question is still open. The report lists it."
+msgstr[1] "%(num)s questions are still open. The report lists them."
+
+msgid "Der Zeitraum ist nicht ganz festgeschrieben. Danach ließen sich Buchungen noch ändern, besser schreibt der Kassier vorher fest."
+msgstr "The period is not locked completely. Bookings could still be changed afterwards, so it is better if the treasurer locks it first."
+
+msgid "Was empfehlt ihr der Mitgliederversammlung?"
+msgstr "What do you recommend to the general assembly?"
+
+msgid "Steht so im Bericht. Rückfragen und Beanstandungen zu einzelnen Buchungen kommen von selbst dazu."
+msgstr "Printed like this in the report. Questions and objections about single bookings are added by themselves."
+
+msgid "Tutti erstellt den Prüfbericht als PDF mit Platz für die Unterschriften, danach ist die Prüfung unveränderbar. Eine neue kann jederzeit angelegt werden."
+msgstr "Tutti creates the audit report as a PDF with room for the signatures, afterwards the audit cannot be changed. A new one can be started at any time."
+
+msgid "Kassenprüfung löschen"
+msgstr "Delete audit"
+
+msgid "Diese Kassenprüfung mit allen Stichproben, Rückfragen und Vermerken wirklich löschen?"
+msgstr "Really delete this audit with all samples, questions and notes?"
+
+msgid "Kassenprüfung %(period)s"
+msgstr "Audit %(period)s"
+
+msgid "Belege als ZIP"
+msgstr "Receipts as ZIP"
+
+msgctxt "accounting"
+msgid "Prüfbericht"
+msgstr "Audit report"
+
+msgid "Vorschau des Berichts"
+msgstr "Preview of the report"
+
+msgid "Abgeschlossen am %(day)s. Niemand kann diese Kassenprüfung mehr ändern, die Zahlen von diesem Tag stehen im Prüfbericht."
+msgstr "Closed on %(day)s. Nobody can change this audit any more, the figures of that day are in the audit report."
+
+msgid "Geprüfte Buchungen"
+msgstr "Checked bookings"
+
+msgid "Alle Buchungen des Zeitraums"
+msgstr "All bookings of the period"
+
+msgid "geprüfter Umsatz %(amount)s"
+msgstr "checked bookings of %(amount)s in total"
+
+msgid "Stichproben"
+msgstr "Samples"
+
+msgid "Zufällige Buchungen, Anzahl"
+msgstr "Random bookings, number"
+
+msgid "Ziehen"
+msgstr "Draw"
+
+msgid "Alle Buchungen ab einem Betrag in €"
+msgstr "All bookings from an amount in €"
+
+msgid "Rückfragen und Beanstandungen"
+msgstr "Questions and objections"
+
+msgid "Nummer fehlt:"
+msgid_plural "Nummern fehlen:"
+msgstr[0] "Number missing:"
+msgstr[1] "Numbers missing:"
+
+msgid "Buchungen im Prüfzeitraum"
+msgstr "Bookings in the audited period"
+
+msgid "nach Belegnummer"
+msgstr "by number"
+
+msgctxt "accounting"
+msgid "Prüfung"
+msgstr "Audit"
+
+msgid "Keine Buchung passt dazu."
+msgstr "No booking matches."
+
+msgid "Zur Wahl steht, wer die Rolle „Kassenprüfer“ hat und selbst nicht bucht. Nur wer hier eingetragen ist, kann prüfen und abschließen."
+msgstr "Here are the people who hold the role \"Auditor\" and do not enter bookings themselves. Only who is named here can check and close."
+
+msgid "Die Kassenprüfer sehen sich die Bücher an und berichten der Mitgliederversammlung."
+msgstr "The auditors look at the books and report to the general assembly."
+
+msgid "Kassenprüfung anlegen"
+msgstr "Start audit"
+
+msgid "Offene Rückfragen"
+msgstr "Open questions"
+
+msgid "Prüfungen"
+msgstr "Audits"
+
+msgid "Noch keine Kassenprüfung."
+msgstr "No audit yet."
+
+msgid "Leg eine an, zieh eine Stichprobe und sieh dir die Belege dazu an."
+msgstr "Start one, draw a sample and look at the receipts."
+
+msgid "Sie wird von den Kassenprüfern angelegt. Sie brauchen dafür ein eigenes Konto mit der Rolle „Kassenprüfer“ in dieser Gruppe."
+msgstr "The auditors start it. They need their own account with the role \"Auditor\" in this group for it."
+
+msgid "Leer lassen für das ganze Geschäftsjahr, beim laufenden bis heute."
+msgstr "Leave empty for the whole fiscal year, for the running one up to today."
+
+msgid "Wer prüft?"
+msgstr "Who audits?"
+
+msgid "Zweite Person"
+msgstr "Second person"
+
+msgid "Rückfragen der Kassenprüfer"
+msgstr "Questions of the auditors"
+
+msgid "Antworten auf deine Rückfragen"
+msgstr "Answers to your questions"
+
+msgid "In dieser Kassenprüfung gibt es inzwischen neue Vermerke. Bitte sieh sie dir an."
+msgstr "There are new notes in this audit. Please look at them."
+
+msgid "%(num)s gezogene Buchung liegt nach einer Änderung nicht mehr im Zeitraum: %(numbers)s"
+msgid_plural "%(num)s gezogene Buchungen liegen nach einer Änderung nicht mehr im Zeitraum: %(numbers)s"
+msgstr[0] "%(num)s drawn booking is no longer in the period after a change: %(numbers)s"
+msgstr[1] "%(num)s drawn bookings are no longer in the period after a change: %(numbers)s"
+
+msgid "Verschobene Buchungen"
+msgstr "Moved bookings"
+
+msgid "Wer selbst Buchungen erfassen darf, kann die Kasse nicht prüfen."
+msgstr "Whoever may enter bookings cannot audit the books."
+
+msgid "Die Buchung wurde inzwischen geändert. Bitte sieh sie dir noch einmal an."
+msgstr "The booking was changed meanwhile. Please look at it again."
+
+msgid "Diese Buchung ist schon geprüft oder beanstandet. Das ändern nur die Kassenprüfer."
+msgstr "This booking is already checked or objected to. Only the auditors change that."
+
+msgid "Niemand der eingetragenen Kassenprüfer kann noch prüfen, etwa nach einem Wechsel der Rolle."
+msgstr "None of the named auditors can audit any more, for example after a change of role."
+
+msgid "Lösch diese Kassenprüfung und leg eine neue an."
+msgstr "Delete this audit and start a new one."
+
+msgctxt "money"
+msgid "Ausgabe"
+msgstr "Expense"
+
+msgctxt "accounting"
+msgid "Abschließen"
+msgstr "Close"
+
+#: templates/buchhaltung/_entry_audit.html
+msgid "Dein Text steht noch hier, ist aber nicht gespeichert."
+msgstr "Your text is still here but has not been saved."
+
+msgid "Dein Text"
+msgstr "Your text"
+
+msgid "Hier lässt sich gerade nichts mehr senden. Du kannst den Text kopieren."
+msgstr "Nothing can be sent here at the moment. You can copy the text."

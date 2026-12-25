@@ -3,11 +3,12 @@
    (LineupRow: instrument, total, main, without_login), ``on`` (the day), ``total`` and ``base``. Each instrument leads to
    the member list filtered by it. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Besetzung") %}
 {% block content %}
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Besetzung") }}</h1>
-    <p>{{ _("Wer welches Instrument spielt, am Stichtag %(day)s. Mitglieder ohne Login zählen mit.", day=on.strftime("%d.%m.%Y")) }}</p>
+    <p>{{ _("Wer welches Instrument spielt, am Stichtag %(day)s. Mitglieder ohne Login zählen mit.", day=on|date_de) }}</p>
   </div>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zur Mitgliederliste") }}</a>

@@ -6,7 +6,7 @@
 ``/organisation/projects`` and the writing routes of ``/organisation/templates``: create, change,
 copy, move and delete a project, save it as a template, the info sheet and the review, and the
 lists that hang on a project (contacts, notes, helper requests, reservations, setlists, list to
-bring, committee, documents, people of the shift plan).
+bring, committee, cost center and budget of the bookkeeping, documents, people of the shift plan).
 
 Tools that change data run as a dry run unless the assistant passes ``dry_run=false``. A dry run
 reads what it names (the project or the template) and shows what would be written, so deleting
@@ -27,8 +27,17 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.i18n import _
 from tutti.mcp_server.edit_common import Require, changed_body, delete_entry, loaded, patch_entry
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, plan, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    plan,
+    refuse,
+    refuse_for_assistant,
+)
 from tutti.mcp_server.organisation_tools import (
     BASE,
     READ,
@@ -40,6 +49,7 @@ from tutti.mcp_server.organisation_tools import (
     find_template,
 )
 from tutti.models import RequestStatus
+from tutti.modules.organisation.access import CASH
 from tutti.modules.organisation.api import ProjectInput, ProjectPatch
 from tutti.modules.organisation.blueprint_doc import TemplateDocument
 from tutti.modules.organisation.bring_api import BringCategoryInput
@@ -58,6 +68,10 @@ TemplateArg = Annotated[
 ]
 
 DRY_RUN_NOTE = "Nichts geschrieben. Zum Eintragen noch einmal mit dry_run=false aufrufen."
+REGISTERS_UNCHECKED = (
+    f"Kassen und Getränkelieferungen sind nicht geprüft, dafür fehlt das Recht {CASH}. Gehören "
+    "welche zum Projekt, lehnt Tutti das Löschen ab."
+)
 
 
 def planned(**fields: Any) -> dict[str, Any]:
@@ -105,6 +119,28 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         :raises ToolError: 404 for a project of another group.
         """
         return await call(ctx, group, "GET", f"{BASE}/projects/{project_id}")
+
+    async def has_closed_register(
+        ctx: Context, group: str | None, project_id: uuid.UUID
+    ) -> bool | None:
+        """Tells whether a project has a closed cash register, which an assistant leaves alone.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None``.
+        :param project_id: Id of the project.
+        :return: Whether it has one, ``None`` when the member may not see all registers; the API
+            checks again when it deletes.
+        :raises ToolError: When the registers cannot be read, except for the missing right.
+        """
+        try:
+            await require(ctx, group, CASH)
+        except ToolError as error:
+            if CASH not in str(error):
+                raise
+            return None
+        path = f"{BASE}/projects/{project_id}/cash-registers"
+        registers = await call(ctx, group, "GET", path)
+        return any(register["status"] == "closed" for register in registers)
 
     async def template_of(ctx: Context, group: str | None, wanted: str) -> dict[str, Any]:
         """Finds a template of the group by its id or name.
@@ -261,6 +297,40 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         return listed("discussions", rows)
 
     @server.tool(annotations=READ)
+    async def get_project_cost_center(
+        ctx: Context, project_id: ProjectIdArg, group: GroupArg = None
+    ) -> Any:
+        """Tell whether a project is a cost center of the bookkeeping (Kostenstelle), so income and
+        expenses can be booked on it. available is false while no group of the club keeps books."""
+        return await call(ctx, group, "GET", f"{BASE}/projects/{project_id}/cost-center")
+
+    @server.tool(annotations=WRITE)
+    async def set_project_cost_center(
+        ctx: Context,
+        project_id: ProjectIdArg,
+        tracked: Annotated[bool, Field(description="Whether entries can name the project")],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Make a project a cost center of the bookkeeping or stop that (needs
+        organisation.schreiben). Entries that name it stay as they are. With dry_run=true (default)
+        it only shows the state now."""
+        path = f"{BASE}/projects/{project_id}/cost-center"
+        if dry_run:
+            return plan(cost_center=await call(ctx, group, "GET", path), would_track=tracked)
+        return done(cost_center=await call(ctx, group, "PUT", path, body={"tracked": tracked}))
+
+    @server.tool(annotations=READ)
+    async def get_project_budget(
+        ctx: Context, project_id: ProjectIdArg, group: GroupArg = None
+    ) -> Any:
+        """Compare what a project planned and what was booked for it (Budget): income, expenses and
+        result, plus what still waits as a draft or a proposal. Only sums, never an entry. Needs
+        buchhaltung.budget or buchhaltung.lesen in the group that leads the books; tracked is false
+        while the project is no cost center."""
+        return await call(ctx, group, "GET", f"{BASE}/projects/{project_id}/budget")
+
+    @server.tool(annotations=READ)
     async def list_project_documents(
         ctx: Context, project_id: ProjectIdArg, group: GroupArg = None
     ) -> Any:
@@ -275,10 +345,14 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         ctx: Context,
         project_id: ProjectIdArg,
         group: GroupArg = None,
-        overlaps: Annotated[bool, Field(description="Only people whose shifts overlap")] = False,
+        overlaps: Annotated[
+            bool, Field(description="Only people whose shifts overlap, also with other projects")
+        ] = False,
     ) -> Any:
         """List every person of the shift plan of a project with their shifts and duties, by
-        name; overlaps marks duties that overlap another one of the same person."""
+        name; overlaps marks duties that overlap another one of the same person in this project,
+        overlaps_elsewhere names the shifts at the same time in other open projects of the
+        group."""
         params = {"overlaps": overlaps}
         rows = await call(
             ctx, group, "GET", f"{BASE}/projects/{project_id}/shift-plan/people", params
@@ -348,12 +422,24 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Delete a project for good, with its tasks, milestones, checklists, shift plan,
-        documents and history (needs organisation.schreiben). Meant for projects entered by
-        mistake; set status cancelled with update_project for everything that existed. With
-        dry_run=true (default) it only names the project and its progress."""
+        documents and history (needs organisation.schreiben, with cash registers or deliveries of
+        drinks organisation.kasse too). Meant for projects entered by mistake; set status cancelled
+        with update_project for everything that existed. A project with a closed cash register is
+        refused with 403: a person deletes it in Tutti. With dry_run=true (default) it only names
+        the project and its progress; without organisation.kasse it cannot check the registers and
+        says so under notes."""
         project = await project_of(ctx, group, project_id)
         if dry_run:
-            return planned(would_delete=named(project), progress=project.get("progress"))
+            closed = await has_closed_register(ctx, group, project_id)
+            if closed:
+                raise refuse_for_assistant(
+                    _("Das Löschen eines Projekts mit einer abgeschlossenen Kasse")
+                )
+            return planned(
+                would_delete=named(project),
+                progress=project.get("progress"),
+                notes=[REGISTERS_UNCHECKED] if closed is None else [],
+            )
         await call(ctx, group, "DELETE", f"{BASE}/projects/{project_id}")
         return done(deleted=named(project))
 
@@ -580,7 +666,7 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Make the checklist "Material" of a project from its reservations, or add what it
-        lacks (needs organisation.schreiben). 422 without reservations."""
+        lacks (needs organisation.schreiben). 409 without reservations."""
         project = await project_of(ctx, group, project_id)
         if dry_run:
             reserved = await call(ctx, group, "GET", f"{BASE}/projects/{project_id}/reservations")
@@ -603,7 +689,7 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Link a setlist of the group to a project (needs organisation.schreiben). 422 for a
-        setlist of another group or one linked already."""
+        setlist of another group, 409 for one linked already."""
         return await add_to_project(ctx, group, project_id, "/setlists", dump(data), dry_run)
 
     @server.tool(annotations=WRITE)
@@ -747,7 +833,9 @@ def register_project_tools(server: MCPServer, call: CallApi, require: Require) -
                 current=template_summary(current["document"]),
                 would_replace_with=template_summary(body),
             )
-        saved = await call(ctx, group, "PUT", f"{BASE}/templates/{chosen['id']}", body=body)
+        # A save between reading and writing is refused with 409
+        replacement = {"document": body, "version": current["version"]}
+        saved = await call(ctx, group, "PUT", f"{BASE}/templates/{chosen['id']}", body=replacement)
         return done(template=saved)
 
     @server.tool(annotations=DELETE)

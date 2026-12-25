@@ -15,18 +15,23 @@ import uuid
 from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.errors import ApiError, refusal, refused_field
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.clock import today
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.i18n import N_, _
 from tutti.links.service import links_for, may_create_links
 from tutti.loans.api import LoanOut, loan_out
+from tutti.loans.batch_api import problems_error
 from tutti.models import (
     AccountState,
     AttachmentKind,
@@ -39,8 +44,9 @@ from tutti.models import (
 )
 from tutti.modules.inventar.access import ISSUE, WRITE, ApiInventoryWriteAccess
 from tutti.modules.inventar.attachments import attachments_of, may_see_documents
-from tutti.modules.inventar.checks import intervals_of, kinds_of
+from tutti.modules.inventar.checks import MAX_KIND_LENGTH, intervals_of, kinds_of
 from tutti.modules.inventar.field_values import (
+    MAX_OPTIONS,
     SIZE_KEY,
     UNIT_KEY,
     check_value_options,
@@ -54,6 +60,7 @@ from tutti.modules.inventar.loans import issued_units, label_of, open_item_loans
 from tutti.modules.inventar.maintenance import CheckState, check_states, checks_enabled
 from tutti.modules.inventar.retire_reason import shown_reason
 from tutti.modules.inventar.service import (
+    MAX_CHECK_INTERVAL,
     InventoryConflict,
     InventoryError,
     ItemValues,
@@ -80,12 +87,6 @@ from tutti.modules.inventar.sets import (
     visible_part_ids,
 )
 from tutti.modules.inventar.sharing import (
-    MAX_PAGE,
-    ORIGINS,
-    PAGE_SIZE,
-    PAGE_SIZES,
-    SORTS,
-    STATUSES,
     ItemFilters,
     VisibleItem,
     allowed_permissions,
@@ -95,9 +96,33 @@ from tutti.modules.inventar.sharing import (
     search_items,
 )
 from tutti.modules.inventar.sizes import set_sizes
-from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType
-from tutti.purchase import PurchaseError, parse_purchase
+from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, AreaKey, ItemType
+from tutti.purchase import PurchaseError, at_purchase, parse_purchase
 from tutti.stored_text import in_source_language
+
+# What the services check (#1233); the listed fields are those of all areas
+CheckKind = Annotated[str, Shown(max_length=MAX_KIND_LENGTH)]
+CheckInterval = Annotated[int, Shown(minimum=1, maximum=MAX_CHECK_INTERVAL)]
+_LISTED = {field.key: field for area in TYPES_BY_KEY for field in listed_fields(area)}
+ListedKey = Annotated[str, Shown(one_of=lambda: _LISTED)]
+ListedValue = Annotated[str, Shown(max_length=max(field.max_length for field in _LISTED.values()))]
+ListedSize = Annotated[str, Shown(max_length=_LISTED[SIZE_KEY].max_length)]
+# The extra fields of an item; how many and how long follows from its area
+MAX_AREA_FIELDS = max(len(area.fields) for area in ITEM_TYPES)
+Details = Annotated[
+    dict[
+        str,
+        Annotated[
+            str, Shown(max_length=max(f.max_length for area in ITEM_TYPES for f in area.fields))
+        ]
+        | None,
+    ],
+    Shown(max_items=MAX_AREA_FIELDS),
+]
+ListedValues = Annotated[
+    dict[str, Annotated[list[ListedValue], Shown(max_items=MAX_OPTIONS)]],
+    Shown(max_items=MAX_AREA_FIELDS),
+]
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
@@ -109,7 +134,7 @@ WRONG_CATEGORY = N_("In diese Kategorie kann deine Gruppe den Gegenstand nicht v
 # --- models ---------------------------------------------------------------------------------
 
 
-class ItemFieldOut(BaseModel):
+class ItemFieldOut(ResponseModel):
     """An extra field of an area, stored in ``details`` of its items under ``key``."""
 
     key: str = Field(description="Key in `details`, e.g. `tuning`")
@@ -127,7 +152,7 @@ class ItemFieldOut(BaseModel):
     )
 
 
-class AreaOut(BaseModel):
+class AreaOut(ResponseModel):
     """An area of the inventory with its extra fields."""
 
     key: str = Field(
@@ -138,7 +163,7 @@ class AreaOut(BaseModel):
     fields: list[ItemFieldOut]
 
 
-class CategoryOut(BaseModel):
+class CategoryOut(ResponseModel):
     """A category of the group in one area."""
 
     id: uuid.UUID
@@ -173,17 +198,17 @@ class CategoryOut(BaseModel):
     fields: list[ItemFieldOut] = Field(description="Extra fields of the area of the category")
 
 
-class CategoriesOut(BaseModel):
+class CategoriesOut(ResponseModel):
     """The areas with their extra fields and the categories of the group."""
 
     areas: list[AreaOut]
     categories: list[CategoryOut]
 
 
-class CategoryInput(BaseModel):
+class CategoryInput(RequestModel):
     """A new category."""
 
-    area: str = Field(description="Key of the area, see `AreaOut.key`")
+    area: AreaKey = Field(description="Key of the area, see `AreaOut.key`")
     name: str = Field(max_length=100)
     number_prefix: str | None = Field(
         None, max_length=10, description="Prefix of the numbers; the prefix of the area if empty"
@@ -195,27 +220,27 @@ class CategoryInput(BaseModel):
         description="Default months between two inspections of its items; added to "
         "`check_intervals` when that is left out, otherwise it must be one of them (#488)",
     )
-    check_kinds: list[str] = Field(
+    check_kinds: list[CheckKind] = Field(
         default_factory=list, max_length=60, description="Kinds of inspection (#488)"
     )
-    check_intervals: list[int] = Field(
+    check_intervals: list[CheckInterval] = Field(
         default_factory=list,
         max_length=60,
         description="Intervals in months its items may get, 1 to 120 (#488)",
     )
-    size_options: list[str] = Field(
+    size_options: list[ListedSize] = Field(
         default_factory=list,
         max_length=60,
         description="Sizes in their order; only areas with sizes (#211)",
     )
-    value_options: dict[str, list[str]] = Field(
+    value_options: ListedValues = Field(
         default_factory=dict,
         description="Values of the other listed fields by key (#485), see `ItemFieldOut.listed`; "
         "a listed field left out has no list. Without `value_options` the category starts with "
         '`ItemFieldOut.default_options` (#493). `unit` lists units besides "Stück", which is '
         "always allowed and dropped from the list (#527)",
     )
-    free_fields: list[str] = Field(
+    free_fields: list[ListedKey] = Field(
         default_factory=list,
         max_length=10,
         description="Keys of listed fields that allow values outside the list (#485), `unit` "
@@ -223,17 +248,16 @@ class CategoryInput(BaseModel):
     )
 
 
-class CategoryPatch(BaseModel):
+class CategoryPatch(RequestModel):
     """Changes to a category; fields left out stay.
 
-    ``null`` keeps name and prefix, both are required values, and clears the interval, the
-    kinds and intervals of inspection, the size label, the sizes, the lists of values and
-    ``free_fields``. Existing inventory numbers stay as they are when the prefix changes, items
-    keep their sizes, values, kinds and intervals when the lists change.
+    Name and prefix need a value. ``null`` only clears the interval of inspection, an empty list
+    or object clears the others. Existing inventory numbers stay as they are when the prefix
+    changes, items keep their sizes, values, kinds and intervals when the lists change.
     """
 
-    name: str | None = Field(None, max_length=100)
-    number_prefix: str | None = Field(None, max_length=10)
+    name: Omittable[str] = Field(None, max_length=100)
+    number_prefix: Omittable[str] = Field(None, max_length=10)
     check_interval_months: int | None = Field(
         None,
         ge=1,
@@ -241,24 +265,24 @@ class CategoryPatch(BaseModel):
         description="Default months between two inspections of its items; added to "
         "`check_intervals` when that is left out, otherwise it must be one of them (#488)",
     )
-    check_kinds: list[str] | None = Field(
+    check_kinds: Omittable[list[CheckKind]] = Field(
         None, max_length=60, description="Kinds of inspection (#488); replaces the stored ones"
     )
-    check_intervals: list[int] | None = Field(
+    check_intervals: Omittable[list[CheckInterval]] = Field(
         None,
         max_length=60,
         description="Intervals in months (#488); replaces the stored ones, a default no longer "
         "listed is cleared when `check_interval_months` is left out",
     )
-    size_options: list[str] | None = Field(
+    size_options: Omittable[list[ListedSize]] = Field(
         None, max_length=60, description="Sizes in their order; only areas with sizes (#211)"
     )
-    value_options: dict[str, list[str]] | None = Field(
+    value_options: Omittable[ListedValues] = Field(
         None,
         description="Values of the other listed fields by key (#485); a key left out loses "
         'its list, except `unit` (units besides "Stück", #527), which stays when left out',
     )
-    free_fields: list[str] | None = Field(
+    free_fields: Omittable[list[ListedKey]] = Field(
         None,
         max_length=10,
         description="Keys of listed fields that allow values outside the list (#485), `unit` "
@@ -266,7 +290,7 @@ class CategoryPatch(BaseModel):
     )
 
 
-class ItemPurchaseOut(BaseModel):
+class ItemPurchaseOut(ResponseModel):
     """Purchase data of an item, only for members who may change it."""
 
     purchase_date: date | None
@@ -283,10 +307,10 @@ class ItemPurchaseOut(BaseModel):
     )
 
 
-class ItemPurchaseInput(BaseModel):
+class ItemPurchaseInput(RequestModel):
     """Purchase data of an item; replaces all four fields, the receipt stays."""
 
-    purchase_date: date | None = None
+    purchase_date: HistoricDay | None = None
     purchase_shop: str | None = Field(
         None,
         max_length=200,
@@ -297,7 +321,7 @@ class ItemPurchaseInput(BaseModel):
     purchase_cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
 
 
-class AttachmentOut(BaseModel):
+class AttachmentOut(ResponseModel):
     """A photo or document of an item (#203); documents only for members who may change it."""
 
     id: uuid.UUID
@@ -315,8 +339,8 @@ class AttachmentOut(BaseModel):
     maintenance_id: uuid.UUID | None = Field(
         description="Maintenance record it belongs to; only the primary group sees it"
     )
-    file_url: str = Field(description="Path of the file, answers Range")
-    preview_url: str | None = Field(description="Path of a JPEG preview, empty without one")
+    file_path: str = Field(description="Path of the file, answers Range")
+    preview_path: str | None = Field(description="Path of a JPEG preview, empty without one")
     created_at: datetime
     updated_at: datetime
 
@@ -347,8 +371,8 @@ def attachment_out(
         is_cover=attachment.is_cover,
         purchase_receipt=attachment.purchase_receipt,
         maintenance_id=None if visible.shared else attachment.maintenance_id,
-        file_url=f"{base}/file",
-        preview_url=f"{base}/preview" if attachment.preview_stored_name else None,
+        file_path=f"{base}/file",
+        preview_path=f"{base}/preview" if attachment.preview_stored_name else None,
         created_at=attachment.created_at,
         updated_at=attachment.updated_at,
     )
@@ -370,7 +394,7 @@ def item_attachments(
     return attachments_of(db, [visible.item.id for visible in found], documents=documents)
 
 
-class ItemOut(BaseModel):
+class ItemOut(ResponseModel):
     """An item as the group of the member sees it, own or shared."""
 
     id: uuid.UUID
@@ -471,19 +495,14 @@ class ItemOut(BaseModel):
     updated_at: datetime
 
 
-class ItemPage(BaseModel):
+class ItemPage(PageOut[ItemOut]):
     """One page of the item list."""
 
-    items: list[ItemOut]
-    total: int
-    page: int
-    per_page: int
 
-
-class ItemInput(BaseModel):
+class ItemInput(RequestModel):
     """A new item."""
 
-    area: str = Field(description="Key of the area, see `AreaOut.key`")
+    area: AreaKey = Field(description="Key of the area, see `AreaOut.key`")
     name: str = Field(max_length=200)
     number: str | None = Field(
         None, max_length=32, description="Empty takes the next number of the category's prefix"
@@ -531,9 +550,7 @@ class ItemInput(BaseModel):
     replacement_value: Decimal | None = Field(
         None, ge=0, le=Decimal("99999999.99"), decimal_places=2
     )
-    details: dict[str, str | None] = Field(
-        default_factory=dict, description="Extra fields of the area by key"
-    )
+    details: Details = Field(default_factory=dict, description="Extra fields of the area by key")
     instrument_id: uuid.UUID | None = Field(None, description="Only for instruments")
     note: str | None = Field(None, max_length=5000)
     purchase: ItemPurchaseInput | None = None
@@ -545,7 +562,7 @@ class ItemInput(BaseModel):
     )
 
 
-class PartsInput(BaseModel):
+class PartsInput(RequestModel):
     """Items to add to a set."""
 
     item_ids: list[uuid.UUID] = Field(
@@ -556,15 +573,15 @@ class PartsInput(BaseModel):
     )
 
 
-class ItemPatch(BaseModel):
-    """Changes to an item; fields left out stay, ``null`` clears a field.
+class ItemPatch(RequestModel):
+    """Changes to an item; fields left out stay, ``null`` clears an optional field.
 
     ``details`` replaces all extra fields, ``purchase`` all four purchase fields. The area of an
     item never changes.
     """
 
-    name: str | None = Field(None, max_length=200)
-    number: str | None = Field(None, max_length=32)
+    name: Omittable[str] = Field(None, max_length=200)
+    number: Omittable[str] = Field(None, max_length=32)
     category_id: uuid.UUID | None = None
     manufacturer: str | None = Field(
         None,
@@ -579,8 +596,8 @@ class ItemPatch(BaseModel):
         "422 unless the item had this maker and model before (#490)",
     )
     serial_number: str | None = Field(None, max_length=100)
-    quantity: int | None = Field(None, ge=0, le=1_000_000)
-    unit: str | None = Field(
+    quantity: Omittable[int] = Field(None, ge=0, le=1_000_000)
+    unit: Omittable[str] = Field(
         None,
         max_length=20,
         description='Unit from `value_options.unit` of the category or "Stück"; another is 422 '
@@ -608,7 +625,7 @@ class ItemPatch(BaseModel):
     replacement_value: Decimal | None = Field(
         None, ge=0, le=Decimal("99999999.99"), decimal_places=2
     )
-    details: dict[str, str | None] | None = None
+    details: Omittable[Details] = None
     instrument_id: uuid.UUID | None = None
     note: str | None = Field(None, max_length=5000)
     purchase: ItemPurchaseInput | None = None
@@ -619,7 +636,7 @@ class ItemPatch(BaseModel):
     )
 
 
-class RetireInput(BaseModel):
+class RetireInput(RequestModel):
     """Retiring an item."""
 
     retired_on: date | None = Field(None, description="Day of retiring, today if empty")
@@ -838,8 +855,8 @@ def unprocessable(error: InventoryError | PurchaseError) -> HTTPException:
     :return: 409 for a number or name already in use, otherwise 422, with the message.
     """
     if isinstance(error, InventoryConflict):
-        return HTTPException(status.HTTP_409_CONFLICT, str(error))
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
+        return refusal(status.HTTP_409_CONFLICT, error)
+    return refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
 
 
 def area_or_422(key: str) -> ItemType:
@@ -851,9 +868,7 @@ def area_or_422(key: str) -> ItemType:
     """
     found = TYPES_BY_KEY.get(key)
     if found is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
-        )
+        raise refused_field("area", _("Diesen Bereich gibt es nicht."))
     return found
 
 
@@ -951,6 +966,7 @@ CategoryByPath = Annotated[InventoryCategory, Depends(get_category)]
 def list_items(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     area: Annotated[str | None, Query(max_length=32)] = None,
     q: Annotated[str, Query(max_length=200)] = "",
     category_id: uuid.UUID | None = None,
@@ -959,16 +975,17 @@ def list_items(
     size: Annotated[str, Query(max_length=100)] = "",
     cut: Annotated[str, Query(max_length=100)] = "",
     name: Annotated[str, Query(max_length=200)] = "",
-    origin: Annotated[str, Query(max_length=16)] = "",
-    status_filter: Annotated[str, Query(alias="status", max_length=16)] = "",
-    sort: Annotated[str, Query(max_length=16)] = "number",
-    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
-    per_page: Annotated[int, Query()] = PAGE_SIZE,
+    origin: Literal["own", "shared"] | None = None,
+    status_filter: Annotated[
+        Literal["issued", "available", "repair", "retired", "all"] | None, Query(alias="status")
+    ] = None,
+    sort: Literal["number", "name", "category", "condition", "location", "checked"] = "number",
 ) -> ItemPage:
     """Lists the items the group sees, own and shared, with the filters of the list page.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param area: Only this area (`AreaOut.key`), all areas when empty.
     :param q: Text searched in inventory number, name, serial number, maker and model.
     :param category_id: Only items of this category.
@@ -977,27 +994,15 @@ def list_items(
     :param size: Only items of this size (extra field ``size``), whatever the case (#211).
     :param cut: Only items of this cut (extra field ``cut``), whatever the case (#493).
     :param name: Only items with exactly this name, whatever the case and runs of spaces.
-    :param origin: ``own`` or ``shared``; empty for both.
-    :param status_filter: Empty for items in use, ``issued`` or ``available`` for those of them
-        with or without an open loan, ``retired`` or ``all``.
+    :param origin: ``own`` or ``shared``; without it both.
+    :param status_filter: Without it the items in use, ``issued``, ``available`` or ``repair``
+        for some of them, ``retired`` or ``all``.
     :param sort: ``number``, ``name``, ``category``, ``condition``, ``location`` or ``checked``.
-    :param page: Page, starting at 1.
-    :param per_page: 10, 25, 50 or 100.
     :return: One page of items.
-    :raises HTTPException: 422 for an unknown area, origin, status, sort order or page size.
+    :raises HTTPException: 422 for an unknown area.
     """
     if area is not None and area not in TYPES_BY_KEY:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
-        )
-    if origin not in ORIGINS or status_filter not in STATUSES or sort not in SORTS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannte Herkunft, Status oder Sortierung.")
-        )
-    if per_page not in PAGE_SIZES:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("per_page muss 10, 25, 50 oder 100 sein.")
-        )
+        raise refused_field("area", _("Diesen Bereich gibt es nicht."))
     filters = ItemFilters(
         query=q.strip(),
         category_id=category_id,
@@ -1006,11 +1011,11 @@ def list_items(
         size=size.strip(),
         cut=cut.strip(),
         name=name.strip(),
-        origin=origin,
-        status=status_filter,
+        origin=origin or "",
+        status=status_filter or "",
         sort=sort,
-        page=page,
-        per_page=per_page,
+        page=paging.page,
+        per_page=paging.per_page,
     )
     found, total = search_items(db, ctx.group, area, filters)
     loans = open_item_loans(db, [visible.item.id for visible in found])
@@ -1020,8 +1025,10 @@ def list_items(
     codes = item_codes(db, ctx.group, found)
     attachments = item_attachments(db, ctx, found)
     return ItemPage(
-        items=[
-            item_out(
+        **paging.of(
+            found,
+            total,
+            lambda visible: item_out(
                 ctx,
                 visible,
                 loans.get(visible.item.id, []),
@@ -1030,12 +1037,8 @@ def list_items(
                 parents.get(visible.item.id),
                 codes.get(visible.item.id),
                 attachments.get(visible.item.id, ()),
-            )
-            for visible in found
-        ],
-        total=total,
-        page=page,
-        per_page=per_page,
+            ),
+        )
     )
 
 
@@ -1056,8 +1059,9 @@ def get_item_by_number(ctx: ApiGroupAccess, db: DbSession, inventory_number: str
     if not found:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if len(found) > 1 and found[0].shared:
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_409_CONFLICT,
+            "ambiguous",
             _(
                 "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer. "
                 "Bitte in der Liste suchen."
@@ -1120,7 +1124,7 @@ def post_item(data: ItemInput, ctx: ApiInventoryWriteAccess, db: DbSession) -> I
             set_parent(db, ctx.group, item, data.parent_id)
     except (InventoryError, PurchaseError) as error:
         db.rollback()
-        raise unprocessable(error) from error
+        raise unprocessable(at_purchase(error)) from error
     db.commit()
     return item_out_of(db, ctx, item_for_group(db, ctx.group, item.id))
 
@@ -1137,7 +1141,8 @@ def patch_item(
     :param visible: Item from the path, own or shared.
     :return: The changed item.
     :raises HTTPException: 403 for a shared item without a grant to write, or for a shared item
-        and ``parent_id``; 409 for an inventory number in use or an item in another set; 422 for
+        and ``parent_id``; 409 for an inventory number in use, an item in another set or a category
+        that would hide the item from a partner group that still has it issued; 422 for
         a value the inventory cannot take, a category that would take a shared item out of the
         grant or a set ``sets.add_part`` refuses.
     """
@@ -1158,13 +1163,11 @@ def patch_item(
         quantity = pick("quantity", item.quantity)
         if quantity is None:
             raise InventoryError(_("Die Anzahl fehlt."), field="quantity")
-        number = pick("number", item.number)
         last_checked_on = pick("last_checked_on", item.last_checked_on)
         check_checked_on(last_checked_on)
         values = ItemValues(
             name=name,
-            # An empty number would ask for a new one; an existing item keeps its label
-            number=number if number and number.strip() else item.number,
+            number=pick("number", item.number),
             category_id=pick("category_id", item.category_id),
             manufacturer=pick("manufacturer", item.manufacturer),
             model=pick("model", item.model),
@@ -1191,7 +1194,7 @@ def patch_item(
         update_item(db, item, values)
     except (InventoryError, PurchaseError) as error:
         db.rollback()
-        raise unprocessable(error) from error
+        raise unprocessable(at_purchase(error)) from error
     db.commit()
     return item_out_of(db, ctx, item_for_group(db, ctx.group, item.id))
 
@@ -1212,12 +1215,11 @@ def primary_main_item(visible: VisibleItem) -> InventoryItem:
 def list_part_candidates(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     visible: ItemByPath,
     area: Annotated[str | None, Query(max_length=32)] = None,
     q: Annotated[str, Query(max_length=200)] = "",
     category_id: uuid.UUID | None = None,
-    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
-    per_page: Annotated[int, Query()] = PAGE_SIZE,
 ) -> ItemPage:
     """Lists the items that can become parts of the set of this item (#631).
 
@@ -1227,26 +1229,21 @@ def list_part_candidates(
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param visible: The main item from the path.
     :param area: Only this area (`AreaOut.key`), all areas when empty.
     :param q: Text searched in inventory number, name, serial number, maker and model.
     :param category_id: Only items of this category.
-    :param page: Page, starting at 1.
-    :param per_page: 10, 25, 50 or 100.
     :return: One page of items, empty when the item cannot be a main item (itself a part,
         retired or a stock).
-    :raises HTTPException: 403 for a shared item, 422 for an unknown area or page size.
+    :raises HTTPException: 403 for a shared item, 422 for an unknown area.
     """
     main = primary_main_item(visible)
     if area is not None and area not in TYPES_BY_KEY:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
-        )
-    if per_page not in PAGE_SIZES:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("per_page muss 10, 25, 50 oder 100 sein.")
-        )
-    filters = ItemFilters(query=q.strip(), category_id=category_id, page=page, per_page=per_page)
+        raise refused_field("area", _("Diesen Bereich gibt es nicht."))
+    filters = ItemFilters(
+        query=q.strip(), category_id=category_id, page=paging.page, per_page=paging.per_page
+    )
     found, total = set_candidates(db, ctx.group, main, area, filters)
     loans = open_item_loans(db, [item.item.id for item in found])
     states = check_states(db, [item.item for item in found])
@@ -1255,8 +1252,10 @@ def list_part_candidates(
     codes = item_codes(db, ctx.group, found)
     attachments = item_attachments(db, ctx, found)
     return ItemPage(
-        items=[
-            item_out(
+        **paging.of(
+            found,
+            total,
+            lambda item: item_out(
                 ctx,
                 item,
                 loans.get(item.item.id, []),
@@ -1265,12 +1264,8 @@ def list_part_candidates(
                 parents.get(item.item.id),
                 codes.get(item.item.id),
                 attachments.get(item.item.id, ()),
-            )
-            for item in found
-        ],
-        total=total,
-        page=page,
-        per_page=per_page,
+            ),
+        )
     )
 
 
@@ -1287,7 +1282,7 @@ def post_parts(
     :return: The main item with its new `part_ids`.
     :raises HTTPException: 403 for a shared item, 422 when the main item cannot have parts or an
         item cannot join: `detail` has `message` and `problems`, one entry per refused id
-        (`item_id`, `label`, `error`); nothing is added then.
+        (`object_id`, `label`, `error`, `reserved`); nothing is added then.
     """
     require_write(ctx, visible)
     main = primary_main_item(visible)
@@ -1295,15 +1290,11 @@ def post_parts(
         add_parts(db, main, data.item_ids)
     except PartsRefused as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            {
-                "message": str(error),
-                "problems": [
-                    {"item_id": str(p.item_id), "label": p.label, "error": p.error}
-                    for p in error.problems
-                ],
-            },
+        places = {item_id: place for place, item_id in enumerate(data.item_ids)}
+        raise problems_error(
+            str(error),
+            error.problems,
+            [(f"item_ids.{places[each.object_id]}", each.reason) for each in error.problems],
         ) from error
     db.commit()
     return item_out_of(db, ctx, item_for_group(db, ctx.group, main.id))
@@ -1326,13 +1317,11 @@ def post_retire(
     require_write(ctx, visible)
     day = data.retired_on or today()
     if day > today():
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Datum liegt in der Zukunft.")
-        )
+        raise refused_field("retired_on", _("Das Datum liegt in der Zukunft."))
     try:
         retire_item(db, visible.item, day, data.reason)
     except InventoryError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return item_out_of(db, ctx, visible)
 
@@ -1352,7 +1341,7 @@ def post_restore(ctx: ApiInventoryWriteAccess, db: DbSession, visible: ItemByPat
     try:
         restore_item(db, visible.item)
     except InventoryError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return item_out_of(db, ctx, visible)
 
@@ -1368,11 +1357,15 @@ def remove_item(
     :param db: Database session of the request.
     :param visible: Item from the path, own or shared.
     :return: Empty answer.
-    :raises HTTPException: 403 for an item another group shares.
+    :raises HTTPException: 403 for an item another group shares, 409 for one that is still
+        issued.
     """
     if visible.shared:
         raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY_GROUP))
-    delete_item(db, visible.item, file_store(request.app.state.settings))
+    try:
+        delete_item(db, visible.item, file_store(request.app.state.settings))
+    except InventoryError as error:
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1513,6 +1506,6 @@ def remove_category(
         delete_category(db, category)
     except InventoryError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

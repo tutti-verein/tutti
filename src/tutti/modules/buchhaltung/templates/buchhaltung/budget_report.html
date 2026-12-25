@@ -1,0 +1,91 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Plan and actual of a fiscal year per cost center (#701; budget_page in budget_routes.py). Receives ``shown`` (Shown: the
+   years, the cost centers for the filter and the ``query``), ``report`` (the part shown, None without a fiscal year),
+   ``difference`` and ``journal`` for the macros, ``can_read`` (rows with ledger accounts), ``can_plan``, ``base`` and
+   ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_budget_macros.html" import comparison with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Budget") }}</h1>
+    <p>{{ _("Was geplant war und was gebucht ist, je Kostenstelle.") }}</p>
+  </div>
+  {% if report %}
+  <div class="nw-actions">
+    {% if report.centers %}
+    <div class="btn-group" role="group" aria-label="{{ _("Bericht exportieren") }}">
+      <a class="btn btn-outline-secondary" href="{{ base }}/reports/budget/export?format=xlsx&{{ shown.query }}"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</a>
+      <a class="btn btn-outline-secondary" href="{{ base }}/reports/budget/export?format=csv&{{ shown.query }}"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</a>
+    </div>
+    {% endif %}
+    {% if can_plan %}<a class="btn btn-primary" href="{{ base }}/setup/budget?year={{ report.year.id }}"><i class="bi bi-bullseye" aria-hidden="true"></i> {{ _("Budget planen") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if not report %}
+<div class="nw-empty">
+  <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Geschäftsjahre.") }}</strong>
+  <p>{{ _("Sobald die Buchhaltung eingerichtet ist, stehen hier Plan und Ist.") }}</p>
+</div>
+{% else %}
+<form class="nw-filters mb-3" method="get" action="{{ base }}/reports/budget" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="report-year">{{ _("Geschäftsjahr") }}</label>
+      <select class="form-select" id="report-year" name="year">{% for row in shown.years %}<option value="{{ row.id }}"{% if row.id == report.year.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}</select>
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="report-center">{{ _("Kostenstelle") }}</label>
+      <select class="form-select" id="report-center" name="center">
+        <option value="">{{ _("Alle") }}</option>
+        {% for row in shown.centers %}{% set place = row.id|string if row else "none" %}<option value="{{ place }}"{% if place == shown.center %} selected{% endif %}>{{ row.name if row else _("Ohne Kostenstelle") }}</option>{% endfor %}
+      </select>
+    </div>
+    {% if can_read %}
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="report-from">{{ _("Von") }}</label>
+      <input class="form-control" type="date" id="report-from" name="starts_on" value="{{ '' if report.whole_year else report.starts_on.isoformat() }}">
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="report-to">{{ _("Bis") }}</label>
+      <input class="form-control" type="date" id="report-to" name="ends_on" value="{{ '' if report.whole_year else report.ends_on.isoformat() }}">
+    </div>
+    {% endif %}
+  </div>
+  <div class="nw-list-filter-buttons">
+    <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+      <i class="bi bi-funnel" aria-hidden="true"></i>
+      <span data-list-filter-clean>{{ _("Filtern") }}</span>
+      <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+    </button>
+    {% if shown.center or not report.whole_year %}<a class="btn btn-outline-secondary" href="{{ base }}/reports/budget?year={{ report.year.id }}"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+  </div>
+</form>
+{% if report.centers %}
+<p class="nw-count">{% if report.whole_year %}{{ _("Gebucht im Geschäftsjahr %(name)s", name=report.year.name) }}{% else %}{{ _("Gebucht vom %(start)s bis %(end)s, Plan des ganzen Jahres", start=report.starts_on|date_de, end=report.ends_on|date_de) }}{% endif %} · {{ _("ohne Entwürfe") }}</p>
+{% if report.centers|length > 1 %}
+<section class="nw-section mt-3" aria-labelledby="center-all">
+  <h2 id="center-all">{{ _("Alle zusammen") }}</h2>
+  {{ comparison(report) }}
+</section>
+{% endif %}
+{% for part in report.centers %}
+{% set place = part.center.id if part.center else "none" %}
+<section class="nw-section" aria-labelledby="center-{{ place }}">
+  <h2 id="center-{{ place }}">{{ part.center.name if part.center else _("Ohne Kostenstelle") }}</h2>
+  {{ comparison(part, part.rows) }}
+</section>
+{% endfor %}
+{% if not can_read %}<p class="form-text mt-3">{{ _("Du siehst die Summen je Kostenstelle. Einzelne Konten und Buchungen sieht nur, wer die Buchhaltung lesen darf.") }}</p>{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
+  <strong>{% if shown.center %}{{ _("Für diese Auswahl ist nichts geplant und nichts gebucht.") }}{% else %}{{ _("Für %(name)s ist nichts geplant und nichts gebucht.", name=report.year.name) }}{% endif %}</strong>
+  <p>{% if can_plan %}{{ _("Lege zuerst fest, wie viel ihr einnehmen und ausgeben wollt.") }}{% else %}{{ _("Sobald ein Budget geplant oder etwas gebucht ist, steht es hier.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

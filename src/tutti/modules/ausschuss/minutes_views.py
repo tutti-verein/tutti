@@ -19,7 +19,7 @@ from tutti.models import AttendanceStatus, CommitteeMeeting, ItemOutcome, Meetin
 from tutti.modules.ausschuss.access import CONFIDENTIAL, RELEASE, WRITE
 from tutti.modules.ausschuss.appointment_views import BlockView, block_view
 from tutti.modules.ausschuss.common import LOCKED_STATUSES, person_label
-from tutti.modules.ausschuss.items import ITEM_OUTCOME_LABELS
+from tutti.modules.ausschuss.history_text import ITEM_OUTCOME_LABELS
 from tutti.modules.ausschuss.meeting_views import MeetingPage, meeting_page
 from tutti.modules.ausschuss.minutes import MinutesCheck, checks, minutes
 from tutti.modules.ausschuss.seat_routes import member_options

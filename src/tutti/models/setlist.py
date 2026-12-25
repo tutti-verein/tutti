@@ -164,6 +164,14 @@ class SetlistEntry(Base):
             name="fk_setlist_entries_score_set",
         ),
         CheckConstraint("kind = 'heading' OR score_set_id IS NOT NULL", name="piece_has_score_set"),
+        # Checked at commit: sorting a folder moves its lines one after the other (#1083)
+        UniqueConstraint(
+            "setlist_id",
+            "position",
+            name="uq_setlist_entries_setlist_id_position",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

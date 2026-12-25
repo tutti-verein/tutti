@@ -2,10 +2,11 @@
 """Tools of the MCP server for the module "Mitgliederverwaltung" (#708).
 
 Tools for the module: whether it is on in a group, the value lists (#710), the people of the card
-index (#711: search, master sheet, create, change, delete) and their histories (#712: add, change,
+index (#711: search, master sheet, create, change) and their histories (#712: add, change,
 delete and switch a status, area, function or instrument, change a status or area for many).
 Further the own entry "Meine Daten" (mitglieder.selbst), the consents and the notices of changed
 data (#715). More follow with the issues of the milestone "Modul: Mitgliederverwaltung".
+Deleting a person and creating an access link are locked for the assistant and have no tool (#1078).
 Every tool goes through the API of the group (``call`` of ``tools.py``), so the rights of the member
 apply: 403 without ``mitglieder.lesen`` and a clear message when the module is off.
 
@@ -21,10 +22,11 @@ from pydantic import Field
 
 from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
 from tutti.modules.mitglieder.consent_models import ConsentChanges
 from tutti.modules.mitglieder.own_api import OwnContactPatch, OwnPatch
-from tutti.modules.mitglieder.people_api import ContactIn, PersonIn, PersonPatch
+from tutti.modules.mitglieder.people_api import ContactIn, PersonIn, PersonPatch, SortKey
 from tutti.modules.mitglieder.periods_api import PeriodIn, PeriodPatch, SwitchIn
 from tutti.modules.mitglieder.values_api import RegisterValueIn, RegisterValuePatch
 
@@ -143,10 +145,13 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context, data: RegisterValueIn, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
         """Add a value at the end of a list of the member records (needs
-        mitglieder.einrichten). An area may point at a group of the club (group_id), a function
-        at a role of one of its groups (role_id; only roles of groups where you may manage
-        roles and rights, else 403). 409 for a name already in the list."""
-        body = data.model_dump(mode="json")
+        mitglieder.einrichten). An area may point at a group of the club (group_id). A function with
+        a role (role_id) is refused (403), a person links roles in Tutti. A status may say what it
+        means (meaning: left and deceased end the membership, external, helper and guest are no
+        members); leaving, figures and honours go by that and not by the name. A function may carry
+        the name its association uses (association_name). 409 for a name already in the list."""
+        # What was left out stays out: a status then gets the meaning of its name (#1066)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             same = [
                 v["name"]
@@ -166,16 +171,19 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Rename, archive (archived=true) or restore (archived=false) a value of the member
-        records, or change its group or role (needs mitglieder.einrichten). A new name shows
+        records, or change its group (needs mitglieder.einrichten). A new name shows
         everywhere at once because periods point at the value; an archived value stays on old
-        records but is no longer offered. Fields left out stay, null removes a group or role.
-        Setting or changing the role needs the right to manage roles in that role's group
-        (403 otherwise)."""
+        records but is no longer offered. Fields left out stay, null removes a group or the
+        meaning of a status. Another group or null for an area takes effect at once: whoever
+        belongs to the area loses the membership in the old group and gets one in the new group,
+        so tell the user first (dry_run shows the periods that use the value).
+        Changing or removing the role of a function (role_id) is refused (403), a person does
+        that in Tutti."""
         found = await find(ctx, group, value, kind)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(
-                value={"id": found["id"], "kind": found["kind"], "name": found["name"]},
+                value={k: found[k] for k in ("id", "kind", "name", "usage")},
                 would_change=body,
             )
         changed = await call(ctx, group, "PATCH", f"{VALUES}/{found['id']}", body=body)
@@ -247,12 +255,12 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         # Only an exact member number or an exact name counts, never a hit on city or contact
         found = [
             r
-            for r in page["people"]
+            for r in page["items"]
             if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
         ]
         if not found:
-            if page["people"]:
-                names = "; ".join(f"{r['member_number']} {r['name']}" for r in page["people"])
+            if page["items"]:
+                names = "; ".join(f"{r['member_number']} {r['name']}" for r in page["items"])
                 raise refuse(
                     404,
                     f"Keine Person mit genau dieser Mitgliedsnummer oder diesem Namen „{wanted}“. "
@@ -289,6 +297,13 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
                 "yes/no (0 also holds for people without a value) or the name of a choice",
             ),
         ] = "",
+        incomplete: Annotated[
+            Literal["any", "contacts", "mandate"] | None,
+            Field(
+                description="Only people who lack something: contacts (no contact value), mandate "
+                "(direct debit without a mandate, needs mitglieder.beitraege) or any of both"
+            ),
+        ] = None,
         former: Annotated[
             bool,
             Field(
@@ -296,14 +311,18 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
                 "Verstorben on the day); by default they are left out unless status is given"
             ),
         ] = False,
+        unguarded: Annotated[
+            bool,
+            Field(description="true lists only minors without a guardian among their relations"),
+        ] = False,
         on: Annotated[
             str | None, Field(description="Day (YYYY-MM-DD) of the filters, default today")
         ] = None,
         sort: Annotated[
-            str, Field(description="number, name, city, age or status; a leading - reverses")
+            SortKey, Field(description="number, name, city, age or status; a leading - reverses")
         ] = "number",
         page: Annotated[int, Field(ge=1, le=10000)] = 1,
-        per_page: Annotated[int, Field(description="10, 25, 50 or 100")] = 25,
+        per_page: Annotated[int, Field(ge=1, le=200)] = 50,
         group: GroupArg = None,
     ) -> Any:
         """Search the people of the member records (needs mitglieder.lesen): list with main
@@ -315,22 +334,27 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         params["per_page"] = per_page
         if former:
             params["former"] = True
+        if incomplete:
+            params["incomplete"] = incomplete
+
+        if unguarded:
+            params["unguarded"] = True
         for key, kind, wanted in (
-            ("status", "status", status),
-            ("area", "area", area),
-            ("function", "function", function),
+            ("status_id", "status", status),
+            ("area_id", "area", area),
+            ("function_id", "function", function),
         ):
             if wanted:
                 params[key] = (await find(ctx, group, wanted, kind))["id"]
         if instrument:
-            params["instrument"] = str(instrument)
+            params["instrument_id"] = str(instrument)
         if field:
             fields = await call(ctx, group, "GET", f"{BASE}/fields")
             text = field.strip()
             hit = [f for f in fields if f["id"] == text.lower() or fold(f["name"]) == fold(text)]
             if not hit:
                 raise not_found(f"Das Feld „{field}“")
-            params["field"] = hit[0]["id"]
+            params["field_id"] = hit[0]["id"]
             params["field_value"] = field_value
         return await call(ctx, group, "GET", PEOPLE, params)
 
@@ -357,17 +381,17 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         person with the same name and birth date is reported as 409 unless confirm_duplicate is
         true. With dry_run=true (default) it only shows what would be created and the possible
         duplicates; call again with dry_run=false to create."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             words = f"{data.first_name} {data.last_name}".strip()
             hits = (
                 await call(ctx, group, "GET", PEOPLE, {"q": words, "per_page": 10})
                 if words and data.birth_date
-                else {"people": []}
+                else {"items": []}
             )
             same = [
                 {"id": r["id"], "member_number": r["member_number"], "name": r["name"]}
-                for r in hits["people"]
+                for r in hits["items"]
                 if fold(r["name"]) == fold(words)
                 and (await call(ctx, group, "GET", f"{PEOPLE}/{r['id']}"))["birth_date"]
                 == str(data.birth_date)
@@ -388,29 +412,11 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         replaces the whole contact list. With dry_run=true (default) it only names the person
         and the change."""
         found = await person_of(ctx, group, person)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(person=found, would_change=sorted(body))
         changed = await call(ctx, group, "PATCH", f"{PEOPLE}/{found['id']}", body=body)
         return done(person=changed)
-
-    @server.tool(annotations=DELETE)
-    async def delete_register_person(
-        ctx: Context,
-        person: Annotated[str, Field(description="UUID, member number or name")],
-        group: GroupArg = None,
-        dry_run: DryRunArg = True,
-    ) -> dict[str, Any]:
-        """Delete a person with contacts, periods and instruments for good (needs
-        mitglieder.bearbeiten). 409 while other modules still point at the person; end the
-        membership with a status "Ausgetreten" instead. With dry_run=true (default) it only
-        names the person; call again with dry_run=false to delete."""
-        found = await person_of(ctx, group, person)
-        shown = {k: found[k] for k in ("id", "member_number", "name")}
-        if dry_run:
-            return plan(would_delete=shown)
-        await call(ctx, group, "DELETE", f"{PEOPLE}/{found['id']}")
-        return done(deleted=shown)
 
     # --- Histories of a person (#712) -----------------------------------------------------
 
@@ -435,6 +441,55 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
             )
         return {"value_id": (await find(ctx, group, value, LIST_OF[kind]))["id"]}
 
+    async def fee_plan(
+        ctx: Context, group: str | None, verb: str, path: str, kind: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Asks what a change of a status would do to fees (#1224), for a plan.
+
+        The API plays the real call through and saves nothing, so a change it refuses is refused
+        here already.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None``.
+        :param verb: Method of the real call.
+        :param path: Path of the real call.
+        :param kind: The history; only a status can be a leaving.
+        :param body: Body of the real call.
+        :return: ``would_end_fees`` and ``would_end_fee_count`` when fees would end (the first one
+            is empty without the fees right), ``kept_ended_fee_count`` when some stay ended.
+        """
+        if kind != "status":
+            return {}
+        result = await call(ctx, group, verb, path, {"dry_run": True}, body=body)
+        out: dict[str, Any] = {}
+        if result["ended_fee_count"]:
+            out["would_end_fees"] = result["ended_fees"]
+            out["would_end_fee_count"] = result["ended_fee_count"]
+        if result["kept_ended_fee_count"]:
+            out["kept_ended_fee_count"] = result["kept_ended_fee_count"]
+        return out
+
+    async def kept_fees(
+        ctx: Context, group: str | None, person_id: str, kind: str, period: str
+    ) -> dict[str, Any]:
+        """Asks how many fees ended with a leaving and stay ended when it is deleted (#1224).
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None``.
+        :param person_id: The person.
+        :param kind: The history; only a status can be a leaving.
+        :param period: UUID of the period.
+        :return: ``kept_ended_fee_count``, nothing without such fees.
+        """
+        if kind != "status":
+            return {}
+        sheet = await call(ctx, group, "GET", f"{PEOPLE}/{person_id}")
+        wanted = period.strip().lower()
+        count = next(
+            (row.get("ended_fee_count") for row in sheet["statuses"] if row["id"] == wanted), None
+        )
+        return {"kept_ended_fee_count": count} if count else {}
+
     @server.tool(annotations=WRITE)
     async def add_register_period(
         ctx: Context,
@@ -452,19 +507,30 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Add a period to the status, areas, functions or instruments of a person (needs
-        mitglieder.bearbeiten). Give the days in data (valid_from defaults to today, valid_to
-        empty = runs on; remark, counts_for_honours for a status, rank for an instrument); the
-        value is the argument value, not data.value_id. An archived value is refused (422), an
-        overlap with a period of the same value is saved and returned in warnings. With
-        dry_run=true (default) it only shows what would be added."""
+        mitglieder.bearbeiten). Give the days in data (valid_from defaults to today, null when
+        nobody knows the day; valid_to empty = runs on; remark, counts_for_honours for a status,
+        rank for an instrument); the value is the argument value, not data.value_id. An archived
+        value is refused (422), an overlap with a period of the same value is saved and returned
+        in warnings. A leaving that would delete or cut what the person has had since is refused
+        (409). A status that means a leaving or a death also ends the running fees of the person
+        and those the person pays for others: the dry run names them in would_end_fees, the
+        answer in ended_fees. Tell the user about them first. Without mitglieder.beitraege the
+        list is empty and only the number is told (would_end_fee_count, ended_fee_count).
+        A function that gives a role (role_id in list_register_values) is refused (403), a person
+        changes roles in Tutti. With dry_run=true (default) it only shows what would be added."""
         found = await person_of(ctx, group, person)
-        body = (data or PeriodIn()).model_dump(mode="json", exclude_none=True)
+        given = data or PeriodIn()
+        body = given.model_dump(mode="json", by_alias=True, exclude_none=True)
+        if given.valid_from is None and "valid_from" in given.model_fields_set:
+            body["valid_from"] = None
         body.pop("value_id", None)
         body.pop("instrument_id", None)
         body.pop("instrument_name", None)
         body |= await ref_body(ctx, group, kind, value)
         if dry_run:
-            return plan(person=found, kind=kind, would_add=body)
+            path = f"{PEOPLE}/{found['id']}/{kind}"
+            fees = await fee_plan(ctx, group, "POST", path, kind, body)
+            return plan(person=found, kind=kind, would_add=body, **fees)
         made = await call(ctx, group, "POST", f"{PEOPLE}/{found['id']}/{kind}", body=body)
         return done(result=made)
 
@@ -482,15 +548,22 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change the days, value, remark, honours flag or rank of a period of a person (needs
-        mitglieder.bearbeiten). Fields left out stay, valid_to null reopens the period. With
+        mitglieder.bearbeiten). Fields left out stay, valid_to null reopens the period. A
+        function that gives a role is refused (403), a person changes roles in Tutti. So is a
+        leaving that would delete or cut what the person has had since (409). A new leaving ends
+        fees like add_register_period, the dry run names them as well. When a leaving is moved or
+        turned into another status, the fees that ended with it stay ended
+        (kept_ended_fee_count): tell the user, new ones may be needed. With
         dry_run=true (default) it only names the period and the change."""
         found = await person_of(ctx, group, person)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         for key in ("value_id", "instrument_id", "instrument_name"):
             body.pop(key, None)
         body |= await ref_body(ctx, group, kind, value)
         if dry_run:
-            return plan(person=found, kind=kind, period=period, would_change=body)
+            path = f"{PEOPLE}/{found['id']}/{kind}/{period}"
+            fees = await fee_plan(ctx, group, "PATCH", path, kind, body)
+            return plan(person=found, kind=kind, period=period, would_change=body, **fees)
         changed = await call(
             ctx, group, "PATCH", f"{PEOPLE}/{found['id']}/{kind}/{period}", body=body
         )
@@ -507,12 +580,15 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Delete a period of a person for good (needs mitglieder.bearbeiten). To end a status
         or area use switch_register_period or update_register_period with valid_to instead.
+        A function that gives a role is refused (403), a person changes roles in Tutti. The fees
+        that ended with a deleted leaving stay ended (kept_ended_fee_count): tell the user first.
         With dry_run=true (default) it only names the period."""
         found = await person_of(ctx, group, person)
+        fees = await kept_fees(ctx, group, found["id"], kind, period)
         if dry_run:
-            return plan(would_delete={"person": found, "kind": kind, "period": period})
+            return plan(would_delete={"person": found, "kind": kind, "period": period}, **fees)
         await call(ctx, group, "DELETE", f"{PEOPLE}/{found['id']}/{kind}/{period}")
-        return done(deleted={"person": found["id"], "kind": kind, "period": period})
+        return done(deleted={"person": found["id"], "kind": kind, "period": period}, **fees)
 
     @server.tool(annotations=WRITE)
     async def switch_register_period(
@@ -528,14 +604,21 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         mitglieder.bearbeiten): the running period ends the day before data.on (default today)
         and the new one starts on it, without a gap or an overlap. Name data.period_id when
         several periods run (422 otherwise). Without a running period it only adds the new one.
+        A leaving after which something began already is refused (409), add it with valid_to.
+        A leaving or a death also ends the running fees of the person and those the person pays
+        for others: the dry run names them in would_end_fees, the answer in ended_fees (without
+        mitglieder.beitraege only their number, as in add_register_period).
+        A function that gives a role is refused (403), a person changes roles in Tutti.
         With dry_run=true (default) it only shows the switch."""
         found = await person_of(ctx, group, person)
-        body = (data or SwitchIn()).model_dump(mode="json", exclude_none=True)
+        body = (data or SwitchIn()).model_dump(mode="json", by_alias=True, exclude_none=True)
         for key in ("value_id", "instrument_id", "instrument_name"):
             body.pop(key, None)
         body |= await ref_body(ctx, group, kind, value)
         if dry_run:
-            return plan(person=found, kind=kind, would_switch=body)
+            path = f"{PEOPLE}/{found['id']}/{kind}/switch"
+            fees = await fee_plan(ctx, group, "POST", path, kind, body)
+            return plan(person=found, kind=kind, would_switch=body, **fees)
         made = await call(ctx, group, "POST", f"{PEOPLE}/{found['id']}/{kind}/switch", body=body)
         return done(result=made)
 
@@ -567,8 +650,11 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Give many people a status or area, or end it for them (needs mitglieder.bearbeiten).
         The answer lists every person as ok or skipped with the reason (already holds the value,
-        value does not run). With dry_run=true (default) nothing is changed and the list shows
-        what would happen; call again with dry_run=false to apply it."""
+        value does not run, entered again after a leaving) and in ended_fees the fees that end
+        with a leaving or a death, also those the person pays for others: tell the user about
+        them first. Without mitglieder.beitraege only ended_fee_count tells their number. With
+        dry_run=true (default) nothing is changed and the list shows what would happen; call
+        again with dry_run=false to apply it."""
         ids = [(await person_of(ctx, group, wanted))["id"] for wanted in people]
         body: dict[str, Any] = {
             "action": action,
@@ -615,31 +701,11 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     ) -> Any:
         """List the logins a person of the member records may be linked to (needs
         mitglieder.bearbeiten): users without a record in this club, no service accounts, only
-        those who wait without a group or belong to a group of this club. Id and name only;
-        nobody is linked by name automatically, the keeper picks."""
+        those who wait without a group or belong to a group of this club. In an installation with
+        several clubs those who wait are missing, the keeper creates an access link for them in
+        Tutti. Id and name only; nobody is linked by name automatically, the keeper picks."""
         rows = await call(ctx, group, "GET", USERS, {"q": q})
         return {"count": len(rows), "users": rows}
-
-    @server.tool(annotations=WRITE)
-    async def create_register_access_link(
-        ctx: Context,
-        person: Annotated[str, Field(description="UUID, member number or name")],
-        group: GroupArg = None,
-        dry_run: DryRunArg = True,
-    ) -> dict[str, Any]:
-        """Create a personal access link for a person (needs mitglieder.bearbeiten). The person
-        opens it, signs in and confirms who they are; their login is then linked and joins the
-        groups of their areas. Single use, valid 14 days; an open link of the person is replaced.
-        409 when the person has a login already. The URL is shown only in this answer (Tutti
-        stores a hash), hand it to the person yourself. With dry_run=true (default) nothing is
-        created and nothing is revoked."""
-        found = await person_of(ctx, group, person)
-        if dry_run:
-            return plan(
-                person=found, would_create="access link, valid 14 days, replaces an open one"
-            )
-        made = await call(ctx, group, "POST", f"{PEOPLE}/{found['id']}/access-link")
-        return done(person=found, link=made)
 
     @server.tool(annotations=DELETE)
     async def revoke_register_access_link(
@@ -667,8 +733,11 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Link a login to a person of the member records (needs mitglieder.bearbeiten). The
-        login joins the groups of the person's running areas as a member. 409 when the person or
-        the login is linked already. With dry_run=true (default) it only names both."""
+        login joins the groups of the person's running areas as a member. 409 when the person
+        is linked already, 404 for a login that is no candidate (linked already, another club),
+        403 when a function of the person gives a role (a person does that in Tutti) or when it is
+        your own login, the person has bank data and you lack mitglieder.beitraege. With
+        dry_run=true (default) it only names both."""
         found = await person_of(ctx, group, person)
         candidate = await user_of(ctx, group, user)
         if dry_run:
@@ -682,16 +751,24 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     async def unlink_register_user(
         ctx: Context,
         person: Annotated[str, Field(description="UUID, member number or name")],
+        wrong_link: Annotated[
+            bool,
+            Field(description="The login never was this person, only when the member says so"),
+        ] = False,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Cut the link between a person and their login (needs mitglieder.bearbeiten). The
-        memberships the register created end, memberships made by hand stay. 409 when the person
-        has no login. With dry_run=true (default) it only names the person."""
+        memberships the register created end, memberships made by hand stay. Loans and helper
+        cards of the login go on counting as those of the person when their data are disclosed or
+        erased; with wrong_link=true they do not, for a link that was a mistake. 409 when the person
+        has no login, 403 when a function of the person gives a role (a person does that in
+        Tutti). With dry_run=true (default) it only names the person."""
         found = await person_of(ctx, group, person)
         if dry_run:
-            return plan(would_unlink=found)
-        unlinked = await call(ctx, group, "DELETE", f"{PEOPLE}/{found['id']}/user")
+            return plan(would_unlink=found, wrong_link=wrong_link)
+        params = {"wrong_link": True} if wrong_link else None
+        unlinked = await call(ctx, group, "DELETE", f"{PEOPLE}/{found['id']}/user", params)
         return done(person=unlinked)
 
     # --- Own master sheet, consents and changed data (#715) --------------------------------
@@ -702,9 +779,11 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     ) -> Any:
         """Read your own entry of the member records, "Meine Daten" (needs mitglieder.selbst):
         data, contacts with their ids and sharing level, consents with date, statuses, areas,
-        functions and instruments. The memo is never part of it. 404 when your login is linked
-        to no entry of the club. With person it is the entry of a minor child you maintain as
-        guardian (404 for anybody else)."""
+        functions, instruments and your bank data (payment method, masked IBAN hint, account
+        holder, SEPA mandate; null when nothing is stored). The memo is never part of it. 404
+        when your login is linked to no entry of the club. With person it is the entry of a minor
+        child you maintain as guardian (404 for anybody else). The entry of a minor is always
+        without bank data."""
         return await call(ctx, group, "GET", me_path(person))
 
     @server.tool(annotations=READ)
@@ -726,7 +805,7 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         memo and the rest cannot be changed by you (422); ask the member keeper. The keeper sees a
         notice that something changed, without the values. Contacts have their own tools. With
         person you change the entry of a minor child you maintain as guardian."""
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         return done(entry=await call(ctx, group, "PATCH", me_path(person), body=body))
 
     @server.tool(annotations=WRITE)
@@ -737,7 +816,7 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         sharing says who may see it: intern (board only, default), verein (own club) or
         verband (association). The keeper sees a notice that your contacts changed. With person it
         is a contact of a minor child you maintain as guardian."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         return done(
             contact=await call(ctx, group, "POST", f"{me_path(person)}/contacts", body=body)
         )
@@ -778,7 +857,7 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         remark or sharing (intern, verein, verband). Fields left out stay. 404 for a contact that
         is not yours. The keeper sees a notice, without the values."""
         found = await my_contact(ctx, group, contact, person)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         return done(
             contact=await call(
                 ctx, group, "PATCH", f"{me_path(person)}/contacts/{found['id']}", body=body
@@ -815,7 +894,7 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         withdraws; fields left out stay). The change is recorded with your name and the date.
         With dry_run=true (default) it only names the person and the change."""
         found = await person_of(ctx, group, person)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(person=found, would_set=body)
         result = await call(ctx, group, "PUT", f"{PEOPLE}/{found['id']}/consents", body=body)
@@ -825,8 +904,8 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     async def list_register_changes(ctx: Context, group: GroupArg = None) -> Any:
         """List what members changed on their own entries and nobody ticked off yet (needs
         mitglieder.bearbeiten), the oldest first: person, part (address, contact, sharing,
-        consent), when and by whom. Never the values; read them on the master sheet."""
-        rows = await call(ctx, group, "GET", CHANGES)
+        consent, photo), when and by whom. Never the values; read them on the master sheet."""
+        rows = await read_all(lambda page: call(ctx, group, "GET", CHANGES, page))
         return {"count": len(rows), "changes": rows}
 
     @server.tool(annotations=WRITE)

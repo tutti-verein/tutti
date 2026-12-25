@@ -22,6 +22,7 @@ from typing import BinaryIO
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
 from tutti.config import Settings
 from tutti.forscore import ForscoreFileError, SetlistExport, read_setlist_export
 from tutti.forscore.fields import (  # noqa: F401  (re-exported for the routes and the API)
@@ -168,6 +169,9 @@ def import_setlist_export(
                 "Die forScore-Setlist enthält mehr als {max} PDFs. Teile sie in forScore auf."
             ).format(max=MAX_PDFS)
         )
+    # The group first, as in every change of a setlist (#1085): before the counters, and before the
+    # type of the setlist is read
+    lock_groups(db, [group_id])
     # A full account would leave a setlist of hints behind on every try
     account_id = db.scalar(select(Group.account_id).where(Group.id == group_id))
     for metric in (QuotaMetric.STORAGE, QuotaMetric.IMPORT_PAGES):

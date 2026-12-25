@@ -45,6 +45,7 @@ from tutti.modules.organisation.contacts import (
     update_link,
 )
 from tutti.modules.organisation.routes import ProjectByPath
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError
 from tutti.modules.organisation.task_routes import _uuid
 from tutti.templating import templates
@@ -52,7 +53,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 
 
-class ContactForm(BaseModel):
+class ContactForm(SeenForm):
     """Fields of the form of a contact, as text."""
 
     name: str = ""
@@ -263,6 +264,21 @@ def show_contact(
     )
 
 
+def contact_form_of(contact: PlanningContact) -> ContactForm:
+    """Fills the form with the values of a contact.
+
+    :param contact: The object.
+    :return: The form.
+    """
+    return ContactForm(
+        name=contact.name,
+        company=contact.company or "",
+        phone=contact.phone or "",
+        email=contact.email or "",
+        note=contact.note or "",
+    )
+
+
 @router.get("/contacts/{contact_id}/edit", response_class=HTMLResponse)
 def edit_contact(
     request: Request, ctx: OrganisationHelpersAccess, contact: ContactByPath
@@ -274,13 +290,7 @@ def edit_contact(
     :param contact: Contact from the path.
     :return: The page.
     """
-    form = ContactForm(
-        name=contact.name,
-        company=contact.company or "",
-        phone=contact.phone or "",
-        email=contact.email or "",
-        note=contact.note or "",
-    )
+    form = contact_form_of(contact).stamped()
     return render_contact_form(request, ctx, form, contact)
 
 
@@ -302,6 +312,7 @@ def update_contact_route(
     :return: Redirect to the contact, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: contact_form_of(contact))
         update_contact(db, contact, contact_values(form))
     except PlanningError as error:
         db.rollback()
@@ -361,7 +372,7 @@ def link_contact_route(
         link_contact(db, ctx.group, project, contact_id, form.role)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(back)
     db.commit()
     flash(request, _("Kontakt verknüpft."))
@@ -390,7 +401,7 @@ def update_link_route(
         update_link(db, link, form.role)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(back)
     db.commit()
     flash(request, _("Rolle gespeichert."))

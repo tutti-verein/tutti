@@ -38,12 +38,11 @@ every pair is checked first, a refusal changes nothing. Nothing here commits; th
 transaction.
 """
 
-import csv
-import io
 import secrets
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, BinaryIO
@@ -55,12 +54,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.attachment_files import AttachmentFileError, prepare_file
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import check_days
+from tutti.error_codes import coded, passed_on
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import file_store
+from tutti.groups.account_lock import stay_in_account
 from tutti.history.service import record_event
-from tutti.i18n import _
+from tutti.i18n import _, format_day, format_number
 from tutti.models import (
     AttachmentKind,
     ConsentKind,
@@ -74,15 +77,17 @@ from tutti.models import (
     RegisterPersonHonour,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
     ValueKind,
 )
-from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
 from tutti.modules.mitglieder.access import account_scope
 from tutti.modules.mitglieder.active_years import years_of
 from tutti.modules.mitglieder.consents import granted_ids
+from tutti.modules.mitglieder.events import lock_people
 from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.register import NON_MEMBER_STATUSES
+from tutti.modules.mitglieder.register import LEFT, OUTSIDE, repeated_place
 from tutti.quotas.usage import book, ensure_room
+from tutti.table_file import to_csv
 from tutti.topic_requests.kinds import TopicReference, TopicRequest, TopicTarget
 
 # Longest name, occasion and remark, honours per club, and the highest number of years of a rule
@@ -91,12 +96,12 @@ MAX_OCCASION = 200
 MAX_REMARK = 255
 MAX_HONOURS = 200
 MAX_YEARS = 100
+# Years a planned honour may lie in
+FIRST_YEAR = 1900
+LAST_YEAR = 2200
 # Largest certificate and the pairs of one selection
 MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024
 MAX_SELECTION = 500
-# Status names that end a membership: their time never counts and they do not keep a person "in"
-LEFT_STATUSES = frozenset({"ausgetreten", "verstorben"})
-_NON_MEMBER = frozenset(name.casefold() for name in NON_MEMBER_STATUSES)
 # The steps of an association and of a club offered by ``create_default_honours``: name, issuer,
 # basis and years; neutral names, a club renames them to what its association calls them
 DEFAULT_HONOURS = (
@@ -113,17 +118,22 @@ DEFAULT_HONOURS = (
 class RegisterHonourError(ValueError):
     """A change of the catalogue or of an honour that is refused; the message is for the user."""
 
-    def __init__(self, message: str, status: int, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown honour, entry or person), ``409`` (name taken, honour in
             use, held twice) or ``422`` (wrong input).
-        :param field: Form field of the web dialog the message belongs to, ``None`` when unknown.
+        :param field: Field of the request the message belongs to, in a list with its place;
+            ``None`` when it is about none.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -159,6 +169,8 @@ class DueEntry:
     :param since: First day the basis counts, ``None`` when nothing counts (a planned honour).
     :param joined: First day of any status that counts as membership, the "Eintritt".
     :param cutoff: The day of reckoning, 31 December of the year.
+    :param incomplete: Whether a period of the basis has no start day (#722), so the person has more
+        time than the numbers say.
     """
 
     person: RegisterPerson
@@ -168,6 +180,17 @@ class DueEntry:
     since: date | None
     joined: date | None
     cutoff: date
+    incomplete: bool
+
+    @property
+    def years_text(self) -> str:
+        """Writes the counted time for people to read.
+
+        :return: ``12,5`` (``12.5`` in English), with "mind." in front when a period without a
+            start day is missing.
+        """
+        years = format_number(self.years_display, 1)
+        return _("mind. %(years)s") % {"years": years} if self.incomplete else years
 
     @property
     def years_display(self) -> float:
@@ -335,7 +358,9 @@ def _clean_name(db: Session, account_id: uuid.UUID, name: str, exclude: uuid.UUI
     if exclude is not None:
         query = query.where(RegisterHonour.id != exclude)
     if db.scalar(query.limit(1)) is not None:
-        raise RegisterHonourError(_("Diese Ehrung gibt es schon."), 409, "name")
+        raise RegisterHonourError(
+            _("Diese Ehrung gibt es schon."), 409, "name", api_code="already_exists"
+        )
     return cleaned
 
 
@@ -407,8 +432,11 @@ def create_honour(
         .where(RegisterHonour.account_id == account_id)
     )
     if (count or 0) >= MAX_HONOURS:
-        raise RegisterHonourError(
-            _("Höchstens %(max)d Ehrungen im Katalog.") % {"max": MAX_HONOURS}, 422, "name"
+        raise coded(
+            RegisterHonourError(
+                _("Höchstens %(max)d Ehrungen im Katalog.") % {"max": MAX_HONOURS}, 422, "name"
+            ),
+            "limit_reached",
         )
     last = db.scalar(
         select(func.max(RegisterHonour.position)).where(RegisterHonour.account_id == account_id)
@@ -426,7 +454,9 @@ def create_honour(
         with db.begin_nested():
             db.add(honour)
     except IntegrityError as error:
-        raise RegisterHonourError(_("Diese Ehrung gibt es schon."), 409, "name") from error
+        raise RegisterHonourError(
+            _("Diese Ehrung gibt es schon."), 409, "name", api_code="already_exists"
+        ) from error
     return honour
 
 
@@ -462,7 +492,9 @@ def update_honour(
         with db.begin_nested():
             db.flush()
     except IntegrityError as error:
-        raise RegisterHonourError(_("Diese Ehrung gibt es schon."), 409, "name") from error
+        raise RegisterHonourError(
+            _("Diese Ehrung gibt es schon."), 409, "name", api_code="already_exists"
+        ) from error
     return honour
 
 
@@ -486,6 +518,7 @@ def delete_honour(db: Session, honour: RegisterHonour) -> None:
         )
         % {"name": honour.name, "count": max(used, 1)},
         409,
+        api_code="in_use",
     )
     if used:
         raise in_use
@@ -507,14 +540,30 @@ def reorder_honours(db: Session, account_id: uuid.UUID, ids: Sequence[uuid.UUID]
     """
     current = [row.honour for row in list_honours(db, account_id)]
     known = {honour.id: honour for honour in current}
-    if len(set(ids)) != len(ids):
-        raise RegisterHonourError(_("Eine Ehrung steht doppelt in der Reihenfolge."), 422)
+    if (place := repeated_place(ids)) is not None:
+        raise RegisterHonourError(
+            _("Eine Ehrung steht doppelt in der Reihenfolge."), 422, f"ids.{place}"
+        )
     if any(each not in known for each in ids):
         raise RegisterHonourError("", 404)
     ordered = [known[each] for each in ids] + [h for h in current if h.id not in set(ids)]
     for position, honour in enumerate(ordered):
         honour.position = position
     db.flush()
+
+
+def missing_default_honours(
+    names: Iterable[str],
+) -> list[tuple[str, HonourIssuer, HonourBasis, int]]:
+    """Picks the usual steps a catalogue does not have yet, ignoring case.
+
+    Also used by the dry run of the MCP tool, so it names what ``create_default_honours`` adds.
+
+    :param names: Names in the catalogue, archived honours included.
+    :return: The missing entries of ``DEFAULT_HONOURS``, in order.
+    """
+    have = {name.lower() for name in names}
+    return [step for step in DEFAULT_HONOURS if step[0].lower() not in have]
 
 
 def create_default_honours(db: Session, account_id: uuid.UUID) -> list[RegisterHonour]:
@@ -527,16 +576,10 @@ def create_default_honours(db: Session, account_id: uuid.UUID) -> list[RegisterH
     :return: The honours that were created, in order.
     :raises RegisterHonourError: 422 when the catalogue would exceed ``MAX_HONOURS``.
     """
-    have = {
-        name.lower()
-        for name in db.scalars(
-            select(RegisterHonour.name).where(RegisterHonour.account_id == account_id)
-        )
-    }
+    names = db.scalars(select(RegisterHonour.name).where(RegisterHonour.account_id == account_id))
     return [
         create_honour(db, account_id, name, issuer=issuer, basis=basis, years=years)
-        for name, issuer, basis, years in DEFAULT_HONOURS
-        if name.lower() not in have
+        for name, issuer, basis, years in missing_default_honours(names)
     ]
 
 
@@ -598,19 +641,39 @@ def _check_text(value: str | None, limit: int, field: str) -> str:
     return text
 
 
-def _check_dates(state: HonourState, year: int | None, awarded_on: date | None) -> None:
+def _field_error(message: str, field: str) -> RegisterHonourError:
+    """Builds the refusal of a wrong input that names its field.
+
+    :param message: German text for the user.
+    :param field: Name of the field.
+    :return: The error, 422.
+    """
+    return RegisterHonourError(message, 422, field)
+
+
+def _check_dates(
+    state: HonourState,
+    year: int | None,
+    awarded_on: date | None,
+    entry: RegisterPersonHonour | None = None,
+) -> None:
     """Checks the day of an entry against its state.
 
     :param state: ``planned`` needs a year, ``awarded`` a day that is not in the future.
     :param year: Year of the ceremony.
     :param awarded_on: Day of the award.
+    :param entry: The entry being changed, ``None`` for a new one.
     :raises RegisterHonourError: 422 when the date that goes with the state is missing or odd.
     """
+    kept = {entry.year if entry else None}
+    if state == HonourState.AWARDED and awarded_on is not None:
+        # The year of an old award is the one of its day, checked below
+        kept.add(awarded_on.year)
+    if year is not None and not FIRST_YEAR <= year <= LAST_YEAR and year not in kept:
+        raise RegisterHonourError(_("Das Jahr ist nicht möglich."), 422, "year")
     if state == HonourState.PLANNED:
         if year is None:
             raise RegisterHonourError(_("Für eine vorgesehene Ehrung fehlt das Jahr."), 422, "year")
-        if not 1900 <= year <= 2200:
-            raise RegisterHonourError(_("Das Jahr ist nicht möglich."), 422, "year")
         return
     if awarded_on is None:
         raise RegisterHonourError(
@@ -620,6 +683,8 @@ def _check_dates(state: HonourState, year: int | None, awarded_on: date | None) 
         raise RegisterHonourError(
             _("Eine Ehrung kann nicht in der Zukunft verliehen sein."), 422, "awarded_on"
         )
+    # Historic: old honours are entered from the records of the club
+    check_days(_field_error, entry, historic=True, awarded_on=awarded_on)
 
 
 def _describe(honour: RegisterHonour, entry: RegisterPersonHonour) -> str:
@@ -692,7 +757,9 @@ def add_entry(
     if honour.account_id != person.account_id:
         raise RegisterHonourError("", 404)
     if honour.archived:
-        raise RegisterHonourError(_("Diese Ehrung ist archiviert."), 409, "honour_id")
+        raise RegisterHonourError(
+            _("Diese Ehrung ist archiviert."), 409, "honour_id", api_code="archived"
+        )
     _check_dates(state, year, awarded_on)
     entry = RegisterPersonHonour(
         account_id=person.account_id,
@@ -710,7 +777,7 @@ def add_entry(
             db.add(entry)
     except IntegrityError as error:
         raise RegisterHonourError(
-            _("Die Person hat diese Ehrung schon."), 409, "honour_id"
+            _("Die Person hat diese Ehrung schon."), 409, "honour_id", api_code="already_exists"
         ) from error
     _log(db, ctx, person, None, _describe(honour, entry))
     return entry
@@ -743,7 +810,7 @@ def update_entry(
         awarded_on = None
     elif year is None and awarded_on is not None:
         year = awarded_on.year
-    _check_dates(state, year, awarded_on)
+    _check_dates(state, year, awarded_on, entry)
     if "occasion" in changes:
         entry.occasion = _check_text(changes["occasion"], MAX_OCCASION, "occasion")
     if "remark" in changes:
@@ -831,11 +898,12 @@ def set_certificate(
             _("Die Datei ist zu groß (höchstens %(size)d MB).")
             % {"size": MAX_CERTIFICATE_BYTES // (1024 * 1024)},
             422,
+            "file",
         )
     try:
         prepared = prepare_file(content, AttachmentKind.DOCUMENT)
     except AttachmentFileError as error:
-        raise RegisterHonourError(str(error), 422) from error
+        raise passed_on(RegisterHonourError(str(error), 422, "file"), error) from error
     # Replacing a file by a smaller one needs no room, so a full storage never blocks that
     if not entry.certificate_key or len(prepared.content) > entry.certificate_size_bytes:
         ensure_room(db, settings, entry.account_id, QuotaMetric.STORAGE)
@@ -952,34 +1020,45 @@ class _Times:
 
     def __init__(self) -> None:
         """Starts without periods."""
-        # (start, end, counts_for_honours, status name in lower case)
-        self.statuses: list[tuple[date, date | None, bool, str]] = []
+        # (start, end, counts_for_honours, meaning of the status)
+        self.statuses: list[tuple[date | None, date | None, bool, StatusMeaning | None]] = []
         # (function value id, start, end)
-        self.functions: list[tuple[uuid.UUID, date, date | None]] = []
+        self.functions: list[tuple[uuid.UUID, date | None, date | None]] = []
 
-    def spans(self, honour: RegisterHonour) -> list[tuple[date, date | None]]:
-        """Picks the periods an honour counts.
+    def _basis(self, honour: RegisterHonour) -> list[tuple[date | None, date | None]]:
+        """Picks the periods an honour counts, with or without a start day.
 
         :param honour: A catalogue entry; one without a rule shows the years of membership.
-        :return: ``(start, end)`` pairs for ``years_of``.
+        :return: ``(start, end)`` pairs.
         """
         if honour.basis == HonourBasis.ACTIVE_YEARS:
             return [
-                (s, e)
-                for s, e, counts, name in self.statuses
-                if counts and name not in LEFT_STATUSES
+                (s, e) for s, e, counts, meaning in self.statuses if counts and meaning not in LEFT
             ]
         if honour.basis in (HonourBasis.MEMBER_YEARS, HonourBasis.NONE):
-            return [
-                (s, e)
-                for s, e, _counts, name in self.statuses
-                if name not in LEFT_STATUSES and name not in _NON_MEMBER
-            ]
+            return [(s, e) for s, e, _counts, meaning in self.statuses if meaning not in OUTSIDE]
         return [
             (s, e)
             for value_id, s, e in self.functions
             if honour.function_value_id in (None, value_id)
         ]
+
+    def spans(self, honour: RegisterHonour) -> list[tuple[date, date | None]]:
+        """Picks the periods an honour counts and whose length is known.
+
+        :param honour: A catalogue entry; one without a rule shows the years of membership.
+        :return: ``(start, end)`` pairs for ``years_of``. A period without a start day is left
+            out: nobody knows how long it was (#722).
+        """
+        return [(start, end) for start, end in self._basis(honour) if start is not None]
+
+    def incomplete(self, honour: RegisterHonour) -> bool:
+        """Tells whether ``spans`` left out a period without a start day.
+
+        :param honour: A catalogue entry.
+        :return: ``True`` when the person has more time than ``spans`` adds up to.
+        """
+        return any(start is None for start, _end in self._basis(honour))
 
     def in_club(self, year: int, cutoff: date) -> bool:
         """Tells whether the person is in the club on the day or left in that year.
@@ -989,24 +1068,26 @@ class _Times:
         :return: ``True`` when a status other than a leaving one runs on the day or ended in the
             year; ``False`` for a person who died by the day, whatever else is entered.
         """
-        if any(name == "verstorben" and start <= cutoff for start, _e, _c, name in self.statuses):
+        if any(
+            meaning == StatusMeaning.DECEASED and (start is None or start <= cutoff)
+            for start, _e, _c, meaning in self.statuses
+        ):
             return False
         return any(
-            name not in LEFT_STATUSES and start <= cutoff and (end is None or end.year >= year)
-            for start, end, _counts, name in self.statuses
+            meaning not in LEFT
+            and (start is None or start <= cutoff)
+            and (end is None or end.year >= year)
+            for start, end, _counts, meaning in self.statuses
         )
 
     def joined(self) -> date | None:
         """Gives the first day of any status that is a membership.
 
-        :return: The first start, ``None`` without one.
+        :return: The first start, ``None`` without one or when one of them has no start day.
         """
-        starts = [
-            s
-            for s, _e, _c, name in self.statuses
-            if name not in LEFT_STATUSES and name not in _NON_MEMBER
-        ]
-        return min(starts) if starts else None
+        starts = [s for s, _e, _c, meaning in self.statuses if meaning not in OUTSIDE]
+        known = [start for start in starts if start is not None]
+        return min(known) if known and len(known) == len(starts) else None
 
 
 def _load_times(db: Session, account_id: uuid.UUID, cutoff: date) -> dict[uuid.UUID, _Times]:
@@ -1024,14 +1105,17 @@ def _load_times(db: Session, account_id: uuid.UUID, cutoff: date) -> dict[uuid.U
             RegisterStatusPeriod.valid_from,
             RegisterStatusPeriod.valid_to,
             RegisterStatusPeriod.counts_for_honours,
-            RegisterValue.name,
+            RegisterValue.meaning,
         )
         .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
-        .where(RegisterPerson.account_id == account_id, RegisterStatusPeriod.valid_from <= cutoff)
+        .where(
+            RegisterPerson.account_id == account_id,
+            RegisterStatusPeriod.valid_from.is_(None) | (RegisterStatusPeriod.valid_from <= cutoff),
+        )
     )
-    for person_id, start, end, counts, name in statuses:
-        times[person_id].statuses.append((start, end, counts, name.casefold()))
+    for person_id, start, end, counts, meaning in statuses:
+        times[person_id].statuses.append((start, end, counts, meaning))
     functions = db.execute(
         select(
             RegisterFunctionPeriod.person_id,
@@ -1040,7 +1124,11 @@ def _load_times(db: Session, account_id: uuid.UUID, cutoff: date) -> dict[uuid.U
             RegisterFunctionPeriod.valid_to,
         )
         .join(RegisterPerson, RegisterPerson.id == RegisterFunctionPeriod.person_id)
-        .where(RegisterPerson.account_id == account_id, RegisterFunctionPeriod.valid_from <= cutoff)
+        .where(
+            RegisterPerson.account_id == account_id,
+            RegisterFunctionPeriod.valid_from.is_(None)
+            | (RegisterFunctionPeriod.valid_from <= cutoff),
+        )
     )
     for person_id, value_id, start, end in functions:
         times[person_id].functions.append((value_id, start, end))
@@ -1140,7 +1228,16 @@ def due_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]
         )
     }
     entries = [
-        DueEntry(people[person_id], honour, days, full_years(days, cutoff), since, joined, cutoff)
+        DueEntry(
+            people[person_id],
+            honour,
+            days,
+            full_years(days, cutoff),
+            since,
+            joined,
+            cutoff,
+            times[person_id].incomplete(honour),
+        )
         for honour, person_id, days, since, joined in found
     ]
     entries.sort(key=_entry_order)
@@ -1185,6 +1282,7 @@ def ceremony_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueE
                     counted.since,
                     person_times.joined(),
                     cutoff,
+                    person_times.incomplete(item.honour),
                 )
             )
         entries.sort(key=_entry_order)
@@ -1245,13 +1343,48 @@ def _check_selection(pairs: Sequence[Pair]) -> None:
     :raises RegisterHonourError: 422 for an empty, too large or doubled selection.
     """
     if not pairs:
-        raise RegisterHonourError(_("Es ist nichts ausgewählt."), 422)
+        raise RegisterHonourError(_("Es ist nichts ausgewählt."), 422, "items")
     if len(pairs) > MAX_SELECTION:
         raise RegisterHonourError(
-            _("Höchstens %(max)d Einträge auf einmal.") % {"max": MAX_SELECTION}, 422
+            _("Höchstens %(max)d Einträge auf einmal.") % {"max": MAX_SELECTION}, 422, "items"
         )
-    if len(set(pairs)) != len(pairs):
-        raise RegisterHonourError(_("Eine Auswahl steht doppelt in der Liste."), 422)
+    if (place := repeated_place(pairs)) is not None:
+        raise RegisterHonourError(
+            _("Eine Auswahl steht doppelt in der Liste."), 422, f"items.{place}"
+        )
+
+
+@contextmanager
+def _at_item(place: int) -> Iterator[None]:
+    """Names the line of a selection whose honour ``add_entry`` refuses inside the block.
+
+    :param place: Place of the pair in the selection.
+    :raises RegisterHonourError: What the block raises; the day and the occasion are those of the
+        whole request and keep their names.
+    """
+    try:
+        yield
+    except RegisterHonourError as error:
+        if error.field == "honour_id":
+            error.field = f"items.{place}.honour_id"
+        raise
+
+
+def _hold_people(db: Session, account_id: uuid.UUID, person_ids: Collection[uuid.UUID]) -> None:
+    """Locks the people of a selection, by id, before the first honour is read or written (#1247).
+
+    Two selections with the same people would otherwise wait for each other, each in the order it
+    was sent in. What is planned or due is read afterwards.
+
+    :param db: Database session, the locks hold until the commit.
+    :param account_id: The club.
+    :param person_ids: The people; ids of other clubs are left alone.
+    """
+    stay_in_account(db, account_id)
+    of_club = select(RegisterPerson.id).where(
+        RegisterPerson.account_id == account_id, RegisterPerson.id.in_(person_ids)
+    )
+    lock_people(db, db.scalars(of_club).all())
 
 
 def _resolve(
@@ -1305,9 +1438,10 @@ def plan_honours(
         empty or too large or a year out of range, 409 for a pair that is not due in the year.
     """
     _check_selection(pairs)
+    _hold_people(db, account_id, {pair.person_id for pair in pairs})
     due = {(e.person.id, e.honour.id) for e in due_honours(db, account_id, year).due}
     people, honours = _resolve(db, account_id, pairs)
-    for pair in pairs:
+    for place, pair in enumerate(pairs):
         if (pair.person_id, pair.honour_id) not in due:
             raise RegisterHonourError(
                 _("%(person)s hat „%(honour)s“ im Jahr %(year)d nicht zu bekommen.")
@@ -1317,18 +1451,22 @@ def plan_honours(
                     "year": year,
                 },
                 409,
+                f"items.{place}",
             )
-    return [
-        add_entry(
-            db,
-            ctx,
-            people[pair.person_id],
-            honours[pair.honour_id],
-            state=HonourState.PLANNED,
-            year=year,
-        )
-        for pair in pairs
-    ]
+    entries = []
+    for place, pair in enumerate(pairs):
+        with _at_item(place):
+            entries.append(
+                add_entry(
+                    db,
+                    ctx,
+                    people[pair.person_id],
+                    honours[pair.honour_id],
+                    state=HonourState.PLANNED,
+                    year=year,
+                )
+            )
+    return entries
 
 
 def award_honours(
@@ -1360,20 +1498,23 @@ def award_honours(
     """
     _check_selection(pairs)
     _check_dates(HonourState.AWARDED, None, awarded_on)
+    _hold_people(db, account_id, {pair.person_id for pair in pairs})
     due = {(e.person.id, e.honour.id) for e in due_honours(db, account_id, year).due}
     people, honours = _resolve(db, account_id, pairs)
     planned = {
         (entry.person_id, entry.honour_id): entry
         for entry in db.scalars(
-            select(RegisterPersonHonour).where(
+            select(RegisterPersonHonour)
+            .where(
                 RegisterPersonHonour.account_id == account_id,
                 RegisterPersonHonour.state == HonourState.PLANNED,
                 RegisterPersonHonour.year == year,
                 RegisterPersonHonour.person_id.in_(set(people)),
             )
+            .execution_options(populate_existing=True)
         )
     }
-    for pair in pairs:
+    for place, pair in enumerate(pairs):
         key = (pair.person_id, pair.honour_id)
         if key not in planned and key not in due:
             raise RegisterHonourError(
@@ -1384,9 +1525,10 @@ def award_honours(
                     "year": year,
                 },
                 409,
+                f"items.{place}",
             )
     done: list[RegisterPersonHonour] = []
-    for pair in pairs:
+    for place, pair in enumerate(pairs):
         person, honour = people[pair.person_id], honours[pair.honour_id]
         existing = planned.get((pair.person_id, pair.honour_id))
         if existing is not None:
@@ -1396,18 +1538,19 @@ def award_honours(
             update_entry(db, ctx, person, HonourEntry(existing, honour), changes)
             done.append(existing)
         else:
-            done.append(
-                add_entry(
-                    db,
-                    ctx,
-                    person,
-                    honour,
-                    state=HonourState.AWARDED,
-                    year=year,
-                    awarded_on=awarded_on,
-                    occasion=occasion,
+            with _at_item(place):
+                done.append(
+                    add_entry(
+                        db,
+                        ctx,
+                        person,
+                        honour,
+                        state=HonourState.AWARDED,
+                        year=year,
+                        awarded_on=awarded_on,
+                        occasion=occasion,
+                    )
                 )
-            )
     return done
 
 
@@ -1425,21 +1568,32 @@ def unplan_honours(
         awarded (delete it on the sheet), 422 for an empty or doubled list.
     """
     if not entry_ids:
-        raise RegisterHonourError(_("Es ist nichts ausgewählt."), 422)
-    if len(set(entry_ids)) != len(entry_ids) or len(entry_ids) > MAX_SELECTION:
-        raise RegisterHonourError(_("Die Auswahl ist nicht möglich."), 422)
+        raise RegisterHonourError(_("Es ist nichts ausgewählt."), 422, "entry_ids")
+    if len(entry_ids) > MAX_SELECTION:
+        raise RegisterHonourError(_("Die Auswahl ist nicht möglich."), 422, "entry_ids")
+    if (place := repeated_place(entry_ids)) is not None:
+        raise RegisterHonourError(_("Die Auswahl ist nicht möglich."), 422, f"entry_ids.{place}")
+    asked = (
+        RegisterPersonHonour.account_id == account_id,
+        RegisterPersonHonour.id.in_(entry_ids),
+    )
+    holders = db.scalars(select(RegisterPersonHonour.person_id).where(*asked))
+    _hold_people(db, account_id, set(holders))
     entries = list(
         db.scalars(
-            select(RegisterPersonHonour).where(
-                RegisterPersonHonour.account_id == account_id,
-                RegisterPersonHonour.id.in_(entry_ids),
-            )
+            select(RegisterPersonHonour).where(*asked).execution_options(populate_existing=True)
         )
     )
     if len(entries) != len(entry_ids):
         raise RegisterHonourError("", 404)
-    if any(entry.state != HonourState.PLANNED for entry in entries):
-        raise RegisterHonourError(_("Eine verliehene Ehrung lässt sich hier nicht entfernen."), 409)
+    awarded = {entry.id for entry in entries if entry.state != HonourState.PLANNED}
+    for place, entry_id in enumerate(entry_ids):
+        if entry_id in awarded:
+            raise RegisterHonourError(
+                _("Eine verliehene Ehrung lässt sich hier nicht entfernen."),
+                409,
+                f"entry_ids.{place}",
+            )
     honours = {
         h.id: h
         for h in db.scalars(select(RegisterHonour).where(RegisterHonour.account_id == account_id))
@@ -1460,16 +1614,17 @@ def unplan_honours(
 # ---- order list ---------------------------------------------------------------------------
 
 
-def due_csv(db: Session, entries: Sequence[DueEntry]) -> str:
+def due_csv(db: Session, entries: Sequence[DueEntry]) -> bytes:
     """Writes the order list of the honours as CSV (semicolon, UTF-8).
 
-    Columns: member number, name, date of birth, honour, issuer, years and joined. The date of birth
-    is written only for people who consented to "Geburtstag in Listen" (#715), like the member
-    list shows it; otherwise the cell stays empty.
+    Columns: member number, name, date of birth, honour, issuer, years, joined and a note. The date
+    of birth is written only for people who consented to "Geburtstag in Listen" (#715), like the
+    member list shows it; otherwise the cell stays empty. The note says that the years are too low
+    because the start of a period is not known (#722); the years themselves stay a number.
 
     :param db: Database session.
     :param entries: What ``ceremony_entries`` returned: due and planned honours of the year.
-    :return: The CSV text with a byte order mark so spreadsheets read the umlauts.
+    :return: The file; cells a spreadsheet would run as a formula start with a quote.
     """
     birthdays = granted_ids(db, [e.person.id for e in entries], ConsentKind.BIRTHDAY)
     issuers = {
@@ -1477,34 +1632,30 @@ def due_csv(db: Session, entries: Sequence[DueEntry]) -> str:
         HonourIssuer.CLUB: _("Verein"),
         HonourIssuer.DISTRICT: _("Kreis"),
     }
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow(
+    headers = [
+        _("Mitgliedsnummer"),
+        _("Name"),
+        _("Geburtsdatum"),
+        _("Ehrung"),
+        _("Herausgeber"),
+        _("Jahre"),
+        _("Eintritt"),
+        _("Hinweis"),
+    ]
+    rows = [
         [
-            _("Mitgliedsnummer"),
-            _("Name"),
-            _("Geburtsdatum"),
-            _("Ehrung"),
-            _("Herausgeber"),
-            _("Jahre"),
-            _("Eintritt"),
+            entry.person.member_number,
+            display_name(entry.person),
+            entry.person.birth_date if entry.person.id in birthdays else None,
+            entry.honour.name,
+            issuers[entry.honour.issuer],
+            f"{entry.years_display:.1f}".replace(".", ","),
+            entry.joined,
+            _("Mindestens, ein Beginn ist unbekannt") if entry.incomplete else "",
         ]
-    )
-    for entry in entries:
-        person = entry.person
-        shown = person.birth_date is not None and person.id in birthdays
-        writer.writerow(
-            [
-                person.member_number,
-                display_name(person),
-                person.birth_date.strftime("%d.%m.%Y") if shown and person.birth_date else "",
-                entry.honour.name,
-                issuers[entry.honour.issuer],
-                f"{entry.years_display:.1f}".replace(".", ","),
-                entry.joined.strftime("%d.%m.%Y") if entry.joined else "",
-            ]
-        )
-    return "﻿" + buffer.getvalue()
+        for entry in entries
+    ]
+    return to_csv(headers, rows)
 
 
 # ---- helpers of the pages -----------------------------------------------------------------
@@ -1565,13 +1716,11 @@ def topic_markdown(entries: Sequence[DueEntry], *, with_joined: bool) -> str:
                 lines.append("")
             lines.append(f"**{entry.honour.name}**")
             lines.append("")
-        years = f"{entry.years_display:.1f}".replace(".", ",")
         joined = (
-            f", {_('Eintritt')} {entry.joined.strftime('%d.%m.%Y')}"
-            if with_joined and entry.joined
-            else ""
+            f", {_('Eintritt')} {format_day(entry.joined)}" if with_joined and entry.joined else ""
         )
-        lines.append(f"- {display_name(entry.person)} ({years} {_('Jahre')}{joined})")
+        years = _("%(years)s Jahre") % {"years": entry.years_text}
+        lines.append(f"- {display_name(entry.person)} ({years}{joined})")
     return "\n".join(lines)
 
 

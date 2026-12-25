@@ -8,7 +8,7 @@ Every change is written to the audit log. The functions flush but never commit, 
 """
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -16,8 +16,12 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.change_seq import loans_of_members, lock_groups, lock_groups_needed
+from tutti.db import read_again
 from tutti.display_text import shown
+from tutti.groups.account_lock import stay_in_account
 from tutti.i18n import N_, _
+from tutti.input_limits import check_count
 from tutti.models import (
     Group,
     GroupRole,
@@ -45,6 +49,8 @@ UNCHANGED = N_("unverändert")
 # A role the card index gave or took away with a function (#714)
 ROLE_FROM_FUNCTION = N_("{role} (aus Funktion {function})")
 RENAMED = N_("umbenannt von „{name}“")
+# The login never was that person (#1152); its loans and helper cards do not count as theirs
+WRONG_LINK = N_("Die Verknüpfung war falsch")
 ADDED = N_("hinzu: {keys}")
 REMOVED = N_("entfernt: {keys}")
 # Labels of the actions written to the log (#647). The keys are stored; the page shows the label.
@@ -107,20 +113,36 @@ MESSAGES = {
 }
 
 
+# Refusals an app tells apart (``error_codes``); the others are wrong input
+API_CODES = {
+    RoleProblem.NAME_TAKEN: "already_exists",
+    RoleProblem.STANDARD_ROLE: "managed",
+    RoleProblem.ROLE_IN_USE: "in_use",
+    RoleProblem.LAST_OWNER: "last_owner",
+    RoleProblem.REGISTER_ROLE: "managed",
+    RoleProblem.REGISTER_MEMBER: "managed",
+    RoleProblem.REGISTER_LEAVE: "managed",
+}
+
+
 class RoleError(Exception):
     """A change to roles that the rules forbid.
 
     :param problem: Reason, see ``RoleProblem``.
+    :param field: Field of the request it is about.
     """
 
-    def __init__(self, problem: RoleProblem) -> None:
-        """Stores the reason and its German message.
+    def __init__(self, problem: RoleProblem, field: str | None = None) -> None:
+        """Stores the reason, its German message and the field.
 
         :param problem: Reason of the refusal.
+        :param field: Field the reason is about, ``None`` for the role or member of the path.
         """
         self.message = _(MESSAGES[problem])
         super().__init__(self.message)
         self.problem = problem
+        self.field = field
+        self.api_code = API_CODES.get(problem, "")
 
 
 @dataclass(frozen=True)
@@ -148,12 +170,24 @@ def lock_group(db: Session, group: Group) -> None:
     """Serializes role changes of one group by locking its row until the transaction ends.
 
     Without it two owners could take each other's rights at the same moment, both pass the owner
-    check and leave the group without an owner.
+    check and leave the group without an owner. Rows that merely refer to the group can still be
+    added, whoever adds one may need the group next (#1213).
 
     :param db: Database session in the transaction of the change.
     :param group: Group whose roles are about to change.
     """
-    db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    lock_groups(db, [group.id])
+
+
+def lock_leaving(db: Session, group: Group, membership: Membership) -> None:
+    """Like ``lock_group``, for the end of a membership: its loans come before the group (#1221).
+
+    :param db: Database session in the transaction of the change.
+    :param group: Group of the membership.
+    :param membership: Membership that is about to end.
+    """
+    group_id, membership_id = group.id, membership.id
+    lock_groups_needed(db, lambda: {group_id}, lambda: loans_of_members(db, [membership_id]))
 
 
 def log_membership_event(
@@ -228,14 +262,14 @@ def _clean_name(db: Session, group: Group, name: str, own_id: uuid.UUID | None =
     """
     name = " ".join(name.split())
     if not name or len(name) > MAX_NAME_LENGTH:
-        raise RoleError(RoleProblem.NAME_EMPTY)
+        raise RoleError(RoleProblem.NAME_EMPTY, "name")
     taken = db.scalars(
         select(GroupRole.id).where(
             GroupRole.group_id == group.id, func.lower(GroupRole.name) == name.lower()
         )
     ).all()
     if any(role_id != own_id for role_id in taken):
-        raise RoleError(RoleProblem.NAME_TAKEN)
+        raise RoleError(RoleProblem.NAME_TAKEN, "name")
     return name
 
 
@@ -246,10 +280,12 @@ def _checked_permissions(permissions: Iterable[str]) -> list[str]:
     :return: Sorted unique keys.
     :raises RoleError: when a key is not in the catalog.
     """
-    keys = set(permissions)
-    if not keys <= catalog_keys():
-        raise RoleError(RoleProblem.UNKNOWN_PERMISSION)
-    return sorted(keys)
+    keys = list(permissions)
+    catalog = catalog_keys()
+    for place, key in enumerate(keys):
+        if key not in catalog:
+            raise RoleError(RoleProblem.UNKNOWN_PERMISSION, f"permissions.{place}")
+    return sorted(set(keys))
 
 
 def list_roles(db: Session, group: Group) -> Sequence[GroupRole]:
@@ -390,14 +426,17 @@ def update_role(
     :param actor: Who changes it.
     :raises RoleError: for a standard role, an invalid name, unknown permissions or when the
         change would leave the group without an owner.
+    :raises ObjectDeletedError: when somebody else deleted the role meanwhile.
     """
     lock_group(db, group)
     if role.key is not None:
         raise RoleError(RoleProblem.STANDARD_ROLE)
+    # Loaded before the lock; somebody else may have saved the role meanwhile (#1046)
+    read_again(db, role)
     clean = _clean_name(db, group, name, role.id)
     keys = _checked_permissions(permissions)
     if would_lose_last_owner(db, group, role_permissions={role.id: set(keys)}):
-        raise RoleError(RoleProblem.LAST_OWNER)
+        raise RoleError(RoleProblem.LAST_OWNER, "permissions")
     before = role.permission_keys
     old_name = role.name
     role.name = clean
@@ -422,6 +461,9 @@ def delete_role(db: Session, group: Group, role: GroupRole, actor: Actor) -> Non
     :param actor: Who deletes it.
     :raises RoleError: for a standard role or a role still assigned to members.
     """
+    # Before the group: deleting clears the role of the functions of the card index, and a move
+    # locks those before the group (#1100)
+    stay_in_account(db, group.account_id)
     lock_group(db, group)
     if role.key is not None:
         raise RoleError(RoleProblem.STANDARD_ROLE)
@@ -436,7 +478,7 @@ def set_member_roles(
     db: Session,
     group: Group,
     membership: Membership,
-    role_ids: Iterable[uuid.UUID],
+    role_ids: Collection[uuid.UUID],
     actor: Actor,
 ) -> None:
     """Sets the roles of a member; their permissions add up.
@@ -449,19 +491,24 @@ def set_member_roles(
     :raises RoleError: for no role at all, a role of another group, a role that comes from a
         function of the card index (it ends with the function), or when the change would leave
         the group without an owner.
+    :raises InputLimitError: for too many roles.
     """
-    lock_group(db, group)
+    check_count("role_ids", len(role_ids), stored=len(membership.roles))
+    # Fresh roles: the change is written against what the member holds, a role somebody else gave
+    # them since the page was loaded would else stay without a word in the log (#1046)
+    _locked_roles(db, group, membership)
     wanted = set(role_ids)
     if not wanted:
-        raise RoleError(RoleProblem.NO_ROLE)
+        raise RoleError(RoleProblem.NO_ROLE, "role_ids")
     roles = {role.id: role for role in list_roles(db, group)}
-    if not wanted <= roles.keys():
-        raise RoleError(RoleProblem.UNKNOWN_ROLE)
+    for place, role_id in enumerate(role_ids):
+        if role_id not in roles:
+            raise RoleError(RoleProblem.UNKNOWN_ROLE, f"role_ids.{place}")
     # A role a function gave stays until the function ends (#714); the sync would add it back
     if not register_roles_of(db, [membership.id]).get(membership.id, set()) <= wanted:
-        raise RoleError(RoleProblem.REGISTER_ROLE)
+        raise RoleError(RoleProblem.REGISTER_ROLE, "role_ids")
     if would_lose_last_owner(db, group, member_roles={membership.id: wanted}):
-        raise RoleError(RoleProblem.LAST_OWNER)
+        raise RoleError(RoleProblem.LAST_OWNER, "role_ids")
     membership.roles = [roles[role_id] for role_id in wanted]
     names = sorted(roles[role_id].name for role_id in wanted)
     _log(db, group, actor, "member.roles", membership.user.display_name, {"roles": names})
@@ -471,16 +518,17 @@ def set_member_roles(
 def _locked_roles(db: Session, group: Group, membership: Membership) -> set[uuid.UUID]:
     """Locks the group and reads the roles a member holds right now.
 
-    The page adds or takes away one role, so the rest is read under the lock: two owners changing
-    the same member at once would otherwise each start from a stale list.
+    Whoever adds or takes away one role, or sets all of them, starts from what is read under the
+    lock: two owners changing the same member at once would otherwise each use a stale list.
 
     :param db: Database session in the transaction of the change.
     :param group: Group of the membership.
     :param membership: Member whose roles are about to change.
     :return: Ids of the roles held after the lock was taken.
+    :raises ObjectDeletedError: when the membership ended meanwhile.
     """
     lock_group(db, group)
-    db.refresh(membership, ["roles"])
+    read_again(db, membership)
     return {entry.id for entry in membership.roles}
 
 
@@ -597,7 +645,7 @@ def check_member_removal(db: Session, group: Group, membership: Membership) -> N
     :param membership: Member about to be removed.
     :raises RoleError: when the group would be left without an owner.
     """
-    lock_group(db, group)
+    lock_leaving(db, group, membership)
     if would_lose_last_owner(db, group, removed_members={membership.id}):
         raise RoleError(RoleProblem.LAST_OWNER)
 
@@ -613,12 +661,15 @@ def log_member_removed(db: Session, group: Group, membership: Membership, actor:
     _log(db, group, actor, "member.remove", membership.user.display_name)
 
 
-def recent_log(db: Session, group: Group, limit: int = 100) -> Sequence[RoleAuditEntry]:
+def recent_log(
+    db: Session, group: Group, limit: int = 100, offset: int = 0
+) -> Sequence[RoleAuditEntry]:
     """Lists the latest audit entries of a group.
 
     :param db: Database session.
     :param group: Group whose log is read.
     :param limit: Maximum number of entries.
+    :param offset: Entries to skip.
     :return: Entries, newest first.
     """
     return db.scalars(
@@ -626,7 +677,19 @@ def recent_log(db: Session, group: Group, limit: int = 100) -> Sequence[RoleAudi
         .where(RoleAuditEntry.group_id == group.id)
         .order_by(RoleAuditEntry.at.desc(), RoleAuditEntry.id)
         .limit(limit)
+        .offset(offset)
     ).all()
+
+
+def count_log(db: Session, group: Group) -> int:
+    """Counts the audit entries of a group.
+
+    :param db: Database session.
+    :param group: Group whose log is counted.
+    :return: The number.
+    """
+    entry = RoleAuditEntry
+    return db.scalar(select(func.count()).select_from(entry).where(entry.group_id == group.id)) or 0
 
 
 def _role_name(name: str) -> str:
@@ -666,7 +729,7 @@ def _data_text(action: str, data: dict[str, Any]) -> str | None:
     :param data: ``detail_data`` of the entry: ``roles`` for ``member.add`` and ``member.roles``,
         ``role`` and ``function`` (name) for ``member.role_added`` and ``member.role_removed``,
         ``permissions`` for ``role.create``, ``renamed_from``, ``added`` and ``removed`` for
-        ``role.update``.
+        ``role.update``, ``wrong_link`` for ``register.unlink``.
     :return: The text, ``None`` for an action without detail or values of the wrong shape.
     """
     if action in ("member.add", "member.roles"):
@@ -698,6 +761,8 @@ def _data_text(action: str, data: dict[str, Any]) -> str | None:
                     shown(template).format(keys=LIST_SEPARATOR.join(str(k) for k in data[key]))
                 )
         return CHANGE_SEPARATOR.join(changes) or shown(UNCHANGED)
+    if action == "register.unlink" and data.get("wrong_link"):
+        return shown(WRONG_LINK)
     return None
 
 

@@ -14,21 +14,25 @@ is done. Without the parameter the endpoints behave as before, so older clients 
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext
+from tutti.api.answers import PDF, ZIP, file_answer
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
+from tutti.input_limits import MAX_QUERY_LENGTH
 from tutti.models import FolderExport, FolderExportFormat, FolderExportStatus
 from tutti.modules.noten.api import GroupSetlist
 from tutti.modules.noten.folder.forscore import part_choices
 from tutti.modules.noten.folder.jobs import export_ready
 from tutti.modules.noten.folder.routes import (
     CHOOSE_PART_PERMISSION,
+    FORSCORE_MEDIA_TYPE,
     PART_NOT_ALLOWED,
     build_download,
     build_forscore,
@@ -43,10 +47,13 @@ from tutti.modules.noten.scores.service import download_filename
 from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
 
+# Key of a part from ``…/parts``
+PartKey = Annotated[str | None, Query(max_length=MAX_QUERY_LENGTH)]
+
 router = APIRouter(prefix="/api/v1/g/{slug}/folder", tags=["noten"])
 
 
-class ShowRecordingsIn(BaseModel):
+class ShowRecordingsIn(RequestModel):
     """Whether "Meine Mappe" shows the recording link of each piece."""
 
     show: bool = Field(description="`true` shows the links, `false` hides them")
@@ -71,7 +78,7 @@ def set_show_recordings(
     return ShowRecordingsIn(show=shown)
 
 
-class FolderFile(BaseModel):
+class FolderFile(ResponseModel):
     """A part of the member for one piece."""
 
     id: uuid.UUID
@@ -80,10 +87,11 @@ class FolderFile(BaseModel):
     filename: str
     page_count: int
     size_bytes: int
+    sha256: str = Field(description="SHA-256 of the content, hex; equal checksum, equal file")
     download_path: str = Field(description="Path of the PDF, called with the same token")
 
 
-class FolderExportOut(BaseModel):
+class FolderExportOut(ResponseModel):
     """A large download that the worker builds in the background (#408)."""
 
     id: uuid.UUID
@@ -124,6 +132,12 @@ def export_out(ctx: GroupContext, request: Request, job: FolderExport) -> Folder
     )
 
 
+# Besides the file: with ``background=true`` a large download answers with its job
+QUEUED: dict[int | str, dict[str, Any]] = {
+    202: {"model": FolderExportOut, "description": "The worker builds the file, ask for this job"}
+}
+
+
 def accepted(ctx: GroupContext, request: Request, job: FolderExport) -> JSONResponse:
     """Answers a download that went to the worker.
 
@@ -140,7 +154,7 @@ def accepted(ctx: GroupContext, request: Request, job: FolderExport) -> JSONResp
     )
 
 
-class FolderPart(BaseModel):
+class FolderPart(ResponseModel):
     """A part of the setlist a Notenwart can load the folder for."""
 
     key: str = Field(description="Value of the query parameter part")
@@ -150,7 +164,7 @@ class FolderPart(BaseModel):
     label: str = Field(description="Instrument with tuning and part, e.g. Horn in F 2")
 
 
-class FolderPiece(BaseModel):
+class FolderPiece(ResponseModel):
     """A piece of the setlist with the member's parts."""
 
     number: int
@@ -159,7 +173,7 @@ class FolderPiece(BaseModel):
     files: list[FolderFile] = Field(description="Empty when the piece has no part for the member")
 
 
-class Folder(BaseModel):
+class Folder(ResponseModel):
     """The folder of the member for a setlist."""
 
     setlist_id: uuid.UUID
@@ -195,6 +209,7 @@ def piece_of(item: FolderItem, slug: str) -> FolderPiece:
                 filename=download_filename(item.score_set, f),
                 page_count=f.page_count,
                 size_bytes=f.size_bytes,
+                sha256=f.sha256,
                 download_path=f"/api/v1/g/{slug}/scores/{item.score_set.id}/files/{f.id}",
             )
             for f in item.files
@@ -206,7 +221,7 @@ def piece_of(item: FolderItem, slug: str) -> FolderPiece:
 def get_folder(
     ctx: ApiGroupAccess,
     setlist: GroupSetlist,
-    part: str | None = None,
+    part: PartKey = None,
     since: date | None = None,
 ) -> Folder:
     """Lists the parts of the member's instruments for a setlist, in setlist order.
@@ -252,7 +267,14 @@ def list_folder_parts(ctx: ApiGroupAccess, setlist: GroupSetlist) -> list[Folder
     ]
 
 
-@router.get("/{setlist_id}/download", response_class=Response)
+@router.get(
+    "/{setlist_id}/download",
+    response_class=Response,
+    responses={
+        **file_answer(PDF, ZIP, ranges=True),
+        **QUEUED,
+    },
+)
 def download_folder(
     request: Request,
     ctx: ApiGroupAccess,
@@ -260,7 +282,7 @@ def download_folder(
     db: DbSession,
     format: Literal["pdf", "zip"] = "pdf",  # noqa: A002 - the name of the query parameter
     metadata: bool = False,
-    part: str | None = None,
+    part: PartKey = None,
     background: bool = False,
     since: date | None = None,
 ) -> Response:
@@ -300,14 +322,21 @@ def download_folder(
     return response
 
 
-@router.get("/{setlist_id}/forscore", response_class=Response)
+@router.get(
+    "/{setlist_id}/forscore",
+    response_class=Response,
+    responses={
+        **file_answer(FORSCORE_MEDIA_TYPE, ranges=True),
+        **QUEUED,
+    },
+)
 def download_folder_forscore(
     request: Request,
     ctx: ApiGroupAccess,
     setlist: GroupSetlist,
     db: DbSession,
     pdfs: bool = True,
-    part: str | None = None,
+    part: PartKey = None,
     background: bool = False,
     since: date | None = None,
 ) -> Response:
@@ -368,7 +397,11 @@ def folder_export_status(
     return export_out(ctx, request, load_export(ctx, db, setlist, export_id))
 
 
-@router.get("/{setlist_id}/exports/{export_id}/file", response_class=Response)
+@router.get(
+    "/{setlist_id}/exports/{export_id}/file",
+    response_class=Response,
+    responses=file_answer(PDF, ZIP, FORSCORE_MEDIA_TYPE, ranges=True),
+)
 def folder_export_file(
     request: Request,
     ctx: ApiGroupAccess,

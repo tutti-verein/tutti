@@ -21,7 +21,7 @@
     <h2 id="phone-mode">{{ _("Farbmodus") }}</h2>
     <form method="post" action="/color-mode" class="nw-modes nw-card" role="group" aria-labelledby="phone-mode">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       {% for value, label in [("light", _("Hell")), ("dark", _("Dunkel")), ("system", _("System"))] %}
       <button type="submit" name="mode" value="{{ value }}" aria-pressed="{{ 'true' if color_mode(request) == value else 'false' }}">{{ label }}</button>
       {% endfor %}
@@ -32,7 +32,7 @@
     <h2 id="phone-language">{{ _("Sprache") }}</h2>
     <form method="post" action="/language" class="nw-modes nw-card" role="group" aria-labelledby="phone-language">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       {% set chosen_language = language_choice(request) %}
       {% for value, label in [("auto", _("Automatisch")), ("de", "Deutsch"), ("en", "English")] %}
       <button type="submit" name="language" value="{{ value }}" aria-pressed="{{ 'true' if chosen_language == value else 'false' }}"{% if value != "auto" %} lang="{{ value }}"{% endif %}>{{ label }}</button>

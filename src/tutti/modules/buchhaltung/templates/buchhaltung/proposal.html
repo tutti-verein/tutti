@@ -1,0 +1,154 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A proposal (#697; proposal_page in proposal_routes.py): what was bought, then what fits its state. Open: payments of the
+   bank and entries it may be part of. Changed after booking: entry and purchase side by side. Receives ``row``, ``view``
+   (proposal_list.ProposalView), ``is_open``, ``paid`` (Payment), ``offered`` (entries), ``attachable`` (the new receipt
+   can join the entry), ``max_reason``, ``path``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import signed, title, file_icon with context %}
+{% from "buchhaltung/_bank_macros.html" import who with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_proposal_macros.html" import reject_fields with context %}
+{% set state = row.status.value %}
+{% set done = state in ("accepted", "changed") %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/proposals">{{ _("Vorschläge") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ row.text|truncate(60) or _("Vorschlag") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ row.text or _("Vorschlag") }}</h1>
+    <p>{{ labels.TOPICS[view.topic] if view.topic else _("Vorschlag") }}{% if row.group %} · {{ row.group.name }}{% endif %}</p>
+    <span class="nw-list-badges nw-list-badges-below"><span class="nw-badge {{ {'open': 'nw-badge-accent', 'changed': 'nw-badge-warn', 'accepted': 'nw-badge-ok', 'rejected': 'nw-badge-muted'}[state] }}">{{ labels.PROPOSAL_STATUSES[row.status] }}</span></span>
+  </div>
+  <div class="nw-actions">
+    {% if view.url %}<a class="btn btn-outline-secondary" href="{{ view.url }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ {"repair": _("Reparatur öffnen"), "cash_desk": _("Kassenabrechnung öffnen"), "expense": _("Auslage öffnen"), "membership_fee": _("Beitragslauf öffnen")}.get(view.topic.value, _("Kauf öffnen")) }}</a>{% endif %}
+    {% if can_write and is_open %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#proposal-reject"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Ablehnen") }}</button>
+    <a class="btn btn-primary" href="{{ base }}/entries/new?proposal={{ row.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Buchen") }}</a>
+    {% elif can_write and state == "rejected" %}
+    <form method="post" action="{{ path }}/reopen">{% include "_csrf.html" %}<button type="submit" class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button></form>
+    {% endif %}
+  </div>
+</div>
+{% if is_open and row.entry %}<div class="alert alert-info" role="status"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Die Buchung dazu wurde storniert:") }} <a class="alert-link" href="{{ base }}/entries/{{ row.entry.id }}">{{ row.entry.display_number }}</a></div>{% endif %}
+{% if is_open and view.may_be_asset %}{% include "buchhaltung/_asset_hint.html" %}{% endif %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ signed(row) }}</dd></div>
+  {% if row.occurred_on %}<div><dt>{{ _("Datum") }}</dt><dd>{{ row.occurred_on|date_de }}</dd></div>{% endif %}
+  {% if row.counterparty %}<div><dt>{{ _("An wen") if row.direction.value == "out" else _("Von wem") }}</dt><dd>{{ row.counterparty }}</dd></div>{% endif %}
+  {% if row.external_reference %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ row.external_reference }}</dd></div>{% endif %}
+  {% if row.document %}<div><dt>{{ _("Beleg") }}</dt><dd><a href="{{ base }}/documents/{{ row.document.id }}">{{ file_icon(row.document) }} {{ row.document.filename }}</a></dd></div>{% endif %}
+  {% if row.money_account %}<div><dt>{{ _("Geldkonto") }}</dt><dd>{{ row.money_account.name }}</dd></div>{% endif %}
+  {% for line in row.lines[:1] %}
+  {% if line.ledger_account and row.lines|length == 1 %}<div><dt>{{ _("Sachkonto") }}</dt><dd>{{ line.ledger_account.number }} {{ line.ledger_account.name }}</dd></div>{% endif %}
+  {# All lines of a source share its cost center #}
+  {% if line.cost_center %}<div><dt>{{ _("Kostenstelle") }}</dt><dd>{{ line.cost_center.name }}</dd></div>{% endif %}
+  {% endfor %}
+  {% if done and row.entry %}<div><dt>{{ _("Buchung") }}</dt><dd><a href="{{ base }}/entries/{{ row.entry.id }}">{{ row.entry.display_number or _("Entwurf") }}</a></dd></div>{% endif %}
+  {% if row.reason %}<div class="nw-facts-wide"><dt>{{ _("Abgelehnt, weil") }}</dt><dd>{{ row.reason }}</dd></div>{% endif %}
+  {% if row.decided_at and not is_open %}<div><dt>{{ _("Entschieden") }}</dt><dd>{{ row.decided_at|datetime_de }}{% if row.decided_by %}, {{ row.decided_by.display_name }}{% endif %}</dd></div>{% endif %}
+</dl>
+{% if row.lines|length > 1 %}
+<section class="nw-section" aria-labelledby="lines-heading">
+  <h2 id="lines-heading">{{ _("Aufteilung") }}</h2>
+  <ul class="nw-list">
+    {% for line in row.lines %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <span class="fw-semibold">{{ line.text or _("Ohne Text") }}</span>
+        <small>{% if line.ledger_account %}{{ line.ledger_account.number }} {{ line.ledger_account.name }}{% else %}{{ _("Sachkonto noch offen") }}{% endif %}{% if line.tax_key %} · {{ _(tax_labels[line.tax_key]) }}{% endif %}</small>
+      </div>
+      <span class="nw-num nw-amount">{{ line.amount|money_grouped }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if state == "changed" %}
+<section class="nw-section" aria-labelledby="changed-heading">
+  <h2 id="changed-heading">{% if view.facts %}{{ _("Nach dem Buchen geändert") }}{% else %}{{ _("Nach dem Buchen gelöscht") }}{% endif %}</h2>
+  <p>{% if view.facts and row.withdrawn %}{{ _("Im anderen Modul gibt es dafür zurzeit keinen Betrag, etwa weil eine Kasse wieder geöffnet wurde. Die Buchung ist geblieben. Warte ab, ob die Angaben noch einmal kommen, oder bestätige das hier.") }}{% elif view.facts %}{{ _("Die Buchung ist geblieben, wie sie war. Stimmt sie nicht mehr, ändere oder storniere sie. Passt sie, bestätige das hier.") }}{% else %}{{ _("Den Eintrag im anderen Modul gibt es nicht mehr. Buchung und Beleg sind geblieben. Prüfe, ob das so richtig ist.") }}{% endif %}</p>
+  {% if view.facts and row.entry and not row.withdrawn %}
+  <div class="nw-table mb-3">
+    <table class="table mb-0">
+      <thead><tr><th scope="col"><span class="visually-hidden">{{ _("Angabe") }}</span></th><th scope="col">{{ _("Buchung") }}</th><th scope="col">{{ _("Jetzt") }}</th></tr></thead>
+      <tbody>
+        {% for name, booked, now in (
+          (_("Betrag"), row.entry.amount|money_grouped, row.amount|money_grouped),
+          (_("Datum"), (row.entry.document_date or row.entry.booked_on)|date_de, row.occurred_on|date_de if row.occurred_on else "–"),
+          (_("An wen") if row.direction.value == "out" else _("Von wem"), row.entry.counterparty or "–", row.counterparty or "–"),
+          (_("Rechnungsnummer"), row.entry.external_reference or "–", row.external_reference or "–"),
+        ) %}
+        <tr><th scope="row">{{ name }}</th><td>{{ booked }}</td><td{% if booked != now %} class="fw-semibold"{% endif %}>{{ now }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if can_write %}
+  <form class="nw-form" method="post" action="{{ path }}/confirm">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ row.change_seq }}">
+    {% if attachable %}
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" id="confirm-attach" name="attach" value="1" checked>
+      <label class="form-check-label" for="confirm-attach">{{ _("Den neuen Beleg %(name)s zur Buchung dazulegen", name=row.document.filename) }}</label>
+    </div>
+    {% endif %}
+    <div class="nw-actions">
+      {% if row.entry %}<a class="btn btn-outline-secondary" href="{{ base }}/entries/{{ row.entry.id }}">{{ _("Buchung öffnen") }}</a>{% endif %}
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Buchung passt") }}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if is_open %}
+{% if paid %}
+<section class="nw-section" aria-labelledby="paid-heading">
+  <h2 id="paid-heading">{{ _("Passende Kontoumsätze") }}</h2>
+  <ul class="nw-list">
+    {% for each in paid %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <a class="fw-semibold" href="{{ base }}/bank/transactions/{{ each.transaction.id }}">{{ who(each.transaction) }}</a>
+        <small>{{ each.transaction.booked_on|date_de }} · {{ each.transaction.money_account.name }} · {{ labels.SUGGESTION_LEVELS[each.level] }}</small>
+      </div>
+      <span class="nw-num nw-amount">{{ each.transaction.amount|money_grouped }}</span>
+      {% if can_write %}<div class="nw-setup-row-actions"><a class="btn {{ 'btn-primary' if loop.first else 'btn-outline-secondary' }}" href="{{ base }}/entries/new?proposal={{ row.id }}&transaction={{ each.transaction.id }}">{{ _("Damit buchen") }}</a></div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if can_write and offered %}
+<section class="nw-section" aria-labelledby="link-heading">
+  <h2 id="link-heading">{{ _("Schon gebucht?") }}</h2>
+  <p class="nw-muted">{{ _("Zum Beispiel, wenn eine Rechnung mehrere Käufe enthält. Wähle die Buchung, der Beleg kommt dazu, solange sie sich noch ändern lässt.") }}</p>
+  <form class="nw-form" method="post" action="{{ path }}/link">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ row.change_seq }}">
+    <fieldset class="nw-card mb-3">
+      <legend>{{ _("Buchungen") }}</legend>
+      <div class="nw-receipt-picks">
+        {% for entry in offered %}
+        <div class="form-check">
+          <input class="form-check-input" type="radio" id="pick-{{ entry.id }}" name="entry_id" value="{{ entry.id }}" required>
+          <label class="form-check-label" for="pick-{{ entry.id }}">{{ title(entry) }}<small class="d-block nw-muted">{{ entry.booked_on|date_de }} · {{ entry.display_number or _("Entwurf") }}{% if entry.text and entry.counterparty %} · {{ entry.counterparty }}{% endif %}</small></label>
+          <span class="nw-num nw-amount">{{ signed(entry) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="nw-actions"><button type="submit" class="btn btn-primary">{{ _("Mit Buchung verknüpfen") }}</button></div>
+  </form>
+</section>
+{% endif %}
+{% if can_write %}
+{% call dialog("proposal-reject", _("Vorschlag ablehnen"), _("Ablehnen"), action=path ~ "/reject") %}
+<input type="hidden" name="version" value="{{ row.change_seq }}">
+{{ reject_fields() }}
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

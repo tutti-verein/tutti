@@ -1,0 +1,52 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Opening balances of a fiscal year (#693; year_page in setup_routes.py). Receives ``year`` and ``rows``: money account,
+   entered amount and the closing balance of the year before; ``amounts`` holds the text of each field by id of the
+   money account, ``errors`` why an entry was refused. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block admin_title %}{{ _("Geschäftsjahr %(name)s", name=year.name) }}{% endblock %}
+{% block admin_content %}
+{% set open = can_edit and year.status.value == "open" %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/fiscal-years">{{ _("Geschäftsjahre") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ year.name }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geschäftsjahr %(name)s", name=year.name) }}</h1>
+    <p>{{ year.starts_on|date_de }} – {{ year.ends_on|date_de }} · {{ labels.YEAR_STATUSES[year.status] }}</p>
+  </div>
+</div>
+<section class="nw-section" aria-labelledby="balances-heading">
+  <h2 id="balances-heading">{{ _("Anfangsbestände") }}</h2>
+  <p class="nw-muted">{{ _("Was am %(day)s auf jedem Geldkonto lag, laut Kontoauszug oder gezählt.", day=year.starts_on|date_de) }}</p>
+  {% if rows %}
+  {{ refusals(errors) }}
+  <form method="post" action="{{ base }}/fiscal-years/{{ year.id }}/opening-balances" class="nw-card" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <fieldset{% if not open %} disabled{% endif %}>
+      <div class="row g-3">
+        {% for row in rows %}
+        <div class="col-md-6">
+          <label class="form-label" for="balance-{{ row.money.id }}">{{ row.money.name }}</label>
+          <input type="hidden" name="money_account_id" value="{{ row.money.id }}">
+          <div class="input-group">
+            <input {{ field_attrs(errors, "amount#" ~ loop.index0) }} id="balance-{{ row.money.id }}" name="amount" maxlength="20" pattern="\s*[\-−]?[0-9.]+(,[0-9]{0,2})?\s*€?\s*" title="{{ _("Bitte gib einen Betrag in Euro und Cent ein.") }}" autocomplete="off" value="{{ amounts[row.money.id|string] }}">
+            <span class="input-group-text">€</span>
+          </div>
+          {{ field_error(errors, "amount#" ~ loop.index0) }}
+          {% if row.suggestion is not none %}
+          <div class="form-text{% if row.amount is not none and row.amount != row.suggestion %} text-danger{% endif %}">
+            {% if row.amount is none %}{{ _("Vorschlag, noch nicht gespeichert: Endbestand des Vorjahres") }}
+            {% elif row.amount != row.suggestion %}{{ _("Weicht vom Endbestand des Vorjahres ab: %(amount)s", amount=row.suggestion|money_grouped) }}
+            {% else %}{{ _("Gleich dem Endbestand des Vorjahres") }}{% endif %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% if open %}<div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
+    </fieldset>
+  </form>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Lege zuerst ein Geldkonto an.") }} <a href="{{ base }}/money-accounts">{{ _("Zu den Geldkonten") }}</a></p>
+  {% endif %}
+</section>
+{% endblock %}

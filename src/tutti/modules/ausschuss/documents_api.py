@@ -29,30 +29,39 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.answers import JPEG, UPLOADED, file_answer
+from tutti.api.errors import ApiError, refusal
+from tutti.api.models import OptionalText, RequestModel, ResponseModel, Shown
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.i18n import _
+from tutti.input_limits import MAX_IDS
 from tutti.mail import mail_enabled
 from tutti.models import AttachmentKind, CommitteeDocument
 from tutti.modules.ausschuss.access import (
     CONFIDENTIAL,
+    ApiCommitteeSendAccess,
+    ApiCommitteeUploadAccess,
     ApiCommitteeWriteAccess,
+    hold_after_upload,
     refuse_assistant,
 )
 from tutti.modules.ausschuss.api import not_found, refused
 from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError
 from tutti.modules.ausschuss.documents import (
     MAX_URL,
-    add_document,
     add_link,
+    attach_file,
     delete_document,
     file_key,
     is_link,
+    item_again,
     preview_key,
-    read_upload,
+    store_file,
 )
 from tutti.modules.ausschuss.loading import document_in_group, item_in_group
 from tutti.modules.ausschuss.meetings_api import MeetingByPath
@@ -64,7 +73,6 @@ from tutti.modules.ausschuss.send import (
     what_to_send,
 )
 from tutti.modules.ausschuss.visibility import visible_documents
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
@@ -76,7 +84,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 FILE_HEADERS = {"Cache-Control": "private, max-age=86400"}
 
 
-class CommitteeDocumentOut(BaseModel):
+class CommitteeDocumentOut(ResponseModel):
     """A document, photo or link of a meeting or one of its items."""
 
     id: uuid.UUID
@@ -96,21 +104,21 @@ class CommitteeDocumentOut(BaseModel):
         description="Media type of the stored file, `text/uri-list` for a link"
     )
     size_bytes: int = Field(description="`0` for a link")
-    sha256: str = Field(description="Checksum of the stored file, hex; empty for a link")
-    file_url: str | None = Field(description="Path of the file, answers Range; `null` for a link")
-    preview_url: str | None = Field(description="Path of a JPEG preview, `null` without one")
+    sha256: OptionalText = Field(description="Checksum of the stored file, hex; `null` for a link")
+    file_path: str | None = Field(description="Path of the file, answers Range; `null` for a link")
+    preview_path: str | None = Field(description="Path of a JPEG preview, `null` without one")
     created_at: datetime
     updated_at: datetime
 
 
-class CommitteeRecipientOut(BaseModel):
+class CommitteeRecipientOut(ResponseModel):
     """A person the agenda or minutes can be sent to."""
 
     membership_id: uuid.UUID
     name: str = Field(description="Name as the line-up shows it")
 
 
-class CommitteeRecipientsOut(BaseModel):
+class CommitteeRecipientsOut(ResponseModel):
     """What a sending would do and who can get it."""
 
     what: str = Field(description="`agenda` before and during the meeting, else `minutes`")
@@ -119,10 +127,10 @@ class CommitteeRecipientsOut(BaseModel):
     )
 
 
-class CommitteeSendInput(BaseModel):
+class CommitteeSendInput(RequestModel):
     """The people to send the agenda or minutes to."""
 
-    member_ids: list[uuid.UUID] = Field(
+    member_ids: Annotated[list[uuid.UUID], Shown(max_items=MAX_IDS)] = Field(
         min_length=1, description="Memberships from `recipients`; each person gets one mail"
     )
     attach_pdf: bool = Field(
@@ -130,7 +138,7 @@ class CommitteeSendInput(BaseModel):
     )
 
 
-class CommitteeSendOut(BaseModel):
+class CommitteeSendOut(ResponseModel):
     """The result of a sending."""
 
     what: str = Field(description="`agenda` or `minutes`")
@@ -160,8 +168,8 @@ def document_out(ctx: GroupContext, document: CommitteeDocument) -> CommitteeDoc
         content_type=document.content_type,
         size_bytes=document.size_bytes,
         sha256=document.sha256,
-        file_url=None if link else f"{base}/file",
-        preview_url=f"{base}/preview" if document.preview_stored_name else None,
+        file_path=None if link else f"{base}/file",
+        preview_path=f"{base}/preview" if document.preview_stored_name else None,
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -195,10 +203,7 @@ def _mail_off() -> HTTPException:
 
     :return: 409 with the code ``mail_not_configured``.
     """
-    return HTTPException(
-        status.HTTP_409_CONFLICT,
-        {"code": "mail_not_configured", "message": str(MailOff())},
-    )
+    return ApiError(status.HTTP_409_CONFLICT, "mail_not_configured", str(MailOff()))
 
 
 @router.get("/meetings/{meeting_id}/documents")
@@ -222,7 +227,7 @@ def list_documents(
 @router.post("/meetings/{meeting_id}/documents", status_code=status.HTTP_201_CREATED)
 def add_document_api(
     request: Request,
-    ctx: ApiCommitteeWriteAccess,
+    ctx: ApiCommitteeUploadAccess,
     db: DbSession,
     meeting: MeetingByPath,
     file: Annotated[UploadFile | None, File()] = None,
@@ -261,17 +266,17 @@ def add_document_api(
         )
         if (file is None) == (not url):
             raise CommitteeError(_("Bitte genau eines von Datei und Link angeben."))
+        stored = None
         if file is not None:
-            document = add_document(
-                db,
-                settings,
-                meeting,
-                kind,
-                read_upload(file.file, settings),
-                file.filename,
-                item=item,
-                title=title,
-                user=ctx.user,
+            content = read_upload(file.file, settings)
+            stored = store_file(
+                db, settings, ctx.group.id, meeting.id, kind, content, file.filename
+            )
+        ctx = hold_after_upload(request, db, ctx)
+        item = item_again(db, ctx.group, item, can_confidential=ctx.can(CONFIDENTIAL))
+        if stored is not None:
+            document = attach_file(
+                db, settings, meeting, stored, item=item, title=title, user=ctx.user
             )
         else:
             document = add_link(db, meeting, url, item=item, title=title, user=ctx.user)
@@ -283,10 +288,10 @@ def add_document_api(
         raise not_found() from None
     except AttachmentFileError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except CommitteeError as error:
         db.rollback()
-        raise refused(error) from error
+        raise refused(error, {"item": "item_id"}) from error
     db.commit()
     return document_out(ctx, document)
 
@@ -327,7 +332,11 @@ def delete_document_api(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/documents/{committee_document_id}/file")
+@router.get(
+    "/documents/{committee_document_id}/file",
+    response_class=Response,
+    responses=file_answer(UPLOADED, ranges=True),
+)
 def document_file(request: Request, ctx: ApiGroupAccess, document: DocumentByPath) -> Response:
     """Sends the file of a document, answering ``Range`` with ``206``.
 
@@ -352,7 +361,11 @@ def document_file(request: Request, ctx: ApiGroupAccess, document: DocumentByPat
         raise not_found() from None
 
 
-@router.get("/documents/{committee_document_id}/preview")
+@router.get(
+    "/documents/{committee_document_id}/preview",
+    response_class=Response,
+    responses=file_answer(JPEG, ranges=True),
+)
 def document_preview(request: Request, ctx: ApiGroupAccess, document: DocumentByPath) -> Response:
     """Sends the JPEG preview of a document.
 
@@ -382,8 +395,8 @@ def list_recipients(
     :param ctx: Group context with ``ausschuss.schreiben``.
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
-    :return: What would be sent and the people of the current line-up with an address who may
-        read the minutes.
+    :return: What would be sent and the people of the line-up with an address who may read the
+        minutes: for the agenda those in office on the day of the meeting, for minutes today.
     :raises HTTPException: 409 with the code ``mail_not_configured`` while no relay is set up.
     """
     if not mail_enabled(request.app.state.settings):
@@ -392,7 +405,7 @@ def list_recipients(
         what=what_to_send(meeting),
         recipients=[
             CommitteeRecipientOut(membership_id=person.membership_id, name=person.name)
-            for person in committee_recipients(db, ctx.group)
+            for person in committee_recipients(db, ctx.group, meeting)
         ],
     )
 
@@ -401,7 +414,7 @@ def list_recipients(
 def send_api(
     request: Request,
     data: CommitteeSendInput,
-    ctx: ApiCommitteeWriteAccess,
+    ctx: ApiCommitteeSendAccess,
     db: DbSession,
     meeting: MeetingByPath,
 ) -> CommitteeSendOut:
@@ -437,7 +450,7 @@ def send_api(
         raise _mail_off() from None
     except SendFailed as error:
         db.rollback()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+        raise refusal(status.HTTP_502_BAD_GATEWAY, error) from error
     except CommitteeError as error:
         db.rollback()
         raise refused(error) from error

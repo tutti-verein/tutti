@@ -230,6 +230,19 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 raise ToolError(OBJECT_MISSING) from error
             raise
 
+    async def newest_in_force(ctx: Context, group: str | None, bylaw_id: str) -> str | None:
+        """Finds the version a new draft is a copy of: the one last put in force.
+
+        It may apply only from a later day, so it need not be ``in_force_version_id`` (#1088).
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :param bylaw_id: Id of the regulation.
+        :return: Id of the version, ``None`` while none was put in force.
+        """
+        versions = await send(ctx, group, "GET", f"/{bylaw_id}/versions")
+        return next((each["id"] for each in versions if each["status"] == "in_force"), None)
+
     async def find_bylaw(ctx: Context, group: str | None, wanted: str) -> dict[str, Any]:
         """Finds a regulation by id, title or kind.
 
@@ -377,7 +390,7 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
             problem = "Die Gruppe hat schon eine Satzung (Art statute), eine zweite gibt es nicht."
         if problem:
             raise ToolError(f"Tutti antwortet 422: {problem}")
-        body = {"kind": kind.value, "title": title, "sort": sort}
+        body = {"kind": kind.value, "title": title, "position": sort}
         if dry_run:
             return {
                 "dry_run": True,
@@ -423,7 +436,9 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "would_change": changes,
                 "note": "Nichts geschrieben. Zum Ändern noch einmal mit dry_run=false aufrufen.",
             }
-        changed = await send(ctx, group, "PATCH", f"/{found['id']}", body=changes)
+        # The API calls the place of a regulation position like every other list (#1275)
+        body = {"position" if key == "sort" else key: value for key, value in changes.items()}
+        changed = await send(ctx, group, "PATCH", f"/{found['id']}", body=body)
         return {"dry_run": False, "written": True, "bylaw": compact_bylaw(changed)}
 
     @server.tool(annotations=WRITE)
@@ -445,7 +460,7 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
         found = await find_bylaw(ctx, group, bylaw)
         if found["draft_version_id"]:
             raise ToolError(
-                "Tutti antwortet 422: Die Satzung oder Ordnung hat schon einen Entwurf "
+                "Tutti antwortet 409: Die Satzung oder Ordnung hat schon einen Entwurf "
                 f"({found['draft_version_id']}), ihn mit update_bylaw_version ändern."
             )
         if dry_run:
@@ -453,7 +468,7 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "dry_run": True,
                 "written": False,
                 "bylaw": compact_bylaw(found),
-                "copies": found["in_force_version_id"],
+                "copies": await newest_in_force(ctx, group, found["id"]),
                 "label": label,
                 "note": "Nichts geschrieben. Zum Anlegen noch einmal mit dry_run=false aufrufen.",
             }
@@ -503,12 +518,12 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
         draft = await draft_of(ctx, group, found, version_id)
         if draft["status"] != "draft":
             raise ToolError(
-                f"Tutti antwortet 422: Die Fassung hat den Status {draft['status']}, nur ein "
+                f"Tutti antwortet 409: Die Fassung hat den Status {draft['status']}, nur ein "
                 "Entwurf lässt sich ändern."
             )
         body: dict[str, Any] = {}
         if sections is not None:
-            body["sections"] = [each.model_dump(mode="json") for each in sections]
+            body["sections"] = [each.model_dump(mode="json", by_alias=True) for each in sections]
             numbers = [each.number for each in sections]
             repeated = sorted({number for number in numbers if numbers.count(number) > 1})
             if repeated:
@@ -532,6 +547,9 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "Regeln der Gliederung prüft Tutti erst beim Schreiben."
             )
             return plan
+        if sections is not None:
+            # A save between reading and writing is refused with 409
+            body["version"] = draft["version"]
         written = await send(
             ctx, group, "PATCH", f"/{found['id']}/versions/{draft['id']}", body=body
         )
@@ -579,7 +597,10 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
         group: GroupArg = None,
         from_version_id: Annotated[
             uuid.UUID | None,
-            Field(description="The earlier version; default is the version in force"),
+            Field(
+                description="The earlier version; default is the one last put in force, also "
+                "when it applies only from a later day"
+            ),
         ] = None,
         to_version_id: Annotated[
             uuid.UUID | None, Field(description="The later version; default is the draft")
@@ -590,9 +611,14 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
     ) -> dict[str, Any]:
         """Compare two versions of a regulation (Satzung, Ordnung, statute, bylaw) of the
         committee (Ausschuss) per section and paragraph as text (not the PDF): added, changed,
-        removed, moved. Default: the version in force against the draft."""
+        removed, moved. Default: the version last put in
+        force, which the draft is a copy of, against the draft."""
         found = await find_bylaw(ctx, group, bylaw)
-        earlier = str(from_version_id) if from_version_id else found["in_force_version_id"]
+        earlier = (
+            str(from_version_id)
+            if from_version_id
+            else await newest_in_force(ctx, group, found["id"])
+        )
         later = str(to_version_id) if to_version_id else found["draft_version_id"]
         if earlier is None or later is None:
             raise ToolError(
@@ -600,7 +626,7 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "ohne Angabe braucht es eine Fassung in Kraft und einen Entwurf."
             )
         diff = await send(
-            ctx, group, "GET", f"/{found['id']}/versions/{earlier}/diff", {"to": later}
+            ctx, group, "GET", f"/{found['id']}/versions/{earlier}/diff", {"to_version_id": later}
         )
         return compact_diff(diff, with_unchanged=with_unchanged)
 
@@ -610,14 +636,14 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
     ) -> dict[str, Any]:
         """Delete a regulation (Satzung, Ordnung, bylaw) of the committee (Ausschuss) that never
         applied, with its drafts (needs ausschuss.vorlagen). A regulation with an adopted, valid
-        or superseded version is kept: Tutti answers 422. With dry_run=true (default) it only
+        or superseded version is kept: Tutti answers 409. With dry_run=true (default) it only
         names the regulation and the versions it has."""
         await require(ctx, group, "ausschuss.vorlagen")
         found = await find_bylaw(ctx, group, bylaw)
         versions = await send(ctx, group, "GET", f"/{found['id']}/versions")
         if any(each["status"] != "draft" for each in versions):
             raise ToolError(
-                "Tutti antwortet 422: Eine Satzung oder Ordnung mit beschlossener oder geltender "
+                "Tutti antwortet 409: Eine Satzung oder Ordnung mit beschlossener oder geltender "
                 "Fassung lässt sich nicht löschen."
             )
         if dry_run:
@@ -641,14 +667,14 @@ def register_bylaw_tools(server: MCPServer, call: CallApi, require: Require) -> 
     ) -> dict[str, Any]:
         """Delete a draft (Entwurf) of a regulation (Satzung, Ordnung, bylaw) of the committee
         (Ausschuss) with its sections (needs ausschuss.vorlagen). Default is the draft; a version
-        that is no draft (adopted, in force, superseded) cannot be deleted, Tutti answers 422.
+        that is no draft (adopted, in force, superseded) cannot be deleted, Tutti answers 409.
         With dry_run=true (default) it only names the draft."""
         await require(ctx, group, "ausschuss.vorlagen")
         found = await find_bylaw(ctx, group, bylaw)
         draft = await draft_of(ctx, group, found, version_id)
         if draft["status"] != "draft":
             raise ToolError(
-                f"Tutti antwortet 422: Die Fassung hat den Status {draft['status']}, nur ein "
+                f"Tutti antwortet 409: Die Fassung hat den Status {draft['status']}, nur ein "
                 "Entwurf lässt sich löschen."
             )
         if dry_run:

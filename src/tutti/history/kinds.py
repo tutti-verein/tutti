@@ -13,6 +13,7 @@ from typing import Any
 from tutti.display_text import shown
 from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_
+from tutti.stored_text import stored_label
 
 # Events every module may write, with their German names
 CORE_EVENTS: dict[str, str] = {
@@ -47,8 +48,22 @@ class HistoryKind:
         the request (#581): keys become labels, raw values text. Called with the event and its
         details, returns new details; it must read the German labels of older entries as well.
         ``None`` shows the details as stored.
+    :param change_text: For a kind that stores changes directly as ``{field: [old, new]}`` and not
+        under ``changes``: words one change for the page (#1245). Called with the field and the
+        value from ``present``, so what ``present`` hides stays hidden. ``history.change_text``
+        has the common words (#1258).
+    :param change_events: Events whose details ``change_text`` words.
+    :param event_text: Words the details of an event as lines of label and text, for what is no
+        change of a field (#1265). Called with the event and the details from ``present``; no
+        lines leave the event to ``change_text`` and the common template.
+    :param labels: Labels of stored keys by field, for the page only: the API keeps the keys it
+        always had (#1265). A kind whose API names them as well uses ``present``.
     :param core_events: Keys of ``CORE_EVENTS`` that apply to this kind and are offered in the
         filter; ``None`` offers all. A kind without loans leaves out the loan events.
+    :param of_account: Whether the object belongs to the account and not to the group its events
+        are stored with. Such a history stays with the club when the group leaves it (#1041).
+    :param restricted: Fields of the details whose values need a permission of their own, by name.
+        The export of the core tells everybody else only that they changed (#1224).
     """
 
     key: str
@@ -59,7 +74,13 @@ class HistoryKind:
     fields: Mapping[str, str] = field(default_factory=dict)
     amounts: frozenset[str] = frozenset()
     present: Callable[[str, Mapping[str, Any]], dict[str, Any]] | None = None
+    change_text: Callable[[str, Any], str] | None = None
+    change_events: frozenset[str] = frozenset({"updated"})
+    event_text: Callable[[str, Mapping[str, Any]], list[tuple[str, str]]] | None = None
+    labels: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
     core_events: tuple[str, ...] | None = None
+    of_account: bool = False
+    restricted: Mapping[str, str] = field(default_factory=dict)
 
     def shown_data(self, event: str, data: Mapping[str, Any]) -> dict[str, Any]:
         """Describes the details of an event in the language of the request.
@@ -73,6 +94,33 @@ class HistoryKind:
         if isinstance(shown_data.get("recipient_name"), str):
             shown_data["recipient_name"] = shown_recipient(shown_data["recipient_name"])
         return shown_data
+
+    def worded_changes(self, event: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
+        """Lists the details a kind words itself for the page (``event_text``, ``change_text``).
+
+        :param event: Stored event.
+        :param data: Details as ``shown_data`` returns them.
+        :return: Label and text of each line, changes in the order of ``fields``; empty for other
+            events and kinds. Details without a name are left out.
+        """
+        if self.event_text is not None and (lines := self.event_text(event, data)):
+            return lines
+        if self.change_text is None or event not in self.change_events:
+            return []
+        return [
+            (self.field_label(name), self.change_text(name, data[name]))
+            for name in self.fields
+            if name in data
+        ]
+
+    def shown_value(self, name: str, value: object) -> object:
+        """Names the stored key of a changed field for the page.
+
+        :param name: Stored field name.
+        :param value: Stored value.
+        :return: Its label from ``labels``, any other value unchanged.
+        """
+        return stored_label(value, self.labels[name]) if name in self.labels else value
 
     def event_label(self, event: str) -> str:
         """Names an event.

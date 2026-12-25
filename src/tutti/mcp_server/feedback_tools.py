@@ -34,6 +34,8 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
+from tutti.api.errors import STATUS_MESSAGES
+from tutti.i18n import SUPPORTED, translations
 from tutti.mcp_server.gateway import McpUser
 from tutti.mcp_server.organisation_tools import (
     BASE,
@@ -48,6 +50,7 @@ from tutti.mcp_server.organisation_tools import (
 )
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.shift_tools import Require
+from tutti.modules.organisation.blueprint_doc import Offset
 from tutti.modules.organisation.feedback import MAX_TEXT
 from tutti.modules.organisation.service import MAX_NAME
 
@@ -86,15 +89,17 @@ NOT_FOUND = (
 def reword(error: ToolError, forbidden: str = NOT_EVALUATING) -> ToolError:
     """Turns the bare 403 and 404 of the feedback routes into a sentence the user understands.
 
-    The routes answer 403 and 404 without a message (a 404 must not tell whether the object
-    exists); 409 and 422 already carry a German message and stay as they are.
+    The routes answer 403 and 404 with the general text of the status (a 404 must not tell whether
+    the object exists); 409 and 422 say what is wrong and stay as they are.
 
     :param error: Error of ``call``.
     :param forbidden: Message for a 403.
     :return: The error to raise.
     """
     text = str(error)
-    if text.startswith("Tutti antwortet 403") and "recht" not in text.casefold():
+    # The gateway names no language, so the answer comes in the one of the installation
+    bare = {translations(language).gettext(STATUS_MESSAGES[403]) for language in SUPPORTED}
+    if text in {f"Tutti antwortet 403: {message}" for message in bare}:
         return ToolError(forbidden)
     if text.startswith("Tutti antwortet 404"):
         return ToolError(NOT_FOUND)
@@ -615,11 +620,11 @@ def register_feedback_tools(
             Field(max_length=MAX_TEXT, description="New task: leave out for the whole entry"),
         ] = None,
         starts_offset: Annotated[
-            int | None,
+            Offset | None,
             Field(description="Task: first day in days from the event day, negative before it"),
         ] = None,
         due_offset: Annotated[
-            int | None,
+            Offset | None,
             Field(description="Task: due day in days from the event day, negative before it"),
         ] = None,
         role: Annotated[

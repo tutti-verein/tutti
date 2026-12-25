@@ -21,6 +21,7 @@ from tutti.links.service import link_url, links_for
 from tutti.models import Group, ScoreSet
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND, ScoreFilters, search_score_sets
 from tutti.modules.noten.links import score_set_target
+from tutti.parts import is_number
 
 # Digits and the rest of an archive number, for the natural order
 _PARTS = re.compile(r"(\d+)")
@@ -49,7 +50,7 @@ def natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
     :return: Comparable parts; numbers compare as numbers, the rest without case.
     """
     return tuple(
-        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        (0, int(part)) if is_number(part) else (1, part.casefold())
         for part in _PARTS.split(text)
         if part
     )

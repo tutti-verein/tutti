@@ -1,0 +1,106 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a recurring entry (#1004; recurring_routes.py). Receives ``recurring`` (recurring_form.RecurringForm) and its
+   part ``form`` (entry_form.EntryForm), ``row`` (None for a new one), ``errors`` of a refused form,
+   ``choices``, ``limits``, ``path`` of the list, ``base``, ``labels`` and ``tax_labels``. It shares its fields and its
+   script with the form of an entry (_entry_fields.html, static/js/accounting-entry.js). #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% from "buchhaltung/_entry_fields.html" import money_select, direction_field, lines_card, script_attributes with context %}
+{% block admin_title %}{{ _("Wiederkehrende Buchung bearbeiten") if row else _("Wiederkehrende Buchung anlegen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/accounting-entry.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Wiederkehrende Buchungen") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ row.name if row else _("Neu") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Wiederkehrende Buchung bearbeiten") if row else _("Wiederkehrende Buchung anlegen") }}</h1>
+    {% if row %}<p>{{ _("Schon entstandene Entwürfe ändern sich nicht mit.") }}</p>{% endif %}
+  </div>
+</div>
+{{ refusals(errors) }}
+{% if not choices.money %}<div class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Es gibt noch kein Geldkonto.") }} <a class="alert-link" href="{{ base }}/setup/money-accounts">{{ _("Zu den Geldkonten") }}</a></div>{% endif %}
+<form class="nw-form" method="post" action="{{ path }}{% if row %}/{{ row.id }}{% endif %}" {{ script_attributes() }} data-nw-no-retry>
+  {% include "_csrf.html" %}
+  {# The date the page showed: unchanged it does not set back one the nightly run moved on #}
+  <input type="hidden" name="seen_on" value="{{ recurring.seen_on }}">
+  <fieldset class="nw-card">
+    <legend>{{ _("Wann") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="recurring-name">{{ _("Name") }}</label>
+        <input {{ field_attrs(errors, "name") }} id="recurring-name" name="name" maxlength="{{ limits.name }}" value="{{ recurring.name }}" autocomplete="off" required>
+        {{ field_error(errors, "name") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="recurring-rhythm">{{ _("Wie oft") }}</label>
+        <select {{ field_attrs(errors, "rhythm", "form-select") }} id="recurring-rhythm" name="rhythm">
+          {% for value, text in labels.RHYTHMS.items() %}<option value="{{ value.value }}"{% if recurring.rhythm == value.value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "rhythm") }}
+      </div>
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="recurring-next">{{ _("Nächster Termin") }}</label>
+        <input {{ field_attrs(errors, "booked_on") }} type="date" id="recurring-next" name="booked_on" value="{{ form.booked_on }}" required data-day="booked">
+        {{ field_error(errors, "booked_on") }}
+      </div>
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="recurring-end">{{ _("Letzter Tag (optional)") }}</label>
+        <input {{ field_attrs(errors, "ends_on") }} type="date" id="recurring-end" name="ends_on" value="{{ recurring.ends_on }}">
+        {{ field_error(errors, "ends_on") }}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="recurring-paused" name="paused" value="1"{% if recurring.paused %} checked{% endif %} aria-describedby="recurring-paused-help">
+          <label class="form-check-label" for="recurring-paused">{{ _("Pausiert") }}</label>
+          <div class="form-text" id="recurring-paused-help">{{ _("Solange entsteht kein Entwurf. Termine aus der Pause werden später nicht nachgeholt.") }}</div>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zahlung") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        {{ direction_field() }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="entry-amount">{{ _("Betrag in Euro") }}</label>
+        <input {{ field_attrs(errors, "amount") }} id="entry-amount" name="amount" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.amount }}" required data-amount>
+        {{ field_error(errors, "amount") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="entry-money"><span data-when="lines">{{ _("Geldkonto") }}</span><span data-when="transfer" hidden>{{ _("Von Geldkonto") }}</span></label>
+        {{ money_select("money_account_id", "entry-money") }}
+      </div>
+      <div class="col-12 col-md-4" data-when="transfer" hidden>
+        <label class="form-label" for="entry-target">{{ _("An Geldkonto") }}</label>
+        {{ money_select("transfer_money_account_id", "entry-target") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="entry-counterparty">{{ _("Von wem oder an wen") }}</label>
+        <input {{ field_attrs(errors, "counterparty") }} id="entry-counterparty" name="counterparty" maxlength="{{ limits.counterparty }}" value="{{ form.counterparty }}" autocomplete="off">
+        {{ field_error(errors, "counterparty") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="entry-text">{{ _("Buchungstext") }}</label>
+        <input {{ field_attrs(errors, "text") }} id="entry-text" name="text" maxlength="{{ limits.text }}" value="{{ form.text }}" autocomplete="off">
+        {{ field_error(errors, "text") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="entry-reason">{{ _("Kommt nie ein Beleg? Warum nicht") }}</label>
+        <input {{ field_attrs(errors, "no_document_reason", help="entry-reason-help") }} id="entry-reason" name="no_document_reason" maxlength="{{ limits.no_document_reason }}" value="{{ form.no_document_reason }}" list="reasons" autocomplete="off">
+        {{ field_error(errors, "no_document_reason") }}
+        <div class="form-text" id="entry-reason-help">{{ _("Leer lassen, wenn es zu jeder Zahlung eine Rechnung gibt. Du hängst sie dann an den Entwurf.") }}</div>
+        {% include "buchhaltung/_reasons.html" %}
+      </div>
+    </div>
+  </fieldset>
+
+  {{ lines_card() }}
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ path }}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

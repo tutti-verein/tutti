@@ -33,8 +33,8 @@ Objects are loaded restricted to the group (``*_in_group``); an id of another gr
 
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -42,7 +42,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
-from tutti.clock import today
+from tutti.change_seq import lock_groups
+from tutti.clock import now, today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.i18n import N_, _, _l
 from tutti.models import (
     Group,
@@ -54,21 +57,25 @@ from tutti.models import (
     PlanningShiftAssignment,
     PlanningShiftDay,
     PlanningShiftRole,
+    ProjectStatus,
     ShiftDayKind,
     ShiftRoleKind,
 )
 from tutti.modules.organisation.blueprint import (
     COPY_PARTS,
     MAX_OFFSET,
+    Anchor,
     CopyPart,
     day_of,
     offset_of,
 )
+from tutti.modules.organisation.duplicates import refuse_duplicate
 from tutti.modules.organisation.helpers import member_names, people, person_rows
 from tutti.modules.organisation.service import (
     CLOSED_STATUSES,
     MAX_NAME,
     PlanningError,
+    add_days,
     check_time,
 )
 
@@ -116,6 +123,8 @@ class ShiftConflict(PlanningError):
 
     :param shift: The shift as it is now.
     """
+
+    api_code = "version_conflict"
 
     def __init__(self, shift: PlanningShift) -> None:
         super().__init__(
@@ -330,6 +339,21 @@ def own_text(shift: PlanningShift, assignment: PlanningShiftAssignment) -> str |
     return slot_text(starts, ends, assignment.ends_at is None and shift.until_close)
 
 
+def _moment(day: date, after: int) -> datetime:
+    """Turns minutes after midnight of a day into a wall-clock time.
+
+    A shift of the last day there is (31.12.9999, a mistyped year) ends with the calendar.
+
+    :param day: The day.
+    :param after: Minutes after midnight, also of the next day.
+    :return: The time.
+    """
+    try:
+        return datetime.combine(day, time()) + timedelta(minutes=after)
+    except OverflowError:
+        return datetime.max
+
+
 def interval(day: date, start: int, end: int | None) -> tuple[datetime, datetime]:
     """Turns minutes of a day into a span of wall-clock times, for the warning of overlaps.
 
@@ -338,13 +362,9 @@ def interval(day: date, start: int, end: int | None) -> tuple[datetime, datetime
     :param end: End in minutes, ``None`` until close (``CLOSING`` on the next day).
     :return: Start and end.
     """
-    midnight = datetime.combine(day, time())
-    begins = midnight + timedelta(minutes=start)
     if end is None:
-        ends = max(datetime.combine(day + timedelta(days=1), CLOSING), begins + timedelta(hours=1))
-    else:
-        ends = midnight + timedelta(minutes=end)
-    return begins, ends
+        end = max(24 * 60 + minutes(CLOSING), start + 60)
+    return _moment(day, start), _moment(day, end)
 
 
 def _bump(shift: PlanningShift) -> None:
@@ -355,24 +375,50 @@ def _bump(shift: PlanningShift) -> None:
     shift.version = (shift.version or 0) + 1
 
 
-def _locked(db: Session, shift: PlanningShift, version: int | None) -> PlanningShift:
+def _locked(
+    db: Session, group_id: uuid.UUID, shift_id: uuid.UUID, version: int | None
+) -> PlanningShift:
     """Locks a shift for the change and checks the version the caller saw.
 
     :param db: Database session.
-    :param shift: The shift.
+    :param group_id: Group of the shift, locked first as every flush of the module does.
+    :param shift_id: The shift.
     :param version: Version the caller saw, ``None`` skips the check (e.g. the API without one).
     :return: The shift, freshly read and locked until the commit.
+    :raises LookupError: when it was deleted meanwhile.
     :raises ShiftConflict: when the version differs.
     """
-    locked = db.execute(
+    lock_groups(db, [group_id])
+    locked = db.scalar(
         select(PlanningShift)
-        .where(PlanningShift.id == shift.id)
+        .where(PlanningShift.id == shift_id)
         .with_for_update()
         .execution_options(populate_existing=True)
-    ).scalar_one()
+    )
+    if locked is None:
+        raise LookupError(shift_id)
     if version is not None and locked.version != version:
         raise ShiftConflict(locked)
     return locked
+
+
+def _locked_place(
+    db: Session, assignment: PlanningShiftAssignment, version: int | None
+) -> PlanningShift:
+    """Locks the shift of an assignment, which has to be there still.
+
+    :param db: Database session.
+    :param assignment: The assignment.
+    :param version: Version of the shift the caller saw, ``None`` skips the check.
+    :return: The shift, see ``_locked``.
+    :raises LookupError: when the shift or the assignment was deleted meanwhile.
+    :raises ShiftConflict: when the version differs.
+    """
+    shift = _locked(db, assignment.group_id, assignment.shift_id, version)
+    there = select(PlanningShiftAssignment.id).where(PlanningShiftAssignment.id == assignment.id)
+    if db.scalar(there) is None:
+        raise LookupError(assignment.id)
+    return shift
 
 
 # --- Loading ------------------------------------------------------------------------------------
@@ -530,6 +576,14 @@ def has_shift_plan(db: Session, project_ids: Sequence[uuid.UUID]) -> set[uuid.UU
 # --- Days ---------------------------------------------------------------------------------------
 
 
+def _day_taken() -> PlanningError:
+    """Builds the refusal of a date the plan already has.
+
+    :return: The error.
+    """
+    return coded(PlanningError(_("Diesen Tag hat der Schichtplan schon."), "day"), "already_exists")
+
+
 def _apply_day(
     db: Session, project: PlanningProject, day: PlanningShiftDay, values: DayValues
 ) -> None:
@@ -544,6 +598,7 @@ def _apply_day(
     """
     if values.day is None:
         raise PlanningError(_("Bitte ein Datum eingeben."), "day")
+    check_days(PlanningError, day, day=values.day)
     anchor = project.event_starts_on or project.starts_on
     if anchor is not None and abs((values.day - anchor).days) > MAX_OFFSET:
         raise PlanningError(_("Der Tag liegt zu weit vom Projekt entfernt."), "day")
@@ -555,7 +610,7 @@ def _apply_day(
         )
     )
     if taken is not None:
-        raise PlanningError(_("Diesen Tag hat der Schichtplan schon."), "day")
+        raise _day_taken()
     day.day = values.day
     day.kind = values.kind
     day.title = _text(values.title, "title", _("Der Titel"))
@@ -573,15 +628,20 @@ def create_day(
     :return: The new day, flushed.
     :raises PlanningError: when a value breaks a rule or the plan has ``MAX_DAYS`` days.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     count = db.scalar(select(func.count()).where(PlanningShiftDay.project_id == project.id))
     if (count or 0) >= MAX_DAYS:
-        raise PlanningError(
-            _("Ein Schichtplan hat höchstens {max} Tage.").format(max=MAX_DAYS), "day"
+        raise coded(
+            PlanningError(
+                _("Ein Schichtplan hat höchstens {max} Tage.").format(max=MAX_DAYS), "day"
+            ),
+            "limit_reached",
         )
     day = PlanningShiftDay(id=uuid.uuid4(), group_id=group.id, project_id=project.id)
-    _apply_day(db, project, day, values)
-    db.add(day)
-    db.flush()
+    with refuse_duplicate(db, _day_taken()):
+        _apply_day(db, project, day, values)
+        db.add(day)
     return day
 
 
@@ -597,8 +657,10 @@ def update_day(
     :return: The day, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    _apply_day(db, project, day, values)
-    db.flush()
+    # Before looking for the date, so no other day takes it meanwhile
+    lock_groups(db, [project.group_id])
+    with refuse_duplicate(db, _day_taken()):
+        _apply_day(db, project, day, values)
     return day
 
 
@@ -612,22 +674,37 @@ def delete_day(db: Session, day: PlanningShiftDay) -> None:
     :param day: The day, loaded with ``day_in_group``.
     :raises PlanningError: while the list to bring has categories on the day.
     """
+    # Before looking, so no category comes in meanwhile and goes with the day
+    lock_groups(db, [day.group_id])
     used = db.scalar(
         select(PlanningBringCategory.id).where(PlanningBringCategory.day_id == day.id).limit(1)
     )
     if used is not None:
-        raise PlanningError(
-            _(
-                "Der Tag hat Kategorien in der Mitbringliste. Bitte sie zuerst löschen oder auf "
-                "einen anderen Tag legen."
+        raise coded(
+            PlanningError(
+                _(
+                    "Der Tag hat Kategorien in der Mitbringliste. Bitte sie zuerst löschen oder "
+                    "auf einen anderen Tag legen."
+                ),
+                "day",
             ),
-            "day",
+            "in_use",
         )
     db.delete(day)
     db.flush()
 
 
 # --- Areas --------------------------------------------------------------------------------------
+
+
+def _area_taken() -> PlanningError:
+    """Builds the refusal of a name the plan already has.
+
+    :return: The error.
+    """
+    return coded(
+        PlanningError(_("Diesen Bereich hat der Schichtplan schon."), "name"), "already_exists"
+    )
 
 
 def _apply_area(
@@ -651,7 +728,7 @@ def _apply_area(
         )
     )
     if name.casefold() in {each.casefold() for each in taken}:
-        raise PlanningError(_("Diesen Bereich hat der Schichtplan schon."), "name")
+        raise _area_taken()
     color = (values.color or "").strip() or None
     if color is not None and color not in AREA_COLORS:
         raise PlanningError(_("Diese Farbe gibt es nicht."), "color")
@@ -677,10 +754,15 @@ def create_area(
     :return: The new area, flushed.
     :raises PlanningError: when a value breaks a rule or the plan has ``MAX_AREAS`` areas.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     existing = areas(db, project)
     if len(existing) >= MAX_AREAS:
-        raise PlanningError(
-            _("Ein Schichtplan hat höchstens {max} Bereiche.").format(max=MAX_AREAS), "name"
+        raise coded(
+            PlanningError(
+                _("Ein Schichtplan hat höchstens {max} Bereiche.").format(max=MAX_AREAS), "name"
+            ),
+            "limit_reached",
         )
     area = PlanningShiftArea(
         id=uuid.uuid4(),
@@ -688,9 +770,9 @@ def create_area(
         project_id=project.id,
         position=min(max((each.position for each in existing), default=-1) + 1, 999),
     )
-    _apply_area(db, project, area, values)
-    db.add(area)
-    db.flush()
+    with refuse_duplicate(db, _area_taken()):
+        _apply_area(db, project, area, values)
+        db.add(area)
     return area
 
 
@@ -706,8 +788,10 @@ def update_area(
     :return: The area, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    _apply_area(db, project, area, values)
-    db.flush()
+    # Before looking for the name, so no other area takes it meanwhile
+    lock_groups(db, [project.group_id])
+    with refuse_duplicate(db, _area_taken()):
+        _apply_area(db, project, area, values)
     return area
 
 
@@ -783,10 +867,15 @@ def create_shift(
     :return: The new shift, flushed.
     :raises PlanningError: when a value breaks a rule or the plan has ``MAX_SHIFTS`` shifts.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     count = db.scalar(select(func.count()).where(PlanningShift.project_id == project.id))
     if (count or 0) >= MAX_SHIFTS:
-        raise PlanningError(
-            _("Ein Schichtplan hat höchstens {max} Schichten.").format(max=MAX_SHIFTS)
+        raise coded(
+            PlanningError(
+                _("Ein Schichtplan hat höchstens {max} Schichten.").format(max=MAX_SHIFTS)
+            ),
+            "limit_reached",
         )
     shift = PlanningShift(id=uuid.uuid4(), group_id=group.id, project_id=project.id, version=0)
     _apply_shift(db, group, project, shift, values)
@@ -815,14 +904,15 @@ def update_shift(
     :param values: Entered values.
     :param version: Version the caller saw, ``None`` skips the check.
     :return: The shift, flushed.
+    :raises LookupError: when somebody deleted it in between.
     :raises ShiftConflict: when somebody changed the shift in between.
     :raises PlanningError: when a value breaks a rule.
     """
-    shift = _locked(db, shift, version)
+    shift = _locked(db, shift.group_id, shift.id, version)
     _apply_shift(db, group, project, shift, values)
     for row in assignments(db, [shift.id]):
         try:
-            row.starts_at, row.ends_at = _check_own_time(shift, row.starts_at, row.ends_at)
+            row.starts_at, row.ends_at = check_own_time(shift, row.starts_at, row.ends_at)
         except PlanningError:
             row.starts_at, row.ends_at = None, None
     _bump(shift)
@@ -836,9 +926,10 @@ def delete_shift(db: Session, shift: PlanningShift, version: int | None = None) 
     :param db: Database session, the caller commits.
     :param shift: The shift, loaded with ``shift_in_group``.
     :param version: Version the caller saw, ``None`` skips the check.
+    :raises LookupError: when somebody else deleted it in between.
     :raises ShiftConflict: when somebody changed the shift in between.
     """
-    shift = _locked(db, shift, version)
+    shift = _locked(db, shift.group_id, shift.id, version)
     db.delete(shift)
     db.flush()
 
@@ -865,7 +956,7 @@ def assignments(db: Session, shift_ids: Iterable[uuid.UUID]) -> list[PlanningShi
     )
 
 
-def _check_own_time(
+def check_own_time(
     shift: PlanningShift, starts_at: time | None, ends_at: time | None
 ) -> tuple[time | None, time | None]:
     """Checks that an own time lies inside the shift and on the quarter-hour grid.
@@ -927,7 +1018,7 @@ def _apply_assignment(
         if person is None or person.group_id != group.id:
             raise PlanningError(_("Diese Person gibt es in der Kartei nicht."), "person_id")
         if person.archived and (new or assignment.person_id != person.id):
-            raise PlanningError(_("Diese Person ist archiviert."), "person_id")
+            raise coded(PlanningError(_("Diese Person ist archiviert."), "person_id"), "archived")
         taken = db.scalar(
             select(PlanningShiftAssignment.id).where(
                 PlanningShiftAssignment.shift_id == shift.id,
@@ -936,7 +1027,10 @@ def _apply_assignment(
             )
         )
         if taken is not None:
-            raise PlanningError(_("Diese Person ist schon in der Schicht."), "person_id")
+            raise coded(
+                PlanningError(_("Diese Person ist schon in der Schicht."), "person_id"),
+                "already_exists",
+            )
         assignment.person_id = person.id
         assignment.placeholder = None
         assignment.places = 1
@@ -948,7 +1042,7 @@ def _apply_assignment(
         assignment.person_id = None
         assignment.placeholder = placeholder
         assignment.places = values.places
-    assignment.starts_at, assignment.ends_at = _check_own_time(
+    assignment.starts_at, assignment.ends_at = check_own_time(
         shift, values.starts_at, values.ends_at
     )
     assignment.tentative = values.tentative
@@ -972,14 +1066,19 @@ def add_assignment(
     :param values: Entered values.
     :param version: Version of the shift the caller saw, ``None`` skips the check.
     :return: The new assignment, flushed.
+    :raises LookupError: when somebody deleted the shift in between.
     :raises ShiftConflict: when somebody changed the shift in between.
     :raises PlanningError: when a value breaks a rule or the shift has ``MAX_ASSIGNED`` entries.
     """
-    shift = _locked(db, shift, version)
+    shift = _locked(db, group.id, shift.id, version)
     count = db.scalar(select(func.count()).where(PlanningShiftAssignment.shift_id == shift.id))
     if (count or 0) >= MAX_ASSIGNED:
-        raise PlanningError(
-            _("Eine Schicht hat höchstens {max} Einträge.").format(max=MAX_ASSIGNED), "person_id"
+        raise coded(
+            PlanningError(
+                _("Eine Schicht hat höchstens {max} Einträge.").format(max=MAX_ASSIGNED),
+                "person_id",
+            ),
+            "limit_reached",
         )
     assignment = PlanningShiftAssignment(id=uuid.uuid4(), group_id=group.id, shift_id=shift.id)
     _apply_assignment(db, group, shift, assignment, values, new=True)
@@ -1007,10 +1106,11 @@ def update_assignment(
     :param values: Entered values.
     :param version: Version of the shift the caller saw, ``None`` skips the check.
     :return: The assignment, flushed.
+    :raises LookupError: when somebody deleted the shift or the assignment in between.
     :raises ShiftConflict: when somebody changed the shift in between.
     :raises PlanningError: when a value breaks a rule.
     """
-    shift = _locked(db, db.get(PlanningShift, assignment.shift_id), version)  # type: ignore[arg-type]
+    shift = _locked_place(db, assignment, version)
     _apply_assignment(db, group, shift, assignment, values)
     _bump(shift)
     db.flush()
@@ -1025,9 +1125,10 @@ def remove_assignment(
     :param db: Database session, the caller commits.
     :param assignment: The assignment, loaded with ``assignment_in_group``.
     :param version: Version of the shift the caller saw, ``None`` skips the check.
+    :raises LookupError: when somebody deleted the shift or the assignment in between.
     :raises ShiftConflict: when somebody changed the shift in between.
     """
-    shift = _locked(db, db.get(PlanningShift, assignment.shift_id), version)  # type: ignore[arg-type]
+    shift = _locked_place(db, assignment, version)
     db.delete(assignment)
     _bump(shift)
     db.flush()
@@ -1039,19 +1140,21 @@ def anonymise_person(db: Session, person_id: uuid.UUID) -> int:
     Assignments stay as "Person gelöscht" and keep filling their place, so old plans still add
     up; the version of their shifts rises. Duties lose the person and keep their function.
 
-    :param db: Database session, the caller commits.
+    :param db: Database session, the caller commits and has locked the group.
     :param person_id: The person about to be deleted.
     :return: How many assignments were anonymised.
     """
     rows = list(
         db.scalars(
-            select(PlanningShiftAssignment).where(PlanningShiftAssignment.person_id == person_id)
+            select(PlanningShiftAssignment)
+            .where(PlanningShiftAssignment.person_id == person_id)
+            .execution_options(populate_existing=True)
         )
     )
     for row in rows:
         row.person_id = None
         row.tentative = False
-        shift = db.get(PlanningShift, row.shift_id)
+        shift = db.get(PlanningShift, row.shift_id, populate_existing=True)
         if shift is not None:
             _bump(shift)
     for role in db.scalars(
@@ -1079,6 +1182,8 @@ def create_role(
         area, a person of another group, both a person and a member, neither a person nor a
         function, or more than ``MAX_ROLES`` roles on the day.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     try:
         day = day_in_group(db, group, values.day_id) if values.day_id else None
     except LookupError:
@@ -1108,7 +1213,10 @@ def create_role(
         raise PlanningError(_("Bitte eine Person wählen oder eine Funktion eingeben."), "person_id")
     count = db.scalar(select(func.count()).where(PlanningShiftRole.day_id == day.id))
     if (count or 0) >= MAX_ROLES:
-        raise PlanningError(_("Ein Tag hat höchstens {max} Dienste.").format(max=MAX_ROLES), "kind")
+        raise coded(
+            PlanningError(_("Ein Tag hat höchstens {max} Dienste.").format(max=MAX_ROLES), "kind"),
+            "limit_reached",
+        )
     row = PlanningShiftRole(
         id=uuid.uuid4(),
         group_id=group.id,
@@ -1624,6 +1732,7 @@ class Duty:
     :param role: The role of the day, ``None`` for a shift.
     :param starts: Start as wall-clock time, ``None`` for a role.
     :param ends: End as wall-clock time ("bis Schluss" until ``CLOSING``), ``None`` for a role.
+    :param project_name: Name of the project, only in a warning about a shift of another one.
     """
 
     day: PlanningShiftDay
@@ -1633,6 +1742,7 @@ class Duty:
     role: PlanningShiftRole | None = None
     starts: datetime | None = None
     ends: datetime | None = None
+    project_name: str | None = None
 
     @property
     def time_text(self) -> str:
@@ -1807,6 +1917,164 @@ def overlaps_of(plan: ShiftPlan, person_id: uuid.UUID, shift_id: uuid.UUID) -> l
     return []
 
 
+def _other_shifts(
+    db: Session, project: PlanningProject, person_ids: Collection[uuid.UUID], on: Iterable[date]
+) -> dict[uuid.UUID, list[Duty]]:
+    """Reads the shifts of people in the other open projects of the group around some days.
+
+    One query, no matter how many people. The rights of the module hold for every project of the
+    group, so whoever sees this plan may read the names of the others too (``access.READ``,
+    checked for every route of the module). Other groups are never looked at.
+
+    :param db: Database session.
+    :param project: The project left out, its group is the one looked at.
+    :param person_ids: People of the card index.
+    :param on: Days of interest; the day before and after each are read as well.
+    :return: By person the shifts by start, each with the name of its project; people without one
+        are missing.
+    """
+    days = set()
+    for day in on:
+        days.add(day)
+        # A night shift reaches into the next day; a mistyped year may be at the end of the calendar
+        if day > date.min:
+            days.add(day - timedelta(days=1))
+        if day < date.max:
+            days.add(day + timedelta(days=1))
+    if not person_ids or not days:
+        return {}
+    found = db.execute(
+        select(
+            PlanningShiftAssignment,
+            PlanningShift,
+            PlanningShiftDay,
+            PlanningShiftArea,
+            PlanningProject.name,
+        )
+        .join(PlanningShift, PlanningShift.id == PlanningShiftAssignment.shift_id)
+        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
+        .join(PlanningShiftArea, PlanningShiftArea.id == PlanningShift.area_id)
+        .join(PlanningProject, PlanningProject.id == PlanningShift.project_id)
+        .where(
+            PlanningShiftAssignment.group_id == project.group_id,
+            PlanningShiftAssignment.person_id.in_(person_ids),
+            PlanningProject.id != project.id,
+            PlanningProject.status.not_in(CLOSED_STATUSES),
+            PlanningShiftDay.day.in_(days),
+        )
+    ).all()
+    others: dict[uuid.UUID, list[Duty]] = {}
+    for assignment, shift, day, area, name in found:
+        others.setdefault(assignment.person_id, []).append(
+            replace(_shift_duty(shift, assignment, day, area), project_name=name)
+        )
+    for duties in others.values():
+        duties.sort(key=_duty_key)
+    return others
+
+
+def shifts_elsewhere(
+    db: Session, project: PlanningProject, person_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[Duty]]:
+    """Lists the shifts of people in other open projects on the days of a plan (#1257).
+
+    For the look ahead before somebody is assigned: ``overlaps_elsewhere`` only knows the people
+    who are in the plan already.
+
+    :param db: Database session.
+    :param project: Project of the plan.
+    :param person_ids: People of the card index, in the plan or not.
+    :return: As ``_other_shifts``; people of another group are missing like those without a shift.
+    """
+    days = db.scalars(select(PlanningShiftDay.day).where(PlanningShiftDay.project_id == project.id))
+    return _other_shifts(db, project, person_ids, days)
+
+
+def overlaps_elsewhere(
+    db: Session, project: PlanningProject, rows: Sequence[PersonDuties]
+) -> dict[uuid.UUID, list[Duty]]:
+    """Finds the shifts people of a plan have in other open projects at the same time (#1058).
+
+    The page that assigns and the person view of page and API ask here, the assistant through the
+    API (#1182). One query, no matter how many people (``_other_shifts``).
+
+    :param db: Database session.
+    :param project: Project of the plan.
+    :param rows: People of the plan with their shifts (``people_duties``).
+    :return: By assignment the overlapping shifts by start, each with the name of its project;
+        without an entry when there are none.
+    """
+    # Members named only in a duty and duties of a day have no times and so no overlap
+    own = [
+        (duty.assignment, duty)
+        for row in rows
+        for duty in row.duties
+        if duty.assignment is not None and duty.assignment.person_id is not None
+    ]
+    others = _other_shifts(
+        db,
+        project,
+        {place.person_id for place, _duty in own if place.person_id is not None},
+        {duty.day.day for _place, duty in own},
+    )
+    result = {}
+    for place, duty in own:
+        same_time = [
+            each
+            for each in others.get(place.person_id, [])  # type: ignore[arg-type]
+            if each.starts < duty.ends and duty.starts < each.ends  # type: ignore[operator]
+        ]
+        if same_time:
+            result[place.id] = same_time
+    return result
+
+
+@dataclass(frozen=True)
+class PlanPeople:
+    """What the person view shows, on the page and in the API.
+
+    :param rows: The people by name.
+    :param elsewhere: Shifts in other projects at the same time by assignment.
+    """
+
+    rows: list[PersonDuties]
+    elsewhere: dict[uuid.UUID, list[Duty]]
+
+    def others(self, duty: Duty) -> list[Duty]:
+        """Gives the shifts of other projects that overlap with one of the plan.
+
+        :param duty: A shift or duty of ``rows``.
+        :return: The shifts, empty for none and for a duty of a day.
+        """
+        return self.elsewhere.get(duty.assignment.id, []) if duty.assignment is not None else []
+
+    def warned(self, row: PersonDuties) -> bool:
+        """Tells whether a person has an overlap, in this plan or with another project.
+
+        :param row: The person.
+        :return: Whether the view warns.
+        """
+        return bool(row.overlaps) or any(self.others(duty) for duty in row.duties)
+
+
+def plan_people(
+    db: Session, group: Group, project: PlanningProject, only_overlaps: bool = False
+) -> PlanPeople:
+    """Lists the people of a plan with every overlap, also with other projects (#1182).
+
+    :param db: Database session.
+    :param group: Group of the project.
+    :param project: The project.
+    :param only_overlaps: Only people with an overlap.
+    :return: The people.
+    """
+    rows = people_duties(shift_plan(db, group, project))
+    found = PlanPeople(rows, overlaps_elsewhere(db, project, rows))
+    if only_overlaps:
+        return replace(found, rows=[row for row in rows if found.warned(row)])
+    return found
+
+
 def shift_counts(
     db: Session, project_ids: Sequence[uuid.UUID]
 ) -> dict[tuple[uuid.UUID, uuid.UUID], int]:
@@ -1866,20 +2134,25 @@ class MyDuty:
 
     :param project: The project.
     :param duty: The shift or role.
+    :param overlaps: Whether it overlaps with another shift of the list, also of another project.
     """
 
     project: PlanningProject
     duty: Duty
+    overlaps: bool = False
 
 
-def my_duties(db: Session, ctx: GroupContext) -> list[MyDuty]:
+def my_duties(db: Session, ctx: GroupContext, back: timedelta = timedelta(0)) -> list[MyDuty]:
     """Lists the shifts and duties of the member asking in projects that are not over.
 
     A shift counts when the member's own entry of the card index is assigned; a role when it
-    names the member or their entry. Past days are left out.
+    names the member or their entry. Past days are left out, but a shift that began yesterday
+    counts until its end (#1054).
 
     :param db: Database session.
     :param ctx: Group context of the request.
+    :param back: How far to look back, e.g. for the calendar; then duties of finished projects
+        count as well.
     :return: The duties by day and time; empty without membership.
     """
     if not ctx.is_member:
@@ -1893,9 +2166,12 @@ def my_duties(db: Session, ctx: GroupContext) -> list[MyDuty]:
             )
         )
     )
-    now = today()
+    since = today() - back
+    # Wall-clock time without a zone, like the times of the shifts
+    moment = now().replace(tzinfo=None)
+    hidden = [each for each in CLOSED_STATUSES if not back or each != ProjectStatus.DONE]
     open_projects = select(PlanningProject.id).where(
-        PlanningProject.group_id == group.id, PlanningProject.status.not_in(CLOSED_STATUSES)
+        PlanningProject.group_id == group.id, PlanningProject.status.not_in(hidden)
     )
     result: list[MyDuty] = []
     if people_ids:
@@ -1907,14 +2183,18 @@ def my_duties(db: Session, ctx: GroupContext) -> list[MyDuty]:
                 PlanningShiftAssignment.group_id == group.id,
                 PlanningShiftAssignment.person_id.in_(people_ids),
                 PlanningShift.project_id.in_(open_projects),
-                PlanningShiftDay.day >= now,
+                # The night before too, filtered below
+                PlanningShiftDay.day >= since - timedelta(days=1),
             )
         ).all()
         for assignment, shift, day in rows:
+            duty = _shift_duty(shift, assignment, day, db.get(PlanningShiftArea, shift.area_id))
+            if day.day < since and (back or duty.ends <= moment):  # type: ignore[operator]
+                continue
             result.append(
                 MyDuty(
                     db.get(PlanningProject, shift.project_id),  # type: ignore[arg-type]
-                    _shift_duty(shift, assignment, day, db.get(PlanningShiftArea, shift.area_id)),
+                    duty,
                 )
             )
     condition = PlanningShiftRole.membership_id == me
@@ -1927,7 +2207,7 @@ def my_duties(db: Session, ctx: GroupContext) -> list[MyDuty]:
             PlanningShiftRole.group_id == group.id,
             condition,
             PlanningShiftRole.project_id.in_(open_projects),
-            PlanningShiftDay.day >= now,
+            PlanningShiftDay.day >= since,
         )
     ).all()
     for role, day in roles:
@@ -1941,7 +2221,9 @@ def my_duties(db: Session, ctx: GroupContext) -> list[MyDuty]:
                 ),
             )
         )
-    return sorted(result, key=lambda each: (_duty_key(each.duty), each.project.name))
+    result.sort(key=lambda each: (_duty_key(each.duty), each.project.name))
+    double = overlapping([each.duty for each in result])
+    return [replace(each, overlaps=index in double) for index, each in enumerate(result)]
 
 
 # --- Copies and templates (#448) ----------------------------------------------------------------
@@ -2035,6 +2317,31 @@ def _parse_time(value: Any, path: str) -> time | None:
     return check_time(parsed, path)
 
 
+def _part_text(value: Any, path: str, label: str, limit: int = MAX_NAME) -> str | None:
+    """Reads a text of the data of a template.
+
+    :param value: The value.
+    :param path: Where it stands, for the message.
+    :param label: German name of the field.
+    :param limit: Most characters.
+    :return: The text, ``None`` when empty.
+    :raises PlanningError: for something else than a text, or one that is too long.
+    """
+    if value is not None and not isinstance(value, str):
+        raise PlanningError(_("{label} muss ein Text sein.").format(label=label), path)
+    return _text(value, path, label, limit)
+
+
+def _named(value: Any, keys: set[str]) -> bool:
+    """Tells whether an entry of a template names one of its days or areas.
+
+    :param value: Key in the entry.
+    :param keys: Keys of the days or areas.
+    :return: ``True`` when it does; ``False`` for anything that is no text.
+    """
+    return isinstance(value, str) and value in keys
+
+
 def _check_part(data: Any) -> dict[str, Any]:
     """Checks the shift plan of a template, an import or the API and cleans it.
 
@@ -2095,7 +2402,7 @@ def _check_part(data: Any) -> dict[str, Any]:
                 "key": key,
                 "offset": offset,
                 "kind": kind.value,
-                "title": _text(entry.get("title"), path, _("Der Titel")),
+                "title": _part_text(entry.get("title"), path, _("Der Titel")),
             }
         )
     area_keys: set[str] = set()
@@ -2103,13 +2410,13 @@ def _check_part(data: Any) -> dict[str, Any]:
     for index, entry in enumerate(entries("areas", MAX_AREAS)):
         path = f"extras.shifts.areas.{index}"
         key = str(entry.get("key") or "").strip()
-        name = _text(entry.get("name"), path, _("Der Name"))
+        name = _part_text(entry.get("name"), path, _("Der Name"))
         if not key or key in area_keys:
             raise PlanningError(_("Jeder Bereich braucht einen eigenen Schlüssel."), path)
         if name is None or name.casefold() in names:
             raise PlanningError(_("Jeder Bereich braucht einen eigenen Namen."), path)
         color = entry.get("color") or None
-        if color is not None and color not in AREA_COLORS:
+        if color is not None and (not isinstance(color, str) or color not in AREA_COLORS):
             raise PlanningError(_("Diese Farbe gibt es nicht."), path)
         area_keys.add(key)
         names.add(name.casefold())
@@ -2119,13 +2426,13 @@ def _check_part(data: Any) -> dict[str, Any]:
                 "name": name,
                 "color": color,
                 # Place and hint of the info sheets (#607) come along with copies and templates
-                "location": _text(entry.get("location"), path, _("Der Ort")),
-                "hint": _text(entry.get("hint"), path, _("Der Hinweis"), MAX_HINT),
+                "location": _part_text(entry.get("location"), path, _("Der Ort")),
+                "hint": _part_text(entry.get("hint"), path, _("Der Hinweis"), MAX_HINT),
             }
         )
     for index, entry in enumerate(entries("shifts", MAX_SHIFTS)):
         path = f"extras.shifts.shifts.{index}"
-        if entry.get("area") not in area_keys or entry.get("day") not in day_keys:
+        if not _named(entry.get("area"), area_keys) or not _named(entry.get("day"), day_keys):
             raise PlanningError(_("Eine Schicht nennt einen unbekannten Bereich oder Tag."), path)
         starts = _parse_time(entry.get("starts"), path)
         until_close = bool(entry.get("until_close"))
@@ -2145,16 +2452,16 @@ def _check_part(data: Any) -> dict[str, Any]:
                 "ends": ends.strftime("%H:%M") if ends else None,
                 "until_close": until_close,
                 "needed": needed,
-                "label": _text(entry.get("label"), path, _("Die Bezeichnung")),
+                "label": _part_text(entry.get("label"), path, _("Die Bezeichnung")),
             }
         )
     for index, entry in enumerate(entries("leads", MAX_ROLES * MAX_DAYS)):
         path = f"extras.shifts.leads.{index}"
-        if entry.get("area") not in area_keys or entry.get("day") not in day_keys:
+        if not _named(entry.get("area"), area_keys) or not _named(entry.get("day"), day_keys):
             raise PlanningError(
                 _("Ein Verantwortlicher nennt einen unbekannten Bereich oder Tag."), path
             )
-        role = _text(entry.get("role"), path, _("Die Funktion"))
+        role = _part_text(entry.get("role"), path, _("Die Funktion"))
         if role is not None:
             result["leads"].append({"area": entry["area"], "day": entry["day"], "role": role})
     if not any(result.values()):
@@ -2179,7 +2486,7 @@ def _write_part(
     group: Group,
     project: PlanningProject,
     data: Any,
-    anchor: date,
+    anchor: Anchor,
     keep_people: bool,
 ) -> None:
     """Creates days, areas, shifts and responsible people in a new project.
@@ -2203,7 +2510,7 @@ def _write_part(
             id=uuid.uuid4(),
             group_id=group.id,
             project_id=project.id,
-            day=day_of(entry["offset"], anchor),
+            day=day_of(entry["offset"], anchor, entry.get("title") or _("Schichtplan")),
             kind=ShiftDayKind(entry.get("kind") or ShiftDayKind.EVENT.value),
             title=entry.get("title"),
         )
@@ -2278,12 +2585,13 @@ def _shift_part(db: Session, project: PlanningProject, days_moved: int) -> None:
     :param db: Database session.
     :param project: The project.
     :param days_moved: Days to move by, negative moves earlier.
+    :raises PlanningError: see ``add_days``.
     """
     rows = days(db, project)
     if days_moved > 0:
         rows.reverse()
     for row in rows:
-        row.day = row.day + timedelta(days=days_moved)
+        row.day = add_days(row.day, days_moved)
         db.flush()
 
 

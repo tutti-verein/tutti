@@ -18,8 +18,9 @@ This file imports nothing of the modules, so ``ModuleSpec`` can use it.
 
 import csv
 import io
+import uuid
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -163,10 +164,13 @@ class ModuleTables:
 
     :param tables: Tables in sheet order.
     :param files: Files to copy into the archive.
+    :param hidden_ids: Ids the module's own row filter has to hide although no row says so, such
+        as deleted objects that stored text still names; never part of the archive.
     """
 
     tables: list[ExportTable] = field(default_factory=list)
     files: list[ExportFile] = field(default_factory=list)
+    hidden_ids: Set[uuid.UUID] = frozenset()
 
 
 def restrict(tables: ModuleTables, may: Callable[[str | None], bool]) -> ModuleTables:
@@ -181,7 +185,9 @@ def restrict(tables: ModuleTables, may: Callable[[str | None], bool]) -> ModuleT
     :return: A copy without the tables, columns and files the reader may not see.
     """
     dropped = {file.path: file for file in tables.files if not may(file.requires)}
-    result = ModuleTables(files=[file for file in tables.files if may(file.requires)])
+    result = ModuleTables(
+        files=[file for file in tables.files if may(file.requires)], hidden_ids=tables.hidden_ids
+    )
     for table in tables.tables:
         if not may(table.requires):
             continue

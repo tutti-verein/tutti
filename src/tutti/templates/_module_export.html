@@ -3,7 +3,7 @@
    Needs ``export_base`` (/g/<slug>/admin/export/<module>), ``module_name``, ``exports``,
    ``restricted``, ``any_running`` and ``retention_days``. #}
 {# ``any_running``: an export of this module runs, also one of someone else (not in ``exports``) #}
-{% set running = any_running or (exports | selectattr("state.value", "in", ["queued", "running"]) | list) %}
+{% set running = any_running or (exports | selectattr("current_state.value", "in", ["queued", "running"]) | list) %}
 <p>{{ _("Der Export ist ein ZIP mit den Daten von „%(module)s“: eine XLSX-Datei mit einem Blatt je Tabelle, dieselben Tabellen als CSV und die zugehörigen Dateien. Er liegt %(days)s Tage zum Download bereit.", module=module_name, days=retention_days) }}</p>
 {% if restricted %}
 <p class="text-muted"><i class="bi bi-shield-lock" aria-hidden="true"></i> {{ _("Daten, für die dir ein Recht fehlt, stehen nicht im Export.") }}</p>
@@ -19,7 +19,7 @@
 {% if exports %}
 <ul class="nw-list">
   {% for export in exports %}
-  {% set state = export.state.value %}
+  {% set state = export.current_state.value %}
   {% set expired = state == "done" and export.expires_at and export.expires_at <= now() %}
   {% set downloadable = state == "done" and export.expires_at and export.expires_at > now() %}
   <li class="nw-row flex-wrap">
@@ -41,7 +41,7 @@
       <small class="d-block text-muted">{{ format_number(export.size_bytes / 1048576, 1) }} MB</small>
       {% endif %}
       {# The badge already says "fehlgeschlagen", so only the message follows #}
-      {% if state == "failed" and export.error %}<small class="d-block text-muted text-break">{{ export.error }}</small>{% endif %}
+      {% if state == "failed" and export.current_error %}<small class="d-block text-muted text-break">{{ export.current_error }}</small>{% endif %}
     </span>
     {% if downloadable %}
     <div class="nw-actions"><a class="btn btn-outline-secondary" href="{{ export_base }}/{{ export.id }}/download"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Herunterladen") }}</a></div>

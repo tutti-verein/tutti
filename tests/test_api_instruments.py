@@ -3,7 +3,7 @@
 
 The group routes (``/api/v1/g/{slug}/instruments``) and the app admin routes
 (``/api/v1/admin/instruments``) call the same functions as the web pages. The tests check the
-rights, the rules of the shared functions that the API passes on (400 with the German text) and
+rights, the rules of the shared functions that the API passes on (409, 422 with the German text) and
 that a group never sees or deletes the synonyms of another account.
 """
 
@@ -118,8 +118,8 @@ def test_group_reads_the_list_with_standard_and_own_synonyms_only(
     assert response.status_code == 200
     assert scopes.get("Standardwort") == "standard" and scopes.get("Eigenwort") == "own"
     assert "Fremdwort" not in scopes
-    assert [item["sort_order"] for item in response.json()["instruments"]] == sorted(
-        item["sort_order"] for item in response.json()["instruments"]
+    assert [item["position"] for item in response.json()["instruments"]] == sorted(
+        item["position"] for item in response.json()["instruments"]
     )
 
 
@@ -148,7 +148,7 @@ def test_group_adds_orders_moves_and_sorts_instruments(
 def test_group_cannot_name_a_taken_or_tuned_instrument(
     client: TestClient, idp: FakeIdp, group: Group, db_session: Session
 ) -> None:
-    """The rules of the shared function answer 400 with the German text, an unknown place 404."""
+    """The rules answer 409 or 422 with the German text, an unknown place 404."""
     headers = bearer(idp.token())
     taken = names(db_session)[0]
 
@@ -157,8 +157,8 @@ def test_group_cannot_name_a_taken_or_tuned_instrument(
     nowhere = client.post(BASE, headers=headers, json={"name": "Neu", "after": "x"})
     bad_order = client.put(BASE + "/order", headers=headers, json={"ids": [new_uuid()] * 2})
 
-    assert same.status_code == 400 and tuned.status_code == 400 and bad_order.status_code == 400
-    assert "Stimmung" in tuned.json()["detail"]
+    assert same.status_code == 409 and tuned.status_code == 422 and bad_order.status_code == 422
+    assert "Stimmung" in tuned.json()["detail"]["message"]
     assert nowhere.status_code == 404
 
 
@@ -199,7 +199,7 @@ def test_group_synonyms_belong_to_the_account(
     removed = client.delete(f"{BASE}/{horn.id}/synonyms/{own['id']}", headers=headers)
 
     assert added.status_code == 201 and own["scope"] == "own"
-    assert again.status_code == 400
+    assert again.status_code == 409
     assert refused.status_code == 404
     assert foreign_refused.status_code == 404
     db_session.expire_all()

@@ -41,7 +41,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
-Selector labels of one component (web, worker, migrate).
+Selector labels of one component (web, worker, mcp, migrate).
 @param .root    the chart context
 @param .component name of the component
 */}}
@@ -59,6 +59,42 @@ Name of the ServiceAccount the pods use.
 {{- default (include "tutti.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/*
+Name of the Service of the MCP server, short enough for the 63 characters of a Service name.
+*/}}
+{{- define "tutti.mcpServiceName" -}}
+{{- printf "%s-mcp" (include "tutti.fullname" . | trunc 59 | trimSuffix "-") }}
+{{- end }}
+
+{{/*
+Public address of the MCP server (MCP_PUBLIC_URL) when it is not baseUrl + /mcp: mcp.publicUrl, or
+the host of its own with the scheme of baseUrl. Empty leaves the default of the app.
+*/}}
+{{- define "tutti.mcpPublicUrl" -}}
+{{- if .Values.mcp.publicUrl }}
+{{- .Values.mcp.publicUrl }}
+{{- else if and .Values.mcp.enabled .Values.mcp.ingress.enabled .Values.mcp.ingress.host }}
+{{- printf "%s://%s/mcp" (urlParse .Values.baseUrl).scheme .Values.mcp.ingress.host }}
+{{- end }}
+{{- end }}
+
+{{/*
+Ingress paths of the MCP server: the endpoint and the metadata for the sign-in (RFC 9728), which
+clients look up at the root of the host. A refused request names their address, so both paths have
+to reach the server. /health stays inside the cluster, only the probes need it.
+*/}}
+{{- define "tutti.mcpIngressPaths" -}}
+{{- range $path := list "/mcp" "/.well-known/oauth-protected-resource" }}
+- path: {{ $path }}
+  pathType: Prefix
+  backend:
+    service:
+      name: {{ include "tutti.mcpServiceName" $ }}
+      port:
+        name: http
 {{- end }}
 {{- end }}
 
@@ -102,6 +138,14 @@ that renders a pod, so "helm template" fails as early as "helm install".
 {{- if and (eq .Values.storage.backend "local") (not .Values.persistence.existingClaim) }}
 {{- fail "storage.backend=local keeps the files in DATA_DIR; set persistence.existingClaim or files are lost with the pod" }}
 {{- end }}
+{{- if .Values.worker.enabled }}
+{{- $pods := dict "worker.replicas" .Values.worker.replicas "worker.autoscaling.minReplicas" .Values.worker.autoscaling.minReplicas "worker.keda.minReplicas" .Values.worker.keda.minReplicas }}
+{{- range $name, $number := $pods }}
+{{- if lt (int $number) 1 }}
+{{- fail (printf "%s must be at least 1: the worker also sends reminders and mails, without a pod they stop silently (worker.enabled=false lets the web instances do its work)" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if and .Values.worker.keda.enabled .Values.worker.autoscaling.enabled }}
 {{- fail "worker.keda and worker.autoscaling both create an autoscaler for the worker, enable only one" }}
 {{- end }}
@@ -132,7 +176,16 @@ that renders a pod, so "helm template" fails as early as "helm install".
 {{- if and (not .Values.migration.enabled) (or (gt (int .Values.web.replicas) 1) .Values.web.autoscaling.enabled) }}
 {{- fail "migration.enabled=false lets every web instance migrate on start; that is only safe with one instance" }}
 {{- end }}
-{{- $reserved := list "DATABASE_URL" "BASE_URL" "OIDC_PROVIDER" "OIDC_ISSUER" "OIDC_CLIENT_ID" "STORAGE_BACKEND" "S3_BUCKET" "S3_PREFIX" "S3_ENDPOINT_URL" "S3_REGION" "VALKEY_URL" "MIGRATE_ON_START" "IMPORT_WORKER" "IMPORT_WORKER_THREADS" "METRICS_ENABLED" "DATA_DIR" }}
+{{- if .Values.mcp.enabled }}
+{{- $audience := required "mcp.audience is required with mcp.enabled: the aud of the access tokens for the MCP server (docs/mcp.md)" .Values.mcp.audience }}
+{{- if or (eq $audience .Values.oidc.clientId) (eq $audience (get .Values.config "OIDC_API_AUDIENCE" | toString)) }}
+{{- fail "mcp.audience must differ from oidc.clientId and config.OIDC_API_AUDIENCE: the MCP server needs a client of its own, so tokens of the app do not open it" }}
+{{- end }}
+{{- if and .Values.persistence.existingClaim (ne .Values.persistence.accessMode "ReadWriteMany") }}
+{{- fail "the MCP server and the web instances share DATA_DIR; mcp.enabled needs a ReadWriteMany claim (persistence.accessMode) or S3" }}
+{{- end }}
+{{- end }}
+{{- $reserved := list "DATABASE_URL" "BASE_URL" "OIDC_PROVIDER" "OIDC_ISSUER" "OIDC_CLIENT_ID" "STORAGE_BACKEND" "S3_BUCKET" "S3_PREFIX" "S3_ENDPOINT_URL" "S3_REGION" "VALKEY_URL" "MIGRATE_ON_START" "IMPORT_WORKER" "IMPORT_WORKER_THREADS" "METRICS_ENABLED" "MCP_OIDC_AUDIENCE" "MCP_PUBLIC_URL" "DATA_DIR" }}
 {{- range $key, $_ := .Values.config }}
 {{- if eq $key "DATABASE_URL" }}
 {{- fail "config.DATABASE_URL would put the database password into the values; put DATABASE_URL into secrets.existingSecret or use database.existingSecret" }}
@@ -192,6 +245,16 @@ Environment of every Tutti container. The Secret comes in through envFrom (tutti
   value: {{ $v.worker.threads | toString | quote }}
 - name: METRICS_ENABLED
   value: {{ $v.metrics.enabled | toString | quote }}
+{{- with $v.mcp.audience }}
+# aud of the members' tokens for the MCP server
+- name: MCP_OIDC_AUDIENCE
+  value: {{ . | quote }}
+{{- end }}
+{{- with include "tutti.mcpPublicUrl" .root }}
+# Read by the MCP server for the sign-in and by the app for the profile page
+- name: MCP_PUBLIC_URL
+  value: {{ . | quote }}
+{{- end }}
 - name: DATA_DIR
   value: /data
 {{- range $key, $value := $v.config }}

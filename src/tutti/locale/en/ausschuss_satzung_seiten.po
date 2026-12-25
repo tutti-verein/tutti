@@ -257,6 +257,12 @@ msgstr "Remove § %(number)s with all its paragraphs?"
 msgid "§ %(number)s entfernen"
 msgstr "Remove § %(number)s"
 
+msgid "§ %(number)s bearbeiten"
+msgstr "Edit § %(number)s"
+
+msgid "Absatz bearbeiten"
+msgstr "Edit paragraph"
+
 msgid "Absatz nach oben"
 msgstr "Move paragraph up"
 
@@ -313,5 +319,23 @@ msgid_plural "%(num)s Paragraphen erkannt."
 msgstr[0] "%(num)s section recognised."
 msgstr[1] "%(num)s sections recognised."
 
-msgid "Der Entwurf wurde inzwischen geändert. Bitte neu laden."
-msgstr "The draft has changed in the meantime. Please reload."
+msgid "Der Entwurf wurde inzwischen geändert. Bitte sieh ihn dir noch einmal an."
+msgstr "The draft has changed in the meantime. Please have another look at it."
+
+msgid "Kopiere ihn und trage ihn unten in den neuen Stand ein."
+msgstr "Copy it and enter it below in the draft as it is now."
+
+msgid "Neuer Paragraph"
+msgstr "New section"
+
+msgid "Neuer Absatz in § {section}"
+msgstr "New paragraph in § {section}"
+
+msgid "Geänderter Paragraph, vorher § {section}"
+msgstr "Changed section, previously § {section}"
+
+msgid "Geänderter Absatz ({number}) in § {section}"
+msgstr "Changed paragraph ({number}) in § {section}"
+
+msgid "Geänderter Absatz in § {section}"
+msgstr "Changed paragraph in § {section}"

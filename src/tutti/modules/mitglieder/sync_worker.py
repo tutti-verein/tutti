@@ -10,12 +10,12 @@ module in the web process when ``IMPORT_WORKER`` is on, else by ``python -m tutt
 """
 
 import logging
-import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from sqlalchemy.orm import Session
 
+from tutti.background import BackgroundWorker
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import Account
@@ -60,49 +60,34 @@ def run_round(
     return total
 
 
-class RegisterSyncWorker:
-    """Runs ``run_round`` every ``POLL_SECONDS`` on a daemon thread until stopped."""
+class RegisterSyncWorker(BackgroundWorker):
+    """Runs the module's ``run_round`` every ``POLL_SECONDS``."""
+
+    name = "register-sync"
 
     def __init__(
         self, factory: Callable[[], AbstractContextManager[Session]], settings: Settings
     ) -> None:
         """Prepares the worker; ``start`` begins the loop.
 
-        :param factory: Session factory of the app.
-        :param settings: Settings, for the time to wait when stopping.
+        :param factory: Session factory of the process.
+        :param settings: Settings passed on to the sync.
         """
+        super().__init__()
         self.factory = factory
         self.settings = settings
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="register-sync", daemon=True)
 
-    def start(self) -> None:
-        """Starts the thread."""
-        self._thread.start()
+    def pause_seconds(self) -> float:
+        """Waits ``POLL_SECONDS`` between the rounds.
 
-    def stop(self) -> None:
-        """Ends the loop after the round in progress."""
-        self._stop.set()
-        self._thread.join(timeout=self.settings.import_stop_timeout_seconds)
-
-    def request_stop(self) -> None:
-        """Lets the loop end without waiting; the round in progress runs on."""
-        self._stop.set()
-
-    def wait(self, timeout: float) -> bool:
-        """Waits for the loop to end, so ``stop_workers`` can stop it with the import threads.
-
-        :param timeout: Seconds to wait at most.
-        :return: ``True`` when the loop has ended.
+        :return: Seconds.
         """
-        self._thread.join(timeout=max(timeout, 0))
-        return not self._thread.is_alive()
+        return POLL_SECONDS
 
-    def _loop(self) -> None:
-        """Syncs the clubs, then waits; a failed round is logged and tried again."""
-        while not self._stop.is_set():
-            try:
-                run_round(self.factory, self.settings)
-            except Exception:  # noqa: BLE001 - a database hiccup must not kill the thread
-                logger.exception("Register sync round failed")
-            self._stop.wait(POLL_SECONDS)
+    def run_round(self) -> bool:
+        """Syncs the clubs.
+
+        :return: ``False``, the next round comes after the pause.
+        """
+        run_round(self.factory, self.settings)
+        return False

@@ -22,8 +22,9 @@ Two variants, both for the whole instance (a single group is deleted on its own 
 Both end every session: ``CONTENT`` sets ``User.sessions_valid_from``, ``EVERYTHING`` removes the
 users. The admin confirms by typing the name of the instance (``INSTANCE_NAME``). A line in the
 application log (not in the database, which the reset empties) names variant, user and time.
-While an import or an account export is at work the reset is refused, the job would write files
-for rows that are gone.
+While an account has to keep its books (``groups/retention.py``, #695) the reset is refused, the
+app admin lifts that on the page of the account first. While an import or an account export is at
+work it is refused as well, the job would write files for rows that are gone.
 """
 
 import logging
@@ -38,12 +39,13 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.filestore import INSTANCE_CACHE, file_store
+from tutti.groups.account_export import unfinished_exports
+from tutti.groups.retention import allow_deletion, refusals
 from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     AccountExport,
     AccountState,
-    ExportState,
     Group,
     ImportJob,
     ImportJobStatus,
@@ -88,7 +90,15 @@ class ResetVariant(StrEnum):
 
 
 class ResetError(Exception):
-    """The reset was refused; the message is German and for people. Nothing has changed."""
+    """The reset was refused; the message is German and for people. Nothing has changed.
+
+    :param message: Text for the user, translated.
+    :param field: Name of the form field it belongs to, ``None`` for the reset as a whole.
+    """
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def check_confirmation(settings: Settings, confirmation: str) -> None:
@@ -99,7 +109,7 @@ def check_confirmation(settings: Settings, confirmation: str) -> None:
     :raises ResetError: When the name does not match.
     """
     if confirmation.strip() != settings.instance_name.strip():
-        raise ResetError(_(WRONG_CONFIRMATION))
+        raise ResetError(_(WRONG_CONFIRMATION), "confirmation")
 
 
 def check_idle(db: Session) -> None:
@@ -115,13 +125,23 @@ def check_idle(db: Session) -> None:
     busy_import = db.scalar(
         select(ImportJob.id).where(ImportJob.status == ImportJobStatus.RUNNING).limit(1)
     )
-    busy_export = db.scalar(
-        select(AccountExport.id)
-        .where(AccountExport.state.in_((ExportState.QUEUED, ExportState.RUNNING)))
-        .limit(1)
-    )
+    busy_export = db.scalar(select(AccountExport.id).where(*unfinished_exports()).limit(1))
     if busy_import is not None or busy_export is not None:
         raise ResetError(_(BUSY))
+
+
+def check_retention(db: Session) -> None:
+    """Checks that no account has data the law wants kept.
+
+    :param db: Database session.
+    :raises ResetError: When one has; names the accounts and how long.
+    """
+    if kept := refusals(db):
+        raise ResetError(
+            " ".join(
+                [*kept, _("Die Löschsperre hebst du in der Verwaltung des jeweiligen Kontos auf.")]
+            )
+        )
 
 
 def _log(step: str, variant: ResetVariant, user_id: uuid.UUID, subject: str) -> None:
@@ -176,17 +196,19 @@ def reset_content(db: Session, settings: Settings, user: User, confirmation: str
     :param user: App admin who started the reset.
     :param confirmation: Name of the instance as typed by the admin.
     :return: Number of deleted groups.
-    :raises ResetError: When the name does not match, a job is at work or another reset runs;
-        nothing has changed then.
+    :raises ResetError: When the name does not match, a job is at work, books have to be kept or
+        another reset runs; nothing has changed then.
     """
     check_confirmation(settings, confirmation)
     # Held until the commit: a second reset waits for nothing, it is refused
     if not db.scalar(select(func.pg_try_advisory_xact_lock(LOCK_ID))):
         raise ResetError(_(RUNNING))
     check_idle(db)
+    check_retention(db)
     user_id, subject = user.id, user.oidc_subject
     _log("started", ResetVariant.CONTENT, user_id, subject)
     group_ids = list(db.scalars(select(Group.id)))
+    allow_deletion(db)
     for table in reversed(Base.metadata.sorted_tables):
         if table.name in KEPT_TABLES:
             continue
@@ -214,8 +236,8 @@ def reset_everything(
     :param user_id: Id of the app admin who started the reset, for the log.
     :param subject: IdP subject of that admin, for the log.
     :param confirmation: Name of the instance as typed by the admin.
-    :raises ResetError: When the name does not match, a job is at work or another reset runs;
-        nothing has changed then.
+    :raises ResetError: When the name does not match, a job is at work, books have to be kept or
+        another reset runs; nothing has changed then.
     :raises Exception: Whatever dropping or migrating raised, after the line ``failed`` in the
         log; the transaction is rolled back and the files are kept.
     """
@@ -226,6 +248,7 @@ def reset_everything(
         try:
             with Session(bind=lock) as db:
                 check_idle(db)
+                check_retention(db)
                 group_ids = list(db.scalars(select(Group.id)))
             lock.commit()
             _log("started", ResetVariant.EVERYTHING, user_id, subject)

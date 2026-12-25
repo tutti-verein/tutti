@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON routes of the offices of the committee below ``/api/v1/g/{slug}/committee`` (#753).
 
-``GET|POST …/offices``, ``PATCH|DELETE …/offices/{office_id}``, ``POST …/offices/order`` (sort),
+``GET|POST …/offices``, ``PATCH|DELETE …/offices/{office_id}``, ``PUT …/offices/order`` (sort),
 ``POST …/offices/defaults`` (add the usual offices that are missing), ``GET …/offices/history``
 (the chronicle), ``GET …/offices/hints``, ``GET …/elections-due`` and
 ``GET|PUT …/office-settings``. Reading needs the read permission of the module (checked by the
@@ -14,9 +14,12 @@ from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import Omittable, RequestModel, ResponseModel
+from tutti.api.paging import PageOut, Paging
+from tutti.clock import today
 from tutti.db import DbSession
 from tutti.history.api import add_event_routes
 from tutti.models import CommitteeOffice, OfficeAppointment, SeatKind
@@ -30,6 +33,7 @@ from tutti.modules.ausschuss.offices import (
     MAX_PLACES,
     MAX_TERM_YEARS,
     ChronicleEntry,
+    CutoffSource,
     DueSeat,
     ElectionsDue,
     OfficeHint,
@@ -49,13 +53,13 @@ from tutti.modules.ausschuss.offices import (
     store_office_settings,
     update_office,
 )
-from tutti.modules.ausschuss.seats import is_current
+from tutti.modules.ausschuss.seats import holds_on
 from tutti.modules.ausschuss.setup_api import CommitteeOrderInput
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-class OfficeOut(BaseModel):
+class OfficeOut(ResponseModel):
     """An office of the committee."""
 
     id: uuid.UUID
@@ -75,7 +79,7 @@ class OfficeOut(BaseModel):
     updated_at: datetime
 
 
-class OfficeInput(BaseModel):
+class OfficeInput(RequestModel):
     """A new office."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -88,20 +92,20 @@ class OfficeInput(BaseModel):
     bylaw_ref: str | None = Field(None, max_length=MAX_BYLAW_REF)
 
 
-class OfficePatch(BaseModel):
+class OfficePatch(RequestModel):
     """Changes to an office; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    seats_min: int | None = Field(None, ge=0, le=MAX_PLACES)
-    seats_max: int | None = Field(None, ge=0, le=MAX_PLACES)
-    in_committee: bool | None = None
-    appointment: OfficeAppointment | None = None
-    term_years: int | None = Field(None, ge=1, le=MAX_TERM_YEARS)
-    is_chair: bool | None = None
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    seats_min: Omittable[int] = Field(None, ge=0, le=MAX_PLACES)
+    seats_max: Omittable[int] = Field(None, ge=0, le=MAX_PLACES)
+    in_committee: Omittable[bool] = None
+    appointment: Omittable[OfficeAppointment] = None
+    term_years: Omittable[int] = Field(None, ge=1, le=MAX_TERM_YEARS)
+    is_chair: Omittable[bool] = None
     bylaw_ref: str | None = Field(None, max_length=MAX_BYLAW_REF)
 
 
-class DueSeatOut(BaseModel):
+class DueSeatOut(ResponseModel):
     """A seat that is up for election."""
 
     seat_id: uuid.UUID
@@ -122,7 +126,7 @@ class DueSeatOut(BaseModel):
     )
 
 
-class VacancyOut(BaseModel):
+class VacancyOut(ResponseModel):
     """An office below its minimum."""
 
     office_id: uuid.UUID
@@ -135,18 +139,18 @@ class VacancyOut(BaseModel):
     )
 
 
-class ElectionsDueOut(BaseModel):
+class ElectionsDueOut(ResponseModel):
     """What the next general meeting has to decide, and what the committee has to appoint."""
 
     cutoff: date
-    source: str = Field(
+    source: CutoffSource = Field(
         description="`given` (query), `setting` (next general meeting) or `default`"
     )
     seats: list[DueSeatOut]
     vacancies: list[VacancyOut]
 
 
-class HintOut(BaseModel):
+class HintOut(ResponseModel):
     """A hint on the occupation of the offices; it blocks nothing."""
 
     code: str = Field(
@@ -158,7 +162,7 @@ class HintOut(BaseModel):
     people: list[str]
 
 
-class ChronicleOut(BaseModel):
+class ChronicleOut(ResponseModel):
     """One person in one office for one period."""
 
     seat_id: uuid.UUID
@@ -174,7 +178,11 @@ class ChronicleOut(BaseModel):
     current: bool
 
 
-class OfficeSettingsBody(BaseModel):
+class ChroniclePage(PageOut[ChronicleOut]):
+    """One page of who held which office."""
+
+
+class OfficeSettingsBody(RequestModel):
     """The settings of the offices of a group."""
 
     next_assembly_on: date | None = Field(
@@ -260,7 +268,7 @@ def create_office_api(
     return office_out(office, 0)
 
 
-@router.post("/offices/order")
+@router.put("/offices/order")
 def order_offices_api(
     body: CommitteeOrderInput, ctx: ApiCommitteeTemplatesAccess, db: DbSession
 ) -> list[OfficeOut]:
@@ -285,7 +293,7 @@ def order_offices_api(
     return [office_out(office, held.get(office.id, 0)) for office in offices_of(db, ctx.group)]
 
 
-@router.post("/offices/defaults")
+@router.post("/offices/defaults", status_code=status.HTTP_201_CREATED)
 def create_default_offices_api(ctx: ApiCommitteeTemplatesAccess, db: DbSession) -> list[OfficeOut]:
     """Adds the usual offices of a club that the group does not have yet.
 
@@ -304,21 +312,21 @@ def create_default_offices_api(ctx: ApiCommitteeTemplatesAccess, db: DbSession) 
 def office_history_api(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     office_id: Annotated[uuid.UUID | None, Query(description="Only this office")] = None,
     membership_id: Annotated[uuid.UUID | None, Query(description="Only this member")] = None,
-) -> list[ChronicleOut]:
+) -> ChroniclePage:
     """Tells who held which office when, ended seats included.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param office_id: Only this office.
     :param membership_id: Only the seats of this member.
     :return: The chronicle by start.
     """
-    return [
-        _chronicle_out(entry)
-        for entry in office_history(db, ctx.group, office_id=office_id, membership_id=membership_id)
-    ]
+    entries = office_history(db, ctx.group, office_id=office_id, membership_id=membership_id)
+    return ChroniclePage(**paging.cut(entries, _chronicle_out))
 
 
 @router.get("/offices/hints")
@@ -353,9 +361,7 @@ def update_office_api(
     sent = body.model_fields_set
     values = OfficeValues(
         **{
-            name: getattr(body, name)
-            if name in sent and (name == "bylaw_ref" or getattr(body, name) is not None)
-            else getattr(office, name)
+            name: getattr(body if name in sent else office, name)
             for name in OfficeValues.__dataclass_fields__
         }
     )
@@ -425,8 +431,13 @@ def put_office_settings(
     :param ctx: Group context with ``ausschuss.vorlagen``.
     :param db: Database session of the request.
     :return: The settings as stored.
+    :raises HTTPException: 422 for a day of a year that cannot be meant.
     """
-    store_office_settings(db, ctx.group, OfficeSettings(**body.model_dump()))
+    try:
+        store_office_settings(db, ctx.group, OfficeSettings(**body.model_dump()))
+    except CommitteeError as error:
+        db.rollback()
+        raise unprocessable(error) from None
     db.commit()
     return body
 
@@ -458,7 +469,7 @@ def _chronicle_out(entry: ChronicleEntry) -> ChronicleOut:
         ends_on=entry.ends_on,
         elected_on=seat.elected_on,
         elected_until=seat.elected_until,
-        current=is_current(seat),
+        current=holds_on(seat, today()),
     )
 
 

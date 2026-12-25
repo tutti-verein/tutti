@@ -11,20 +11,23 @@ routes, whose ``/{type_path}`` would catch ``/counts`` otherwise.
 
 import uuid
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, Request, status
+from fastapi import APIRouter, Depends, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.history.anonymous import shown_recipient
 from tutti.i18n import _, ngettext
 from tutti.models import InventoryCount, InventoryCountEntry, InventoryItem, ItemCondition, User
 from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
 from tutti.modules.inventar.counts import (
+    ENTRIES_PER_PAGE,
     ENTRY_FILTERS,
     SCAN_ADDED,
     SCAN_ALREADY,
@@ -41,19 +44,23 @@ from tutti.modules.inventar.counts import (
     finish_count,
     finished_on,
     is_open,
+    list_entries,
     lock_count,
-    matches,
     missing_entries,
+    page_of_entry,
     retire_missing,
     scan,
     scope_label,
     start_count,
+    summaries,
     summary,
+    target,
 )
 from tutti.modules.inventar.item_routes import item_path
 from tutti.modules.inventar.loans import issued_units, open_item_loans
 from tutti.modules.inventar.service import CONDITION_LABELS, InventoryError
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
+from tutti.parts import short_number
 from tutti.templating import templates
 from tutti.value_lists import LOCATION, read_list, select_options, selected_value
 
@@ -132,29 +139,38 @@ def _shown(value: str) -> str:
 
 
 def _back(
-    ctx: InventoryWriteAccess, count: InventoryCount, shown: str, entry_id: uuid.UUID | None = None
+    ctx: InventoryWriteAccess,
+    db: DbSession,
+    count: InventoryCount,
+    shown: str,
+    entry: InventoryCountEntry | None = None,
 ) -> str:
     """Builds the address of the checklist with its filter.
 
     :param ctx: Group context.
+    :param db: Database session of the request.
     :param count: The count.
     :param shown: Filter of the list.
-    :param entry_id: Entry to jump to; the scan input then does not take the focus, which would
-        scroll the page back to the top (and open the keyboard on a phone).
+    :param entry: Entry to jump to, on its page of the list; the scan input then does not take the
+        focus, which would scroll the page back to the top (and open the keyboard on a phone).
     :return: The path.
     """
-    query = {"show": shown} if shown != "all" else {}
-    if entry_id is not None:
+    query: dict[str, str | int] = {"show": shown} if shown != "all" else {}
+    if entry is not None:
+        page = page_of_entry(db, entry, shown)
+        if page > 1:
+            query["page"] = page
         query["at"] = "entry"
-    text = "?" + "&".join(f"{key}={value}" for key, value in query.items()) if query else ""
-    return f"{count_path(ctx, count)}{text}{f'#e-{entry_id}' if entry_id else ''}"
+    text = f"?{urlencode(query)}" if query else ""
+    return f"{count_path(ctx, count)}{text}{f'#e-{entry.id}' if entry else ''}"
 
 
 def _refusal_path(
     ctx: InventoryWriteAccess,
+    db: DbSession,
     count: InventoryCount,
     shown: str,
-    entry_id: uuid.UUID,
+    entry: InventoryCountEntry,
     return_to: str,
 ) -> str:
     """Builds the address a refused entry leads back to.
@@ -164,17 +180,18 @@ def _refusal_path(
     count. Anything else (empty, another path) falls back to the checklist with the filter.
 
     :param ctx: Group context.
+    :param db: Database session of the request.
     :param count: The count.
     :param shown: Filter of the list.
-    :param entry_id: Entry to jump to.
+    :param entry: Entry to jump to.
     :param return_to: Path and query sent by the dialog, untrusted.
     :return: The path with the anchor of the entry.
     """
     base = count_path(ctx, count)
     own_page = return_to == base or return_to.startswith(base + "?")
     if not own_page or any(char in return_to for char in "#\\\r\n"):
-        return _back(ctx, count, shown, entry_id)
-    return f"{return_to}#e-{entry_id}"
+        return _back(ctx, db, count, shown, entry)
+    return f"{return_to}#e-{entry.id}"
 
 
 def _names(db: DbSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
@@ -217,7 +234,7 @@ def render_list(
         {
             "ctx": ctx,
             "counts": counts,
-            "summaries": {count.id: summary(count) for count in counts},
+            "summaries": summaries(db, counts),
             "scopes": {count.id: scope_label(count) for count in counts},
             "names": _names(db, {count.started_by_id for count in counts}),
             "paths": {count.id: count_path(ctx, count) for count in counts},
@@ -243,6 +260,7 @@ def render_count(
     shown: str,
     error: str | None = None,
     focus_scan: bool = True,
+    page: int = 1,
 ) -> HTMLResponse:
     """Renders the checklist of a count.
 
@@ -253,13 +271,18 @@ def render_count(
     :param shown: Filter of the list.
     :param error: Message about the last step, shown above the list with status 400.
     :param focus_scan: Whether the scan input takes the focus when the page opens.
+    :param page: Page of the list; beyond the last the last one is shown.
     :return: The page.
     """
-    entries = [entry for entry in count.entries if matches(entry, shown)]
+    entries, total = list_entries(db, count, shown, offset=(page - 1) * ENTRIES_PER_PAGE)
+    pages = max(1, -(-total // ENTRIES_PER_PAGE))
+    if page > pages:
+        # Checking off empties the filter "Offen", its last page may be gone
+        page = pages
+        entries, total = list_entries(db, count, shown, offset=(page - 1) * ENTRIES_PER_PAGE)
     names = _names(
         db,
-        {count.started_by_id, count.finished_by_id}
-        | {entry.checked_by_id for entry in count.entries},
+        {count.started_by_id, count.finished_by_id} | {entry.checked_by_id for entry in entries},
     )
     return templates.TemplateResponse(
         request,
@@ -269,12 +292,15 @@ def render_count(
             "count": count,
             "open": is_open(count),
             "scope": scope_label(count),
-            "summary": summary(count),
+            "summary": summary(db, count),
             "entries": entries,
-            "states": {entry.id: entry_state(entry) for entry in count.entries},
-            "deviations": {entry.id: deviation(entry) for entry in count.entries},
-            "item_paths": _item_links(ctx, db, count),
-            "issued_out": issued_out(ctx, db, count),
+            "page": page,
+            "pages": pages,
+            "states": {entry.id: entry_state(entry) for entry in entries},
+            "deviations": {entry.id: deviation(entry) for entry in entries},
+            "targets": {entry.id: target(entry) for entry in entries},
+            "item_paths": _item_links(ctx, db, entries),
+            "issued_out": issued_out(ctx, db, entries),
             "missing": missing_entries(db, count) if not is_open(count) else [],
             "focus_scan": focus_scan,
             "names": names,
@@ -291,7 +317,7 @@ def render_count(
 
 
 def issued_out(
-    ctx: InventoryWriteAccess, db: DbSession, count: InventoryCount
+    ctx: InventoryWriteAccess, db: DbSession, entries: list[InventoryCountEntry]
 ) -> dict[uuid.UUID, str]:
     """Says beside each stock how many units are out and with whom, as now (#483).
 
@@ -300,13 +326,13 @@ def issued_out(
 
     :param ctx: Group context.
     :param db: Database session of the request.
-    :param count: The count.
+    :param entries: The entries shown.
     :return: Text by entry id (``3 ausgegeben: Anna Beispiel 2, Ben Muster 1``), only for stocks
         with units out.
     """
     by_item = {
         entry.item_id: entry.id
-        for entry in count.entries
+        for entry in entries
         if entry.item_id is not None and not entry.single
     }
     names = ctx.can(ISSUE)
@@ -323,16 +349,16 @@ def issued_out(
 
 
 def _item_links(
-    ctx: InventoryWriteAccess, db: DbSession, count: InventoryCount
+    ctx: InventoryWriteAccess, db: DbSession, entries: list[InventoryCountEntry]
 ) -> dict[uuid.UUID, str]:
     """Links the entries to the pages of their items, as long as the items belong to the group.
 
     :param ctx: Group context.
     :param db: Database session of the request.
-    :param count: The count.
+    :param entries: The entries shown.
     :return: Path by entry id; entries of deleted or moved items have none.
     """
-    by_item = {entry.item_id: entry.id for entry in count.entries if entry.item_id is not None}
+    by_item = {entry.item_id: entry.id for entry in entries if entry.item_id is not None}
     if not by_item:
         return {}
     items = db.scalars(
@@ -374,15 +400,16 @@ def start_count_route(
         count = start_count(db, ctx.group, ctx.user.id, form.area or None, form.location, form.note)
     except InventoryError as error:
         db.rollback()
-        return render_list(request, ctx, db, form, {error.field or "location": str(error)})
+        return render_list(request, ctx, db, form, errors_at(error))
+    total = len(count.entries)
     db.commit()
     flash(
         request,
         ngettext(
             "Inventur begonnen: {count} Gegenstand.",
             "Inventur begonnen: {count} Gegenstände.",
-            len(count.entries),
-        ).format(count=len(count.entries)),
+            total,
+        ).format(count=total),
     )
     return redirect_to(count_path(ctx, count))
 
@@ -394,6 +421,7 @@ def show_count(
     db: DbSession,
     count: CountByPath,
     show: str = "all",
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     at: str = "",
 ) -> HTMLResponse:
     """Shows the checklist of a count.
@@ -403,11 +431,12 @@ def show_count(
     :param db: Database session of the request.
     :param count: Count from the path.
     :param show: Filter of the list (``all``, ``open``, ``found``, ``missing``, ``deviation``).
+    :param page: Page of the list, from 1.
     :param at: ``entry`` after changing an entry: the page jumps there, the scan input stays
         without focus.
     :return: The page.
     """
-    return render_count(request, ctx, db, count, _shown(show), focus_scan=at != "entry")
+    return render_count(request, ctx, db, count, _shown(show), focus_scan=at != "entry", page=page)
 
 
 @router.post("/{count_id}/scan", response_model=None)
@@ -435,7 +464,7 @@ def scan_route(
         db.rollback()
         # The scan form is no modal, so a refused number must not reopen a dialog (refused=False)
         flash(request, str(error), "danger", refused=False)
-        return redirect_to(_back(ctx, count, shown))
+        return redirect_to(_back(ctx, db, count, shown))
     db.commit()
     messages = {
         SCAN_FOUND: _("{number} gefunden.").format(number=entry.number),
@@ -451,7 +480,7 @@ def scan_route(
         ),
     )
     # The next scan goes into the focused input; only a stock still needs its quantity
-    return redirect_to(_back(ctx, count, shown, entry.id if outcome == SCAN_QUANTITY else None))
+    return redirect_to(_back(ctx, db, count, shown, entry if outcome == SCAN_QUANTITY else None))
 
 
 def _entry_values(form: EntryForm, entry: InventoryCountEntry) -> EntryValues:
@@ -472,18 +501,19 @@ def _entry_values(form: EntryForm, entry: InventoryCountEntry) -> EntryValues:
     text = form.counted.strip()
     quantity = None
     if text:
-        if not text.isdigit():
+        quantity = short_number(text, 9)
+        if quantity is None:
             raise InventoryError(_("Die Menge bitte als ganze Zahl angeben."), field="counted")
-        quantity = int(text)
     if form.action == "found":
-        quantity = 1 if entry.single else (quantity or entry.expected_quantity or None)
+        quantity = 1 if entry.single else (quantity or target(entry) or None)
         if quantity is None:
             raise InventoryError(_("Bitte die gezählte Menge eintragen."), field="counted")
     elif form.action == "missing":
         quantity = 0
     elif form.action == "reset":
         return EntryValues(None)
-    return EntryValues(quantity, condition, form.note, **keep)
+    # The dialog for condition and remark sends the stored quantity along, nobody counted then
+    return EntryValues(quantity, condition, form.note, recounted=form.note is None, **keep)
 
 
 @router.post("/{count_id}/entries/{count_entry_id}", response_model=None)
@@ -508,21 +538,21 @@ def check_entry_route(
     """
     lock_count(db, count)
     try:
-        entry = entry_in_count(count, count_entry_id)
+        entry = entry_in_count(db, count, count_entry_id)
     except LookupError:
         raise not_found() from None
     shown = _shown(form.show)
     try:
-        check_entry(entry, _entry_values(form, entry), ctx.user.id)
+        check_entry(db, entry, _entry_values(form, entry), ctx.user.id)
     except InventoryError as error:
         db.rollback()
         # Redirect with a refusal toast, so the dialog "Zustand und Bemerkung" opens again with the
         # entry (modal-retry.js, #790). The toast always names the entry by its number, as the
         # dialog title may not be in view any more.
         flash(request, f"{entry.number}: {error}", "danger", field=error.field)
-        return redirect_to(_refusal_path(ctx, count, shown, entry.id, form.return_to))
+        return redirect_to(_refusal_path(ctx, db, count, shown, entry, form.return_to))
     db.commit()
-    return redirect_to(_back(ctx, count, shown, entry.id))
+    return redirect_to(_back(ctx, db, count, shown, entry))
 
 
 @router.post("/{count_id}/finish", response_model=None)
@@ -549,7 +579,7 @@ def finish_route(
         return render_count(request, ctx, db, count, "all", str(error))
     db.commit()
     flash(request, _("Inventur abgeschlossen."))
-    return redirect_to(_back(ctx, count, "deviation"))
+    return redirect_to(_back(ctx, db, count, "deviation"))
 
 
 @router.post("/{count_id}/retire", response_model=None)
@@ -585,7 +615,7 @@ def retire_route(
             reasons="; ".join(f"{problem.entry.number} ({problem.message})" for problem in problems)
         )
     flash(request, message)
-    return redirect_to(_back(ctx, count, "deviation"))
+    return redirect_to(_back(ctx, db, count, "deviation"))
 
 
 @router.post("/{count_id}/delete", response_model=None)

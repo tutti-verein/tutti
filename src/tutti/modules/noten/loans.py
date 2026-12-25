@@ -19,7 +19,12 @@ from tutti.i18n import _l, lazy_pgettext
 from tutti.loans.kinds import LoanKind, LoanObject, TermsScope
 from tutti.models import Loan, ScoreSet
 from tutti.modules.noten.access import WRITE
-from tutti.modules.noten.catalog.service import SCORE_SET_KIND, ScoreFilters, search_score_sets
+from tutti.modules.noten.catalog.service import (
+    SCORE_SET_KIND,
+    ScoreFilters,
+    lock_score_set,
+    search_score_sets,
+)
 from tutti.modules.noten.sync.events import mark_changed
 
 # Permission to lend score sets and to see who has them
@@ -92,6 +97,7 @@ LOAN_KIND = LoanKind(
     note_placeholder=_l("z. B. Tenorhorn 2 fehlt"),
     terms_scopes=(TERMS_SCOPE,),
     search=find_score_sets,
+    lock=lock_score_set,
     # Whole phrases, so English can write "Lend score set" (#580)
     issue_title=_l("Notensatz ausleihen"),
     issue_title_plural=_l("Notensätze ausleihen"),

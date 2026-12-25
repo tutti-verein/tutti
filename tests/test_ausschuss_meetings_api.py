@@ -209,9 +209,9 @@ def test_list_orders_upcoming_first_and_filters(
     older.status = "cancelled"
     db_session.commit()
 
-    everything = client.get(f"{BASE}/meetings", headers=reader).json()
-    in_year = client.get(f"{BASE}/meetings?year=2020", headers=reader).json()
-    cancelled = client.get(f"{BASE}/meetings?status=cancelled", headers=reader).json()
+    everything = client.get(f"{BASE}/meetings", headers=reader).json()["items"]
+    in_year = client.get(f"{BASE}/meetings?year=2020", headers=reader).json()["items"]
+    cancelled = client.get(f"{BASE}/meetings?status=cancelled", headers=reader).json()["items"]
 
     assert [each["title"] for each in everything] == ["Bald", "Später", "Alt", "Älter"]
     assert [each["id"] for each in in_year] == [str(past.id)]
@@ -242,7 +242,7 @@ def test_confidential_items_are_missing_everywhere_without_the_right(
     ]
     assert [i["number"] for s in plain["sections"] for i in s["items"]] == [1, 2]
     assert str(secret.id) not in str(plain)
-    listed = client.get(f"{BASE}/meetings", headers=writer).json()
+    listed = client.get(f"{BASE}/meetings", headers=writer).json()["items"]
     assert listed[0]["items"] == 2
     for method, path, body in (
         ("patch", f"items/{secret.id}", {"version": 0, "title": "X"}),
@@ -250,10 +250,10 @@ def test_confidential_items_are_missing_everywhere_without_the_right(
     ):
         response = client.request(method, f"{BASE}/{path}", headers=writer, json=body)
         assert response.status_code == 404
-    ordered = client.post(
+    ordered = client.put(
         f"{BASE}/meetings/{meeting.id}/order",
         headers=writer,
-        json={"items": {str(first.id): [str(secret.id), str(a.id)]}},
+        json={"item_ids": {str(first.id): [str(secret.id), str(a.id)]}},
     )
     assert ordered.status_code == 404
     assert c.id
@@ -353,8 +353,8 @@ def test_closed_minutes_answer_409(
             json={"section_id": str(first.id), "title": "X"},
         ),
         client.patch(f"{BASE}/items/{a.id}", headers=maintainer, json={"version": 0}),
-        client.post(
-            f"{BASE}/meetings/{meeting.id}/order", headers=maintainer, json={"sections": []}
+        client.put(
+            f"{BASE}/meetings/{meeting.id}/order", headers=maintainer, json={"section_ids": []}
         ),
         client.delete(f"{BASE}/meetings/{meeting.id}", headers=maintainer),
     ]
@@ -371,18 +371,18 @@ def test_patch_moves_the_meeting_and_keeps_people_when_not_sent(
     moved = client.patch(
         f"{BASE}/meetings/{meeting.id}",
         headers=maintainer,
-        json={"day": "2030-07-01", "starts_at": "18:00", "chair_name": "Ben Beispiel"},
+        json={"day": "2030-07-01", "start_time": "18:00", "chair_name": "Ben Beispiel"},
     )
     again = client.patch(
         f"{BASE}/meetings/{meeting.id}", headers=maintainer, json={"location": "Saal"}
     )
     bad = client.patch(
-        f"{BASE}/meetings/{meeting.id}", headers=maintainer, json={"starts_at": "18:07"}
+        f"{BASE}/meetings/{meeting.id}", headers=maintainer, json={"start_time": "18:07"}
     )
 
     assert moved.status_code == 200, moved.text
     assert moved.json()["day"] == "2030-07-01"
-    assert moved.json()["starts_at"] == "18:00"
+    assert moved.json()["start_time"] == "18:00"
     assert again.json()["chair"]["name"] == "Ben Beispiel"
     assert again.json()["location"] == "Saal"
     assert bad.status_code == 422
@@ -405,7 +405,7 @@ def test_cancel_reinstate_and_delete_rights(
     deleted = client.delete(f"{BASE}/meetings/{meeting.id}", headers=maintainer)
 
     assert cancelled.json()["status"] == "cancelled"
-    assert twice.status_code == 422
+    assert twice.status_code == 409
     assert back.json()["status"] == "planned"
     assert refused.status_code == 403
     assert deleted.status_code == 204
@@ -427,7 +427,7 @@ def test_reader_reads_but_cannot_change(
         ("post", f"meetings/{meeting.id}/items", {"section_id": str(first.id), "title": "X"}),
         ("patch", f"items/{a.id}", {"version": 0}),
         ("delete", f"items/{a.id}?version=0", None),
-        ("post", f"meetings/{meeting.id}/order", {}),
+        ("put", f"meetings/{meeting.id}/order", {}),
         ("post", f"meetings/{meeting.id}/carry-over", {"item_ids": [str(a.id)]}),
         ("post", f"meetings/{meeting.id}/cancel", None),
         ("post", f"meetings/{meeting.id}/reinstate", None),
@@ -444,12 +444,12 @@ def test_order_in_one_call(
     """Sections and items change their order and sections in one request."""
     meeting, first, second, (a, secret, c) = _meeting_with_items(db_session, group)
 
-    response = client.post(
+    response = client.put(
         f"{BASE}/meetings/{meeting.id}/order",
         headers=maintainer,
         json={
-            "sections": [str(second.id), str(first.id)],
-            "items": {str(second.id): [str(a.id), str(c.id)]},
+            "section_ids": [str(second.id), str(first.id)],
+            "item_ids": {str(second.id): [str(a.id), str(c.id)]},
         },
     )
 
@@ -460,10 +460,10 @@ def test_order_in_one_call(
     assert [i["title"] for i in sections[1]["items"]] == ["Personalfall"]
     assert [i["number"] for s in sections for i in s["items"]] == [1, 2, 3]
     assert secret.id
-    duplicate = client.post(
+    duplicate = client.put(
         f"{BASE}/meetings/{meeting.id}/order",
         headers=maintainer,
-        json={"sections": [str(first.id), str(first.id)]},
+        json={"section_ids": [str(first.id), str(first.id)]},
     )
     assert duplicate.status_code == 422
 
@@ -596,10 +596,10 @@ def test_order_moving_an_item_out_does_not_crash(
     meeting, first, second, (a, _secret, _c) = _meeting_with_items(db_session, group)
     make_committee_item(db_session, group, first, "Nachtrag")
 
-    response = client.post(
+    response = client.put(
         f"{BASE}/meetings/{meeting.id}/order",
         headers=maintainer,
-        json={"items": {str(second.id): [str(a.id)]}},
+        json={"item_ids": {str(second.id): [str(a.id)]}},
     )
 
     assert response.status_code == 200, response.text
@@ -620,10 +620,10 @@ def test_order_with_hidden_item_does_not_crash_for_a_writer(
     meeting, first, second, (a, _secret, _c) = _meeting_with_items(db_session, group)
     extra = make_committee_item(db_session, group, first, "Nachtrag")
 
-    response = client.post(
+    response = client.put(
         f"{BASE}/meetings/{meeting.id}/order",
         headers=writer,
-        json={"items": {str(first.id): [str(extra.id)], str(second.id): [str(a.id)]}},
+        json={"item_ids": {str(first.id): [str(extra.id)], str(second.id): [str(a.id)]}},
     )
 
     assert response.status_code == 200, response.text
@@ -686,7 +686,7 @@ def test_patch_day_only_for_a_planned_meeting(
         json={"day": meeting.day.isoformat(), "location": "Saal"},
     )
 
-    assert moved.status_code == 422
+    assert moved.status_code == 409
     assert same.status_code == 200
 
 

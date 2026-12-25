@@ -11,16 +11,20 @@ the caller does.
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from tutti.config import Settings
+from tutti.db import RowGoneError
+from tutti.error_codes import coded
+from tutti.groups.accounts import accounts_visible
 from tutti.groups.role_admin import (
     Actor,
     check_manual_leaving,
     check_manual_removal,
     check_member_removal,
     lock_group,
+    lock_leaving,
     log_member_removed,
     log_membership_event,
 )
@@ -30,6 +34,9 @@ from tutti.models import AccountState, Group, GroupRole, Membership, QuotaMetric
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
 from tutti.permissions import ROLES_ADMIN
 from tutti.quotas.usage import ensure_room
+
+# Longest e-mail address somebody may be searched by
+MAX_EMAIL = 254
 
 
 def membership_of_group(
@@ -54,13 +61,15 @@ def membership_of_group(
 class MemberAddError(Exception):
     """Taking a user in is not possible; the message is German and shown as it is."""
 
-    def __init__(self, message: str) -> None:
-        """Stores the message.
+    def __init__(self, message: str, field: str | None = None) -> None:
+        """Stores the message and the field.
 
         :param message: Reason for the person who tried.
+        :param field: Field of the request it is about, ``None`` for the group itself.
         """
         super().__init__(message)
         self.message = message
+        self.field = field
 
 
 def ensure_member_room(
@@ -105,20 +114,31 @@ def ensure_hand_picked_members(group: Group) -> None:
     from tutti.modules import members_managed_by
 
     if members_managed_by(group) is not None:
-        raise MemberAddError(_("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung."))
+        raise coded(
+            MemberAddError(_("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.")),
+            "managed",
+        )
 
 
-def users_without_membership(db: Session, group: Group) -> Sequence[User]:
+def users_without_membership(
+    db: Session, group: Group, *, email: str = "", sees_all: bool = False
+) -> Sequence[User]:
     """Lists the signed-in users the group may take in, by name.
 
-    These are users without any membership, who wait after their first login, and members of other
-    groups of the same account. Members of groups of other accounts stay hidden, so the board learns
-    nothing about another tenant. Service users of the MCP server are never offered.
+    These are members of other groups of the same account and users without any membership, who
+    wait after their first login. Nobody knows which club somebody waits for: with more than one
+    account in the installation a waiting user is only listed for the app admin and for whoever
+    names their exact e-mail address (#1125). Members of groups of other accounts stay hidden in
+    any case, so the board learns nothing about another tenant. Service users of the MCP server are
+    never offered.
 
     :param db: Database session.
     :param group: Group the users are not a member of.
+    :param email: Only users with exactly this address (upper and lower case count the same).
+    :param sees_all: Whether the caller is an app admin and sees everybody who waits.
     :return: Users in German sort order, the newest logins of equal names first.
     """
+    address = email.strip().lower()
     members = select(Membership.user_id).where(Membership.group_id == group.id)
     anywhere = select(Membership.user_id)
     same_account = (
@@ -126,13 +146,43 @@ def users_without_membership(db: Session, group: Group) -> Sequence[User]:
         .join(Group, Group.id == Membership.group_id)
         .where(Group.account_id == group.account_id)
     )
-    return db.scalars(
+    offered = User.id.in_(same_account)
+    if address or sees_all or not accounts_visible(db):
+        offered |= User.id.not_in(anywhere)
+    query = (
         select(User)
-        .where(User.id.not_in(members))
-        .where(User.id.not_in(anywhere) | User.id.in_(same_account))
+        .where(User.id.not_in(members), offered)
         .where(User.oidc_subject.not_like(f"{SERVICE_SUBJECT_PREFIX}%"))
         .order_by(User.display_name.collate("german"), User.created_at.desc(), User.id.desc())
-    ).all()
+    )
+    if address:
+        query = query.where(func.lower(User.email) == address)
+    return db.scalars(query).all()
+
+
+def find_newcomer(
+    db: Session, group: Group, user_id: uuid.UUID, *, email: str = "", sees_all: bool = False
+) -> User | None:
+    """Loads the user to take in, if the caller may know of them.
+
+    :param db: Database session.
+    :param group: Group the user shall join.
+    :param user_id: Id of the user.
+    :param email: Address the caller named, see ``users_without_membership``.
+    :param sees_all: Whether the caller is an app admin.
+    :return: The user, also when they are a member already (``add_member`` says so); ``None`` for
+        an unknown user and for one the caller is not offered.
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        return None
+    is_member = select(Membership.id).where(
+        Membership.group_id == group.id, Membership.user_id == user.id
+    )
+    if db.scalar(is_member) is not None:
+        return user
+    offered = users_without_membership(db, group, email=email, sees_all=sees_all)
+    return user if user in offered else None
 
 
 def add_member(
@@ -159,19 +209,26 @@ def add_member(
     """
     ensure_hand_picked_members(group)
     if group.account.state != AccountState.ACTIVE:
-        raise MemberAddError(_("Das Konto ist gesperrt, es nimmt keine Mitglieder auf."))
+        raise coded(
+            MemberAddError(_("Das Konto ist gesperrt, es nimmt keine Mitglieder auf.")), "closed"
+        )
     if not roles:
-        raise MemberAddError(_("Ein Mitglied braucht mindestens eine Rolle."))
+        raise MemberAddError(_("Ein Mitglied braucht mindestens eine Rolle."), "role_ids")
     # A role sent twice would be stored twice and break the key of ``membership_roles``
     roles = list({role.id: role for role in roles}.values())
     if any(role.group_id != group.id for role in roles):
-        raise MemberAddError(_("Unbekannte Rolle."))
+        raise MemberAddError(_("Unbekannte Rolle."), "role_ids")
     lock_group(db, group)
     exists = db.scalar(
         select(Membership.id).where(Membership.user_id == user.id, Membership.group_id == group.id)
     )
     if exists is not None:
-        raise MemberAddError(_("{name} ist schon Mitglied.").format(name=user.display_name))
+        raise coded(
+            MemberAddError(
+                _("{name} ist schon Mitglied.").format(name=user.display_name), "user_id"
+            ),
+            "already_exists",
+        )
     ensure_member_room(db, settings, group, user.id)
     membership = Membership(user_id=user.id, group_id=group.id, roles=roles)
     db.add(membership)
@@ -182,6 +239,30 @@ def add_member(
     return membership
 
 
+def _hold_for_the_end(db: Session, group: Group, membership: Membership) -> None:
+    """Locks what the end of a membership needs and reads the membership anew.
+
+    While the request waited, the card index may have taken the membership over or somebody may
+    have made the member an owner (#1241).
+
+    :param db: Database session in the transaction of the change.
+    :param group: Group of the membership.
+    :param membership: Membership that is about to end; afterwards with its present source, roles
+        and their permissions.
+    :raises tutti.db.RowGoneError: when it has ended meanwhile.
+    """
+    membership_id = membership.id
+    lock_leaving(db, group, membership)
+    query = (
+        select(Membership)
+        .where(Membership.id == membership_id)
+        .options(selectinload(Membership.roles).selectinload(GroupRole.permissions))
+        .execution_options(populate_existing=True)
+    )
+    if db.scalar(query) is None:
+        raise RowGoneError(membership_id)
+
+
 def leave_group(db: Session, group: Group, membership: Membership) -> None:
     """Lets a member leave a group they joined in the app.
 
@@ -189,8 +270,9 @@ def leave_group(db: Session, group: Group, membership: Membership) -> None:
     :param group: Group to leave.
     :param membership: Own membership.
     :raises RoleError: when the member is the last owner or the card index keeps the membership.
+    :raises tutti.db.RowGoneError: when the membership has ended meanwhile.
     """
-    lock_group(db, group)
+    _hold_for_the_end(db, group, membership)
     check_manual_leaving(membership)
     check_member_removal(db, group, membership)
     log_member_removed(db, group, membership, Actor.of(membership.user))
@@ -236,15 +318,19 @@ def take_in(
 
 
 def check_removal(db: Session, group: Group, member: Membership, *, may_remove_owner: bool) -> None:
-    """Checks that a group admin may take this member out of the group.
+    """Checks that a group admin may take this member out of the group, and holds the member.
 
     :param db: Database session.
     :param group: Group of the membership.
     :param member: Membership about to be removed.
-    :param may_remove_owner: Whether the caller holds ``gruppe.rollen`` themselves.
+    :param may_remove_owner: Whether the caller holds ``gruppe.rollen`` themselves. A request asks
+        for it after ``lock_leaving``, the right may be taken away during the wait.
     :raises RemovalForbiddenError: when an admin without the roles right removes an owner.
-    :raises tutti.groups.role_admin.RoleError: for the last owner of the group.
+    :raises tutti.db.RowGoneError: when the membership has ended meanwhile.
+    :raises tutti.groups.role_admin.RoleError: for the last owner of the group and for a member the
+        card index keeps.
     """
+    _hold_for_the_end(db, group, member)
     check_manual_removal(member)
     holds_roles_right = any(ROLES_ADMIN in role.permission_keys for role in member.roles)
     if holds_roles_right and not may_remove_owner:

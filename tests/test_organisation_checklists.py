@@ -393,6 +393,8 @@ def test_editor_builds_ticks_and_resets_a_checklist(
     assert bad.status_code == 400 and "15 Minuten" in bad.text
     assert ticked.status_code == 200 and ticked.text.lstrip().startswith("<li")
     assert 'aria-pressed="true"' in ticked.text and "von Ella" in ticked.text
+    # htmx gives the focus back to the element with the same id in the new row (#1103)
+    assert ticked.text.count(f'<button id="item-check-{item.id}"') == 1
     assert ticked_by == editor.user_id
     assert "14:00" in page.text and "Jugendgruppe" in page.text
     assert printed.status_code == 200 and 'class="tick is-checked"' in printed.text
@@ -654,7 +656,7 @@ def test_api_member_cannot_tick_in_a_closed_project(
     )
     db_session.refresh(item)
 
-    assert response.status_code == 422 and item.checked_at is None
+    assert response.status_code == 409 and item.checked_at is None
 
 
 def test_api_checklist_of_another_group_is_404(

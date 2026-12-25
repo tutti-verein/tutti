@@ -276,9 +276,6 @@ msgstr "Contact data"
 msgid "Unbekannte Sortierung."
 msgstr "Unknown sort order."
 
-msgid "Die Seitengröße muss 10, 25, 50 oder 100 sein."
-msgstr "The page size must be 10, 25, 50 or 100."
-
 msgid "Höchstens %(max)d Kontakte je Person."
 msgstr "At most %(max)d contacts per person."
 
@@ -315,11 +312,8 @@ msgstr "This status is archived."
 msgid "Es gibt schon eine Person mit gleichem Namen und Geburtsdatum."
 msgstr "There is already a person with the same name and date of birth."
 
-msgid "Die Person kann nicht gelöscht werden: %(why)s. Trage stattdessen einen Austritt ein (Status „Ausgetreten“)."
-msgstr "The person cannot be deleted: %(why)s. Record a resignation instead (status \"Ausgetreten\")."
-
-msgid "Die Mitgliedsnummer darf nicht leer sein."
-msgstr "The member number must not be empty."
+msgid "Die Person kann nicht gelöscht werden: %(what)s."
+msgstr "The person cannot be deleted: %(what)s."
 
 msgid "In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung."
 msgstr "In this group, members come from the member records."
@@ -341,3 +335,79 @@ msgstr "Login linked"
 
 msgid "Verknüpfung der Anmeldung gelöst"
 msgstr "Login link removed"
+
+msgid "Der Export enthält keine Mitgliederkartei, er stammt aus einer älteren Version von Tutti. Bitte aktualisiere dort und exportiere noch einmal."
+msgstr "The export holds no member records, it comes from an older version of Tutti. Please update there and export again."
+
+msgid "Die Mitgliederkartei stammt aus einer neueren Version von Tutti und wurde nicht übernommen. Bitte aktualisiere Tutti und importiere den Export noch einmal."
+msgstr "The member records come from a newer version of Tutti and were not taken over. Please update Tutti and import the export again."
+
+msgid "Die Mitgliederkartei im Export ist beschädigt und wurde nicht übernommen."
+msgstr "The member records in the export are damaged and were not taken over."
+
+msgid "Mitglieder mit einer Anmeldung in der Kartei: {count}. Anmeldungen ziehen nicht mit um, verbinde sie auf dem Stammblatt neu oder mit einem Zugangslink."
+msgstr "Members with a login in the member records: {count}. Logins do not move along, connect them again on the master sheet or with an access link."
+
+msgid "Die Bankverbindungen der Mitglieder wurden nicht übernommen, weil auf dieser Installation DATA_ENCRYPTION_KEY fehlt."
+msgstr "The bank details of the members were not taken over, because DATA_ENCRYPTION_KEY is missing on this installation."
+
+msgid "Bankverbindungen, die schon im Export nicht lesbar waren: {count}. Bitte trage die IBAN neu ein."
+msgstr "Bank details that were already unreadable in the export: {count}. Please enter the IBAN again."
+
+msgid "Funktionen, deren eigene Rolle nicht mit umzieht: {names}. Lege die Rolle neu an und wähle sie bei der Funktion aus."
+msgstr "Functions whose custom role does not move along: {names}. Create the role again and choose it at the function."
+
+msgid "Instrumente der Mitglieder, die es hier nicht gibt: {names}."
+msgstr "Instruments of the members that do not exist here: {names}."
+
+msgid "Fotos, Urkunden oder Nachweise der Mitglieder, die fehlen oder nicht lesbar sind: {count}."
+msgstr "Photos, certificates or proofs of the members that are missing or cannot be read: {count}."
+
+msgid "Das Erstellen eines Zugangslinks"
+msgstr "Creating an access link"
+
+msgid "Das Löschen einer Person"
+msgstr "Deleting a person"
+
+msgid "Das Löschen personenbezogener Daten"
+msgstr "Erasing personal data"
+
+#: modules/mitglieder/templates/mitglieder/values.html:11
+msgid "Aus dem Namen ableiten"
+msgstr "Take it from the name"
+
+msgid "Mitglied ohne besondere Regel"
+msgstr "Member without a rule of its own"
+
+msgid "Danach richten sich Austritt, Löschfrist, Statistik und Ehrungen, nicht nach dem Namen."
+msgstr "Leaving, retention, statistics and honours go by this, not by the name."
+
+msgid "Bedeutung"
+msgstr "Meaning"
+
+msgid "Bedeutung (optional)"
+msgstr "Meaning (optional)"
+
+msgid "Aktives Mitglied"
+msgstr "Active member"
+
+msgid "Förderndes oder passives Mitglied"
+msgstr "Supporting or passive member"
+
+msgid "Kein Mitglied: nur als Angehörige(r) in der Kartei"
+msgstr "No member: only in the card index as a relative"
+
+msgid "Kein Mitglied: hilft aus"
+msgstr "No member: helps out"
+
+msgid "Kein Mitglied: Gast"
+msgstr "No member: guest"
+
+msgid "Ausgetreten"
+msgstr "Left"
+
+msgid "Verstorben"
+msgstr "Deceased"
+
+msgid "Nur ein Status hat eine Bedeutung."
+msgstr "Only a status has a meaning."

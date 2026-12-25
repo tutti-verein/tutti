@@ -1,0 +1,57 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a delivery of drinks (#1005, drink_routes._render_delivery): the day and how many containers of each article
+   came, a row per article for typing down the delivery note on a phone. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Lieferung bearbeiten") if delivery else _("Neue Lieferung") %}
+{% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block content %}
+{{ back_link(back, _("Getränke")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Lieferung bearbeiten") if delivery else _("Neue Lieferung") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{{ refusals(errors, besides=("outdated",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="version" value="{{ values.version }}">
+  {% include "organisation/_outdated.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Lieferschein") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="day">{{ _("Geliefert am") }}</label>
+        <input {{ field_attrs(errors, "delivered_on") }} type="date" id="day" name="day" value="{{ values.day }}" required>
+        {{ field_error(errors, "delivered_on") }}
+      </div>
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="note">{{ _("Notiz") }}</label>
+        <input {{ field_attrs(errors, "note") }} id="note" name="note" value="{{ values.note }}" maxlength="{{ max_note }}" placeholder="{{ _("z. B. Nummer des Lieferscheins") }}">
+        {{ field_error(errors, "note") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Gelieferte Gebinde") }}</legend>
+    <p class="nw-muted">{{ _("Trage ein, wie viele Fässer, Kisten oder Flaschen gekommen sind. Was nicht dabei war, bleibt leer.") }}</p>
+    {% for article, quantity in rows %}
+    {% set field = "quantity_" ~ article.id %}
+    <div class="nw-drink-row">
+      <label for="quantity-{{ article.id }}">{{ article.name }} <small class="d-block nw-muted">{{ _("%(container)s mit %(portions)s Portionen", container=container_labels[article.container], portions=number(article.portions)) }}</small></label>
+      <input type="hidden" name="article" value="{{ article.id }}">
+      <input {{ field_attrs(errors, field) }} id="quantity-{{ article.id }}" name="quantity" value="{{ quantity }}" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="0">
+      {{ field_error(errors, field) }}
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

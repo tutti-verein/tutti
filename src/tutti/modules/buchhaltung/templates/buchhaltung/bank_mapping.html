@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What the columns of a CSV file mean (#696; mapping_page in bank_routes.py), asked once per money account. Receives
+   ``money``, ``document`` (the kept file), ``headers`` (named columns), ``table_headers`` and ``sample`` (first rows),
+   ``mapping`` (bank_csv.CsvMapping, what the fields show), ``errors``, ``path`` and ``base``. #}
+{% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% macro column(name, label, help="", required=false, chosen=none) %}
+{% set value = mapping[name] if chosen is none else chosen %}
+<div class="col-12 col-md-6 col-lg-4">
+  <label class="form-label" for="mapping-{{ name }}">{{ label }}</label>
+  <select {{ field_attrs(errors, name, "form-select", help="mapping-" ~ name ~ "-help" if help else "") }} id="mapping-{{ name }}" name="{{ name }}"{% if required %} required{% endif %}>
+    <option value="">{{ _("Bitte wählen") if required else _("Nicht dabei") }}</option>
+    {% for header in headers %}<option value="{{ header }}"{% if header == value %} selected{% endif %}>{{ header }}</option>{% endfor %}
+  </select>
+  {{ field_error(errors, name) }}
+  {% if help %}<div class="form-text" id="mapping-{{ name }}-help">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/bank">{{ _("Bankabgleich") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Spalten zuordnen") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Spalten zuordnen") }}</h1>
+    <p>{{ _("Tutti kennt den Aufbau dieser Datei noch nicht. Sag einmal, was in welcher Spalte steht, „%(name)s“ merkt es sich für die nächsten Auszüge.", name=money.name) }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+<section class="mb-4" aria-labelledby="sample-heading">
+  <h2 class="fs-5" id="sample-heading">{{ _("Die ersten Zeilen von %(name)s", name=document.filename) }}</h2>
+  <div class="table-responsive nw-table" tabindex="0" role="region" aria-labelledby="sample-heading">
+    <table class="table mb-0 text-nowrap">
+      <thead><tr>{% for header in table_headers %}<th scope="col">{{ header or "–" }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in sample %}<tr>{% for cell in row %}<td>{{ cell|truncate(40) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+<form class="nw-form" method="post" action="{{ path }}" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="money" value="{{ money.id }}">
+  <input type="hidden" name="document" value="{{ document.id }}">
+  <fieldset class="nw-card">
+    <legend>{{ _("Das braucht es") }}</legend>
+    <div class="row g-3">
+      {{ column("booked_on", _("Datum der Buchung"), required=true) }}
+      {{ column("amount", _("Betrag mit Vorzeichen"), _("Oder stattdessen Eingang und Ausgang in zwei Spalten.")) }}
+      {{ column("amount_in", _("Eingang")) }}
+      {{ column("amount_out", _("Ausgang")) }}
+    </div>
+  </fieldset>
+  <fieldset class="nw-card">
+    <legend>{{ _("Das hilft beim Zuordnen") }}</legend>
+    <div class="row g-3">
+      {{ column("counterparty", _("Name der Gegenseite")) }}
+      {% for index in range(3) %}
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="mapping-purpose-{{ index }}">{{ _("Verwendungszweck") if not index else _("Verwendungszweck, Teil %(number)s", number=index + 1) }}</label>
+        <select {{ field_attrs(errors if not index, "purpose", "form-select") }} id="mapping-purpose-{{ index }}" name="purpose">
+          <option value="">{{ _("Nicht dabei") }}</option>
+          {% for header in headers %}<option value="{{ header }}"{% if mapping.purpose|length > index and header == mapping.purpose[index] %} selected{% endif %}>{{ header }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors if not index, "purpose") }}
+      </div>
+      {% endfor %}
+      {{ column("iban", _("IBAN der Gegenseite")) }}
+      {{ column("reference", _("Eindeutige Nummer"), _("Zum Beispiel ein Transaktionscode. Damit erkennt Tutti einen Umsatz sicher wieder.")) }}
+      {{ column("booking_text", _("Umsatzart")) }}
+    </div>
+  </fieldset>
+  <fieldset class="nw-card">
+    <legend>{{ _("Weitere Spalten") }}</legend>
+    <div class="row g-3">
+      {{ column("value_date", _("Wertstellung")) }}
+      {{ column("balance", _("Kontostand nach dem Umsatz")) }}
+      {{ column("fee", _("Gebühr"), _("Nur, wenn sie im Betrag schon abgezogen ist.")) }}
+      {{ column("currency", _("Währung"), _("Umsätze in einer anderen Währung als Euro werden übersprungen.")) }}
+      {{ column("skip_column", _("Zeilen überspringen, wenn die Spalte"), chosen=mapping.skip[0][0] if mapping.skip else "") }}
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="mapping-skip-text">{{ _("diesen Text enthält") }}</label>
+        <input {{ field_attrs(errors, "skip_text", help="mapping-skip-help") }} id="mapping-skip-text" name="skip_text" maxlength="100" autocomplete="off" value="{{ mapping.skip[0][1] if mapping.skip else '' }}">
+        {{ field_error(errors, "skip_text") }}
+        <div class="form-text" id="mapping-skip-help">{{ _("Zum Beispiel „vorgemerkt“.") }}</div>
+      </div>
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/bank">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Merken und einlesen") }}</button>
+  </div>
+</form>
+{% endblock %}

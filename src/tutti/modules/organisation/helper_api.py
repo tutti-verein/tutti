@@ -23,7 +23,7 @@ A person, request or project of another group answers 404, a value that breaks a
 import json
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -37,9 +37,12 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import GroupContext
+from tutti.api.errors import refused_field
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.groups.routes import not_found
@@ -90,12 +93,14 @@ from tutti.modules.organisation.helpers import (
     is_stale,
     people,
     person_in_group,
+    person_project_count,
     person_projects,
     person_row,
     project_requests,
     projects_with_shifts,
     request_in_group,
     retention_years,
+    rows_of,
     set_circles,
     set_retention_years,
     shift_counts,
@@ -107,6 +112,7 @@ from tutti.modules.organisation.helpers import (
 from tutti.modules.organisation.register_link import active as register_active
 from tutti.modules.organisation.register_link import candidates as register_candidates
 from tutti.modules.organisation.register_link import link as link_register
+from tutti.modules.organisation.register_link import may_choose as may_choose_from_register
 from tutti.modules.organisation.register_link import suggestions as register_suggestions
 from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
@@ -115,12 +121,13 @@ from tutti.modules.organisation.service import (
     project_in_group,
 )
 from tutti.ratelimit import enforce
-from tutti.table_import import ImportFileError, parse_table, read_upload
+from tutti.table_import import MAX_PLAN_LENGTH, ImportFileError, parse_table, read_upload
+from tutti.value_lists import MAX_LENGTH
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class HelperOut(BaseModel):
+class HelperOut(ResponseModel):
     """A person of the card index with phone, email and note."""
 
     id: uuid.UUID
@@ -141,12 +148,19 @@ class HelperOut(BaseModel):
         "the module Mitgliederverwaltung is off; name, phone and email then come from there"
     )
     last_asked: date | None = Field(description="Day of the latest request, `null` without one")
-    stale: bool = Field(description="Not asked for longer than the retention years of the group")
+    stale: bool = Field(
+        description="Neither asked nor in a shift, duty or list to bring for longer than the "
+        "retention years of the group"
+    )
     created_at: datetime
     updated_at: datetime
 
 
-class HelperInput(BaseModel):
+class HelperPage(PageOut[HelperOut]):
+    """One page of the card index of helpers."""
+
+
+class HelperInput(RequestModel):
     """A new person of the card index."""
 
     last_name: str = Field(min_length=1, max_length=MAX_PERSON_NAME)
@@ -159,34 +173,34 @@ class HelperInput(BaseModel):
     archived: bool = False
 
 
-class HelperPatch(BaseModel):
+class HelperPatch(RequestModel):
     """Changes to a person; only the fields sent change."""
 
-    last_name: str | None = Field(None, min_length=1, max_length=MAX_PERSON_NAME)
+    last_name: Omittable[str] = Field(None, min_length=1, max_length=MAX_PERSON_NAME)
     first_name: str | None = Field(None, max_length=MAX_PERSON_NAME)
     phone: str | None = Field(None, max_length=MAX_PHONE)
     email: str | None = Field(None, max_length=MAX_EMAIL)
     circle: str | None = Field(None, max_length=MAX_NAME)
     affiliation: str | None = Field(None, max_length=MAX_NAME)
     note: str | None = Field(None, max_length=MAX_DESCRIPTION)
-    archived: bool | None = None
+    archived: Omittable[bool] = None
 
 
-class MembersInput(BaseModel):
+class MembersInput(RequestModel):
     """Members taken into the card index."""
 
     membership_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     circle: str | None = Field(None, max_length=MAX_NAME, description="Circle of all of them")
 
 
-class RegisterInput(BaseModel):
+class RegisterInput(RequestModel):
     """Register people taken into the card index."""
 
     register_person_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     circle: str | None = Field(None, max_length=MAX_NAME, description="Circle of all of them")
 
 
-class RegisterLinkInput(BaseModel):
+class RegisterLinkInput(RequestModel):
     """The register person a helper is linked to."""
 
     register_person_id: uuid.UUID | None = Field(
@@ -194,14 +208,14 @@ class RegisterLinkInput(BaseModel):
     )
 
 
-class RegisterCandidateOut(BaseModel):
+class RegisterCandidateOut(ResponseModel):
     """A person of the member register that is not in the card index."""
 
     register_person_id: uuid.UUID
     name: str
 
 
-class RegisterMatchOut(BaseModel):
+class RegisterMatchOut(ResponseModel):
     """A helper without a link whose name matches exactly one register person."""
 
     helper_id: uuid.UUID
@@ -209,32 +223,34 @@ class RegisterMatchOut(BaseModel):
     name: str = Field(description="Name in the register")
 
 
-class RegisterCandidatesOut(BaseModel):
+class RegisterCandidatesOut(ResponseModel):
     """People to take over from the register and helpers that can be linked."""
 
     people: list[RegisterCandidateOut]
     matches: list[RegisterMatchOut]
 
 
-class HelperSettingsOut(BaseModel):
+class HelperSettingsOut(ResponseModel):
     """Settings of the card index of a group."""
 
     circles: list[str] = Field(
         description="Circles in their order, preset `Aktiv`, `Passiv`, `Extern`"
     )
-    retention_years: int = Field(description="Years without a request until the deletion hint")
+    retention_years: int = Field(
+        description="Years without a request, shift, duty or pledge until the deletion hint"
+    )
 
 
-class HelperSettingsPatch(BaseModel):
+class HelperSettingsPatch(RequestModel):
     """Changed settings; only the fields sent change."""
 
-    circles: list[str] | None = Field(
+    circles: Omittable[list[Annotated[str, Shown(max_length=MAX_LENGTH)]]] = Field(
         None, max_length=100, description="Empty brings back the preset"
     )
-    retention_years: int | None = Field(None, ge=1, le=MAX_RETENTION_YEARS)
+    retention_years: Omittable[int] = Field(None, ge=1, le=MAX_RETENTION_YEARS)
 
 
-class HelperProjectOut(BaseModel):
+class HelperProjectOut(ResponseModel):
     """A project a person was asked for, with the answer."""
 
     project_id: uuid.UUID
@@ -249,7 +265,11 @@ class HelperProjectOut(BaseModel):
     )
 
 
-class HelperRequestOut(BaseModel):
+class HelperProjectPage(PageOut[HelperProjectOut]):
+    """One page of the projects a person was asked for (#1275)."""
+
+
+class HelperRequestOut(ResponseModel):
     """A request of a person for a project."""
 
     id: uuid.UUID
@@ -281,17 +301,17 @@ class HelperRequestOut(BaseModel):
     updated_at: datetime
 
 
-class HelperRequestInput(BaseModel):
+class HelperRequestInput(RequestModel):
     """People put on the request list of a project."""
 
     person_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
     status: RequestStatus = RequestStatus.OPEN
 
 
-class HelperRequestPatch(BaseModel):
+class HelperRequestPatch(RequestModel):
     """Changes to a request; only the fields sent change."""
 
-    status: RequestStatus | None = None
+    status: Omittable[RequestStatus] = None
     requested_by_membership_id: uuid.UUID | None = None
     requested_on: date | None = None
     shifts: int | None = Field(None, ge=0, le=MAX_SHIFTS)
@@ -299,7 +319,7 @@ class HelperRequestPatch(BaseModel):
     note: str | None = Field(None, max_length=MAX_DESCRIPTION)
 
 
-class TakeOverOut(BaseModel):
+class TakeOverOut(ResponseModel):
     """Result of taking over last year's list."""
 
     added: int = Field(description="Requests added")
@@ -446,6 +466,7 @@ HelperRequestByPath = Annotated[PlanningRequest, Depends(get_helper_request)]
 def list_helpers(
     ctx: ApiOrganisationHelpersAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[
         str, Query(max_length=200, description="Search in name, affiliation, phone, email")
     ] = "",
@@ -453,21 +474,23 @@ def list_helpers(
     affiliation: Annotated[str, Query(max_length=200, description="Only this affiliation")] = "",
     archived: Annotated[bool, Query(description="Archived people instead of active ones")] = False,
     stale: Annotated[bool, Query(description="Only people suggested for deletion")] = False,
-) -> list[HelperOut]:
+) -> HelperPage:
     """Lists the card index of the group by last name.
 
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: Search text.
     :param circle: Only this circle.
     :param affiliation: Only this affiliation.
     :param archived: Archived people instead of active ones.
-    :param stale: Only people not asked for longer than the retention years.
+    :param stale: Only people neither asked nor planned in for longer than the retention years.
     :return: The people.
     """
     rows = people(db, ctx.group, PeopleFilter(q, circle, affiliation, archived, stale))
     since = stale_since(db, ctx.group)
-    return [helper_out(row, since) for row in sorted(rows, key=lambda row: row.sort_key)]
+    ordered = sorted(rows, key=lambda row: (row.sort_key, row.person.id))
+    return HelperPage(**paging.cut(ordered, lambda row: helper_out(row, since)))
 
 
 @router.post("/helpers", status_code=status.HTTP_201_CREATED)
@@ -489,11 +512,11 @@ def create_helper(body: HelperInput, ctx: ApiOrganisationHelpersAccess, db: DbSe
     return helper_out(person_row(db, ctx.group, person), stale_since(db, ctx.group))
 
 
-class HelperImportRow(BaseModel):
+class HelperImportRow(ResponseModel):
     """What happens with one row of the list."""
 
     row: int = Field(description="Row number as in a spreadsheet, the header is row 1")
-    action: str = Field(
+    action: Literal["create", "existing", "skip", "error"] = Field(
         description="`create` (new person), `existing` (already in the card index), `skip` "
         "(no name, or repeated in the list) or `error`"
     )
@@ -503,7 +526,7 @@ class HelperImportRow(BaseModel):
     person_id: uuid.UUID | None = Field(None, description="The person for `existing`")
 
 
-class HelperImportResult(BaseModel):
+class HelperImportResult(ResponseModel):
     """Report of the check and, after a real run, what was written."""
 
     headers: list[str]
@@ -527,7 +550,8 @@ def import_helpers(
     mapping: Annotated[
         str,
         Form(
-            description=f"JSON: field to column index or header name; fields: {list(IMPORT_FIELDS)}"
+            max_length=MAX_PLAN_LENGTH,
+            description=f"JSON: field to column index or header; fields: {list(IMPORT_FIELDS)}",
         ),
     ] = "",
     project_id: Annotated[
@@ -548,7 +572,7 @@ def import_helpers(
     :param project_id: Optional project of the group for the answer column.
     :param dry_run: ``true`` (default) only reports.
     :return: The report.
-    :raises HTTPException: 400 for an unreadable file or mapping, 404 for a project of another
+    :raises HTTPException: 422 for an unreadable file or mapping, 404 for a project of another
         group, 422 when no name column is mapped or a real run would change nothing, 429 above the
         limit ``upload``.
     """
@@ -559,6 +583,9 @@ def import_helpers(
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     try:
         table = parse_table(file.filename or "", read_upload(request, file))
+    except ImportFileError as error:
+        raise refused_field("file", str(error)) from error
+    try:
         if mapping.strip():
             raw = json.loads(mapping)
             if not isinstance(raw, dict):
@@ -567,11 +594,9 @@ def import_helpers(
         else:
             columns = suggest_mapping(table.headers)
     except json.JSONDecodeError as error:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, _("Die Zuordnung ist kein JSON.")
-        ) from error
+        raise refused_field("mapping", _("Die Zuordnung ist kein JSON.")) from error
     except ImportFileError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refused_field("mapping", str(error)) from error
     try:
         report = analyze(db, ctx.group, table, columns, project)
         outcome = None if dry_run else import_report(db, ctx.group, report)
@@ -625,7 +650,19 @@ def add_helpers_from_members(
         raise unprocessable(error) from None
     db.commit()
     since = stale_since(db, ctx.group)
-    return [helper_out(person_row(db, ctx.group, person), since) for person in created]
+    return [helper_out(row, since) for row in rows_of(db, ctx.group, created)]
+
+
+def _require_register(ctx: GroupContext) -> None:
+    """Refuses to show or use the names of the member register without the right to read it (#1113).
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :raises HTTPException: 404 while the module is off, 403 without ``mitglieder.lesen``.
+    """
+    if not register_active(ctx.group):
+        raise not_found()
+    if not may_choose_from_register(ctx):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
 
 
 @router.get("/helpers/register-candidates")
@@ -639,10 +676,9 @@ def list_register_candidates(
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session of the request.
     :return: People and matches; 404 while the module Mitgliederverwaltung is off.
-    :raises HTTPException: 404 while the module is off.
+    :raises HTTPException: 403 without ``mitglieder.lesen``, 404 while the module is off.
     """
-    if not register_active(ctx.group):
-        raise not_found()
+    _require_register(ctx)
     return RegisterCandidatesOut(
         people=[
             RegisterCandidateOut(register_person_id=key, name=name)
@@ -667,19 +703,18 @@ def add_helpers_from_register(
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session of the request.
     :return: The new people.
-    :raises HTTPException: 404 while the module is off, 422 for a person of another club or an
-        unknown circle.
+    :raises HTTPException: 403 without ``mitglieder.lesen``, 404 while the module is off, 422 for
+        a person of another club or one who left, or an unknown circle.
     """
-    if not register_active(ctx.group):
-        raise not_found()
+    _require_register(ctx)
     try:
         created = add_register_people(db, ctx.group, body.register_person_ids, body.circle)
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, {"register_person_id": "register_person_ids"}) from None
     db.commit()
     since = stale_since(db, ctx.group)
-    return [helper_out(person_row(db, ctx.group, person), since) for person in created]
+    return [helper_out(row, since) for row in rows_of(db, ctx.group, created)]
 
 
 @router.put("/helpers/{helper_id}/register-person")
@@ -696,11 +731,14 @@ def set_helper_register_person(
     :param db: Database session of the request.
     :param person: Person from the path.
     :return: The person.
-    :raises HTTPException: 404 while the module is off, 422 for a person of another club or one
-        that is a helper already.
+    :raises HTTPException: 403 for a new link without ``mitglieder.lesen``, 404 while the module
+        is off, 422 for a person of another club, one who left or one that is a helper already.
     """
     if not register_active(ctx.group):
         raise not_found()
+    # Sending the link they have already chooses nobody, as in the form of the page
+    if body.register_person_id not in (None, person.register_person_id):
+        _require_register(ctx)
     try:
         link_register(db, ctx.group, person, body.register_person_id)
     except PlanningError as error:
@@ -785,12 +823,6 @@ def update_helper(
     :raises HTTPException: 422 for a value that breaks a rule or an emptied last name.
     """
     sent = body.model_fields_set
-    for required in ("last_name", "archived"):
-        if required in sent and getattr(body, required) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {name} braucht einen Wert.").format(name=required),
-            )
     fields = (
         "last_name",
         "first_name",
@@ -831,27 +863,31 @@ def delete_helper(
 
 @router.get("/helpers/{helper_id}/requests")
 def list_helper_projects(
-    ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath
-) -> list[HelperProjectOut]:
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath, paging: Paging
+) -> HelperProjectPage:
     """Lists the projects a person was asked for, newest first.
 
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session of the request.
     :param person: Person from the path.
-    :return: Project and answer per project.
+    :param paging: Wanted page.
+    :return: The page, project and answer per project.
     """
-    return [
-        HelperProjectOut(
-            project_id=row.project.id,
-            project_name=row.project.name,
-            event_starts_on=row.project.event_starts_on,
-            request_id=row.request.id,
-            status=row.request.status,
-            shifts=row.request.shifts,
-            shifts_planned=row.shifts_planned,
+    return HelperProjectPage(
+        **paging.of(
+            person_projects(db, person, offset=paging.offset, limit=paging.per_page),
+            person_project_count(db, person),
+            lambda row: HelperProjectOut(
+                project_id=row.project.id,
+                project_name=row.project.name,
+                event_starts_on=row.project.event_starts_on,
+                request_id=row.request.id,
+                status=row.request.status,
+                shifts=row.request.shifts,
+                shifts_planned=row.shifts_planned,
+            ),
         )
-        for row in person_projects(db, person)
-    ]
+    )
 
 
 # --- Requests of a project ------------------------------------------------------------------
@@ -955,7 +991,7 @@ def export_helper_requests(
     db: DbSession,
     project: ProjectByPath,
     file_format: Annotated[
-        str, Query(alias="format", pattern="^(xlsx|csv)$", description="`xlsx` or `csv`")
+        Literal["xlsx", "csv"], Query(alias="format", description="`xlsx` or `csv`")
     ] = "xlsx",
 ) -> Response:
     """Downloads the request list of a project as Excel or CSV file.
@@ -1013,10 +1049,6 @@ def update_helper_request(
     :raises HTTPException: 422 for a value that breaks a rule or an emptied status.
     """
     sent = body.model_fields_set
-    if "status" in sent and body.status is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Feld status braucht einen Wert.")
-        )
     fields = ("status", "requested_by_membership_id", "requested_on", "shifts", "wishes", "note")
     values = RequestValues(
         **{name: getattr(body if name in sent else item, name) for name in fields}
@@ -1050,22 +1082,30 @@ def delete_helper_request(
 def list_helper_request_events(
     ctx: ApiOrganisationHelpersAccess,
     db: DbSession,
+    paging: Paging,
     item: HelperRequestByPath,
     event: Annotated[str | None, Query(max_length=32, description="Only this event")] = None,
-    page: Annotated[int, Query(ge=1, le=10000)] = 1,
 ) -> EventPageOut:
-    """Returns the history of a request, newest first, 25 events per page.
+    """Returns the history of a request, newest first.
 
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param item: Request from the path.
     :param event: Only this event.
-    :param page: Page from 1; beyond the last the last is returned.
     :return: The page.
     """
     kind = history_kind_for(ctx, REQUEST_KIND)
-    page_data = events_page(db, ctx.group.id, kind.key, item.id, event=event, page=page)
-    return event_page_out(page_data, kind, may_see_recipients(ctx, kind))
+    page_data = events_page(
+        db,
+        ctx.group.id,
+        kind.key,
+        item.id,
+        event=event,
+        page=paging.page,
+        page_size=paging.per_page,
+    )
+    return event_page_out(page_data, paging, kind, may_see_recipients(ctx, kind))
 
 
 @router.post("/helper-requests/{helper_request_id}/events", status_code=status.HTTP_201_CREATED)
@@ -1087,7 +1127,7 @@ def add_helper_request_correction(
     kind = history_kind_for(ctx, REQUEST_KIND, write=True)
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
+        raise refused_field("note", _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, item.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))

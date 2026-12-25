@@ -5,6 +5,9 @@ The memo goes on the page only for a keeper, a person of another club answers 40
 a real PDF that carries the name. All people are invented, no test calls ``today()`` at import.
 """
 
+from dataclasses import replace
+from datetime import date
+
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
@@ -12,11 +15,13 @@ from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in
+from tutti import i18n
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
 from tutti.models import Group, RegisterContact, RegisterPerson, Role
 from tutti.models.register import ContactKind, Sharing
 from tutti.modules import switch_modules
+from tutti.modules.mitglieder.active_years import ActiveYears
 from tutti.modules.mitglieder.people import person_sheet
 from tutti.modules.mitglieder.person_pdf import page_for
 
@@ -86,6 +91,29 @@ def test_memo_only_for_keepers_and_no_bank_data(db_session: Session, group: Grou
     assert "Geheime Notiz" not in repr(plain)
     assert "Geheime Notiz" in repr(keeper)
     assert not any("IBAN" in title or "Bank" in title for title, _facts in keeper.sections)
+
+
+@pytest.mark.parametrize(
+    ("language", "active"),
+    [("de", "seit 01.07.2014, 12,5 Jahre"), ("en", "since Jul 1, 2014, 12.5 years")],
+)
+def test_the_active_years_follow_the_language(
+    db_session: Session, group: Group, language: i18n.Language, active: str
+) -> None:
+    """The years stand on the page with the decimal sign of the language (#1103)."""
+    found = person(db_session, group, "Muster", "1")
+    sheet = replace(
+        person_sheet(db_session, group.account_id, found.id),
+        active_years=ActiveYears(since=date(2014, 7, 1), total_days=4566),
+    )
+
+    token = i18n.set_language(language)
+    try:
+        page = page_for(sheet, with_memo=False)
+    finally:
+        i18n.reset_language(token)
+
+    assert active in repr(page)
 
 
 def test_pdf_routes_send_pdfs_and_hide_other_clubs(

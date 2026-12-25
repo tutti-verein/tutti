@@ -38,6 +38,8 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import to_local
 from tutti.config import Settings
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.i18n import _, _l, format_day, format_number
 from tutti.models import (
     AttachmentKind,
@@ -132,6 +134,8 @@ UNSET = Unset.UNSET
 
 class FeedbackConflictError(PlanningError):
     """The ``client_id`` of a new entry already names an entry of another project or author."""
+
+    api_code = "client_id_taken"
 
 
 # --- Rights per project -----------------------------------------------------------------------
@@ -570,6 +574,7 @@ def create_feedback(
     if noted_at is not None:
         if noted_at.tzinfo is None:
             raise PlanningError(_("Der Zeitpunkt braucht eine Zeitzone."), "noted_at")
+        check_days(PlanningError, noted_at=noted_at)
         # A clock of a phone a few minutes ahead is no reason to refuse an entry
         moment = min(noted_at, moment)
     entry = PlanningFeedback(
@@ -679,7 +684,7 @@ def add_feedback_photo(
     :param settings: Settings naming the file store and the quota.
     :param project: The project of the entry.
     :param entry: The entry; the caller checked ``may_change``.
-    :param content: Uploaded bytes (``documents.read_upload``).
+    :param content: Uploaded bytes (``attachment_files.read_upload``).
     :param filename: Name of the upload.
     :param user: Who uploads it.
     :return: The new document.
@@ -720,13 +725,16 @@ def merge_feedback(
         left to merge.
     """
     if target.merged_into_id is not None:
-        raise PlanningError(_("Dieser Eintrag ist schon mit einem anderen zusammengeführt."))
+        raise coded(
+            PlanningError(_("Dieser Eintrag ist schon mit einem anderen zusammengeführt.")),
+            "already_done",
+        )
     moved = [each for each in others if each.id != target.id]
     if not moved:
-        raise PlanningError(_("Bitte mindestens zwei Einträge wählen."))
+        raise PlanningError(_("Bitte mindestens zwei Einträge wählen."), "ids")
     for each in moved:
         if each.project_id != target.project_id:
-            raise PlanningError(_("Diese Auswahl gehört nicht zum Projekt."))
+            raise PlanningError(_("Diese Auswahl gehört nicht zum Projekt."), "ids")
     for each in moved:
         for child in db.scalars(
             select(PlanningFeedback).where(PlanningFeedback.merged_into_id == each.id)
@@ -1324,7 +1332,10 @@ def _check_ready(entry: PlanningFeedback) -> None:
     :raises PlanningError: when it was merged into another or its status is not "übernehmen".
     """
     if entry.merged_into_id is not None:
-        raise PlanningError(_("Dieser Eintrag ist mit einem anderen zusammengeführt."), "status")
+        raise coded(
+            PlanningError(_("Dieser Eintrag ist mit einem anderen zusammengeführt."), "status"),
+            "conflict",
+        )
     if entry.status != FeedbackStatus.ADOPT:
         raise PlanningError(
             _("Nur Einträge mit dem Status „Übernehmen“ lassen sich in die Vorlage übernehmen."),

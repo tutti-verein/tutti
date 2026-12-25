@@ -10,17 +10,22 @@ Two calls, so the second works with JSON only and the MCP server reaches it thro
   ``dry_run`` is on by default, so a client always sees what would change first.
 
 The ``source`` is checked again like a file, a client may change it but cannot get past the
-checks. Errors in file, source, library, setlist or decision are 400 with a German ``detail``.
+checks. Errors in file, source, library, setlist or decision are 422 with a German ``detail``.
 """
 
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, File, Request, UploadFile, status
+from pydantic import Field
 
+from tutti.api.errors import refusal, refused_field
+from tutti.api.models import OptionalText, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
+from tutti.forscore.fields import MAX_DURATION_SECONDS, MAX_LIST_ENTRIES, MAX_TEMPO_BPM
 from tutti.forscore.metadata import MAX_TEXT_LENGTH
+from tutti.input_limits import MAX_TOKEN_LENGTH
+from tutti.models import SetlistEntryKind
 from tutti.modules.noten.access import ApiWriteAccess
 from tutti.modules.noten.forscore_sync.service import (
     FIELDS,
@@ -48,27 +53,32 @@ router = APIRouter(prefix="/api/v1/g/{slug}/forscore-sync", tags=["noten"])
 Text = Annotated[str, Field(max_length=MAX_TEXT_LENGTH)]
 
 
-class ForscoreFile(BaseModel):
-    """What forScore knows about one PDF; checked again when sent back."""
+Texts = Annotated[list[Text], Shown(max_items=MAX_LIST_ENTRIES)]
+
+
+class ForscoreFile(RequestModel):
+    """What forScore knows about one PDF; a value outside its range is left out when sent back."""
 
     file_path: Text = Field(description="Name of the PDF in forScore; setlist lines refer to it")
     title: Text = Field(description="Title as in forScore, often with the part")
     composer: Text | None = None
     arranger: Text | None = None
     genre: Text | None = None
-    tags: list[Text] = Field(default=[], description="Keywords")
-    labels: list[Text] = Field(default=[], description="Labels, usually the instrument")
-    libraries: list[Text] = Field(default=[], description="forScore libraries of the PDF")
-    difficulty: int | None = Field(default=None, description="1 (easy) to 3 (hard)")
-    duration_seconds: int | None = None
-    tempo_bpm: int | None = None
+    tags: Texts = Field(default=[], description="Keywords")
+    labels: Texts = Field(default=[], description="Labels, usually the instrument")
+    libraries: Texts = Field(default=[], description="forScore libraries of the PDF")
+    difficulty: Annotated[int, Shown(minimum=1, maximum=3)] | None = Field(
+        default=None, description="1 (easy) to 3 (hard)"
+    )
+    duration_seconds: Annotated[int, Shown(minimum=1, maximum=MAX_DURATION_SECONDS)] | None = None
+    tempo_bpm: Annotated[int, Shown(minimum=1, maximum=MAX_TEMPO_BPM)] | None = None
     time_signature: str | None = Field(default=None, max_length=5, examples=["6/8"])
     musical_key: str | None = Field(
         default=None, max_length=4, description="Key as code, e.g. `Eb`, `F#m`"
     )
 
 
-class ForscoreSetlistItem(BaseModel):
+class ForscoreSetlistItem(RequestModel):
     """One line of a forScore setlist."""
 
     title: Text
@@ -78,7 +88,7 @@ class ForscoreSetlistItem(BaseModel):
     heading: bool = Field(default=False, description="`true` for a separator")
 
 
-class ForscoreSetlist(BaseModel):
+class ForscoreSetlist(RequestModel):
     """A forScore setlist."""
 
     name: Text
@@ -86,7 +96,7 @@ class ForscoreSetlist(BaseModel):
     items: list[ForscoreSetlistItem] = Field(max_length=MAX_ITEMS)
 
 
-class ForscoreSource(BaseModel):
+class ForscoreSource(RequestModel):
     """Content of a forScore file, as ``…/read`` answers it."""
 
     kind: Literal["backup", "setlist"]
@@ -94,14 +104,14 @@ class ForscoreSource(BaseModel):
     setlists: list[ForscoreSetlist] = Field(max_length=MAX_SETLISTS)
 
 
-class LibraryOut(BaseModel):
+class LibraryOut(ResponseModel):
     """A forScore library in the file."""
 
     name: str
     files: int = Field(description="PDFs in it")
 
 
-class SourceRead(BaseModel):
+class SourceRead(ResponseModel):
     """Answer of ``…/read``."""
 
     source: ForscoreSource
@@ -114,36 +124,58 @@ class SourceRead(BaseModel):
     )
 
 
-class WorkDecision(BaseModel):
+class WorkDecision(RequestModel):
     """Decision for one work. Leave out ``score_set_id`` to keep the automatic hit."""
 
     score_set_id: uuid.UUID | None = Field(
         default=None, description="Score set of the group the work is; null for none"
     )
-    take: list[str] = Field(
-        default=[],
-        description=f"Fields whose forScore value replaces a differing one: {list(FIELDS)}",
-    )
+    take: Annotated[
+        list[Annotated[str, Shown(one_of=lambda: FIELDS)]], Shown(max_items=len(FIELDS))
+    ] = Field(default=[], description="Fields whose forScore value replaces a differing one")
 
 
-class SyncRequest(BaseModel):
+# By the id of the score set, a fingerprint of each value of its piece by the name of the field
+SeenValues = Annotated[
+    dict[
+        uuid.UUID,
+        Annotated[
+            dict[str, Annotated[str, Shown(max_length=MAX_TOKEN_LENGTH)]],
+            Shown(max_items=len(FIELDS)),
+        ],
+    ],
+    Shown(max_items=MAX_FILES),
+]
+
+
+class SyncRequest(RequestModel):
     """Source from ``…/read`` with what to compare and to write."""
 
     source: ForscoreSource
-    library: str | None = Field(default=None, description="Library whose PDFs count, null for all")
-    setlists: list[int] = Field(
+    library: Annotated[str, Shown(max_length=MAX_TEXT_LENGTH)] | None = Field(
+        default=None, description="Library whose PDFs count, null for all"
+    )
+    setlists: list[Annotated[int, Shown(minimum=0, maximum=MAX_SETLISTS - 1)]] = Field(
         default=[], max_length=MAX_SETLISTS, description="Indexes of the setlists to create"
     )
     decisions: dict[str, WorkDecision] = Field(
-        default={}, description="Decisions by work `key` from a previous report"
+        default={},
+        max_length=MAX_FILES,
+        description="Decisions by work `key` from a previous report",
     )
     prefer_forscore: bool = Field(
         default=False, description="Take forScore's value for every differing field"
     )
+    seen: SeenValues | None = Field(
+        default=None,
+        description="`seen` of the report the decisions were made from: a value somebody changed "
+        "since is kept and marked `changed`, also with `take` or `prefer_forscore`; without it "
+        "the values stored now count",
+    )
     dry_run: bool = Field(default=True, description="`true` (default) only reports")
 
 
-class CandidateOut(BaseModel):
+class CandidateOut(ResponseModel):
     """A score set that may be the work."""
 
     score_set_id: uuid.UUID
@@ -153,17 +185,22 @@ class CandidateOut(BaseModel):
     similarity: int = Field(description="0 to 100")
 
 
-class ChangeOut(BaseModel):
+class ChangeOut(ResponseModel):
     """A field forScore has a value for."""
 
     field: str
     label: str
-    tutti: str = Field(description="Value in Tutti as shown, empty when none")
+    tutti: OptionalText = Field(description="Value in Tutti as shown, `null` when none")
     forscore: str = Field(description="forScore's value as shown")
-    action: str = Field(description="`fill` (empty field), `keep` (Tutti's value) or `take`")
+    action: Literal["fill", "keep", "take"] = Field(
+        description="`fill` (empty field), `keep` (Tutti's value) or `take`"
+    )
+    changed: bool = Field(
+        description="Whether the value in Tutti is another one than in `seen` and was kept for that"
+    )
 
 
-class WorkOut(BaseModel):
+class WorkOut(ResponseModel):
     """A piece of the file with all its PDFs."""
 
     key: str = Field(description="Stable id for `decisions`")
@@ -171,7 +208,9 @@ class WorkOut(BaseModel):
     composer: str | None
     parts: list[str]
     files: int
-    status: str = Field(description="`matched`, `uncertain` (candidates, none chosen), `missing`")
+    status: Literal["matched", "uncertain", "missing"] = Field(
+        description="`matched`, `uncertain` (candidates, none chosen), `missing`"
+    )
     sure: bool = Field(description="Whether the best candidate is a clear hit")
     score_set_id: uuid.UUID | None
     candidates: list[CandidateOut]
@@ -182,16 +221,16 @@ class WorkOut(BaseModel):
     )
 
 
-class PlanLineOut(BaseModel):
+class PlanLineOut(ResponseModel):
     """A line of a draft setlist."""
 
-    kind: str = Field(description="`piece` or `heading`")
+    kind: SetlistEntryKind = Field(description="`piece` or `heading`")
     text: str = Field(description="Heading or hint; for a piece the title of the work")
     score_set_id: uuid.UUID | None
     work_key: str | None
 
 
-class SetlistPlanOut(BaseModel):
+class SetlistPlanOut(ResponseModel):
     """A setlist of the file as it is created."""
 
     index: int
@@ -199,7 +238,7 @@ class SetlistPlanOut(BaseModel):
     lines: list[PlanLineOut]
 
 
-class SyncResultOut(BaseModel):
+class SyncResultOut(ResponseModel):
     """Report and, after a real run, what was written."""
 
     library: str | None
@@ -211,6 +250,10 @@ class SyncResultOut(BaseModel):
     fields: int = Field(description="Values that are written (or were, without `dry_run`)")
     pieces_changed: int = Field(description="Pieces that got values, 0 for a dry run")
     created_setlist_ids: list[uuid.UUID] = Field(description="Draft setlists, empty for a dry run")
+    seen: SeenValues = Field(
+        description="State of the matched score sets this report is about; send it back unchanged "
+        "to keep what somebody changes until then"
+    )
 
 
 @router.post("/read")
@@ -223,7 +266,7 @@ def read_file(
     :param ctx: Group context, ``noten.schreiben``.
     :param file: The file; PDFs of an export are dropped, nothing is stored.
     :return: The content with a suggested library and setlists.
-    :raises HTTPException: 400 for files that are no forScore file or too large, 429 when the
+    :raises HTTPException: 422 for files that are no forScore file or too large, 429 when the
         user used up the limit ``upload``.
     """
     enforce(request, "upload", str(ctx.user.id))
@@ -231,7 +274,8 @@ def read_file(
     try:
         source = read_source(file.filename or "", read_upload(request, file), limit)
     except (ImportFileError, SyncFileError) as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        # Whatever is wrong with the content, the file is all that was sent
+        raise refused_field("file", str(error)) from error
     selection = default_selection(source, ctx.group.name)
     return SourceRead(
         source=ForscoreSource.model_validate(source.to_json()),
@@ -249,14 +293,15 @@ def run_sync(
 
     Empty fields of matched pieces are filled, differing values only for fields in ``take``
     (or all with ``prefer_forscore``); the chosen setlists become draft setlists. Works without
-    a score set are reported and left alone.
+    a score set are reported and left alone. With the `seen` of an earlier report nothing somebody
+    changed since is replaced (#1304).
 
     :param request: Current request.
     :param ctx: Group context, ``noten.schreiben``.
     :param db: Database session of the request.
     :param body: Source, selection, decisions.
     :return: The report.
-    :raises HTTPException: 400 for a broken source, a library or setlist the file lacks or a
+    :raises HTTPException: 422 for a broken source, a library or setlist the file lacks or a
         score set of another group, 429 when the user used up the limit ``upload``.
     """
     enforce(request, "upload", str(ctx.user.id))
@@ -271,9 +316,18 @@ def run_sync(
     try:
         source = Source.from_json(body.source.model_dump())
         selection = check_selection(source, Selection(body.library, tuple(body.setlists)))
-        report = analyze(db, ctx.group, source, selection, decisions, body.prefer_forscore)
+        report = analyze(
+            db,
+            ctx.group,
+            source,
+            selection,
+            decisions,
+            body.prefer_forscore,
+            for_writing=not body.dry_run,
+            seen=body.seen,
+        )
     except SyncFileError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     pieces, created = 0, []
     if not body.dry_run:
         result = apply_sync(db, ctx.group, report)
@@ -335,6 +389,7 @@ def result_out(report: Report, pieces: int, created: list[uuid.UUID]) -> SyncRes
                         tutti=c.current,
                         forscore=c.forscore,
                         action=c.action,
+                        changed=c.changed,
                     )
                     for c in work.changes
                 ],
@@ -348,4 +403,5 @@ def result_out(report: Report, pieces: int, created: list[uuid.UUID]) -> SyncRes
         fields=report.changed_fields,
         pieces_changed=pieces,
         created_setlist_ids=created,
+        seen=report.seen,
     )

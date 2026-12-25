@@ -34,8 +34,7 @@ from tutti.i18n import N_, _, _l, lazy_pgettext
 from tutti.loans.kinds import LoanKind, LoanObject, Stock, TermsScope
 from tutti.models import Group, InventoryItem, Loan, MaintenanceStatus, ShareLevel
 from tutti.modules.inventar.access import ISSUE, OWN, WRITE
-from tutti.modules.inventar.events import mark_item_changed
-from tutti.modules.inventar.german import german
+from tutti.modules.inventar.events import lock_items, mark_item_changed
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.sets import parts_of
 from tutti.modules.inventar.sharing import (
@@ -67,8 +66,8 @@ TERMS_PREFIX = "inventar."
 TERMS_SCOPES = tuple(
     TermsScope(
         f"{TERMS_PREFIX}{item_type.key}",
-        # Plain German: the label is stored in the history when terms are confirmed
-        german(item_type.label),
+        # In the language of the reader; the history stores the key of the scope (terms_scope_key)
+        item_type.label,
         WRITE,
         former_keys=tuple(f"{TERMS_PREFIX}{key}" for key in item_type.former_keys),
     )
@@ -207,7 +206,9 @@ def check_item(db: Session, group_id: uuid.UUID, item_id: uuid.UUID) -> str | No
         return _(NO_ISSUE_GRANT)
     if visible.level is not None and visible.level not in ISSUING_LEVELS:
         return _(NO_ISSUE_GRANT)
-    if visible.item.retired_on is not None:
+    # Read from the database and not from the loaded item: ``issue_loan`` asks again once it holds
+    # the lock, and another request may have retired the item while it waited (#1073)
+    if db.scalar(select(InventoryItem.retired_on).where(InventoryItem.id == item_id)) is not None:
         return _(RETIRED)
     return None
 
@@ -226,7 +227,7 @@ def item_stocks(db: Session, ids: Collection[uuid.UUID], lock: bool) -> dict[uui
         InventoryItem.id.in_(list(ids))
     )
     if lock:
-        lock_owner_groups(db, ids)
+        lock_items(db, ids)
         # Locks every row asked for, the stock and a single item alike: few rows, one statement,
         # in the order of the ids, so two handovers of the same items cannot wait on each other
         query = query.order_by(InventoryItem.id).with_for_update()
@@ -236,21 +237,6 @@ def item_stocks(db: Session, ids: Collection[uuid.UUID], lock: bool) -> dict[uui
         # 0 is a stock whose units were all written off (#483): nothing free to issue
         if quantity != 1
     }
-
-
-def lock_owner_groups(db: Session, ids: Collection[uuid.UUID]) -> None:
-    """Locks the primary groups of items, before the items themselves are locked.
-
-    The inventory locks the group first and the item second (sets, attachments, quantities), and
-    the flush of any item change raises the group's ``change_seq`` afterwards. Taking the group
-    rows first, in the order of their ids, keeps loans and write-offs in that same order, so they
-    cannot deadlock with an upload or a change to a set of the same item (#483).
-
-    :param db: Database session.
-    :param ids: Ids of items; unknown ids lock nothing.
-    """
-    group_ids = select(InventoryItem.group_id).where(InventoryItem.id.in_(list(ids)))
-    db.execute(select(Group.id).where(Group.id.in_(group_ids)).order_by(Group.id).with_for_update())
 
 
 def write_off_units(db: Session, item_id: uuid.UUID, units: int) -> None:
@@ -265,8 +251,15 @@ def write_off_units(db: Session, item_id: uuid.UUID, units: int) -> None:
     :raises ValueError: With a German message when the item is gone or has fewer units; the
         stock may reach 0 and stays in the list then.
     """
-    lock_owner_groups(db, [item_id])
-    item = db.scalar(select(InventoryItem).where(InventoryItem.id == item_id).with_for_update())
+    # The groups first and the item second, like everywhere in the inventory (#483)
+    lock_items(db, [item_id])
+    # Read again under the lock: the session may know the item from before another write-off
+    item = db.scalar(
+        select(InventoryItem)
+        .where(InventoryItem.id == item_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if item is None:
         raise ValueError(_("Den Gegenstand gibt es nicht mehr."))
     if item.quantity - units < 0:

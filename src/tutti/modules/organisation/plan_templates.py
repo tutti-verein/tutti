@@ -25,11 +25,14 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from datetime import date, time, timedelta
+from datetime import date, time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError
 
+from tutti.change_seq import lock_groups
+from tutti.date_limits import check_days
 from tutti.history.service import jsonable, record_event
 from tutti.i18n import _, _l
 from tutti.models import (
@@ -52,12 +55,14 @@ from tutti.models import (
 from tutti.modules.organisation.blueprint import (
     COPY_PARTS,
     MAX_OFFSET,
+    Anchor,
     Assignment,
     Blueprint,
     ItemPlan,
     anchor_of,
     check_blueprint,
     day_of,
+    project_days,
     read_project,
     read_template,
     write_project,
@@ -65,6 +70,7 @@ from tutti.modules.organisation.blueprint import (
 )
 from tutti.modules.organisation.checklists import items as checklist_items
 from tutti.modules.organisation.contacts import copy_links
+from tutti.modules.organisation.drink_copies import DRINKS_PART_KEY
 from tutti.modules.organisation.module_links import shift_reservations
 from tutti.modules.organisation.service import (
     PROJECT_FIELDS,
@@ -73,6 +79,7 @@ from tutti.modules.organisation.service import (
     PlanningError,
     _changes,
     _snapshot,
+    add_days,
 )
 from tutti.modules.organisation.tasks import person_key
 
@@ -209,15 +216,23 @@ def edit_template(
 ) -> PlanningTemplate:
     """Changes one part of a template, e.g. one task from its form, and checks the whole.
 
-    The rows keep their ids, so the pages can link single entries.
+    The rows keep their ids, so the pages can link single entries. Saves of the group run one
+    after the other and read the template as it is by then, so none undoes another. Call it before
+    the first change of the request.
 
     :param db: Database session, the caller commits.
     :param template: The template, loaded with ``template_in_group``.
     :param change: Takes the blueprint of the template and returns the changed one.
     :return: The template, flushed.
-    :raises PlanningError: when the change breaks a rule; the field is the one of the form.
+    :raises PlanningError: when the change breaks a rule; the field is the one of the form. Also
+        when the template was deleted meanwhile.
     """
-    plan = change(read_template(db, template))
+    lock_groups(db, [template.group_id])
+    db.expire_all()
+    try:
+        plan = change(read_template(db, template))
+    except ObjectDeletedError:
+        raise PlanningError(_("Die Vorlage gibt es nicht mehr.")) from None
     return write_template(db, template, check_blueprint(plan), keep_ids=True)
 
 
@@ -401,14 +416,16 @@ def plan_preview(plan: Blueprint, anchor: date) -> PlanPreview:
     :param plan: The blueprint.
     :param anchor: The anchor day.
     :return: The preview; rows without a day come last.
+    :raises PlanningError: when one of the days has a year that cannot be meant (``day_at``).
     """
+    base = Anchor(anchor)
     names = {each.key: each.name for each in plan.packages}
     rows = [
         PreviewRow(
             "package",
             each.name,
-            starts_on=day_of(each.starts, anchor),
-            due_on=day_of(each.ends, anchor),
+            starts_on=day_of(each.starts, base, each.name),
+            due_on=day_of(each.ends, base, each.name),
             role=each.role,
         )
         for each in plan.packages
@@ -418,9 +435,9 @@ def plan_preview(plan: Blueprint, anchor: date) -> PlanPreview:
             "task",
             each.title,
             names.get(each.package or "", ""),
-            day_of(each.starts, anchor),
+            day_of(each.starts, base, each.title),
             each.start_time,
-            day_of(each.due, anchor),
+            day_of(each.due, base, each.title),
             each.due_time,
             each.role,
         )
@@ -431,7 +448,7 @@ def plan_preview(plan: Blueprint, anchor: date) -> PlanPreview:
             "milestone",
             each.name,
             names.get(each.package or "", ""),
-            due_on=day_of(each.due, anchor),
+            due_on=day_of(each.due, base, each.name),
             due_time=each.due_time,
         )
         for each in plan.milestones
@@ -448,11 +465,11 @@ def plan_preview(plan: Blueprint, anchor: date) -> PlanPreview:
         )
     )
     event = plan.kind == ProjectKind.EVENT
-    last = anchor + timedelta(days=(plan.event_days or 1) - 1)
+    starts_on, ends_on, last = project_days(plan, base)
     return PlanPreview(
         anchor=anchor,
-        starts_on=day_of(plan.starts, anchor) if plan.starts is not None or event else anchor,
-        ends_on=day_of(plan.ends, anchor),
+        starts_on=starts_on,
+        ends_on=ends_on,
         event_starts_on=anchor if event else None,
         event_ends_on=last if event and last != anchor else None,
         rows=rows,
@@ -464,10 +481,11 @@ def _check_anchor(anchor: date | None) -> date:
 
     :param anchor: The day or ``None``.
     :return: The day.
-    :raises PlanningError: without a day.
+    :raises PlanningError: without a day or for one of a year that cannot be meant.
     """
     if anchor is None:
         raise PlanningError(_("Bitte den Veranstaltungstag angeben."), "anchor")
+    check_days(PlanningError, anchor=anchor)
     return anchor
 
 
@@ -543,6 +561,7 @@ def save_as_template(
     lead_role: str | None = None,
     template: PlanningTemplate | None = None,
     write_back: bool = False,
+    keep_drinks: bool = False,
 ) -> PlanningTemplate:
     """Saves a project as a new template or as the new content of an existing one (#448).
 
@@ -560,6 +579,8 @@ def save_as_template(
     :param lead_role: Function of the lead; empty keeps the function the project has.
     :param template: Template to replace, loaded with ``template_in_group``; ``None`` creates one.
     :param write_back: Write the functions into the project as well (``organisation.schreiben``).
+    :param keep_drinks: Leave the drinks of the replaced template as they are, for somebody without
+        ``organisation.kasse``, who does not see them.
     :return: The template, flushed.
     :raises PlanningError: when the project has days but no anchor day, or a value breaks a rule.
     """
@@ -591,6 +612,10 @@ def save_as_template(
             for each in plan.checklists
         ],
     )
+    if keep_drinks and template is not None:
+        others = {key: part for key, part in plan.extras.items() if key != DRINKS_PART_KEY}
+        kept = template.extras.get(DRINKS_PART_KEY)
+        plan = replace(plan, extras=others | ({DRINKS_PART_KEY: kept} if kept else {}))
     checked = check_blueprint(plan)
     if write_back:
         _write_back_roles(db, project, checked)
@@ -668,6 +693,7 @@ def copy_project(
         Assignment(
             keep_people=keep_people, lead=plan.lead or Person() if keep_people else Person()
         ),
+        origin=anchor_of(project),
     )
     copy.origin_project_id = project.id
     copy.origin_template_id = project.origin_template_id
@@ -682,28 +708,86 @@ def _moved(day: date | None, days: int) -> date | None:
     :param day: The day or ``None``.
     :param days: Days to move by.
     :return: The moved day, ``None`` for none.
+    :raises PlanningError: see ``add_days``.
     """
-    return None if day is None else day + timedelta(days=days)
+    return None if day is None else add_days(day, days)
+
+
+def _reread(db: Session, project: PlanningProject) -> None:
+    """Locks the group and has the project read again, as somebody else may have just moved it.
+
+    :param db: Database session.
+    :param project: The project; when it was deleted meanwhile, the next look at it raises
+        ``ObjectDeletedError``, which answers the request with 404.
+    """
+    lock_groups(db, [project.group_id])
+    db.expire(project)
 
 
 def shift_project(db: Session, project: PlanningProject, days: int) -> PlanningProject:
-    """Moves every day of a project by a number of days, e.g. when the event day changes (#448).
+    """Moves every day of a project by a number of days, see ``_shift``.
+
+    :param db: Database session, the caller commits.
+    :param project: The project, loaded with ``project_in_group``.
+    :param days: Days to move by, negative moves earlier.
+    :return: The project, flushed.
+    :raises PlanningError: in the field ``days`` for zero days, more than ten years or a day that
+        must not move that far (``add_days``).
+    """
+    if days == 0:
+        raise PlanningError(_("Bitte eine Zahl von Tagen ungleich 0 angeben."), "days")
+    _reread(db, project)
+    try:
+        _shift(db, project, days)
+    except PlanningError as error:
+        # Here the number of days says how far, not a new day
+        error.field = "days"
+        raise
+    return project
+
+
+def shift_project_to(db: Session, project: PlanningProject, anchor: date) -> int:
+    """Moves every day of a project so that it takes place on another day, see ``_shift``.
+
+    :param db: Database session, the caller commits.
+    :param project: The project, loaded with ``project_in_group``.
+    :param anchor: New day of the event, or first day of the planning (``anchor_of``).
+    :return: Days it moved by, negative for earlier.
+    :raises PlanningError: in the field ``anchor`` for a project without such a day, the day it has
+        already, more than ten years or a day that must not move that far (``add_days``).
+    """
+    # Before counting the days: somebody else may have moved the project to this day just now
+    _reread(db, project)
+    old = anchor_of(project)
+    if old is None:
+        raise PlanningError(
+            _("Das Projekt hat keinen Tag, an dem es hängt. Bitte gib eine Zahl von Tagen an."),
+            "anchor",
+        )
+    check_days(PlanningError, anchor=anchor)
+    days = (anchor - old).days
+    if days == 0:
+        raise PlanningError(_("Der neue Tag ist derselbe wie bisher."), "anchor")
+    _shift(db, project, days)
+    return days
+
+
+def _shift(db: Session, project: PlanningProject, days: int) -> None:
+    """Moves every day of a project, e.g. when the event day changes (#448).
 
     Planning period, event days, work packages set by hand, tasks, milestones and reservations
     of material (#453) move; days that
     record what happened (reached, finished, closed) stay. The history of the project records the
     changed days as event ``shifted``.
 
-    :param db: Database session, the caller commits.
-    :param project: The project, loaded with ``project_in_group``.
-    :param days: Days to move by, negative moves earlier.
-    :return: The project, flushed.
-    :raises PlanningError: for zero days or more than ten years.
+    :param db: Database session.
+    :param project: The project, read again under the lock of its group.
+    :param days: Days to move by, not zero.
+    :raises PlanningError: in the field ``anchor`` for more than ten years or a day that must not
+        move that far (``add_days``).
     """
-    if days == 0:
-        raise PlanningError(_("Bitte eine Zahl von Tagen ungleich 0 angeben."), "days")
     if abs(days) > MAX_OFFSET:
-        raise PlanningError(_("Höchstens {max} Tage auf einmal.").format(max=MAX_OFFSET), "days")
+        raise PlanningError(_("Höchstens {max} Tage auf einmal.").format(max=MAX_OFFSET), "anchor")
     before = _snapshot(project, PROJECT_FIELDS)
     for name in ("starts_on", "ends_on", "event_starts_on", "event_ends_on"):
         setattr(project, name, _moved(getattr(project, name), days))
@@ -718,7 +802,7 @@ def shift_project(db: Session, project: PlanningProject, days: int) -> PlanningP
     for milestone in db.scalars(
         select(PlanningMilestone).where(PlanningMilestone.project_id == project.id)
     ):
-        milestone.due_on = milestone.due_on + timedelta(days=days)
+        milestone.due_on = add_days(milestone.due_on, days)
     for part in COPY_PARTS:
         if part.shift is not None:
             part.shift(db, project, days)
@@ -734,7 +818,6 @@ def shift_project(db: Session, project: PlanningProject, days: int) -> PlanningP
         event="shifted",
         data={"days": days, "changes": {key: jsonable(value) for key, value in changes.items()}},
     )
-    return project
 
 
 def member_ids(db: Session, group: Group) -> set[uuid.UUID]:

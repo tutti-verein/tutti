@@ -2,6 +2,12 @@
 
 Wie eine Installation gesichert, zurückgespielt und aktualisiert wird. Die Namen von Diensten und Variablen stammen aus der [compose.yaml](../compose.yaml) und der [Konfiguration](konfiguration.md), der Stack selbst steht unter [Betrieb mit Docker](betrieb.md).
 
+Alle Befehle auf dieser Seite laufen im Ordner der `compose.yaml` und brauchen beide Env-Dateien, sonst bricht Compose ab, weil die Secrets fehlen. In jeder neuen Shell und in jedem Skript deshalb zuerst:
+
+```bash
+export COMPOSE_ENV_FILES=.env,.env.local
+```
+
 ## Was gesichert wird
 
 | Bestandteil | Wo | Wie |
@@ -21,19 +27,19 @@ docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > tutti.d
 
 **Dateien.** `TUTTI_DATA_DIR` enthält Stimmen, Logos, Schriften, Fotos und Dokumente des Inventars (unter `<gruppe>/inventory/`, nicht in der Datenbank), Profilbilder und Kontoexporte. Die Ordner `cache/` (zusammengebaute Mappen und Stimmen mit Metadaten, der nächtliche Abgleich löscht sie nach drei Tagen ohne Nutzung), `.staging/` und `.s3-cache/` entstehen bei Bedarf neu und bleiben draußen. Mit `STORAGE_BACKEND=s3` liegen die Dateien im Bucket unter `S3_PREFIX`, dort auch Kopien großer Mappen-Exporte unter `<gruppe>/cache/` (#408), die eine Kopie des Buckets auslassen darf. Die Versionierung des Anbieters ersetzt keine eigene Kopie, sie schützt nicht vor einem gelöschten Bucket oder Konto.
 
-**Secrets.** Das Original jedes Secrets liegt im Passwortmanager (siehe [Secrets rotieren](betrieb.md#secrets-rotieren)). Geht `SECRET_KEY` verloren, gehen keine Daten verloren, alle melden sich neu an. `POSTGRES_PASSWORD` steckt nicht im Dump: Nach dem Zurückspielen in eine neue Datenbank setzt man es neu.
+**Secrets.** Das Original jedes Secrets liegt im Passwortmanager (siehe [Secrets rotieren](betrieb.md#secrets-rotieren)). Geht `SECRET_KEY` verloren, gehen keine Daten verloren, alle melden sich neu an. `POSTGRES_PASSWORD` steckt nicht im Dump: Nach dem Zurückspielen in eine neue Datenbank setzt man es neu. Anders `DATA_ENCRYPTION_KEY`: Mit diesem Schlüssel sind die Bankverbindungen in Kartei und Buchhaltung verschlüsselt. **Ohne ihn sind sie auch in jeder Sicherung unlesbar**, der Rest der Daten nicht. Er gehört deshalb in den Passwortmanager, getrennt von der Sicherung und auch dann erreichbar, wenn der Server weg ist. Nach einem Wechsel des Schlüssels hebt man den alten so lange auf, wie es Sicherungen von davor gibt.
 
 **Anmeldedienst.** Tutti erkennt Benutzer nur an ihrer Kennung beim Anbieter (`sub`, bei Entra `oid`). Ein selbst betriebener Anbieter (etwa PocketID, Authentik oder Authelia) gehört mit seiner Datenbank in dieselbe Sicherung. Wird er neu aufgesetzt, bekommen alle neue Kennungen, und Tutti hält sie für neue Benutzer ohne Gruppen. Bei Entra liegen die Konten bei Microsoft, dort genügen Client-ID und Secret.
 
 **Nicht nötig:** Valkey (nur Cache), die Zertifikate des Reverse-Proxys (entstehen neu) und alle Caches.
 
-Der Kontoexport (ZIP auf der Kontoseite) hilft bei einem Umzug von Gruppen, ist aber keine Sicherung. Er enthält außer den Daten für den Import auch lesbare Tabellen (XLSX und CSV), siehe [Tabellenexport](export.md).
+Der Kontoexport (ZIP auf der Kontoseite) hilft bei einem Umzug von Gruppen, ist aber keine Sicherung. Beim Import darf das Archiv bis zu 4 GB groß sein, unabhängig von `MAX_UPLOAD_MB`, aber nur für einen App-Admin. Ein Reverse-Proxy mit eigenem Limit (nginx: `client_max_body_size`) muss das für `/admin/accounts/import` und `/api/v1/admin/accounts/import` ebenfalls erlauben. Der Export enthält außer den Daten für den Import auch lesbare Tabellen (XLSX und CSV), siehe [Tabellenexport](export.md). Die Buchhaltung zieht mit um: Nummern, Festschreibung und Protokoll bleiben, wie sie waren (#706). Sie lässt sich je Installation nur einmal einlesen, solange die alten Bücher dort noch liegen. Auch die Mitgliederkartei zieht mit um (#1042), nur die Anmeldungen der Mitglieder musst du dort neu verbinden. Damit auch die Bankverbindungen ankommen, muss auf der neuen Installation vor dem Import `DATA_ENCRYPTION_KEY` gesetzt sein.
 
 ## Ablauf und Aufbewahrung
 
 Die Empfehlung:
 
-- **Täglich nachts:** erst der Dump, dann die Dateien. Dateien, die zwischen beiden entstehen, haben keine Zeile in der Datenbank und stören nicht. Wer es ganz konsistent will, stoppt dafür kurz die Dienste `tutti` und `worker`, die Datenbank läuft weiter.
+- **Täglich nachts:** erst der Dump, dann die Dateien. Dateien, die zwischen beiden entstehen, haben keine Zeile in der Datenbank und stören nicht. Wer es ganz konsistent will, stoppt dafür kurz die Dienste `tutti`, `worker` und `mcp` (soweit sie laufen), die Datenbank läuft weiter.
 - **Eine Kopie außer Haus** mit einem Werkzeug, das versioniert, verschlüsselt und nur Änderungen überträgt, etwa restic oder Borg (3-2-1: drei Kopien, zwei Medien, eine an einem anderen Ort). Verschlüsselt, weil Namen, Ausgaben, Rechnungen und Profilbilder darin stehen.
 - **Aufbewahrung** zum Beispiel 7 tägliche, 4 wöchentliche und 12 monatliche Stände.
 
@@ -46,11 +52,15 @@ set -eu
 umask 077
 
 cd <compose-verzeichnis>
+# Cron does not know the variable of your shell; without it Compose finds no secrets and stops
+export COMPOSE_ENV_FILES=.env,.env.local
 export RESTIC_REPOSITORY=<ziel>
 export RESTIC_PASSWORD_FILE=<passwortdatei>
 
 dump=<arbeitsverzeichnis>/tutti.dump
-docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > "$dump"
+docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > "$dump.new"
+# Only a complete dump replaces the last one
+mv "$dump.new" "$dump"
 
 restic backup "$dump" <TUTTI_DATA_DIR> compose.yaml .env \
   --exclude '<TUTTI_DATA_DIR>/*/cache' \
@@ -63,6 +73,7 @@ Mit `STORAGE_BACKEND=s3` entfällt `<TUTTI_DATA_DIR>`, der Bucket wird mit einem
 
 Prüfen:
 
+- Das Skript einmal so starten, wie es nachts läuft, also aus Cron und nicht aus der eigenen Shell, und danach mit `restic snapshots` nachsehen.
 - Das Werkzeug meldet Fehler per Mail oder Benachrichtigung, ein stiller Fehlschlag fällt sonst erst im Ernstfall auf.
 - Mindestens einmal im Quartal ein Probe-Zurückspielen in eine getrennte Installation mit eigener Datenbank, eigenem Datenverzeichnis und eigener Adresse, nie über die echten Daten.
 
@@ -84,7 +95,7 @@ alias dc='docker compose -f compose.yaml -f compose.backup.yaml --env-file .env 
 Einrichten:
 
 1. Im Speicher einen Bucket und einen Zugang nur für diesen Bucket anlegen. WAL-G legt keinen Bucket an.
-2. In der `.env` die Variablen `WALG_*` aus [.env.example](../.env.example) setzen, den geheimen Schlüssel als `WALG_S3_SECRET_ACCESS_KEY` in die `.env.local` (Original im Passwortmanager). `WALG_S3_PREFIX` nennt Bucket und Pfad, etwa `s3://backups/tutti-pg18`.
+2. In der `.env` die Variablen `WALG_*` aus [.env.example](../.env.example) setzen, den geheimen Schlüssel als `WALG_S3_SECRET_ACCESS_KEY` in die `.env.local` (Original im Passwortmanager). `WALG_S3_PREFIX` nennt Bucket und Pfad, etwa `s3://backups/tutti-pg19`.
 3. Starten. `--build` baut das kleine Image mit WAL-G aus `deploy/walg/`, es wird nirgends geladen:
 
    ```bash
@@ -95,32 +106,51 @@ Einrichten:
 
 WAL-G verschlüsselt hier nicht selbst. Der Speicher gehört deshalb in die eigene Hand oder verschlüsselt serverseitig, der Zugang ist nur für diesen Bucket. Schlägt das Archivieren fehl (Speicher weg, Zugang falsch), behält Postgres das WAL und versucht es weiter. Der Platz unter `TUTTI_DB_DIR` wächst dann, deshalb gehören die Logs von `db` und `walg-backup` in die Überwachung.
 
-Ein neues Postgres-Major bekommt einen neuen `WALG_S3_PREFIX` (etwa `…/tutti-pg19`), denn die alten Vollsicherungen passen nicht zum neuen Major. Nach dem Upgrade legt `walg-backup` beim Neustart die erste Vollsicherung im neuen Pfad an. Den alten Pfad erst löschen, wenn die neue Sicherung geprüft ist.
+Ein neues Postgres-Major bekommt einen neuen `WALG_S3_PREFIX` (etwa `…/tutti-pg20`), denn die alten Vollsicherungen passen nicht zum neuen Major. Nach dem Upgrade legt `walg-backup` beim Neustart die erste Vollsicherung im neuen Pfad an. Den alten Pfad erst löschen, wenn die neue Sicherung geprüft ist.
 
 ### Wiederherstellung prüfen
 
-Eine Sicherung, die nie zurückgespielt wurde, ist keine. Die Prüfung spielt die neueste Vollsicherung samt allem WAL in eine eigene Datenbank neben der echten ein (Volume `restore-check-data`) und zählt dort Konten, Gruppen, Benutzer, Notensätze und Gegenstände:
+Eine Sicherung, die nie zurückgespielt wurde, ist keine. Die Prüfung spielt die neueste Vollsicherung samt allem WAL in eine eigene Datenbank neben der echten ein (Volume `restore-check-data`) und zählt dort unter anderem Konten, Gruppen, Benutzer, Notensätze, Gegenstände, Personen der Kartei und Buchungen. Außerdem entschlüsselt sie jede gespeicherte Bankverbindung mit `DATA_ENCRYPTION_KEY`, ohne sie auszugeben:
 
 ```bash
 dc --profile restore-check run --rm restore-check
 dc --profile restore-check rm -sf restore-check-db
 ```
 
-Der Exit-Code ist 0, wenn alles da ist, 1, wenn Tabellen fehlen oder keine Gruppe da ist, und 2, wenn die Datenbank nicht erreichbar war. Die Ausgabe nennt die Zahlen und das jüngste Ereignis im Protokoll, so sieht man, wie aktuell die Sicherung ist. Die eigene Datenbank schreibt nichts in den Speicher. Das Volume `restore-check-data` enthält danach eine vollständige Kopie der Datenbank, die nächste Prüfung leert es zuerst. Wer sie nicht liegen lassen will, löscht es mit `docker volume rm <projekt>_restore-check-data`. Einmal im Monat, etwa per Cron, und die Meldung bei einem Exit-Code ungleich 0 an dieselbe Stelle wie die der übrigen Sicherung.
+Der Exit-Code ist 0, wenn alles da ist, 1, wenn Tabellen fehlen, keine Gruppe da ist oder der Schlüssel nicht zu den Bankverbindungen passt, und 2, wenn die Datenbank nicht erreichbar war. Die Ausgabe nennt die Zahlen und das jüngste Ereignis im Protokoll, so sieht man, wie aktuell die Sicherung ist. Die eigene Datenbank schreibt nichts in den Speicher. Das Volume `restore-check-data` enthält danach eine vollständige Kopie der Datenbank, die nächste Prüfung leert es zuerst. Wer sie nicht liegen lassen will, löscht es mit `docker volume rm <projekt>_restore-check-data`. Einmal im Monat, etwa per Cron, und die Meldung bei einem Exit-Code ungleich 0 an dieselbe Stelle wie die der übrigen Sicherung.
 
 ## Zurückspielen
 
-1. Dienste `tutti` und `worker` stoppen, die Datenbank läuft.
-2. Eine leere Datenbank anlegen oder den Dump über den bestehenden Stand einspielen. Das Postgres-Major muss gleich oder neuer sein als beim Sichern:
+Der Dump kommt immer in eine **leere** Datenbank, nie über den bestehenden Stand. Auch `pg_restore --clean` löscht nur, was im Dump steht. Tabellen, die ein neueres Release angelegt hat, bleiben stehen, und heraus kommt eine Mischung aus beiden Ständen, an der das nächste Update scheitert.
+
+1. Alle Dienste stoppen, die in die Datenbank schreiben. Die Datenbank läuft weiter:
 
    ```bash
-   docker compose exec -T db pg_restore --clean --if-exists -U <POSTGRES_USER> -d <POSTGRES_DB> < tutti.dump
+   docker compose --profile scale --profile mcp stop tutti worker mcp
    ```
 
-3. Die Dateien nach `TUTTI_DATA_DIR` zurückkopieren, Besitzer `PUID:PGID`.
-4. Dasselbe oder ein neueres Image verwenden als beim Sichern. Die Migrationen laufen beim Start nur vorwärts. Ein älteres Image kennt die neueren Migrationen der Sicherung nicht und bricht beim Start ab (`MIGRATE_ON_START=true`, Standard). Mit `MIGRATE_ON_START=false` startet es und meldet sich unter `/health/ready` bereit, verlässt sich aber darauf, dass die neueren Migrationen nichts entfernt haben, was es braucht. Das ist nur innerhalb von Expand/Contract garantiert, deshalb nie ein älteres Image auf eine neuere Sicherung setzen.
-5. Valkey neu starten oder leeren (`docker compose exec valkey valkey-cli FLUSHDB`), denn die Versionsnummern der Rechte können zurückfallen, während noch Berechtigungen im Cache liegen.
-6. Die App starten und `/health/ready` prüfen, anmelden und eine Stimme öffnen.
+2. Die bisherige Datenbank umbenennen und eine leere anlegen. So bleibt der alte Stand, bis alles geprüft ist. Auf einem neuen Server startet man zuerst nur die Datenbank (`docker compose up -d db`). Sie legt eine leere Datenbank an, dieser Schritt entfällt dann. Lief die App dort schon, hat sie ihre Tabellen angelegt, und der Schritt gilt auch hier:
+
+   ```bash
+   docker compose exec -T db psql -U <POSTGRES_USER> -d postgres -c 'ALTER DATABASE "<POSTGRES_DB>" RENAME TO "<POSTGRES_DB>_alt"'
+   docker compose exec -T db createdb -U <POSTGRES_USER> <POSTGRES_DB>
+   ```
+
+   Meldet der erste Befehl, dass noch andere die Datenbank benutzen, läuft noch ein Dienst oder ein Werkzeug darauf.
+
+3. Den Dump einspielen. Mit `--single-transaction` kommt er ganz an oder gar nicht, bei einem Fehler bleibt die Datenbank leer. Das Postgres-Major muss gleich oder neuer sein als beim Sichern:
+
+   ```bash
+   docker compose exec -T db pg_restore --single-transaction -U <POSTGRES_USER> -d <POSTGRES_DB> < tutti.dump
+   ```
+
+4. In der `.env.local` muss derselbe `DATA_ENCRYPTION_KEY` stehen wie beim Sichern. Ist er inzwischen gewechselt, kommt der damalige nach `DATA_ENCRYPTION_KEY_PREVIOUS`. Nach dem Start verschlüsselt `docker compose exec tutti python -m tutti.data_crypto rekey` die Werte mit dem neuen (siehe [Secrets rotieren](betrieb.md#secrets-rotieren)).
+5. Die Dateien nach `TUTTI_DATA_DIR` zurückkopieren, Besitzer `PUID:PGID`.
+6. Dasselbe oder ein neueres Image verwenden als beim Sichern. Die Migrationen laufen beim Start nur vorwärts. Ein älteres Image kennt die neueren Migrationen der Sicherung nicht und bricht beim Start ab (`MIGRATE_ON_START=true`, Standard). Mit `MIGRATE_ON_START=false` startet es und meldet sich unter `/health/ready` bereit, verlässt sich aber darauf, dass die neueren Migrationen nichts entfernt haben, was es braucht. Das ist nur innerhalb von Expand/Contract garantiert, deshalb nie ein älteres Image auf eine neuere Sicherung setzen.
+7. Valkey neu starten oder leeren (`docker compose exec valkey valkey-cli FLUSHDB`), denn die Versionsnummern der Rechte können zurückfallen, während noch Berechtigungen im Cache liegen.
+8. Mit `MIGRATE_ON_START=false` und einem neueren Image als beim Sichern jetzt einmal migrieren: `docker compose --profile scale run --rm migrate`. Sonst bleibt `/health/ready` auf `503`.
+9. Die App starten und `/health/ready` prüfen, anmelden und eine Stimme öffnen. `docker compose exec tutti sh scripts/start.sh check` zählt die wichtigsten Tabellen und prüft den Schlüssel.
+10. Ist alles da, die alte Datenbank löschen: `docker compose exec -T db dropdb -U <POSTGRES_USER> <POSTGRES_DB>_alt`.
 
 ### Mit WAL-G auf einen Zeitpunkt
 
@@ -136,7 +166,7 @@ Mit der laufenden Sicherung lässt sich die Datenbank auf einen Zeitpunkt zurüc
    ```
 
 5. Nur die Datenbank starten (`dc up -d db`). Sie spielt das WAL bis zum Zeitpunkt ein und nimmt danach wieder Schreibzugriffe an. Das Log nennt `recovery stopping before …` und `database system is ready to accept connections`. Liegt der Zeitpunkt nach dem letzten archivierten WAL, bricht Postgres mit `recovery ended before configured recovery target was reached` ab und startet immer wieder neu: dann `dc stop db`, den Zeitpunkt früher setzen oder leeren, `recovery_target_time` in `<TUTTI_DB_DIR>/<major>/docker/postgresql.auto.conf` entsprechend ändern (unter Linux mit `sudo`) und `db` wieder starten.
-6. `WALG_RESTORE_TARGET_TIME` in der `.env` wieder leeren und sofort eine neue Vollsicherung anlegen, denn die Datenbank läuft jetzt auf einer neuen Zeitlinie: `dc run --rm -e WALG_BACKUP_ONCE=true walg-backup`. Dann weiter wie oben ab Schritt 5 (Valkey leeren, `dc up -d`, prüfen).
+6. `WALG_RESTORE_TARGET_TIME` in der `.env` wieder leeren und sofort eine neue Vollsicherung anlegen, denn die Datenbank läuft jetzt auf einer neuen Zeitlinie: `dc run --rm -e WALG_BACKUP_ONCE=true walg-backup`. Dann weiter wie oben ab Schritt 7 (Valkey leeren, `dc up -d`, prüfen). Liegt der Zeitpunkt vor einem Wechsel von `DATA_ENCRYPTION_KEY`, gilt auch Schritt 4.
 7. `docker.alt` erst löschen, wenn alles geprüft ist.
 
 ## Updates
@@ -145,12 +175,12 @@ Mit der laufenden Sicherung lässt sich die Datenbank auf einen Zeitpunkt zurüc
 
 Releases heißen `YYYY.MM.N` (siehe [Image und Releases](betrieb.md#image-und-releases)), die Image-Tags `:YYYY.MM.N` und `:latest`. Für den Betrieb empfiehlt sich der feste Release-Tag, der bewusst angehoben wird. `latest` bringt jedes Release mit dem nächsten Pull ungeprüft.
 
-1. Die Änderungen lesen („Was ist neu“ in der Sidebar oder das GitHub-Release), vor allem Hinweise zu Variablen und Migrationen. Tutti ist noch Alpha.
+1. Die Änderungen lesen („Was ist neu“ in der Sidebar oder das GitHub-Release), vor allem Hinweise zu Variablen und Migrationen. Tutti ist eine Beta: Updates übernehmen die Daten, Einstellungen können sich aber noch ändern.
 2. Direkt vorher sichern.
 3. Den Tag in der Compose ändern, `docker compose pull` und `docker compose up -d`.
 4. Log und `/health/ready` prüfen, anmelden.
 
-Releases dürfen übersprungen werden, die Migrationen laufen nacheinander. Ein Downgrade wird nicht unterstützt: Zurück geht es nur mit der Sicherung von direkt vor dem Update und dem alten Tag. Bei mehreren Instanzen läuft die Migration vor dem Rollout über den Dienst `migrate`, siehe [Mehrere Instanzen](betrieb.md#mehrere-instanzen) (`MIGRATE_ON_START=false`).
+Releases dürfen übersprungen werden, die Migrationen laufen nacheinander. Ein Downgrade wird nicht unterstützt: Zurück geht es nur mit der Sicherung von direkt vor dem Update und dem alten Tag, und zwar in eine leere Datenbank wie unter [Zurückspielen](#zurückspielen). Bei mehreren Instanzen läuft die Migration vor dem Rollout über den Dienst `migrate`, siehe [Mehrere Instanzen](betrieb.md#mehrere-instanzen) (`MIGRATE_ON_START=false`).
 
 ### Postgres
 

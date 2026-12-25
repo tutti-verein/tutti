@@ -3,6 +3,7 @@
    (sections with items, none before the invitation is published), ``minutes`` (assembly_member_api.member_minutes, none until
    closed) and ``base``. Confidential items never reach this page. #}
 {% extends "group_base.html" %}
+{% set page_title = meeting.title %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {{ back_link(base, _("Mitgliederversammlungen")) }}

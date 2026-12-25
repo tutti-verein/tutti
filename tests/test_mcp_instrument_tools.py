@@ -85,12 +85,12 @@ def test_add_instrument_plans_by_default_and_writes_with_dry_run_false(
 def test_add_instrument_refuses_a_name_that_exists(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp, editor: object
 ) -> None:
-    """The dry run reports the 400 of the real run for a name the list has."""
+    """The dry run reports the 409 of the real run for a name the list has."""
     taken = names(db_session)[0]
     with mcp_client(app, settings, db_session, idp) as client:
         result = call_tool(client, token(idp), "add_instrument", {**GROUP, "name": taken.upper()})
 
-    assert "400" in error_text(result)
+    assert "409" in error_text(result)
 
 
 def test_move_order_and_section_change_the_list(

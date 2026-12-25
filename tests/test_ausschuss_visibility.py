@@ -181,7 +181,7 @@ def test_confidential_object_ids_name_what_history_pages_must_hide(
     meeting, open_item, secret_item = build_minutes(db_session, group)
     topic = make_committee_topic(db_session, group, "Geheim", confidential=True)
 
-    ids = confidential_object_ids(db_session, group)
+    ids = confidential_object_ids(db_session, group.id)
 
     assert secret_item.id in ids
     assert topic.id in ids

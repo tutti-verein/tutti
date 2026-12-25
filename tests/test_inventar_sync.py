@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the offline sync of the inventory, GET /api/v1/g/{slug}/inventory/changes (#208).
+"""Tests for the offline sync of the inventory, GET /api/v1/g/{slug}/inventory/sync (#208).
 
 Covers the full sync with pages, the delta after item, category, loan and maintenance changes,
 items shared with a partner group (changes, narrowed grants, moves, forced full sync), the
@@ -9,6 +9,7 @@ mapper events of ``tutti.modules.inventar.events`` write the sync rows.
 """
 
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import make_group, make_inventory_item
 from tests.test_inventar_pages import member_with
+from tutti.change_sync import CHANGES_RETENTION, Cursor
 from tutti.config import Settings
 from tutti.groups.roles import BOARD_KEY, standard_role
 from tutti.links.service import links_for
@@ -50,10 +52,10 @@ from tutti.modules.inventar.service import (
 )
 from tutti.modules.inventar.sets import add_part, remove_part
 from tutti.modules.inventar.sharing import move_item, revoke_grant, set_grant
-from tutti.modules.inventar.sync import CHANGES_RETENTION, Cursor, purge_deleted
+from tutti.modules.inventar.sync import purge_deleted
 
-URL = "/api/v1/g/stadt/inventory/changes"
-YOUTH_URL = "/api/v1/g/jugend/inventory/changes"
+URL = "/api/v1/g/stadt/inventory/sync"
+YOUTH_URL = "/api/v1/g/jugend/inventory/sync"
 
 
 @pytest.fixture
@@ -404,6 +406,30 @@ def test_delta_pages_with_limit_without_gaps(client, db_session, group, keeper, 
 
     assert len(seen) == len(set(seen))
     assert set(seen) == made
+
+
+def test_delta_pages_split_items_with_the_same_number(client, db_session, group, keeper, api):
+    """A renamed category gives its items one number; a page may end between them (#1091)."""
+    category = category_named(db_session, group, "Blechblasinstrument")
+    inside = [make_inventory_item(db_session, group, f"Tuba {n}") for n in range(5)]
+    for item in inside:
+        item.category_id = category.id
+    db_session.commit()
+    cursor = settle(client, api)
+    update_category(db_session, category, "Blech", category.number_prefix, None)
+    db_session.commit()
+    db_session.expire_all()
+    assert len({item.change_seq for item in inside}) == 1
+
+    seen: list[str] = []
+    body = pull(client, api, cursor, limit=2)
+    while True:
+        seen += [i["id"] for i in body["items"]]
+        if not body["has_more"]:
+            break
+        body = pull(client, api, body["cursor"], limit=2)
+
+    assert sorted(seen) == sorted(str(item.id) for item in inside)
 
 
 # --- sharing ------------------------------------------------------------------------------------
@@ -880,17 +906,17 @@ def test_damaged_cursor_answers_410(client, db_session, group, keeper, api, curs
 def test_cursor_from_the_future_answers_410(client, db_session, group, keeper, api):
     """A cursor ahead of the counter of the group (e.g. from a restored database) answers 410."""
     make_inventory_item(db_session, group, "Tuba")
-    db_session.refresh(group)
-    future = Cursor("delta", 0, group.change_seq + 1000, group.rights_version).encode()
+    now = Cursor.decode(settle(client, api))
+    future = replace(now, seq=now.seq + 1000).encode()
 
     expect_expired(client, api, future)
 
 
 def test_cursor_of_a_full_sync_from_the_future_answers_410(client, db_session, group, keeper, api):
     """The start number of a full-sync cursor is checked against the counter too."""
-    db_session.refresh(group)
-    future = Cursor(
-        "full", group.change_seq + 1000, 0, group.rights_version, "item", str(uuid.uuid4())
+    now = Cursor.decode(settle(client, api))
+    future = replace(
+        now, mode="full", start=now.seq + 1000, kind="item", last_id=str(uuid.uuid4())
     ).encode()
 
     expect_expired(client, api, future)
@@ -1017,27 +1043,24 @@ def test_limit_out_of_range_answers_422(client, db_session, group, keeper, api):
     assert client.get(URL, headers=api, params={"limit": 100000}).status_code == 422
 
 
-def test_cursor_of_another_group_never_shows_foreign_items(
+def test_a_cursor_of_another_group_expires(
     client, db_session, group, youth, keeper, youth_keeper, api
 ):
-    """A cursor carries no group: one of ``stadt`` used at ``jugend`` shows only its own items."""
+    """A cursor holds for its group: one of ``stadt`` used at ``jugend`` starts over."""
     make_inventory_item(db_session, group, "Tuba")
-    foreign = make_inventory_item(db_session, youth, "Nur Jugend")
+    make_inventory_item(db_session, youth, "Nur Jugend")
     cursor = settle(client, api)
 
     response = client.get(YOUTH_URL, headers=api, params={"since": cursor})
 
-    if response.status_code == 200:
-        assert str(foreign.id) not in item_ids(response.json())
-        assert all(i["name"] != "Tuba" for i in response.json()["items"])
-    else:
-        assert response.status_code == 410
+    assert response.status_code == 410
+    assert response.json()["detail"]["code"] == "cursor_expired"
 
 
 def test_inventory_changes_leave_the_score_sync_working(client, db_session, group, keeper, api):
     """The change counter shared with the scores still answers a full sync after inventory edits."""
     make_inventory_item(db_session, group, "Tuba")
 
-    response = client.get("/api/v1/g/stadt/changes", headers=api)
+    response = client.get("/api/v1/g/stadt/sync", headers=api)
 
     assert response.status_code == 200, response.text

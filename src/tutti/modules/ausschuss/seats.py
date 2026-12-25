@@ -14,11 +14,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.access import all_permission_keys, permissions_of
 from tutti.clock import today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import CommitteeOffice, CommitteeSeat, Group, Membership, SeatKind
@@ -99,15 +101,24 @@ def suggested_until(elected_on: date | None, term_years: int) -> date | None:
         return None
 
 
-def seats_of(db: Session, group: Group, *, current_only: bool = False) -> list[CommitteeSeat]:
+def seats_of(
+    db: Session, group: Group, *, on: date | None = None, current_only: bool = False
+) -> list[CommitteeSeat]:
     """Lists the seats of the group in their order.
 
     :param db: Database session.
     :param group: Group of the committee.
-    :param current_only: Leave out seats whose last day has passed.
+    :param on: Only seats held on this day (``holds_on``), for whoever asks who is in office.
+    :param current_only: Leave out seats whose last day has passed; those that start later stay,
+        the setup page shows them to be edited.
     :return: The seats by position, then creation.
     """
     statement = select(CommitteeSeat).where(CommitteeSeat.group_id == group.id)
+    if on is not None:
+        statement = statement.where(
+            or_(CommitteeSeat.active_from.is_(None), CommitteeSeat.active_from <= on),
+            or_(CommitteeSeat.active_to.is_(None), CommitteeSeat.active_to >= on),
+        )
     if current_only:
         statement = statement.where(
             (CommitteeSeat.active_to.is_(None)) | (CommitteeSeat.active_to >= today())
@@ -120,12 +131,24 @@ def seats_of(db: Session, group: Group, *, current_only: bool = False) -> list[C
 
 
 def is_current(seat: CommitteeSeat) -> bool:
-    """Tells whether the seat has not ended yet.
+    """Tells whether the seat has not ended yet; it may start only later (``holds_on``).
 
     :param seat: The seat.
     :return: ``False`` once the last day lies in the past.
     """
     return seat.active_to is None or seat.active_to >= today()
+
+
+def holds_on(seat: CommitteeSeat, day: date) -> bool:
+    """Tells whether a seat is held on a day.
+
+    :param seat: The seat.
+    :param day: The day, usually today or the day of a meeting.
+    :return: ``True`` when the day lies inside its period.
+    """
+    return (seat.active_from is None or seat.active_from <= day) and (
+        seat.active_to is None or seat.active_to >= day
+    )
 
 
 def seat_state(db: Session, seat: CommitteeSeat) -> dict[str, object]:
@@ -178,7 +201,10 @@ def _checked_short_name(
     if own_id is not None:
         statement = statement.where(CommitteeSeat.id != own_id)
     if db.scalar(statement):
-        raise CommitteeError(_("Dieser Rufname ist in der Besetzung schon vergeben."), "short_name")
+        raise coded(
+            CommitteeError(_("Dieser Rufname ist in der Besetzung schon vergeben."), "short_name"),
+            "already_exists",
+        )
     return clean
 
 
@@ -194,9 +220,19 @@ def _apply_seat(
     :param suggest: Fill an empty end of the term from the term of the office (creation only).
     :raises CommitteeError: when a value breaks a rule.
     """
-    membership_id, name = resolve_person(db, group, values.person, "person")
+    membership_id, name = resolve_person(db, group, values.person)
     if membership_id is None and name is None:
-        raise CommitteeError(_("Ein Mitglied oder ein Name fehlt."), "person")
+        raise CommitteeError(_("Ein Mitglied oder ein Name fehlt."), "membership_id")
+    # Historic: the seats also hold who had an office in the first years of the club
+    check_days(
+        CommitteeError,
+        seat,
+        historic=True,
+        active_from=values.active_from,
+        active_to=values.active_to,
+        elected_on=values.elected_on,
+        elected_until=values.elected_until,
+    )
     check_period(values.active_from, values.active_to, "active_to", _("Das Ende"))
     check_period(
         values.elected_on, values.elected_until, "elected_until", _("Das Ende der Amtszeit")
@@ -356,7 +392,8 @@ def seats_without_read(
     """Finds seats of members who may not read the minutes with their roles.
 
     The line-up grants no rights; this only tells the setup page who is listed but cannot open
-    the minutes (no role with ``ausschuss.lesen``). Ended seats and free-text names do not count;
+    the minutes (no role with ``ausschuss.lesen``). Seats that start later count, so the role can
+    be given in time. Ended seats and free-text names do not count;
     the app admin holds every permission.
 
     :param db: Database session.

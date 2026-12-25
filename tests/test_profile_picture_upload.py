@@ -352,12 +352,12 @@ def test_api_put_stores_and_delete_removes(
     headers = bearer(idp.token(sub=user.oidc_subject))
 
     put = api_put(client, headers, picture("PNG", (800, 800)))
-    served = client.get(put.json()["avatar_url"], headers=headers)
+    served = client.get(put.json()["avatar_path"], headers=headers)
     deleted = client.delete("/api/v1/me/avatar", headers=headers)
     again = client.delete("/api/v1/me/avatar", headers=headers)
 
     assert put.status_code == 200
-    assert put.json()["avatar_url"].startswith("/api/v1/me/avatar?v=")
+    assert put.json()["avatar_path"].startswith("/api/v1/me/avatar?v=")
     assert size_of(served.content) == (256, 256)
     assert deleted.status_code == 204
     assert again.status_code == 404

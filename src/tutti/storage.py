@@ -219,3 +219,36 @@ def committee_file_key(group_id: uuid.UUID, meeting_id: uuid.UUID, stored_name: 
     :return: Key ``<group_id>/ausschuss/<meeting_id>/<stored_name>``.
     """
     return f"{committee_meeting_prefix(group_id, meeting_id)}/{stored_name}"
+
+
+def accounting_document_prefix(account_id: uuid.UUID, year: int) -> str:
+    """Builds the key prefix of the receipts of the books of an account (#692).
+
+    Below the directory of the account like its exports, the books belong to no group.
+
+    :param account_id: Account that owns the books.
+    :param year: Calendar year the receipt is filed under.
+    :return: Key ``accounts/<account_id>/accounting/<year>``.
+    """
+    return f"accounts/{account_id}/accounting/{year}"
+
+
+def accounting_document_key(account_id: uuid.UUID, year: int, stored_name: str) -> str:
+    """Builds the key of one receipt of the books (#692).
+
+    :param account_id: Account that owns the books.
+    :param year: Calendar year the receipt is filed under.
+    :param stored_name: Generated name of the file.
+    :return: Key of the file.
+    """
+    return f"{accounting_document_prefix(account_id, year)}/{stored_name}"
+
+
+def accounting_signature_key(account_id: uuid.UUID, stored_name: str) -> str:
+    """Builds the key of the signature printed on donation receipts (#700).
+
+    :param account_id: Account that owns the books.
+    :param stored_name: Generated name of the file.
+    :return: Key ``accounts/<account_id>/accounting/signature/<name>``.
+    """
+    return f"accounts/{account_id}/accounting/signature/{stored_name}"

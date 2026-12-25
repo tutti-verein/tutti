@@ -666,7 +666,7 @@ def test_api_post_creates_a_record_and_get_lists_it(
     assert (body["kind"], body["status"], body["item_id"]) == ("repair", "open", str(item.id))
     assert body["reported_on"] == today().isoformat()
     assert Decimal(body["cost"]) == Decimal("12.50")
-    assert [entry["id"] for entry in listed.json()] == [body["id"]]
+    assert [entry["id"] for entry in listed.json()["items"]] == [body["id"]]
     assert db_session.get(InventoryMaintenance, uuid.UUID(body["id"])) is not None
 
 
@@ -681,8 +681,8 @@ def test_api_get_lists_open_records_first(
 
     listed = client.get(f"{API}/items/{item.id}/maintenance", headers=auth(idp, keeper))
 
-    assert listed.json()[0]["id"] == str(open_record.id)
-    assert len(listed.json()) == 2
+    assert listed.json()["items"][0]["id"] == str(open_record.id)
+    assert len(listed.json()["items"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -715,6 +715,22 @@ def test_api_post_with_invalid_values_is_422_and_stores_nothing(
 
     assert response.status_code == 422
     assert db_session.scalars(select(InventoryMaintenance)).all() == []
+
+
+def test_api_refuses_a_too_long_invoice_number_at_its_own_name(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A record has no ``purchase``, so the path must not lead there (#1260)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+
+    response = client.post(
+        f"{API}/items/{item.id}/maintenance",
+        json=post_body(invoice_number="1" * 201),
+        headers=auth(idp, keeper),
+    )
+
+    assert response.status_code == 422
+    assert [error["field"] for error in response.json()["detail"]["errors"]] == ["invoice_number"]
 
 
 def test_api_patch_changes_only_sent_fields(

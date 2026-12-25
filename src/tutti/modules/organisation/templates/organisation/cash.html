@@ -1,0 +1,58 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Cash registers of a project (#698, cash_routes.cash_registers_page): one card per register with its state and result.
+   With organisation.kasse all of them and the sum, otherwise only those the member works at; for everybody else the page
+   answers 404. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Kassen") ~ " · " ~ project.name %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% if can_read %}{{ back_link(project_url, project.name) }}{% else %}{{ back_link(mine_url, _("Meine Aufgaben")) }}{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kassen") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  {% if can_manage %}
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kasse anlegen") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if views|length > 1 %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Einnahmen aller Kassen") }}</dt><dd class="text-nowrap">{{ totals.income|money_grouped }}</dd></div>
+  <div><dt>{{ _("Davon Ausgaben bezahlt") }}</dt><dd class="text-nowrap">{{ totals.expenses|money_grouped }}</dd></div>
+  <div><dt>{{ _("Überschuss") }}</dt><dd class="text-nowrap">{{ totals.earned|money_grouped }}</dd></div>
+</dl>
+<p class="nw-muted mt-2">{{ _("Offene Kassen zählen mit dem Stand, der bisher eingetragen ist.") }}</p>
+{% endif %}
+
+{% if views %}
+<ul class="nw-list">
+  {% for view in views %}
+  {% set register = view.register %}
+  <li>
+    <a href="{{ registers_url }}/{{ register.id }}">
+      <span class="nw-grow">
+        <strong>{{ register.name }}</strong>
+        <small class="d-block nw-muted">{{ register.people|map(attribute="name")|join(", ") or _("niemand verantwortlich") }}{% if view.area %} · {{ view.area }}{% endif %}</small>
+      </span>
+      {% if view.missing != "count" %}<span class="nw-num">{{ view.result.income|money_grouped }}</span>{% endif %}
+      {% if view.is_open %}
+      <span class="nw-badge nw-badge-accent">{{ _("wartet auf Bestätigung") if register.confirmations or not view.missing else status_labels[register.status] }}</span>
+      {% else %}
+      <span class="nw-badge nw-badge-ok">{{ status_labels[register.status] }}</span>
+      {% endif %}
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-cash-coin" aria-hidden="true"></i>
+  <p>{{ _("Noch keine Kasse. Lege für jede Kasse der Veranstaltung eine an, zum Beispiel „Kasse Eingang“, und bestimme, wer sie zählt.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,73 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Income and expenses by tax area (EÜR nach Sphären, #703; spheres_page in report_routes.py). Receives ``report``
+   (sphere_report.SphereReport, None without a fiscal year), ``years``, ``limit_text`` and ``sphere_name``
+   (report_texts.py), ``reversals_text``, ``journal`` (path of the entries behind a ledger account), ``no_sphere``
+   (its filter for lines without an area), ``can_write``, ``drafts_text``, ``base`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Nach Bereichen") %}
+{% from "buchhaltung/_report_macros.html" import tabs, downloads, filters, period, no_year with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% macro amounts(name, part) %}
+<span class="nw-report-row">
+  <span class="nw-report-name">{{ name }}</span>
+  <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ _("Einnahmen") }}: </span>{{ part.income|money_grouped }}</span>
+  <span class="nw-report-amount nw-report-minor"><span class="nw-report-label">{{ pgettext("money", "Ausgaben") }}: </span>{{ part.expenses|money_grouped }}</span>
+  <span class="nw-report-amount nw-report-last"><span class="nw-report-label visually-hidden">{{ _("Ergebnis") }}: </span>{{ part.result|money_grouped }}</span>
+</span>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Nach Bereichen") }}</h1>
+    <p>{{ _("Einnahmen und Ausgaben je steuerlichem Bereich (EÜR), für Finanzamt und Steuerberater.") }}</p>
+  </div>
+  {% if report and report.parts|selectattr("rows")|list %}<div class="nw-actions">{{ downloads("spheres") }}</div>{% endif %}
+</div>
+{{ tabs("spheres") }}
+{% if not report %}
+{{ no_year() }}
+{% else %}
+{% call filters("spheres") %}{% endcall %}
+{{ period() }}
+{% if report.limit %}
+{% set limit, texts = report.limit, limit_text(report.limit) %}
+{% set tone, icon = labels.LIMIT_BADGES[limit.state.value] %}
+<section class="nw-section mt-3" aria-labelledby="limit-heading">
+  <h2 id="limit-heading">{{ _("Besteuerungsgrenze %(year)s", year=limit.year) }}</h2>
+  <div class="nw-report p-3">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+      <span>{{ _("%(income)s von %(limit)s", income=limit.income|money_grouped, limit=limit.limit|money_grouped) }}</span>
+      <span class="nw-badge nw-badge-{{ tone }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ limit.percent }} %, {{ labels.LIMIT_STATES[limit.state.value] }}</span>
+    </div>
+    <progress class="nw-progress" max="100" value="{{ [limit.percent, 100]|min }}" aria-label="{{ _("Erreichter Teil der Besteuerungsgrenze") }}">{{ limit.percent }} %</progress>
+    {% for text in texts[1:] %}<p class="form-text mb-0 mt-2">{{ text }}</p>{% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if report.without_sphere %}<div class="alert alert-warning mt-3" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Es gibt Buchungen ohne Bereich, etwa Umsatzsteuer an das Finanzamt. Sie stehen unten unter „Ohne Bereich“.") }}{% if can_write and report.provisional %} {{ _("Solange sie nicht festgeschrieben sind, kannst du den Bereich in der Buchung wählen.") }}{% endif %}</div>{% endif %}
+{% if report.reversals %}<div class="alert alert-warning mt-3" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ reversals_text(report.reversals) }}</div>{% endif %}
+<section class="nw-section mt-3" aria-labelledby="spheres-heading">
+  <h2 id="spheres-heading">{{ _("Bereiche") }}</h2>
+  <div class="nw-report nw-report-3">
+    <div class="nw-report-row nw-report-head" aria-hidden="true"><span></span><span class="nw-report-amount">{{ _("Einnahmen") }}</span><span class="nw-report-amount">{{ pgettext("money", "Ausgaben") }}</span><span class="nw-report-amount">{{ _("Ergebnis") }}</span></div>
+    {% for part in report.parts %}
+    {% if part.rows %}
+    <details class="nw-report-group">
+      <summary>{{ amounts(sphere_name(part.sphere), part) }}</summary>
+      {% for side, name in labels.SIDES.items() %}
+      {% for line in part.side(side) %}
+      {% if loop.first %}<p class="nw-report-side">{{ name }}</p>{% endif %}
+      <div class="nw-report-line"><span class="nw-report-name"><a href="{{ journal(line.ledger.id, part.sphere or no_sphere) }}">{{ line.ledger.number }} {{ line.ledger.name }}</a></span><span class="nw-report-amount">{{ line.amount|money_grouped }}</span></div>
+      {% endfor %}
+      {% endfor %}
+    </details>
+    {% else %}
+    {{ amounts(sphere_name(part.sphere), part) }}
+    {% endif %}
+    {% endfor %}
+    <div class="nw-report-sum">{{ amounts(_("Zusammen"), report) }}</div>
+  </div>
+</section>
+<p class="form-text mt-3 mb-0">{{ _("Beträge brutto, wie das Geld geflossen ist.") }}{% if report.assets %} {{ _("In den Ausgaben stecken Anschaffungen für %(amount)s. Der Steuerberater schreibt sie über die Jahre ab.", amount=report.assets|money_grouped) }}{% endif %}{% if report.transit %} {{ _("Durchlaufende Posten zählen nicht: %(amount)s", amount=report.transit|money_grouped) }}{% endif %}</p>
+{% endif %}
+{% endblock %}

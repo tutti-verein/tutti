@@ -135,3 +135,43 @@ def test_sidebar_entry_needs_two_sources(
 
     assert PAGE not in one and "/g/beispiel/committee/mine" in one
     assert PAGE in both and "Alle Aufgaben" in both
+
+
+def test_an_unchanged_personal_list_answers_304(
+    client: TestClient, db_session: Session, group: Group, idp
+) -> None:
+    """No offline sync covers these lists, so an app names the version it has (#1064)."""
+    from tests.api_helpers import api_member, bearer
+    from tests.test_ausschuss_meetings_api import give
+
+    group.enabled_modules = [*group.enabled_modules, "inventar"]
+    anna = api_member(db_session, group)
+    give(db_session, group, anna, "organisation.eigene", "ausschuss.eigene", "inventar.eigene")
+    task = a_task(db_session, group, anna, title="Angebot einholen", due_on=date(2031, 3, 1))
+    headers = bearer(idp.token())
+    base = "/api/v1/g/beispiel"
+    changed = f"{base}/committee/mine/tasks"
+    paths = [
+        API,
+        changed,
+        f"{base}/committee/mine/signatures",
+        f"{base}/organisation/mine",
+        f"{base}/inventory/mine",
+    ]
+
+    tags = {}
+    for path in paths:
+        first = client.get(path, headers=headers)
+        assert first.status_code == 200, path
+        assert first.headers["cache-control"] == "private, no-cache", path
+        tags[path] = first.headers["etag"]
+        again = client.get(path, headers={**headers, "If-None-Match": f'"other", W/{tags[path]}'})
+        assert (again.status_code, again.content) == (304, b""), path
+        assert again.headers["etag"] == tags[path], path
+
+    done = client.patch(f"{changed}/{task.id}", headers=headers, json={"status": "done"})
+    assert done.status_code == 200, done.text
+    for path in (API, changed):
+        response = client.get(path, headers={**headers, "If-None-Match": tags[path]})
+        assert response.status_code == 200, path
+        assert response.headers["etag"] != tags[path], path

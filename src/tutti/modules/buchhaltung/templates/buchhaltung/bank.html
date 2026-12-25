@@ -1,0 +1,137 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Bankabgleich" (#696; bank_page in bank_routes.py): the money accounts against their statements, then the transactions
+   with the best suggestion. Receives ``checks`` (bank_matching.MoneyCheck), ``money_rows`` (money accounts a statement can
+   be for), ``result`` (TransactionPage), ``suggested`` (suggestions by id), ``status`` (open, done, all), ``filters``,
+   ``kept`` and ``query`` (encoded filters, without and with the tab), ``path``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_bank_macros.html" import who, suggested_line, import_dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Bankabgleich") }}</h1>
+    <p>{{ _("Kontoauszug einlesen, Umsätze zuordnen, fertig. Tutti schlägt nur vor, zugeordnet und gebucht wird nie von selbst.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ path }}/imports"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Eingelesene Auszüge") }}</a>
+    {% if can_write and money_rows %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#bank-import"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Kontoauszug einlesen") }}</button>{% endif %}
+  </div>
+</div>
+{% if not checks %}
+<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Es gibt noch kein Bankkonto und keinen Bezahldienst unter den Geldkonten.") }} <a class="alert-link" href="{{ base }}/setup/money-accounts">{{ _("Zu den Geldkonten") }}</a></div>
+{% else %}
+<section class="mb-4" aria-labelledby="checks-heading">
+  <h2 class="fs-5" id="checks-heading">{{ _("Stand der Konten") }}</h2>
+  <ul class="nw-list">
+    {% for check in checks %}
+    <li class="nw-row nw-setup-row">
+      <i class="bi bi-{{ labels.MONEY_ICONS[check.money.kind] }}" aria-hidden="true"></i>
+      <div class="nw-grow">
+        <span class="nw-inline-strong">{{ check.money.name }}</span>
+        {% if check.difference is not none and not check.difference %}<span class="nw-badge nw-badge-ok ms-1">{{ _("stimmt überein") }}</span>{% endif %}
+        {% if not check.last_import %}<small>{{ _("Noch kein Auszug eingelesen.") }}</small>
+        {% else %}<small>{{ _("Auszüge bis %(day)s", day=check.last_import.ends_on|date_de) }}{% if check.open_count %} · {{ ngettext("%(num)s Umsatz offen", "%(num)s Umsätze offen", check.open_count) }}{% endif %}</small>{% endif %}
+        {% if check.difference %}
+        <details>
+          <summary>{{ _("%(amount)s Unterschied zu den Büchern", amount=check.difference|abs|money_grouped) }}</summary>
+          <dl class="nw-facts nw-facts-compact mt-2">
+            <div><dt>{{ _("Bank am %(day)s", day=check.balance_on|date_de) }}</dt><dd class="text-nowrap">{{ check.balance|money_grouped }}</dd></div>
+            <div><dt>{{ _("Bücher am selben Tag") }}</dt><dd class="text-nowrap">{{ check.booked|money_grouped }}</dd></div>
+            <div><dt>{{ _("Offene Umsätze bis dahin") }}</dt><dd class="text-nowrap">{{ check.open_until|money_grouped }}</dd></div>
+            {% if check.assigned_rest %}<div><dt>{{ _("Zugeordnet, aber bis dahin nicht gebucht") }}</dt><dd class="text-nowrap">{{ check.assigned_rest|money_grouped }}</dd></div>{% endif %}
+            <div><dt>{{ ngettext("%(num)s Buchung ohne Umsatz", "%(num)s Buchungen ohne Umsatz", check.unmatched_count) }}</dt><dd class="text-nowrap">{{ check.unmatched_sum|money_grouped }}</dd></div>
+            <div><dt>{{ _("Damit nicht erklärt") }}</dt><dd class="text-nowrap">{{ check.unexplained|money_grouped }}</dd></div>
+          </dl>
+          {% if check.unexplained %}<p class="nw-muted mt-2 mb-0">{{ _("Häufige Gründe: Der Anfangsbestand stimmt nicht, oder es fehlt ein Auszug.") }}</p>{% endif %}
+        </details>
+        {% elif check.last_import and check.balance is not none and check.booked is none %}<small>{{ _("Für den %(day)s gibt es kein Geschäftsjahr, deshalb lässt sich der Kontostand nicht vergleichen.", day=check.balance_on|date_de) }}</small>
+        {% elif check.last_import and check.balance is none %}<small>{{ _("Die Datei nennt keinen Kontostand, deshalb gibt es nichts zu vergleichen.") }}</small>{% endif %}
+      </div>
+      {% if check.balance is not none %}<span class="nw-num nw-amount">{{ check.balance|money_grouped }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if result.total or filters or status != "open" or checks|selectattr("last_import")|list %}
+<section aria-labelledby="transactions-heading">
+  <h2 class="fs-5" id="transactions-heading">{{ _("Umsätze") }}</h2>
+  <ul class="nav nav-tabs nw-tabs-scroll mb-3">
+    {% for value, text in (("open", _("Offen")), ("done", _("In den Büchern")), ("all", _("Alle"))) %}
+    <li class="nav-item"><a class="nav-link{% if status == value %} active{% endif %}" href="{{ path }}?status={{ value }}{% if kept %}&{{ kept }}{% endif %}"{% if status == value %} aria-current="page"{% endif %}>{{ text }}</a></li>
+    {% endfor %}
+  </ul>
+  <form class="nw-filters mb-3" method="get" action="{{ path }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+    <input type="hidden" name="status" value="{{ status }}">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md nw-list-filter-search">
+        <label class="form-label" for="bank-q">{{ _("Suche nach Name, Zweck oder Betrag") }}</label>
+        <div class="nw-search">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <input class="form-control" type="search" id="bank-q" name="q" value="{{ filters.q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+        </div>
+      </div>
+      <div class="col-12 col-md-4 col-lg-3">
+        <label class="form-label" for="bank-money">{{ _("Geldkonto") }}</label>
+        <select class="form-select" id="bank-money" name="money">
+          <option value="">{{ _("Alle") }}</option>
+          {% for check in checks %}<option value="{{ check.money.id }}"{% if check.money.id|string == filters.money %} selected{% endif %}>{{ check.money.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-auto nw-list-filter-buttons">
+        <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+          <i class="bi bi-funnel" aria-hidden="true"></i>
+          <span data-list-filter-clean>{{ _("Filtern") }}</span>
+          <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+        </button>
+        {% if filters %}<a class="btn btn-outline-secondary" href="{{ path }}?status={{ status }}"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+      </div>
+    </div>
+  </form>
+  {% if result.rows %}
+  <p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Umsatz", "%(num)s Umsätze", result.total) }}{% if filters.import %} · {{ _("nur aus dem zuletzt gewählten Auszug") }}{% endif %}</p>
+  <ul class="nw-list">
+    {% for row in result.rows %}
+    {% set best = suggested.get(row.id, [])|first %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <a class="fw-semibold" href="{{ path }}/transactions/{{ row.id }}">{{ who(row) }}</a>
+        <small>{{ row.booked_on|date_de }} · {{ row.money_account.name }}</small>
+        {% if row.purpose and row.counterparty %}<small>{{ row.purpose|truncate(140) }}</small>{% endif %}
+        {% if best %}
+        <small><i class="bi bi-lightbulb" aria-hidden="true"></i> {{ labels.SUGGESTION_LEVELS[best.level] }}: {{ suggested_line(best) }}{% if suggested[row.id]|length > 1 %} · {{ ngettext("%(num)s weiterer", "%(num)s weitere", suggested[row.id]|length - 1) }}{% endif %}</small>
+        {% elif row.entries %}
+        <small><i class="bi bi-check-lg" aria-hidden="true"></i> {% for entry in row.entries[:3] %}<a href="{{ base }}/entries/{{ entry.id }}">{{ entry.display_number or _("Entwurf") }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if row.entries|length > 3 %} {{ ngettext("und %(num)s weitere", "und %(num)s weitere", row.entries|length - 3) }}{% endif %}</small>
+        {% endif %}
+      </div>
+      <span class="nw-num nw-amount">{{ row.amount|money_grouped }}</span>
+      {% if can_write and row.status.value == "open" %}
+      <div class="nw-setup-row-actions">
+        {% if best and best.entry %}
+        <form method="post" action="{{ path }}/transactions/{{ row.id }}/match">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="entry_id" value="{{ best.entry.id }}">
+          <input type="hidden" name="back" value="list">
+          <button type="submit" class="btn btn-primary" aria-label="{{ _("%(name)s zuordnen", name=who(row)) }}">{{ _("Zuordnen") }}</button>
+        </form>
+        {% endif %}
+        <a class="btn {{ 'btn-primary' if best and best.proposal else 'btn-outline-secondary' }}" href="{{ base }}/entries/new?transaction={{ row.id }}{% if best and best.proposal %}&proposal={{ best.proposal.id }}{% endif %}" aria-label="{{ _("%(name)s neu buchen", name=who(row)) }}">{{ _("Neu buchen") }}</a>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {{ pager(result, query) }}
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+    <strong>{% if filters.q or filters.money %}{{ _("Keine Umsätze gefunden.") }}{% elif status == "open" %}{{ _("Alles zugeordnet.") }}{% else %}{{ _("Noch keine Umsätze.") }}{% endif %}</strong>
+    <p>{% if filters.q or filters.money %}{{ _("Probiere einen anderen Suchbegriff oder ein anderes Geldkonto.") }}{% elif status == "open" %}{{ _("Kein Umsatz wartet auf seine Buchung.") }}{% else %}{{ _("Hier stehen die Umsätze, sobald sie in den Büchern sind.") }}{% endif %}</p>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% if can_write and money_rows %}{{ import_dialog(money_rows) }}{% endif %}
+{% endblock %}

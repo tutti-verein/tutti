@@ -8,7 +8,7 @@ chronicle with ended seats and one vote per person in the list of a new meeting.
 dates are invented.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -20,6 +20,7 @@ from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_user
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import any_day
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
 from tutti.i18n import reset_language, set_language
 from tutti.models import (
@@ -58,6 +59,7 @@ from tutti.modules.ausschuss.seats import (
     add_years,
     create_seat,
     end_seat,
+    seats_of,
     suggested_until,
 )
 
@@ -247,7 +249,7 @@ def test_office_api_life_cycle_and_errors(
 
     taken = client.post(f"{BASE}/offices", headers=maintainer, json={"name": "BEISITZER"})
     wrong_range = client.patch(path, headers=maintainer, json={"seats_max": 0, "seats_min": 2})
-    assert (taken.status_code, wrong_range.status_code) == (422, 422)
+    assert (taken.status_code, wrong_range.status_code) == (409, 422)
 
     assert client.delete(path, headers=maintainer).status_code == 204
     assert client.get(f"{BASE}/offices", headers=maintainer).json() == []
@@ -384,10 +386,14 @@ def test_end_of_term_is_suggested_from_the_term_of_the_office(
 
 
 def test_a_term_beyond_the_year_9999_is_not_suggested(db_session: Session, group: Group) -> None:
-    """An election on the last day of the calendar saves without a suggestion instead of failing."""
+    """An election on the last day of the calendar saves without a suggestion instead of failing.
+
+    A new one is refused since #1183, an import may still bring it along.
+    """
     kassier = office(db_session, group, "Kassier", term_years=2)
 
-    seat = seat_for(db_session, group, "Anna", kassier, elected_on=date(9999, 12, 31))
+    with any_day():
+        seat = seat_for(db_session, group, "Anna", kassier, elected_on=date(9999, 12, 31))
 
     assert seat.elected_until is None
     assert suggested_until(date(9999, 1, 1), 1) is None
@@ -522,6 +528,24 @@ def test_vacancies_count_places_below_the_minimum(db_session: Session, group: Gr
         ("Kassenprüfer", 1, 1),
         ("Kassier", 0, 1),
     }
+
+
+def test_vacancies_are_those_of_the_day_of_the_meeting(db_session: Session, group: Group) -> None:
+    """Who starts before the meeting fills the place; a seat that is due is not free as well."""
+    start = today() + timedelta(days=30)
+    kassier = office(db_session, group, "Kassier")
+    schrift = office(db_session, group, "Schriftführung")
+    vorsitz = office(db_session, group, "Vorsitz")
+    seat_for(db_session, group, "Anna", kassier, active_from=start)
+    seat_for(db_session, group, "Berta", schrift, active_to=start)
+    seat_for(db_session, group, "Clara", vorsitz, active_to=start, elected_until=start)
+
+    before = elections_due(db_session, group, today())
+    after = elections_due(db_session, group, start + timedelta(days=1))
+
+    assert [each.office.name for each in before.vacancies] == ["Kassier"]
+    assert [each.office.name for each in after.vacancies] == ["Schriftführung"]
+    assert [each.office.name for each in after.seats if each.office] == ["Vorsitz"]
 
 
 def test_cutoff_comes_from_the_query_then_the_setting_then_a_year(
@@ -732,12 +756,12 @@ def test_chronicle_lists_ended_seats_in_order(
     ]
     by_member = client.get(
         f"{BASE}/offices/history?membership_id={anna.id}", headers=maintainer
-    ).json()
+    ).json()["items"]
     assert [(row["office_name"], row["current"]) for row in by_member] == [
         ("Schriftführung", True),
         ("Kassier", True),
     ]
-    everything = client.get(f"{BASE}/offices/history", headers=maintainer).json()
+    everything = client.get(f"{BASE}/offices/history", headers=maintainer).json()["items"]
     assert [row["person"] for row in everything][:1] == ["Berta Muster"]
 
 
@@ -763,3 +787,22 @@ def test_a_person_with_two_offices_is_listed_once_in_a_new_meeting(
     ).all()
     assert len(entries) == 2
     assert {entry.status for entry in entries} == {AttendanceStatus.EXPECTED}
+
+
+def test_a_seat_that_starts_later_does_not_fill_the_office_yet(
+    db_session: Session, group: Group
+) -> None:
+    """Elected in November for January: until then the office is not doubly held (#1088)."""
+    chair = office(db_session, group, "Vorsitz", seats_min=1, seats_max=1)
+    new_year = today() + timedelta(days=30)
+    old = seat_for(db_session, group, member(db_session, group, "Anna"), chair)
+    old.active_to = new_year - timedelta(days=1)
+    new = seat_for(db_session, group, member(db_session, group, "Ben"), chair)
+    new.active_from = new_year
+    db_session.commit()
+
+    assert "overstaffed" not in codes(db_session, group)
+    assert [seat.id for seat in seats_of(db_session, group, on=today())] == [old.id]
+    assert [seat.id for seat in seats_of(db_session, group, on=new_year)] == [new.id]
+    # The setup page still lists both, the new one can be edited before it starts
+    assert len(seats_of(db_session, group, current_only=True)) == 2

@@ -45,7 +45,9 @@ from tutti.models import (
 )
 from tutti.models.inventory import ShareLevel
 from tutti.modules.inventar.batch import issue_batch
-from tutti.modules.inventar.sharing import set_grant
+from tutti.modules.inventar.service import InventoryConflict
+from tutti.modules.inventar.sets import add_part
+from tutti.modules.inventar.sharing import move_item, set_grant
 from tutti.modules.organisation.module_links import (
     ReservationValues,
     create_reservation,
@@ -394,6 +396,83 @@ def test_a_stock_keeps_the_reserved_units(
         issue_loan(db_session, ctx, kind, chairs.id, recipient="Lea Gast", quantity=1)
 
 
+def test_reservations_one_after_the_other_need_the_same_units(
+    db_session: Session, group: Group, keeper: User, issuer: User
+) -> None:
+    """10 of 20 chairs in May and again in July: 10 stay free from May to July (#1077)."""
+    chairs = make_inventory_item(db_session, group, "Stuhl", area="clothing", quantity=20)
+    for name, day in (("Mai", start()), ("Juli", start() + timedelta(days=60))):
+        project = make_project(db_session, group, name, event_starts_on=day)
+        reserve(db_session, group, keeper, project, chairs, quantity=10, starts_on=day, ends_on=day)
+    ctx = context(db_session, group, issuer)
+    kind = loan_kind_for(ctx, ITEM)
+    until = start() + timedelta(days=90)
+
+    issue_loan(db_session, ctx, kind, chairs.id, recipient="Paul Gast", quantity=10, due_on=until)
+    with pytest.raises(ReservedError, match="nur 0 Einheiten frei"):
+        issue_loan(db_session, ctx, kind, chairs.id, recipient="Lea", quantity=1, due_on=until)
+
+
+@pytest.mark.parametrize(("running", "left"), [(5, 2), (9, 1)])
+def test_overlapping_reservations_add_up_on_the_busiest_day(
+    db_session: Session, group: Group, keeper: User, issuer: User, running: int, left: int
+) -> None:
+    """10 chairs meet 8 on day 4, or ``running`` ones from before on the first day (#1077)."""
+    chairs = make_inventory_item(db_session, group, "Stuhl", area="clothing", quantity=20)
+    first = today()
+    for name, begin, last, quantity in (
+        ("Aufbau", 0, 4, 10),
+        ("Fest", 4, 8, 8),
+        ("Vorher", -5, 2, running),
+    ):
+        days = {"starts_on": first + timedelta(begin), "ends_on": first + timedelta(last)}
+        project = make_project(db_session, group, name, event_starts_on=first)
+        reserve(db_session, group, keeper, project, chairs, quantity=quantity, **days)
+    ctx = context(db_session, group, issuer)
+    kind = loan_kind_for(ctx, ITEM)
+    until = first + timedelta(days=30)
+
+    with pytest.raises(ReservedError, match=f"nur {left} Einheiten frei"):
+        issue_loan(
+            db_session,
+            ctx,
+            kind,
+            chairs.id,
+            recipient="Paul Gast",
+            quantity=3,
+            issued_on=first,
+            due_on=until,
+        )
+
+
+def test_a_reserved_item_does_not_move_to_another_group(
+    db_session: Session, group: Group, keeper: User, tent: InventoryItem, festival: Reserved
+) -> None:
+    """The new group could neither issue it nor cancel the reservation (#1077)."""
+    target = make_group(db_session, "jugend", account=group.account)
+    db_session.commit()
+    case = make_inventory_item(db_session, group, "Kiste", number="K-01")
+    add_part(db_session, case, tent)
+    db_session.commit()
+    with pytest.raises(InventoryConflict, match=f"{tent.number} .*Sommerfest") as refused:
+        move_item(db_session, group, case, target)
+    assert refused.value.api_code == "reserved"
+    assert {case.group_id, tent.group_id} == {group.id}
+
+
+def test_a_reservation_of_the_target_group_does_not_keep_the_item(
+    db_session: Session, group: Group, tent: InventoryItem, festival: Reserved
+) -> None:
+    """An item moved away earlier goes back to the group that reserved it (#1077)."""
+    other = make_group(db_session, "jugend", account=group.account)
+    tent.group_id = other.id
+    db_session.commit()
+
+    move_item(db_session, other, tent, group)
+
+    assert tent.group_id == group.id
+
+
 def test_a_shared_item_of_another_group_cannot_be_reserved(
     db_session: Session, group: Group, keeper: User
 ) -> None:
@@ -464,9 +543,9 @@ def test_issue_many_and_scan_batch_skip_the_reserved_item(
 
     batch = issue_batch(db_session, ctx, kind, [tent.id], recipient="Paul Gast")
     [problem] = batch.problems
-    assert problem.item_id == tent.id
+    assert problem.object_id == tent.id
     assert problem.reserved is False
-    assert "Sommerfest" in problem.error
+    assert "Sommerfest" in problem.reason
 
 
 def test_issuing_names_the_project_the_item_page_only_for_readers(
@@ -575,8 +654,8 @@ def test_loans_api_answers_409_and_takes_the_override(
     )
 
     assert refused.status_code == 409
-    assert "Sommerfest" in refused.json()["detail"]
-    assert period() in refused.json()["detail"]
+    assert "Sommerfest" in refused.json()["detail"]["message"]
+    assert period() in refused.json()["detail"]["message"]
     assert forged.status_code == 409
     assert done.status_code == 201
 
@@ -598,11 +677,11 @@ def test_item_api_answers_409_and_takes_the_override(
     done = client.post(path, json={**body, "override_reservation": True}, headers=auth(idp, keeper))
 
     assert refused.status_code == 409
-    assert "Sommerfest" in refused.json()["detail"]
+    assert "Sommerfest" in refused.json()["detail"]["message"]
     assert done.status_code == 201
 
 
-def test_batch_page_and_api_skip_the_reserved_item(
+def test_batch_page_and_api_know_the_reserved_item(
     client: TestClient,
     db_session: Session,
     settings: Settings,
@@ -612,7 +691,7 @@ def test_batch_page_and_api_skip_the_reserved_item(
     tent: InventoryItem,
     festival: Reserved,
 ) -> None:
-    """ "Mehrere ausgeben": the reserved item is skipped and named, with the override it goes."""
+    """The batch names the reserved item and writes nothing, with the override it goes."""
     chair = make_inventory_item(db_session, group_of(db_session, tent), "Klappstuhl")
     body = {
         "kind": ITEM,
@@ -621,11 +700,19 @@ def test_batch_page_and_api_skip_the_reserved_item(
     }
 
     refused = client.post(f"{API}/loans/batch", json=body, headers=auth(idp, issuer))
-    assert refused.status_code == 201
-    [skipped] = refused.json()["skipped"]
-    assert skipped["object_id"] == str(tent.id)
-    assert skipped["reserved"] is False
-    assert "Sommerfest" in skipped["reason"]
+    assert refused.status_code == 422
+    [problem] = refused.json()["detail"]["problems"]
+    assert problem["object_id"] == str(tent.id)
+    assert problem["reserved"] is False
+    assert "Sommerfest" in problem["error"]
+    assert open_loans(db_session) == []
+
+    without = client.post(
+        f"{API}/loans/batch",
+        json=body | {"items": [{"object_id": str(chair.id)}]},
+        headers=auth(idp, issuer),
+    )
+    assert without.status_code == 201
 
     log_in(client, keeper, settings)
     page = client.post(
@@ -820,11 +907,34 @@ def test_extending_into_the_period_is_refused_like_an_issue(
     # Pick the event by what it records, not by its position: the extensions of this test run within
     # the same instant, so the order of the rows is not defined (#984)
     events = db_session.scalars(
-        select(ObjectEvent).where(ObjectEvent.object_id == tent.id, ObjectEvent.event == "extended")
+        select(ObjectEvent)
+        .where(ObjectEvent.object_id == tent.id, ObjectEvent.event == "extended")
+        .order_by(ObjectEvent.seq)
     ).all()
     overriding = [event for event in events if "overridden_reservations" in event.data]
     assert len(overriding) == 1
     assert overriding[0].data["overridden_reservations"][0]["title"] == "Sommerfest"
+
+
+def test_a_reservation_that_is_over_does_not_stop_an_extension(
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    issuer: User,
+    tent: InventoryItem,
+    festival: Reserved,
+) -> None:
+    """Never returned, and the project had to do without: the loan may still go on (#1077)."""
+    loan = lent_tent(db_session, group, keeper, tent)
+    loan.issued_on, loan.due_on = today() - timedelta(days=30), today() - timedelta(days=20)
+    festival.reservation.starts_on = today() - timedelta(days=15)
+    festival.reservation.ends_on = today() - timedelta(days=12)
+    db_session.commit()
+
+    last_day = today() + timedelta(days=5)
+    extend_loan(db_session, context(db_session, group, issuer), loan, due_on=last_day)
+
+    assert loan.due_on == last_day
 
 
 def test_a_stock_may_extend_its_own_units_into_the_free_rest(
@@ -884,7 +994,7 @@ def test_extend_page_and_apis_refuse_and_take_the_override(
         headers=auth(idp, issuer),
     )
     assert (core.status_code, item.status_code, forged.status_code) == (409, 409, 409)
-    assert period() in core.json()["detail"]
+    assert period() in core.json()["detail"]["message"]
 
     done = client.post(
         f"{API}/inventory/loans/{loan.id}/extend",

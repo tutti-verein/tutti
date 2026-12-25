@@ -12,6 +12,7 @@ go through the services, as the routes make them. Groups, names and dates are in
 # ruff: noqa: F811
 import json
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
@@ -36,9 +37,11 @@ from tests.test_ausschuss_meetings_api import (  # noqa: F401 - fixtures of the 
     reader,
     writer,
 )
+from tutti.change_sync import CHANGES_RETENTION, Cursor
 from tutti.config import Settings
 from tutti.models import (
     CommitteeAttendance,
+    CommitteeMeeting,
     CommitteeSeat,
     CommitteeSyncDeletion,
     CommitteeTopic,
@@ -55,7 +58,7 @@ from tutti.modules.ausschuss.decisions import DecisionValues, create_decision, u
 from tutti.modules.ausschuss.documents import add_link, delete_document
 from tutti.modules.ausschuss.items import ItemValues, delete_item, update_item
 from tutti.modules.ausschuss.meetings import close_meeting
-from tutti.modules.ausschuss.sync import CHANGES_RETENTION, DELTA, Cursor, purge_deleted
+from tutti.modules.ausschuss.sync import purge_deleted
 from tutti.modules.ausschuss.tasks import (
     AssigneeValues,
     TaskValues,
@@ -272,7 +275,7 @@ def test_objects_come_as_rows_with_what_the_app_needs(
         ("Kassier (Kassier N.)", True),
     ]
     document = body["documents"][0]
-    assert (document["url"], document["file_url"]) == ("https://example.org/liste", None)
+    assert (document["url"], document["file_path"]) == ("https://example.org/liste", None)
     assert body["appointments"][0]["title"] == "Sommerfest"
 
 
@@ -579,18 +582,18 @@ def test_a_caller_without_a_membership_or_in_another_group_gets_404(
     assert client.get(URL, headers=writer).status_code == 404
 
 
-def test_a_cursor_of_another_group_is_only_numbers(
+def test_a_damaged_or_future_cursor_expires(
     client: TestClient, db_session: Session, group: Group, writer: dict[str, str]
 ) -> None:
-    """A cursor carries no group: a number from the future of this one is refused."""
+    """A number from the future of the group and unreadable cursors are refused."""
     a_world(db_session, group)
-    db_session.refresh(group)
+    now = Cursor.decode(settle(client, writer))
 
     for cursor in (
-        Cursor(DELTA, 0, group.change_seq + 1000, group.rights_version).encode(),
+        replace(now, seq=now.seq + 1000).encode(),
         "kaputt",
         "e30",
-        Cursor("full", 0, 0, group.rights_version, "task", "keine-uuid").encode(),
+        replace(now, mode="full", kind="task", last_id="keine-uuid").encode(),
     ):
         expect_expired(client, writer, cursor)
 
@@ -685,13 +688,19 @@ def test_the_sync_sends_a_fixed_number_of_queries(
     # The baseline holds one of each kind, so only the growth is measured
     add_meeting(0)
     db_session.commit()
+    close(db_session, world["meeting"])
     few = statements()
     for number in range(1, 6):
         add_meeting(number)
     db_session.commit()
-    close(db_session, world["meeting"])
+    for meeting in db_session.scalars(
+        select(CommitteeMeeting).where(CommitteeMeeting.id != world["meeting"].id).limit(3)
+    ).all():
+        close(db_session, meeting)
 
-    assert statements() == few
+    # Each of the three minutes closed since looks up its topics at the end as they are today
+    # (#795); what is confidential by now is read once for all of them (#1087)
+    assert statements() <= few + 3
 
 
 def test_me_names_the_module_and_the_rights_of_the_committee(

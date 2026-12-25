@@ -36,7 +36,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import date, time
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -56,7 +56,7 @@ from tutti.models import (
     ShiftRoleKind,
 )
 from tutti.models.base import utc_now
-from tutti.modules.organisation.blueprint import COPY_PARTS, CopyPart
+from tutti.modules.organisation.blueprint import COPY_PARTS, Anchor, CopyPart
 from tutti.modules.organisation.helpers import person_rows, split_name
 from tutti.modules.organisation.print_templates import (
     INFO_SHEET,
@@ -147,7 +147,7 @@ def sheet_values(db: Session, group: Group, project: PlanningProject) -> SheetVa
     :param db: Database session.
     :param group: Group of the request.
     :param project: The project.
-    :return: The values.
+    :return: The values; a picture that may not be on the front (``_front_photo``) is left out.
     """
     row = sheet_row(db, project)
     if row is None:
@@ -159,11 +159,45 @@ def sheet_values(db: Session, group: Group, project: PlanningProject) -> SheetVa
         closing=row.closing,
         contact_name=row.contact_name,
         contact_phone=row.contact_phone,
-        image_id=row.image_id,
+        image_id=image.id if (image := _chosen_image(db, project, row.image_id)) else None,
         show_setup_days=row.show_setup_days,
         show_team=row.show_team,
         show_pledges=row.show_pledges,
         show_tentative=row.show_tentative,
+    )
+
+
+def _front_photo(project: PlanningProject) -> tuple[ColumnElement[bool], ...]:
+    """Narrows documents to the photos of a project everybody in the shift plan may see.
+
+    Photos of a feedback entry are for its author and the team, those of a cash register for the
+    treasurers (#1051): on a sheet they would reach every helper.
+
+    :param project: The project.
+    :return: Conditions for ``where``.
+    """
+    return (
+        PlanningAttachment.project_id == project.id,
+        PlanningAttachment.kind == AttachmentKind.PHOTO,
+        PlanningAttachment.feedback_id.is_(None),
+        PlanningAttachment.cash_register_id.is_(None),
+    )
+
+
+def _chosen_image(
+    db: Session, project: PlanningProject, image_id: uuid.UUID | None
+) -> PlanningAttachment | None:
+    """Loads the stored picture of a sheet, if it may be on the front.
+
+    :param db: Database session.
+    :param project: The project.
+    :param image_id: Stored id of the photo.
+    :return: The photo, ``None`` without one or for one that is not for everybody.
+    """
+    if image_id is None:
+        return None
+    return db.scalar(
+        select(PlanningAttachment).where(PlanningAttachment.id == image_id, *_front_photo(project))
     )
 
 
@@ -178,8 +212,7 @@ def image_choices(db: Session, project: PlanningProject) -> list[PlanningAttachm
         db.scalars(
             select(PlanningAttachment)
             .where(
-                PlanningAttachment.project_id == project.id,
-                PlanningAttachment.kind == AttachmentKind.PHOTO,
+                *_front_photo(project),
                 PlanningAttachment.content_type.in_(IMAGE_TYPES),
             )
             .order_by(PlanningAttachment.created_at.desc(), PlanningAttachment.id.desc())
@@ -544,7 +577,7 @@ def _pledges(
 
 
 def sheet_image(db: Session, sheets: SheetSet) -> PlanningAttachment | None:
-    """Loads the picture chosen for the front, only a document of the sheets' own project.
+    """Loads the picture chosen for the front, only a public photo of the sheets' own project.
 
     Saving already checks the picture; this check keeps every reader safe on its own.
 
@@ -552,10 +585,7 @@ def sheet_image(db: Session, sheets: SheetSet) -> PlanningAttachment | None:
     :param sheets: The sheets of the project.
     :return: The photo, ``None`` without one.
     """
-    if sheets.values.image_id is None:
-        return None
-    found = db.get(PlanningAttachment, sheets.values.image_id)
-    return found if found is not None and found.project_id == sheets.project.id else None
+    return _chosen_image(db, sheets.project, sheets.values.image_id)
 
 
 def sheet_set(db: Session, group: Group, project: PlanningProject) -> SheetSet:
@@ -788,7 +818,7 @@ def _write_part(
     group: Group,
     project: PlanningProject,
     data: Any,
-    anchor: date,
+    anchor: Anchor,
     keep_people: bool,
 ) -> None:
     """Creates the info sheet of a new project from a copy or template.

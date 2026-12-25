@@ -5,7 +5,7 @@
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp
+from tests.api_helpers import FakeIdp, seen
 from tests.factories import make_group, make_setlist
 from tests.test_api_noten import BASE, auth, editor, group, idp, member
 from tutti.models import Group, User
@@ -114,7 +114,7 @@ def test_used_and_last_type_cannot_be_deleted(
     types = client.get(f"{BASE}/setlist-types", headers=headers).json()
 
     used = client.delete(f"{BASE}/setlist-types/{types[0]['id']}", headers=headers)
-    assert used.status_code == 409 and "Konzert" in used.json()["detail"]
+    assert used.status_code == 409 and "Konzert" in used.json()["detail"]["message"]
 
     for item in types[1:]:
         assert (
@@ -182,7 +182,12 @@ def test_type_of_another_group_is_refused_on_create_and_update(
     )
     updated = client.put(
         f"{BASE}/setlists/{own.id}",
-        json={"name": "Eigene", "kind": "event", "type_id": foreign},
+        json={
+            "name": "Eigene",
+            "kind": "event",
+            "type_id": foreign,
+            **seen(client, f"{BASE}/setlists/{own.id}", headers),
+        },
         headers=headers,
     )
 
@@ -205,7 +210,12 @@ def test_changing_the_type_of_a_played_setlist_is_refused(
 
     response = client.put(
         f"{BASE}/setlists/{setlist.id}",
-        json={"name": "Auftritt", "kind": "event", "type_id": types[1]["id"]},
+        json={
+            "name": "Auftritt",
+            "kind": "event",
+            "type_id": types[1]["id"],
+            **seen(client, f"{BASE}/setlists/{setlist.id}", headers),
+        },
         headers=headers,
     )
 

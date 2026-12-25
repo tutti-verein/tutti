@@ -4,7 +4,8 @@
 Step 1 uploads a backup (``.4sb``) or a setlist (``.4ss``), the page then shows the choice of
 library and setlists with the report of the dry run. Changing the choice or a decision checks
 again, confirming writes. The file is never stored: the source travels compressed in a hidden
-field and is checked again at every step, like the table of the stock import.
+field and is checked again at every step, like the table of the stock import. Another hidden field
+says which values the page compared: one somebody changed before the confirmation stays (#1304).
 
 Starlette reads at most 1000 form fields (the CSRF check reads the form first, with its defaults),
 so only works that need a decision get a choice, as many as fit into ``FORM_FIELDS`` with the
@@ -20,7 +21,8 @@ from starlette.datastructures import FormData
 
 from tutti.db import DbSession
 from tutti.flash import flash
-from tutti.i18n import N_, _
+from tutti.forms import SubmittedForm, errors_at
+from tutti.i18n import N_, _, ngettext
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.forscore_sync.service import (
     Decision,
@@ -32,7 +34,13 @@ from tutti.modules.noten.forscore_sync.service import (
     default_selection,
     offered_setlists,
 )
-from tutti.modules.noten.forscore_sync.source import Source, SyncFileError, read_source
+from tutti.modules.noten.forscore_sync.source import (
+    Source,
+    SyncFileError,
+    decode_seen,
+    encode_seen,
+    read_source,
+)
 from tutti.ratelimit import enforce
 from tutti.table_import import ImportFileError, read_upload
 from tutti.templating import templates
@@ -44,6 +52,10 @@ router = APIRouter(prefix="/g/{slug}/admin/forscore")
 FORM_FIELDS = 950
 # Setlist indexes have at most this many digits (MAX_SETLISTS is 500)
 MAX_INDEX_DIGITS = 4
+# Works the message about changed values names, and characters of each title: the toast travels in
+# the session cookie
+MAX_NAMED = 5
+MAX_NAMED_LENGTH = 80
 # Value of the choice for "this work is none of the score sets"
 NO_MATCH = "none"
 
@@ -133,11 +145,12 @@ def render_review(
         packed = source.encode()
     except SyncFileError as problem:
         return render_upload(request, ctx, str(problem))
-    report = None
+    report, seen = None, ""
     try:
         report = analyze(db, ctx.group, source, selection, decisions, prefer_forscore)
+        seen = encode_seen(report.seen)
     except SyncFileError as problem:
-        error = str(problem)
+        report, error = None, str(problem)
     offered = [(i, source.setlists[i]) for i in offered_setlists(source, selection.library)]
     choices = choice_keys(report, len(offered)) if report else set()
     return templates.TemplateResponse(
@@ -148,6 +161,7 @@ def render_review(
             "base": base_path(ctx),
             "source": source,
             "packed": packed,
+            "seen": seen,
             "libraries": [(name, source.library_size(name)) for name in source.libraries],
             "offered": offered,
             "selection": selection,
@@ -157,7 +171,7 @@ def render_review(
             "unchosen": len(needs_choice(report)) - len(choices) if report else 0,
             "prefer_forscore": prefer_forscore,
             "no_match": NO_MATCH,
-            "error": error,
+            "errors": errors_at(error),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )
@@ -240,18 +254,17 @@ def decisions_from_form(form: FormData) -> dict[str, Decision]:
         try:
             decisions[key] = Decision(chosen=True, score_set_id=uuid.UUID(value), take=take)
         except ValueError as error:
-            raise SyncFileError(_("Die Zuordnung ist nicht lesbar.")) from error
+            raise SyncFileError(_("Die Zuordnung ist nicht lesbar."), name) from error
     return decisions
 
 
-async def read_step(request: Request) -> tuple[Source, Selection, dict[str, Decision], bool]:
+def read_step(form: FormData) -> tuple[Source, Selection, dict[str, Decision], bool]:
     """Reads what the review page sends on to the next step.
 
-    :param request: Current request with the review form.
+    :param form: The review form.
     :return: Source, selection, decisions and whether to take every forScore value.
     :raises SyncFileError: When the hidden source or a choice is broken.
     """
-    form = await request.form()
     source = Source.decode(str(form.get("source") or ""))
     return (
         source,
@@ -262,50 +275,80 @@ async def read_step(request: Request) -> tuple[Source, Selection, dict[str, Deci
 
 
 @router.post("/check", response_class=HTMLResponse)
-async def check(request: Request, ctx: WriteAccess, db: DbSession) -> HTMLResponse:
+def check(request: Request, ctx: WriteAccess, db: DbSession, form: SubmittedForm) -> HTMLResponse:
     """Checks again with the choice and decisions of the review page.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context, ``noten.schreiben``.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: The review page with the new report.
     :raises HTTPException: 429 when the user used up the limit ``upload``.
     """
     # Unpacking and comparing again costs as much as an upload
     enforce(request, "upload", str(ctx.user.id))
     try:
-        source, selection, decisions, prefer = await read_step(request)
+        source, selection, decisions, prefer = read_step(form)
     except SyncFileError as error:
         return render_upload(request, ctx, str(error))
     return render_review(request, ctx, db, source, selection, decisions, prefer)
 
 
 @router.post("/confirm", response_model=None)
-async def confirm(request: Request, ctx: WriteAccess, db: DbSession) -> Response:
+def confirm(request: Request, ctx: WriteAccess, db: DbSession, form: SubmittedForm) -> Response:
     """Writes the values and creates the draft setlists, in one transaction.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context, ``noten.schreiben``.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: Redirect to the setlists or score sets, or the review page with an error.
     :raises HTTPException: 429 when the user used up the limit ``upload``.
     """
     enforce(request, "upload", str(ctx.user.id))
     try:
-        source, selection, decisions, prefer = await read_step(request)
+        source, selection, decisions, prefer = read_step(form)
         selection = check_selection(source, selection)
-        report = analyze(db, ctx.group, source, selection, decisions, prefer)
+        # A page from before the field existed sends none; an empty one is broken
+        seen = decode_seen(str(form["seen"])) if "seen" in form else None
+        report = analyze(
+            db, ctx.group, source, selection, decisions, prefer, for_writing=True, seen=seen
+        )
     except SyncFileError as error:
         return render_upload(request, ctx, str(error))
+    kept = changed_message(report)
     if not report.has_effect:
-        return render_review(
-            request, ctx, db, source, selection, decisions, prefer, _(NOTHING_TO_APPLY)
-        )
+        problem = kept or _(NOTHING_TO_APPLY)
+        return render_review(request, ctx, db, source, selection, decisions, prefer, problem)
     result = apply_sync(db, ctx.group, report)
     db.commit()
     flash(request, result_message(result.fields, result.pieces, len(result.setlists)))
+    if kept:
+        flash(request, kept, "warning")
     target = "setlists" if result.setlists else "scores"
     return RedirectResponse(f"/g/{ctx.group.slug}/{target}", status.HTTP_303_SEE_OTHER)
+
+
+def changed_message(report: Report) -> str:
+    """Names the values that stayed because somebody changed them after the review.
+
+    :param report: The report of the confirmation.
+    :return: Text with the pieces and their fields, empty when there are none.
+    """
+    fields: dict[str, list[str]] = {}
+    for work, change in report.changed_since:
+        fields.setdefault(work.title[:MAX_NAMED_LENGTH], []).append(change.label)
+    if not fields:
+        return ""
+    named = [f"{title} ({', '.join(labels)})" for title, labels in fields.items()]
+    pieces = "; ".join(named[:MAX_NAMED])
+    more = len(named) - MAX_NAMED
+    if more > 0:
+        others = ngettext("%(num)s weiteres Stück", "%(num)s weitere Stücke", more) % {"num": more}
+        pieces = f"{pieces}; {others}"
+    return _("Seit der Prüfung hat jemand Werte geändert, sie bleiben stehen: {pieces}.").format(
+        pieces=pieces
+    )
 
 
 def result_message(fields: int, pieces: int, setlists: int) -> str:

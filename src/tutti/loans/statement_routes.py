@@ -10,11 +10,12 @@ is stored. ``statement.py`` stays free of FastAPI, this module holds the web sid
 
 from collections.abc import Sequence
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.api.errors import refusal
 from tutti.filestore import file_store
 from tutti.loans.kinds import LoanKind
 from tutti.loans.people import Recipient, membership_in_group
@@ -49,7 +50,7 @@ def statement_response(
     try:
         statement = build_statement(db, ctx, file_store(request.app.state.settings), person, kinds)
     except StatementError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     return pdf_response(render_statement(statement), statement_filename(statement))
 
 

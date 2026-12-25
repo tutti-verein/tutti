@@ -16,11 +16,12 @@ from tutti.models import Instrument, ScoreFile, ScoreSet
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.catalog.routes import GroupScoreSet
 from tutti.modules.noten.delivery import FILE_MISSING, part_response
+from tutti.modules.noten.scores.files import UnknownInstrumentError, change_file, remove_file
 from tutti.modules.noten.scores.lineup import refresh_status
 from tutti.modules.noten.scores.service import (
     DuplicateFileError,
+    ScoreSetGoneError,
     add_score_file,
-    describe_file,
 )
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
 from tutti.quotas.guard import web_error
@@ -119,6 +120,8 @@ def upload_file(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
     except DuplicateFileError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+    except ScoreSetGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     refresh_status(db, score_set)
     flash(request, _("Datei hochgeladen."))
     return RedirectResponse(
@@ -181,12 +184,11 @@ def edit_file(
     :return: Redirect to the score set showing all parts, the file's group unfolded (``open``).
     :raises HTTPException: 404 for an unknown instrument.
     """
-    instrument = db.get(Instrument, instrument_id) if instrument_id else None
-    if instrument_id and instrument is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND)
-    if describe_file(score_file, instrument, tuning, part):
-        db.commit()
-        refresh_status(db, score_set)
+    try:
+        changed = change_file(db, score_set, score_file, instrument_id, tuning, part)
+    except UnknownInstrumentError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    if changed:
         flash(request, _("Stimme gespeichert: {label}.").format(label=score_file.label))
     else:
         flash(request, _("Keine Änderung."))
@@ -213,11 +215,7 @@ def delete_file(
     :param db: Database session of the request.
     :return: Redirect to the score set showing all parts.
     """
-    key = file_key(score_set, score_file.stored_name)
-    db.delete(score_file)
-    db.commit()
-    file_store(request.app.state.settings).delete(key)
-    refresh_status(db, score_set)
+    remove_file(db, request.app.state.settings, score_set, score_file)
     flash(request, _("Datei gelöscht."))
     return RedirectResponse(
         f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all", status.HTTP_303_SEE_OTHER

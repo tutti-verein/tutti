@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import HTMLResponse, Response
 
 from tutti.access import GroupAccess
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
@@ -23,7 +24,6 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import N_, _
 from tutti.models import AttachmentKind, InventoryAttachment
 from tutti.modules.inventar.access import InventoryWriteAccess
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.inventar.attachment_storage import file_key, preview_key
 from tutti.modules.inventar.attachments import (
     KIND_LABELS,
@@ -31,7 +31,6 @@ from tutti.modules.inventar.attachments import (
     add_attachment,
     attachment_of_item,
     delete_attachment,
-    read_upload,
     set_cover,
     set_maintenance,
     set_purchase_receipt,
@@ -154,7 +153,7 @@ def upload_attachments(
             error = f"{name}{refused}"
     if error is not None:
         db.rollback()
-        return render_detail(request, ctx, db, area, visible, attachment_error=error)
+        return render_detail(request, ctx, db, area, visible, errors={f"{kind.value}_files": error})
     db.commit()
     label = KIND_LABELS[kind]
     flash(

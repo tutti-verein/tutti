@@ -22,7 +22,7 @@ table of its own for its share of a template.
 """
 
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
 from typing import Any
@@ -30,10 +30,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tutti.i18n import _, ngettext
+from tutti.date_limits import any_day, day_problem
+from tutti.i18n import _, format_day, ngettext
 from tutti.models import (
     Group,
-    PlanningChecklist,
     PlanningProject,
     PlanningTemplate,
     PlanningTemplateChecklist,
@@ -56,24 +56,23 @@ from tutti.modules.organisation.checklists import items as checklist_items
 from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
     MAX_NAME,
-    DependencyKind,
-    DependencyRef,
     MilestoneValues,
     PackageValues,
     Person,
     PlanningError,
     ProjectValues,
     TaskValues,
+    add_dependencies,
     check_time,
-    create_milestone,
-    create_package,
+    create_milestones,
+    create_packages,
     create_project,
-    create_task,
+    create_tasks,
+    members_with_user,
     milestones,
     packages,
     predecessor_of,
     project_dependencies,
-    set_dependencies,
     successor_of,
     tasks,
 )
@@ -255,6 +254,19 @@ class Blueprint:
 
 
 @dataclass(frozen=True)
+class Anchor:
+    """The day the entries of a new project count from.
+
+    :param day: The anchor day of the new project.
+    :param origin: The anchor day of the project that is copied, ``None`` for a template. It tells
+        whether the day of an entry was wrong before the copy already.
+    """
+
+    day: date
+    origin: date | None = None
+
+
+@dataclass(frozen=True)
 class CopyPart:
     """A part of a plan that templates and copies carry besides the core (#541, #542, #544).
 
@@ -271,7 +283,7 @@ class CopyPart:
 
     key: str
     read_project: Callable[[Session, PlanningProject, date | None], Any]
-    write_project: Callable[[Session, Group, PlanningProject, Any, date, bool], None]
+    write_project: Callable[[Session, Group, PlanningProject, Any, Anchor, bool], None]
     check: Callable[[Any], Any]
     shift: Callable[[Session, PlanningProject, int], None] | None = None
 
@@ -313,14 +325,70 @@ def offset_of(day: date | None, anchor: date | None) -> int | None:
     return (day - anchor).days
 
 
-def day_of(offset: int | None, anchor: date) -> date | None:
-    """Turns days from the anchor day into a day.
+def day_at(offset: int, anchor: Anchor, name: str) -> date:
+    """Turns days from the anchor day into the day of an entry.
+
+    A typing error in the year, of the entry or of an anchor day, must become a message. Only a day
+    that was wrong before already, stored before the rule for days (#1183), comes along like in
+    ``service.add_days``, as long as a calendar has the new one.
+
+    :param offset: Days, negative before the anchor.
+    :param anchor: The anchor day.
+    :param name: What the day belongs to, for the message.
+    :return: The day.
+    :raises PlanningError: when no calendar has the day, or for one of a year that cannot be meant.
+    """
+    try:
+        day = anchor.day + timedelta(days=offset)
+    except OverflowError:
+        raise PlanningError(
+            _(
+                "„{name}“ liegt vom {day} aus gerechnet außerhalb des Kalenders. Bitte bei beiden "
+                "das Jahr prüfen."
+            ).format(name=name, day=format_day(anchor.day)),
+            "anchor",
+        ) from None
+    problem = day_problem(day)
+    if problem is None or (
+        anchor.origin is not None and day_problem(anchor.origin + timedelta(days=offset))
+    ):
+        return day
+    if abs(offset) > MAX_OFFSET:
+        # The new day is fine; the slip is in the old one, from which every entry counts
+        problem = _(
+            "„{name}“ läge dann am {day}. Bitte prüfe im bisherigen Projekt das Jahr von „{name}“ "
+            "und vom Veranstaltungstag oder ersten Tag."
+        ).format(name=name, day=format_day(day))
+    raise PlanningError(problem, "anchor")
+
+
+def day_of(offset: int | None, anchor: Anchor, name: str) -> date | None:
+    """Turns days from the anchor day into the day of an entry that may have none.
 
     :param offset: Days, negative before the anchor; ``None`` for no day.
     :param anchor: The anchor day.
+    :param name: What the day belongs to, for the message.
     :return: The day, ``None`` for no offset.
+    :raises PlanningError: see ``day_at``.
     """
-    return None if offset is None else anchor + timedelta(days=offset)
+    return None if offset is None else day_at(offset, anchor, name)
+
+
+def project_days(plan: Blueprint, anchor: Anchor) -> tuple[date | None, date | None, date]:
+    """Computes the days of the project itself on an anchor day.
+
+    :param plan: The blueprint.
+    :param anchor: The anchor day.
+    :return: First and last day of the planning, and the last day of the event.
+    :raises PlanningError: see ``day_at``.
+    """
+    # A project without an event begins on the anchor day
+    starts = 0 if plan.starts is None and plan.kind != ProjectKind.EVENT else plan.starts
+    return (
+        day_of(starts, anchor, _("Beginn der Planung")),
+        day_of(plan.ends, anchor, _("Ende der Planung")),
+        day_at((plan.event_days or 1) - 1, anchor, _("Letzter Tag")),
+    )
 
 
 def describe_offset(offset: int | None, kind: ProjectKind = ProjectKind.EVENT) -> str:
@@ -514,26 +582,28 @@ def check_checklist(entry: ChecklistPlan) -> ChecklistPlan:
 
     :param entry: The checklist.
     :return: A copy with trimmed texts.
-    :raises PlanningError: when a value breaks a rule; the field of an item is ``items``.
+    :raises PlanningError: when a value breaks a rule; the field of an item has its
+        place (``items.1.title``).
     """
     if len(entry.items) > MAX_ENTRIES:
         raise PlanningError(
             _("Eine Liste hat höchstens {max} Punkte.").format(max=MAX_ENTRIES), "items"
         )
     checked: list[ItemPlan] = []
-    for number, item in enumerate(entry.items, start=1):
+    for index, item in enumerate(entry.items):
         try:
             checked.append(
                 replace(
                     item,
-                    title=_required(item.title, "items", _("Der Punkt")),
-                    role=_text(item.role, "items", _("Die Funktion")),
-                    at_time=check_time(item.at_time, "items"),
+                    title=_required(item.title, "title", _("Der Punkt")),
+                    role=_text(item.role, "role", _("Die Funktion")),
+                    at_time=check_time(item.at_time, "at_time"),
                 )
             )
         except PlanningError as error:
             raise PlanningError(
-                _("Punkt {number}: {error}").format(number=number, error=error), "items"
+                _("Punkt {number}: {error}").format(number=index + 1, error=error),
+                f"items.{index}.{error.field}",
             ) from None
     return replace(entry, name=_required(entry.name, "name", _("Der Name")), items=checked)
 
@@ -580,18 +650,18 @@ def check_blueprint(plan: Blueprint) -> Blueprint:
     :param plan: The blueprint.
     :return: A checked copy with trimmed texts and cleaned extras.
     :raises PlanningError: for the first value that breaks a rule; the field is a path such as
-        ``tasks.3.due``.
+        ``tasks.3.due``, or none when it is about all entries together.
     """
     head = check_head(plan)
-    for kind, entries in (
-        (_("Arbeitspakete"), plan.packages),
-        (_("Aufgaben"), plan.tasks),
-        (_("Meilensteine"), plan.milestones),
-        (_("Checklisten"), plan.checklists),
+    for path, kind, entries in (
+        ("packages", _("Arbeitspakete"), plan.packages),
+        ("tasks", _("Aufgaben"), plan.tasks),
+        ("milestones", _("Meilensteine"), plan.milestones),
+        ("checklists", _("Checklisten"), plan.checklists),
     ):
         if len(entries) > MAX_ENTRIES:
             raise PlanningError(
-                _("Höchstens {max} {kind} je Vorlage.").format(max=MAX_ENTRIES, kind=kind), "name"
+                _("Höchstens {max} {kind} je Vorlage.").format(max=MAX_ENTRIES, kind=kind), path
             )
     total = (
         len(plan.packages)
@@ -603,8 +673,7 @@ def check_blueprint(plan: Blueprint) -> Blueprint:
         raise PlanningError(
             _("Eine Vorlage hat höchstens {max} Einträge und Checklistenpunkte zusammen.").format(
                 max=MAX_TOTAL_ENTRIES
-            ),
-            "name",
+            )
         )
     keys: set[str] = set()
 
@@ -1146,6 +1215,21 @@ def _who(person: Person | None, role: str | None, assignment: Assignment) -> Per
     return Person()
 
 
+def _member_ids(plan: Blueprint, assignment: Assignment) -> set[uuid.UUID | None]:
+    """Collects the members who take over something in the new project.
+
+    :param plan: The blueprint.
+    :param assignment: Choices for the new project.
+    :return: Their memberships, with ``None`` for persons who are no members.
+    """
+    people = [assignment.lead, *assignment.people.values()]
+    if assignment.keep_people:
+        items = [item for entry in plan.checklists for item in entry.items]
+        people += [plan.lead, *(each.person for each in [*plan.packages, *plan.tasks, *items])]
+    return {person.membership_id for person in people if person is not None}
+
+
+@any_day()
 def write_project(
     db: Session,
     group: Group,
@@ -1154,12 +1238,15 @@ def write_project(
     anchor: date,
     assignment: Assignment,
     status: ProjectStatus = ProjectStatus.PLANNING,
+    origin: date | None = None,
 ) -> PlanningProject:
     """Creates a project from a blueprint on an anchor day, through the services of the module.
 
     Every day becomes anchor day plus offset; times stay. Functions stay next to the persons, so
     the following project can suggest them again. The history records the project and its tasks
-    as created. The caller sets ``origin_template_id`` and ``origin_project_id``.
+    as created. The caller sets ``origin_template_id`` and ``origin_project_id``. ``day_at`` checks
+    the days, the services take them as they come: a slip in the year of one entry of a project
+    does not keep the others from being copied.
 
     :param db: Database session, the caller commits.
     :param group: Group of the request.
@@ -1168,12 +1255,16 @@ def write_project(
     :param anchor: First event day, or first day of a project without an event.
     :param assignment: Persons by function and the lead.
     :param status: Status of the new project.
+    :param origin: Anchor day of the project the blueprint was read from, for a copy.
     :return: The new project, flushed.
     :raises PlanningError: when a value breaks a rule of the project services, e.g. a member
         that left the group in the meantime.
     """
     event = plan.kind == ProjectKind.EVENT
-    last_event_day = anchor + timedelta(days=(plan.event_days or 1) - 1)
+    base = Anchor(anchor, origin)
+    starts_on, ends_on, last_event_day = project_days(plan, base)
+    # Held until the end, so no entry reads its member again
+    _members = members_with_user(db, group, _member_ids(plan, assignment))
     project = create_project(
         db,
         group,
@@ -1182,8 +1273,8 @@ def write_project(
             kind=plan.kind,
             description=plan.description,
             location=plan.location,
-            starts_on=day_of(plan.starts, anchor) if plan.starts is not None or event else anchor,
-            ends_on=day_of(plan.ends, anchor),
+            starts_on=starts_on,
+            ends_on=ends_on,
             event_starts_on=anchor if event else None,
             event_ends_on=last_event_day if event and last_event_day != anchor else None,
             status=status,
@@ -1191,64 +1282,75 @@ def write_project(
         ),
     )
     project.lead_role = plan.lead_role
-    package_ids: dict[str, uuid.UUID] = {}
-    for entry in plan.packages:
-        package = create_package(
-            db,
-            group,
-            project,
+    new_packages = create_packages(
+        db,
+        group,
+        project,
+        [
             PackageValues(
                 name=entry.name,
                 description=entry.description,
                 assignee=_who(entry.person, entry.role, assignment),
-                starts_on=day_of(entry.starts, anchor),
-                ends_on=day_of(entry.ends, anchor),
-            ),
-        )
-        package.assignee_role = entry.role
-        package_ids[entry.key] = package.id
-    made: dict[str, DependencyRef] = {}
-    created = []
-    for entry in plan.tasks:
-        task = create_task(
-            db,
-            group,
-            project,
+                starts_on=day_of(entry.starts, base, entry.name),
+                ends_on=day_of(entry.ends, base, entry.name),
+            )
+            for entry in plan.packages
+        ],
+        [entry.role for entry in plan.packages],
+    )
+    package_ids = {
+        entry.key: package.id for entry, package in zip(plan.packages, new_packages, strict=True)
+    }
+    new_tasks = create_tasks(
+        db,
+        group,
+        project,
+        [
             TaskValues(
                 title=entry.title,
                 description=entry.description,
                 package_id=package_ids.get(entry.package) if entry.package else None,
                 assignee=_who(entry.person, entry.role, assignment),
-                starts_on=day_of(entry.starts, anchor),
+                starts_on=day_of(entry.starts, base, entry.title),
                 start_time=entry.start_time,
-                due_on=day_of(entry.due, anchor),
+                due_on=day_of(entry.due, base, entry.title),
                 due_time=entry.due_time,
                 priority=entry.priority,
-            ),
-        )
-        task.assignee_role = entry.role
-        made[entry.key] = DependencyRef(DependencyKind.TASK, task.id)
-        created.append((task, entry.depends_on))
-    for entry in plan.milestones:
-        milestone = create_milestone(
-            db,
-            group,
-            project,
+            )
+            for entry in plan.tasks
+        ],
+        [entry.role for entry in plan.tasks],
+    )
+    new_milestones = create_milestones(
+        db,
+        group,
+        project,
+        [
             MilestoneValues(
                 name=entry.name,
-                due_on=anchor + timedelta(days=entry.due),
+                due_on=day_at(entry.due, base, entry.name),
                 due_time=entry.due_time,
                 package_id=package_ids.get(entry.package) if entry.package else None,
-            ),
-        )
-        made[entry.key] = DependencyRef(DependencyKind.MILESTONE, milestone.id)
-        created.append((milestone, entry.depends_on))
-    for item, keys in created:
-        refs = [made[key] for key in keys if key in made]
-        if refs:
-            set_dependencies(db, item, refs)
+            )
+            for entry in plan.milestones
+        ],
+    )
+    waiting = [
+        *zip(plan.tasks, new_tasks, strict=True),
+        *zip(plan.milestones, new_milestones, strict=True),
+    ]
+    made = {entry.key: item for entry, item in waiting}
+    add_dependencies(
+        db,
+        [
+            (item, made[key])
+            for entry, item in waiting
+            for key in dict.fromkeys(entry.depends_on)
+            if key in made
+        ],
+    )
     for entry in plan.checklists:
-        checklist = create_checklist(
+        create_checklist(
             db,
             group,
             project,
@@ -1264,35 +1366,15 @@ def write_project(
                 )
                 for item in entry.items
             ],
+            [item.role for item in entry.items],
         )
-        _set_item_roles(db, checklist, entry.items)
     for part in COPY_PARTS:
         if part.key in plan.extras:
             part.write_project(
-                db, group, project, plan.extras[part.key], anchor, assignment.keep_people
+                db, group, project, plan.extras[part.key], base, assignment.keep_people
             )
     db.flush()
     return project
-
-
-def _set_item_roles(db: Session, checklist: PlanningChecklist, entries: Iterable[ItemPlan]) -> None:
-    """Writes the functions of the items of a new checklist.
-
-    ``create_checklist`` places timed items by time, so an item is matched by title and time, the
-    first unmatched row of the same title and time takes the function.
-
-    :param db: Database session.
-    :param checklist: The new checklist.
-    :param entries: The items of the blueprint.
-    """
-    rows = checklist_items(db, checklist)
-    used: set[uuid.UUID] = set()
-    for entry in entries:
-        for row in rows:
-            if row.id not in used and (row.title, row.at_time) == (entry.title, entry.at_time):
-                used.add(row.id)
-                row.assignee_role = entry.role
-                break
 
 
 def package_names(plan: Blueprint) -> dict[str, str]:

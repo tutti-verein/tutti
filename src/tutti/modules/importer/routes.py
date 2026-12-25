@@ -25,6 +25,8 @@ from sqlalchemy import select
 from tutti.clock import to_local
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.form_limits import ManyFieldsRoute
+from tutti.forms import SubmittedForm, errors_at, text_fields
 from tutti.i18n import N_, _
 from tutti.models import (
     ImportJob,
@@ -39,6 +41,7 @@ from tutti.modules.importer.assignment import CONFIDENCE_THRESHOLD
 from tutti.modules.importer.confirm import (
     ConfirmError,
     ConfirmInput,
+    ImportGoneError,
     PartInput,
     confirm_import,
 )
@@ -64,12 +67,14 @@ from tutti.modules.importer.service import (
     review_target_sets,
 )
 from tutti.modules.noten.catalog.service import ScoreFilters, piece_for_group, search_score_sets
+from tutti.parts import short_number
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
 from tutti.storage import RejectedUploadError
 from tutti.templating import templates
 
-router = APIRouter(prefix="/g/{slug}/admin/imports")
+# The review sends one field per page and four per part, a long score has over 1000 (#1083)
+router = APIRouter(prefix="/g/{slug}/admin/imports", route_class=ManyFieldsRoute)
 
 IMPORT_JOB_LABELS = {
     ImportJobStatus.QUEUED: N_("Wartet"),
@@ -421,9 +426,9 @@ def parse_review_form(form: dict[str, str], parts: list[ImportPart]) -> ConfirmI
     pages_of: dict[str, list[int]] = {str(part.id): [] for part in parts}
     for key, value in form.items():
         if key.startswith("page_") and key.endswith("_part") and value in pages_of:
-            number = key.removeprefix("page_").removesuffix("_part")
-            if number.isdigit():
-                pages_of[value].append(int(number))
+            number = short_number(key.removeprefix("page_").removesuffix("_part"))
+            if number is not None:
+                pages_of[value].append(number)
     # "Mit vorheriger Stimme verbinden" moves the pages of a part to the part before it
     merged: set[str] = set()
     anchor = str(parts[0].id) if parts else ""
@@ -461,9 +466,27 @@ def parse_review_form(form: dict[str, str], parts: list[ImportPart]) -> ConfirmI
     )
 
 
+def review_fields(parts: list[ImportPart]) -> dict[str, str]:
+    """Names the fields of the review form by what the service calls them in a refusal.
+
+    :param parts: The parts of the job in the order they were sent.
+    :return: Name in the form by the name of the service. ``parts.0.pages`` has none, the pages
+        are chosen one by one.
+    """
+    fields = {"piece_id": "target", "target_score_set_id": "target"}
+    for place, part in enumerate(parts):
+        for name in ("instrument_id", "part", "tuning"):
+            fields[f"parts.{place}.{name}"] = f"part_{part.id}_{name.removesuffix('_id')}"
+    return fields
+
+
 @router.post("/{job_id}/confirm", response_model=None)
-async def confirm_review(
-    request: Request, ctx: ImportAccess, job: FinishedJob, db: DbSession
+def confirm_review(
+    request: Request,
+    ctx: ImportAccess,
+    job: FinishedJob,
+    db: DbSession,
+    submitted: SubmittedForm,
 ) -> Response:
     """Saves the reviewed import as a score set with its parts.
 
@@ -471,10 +494,12 @@ async def confirm_review(
     :param ctx: Group context, editor role.
     :param job: Finished job from the path.
     :param db: Database session of the request.
-    :return: Redirect to the score set, or to the imports when the form says ``after=imports``;
-        the review with the error (400) and the input kept.
+    :param submitted: The review form.
+    :return: Redirect to the score set, or to the imports when the form says ``after=imports`` or
+        the import is gone, e.g. after a double click, or its score set is; the review
+        with the error (400) and the input kept.
     """
-    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    form = text_fields(submitted)
     parts = list(
         db.scalars(
             select(ImportPart).where(ImportPart.job_id == job.id).order_by(ImportPart.position)
@@ -484,9 +509,12 @@ async def confirm_review(
         score_set = confirm_import(
             db, request.app.state.settings, job, parse_review_form(form, parts)
         )
+    except ImportGoneError as error:
+        flash(request, str(error), "warning")
+        return RedirectResponse(f"/g/{ctx.group.slug}/admin/imports", status.HTTP_303_SEE_OTHER)
     except ConfirmError as error:
         context = review_context(db, ctx, job)
-        context.update(error=str(error), form=form)
+        context.update(errors=errors_at(error, review_fields(parts)), form=form)
         return templates.TemplateResponse(
             request, "importer/review.html", context, status_code=status.HTTP_400_BAD_REQUEST
         )

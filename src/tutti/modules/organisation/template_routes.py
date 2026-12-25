@@ -12,15 +12,14 @@ and shifting live in ``reuse_routes.py``. A template of another group answers 40
 
 import uuid
 from dataclasses import dataclass, replace
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel
 
 from tutti.access import GroupContext
 from tutti.db import DbSession
+from tutti.filestore import content_disposition
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
@@ -46,6 +45,7 @@ from tutti.modules.organisation.blueprint import (
     read_template,
 )
 from tutti.modules.organisation.blueprint_doc import MAX_FILE_BYTES, read_file, write_file
+from tutti.modules.organisation.drinks import keep_drinks, shown_plan
 from tutti.modules.organisation.plan_templates import (
     create_template,
     delete_template,
@@ -55,6 +55,7 @@ from tutti.modules.organisation.plan_templates import (
     template_in_group,
     template_rows,
 )
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import (
     PROJECT_KIND_LABELS,
     TASK_PRIORITY_LABELS,
@@ -135,23 +136,6 @@ def _int(value: str, field: str) -> int | None:
         raise PlanningError(_("Bitte eine ganze Zahl von Tagen eingeben."), field) from None
 
 
-def _day(value: str, field: str) -> date | None:
-    """Reads a day of a date input.
-
-    :param value: ``YYYY-MM-DD`` or empty.
-    :param field: Form field for the message.
-    :return: The day, ``None`` when empty.
-    :raises PlanningError: for a text that is no day.
-    """
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise PlanningError(_("Bitte ein gültiges Datum eingeben."), field) from None
-
-
 def _number(value: int | None) -> str:
     """Writes a number of days for an input.
 
@@ -165,9 +149,12 @@ def _errors(error: PlanningError) -> dict[str, str]:
     """Turns a refused value into the message at its field.
 
     :param error: The error of the service.
-    :return: Message by field, ``name`` when it names none.
+    :return: Message by field, ``name`` when it names none or a whole list of the template. The
+        items of a checklist are one text, whichever of them is meant.
     """
-    return {(error.field or "name").split(".")[-1]: str(error)}
+    path = (error.field or "name").split(".")
+    field = "items" if "items" in path else path[-1]
+    return {"name" if field in ENTRY_KINDS else field: str(error)}
 
 
 # --- List, new, import, export, delete ---------------------------------------------------------
@@ -213,7 +200,7 @@ def list_templates(
     return _render_list(request, ctx, db)
 
 
-class HeadForm(BaseModel):
+class HeadForm(SeenForm):
     """Fields of the head of a template, as text."""
 
     name: str = ""
@@ -338,7 +325,8 @@ def import_template(
     :return: Redirect to the new template, or the list with the reason the file was refused.
     """
     try:
-        template = create_template(db, ctx.group, read_file(file.file.read(MAX_FILE_BYTES + 1)))
+        plan = keep_drinks(ctx, read_file(file.file.read(MAX_FILE_BYTES + 1)))
+        template = create_template(db, ctx.group, plan)
     except PlanningError as error:
         db.rollback()
         return _render_list(request, ctx, db, str(error))
@@ -402,6 +390,24 @@ def show_template(
     )
 
 
+def head_form_of(template: PlanningTemplate) -> HeadForm:
+    """Fills the form with the values of the head of a template.
+
+    :param template: The object.
+    :return: The form.
+    """
+    return HeadForm(
+        name=template.name,
+        kind=template.kind.value,
+        description=template.description or "",
+        location=template.location or "",
+        event_days=_number(template.event_days) or "1",
+        starts=_number(template.starts_offset),
+        ends=_number(template.ends_offset),
+        lead_role=template.lead_role or "",
+    )
+
+
 @router.get("/templates/{template_id}/edit", response_class=HTMLResponse)
 def edit_template_head(
     request: Request, ctx: OrganisationTemplatesAccess, template: TemplateByPath
@@ -413,16 +419,7 @@ def edit_template_head(
     :param template: Template from the path.
     :return: The page.
     """
-    form = HeadForm(
-        name=template.name,
-        kind=template.kind.value,
-        description=template.description or "",
-        location=template.location or "",
-        event_days=_number(template.event_days) or "1",
-        starts=_number(template.starts_offset),
-        ends=_number(template.ends_offset),
-        lead_role=template.lead_role or "",
-    )
+    form = head_form_of(template).stamped()
     return _render_head(request, ctx, form, template)
 
 
@@ -444,6 +441,7 @@ def update_template_head(
     :return: Redirect to the template, or the form with the error at its field.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: head_form_of(template))
         edit_template(db, template, lambda plan: _head_of(form, plan))
     except PlanningError as error:
         db.rollback()
@@ -478,6 +476,8 @@ def export_template(
 ) -> Response:
     """Downloads a template as JSON file for another group or installation.
 
+    The drinks with their prices are only in it with ``organisation.kasse`` (#1005).
+
     :param ctx: Group context with ``organisation.vorlagen``.
     :param db: Database session of the request.
     :param template: Template from the path.
@@ -485,16 +485,20 @@ def export_template(
     """
     slug = "".join(char if char.isalnum() else "-" for char in template.name.lower()).strip("-")
     return Response(
-        write_file(read_template(db, template)),
+        write_file(shown_plan(ctx, read_template(db, template))),
         media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="vorlage-{slug or "export"}.json"'},
+        headers={
+            "Content-Disposition": content_disposition(
+                "attachment", f"vorlage-{slug or 'export'}.json"
+            )
+        },
     )
 
 
 # --- Entries of a template -----------------------------------------------------------------
 
 
-class EntryForm(BaseModel):
+class EntryForm(SeenForm):
     """Fields of every kind of entry, as text; each kind reads the ones it has."""
 
     name: str = ""
@@ -697,6 +701,8 @@ def _render_entry(
             "dependency_choices": choices,
             "priority_labels": {item.value: label for item, label in TASK_PRIORITY_LABELS.items()},
             "action": f"{base}/{kind}/{key}" if key else f"{base}/{kind}",
+            # The page of an entry has the address its form is sent to
+            "stored_url": f"{base}/{kind}/{key}",
             "back": base,
             "offset_hint": OFFSET_HINT,
         },
@@ -758,14 +764,24 @@ def _save_entry(
             entries.append(entry)
         return plan
 
+    def stored() -> EntryForm:
+        """Fills the form with the entry as it is stored now.
+
+        :return: The form.
+        :raises HTTPException: 404 when the entry was deleted meanwhile.
+        """
+        plan = read_template(db, template)
+        return _entry_form(kind, _find(plan, kind, uuid.UUID(new_key)))
+
     try:
+        if key:
+            refuse_stale(db, ctx.group.id, form, stored)
         edit_template(db, template, change)
     except PlanningError as error:
         db.rollback()
         template = get_template(template.id, ctx, db)
-        field = (error.field or "name").split(".")[-1]
         # The service names some fields as the blueprint does, the form as the page shows them
-        errors = {FORM_FIELDS.get(field, field): str(error)}
+        errors = {FORM_FIELDS.get(field, field): text for field, text in _errors(error).items()}
         return _render_entry(
             request, ctx, template, read_template(db, template), kind, form, key, errors
         )
@@ -852,9 +868,8 @@ def _register_entry_routes(kind: str, parameter: str) -> None:
         """Shows the form of an entry with its values."""
         plan = read_template(db, template)
         entry = _find(plan, kind, entry_id)
-        return _render_entry(
-            request, ctx, template, plan, kind, _entry_form(kind, entry), str(entry_id)
-        )
+        form = _entry_form(kind, entry).stamped()
+        return _render_entry(request, ctx, template, plan, kind, form, str(entry_id))
 
     def update_entry(
         request: Request,

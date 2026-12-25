@@ -8,14 +8,16 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, sta
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from tutti.access import GroupAccess, GroupContext, MemberAccess
+from tutti.accounting_sources.service import state_of
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
-from tutti.i18n import N_, _
+from tutti.forms import errors_at
+from tutti.i18n import _
+from tutti.input_limits import InputLimitError
 from tutti.links.service import link_for, link_url, may_create_links
 from tutti.loans.service import last_return, open_loan, open_loans_for
 from tutti.models import (
@@ -26,7 +28,21 @@ from tutti.models import (
     ScoreSetStatus,
 )
 from tutti.modules.noten.access import WRITE, WriteAccess
+from tutti.modules.noten.catalog import saving
 from tutti.modules.noten.catalog.columns import columns_of, store_score_columns
+from tutti.modules.noten.catalog.comments import (
+    EmptyCommentError,
+    may_delete_comment,
+    write_comment,
+)
+from tutti.modules.noten.catalog.saving import (
+    ArchiveNumberTakenError,
+    PurchaseEntry,
+    ScoreSetChangedError,
+    ScoreSetValues,
+    TitleMissingError,
+    score_set_version,
+)
 from tutti.modules.noten.catalog.service import (
     GAPS_FILTER,
     LOAN_FILTERS,
@@ -39,14 +55,7 @@ from tutti.modules.noten.catalog.service import (
     ScoreSetInUseError,
     distinct_piece_values,
     format_duration,
-    new_piece,
     page_size,
-    parse_duration,
-    parse_musical_key,
-    parse_tags,
-    parse_tempo,
-    parse_time_signature,
-    piece_for_editing,
     piece_for_group,
     remove_score_set,
     search_score_sets,
@@ -58,35 +67,45 @@ from tutti.modules.noten.scores.lineup import (
     LineupInput,
     lineup_from_files,
     lineup_gaps,
+    lock_lineup,
     parse_parts,
     parts_overview,
     refresh_status,
     set_lineup,
 )
-from tutti.modules.noten.scores.service import select_visible_files
+from tutti.modules.noten.scores.service import ScoreSetGoneError, select_visible_files
 from tutti.musical_keys import MAJOR_KEY_CHOICES, MINOR_KEY_CHOICES, unlisted_key
-from tutti.parts import MAX_TUNING_LENGTH, PartError, clean_tuning
-from tutti.purchase import PurchaseError, apply_purchase, format_cost, parse_purchase
+from tutti.parts import MAX_TUNING_LENGTH, PartError, clean_tuning, short_number
+from tutti.purchase import PurchaseError, format_cost
 from tutti.shops_routes import shops_path
 from tutti.templating import templates
-from tutti.value_lists import shop_checker, shop_choice
-from tutti.web_links import InvalidUrlError, clean_url
+from tutti.value_lists import shop_choice
+from tutti.web_links import InvalidUrlError
 
 router = APIRouter(prefix="/g/{slug}")
 
-ARCHIVE_NUMBER_TAKEN = N_("Diese Archivnummer ist in der Gruppe schon vergeben.")
-INVALID_DURATION = N_("Die Dauer bitte als Minuten:Sekunden angeben, zum Beispiel 3:30.")
-TITLE_REQUIRED = N_("Bitte einen Titel angeben.")
+# What the form shows at the field, with the input kept
+FORM_ERRORS = (
+    TitleMissingError,
+    InvalidDurationError,
+    InvalidMusicalFieldError,
+    ArchiveNumberTakenError,
+    PurchaseError,
+    InvalidUrlError,
+    InputLimitError,
+)
 
 
 class ScoreSetForm(BaseModel):
     """Form fields of a score set together with its piece.
 
     ``piece_id`` is set when an existing piece was chosen, the piece fields are then
-    ignored on creation.
+    ignored on creation. ``version`` is the ``score_set_version`` the form was filled from; it
+    goes out again as it came unless the user is told of another save, so that none goes unnoticed.
     """
 
     piece_id: uuid.UUID | None = None
+    version: str = ""
     title: str = ""
     composer: str = ""
     arranger: str = ""
@@ -111,74 +130,45 @@ class ScoreSetForm(BaseModel):
     invoice_number: str = ""
     purchase_cost: str = ""
 
+    def entered(self) -> ScoreSetValues:
+        """Hands the texts of the form to the service, which reads them.
 
-def blank_to_none(value: str) -> str | None:
-    """Turns blank form input into ``None``.
-
-    :param value: Form value.
-    :return: Trimmed value, or ``None`` when it is empty.
-    """
-    return value.strip() or None
-
-
-def apply_piece_fields(piece: Piece, form: ScoreSetForm) -> None:
-    """Copies the piece fields of the form onto a piece.
-
-    :param piece: Piece to update.
-    :param form: Submitted form.
-    :raises InvalidDurationError: When the duration cannot be parsed.
-    :raises InvalidMusicalFieldError: When tempo, time signature or key cannot be read.
-    """
-    piece.title = form.title.strip()
-    piece.composer = blank_to_none(form.composer)
-    piece.arranger = blank_to_none(form.arranger)
-    piece.publisher = blank_to_none(form.publisher)
-    piece.genre = blank_to_none(form.genre)
-    piece.gema_work_number = blank_to_none(form.gema_work_number)
-    piece.duration_seconds = parse_duration(form.duration)
-    piece.difficulty = blank_to_none(form.difficulty)
-    piece.tags = parse_tags(form.tags)
-    piece.tempo_bpm = parse_tempo(form.tempo)
-    piece.time_signature = parse_time_signature(form.time_signature)
-    piece.musical_key = parse_musical_key(form.musical_key, code_only=True)
+        :return: The values; the form knows every field, so none is kept as it is.
+        """
+        return ScoreSetValues(
+            title=self.title,
+            composer=self.composer,
+            arranger=self.arranger,
+            publisher=self.publisher,
+            genre=self.genre,
+            gema_work_number=self.gema_work_number,
+            duration=self.duration,
+            difficulty=self.difficulty,
+            tags=self.tags.split(","),
+            tempo=self.tempo,
+            time_signature=self.time_signature,
+            musical_key=self.musical_key,
+            archive_number=self.archive_number,
+            storage_location=self.storage_location,
+            publisher_url=self.publisher_url,
+            recording_url=self.recording_url,
+            status=self.status,
+            purchase=PurchaseEntry(
+                self.purchase_date, self.purchase_shop, self.invoice_number, self.purchase_cost
+            ),
+        )
 
 
-def apply_score_set_fields(db: Session, score_set: ScoreSet, form: ScoreSetForm) -> None:
-    """Copies the score set fields of the form onto a score set.
-
-    :param db: Database session, for the shop list (#490).
-    :param score_set: Score set to update.
-    :param form: Submitted form.
-    :raises PurchaseError: When the purchase data are wrong or the shop is not in the shop list
-        of the group (the shop the score set already has stays allowed).
-    :raises InvalidUrlError: When a link is no http or https address.
-    """
-    apply_purchase(
-        score_set,
-        parse_purchase(
-            form.purchase_date,
-            form.purchase_shop,
-            form.invoice_number,
-            form.purchase_cost,
-            shop_checker(db, score_set.group_id, previous=score_set.purchase_shop),
-        ),
-    )
-    score_set.archive_number = blank_to_none(form.archive_number)
-    score_set.storage_location = blank_to_none(form.storage_location)
-    score_set.publisher_url = clean_url(form.publisher_url)
-    score_set.recording_url = clean_url(form.recording_url)
-    if not score_set.lineup:  # with a lineup the status is calculated from the files
-        score_set.status = form.status
-
-
-def form_values(piece: Piece, score_set: ScoreSet) -> ScoreSetForm:
+def form_values(ctx: GroupContext, score_set: ScoreSet) -> ScoreSetForm:
     """Fills the form with the current values for editing.
 
-    :param piece: Piece of the score set.
-    :param score_set: Score set to edit.
+    :param ctx: Group context of the request.
+    :param score_set: Score set to edit, with its piece.
     :return: Form with all fields as text.
     """
+    piece = score_set.piece
     return ScoreSetForm(
+        version=score_set_version(score_set, ctx),
         title=piece.title,
         composer=piece.composer or "",
         arranger=piece.arranger or "",
@@ -211,9 +201,10 @@ def render_form(
     *,
     score_set: ScoreSet | None = None,
     chosen_piece: Piece | None = None,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
+    conflict: bool = False,
 ) -> HTMLResponse:
-    """Renders the score set form, with status 400 when an error is shown.
+    """Renders the score set form, optionally after a save that was refused.
 
     :param request: Current request.
     :param ctx: Group context of the request.
@@ -221,9 +212,15 @@ def render_form(
     :param values: Values to show in the form.
     :param score_set: Score set being edited, ``None`` for a new one.
     :param chosen_piece: Existing piece the new score set refers to.
-    :param error: Message shown above the form.
-    :return: Rendered form.
+    :param errors: Messages by field (``errors_at``).
+    :param conflict: Whether somebody else had saved the score set meanwhile.
+    :return: Rendered form; 400 with errors, 409 when somebody else saved meanwhile.
     """
+    if score_set is not None and "status" not in values.model_fields_set:
+        # With a lineup the form sends none. When that is gone by now, the list must not offer the
+        # default of the form as if somebody had chosen it
+        values.status = score_set.status
+    code = status.HTTP_400_BAD_REQUEST if errors else status.HTTP_200_OK
     return templates.TemplateResponse(
         request,
         "scores/form.html",
@@ -232,13 +229,14 @@ def render_form(
             "values": values,
             "score_set": score_set,
             "chosen_piece": chosen_piece,
-            "error": error,
+            "errors": errors,
+            "conflict": conflict,
             "major_keys": MAJOR_KEY_CHOICES,
             "minor_keys": MINOR_KEY_CHOICES,
             "unlisted_key": unlisted_key(values.musical_key),
             "shop": shop_choice(db, ctx.group.id, values.purchase_shop, manage_url=shops_path(ctx)),
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=status.HTTP_409_CONFLICT if conflict else code,
     )
 
 
@@ -293,7 +291,7 @@ def score_list(
     status_filter: Annotated[str, Query(alias="status")] = "",
     loan: str = "",
     sort: str = "",
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: str = "",
 ) -> HTMLResponse:
     """Shows the score list; htmx requests for the results only get the result table.
@@ -320,7 +318,7 @@ def score_list(
         loan=loan if loan in LOAN_FILTERS else None,
         sort=sort if sort in SORTS and ctx.can(WRITE) else "title",
         page=page,
-        per_page=page_size(int(per_page) if per_page.isdigit() else None),
+        per_page=page_size(short_number(per_page)),
     )
     score_sets, total = search_score_sets(db, ctx.group.id, filters)
     page_count = max(1, -(-total // filters.per_page))
@@ -381,32 +379,14 @@ def create_score_set(
     chosen_piece = piece_for_group(db, ctx.group, form.piece_id)
     if form.piece_id and chosen_piece is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    if chosen_piece is None and not form.title.strip():
-        return render_form(request, ctx, db, form, error=_(TITLE_REQUIRED))
-
-    piece = chosen_piece or new_piece(ctx.group)
     try:
-        if chosen_piece is None:
-            apply_piece_fields(piece, form)
-    except InvalidDurationError:
-        return render_form(request, ctx, db, form, error=_(INVALID_DURATION))
-    except InvalidMusicalFieldError as error:
-        return render_form(request, ctx, db, form, error=str(error))
-
-    score_set = ScoreSet(group_id=ctx.group.id, piece=piece)
-    try:
-        apply_score_set_fields(db, score_set, form)
-    except (PurchaseError, InvalidUrlError) as error:
-        db.rollback()
-        return render_form(request, ctx, db, form, chosen_piece=chosen_piece, error=str(error))
-    db.add(score_set)
-    try:
-        db.commit()
-    except IntegrityError:
+        score_set = saving.create_score_set(db, ctx.group, form.entered(), chosen_piece)
+    except FORM_ERRORS as error:
         db.rollback()
         return render_form(
-            request, ctx, db, form, chosen_piece=chosen_piece, error=_(ARCHIVE_NUMBER_TAKEN)
+            request, ctx, db, form, chosen_piece=chosen_piece, errors=errors_at(error)
         )
+    db.commit()
     flash(request, _("Notensatz angelegt."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
 
@@ -458,6 +438,8 @@ def score_set_detail(
             ),
             "instruments": db.scalars(select(Instrument).order_by(Instrument.sort_order)).all(),
             "loan": loan,
+            # What became of the purchase in the books of the club (#697)
+            "accounting": state_of(db, ctx, "noten.score_set", score_set.id),
             # The receipt of the last return (#423), for who may lend while nothing is out
             "last_return": last_return(db, ctx.group.id, SCORE_SET_KIND, score_set.id)
             if loan is None and ctx.can(LEND)
@@ -482,9 +464,7 @@ def edit_score_set_form(
     :param score_set: Score set from the path, already checked against the group.
     :return: Rendered form.
     """
-    return render_form(
-        request, ctx, db, form_values(score_set.piece, score_set), score_set=score_set
-    )
+    return render_form(request, ctx, db, form_values(ctx, score_set), score_set=score_set)
 
 
 @router.post("/scores/{score_set_id}/edit", response_model=None)
@@ -497,37 +477,33 @@ def update_score_set(
 ) -> Response:
     """Saves the changes to a score set and its piece.
 
+    When somebody else saved one of them since the form was opened, it comes back with the input
+    and the new version (409); saving again then replaces the other save knowingly.
+
     :param request: Current request.
     :param ctx: Group context, editor role or higher.
     :param score_set: Score set from the path, already checked against the group.
     :param db: Database session of the request.
-    :param form: Submitted form.
-    :return: Redirect to the score set, or the form with an error.
+    :param form: Submitted form; without a version (a page from before an update) it is saved
+        unchecked.
+    :return: Redirect to the score set, or the form with an error (400 or 409).
+    :raises HTTPException: 404 when the score set was deleted meanwhile.
     """
-    if not form.title.strip():
-        return render_form(request, ctx, db, form, score_set=score_set, error=_(TITLE_REQUIRED))
     try:
-        # Reaching this point proves that this group owns a score set of the piece
-        apply_piece_fields(piece_for_editing(db, ctx.group, score_set), form)
-    except InvalidDurationError:
+        # As in the API, only a missing title is told before the other save
+        saving.check_title(form.title)
+        saving.lock_for_change(db, ctx, score_set, form.version or None)
+        saving.change_score_set(db, ctx.group, score_set, form.entered())
+    except FORM_ERRORS as error:
         db.rollback()
-        return render_form(request, ctx, db, form, score_set=score_set, error=_(INVALID_DURATION))
-    except InvalidMusicalFieldError as error:
+        return render_form(request, ctx, db, form, score_set=score_set, errors=errors_at(error))
+    except ScoreSetGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    except ScoreSetChangedError:
         db.rollback()
-        return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
-
-    try:
-        apply_score_set_fields(db, score_set, form)
-    except (PurchaseError, InvalidUrlError) as error:
-        db.rollback()
-        return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        return render_form(
-            request, ctx, db, form, score_set=score_set, error=_(ARCHIVE_NUMBER_TAKEN)
-        )
+        form.version = score_set_version(score_set, ctx)
+        return render_form(request, ctx, db, form, score_set=score_set, conflict=True)
+    db.commit()
     refresh_status(db, score_set)
     flash(request, _("Änderungen gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
@@ -572,8 +548,11 @@ def add_comment(
     :param body: Comment text.
     :return: Redirect to the score set.
     """
-    if body.strip():
-        db.add(ScoreSetComment(score_set_id=score_set.id, author_id=ctx.user.id, body=body.strip()))
+    try:
+        write_comment(db, score_set, ctx.user, body)
+    except EmptyCommentError:
+        pass
+    else:
         db.commit()
         flash(request, _("Kommentar gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
@@ -597,7 +576,7 @@ def delete_comment(
     :return: Redirect to the score set.
     :raises HTTPException: 403 for other members.
     """
-    if comment.author_id != ctx.user.id and not ctx.can(WRITE):
+    if not may_delete_comment(comment, ctx.user, can_write=ctx.can(WRITE)):
         raise HTTPException(status.HTTP_403_FORBIDDEN)
     db.delete(comment)
     db.commit()
@@ -686,7 +665,9 @@ def save_lineup(
         set_lineup(db, score_set, lines)
     except LineupError as error:
         db.rollback()
-        flash(request, str(error))
+        # The dialog adds its line as the last one; a message about another line stands on top
+        field = error.field.removeprefix(f"lines.{len(lines) - 1}.")
+        flash(request, str(error), "danger", field=None if "." in field else field)
     else:
         flash(request, _("Besetzung gespeichert."))
     return lineup_redirect(ctx, score_set)
@@ -738,9 +719,10 @@ def save_lineup_line(
     try:
         wanted_tuning = clean_tuning(tuning)
     except PartError as error:
-        flash(request, str(error))
+        flash(request, str(error), "danger", field="tuning")
         return lineup_redirect(ctx, score_set)
     key = (wanted_tuning or "").lower()
+    lock_lineup(db, score_set)
     lines = [
         line
         for line in lineup_lines(score_set)
@@ -762,6 +744,7 @@ def lineup_from_existing_files(
     :param db: Database session of the request.
     :return: Redirect to the score set.
     """
+    lock_lineup(db, score_set)
     return save_lineup(request, ctx, db, score_set, lineup_from_files(score_set))
 
 
@@ -797,5 +780,6 @@ def delete_lineup_line(
             return False
         return wanted is None or (line.tuning or "").lower() == wanted
 
+    lock_lineup(db, score_set)
     lines = [line for line in lineup_lines(score_set) if not removed(line)]
     return save_lineup(request, ctx, db, score_set, lines)

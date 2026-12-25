@@ -14,17 +14,24 @@ anyway (decision of 26.11.2026, "Der Vorstand darf alles").
 
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
 
 # refuse_assistant moved to tutti.access (core must not import module code); re-exported here
 from tutti.access import (
+    ApiGroupAccess,
+    GroupAccess,
     GroupContext,
     RequireApiPermission,
     RequireApiRight,
     RequirePermission,
     RequireRight,
+    context_again,
 )
 from tutti.access import refuse_assistant as refuse_assistant  # noqa: PLC0414  (re-export)
+from tutti.change_seq import lock_groups
+from tutti.db import DbSession
+from tutti.i18n import _
 
 # Seeing meetings, agendas, minutes, decisions and tasks; the read permission of the module
 READ = "ausschuss.lesen"
@@ -42,14 +49,114 @@ SATZUNG = "ausschuss.satzung"
 # Seeing and ticking off one's own tasks from meetings, also without the read permission
 OWN = "ausschuss.eigene"
 
-CommitteeWriteAccess = Annotated[GroupContext, Depends(RequirePermission(WRITE))]
-ApiCommitteeWriteAccess = Annotated[GroupContext, Depends(RequireApiPermission(WRITE))]
-CommitteeReleaseAccess = Annotated[GroupContext, Depends(RequirePermission(RELEASE))]
-ApiCommitteeReleaseAccess = Annotated[GroupContext, Depends(RequireApiPermission(RELEASE))]
+# Methods of requests that only read
+READING_METHODS = ("GET", "HEAD")
+
+
+def _lock_for_change(request: Request, db: Session, ctx: GroupContext) -> None:
+    """Locks the group before a request that changes something loads the objects it is about.
+
+    Every change of the committee locks the group before it writes (``events``). Taking the lock
+    here already means that the loaders (``loading``) read the objects as the request a moment
+    earlier left them: one deleted or made confidential in between is not found, exactly as if the
+    two had come one after the other (#1200).
+
+    :param request: Current request; one that only reads locks nothing.
+    :param db: Database session of the request.
+    :param ctx: Group context of the request.
+    """
+    if request.method not in READING_METHODS:
+        lock_groups(db, [ctx.group.id])
+
+
+class RequireToChange(RequirePermission):
+    """Like ``RequirePermission``, and locks the group for a request that changes something.
+
+    It has to come before the objects of the path in the parameters of a route.
+    """
+
+    def __call__(  # type: ignore[override]
+        self, request: Request, db: DbSession, context: GroupAccess
+    ) -> GroupContext:
+        """Checks the permission, then locks the group.
+
+        :param request: Current request.
+        :param db: Database session of the request.
+        :param context: Group context of the request.
+        :return: The same context when the permission is granted.
+        :raises HTTPException: 403 when it is not.
+        """
+        super().__call__(context)
+        _lock_for_change(request, db, context)
+        return context
+
+
+class RequireApiToChange(RequireApiPermission):
+    """Like ``RequireToChange`` for API routes, the group context comes from the token."""
+
+    def __call__(  # type: ignore[override]
+        self, request: Request, db: DbSession, context: ApiGroupAccess
+    ) -> GroupContext:
+        """Checks the permission, then locks the group.
+
+        :param request: Current request.
+        :param db: Database session of the request.
+        :param context: Group context of the API request.
+        :return: The same context when the permission is granted.
+        :raises HTTPException: 403 when it is not.
+        """
+        super().__call__(context)
+        _lock_for_change(request, db, context)
+        return context
+
+
+def hold_after_upload(request: Request, db: Session, ctx: GroupContext) -> GroupContext:
+    """Locks the group once the files of an upload are ready, and checks the right once more.
+
+    Reading the files may have taken a while. A right taken away meanwhile counts, like in a
+    request that comes a moment later (#1227).
+
+    :param request: Current request.
+    :param db: Database session of the request; the stored files go again when it does not commit.
+    :param ctx: Group context from the beginning of the request.
+    :return: The context as it is now, for every further right the upload needs.
+    :raises HTTPException: 403 without the right to write or in a read-only account, 404 when the
+        user is no longer a member.
+    """
+    _lock_for_change(request, db, ctx)
+    return RequirePermission(WRITE)(context_again(request, db, ctx))
+
+
+def require_confidential(ctx: GroupContext, confidential: bool) -> None:
+    """Checks that only a caller with the right marks the original confidential.
+
+    :param ctx: Group context of the request.
+    :param confidential: The flag as sent.
+    :raises HTTPException: 403 when it is set without ``ausschuss.vertraulich``.
+    """
+    if confidential and not ctx.can(CONFIDENTIAL):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, _("Für vertrauliche Dokumente fehlt das Recht.")
+        )
+
+
+CommitteeWriteAccess = Annotated[GroupContext, Depends(RequireToChange(WRITE))]
+ApiCommitteeWriteAccess = Annotated[GroupContext, Depends(RequireApiToChange(WRITE))]
+CommitteeReleaseAccess = Annotated[GroupContext, Depends(RequireToChange(RELEASE))]
+ApiCommitteeReleaseAccess = Annotated[GroupContext, Depends(RequireApiToChange(RELEASE))]
+# Sending the agenda or the minutes: without the lock, the mail server may take its time and
+# nobody else of the group could save anything until it is done
+CommitteeSendAccess = Annotated[GroupContext, Depends(RequirePermission(WRITE))]
+ApiCommitteeSendAccess = Annotated[GroupContext, Depends(RequireApiPermission(WRITE))]
+# Uploading: without the lock as well, reading a file and drawing its preview takes a while. The
+# routes lock when the files are ready (``hold_after_upload``) and load what they belong to once
+# more (#1227)
+CommitteeUploadAccess = CommitteeSendAccess
+ApiCommitteeUploadAccess = ApiCommitteeSendAccess
 # Setup pages and routes (templates, rubrics, line-up): reading is ``READ`` of the registry,
 # writing needs ``TEMPLATES``
-CommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequirePermission(TEMPLATES))]
-ApiCommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequireApiPermission(TEMPLATES))]
+CommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequireToChange(TEMPLATES))]
+ApiCommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequireApiToChange(TEMPLATES))]
 # Own tasks (#597): a personal router, the registry checks the module switch only, so every route
 # of it names its permission
 CommitteeOwnAccess = Annotated[GroupContext, Depends(RequirePermission(OWN))]

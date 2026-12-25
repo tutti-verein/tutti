@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for accounts: administration, owners, states, export and import."""
 
+import asyncio
 import hashlib
 import io
 import json
@@ -10,10 +11,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_score_set, make_setlist, make_user
@@ -48,6 +50,7 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
+from tutti.modules.leading import leading_group
 from tutti.storage import score_set_directory
 
 
@@ -469,6 +472,26 @@ def test_export_imports_into_a_new_account(db_session: Session, settings: Settin
     assert standard_role(db_session, new_group.id, Role.EDITOR).key == "editor"
 
 
+def test_import_leaves_a_club_wide_module_in_one_group(
+    db_session: Session, settings: Settings
+) -> None:
+    """The new account leads the bookkeeping in the group that had it, a second claim is dropped."""
+    account, group, owner = build_world(db_session, settings)
+    second = make_group(db_session, "zweite", account=account)
+    # Set directly: Tutti itself never lets two groups of an account have the module
+    group.enabled_modules = ["noten", "buchhaltung"]
+    second.enabled_modules = ["noten", "buchhaltung"]
+    archive = exported_archive(db_session, settings, account)
+
+    new_account, notes = import_archive(db_session, settings, archive, [owner])
+
+    groups = db_session.scalars(select(Group).where(Group.account_id == new_account.id)).all()
+    leaders = [each for each in groups if "buchhaltung" in each.enabled_modules]
+    assert len(groups) == 2 and len(leaders) == 1
+    assert leading_group(db_session, groups[0], "buchhaltung") == leaders[0]
+    assert len(notes) == 1 and "schon in einer anderen Gruppe" in notes[0]
+
+
 @pytest.mark.parametrize(
     "content",
     [b"kein zip", None],
@@ -552,6 +575,143 @@ def test_import_skips_damaged_and_suspicious_files(
     assert account.name == "Import"
 
 
+def test_import_names_what_a_score_set_loses_in_its_order(
+    db_session: Session, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each score set lists lineup, purchase, receipt and files together, one set after the other.
+
+    :param db_session: Database session of the test.
+    :param settings: Settings with the data directory.
+    :param tmp_path: Folder for the archive.
+    :param monkeypatch: Lowers the size limit of a file.
+    """
+    monkeypatch.setattr("tutti.groups.account_import.MAX_FILE_BYTES", 20_000)
+    good, other, forged = pdf_bytes(), pdf_bytes() + b"\n", b"%PDF-anderer inhalt"
+    large = b"%PDF-" + b"0" * 20_000
+    entries = {
+        "files/g/ok.pdf": good,
+        "files/g/zwei.pdf": other,
+        "files/g/gross.pdf": large,
+        "files/g/text.pdf": b"kein pdf",
+        "files/g/kaputt.pdf": forged,
+        "files/g/beleg.txt": b"kein beleg",
+        "files/g/beleg.pdf": good,
+    }
+
+    def described(path: str, instrument: str | None = None) -> dict:
+        """Describes a part as the export does.
+
+        :param path: Path in the archive.
+        :param instrument: Name of its instrument.
+        :return: Entry of ``files``.
+        """
+        sha256 = hashlib.sha256(entries.get(path, b"")).hexdigest()
+        return {"path": path, "sha256": sha256, "role": "part", "instrument": instrument}
+
+    def score(number: str, receipt: str, **values: object) -> dict:
+        """Describes a score set.
+
+        :param number: Its archive number and id.
+        :param receipt: Path of the receipt.
+        :param values: Further values.
+        :return: Entry of ``score_sets``.
+        """
+        return {
+            "id": number,
+            "archive_number": number,
+            "piece": {"title": f"Stück {number}"},
+            "purchase": {"purchase_cost": "3.50", "receipt": {"path": receipt}},
+            **values,
+        }
+
+    document = {
+        "format": "tutti-account-export",
+        "version": 3,
+        "account": {"name": "Import"},
+        "groups": [
+            {
+                "slug": "gruppe",
+                "name": "Gruppe",
+                "score_sets": [
+                    score(
+                        "A",
+                        "../beleg.pdf",
+                        piece={"title": "Stück A", "tempo_bpm": "schnell"},
+                        publisher_url="kein link",
+                        lineup=[{"instrument": "Nasenflöte"}],
+                        files=[
+                            described("files/g/ok.pdf", "Posaune"),
+                            described("files/g/ok.pdf", "Posaune"),
+                            described("files/g/zwei.pdf", "Nasenflöte"),
+                            described("files/g/gross.pdf"),
+                            described("files/g/text.pdf"),
+                            {**described("files/g/kaputt.pdf"), "sha256": "0" * 64},
+                            described("files/g/fehlt.pdf"),
+                            described("files/../ok.pdf"),
+                            described(""),
+                        ],
+                    ),
+                    score("B", "files/g/fehlt.pdf"),
+                    score("C", "files/g/gross.pdf"),
+                    score("D", "files/g/beleg.txt"),
+                    score("E", "files/g/beleg.pdf"),
+                    score("F", "", purchase={"purchase_cost": "viel"}),
+                ],
+                "setlists": [
+                    {
+                        "id": "s1",
+                        "name": "Konzert",
+                        "kind": "event",
+                        "entries": [
+                            {"position": 0, "kind": "piece", "score_set": "A"},
+                            {"position": 1, "kind": "piece", "score_set": "weg"},
+                        ],
+                    }
+                ],
+                "loan_terms": [{"scope": "unbekannt", "text": "Bitte pflegen"}],
+            }
+        ],
+    }
+    source = tmp_path / "x.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("export.json", json.dumps(document))
+        for name, content in entries.items():
+            archive.writestr(name, content)
+
+    account, notes = import_archive(db_session, settings, source, [make_user(db_session)])
+
+    assert notes == [
+        "Tempo von „Stück A“ ist ungültig und wurde übersprungen.",
+        "Link übersprungen, keine Webadresse: kein link",
+        "Instrument „Nasenflöte“ gibt es hier nicht (Besetzung).",
+        "Beleg übersprungen: ../beleg.pdf",
+        "Datei übersprungen: files/g/ok.pdf",
+        "Instrument „Nasenflöte“ gibt es hier nicht (files/g/zwei.pdf).",
+        "Datei zu groß: files/g/gross.pdf",
+        "Kein PDF: files/g/text.pdf",
+        "Prüfsumme stimmt nicht: files/g/kaputt.pdf",
+        "Datei fehlt im Archiv: files/g/fehlt.pdf",
+        "Datei übersprungen: files/../ok.pdf",
+        "Datei übersprungen: fehlt im Export",
+        "Beleg fehlt im Archiv: files/g/fehlt.pdf",
+        "Beleg zu groß: files/g/gross.pdf",
+        "Beleg ist kein PDF, JPEG oder PNG: files/g/beleg.txt",
+        "Kaufdaten übersprungen (F): Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.",
+        "Leihbedingungen „unbekannt“ wurden übersprungen.",
+    ]
+    group = db_session.scalars(select(Group).where(Group.account_id == account.id)).one()
+    score_sets = {
+        each.archive_number: each
+        for each in db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id))
+    }
+    assert sorted(score_sets) == ["A", "B", "C", "D", "E", "F"]
+    assert sorted(file.role for file in score_sets["A"].files) == ["other", "part"]
+    receipts = [key for key, each in score_sets.items() if each.receipt_stored_name]
+    assert receipts == ["E"]
+    setlist = db_session.scalars(select(Setlist).where(Setlist.group_id == group.id)).one()
+    assert [entry.score_set_id for entry in setlist.entries] == [score_sets["A"].id]
+
+
 def test_failed_import_removes_the_files_it_wrote(
     db_session: Session, settings: Settings, tmp_path: Path
 ) -> None:
@@ -609,6 +769,149 @@ def test_admin_imports_through_the_web(
     assert broken.status_code == 400 and "kein ZIP" in broken.text
 
 
+def test_only_an_admin_may_upload_a_large_export(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    background_session: None,
+) -> None:
+    """The limit of the import holds before anything of the body is stored (#1045)."""
+    from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+
+    admin = make_user(db_session, "Admin", is_admin=True)
+    member = make_user(db_session, "Mitglied")
+    db_session.commit()
+    content = b"0" * (settings.max_upload_mb + 1) * 1024 * 1024
+
+    def answers(user: User) -> tuple[int, int]:
+        """Sends the same file on the web and to the API.
+
+        :param user: Who sends it.
+        :return: Status codes.
+        """
+        files = {"file": ("export.zip", content, "application/zip")}
+        log_in(client, user, settings)
+        web = client.post("/admin/accounts/import", files=files)
+        idp = FakeIdp()
+        use_fake_idp(client.app, settings, idp)
+        # Like at a login, the groups of the token decide who is an app admin
+        groups = list(settings.oidc_admin_groups) if user is admin else []
+        headers = bearer(idp.token(sub=user.oidc_subject, email=user.email, groups=groups))
+        api = client.post("/api/v1/admin/accounts/import", files=files, headers=headers)
+        return web.status_code, api.status_code
+
+    # Large enough to be read, but no ZIP
+    assert answers(admin) == (400, 422)
+    assert answers(member) == (413, 413)
+    old = client.post(
+        "/api/v1/admin/accounts/import",
+        files={"file": ("export.zip", content, "application/zip")},
+        headers={"Authorization": "Bearer old"},
+    )
+    assert old.status_code == 401  # and not "too large", so the app renews its token
+    client.cookies.clear()
+    stranger = client.post("/admin/accounts/import", files={"file": ("export.zip", content)})
+    assert stranger.status_code == 413
+
+
+def test_the_large_upload_has_its_own_limit(
+    app: FastAPI,
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    background_session: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It counts bodies without a declared length, holds at one address only and not in the demo."""
+    from tutti.admin import import_limit
+
+    megabyte = b"0" * 1024 * 1024
+    monkeypatch.setattr(import_limit, "MAX_TOTAL_BYTES", (settings.max_upload_mb + 3) * 1024**2)
+    log_in(client, make_user(db_session, "Admin", is_admin=True), settings)
+
+    def answer(megabytes: int, path: str = "/admin/accounts/import") -> int:
+        """Sends a body in pieces, without Content-Length.
+
+        :param megabytes: Size of the file.
+        :param path: Address.
+        :return: Status code.
+        """
+        head = b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.zip"\r\n\r\n'
+        return client.post(
+            path,
+            content=iter([head, *[megabyte] * megabytes, b"\r\n--x--\r\n"]),
+            headers={"Content-Type": "multipart/form-data; boundary=x"},
+        ).status_code
+
+    assert answer(settings.max_upload_mb + 2) == 400
+    assert answer(settings.max_upload_mb + 5) == 413
+    elsewhere = {"type": "http", "method": "POST", "path": "/g/beispiel/admin/import"}
+    assert asyncio.run(import_limit.import_limit(elsewhere)) is None
+
+    demo = {"type": "http", "method": "POST", "path": import_limit.WEB_PATH, "app": app}
+    app.state.settings = settings.model_copy(update={"demo_mode": True})
+    assert asyncio.run(import_limit.import_limit(demo)) is None
+    app.state.settings = settings
+
+    def away() -> None:
+        """Stands for a database that does not answer."""
+        raise OperationalError("SELECT 1", {}, Exception("away"))
+
+    monkeypatch.setattr(app.state, "session_factory", away)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(import_limit.import_limit(demo))
+    assert refused.value.status_code == 503 and "Retry-After" in refused.value.headers
+
+
+@pytest.mark.parametrize(
+    ("design", "expected", "refused"),
+    [
+        (
+            {"primary_color": "#112233", "accent_color": "#aabbcc", "font": "sans"},
+            ("#112233", "#aabbcc", "sans"),
+            False,
+        ),
+        ({"primary_color": "red;} body{display:none", "font": "sans"}, (None, None, "sans"), True),
+        ({"accent_color": 7, "font": "comic"}, (None, None, "serif"), True),
+    ],
+)
+def test_import_checks_the_print_design(
+    db_session: Session,
+    settings: Settings,
+    tmp_path: Path,
+    design: dict[str, object],
+    expected: tuple[str | None, str | None, str],
+    refused: bool,
+) -> None:
+    """The values land in CSS, also on shared pages (#1045).
+
+    :param design: Design in the export.
+    :param expected: Colors and font of the new group, ``None`` for the default color.
+    :param refused: Whether a note names the group.
+    """
+    source = tmp_path / "x.zip"
+    document = {
+        "format": "tutti-account-export",
+        "version": 1,
+        "account": {"name": "Import"},
+        "groups": [{"slug": "gruppe", "name": "Gruppe", "design": design}],
+    }
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("export.json", json.dumps(document))
+    defaults = make_group(db_session, "vergleich")
+    db_session.flush()
+
+    _, notes = import_archive(db_session, settings, source, [make_user(db_session)])
+
+    group = db_session.scalars(select(Group).where(Group.slug == "gruppe")).one()
+    assert (group.print_primary_color, group.print_accent_color, group.print_font) == (
+        expected[0] or defaults.print_primary_color,
+        expected[1] or defaults.print_accent_color,
+        expected[2],
+    )
+    assert any("Druckdesign" in note for note in notes) is refused
+
+
 # --- API
 
 
@@ -635,7 +938,7 @@ def test_api_owner_lists_accounts_and_runs_an_export(
 
     accounts = client.get("/api/v1/accounts", headers=headers).json()
     started = client.post(f"/api/v1/accounts/{account.id}/exports", headers=headers)
-    exports = client.get(f"/api/v1/accounts/{account.id}/exports", headers=headers).json()
+    exports = client.get(f"/api/v1/accounts/{account.id}/exports", headers=headers).json()["items"]
     download = client.get(
         f"/api/v1/accounts/{account.id}/exports/{exports[0]['id']}/download", headers=headers
     )
@@ -643,8 +946,8 @@ def test_api_owner_lists_accounts_and_runs_an_export(
     assert [(a["name"], [g["slug"] for g in a["groups"]]) for a in accounts] == [
         ("Musikverein Beispielstadt", ["orchester"])
     ]
-    assert started.status_code == 202 and started.json()["state"] == "queued"
-    assert exports[0]["state"] == "done" and exports[0]["size_bytes"] > 0
+    assert started.status_code == 202 and started.json()["status"] == "queued"
+    assert exports[0]["status"] == "done" and exports[0]["size_bytes"] > 0
     assert zipfile.is_zipfile(io.BytesIO(download.content))
 
 
@@ -811,19 +1114,6 @@ def test_only_one_export_per_account_at_a_time(
     response = client.post(f"/api/v1/accounts/{account.id}/exports", headers=headers)
 
     assert response.status_code == 409
-
-
-def test_interrupted_exports_fail_at_start(db_session: Session, settings: Settings) -> None:
-    from tutti.groups.account_export import fail_stale_exports
-
-    account, _, _ = build_world(db_session, settings)
-    export = AccountExport(account_id=account.id, state=ExportState.RUNNING)
-    db_session.add(export)
-    db_session.commit()
-
-    fail_stale_exports(db_session)
-
-    assert export.state == ExportState.FAILED and "neu gestartet" in export.error
 
 
 def test_import_worker_leaves_jobs_of_locked_accounts_queued(

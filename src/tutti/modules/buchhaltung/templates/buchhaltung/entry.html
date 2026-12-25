@@ -1,0 +1,163 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# An entry (#694; entry_page in entry_routes.py): facts, lines with net and tax, receipts and history. Receives ``entry``,
+   ``sources`` (proposal_list.ProposalView, the purchases it was made from), ``gifts`` (donations.DonationRow, donations
+   it holds), ``donatable`` (income on an account for donations with money that is no donation yet),
+   ``audit`` (audit_view.EntryAudit, what the auditors noted, #704), ``draft``, ``editable`` and ``reversible`` (by this user), ``reversal_day`` and ``max_reversal_reason``, ``can_write``, ``max_reason``, ``base``, ``labels`` and ``tax_labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import title, badges, file_icon with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_audit_macros.html" import mark_badges, talk with context %}
+{% set path = base ~ "/entries/" ~ entry.id %}
+{% macro tax_text(line) %}{{ _(tax_labels[line.tax_key]) }}{% if line.tax_rate %} {{ line.tax_rate|round|int }} %{% endif %}{% endmacro %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/entries">{{ _("Buchungen") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ entry.display_number or _("Entwurf") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ title(entry) }}</h1>
+    <p>{{ labels.DIRECTIONS[entry.direction] }}{% if entry.display_number %} · {{ _("Belegnummer %(number)s", number=entry.display_number) }}{% endif %}</p>
+    <span class="nw-list-badges nw-list-badges-below">{{ badges(entry) }}</span>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    {% if draft %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#entry-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/entries/new?copy={{ entry.id }}"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Kopieren") }}</a>
+    {% if not draft and not entry.reversal_of_id and not entry.reversed_by %}<a class="btn btn-outline-secondary" href="{{ base }}/setup/recurring-entries/new?entry={{ entry.id }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Regelmäßig wiederholen") }}</a>{% endif %}
+    {% if donatable %}<a class="btn btn-outline-secondary" href="{{ base }}/donations/new?entry={{ entry.id }}"><i class="bi bi-gift" aria-hidden="true"></i> {{ _("Als Spende erfassen") }}</a>{% endif %}
+    {% if reversible %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#entry-reverse"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Stornieren") }}</button>{% endif %}
+    {% if editable %}<a class="btn btn-outline-secondary" href="{{ path }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>{% endif %}
+    {% if draft %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#entry-book"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Buchen") }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if entry.reversed_by %}
+<div class="alert alert-warning" role="status">
+  <p class="mb-0"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Diese Buchung ist storniert, beide heben sich auf.") }} <a class="alert-link" href="{{ base }}/entries/{{ entry.reversed_by.id }}">{{ _("Storno %(number)s", number=entry.reversed_by.display_number) }}</a></p>
+  {% if can_write %}<div class="nw-actions mt-2"><a class="btn btn-primary" href="{{ base }}/entries/new?correct={{ entry.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Korrigierte Buchung erfassen") }}</a></div>{% endif %}
+</div>
+{% elif entry.reversal_of %}
+<div class="alert alert-info" role="status"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Dieses Storno hebt eine andere Buchung auf:") }} <a class="alert-link" href="{{ base }}/entries/{{ entry.reversal_of.id }}">{{ entry.reversal_of.display_number }}</a></div>
+{% endif %}
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ entry.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Bezahlt am") }}</dt><dd>{{ entry.booked_on|date_de }}</dd></div>
+  <div><dt>{{ _("Von Geldkonto") if entry.transfer_money_account else _("Geldkonto") }}</dt><dd><a href="{{ base }}/money-accounts/{{ entry.money_account_id }}">{{ entry.money_account.name }}</a></dd></div>
+  {% if entry.transfer_money_account %}<div><dt>{{ _("An Geldkonto") }}</dt><dd><a href="{{ base }}/money-accounts/{{ entry.transfer_money_account_id }}">{{ entry.transfer_money_account.name }}</a></dd></div>{% endif %}
+  {% if entry.counterparty %}<div><dt>{{ _("Von wem") if entry.direction.value == "in" else _("An wen") }}</dt><dd>{{ entry.counterparty }}</dd></div>{% endif %}
+  {% if entry.document_date %}<div><dt>{{ _("Belegdatum") }}</dt><dd>{{ entry.document_date|date_de }}</dd></div>{% endif %}
+  {% if entry.service_date %}<div><dt>{{ _("Leistungsdatum") }}</dt><dd>{{ entry.service_date|date_de }}</dd></div>{% endif %}
+  {% if entry.external_reference %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ entry.external_reference }}</dd></div>{% endif %}
+  {% if entry.document_number %}<div><dt>{{ _("Eigene Belegnummer") }}</dt><dd>{{ entry.document_number }}</dd></div>{% endif %}
+  {% if entry.recurring_entry %}<div><dt>{{ _("Wiederkehrende Buchung") }}</dt><dd><a href="{{ base }}/setup/recurring-entries">{{ entry.recurring_entry.name }}</a>, {{ entry.recurring_on|date_de }}</dd></div>{% endif %}
+  {% for each in sources %}<div><dt>{{ labels.TOPICS[each.topic] if each.topic else _("Vorschlag") }}</dt><dd><a href="{{ base }}/proposals/{{ each.proposal.id }}">{{ each.proposal.text or _("Vorschlag") }}</a>{% if each.proposal.status.value == "changed" %} <span class="nw-badge nw-badge-warn">{{ _("geändert") }}</span>{% endif %}</dd></div>{% endfor %}
+  {% for row in gifts %}<div><dt>{{ _("Spende") }}</dt><dd><a href="{{ base }}/donations/{{ row.donation.id }}">{{ row.donation.donor.name }}, {{ row.donation.amount|money_grouped }}</a></dd></div>{% endfor %}
+  {% for row in entry.bank_transactions %}<div><dt>{{ _("Kontoumsatz") }}</dt><dd><a href="{{ base }}/bank/transactions/{{ row.id }}">{{ row.booked_on|date_de }}, {{ row.amount|money_grouped }}</a></dd></div>{% endfor %}
+  {% if entry.booked_at %}<div><dt>{{ _("Gebucht") }}</dt><dd>{{ entry.booked_at|datetime_de }}</dd></div>{% endif %}
+  {% if entry.locked_at %}<div><dt>{{ _("Festgeschrieben") }}</dt><dd>{{ entry.locked_at|datetime_de }}</dd></div>{% endif %}
+</dl>
+
+{% if entry.lines %}
+<section class="nw-section" aria-labelledby="lines-heading">
+  <h2 id="lines-heading">{{ _("Wofür") }}</h2>
+  <div class="nw-table d-none d-lg-block">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">{{ _("Sachkonto") }}</th>
+          <th scope="col">{{ _("Kostenstelle") }}</th>
+          <th scope="col">{{ _("Bereich") }}</th>
+          <th scope="col">{{ _("Steuer") }}</th>
+          <th scope="col" class="text-end">{{ _("Netto") }}</th>
+          <th scope="col" class="text-end">{{ _("Steuerbetrag") }}</th>
+          <th scope="col" class="text-end">{{ _("Betrag") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in entry.lines %}
+        <tr>
+          <td>{{ line.ledger_account.number }} {{ line.ledger_account.name }}{% if line.text %}<small class="d-block nw-muted">{{ line.text }}</small>{% endif %}</td>
+          <td>{{ line.cost_center.name if line.cost_center else "–" }}</td>
+          <td>{{ labels.SPHERES[line.sphere] if line.sphere else "–" }}</td>
+          <td>{{ tax_text(line) }}</td>
+          <td class="nw-num text-end">{{ line.net_amount|money_grouped }}</td>
+          <td class="nw-num text-end">{{ line.tax_amount|money_grouped }}</td>
+          <td class="nw-num nw-amount text-end">{{ line.amount|money_grouped }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <ul class="nw-list d-lg-none">
+    {% for line in entry.lines %}
+    <li class="nw-row">
+      <span class="nw-grow">
+        <strong>{{ line.ledger_account.number }} {{ line.ledger_account.name }}</strong>
+        <small>{% if line.cost_center %}{{ line.cost_center.name }} · {% endif %}{% if line.sphere %}{{ labels.SPHERES[line.sphere] }} · {% endif %}{{ tax_text(line) }}</small>
+        {% if line.tax_amount %}<small>{{ _("Netto %(net)s, Steuer %(tax)s", net=line.net_amount|money_grouped, tax=line.tax_amount|money_grouped) }}</small>{% endif %}
+        {% if line.text %}<small>{{ line.text }}</small>{% endif %}
+      </span>
+      <span class="nw-num nw-amount">{{ line.amount|money_grouped }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% elif draft and entry.direction.value != "transfer" %}
+<div class="alert alert-info mt-3" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Es fehlt noch, wofür das Geld war. Vor dem Buchen braucht es mindestens ein Sachkonto.") }}</div>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="documents-heading">
+  <h2 id="documents-heading">{{ _("Belege") }}</h2>
+  {% if entry.no_document_reason %}<p>{{ _("Begründung ohne Beleg:") }} {{ entry.no_document_reason }}</p>{% endif %}
+  {% if entry.documents %}
+  <ul class="nw-list">
+    {% for document in entry.documents %}
+    <li>
+      <a href="{{ base }}/documents/{{ document.id }}">
+        {{ file_icon(document) }}
+        <span class="nw-grow">
+          <strong>{{ document.filename }}</strong>
+          <small>{{ labels.DOCUMENT_KINDS[document.kind] }}{% if document.document_date %} · {{ document.document_date|date_de }}{% endif %}{% if document.issuer %} · {{ document.issuer }}{% endif %}</small>
+        </span>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif not entry.no_document_reason %}
+  <p class="nw-muted">{{ _("Noch kein Beleg.") }}</p>
+  {% endif %}
+</section>
+
+{% include "buchhaltung/_entry_audit.html" %}
+
+<div id="verlauf" hx-get="{{ path }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
+
+{% if reversible %}
+{% call dialog("entry-reverse", _("Stornieren"), _("Stornieren"), action=path ~ "/reverse") %}
+<input type="hidden" name="version" value="{{ entry.version }}">
+<p>{{ _("Das Storno ist eine neue Buchung mit umgekehrten Beträgen. Beide bleiben im Journal stehen und heben sich auf. Danach kannst du die Buchung richtig neu erfassen.") }}</p>
+<div class="mb-3">
+  <label class="form-label" for="reverse-day">{{ _("Datum des Stornos") }}</label>
+  <input class="form-control" id="reverse-day" type="date" name="booked_on" min="{{ entry.booked_on.isoformat() }}" value="{{ reversal_day.isoformat() }}" required>
+</div>
+<label class="form-label" for="reverse-reason">{{ _("Warum wird storniert?") }}</label>
+<input class="form-control" id="reverse-reason" name="reason" maxlength="{{ max_reversal_reason }}" autocomplete="off" required aria-describedby="reverse-reason-help">
+<div class="form-text" id="reverse-reason-help">{{ _("Steht im Buchungstext des Stornos, z. B. „falsches Sachkonto“.") }}</div>
+{% endcall %}
+{% endif %}
+{% if can_write and draft %}
+{% call dialog("entry-book", _("Buchen"), _("Buchen"), action=path ~ "/book") %}
+<input type="hidden" name="version" value="{{ entry.version }}">
+<p>{{ _("Die Buchung bekommt die nächste Nummer ihres Geschäftsjahres. Löschen geht danach nicht mehr, ändern schon, bis sie festgeschrieben ist.") }}</p>
+{% if not entry.documents %}
+<label class="form-label" for="book-reason">{{ _("Warum gibt es keinen Beleg?") }}</label>
+<input class="form-control" id="book-reason" name="no_document_reason" maxlength="{{ max_reason }}" value="{{ entry.no_document_reason }}" list="reasons" autocomplete="off" required>
+{% include "buchhaltung/_reasons.html" %}
+{% endif %}
+{% endcall %}
+{% call dialog("entry-delete", _("Entwurf löschen"), _("Löschen"), action=path ~ "/delete", danger=true) %}
+<input type="hidden" name="version" value="{{ entry.version }}">
+<p class="mb-0">{{ _("Diesen Entwurf wirklich löschen? Seine Belege bleiben im Belegeingang.") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""API of the offline sync below ``/api/v1/g/{slug}/changes``.
+"""API of the offline sync below ``/api/v1/g/{slug}/sync``.
 
 The app keeps score sets (with the checksums of their files) and setlists of a group offline and
 asks only for what changed since its cursor. Rights are those of reading the module, as for the
@@ -7,52 +7,44 @@ lists it replaces. Files are fetched with the existing download route of the sco
 """
 
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
+from tutti.api.sync import DeletedOut, Since, SyncPageOut, cursor_expired
+from tutti.change_sync import DEFAULT_LIMIT, MAX_LIMIT, CursorExpiredError
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.loans.service import open_loans_for
-from tutti.models import Loan, ScoreSet, Setlist, SetlistEntry
+from tutti.models import Loan, ScoreFileRole, ScoreSet, Setlist, SetlistEntry
 from tutti.modules.noten.api import (
+    SCORE_SET_VERSION,
     ScoreSetSummary,
     SetlistDetail,
     setlist_detail,
     summary_of,
 )
+from tutti.modules.noten.catalog.saving import score_set_version
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.service import download_filename, is_own_file
-from tutti.modules.noten.sync.service import (
-    DEFAULT_LIMIT,
-    MAX_LIMIT,
-    CursorExpiredError,
-    changes_since,
-    purge_deletions,
-)
-from tutti.parts import part_as_number
+from tutti.modules.noten.sync.events import SCORE_SET, SETLIST
+from tutti.modules.noten.sync.service import changes_since, purge_deleted
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
 
-# Code in the error body that tells the app to start a full sync
-CURSOR_EXPIRED = "cursor_expired"
 
-
-class SyncFile(BaseModel):
+class SyncFile(ResponseModel):
     """A PDF of a score set with what the app needs to store it by content."""
 
     id: uuid.UUID
-    role: str = Field(description="`score`, `part` or `other`")
+    role: ScoreFileRole = Field(description="`score`, `part` or `other`")
     instrument_id: uuid.UUID | None
     tuning: str | None = Field(description="Tuning of the part, e.g. `B` (#282)")
     part: str | None = Field(description="Part designation, e.g. `2`, `Solo` or `1+2` (#282)")
-    part_number: int | None = Field(
-        description="`part` as a number, empty for words and combinations (kept for older apps)"
-    )
     label: str = Field(description="Instrument with tuning and part, e.g. `Klarinette in B 2`")
     filename: str = Field(description="Name the download gets")
     page_count: int
@@ -66,24 +58,14 @@ class SyncScoreSet(ScoreSetSummary):
     """A new or changed score set with all its current files; a file missing here is gone."""
 
     files: list[SyncFile]
+    version: str = Field(description=SCORE_SET_VERSION)
 
 
-class DeletedOut(BaseModel):
-    """A score set or setlist that no longer exists."""
-
-    kind: Literal["score_set", "setlist"]
-    id: uuid.UUID
-
-
-class ChangesOut(BaseModel):
+class ScoreSyncOut(SyncPageOut):
     """One page of changes since a cursor."""
 
-    cursor: str = Field(description="Opaque cursor for the next call, store it after applying")
-    has_more: bool = Field(description="Another page follows, call again with `cursor` at once")
-    full: bool = Field(description="This answer belongs to a full sync (no `since` given)")
     score_sets: list[SyncScoreSet]
     setlists: list[SetlistDetail]
-    deleted: list[DeletedOut]
 
 
 def sync_score_set(
@@ -105,7 +87,6 @@ def sync_score_set(
             instrument_id=f.instrument_id,
             tuning=f.tuning,
             part=f.part,
-            part_number=part_as_number(f.part),
             label=f.label,
             filename=download_filename(score_set, f),
             page_count=f.page_count,
@@ -116,16 +97,20 @@ def sync_score_set(
         )
         for f in sorted(score_set.files, key=lambda f: f.sort_key)
     ]
-    return SyncScoreSet(**summary_of(score_set, ctx, loan).model_dump(), files=files)
+    return SyncScoreSet(
+        **summary_of(score_set, ctx, loan).model_dump(),
+        files=files,
+        version=score_set_version(score_set, ctx),
+    )
 
 
-@router.get("/changes")
+@router.get("/sync")
 def list_changes(
     ctx: ApiGroupAccess,
     db: DbSession,
-    since: Annotated[str | None, Query(description="Cursor of the previous answer")] = None,
+    since: Since = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> ChangesOut:
+) -> ScoreSyncOut:
     """Lists score sets and setlists changed or deleted since the cursor, oldest change first.
 
     :param ctx: Group context of the request.
@@ -133,26 +118,27 @@ def list_changes(
     :param since: Cursor from the previous answer; left out starts a full sync.
     :param limit: Entries per page (score sets, setlists and deletions together).
     :return: The page with the cursor for the next call.
-    :raises HTTPException: 410 with code ``cursor_expired`` when the cursor is too old or unknown.
+    :raises HTTPException: 410 with code ``cursor_expired`` when the cursor is too old or unknown,
+        or when the own rights in the group or the own instruments changed since.
     """
-    purge_deletions(db, ctx.group)
+    purge_deleted(db, ctx.group)
     db.commit()
     try:
-        page = changes_since(db, ctx.group, since, limit)
+        page = changes_since(
+            db, ctx.group, ctx.permissions, ctx.membership.instruments, since, limit
+        )
     except CursorExpiredError as error:
-        raise HTTPException(
-            status.HTTP_410_GONE,
-            {
-                "code": CURSOR_EXPIRED,
-                "message": _("Der Stand ist zu alt. Bitte alles neu abgleichen."),
-            },
-        ) from error
+        raise cursor_expired() from error
     score_sets = {
         s.id: s
         for s in db.scalars(
             select(ScoreSet)
-            .where(ScoreSet.id.in_(page.score_set_ids))
-            .options(selectinload(ScoreSet.piece), selectinload(ScoreSet.files))
+            .where(ScoreSet.id.in_(page.ids(SCORE_SET)))
+            .options(
+                selectinload(ScoreSet.piece),
+                selectinload(ScoreSet.files),
+                selectinload(ScoreSet.lineup),
+            )
             # Read fresh even if the session knows the rows, the sync must not lag behind
             .execution_options(populate_existing=True)
         )
@@ -161,7 +147,7 @@ def list_changes(
         s.id: s
         for s in db.scalars(
             select(Setlist)
-            .where(Setlist.id.in_(page.setlist_ids))
+            .where(Setlist.id.in_(page.ids(SETLIST)))
             .options(
                 selectinload(Setlist.entries)
                 .selectinload(SetlistEntry.score_set)
@@ -171,7 +157,7 @@ def list_changes(
         )
     }
     loans = open_loans_for(db, ctx.group.id, SCORE_SET_KIND, list(score_sets))
-    return ChangesOut(
+    return ScoreSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,
         full=page.full,
@@ -179,9 +165,9 @@ def list_changes(
         # record reaches the app with the next call
         score_sets=[
             sync_score_set(score_sets[i], ctx, loans.get(i))
-            for i in page.score_set_ids
+            for i in page.ids(SCORE_SET)
             if i in score_sets
         ],
-        setlists=[setlist_detail(setlists[i]) for i in page.setlist_ids if i in setlists],
+        setlists=[setlist_detail(setlists[i]) for i in page.ids(SETLIST) if i in setlists],
         deleted=[DeletedOut(kind=kind, id=object_id) for kind, object_id in page.deleted],
     )

@@ -21,10 +21,13 @@
   </div>
 </div>
 
+{# With several clubs the section below says how somebody new gets in (#1125) #}
+{% if managed or not ask_email %}
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
   {% if managed %}{{ _("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.") }}{% if ctx.can("mitglieder.lesen") %} <a href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>{% endif %}{% elif ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
 </div>
+{% endif %}
 
 <form method="get" action="{{ base }}" class="nw-filters mb-3" role="search">
   <div class="nw-search">
@@ -107,6 +110,25 @@
 {% if not managed %}
 <section class="nw-section" aria-labelledby="newcomers-heading">
 <h2 id="newcomers-heading">{{ _("Angemeldet, aber nicht in der Gruppe") }}</h2>
+{% if ask_email %}
+<p>{{ _("In dieser Installation gibt es mehrere Vereine. Wer nach der ersten Anmeldung auf die Aufnahme wartet, erscheint hier deshalb erst, wenn du die genaue E-Mail-Adresse eingibst.") }}</p>
+<form class="nw-filters mb-3" method="get" action="{{ base }}#newcomers-heading" role="search" aria-labelledby="newcomers-heading">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md">
+      <label class="form-label" for="newcomer-email">{{ _("E-Mail-Adresse der Person") }}</label>
+      <input class="form-control" type="email" id="newcomer-email" name="email" value="{{ email }}" maxlength="254" required autocomplete="off">
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Suchen") }}</button>
+    </div>
+    {% if email %}
+    <div class="col-12 col-md-auto">
+      <a class="btn btn-link w-100" href="{{ base }}#newcomers-heading">{{ _("Zurücksetzen") }}</a>
+    </div>
+    {% endif %}
+  </div>
+</form>
+{% endif %}
 {% if newcomers %}
 <ul class="nw-list">
   {% for newcomer in newcomers %}
@@ -117,13 +139,16 @@
       <form method="post" action="/g/{{ ctx.group.slug }}/admin/members">
         {% include "_csrf.html" %}
         <input type="hidden" name="user_id" value="{{ newcomer.id }}">
+        {% if email %}<input type="hidden" name="email" value="{{ email }}">{% endif %}
         <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Aufnehmen") }}<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
       </form>
     </div>
   </li>
   {% endfor %}
 </ul>
-{% else %}
+{% elif email %}
+<p role="status">{{ _("Mit dieser Adresse wartet niemand. Die Person muss sich einmal angemeldet haben, und die Adresse muss die sein, die der Anbieter der Anmeldung nennt.") }}</p>
+{% elif not ask_email %}
 <p>{{ _("Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung.") }}</p>
 {% endif %}
 </section>

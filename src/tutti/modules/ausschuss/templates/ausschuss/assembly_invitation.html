@@ -3,6 +3,7 @@
    assembly_document_routes.py). Receives ``meeting``, ``text`` (assembly_invitation.invitation_text), ``base`` (path of
    the meeting), ``pdf_url`` and ``txt_url``. The text holds no confidential point. committee-assembly.js copies it. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Einladung") ~ ": " ~ meeting.title %}
 {% from "_back.html" import back_link %}
 {% block scripts %}<script src="{{ url_for('static', path='js/committee-assembly.js') }}" defer></script>{% endblock %}
 {% block content %}

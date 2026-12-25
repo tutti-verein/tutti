@@ -25,14 +25,19 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext, all_permission_keys, permissions_of
+from tutti.clock import today
 from tutti.config import Settings
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _, format_day
+from tutti.input_limits import MAX_IDS, check_count
 from tutti.mail import MailAttachment, MailError, mail_enabled, send_mail
-from tutti.models import CommitteeMeeting, Group, MeetingStatus, Membership
+from tutti.models import CommitteeDecision, CommitteeMeeting, Group, MeetingStatus, Membership
 from tutti.modules.ausschuss.access import READ
 from tutti.modules.ausschuss.common import CommitteeError, seat_label
+from tutti.modules.ausschuss.decisions import decision_number
 from tutti.modules.ausschuss.history import MEETING_KIND
+from tutti.modules.ausschuss.history_text import RESULT_LABELS
 from tutti.modules.ausschuss.pdf import agenda_pdf, minutes_pdf
 from tutti.modules.ausschuss.seats import seats_of
 from tutti.modules.ausschuss.visibility import visible_decisions, visible_items
@@ -114,15 +119,24 @@ def may_send(meeting: CommitteeMeeting) -> bool:
     return meeting.status != MeetingStatus.CANCELLED
 
 
-def committee_recipients(db: Session, group: Group) -> list[Recipient]:
-    """Lists who the mail can go to: the current line-up with address and read right.
+def committee_recipients(
+    db: Session, group: Group, meeting: CommitteeMeeting | None = None
+) -> list[Recipient]:
+    """Lists who the mail can go to: the line-up with address and read right.
+
+    The agenda goes to those in office on the day of the meeting, so somebody who starts in
+    January gets the one of January in December already. Minutes go to those in office today.
 
     :param db: Database session.
     :param group: Group of the committee.
+    :param meeting: The meeting to send, ``None`` for the line-up of today.
     :return: One entry per member, in line-up order.
     """
+    day = today()
+    if meeting is not None and what_to_send(meeting) == AGENDA:
+        day = max(day, meeting.day)
     found: dict[uuid.UUID, Recipient] = {}
-    for seat in seats_of(db, group, current_only=True):
+    for seat in seats_of(db, group, on=day):
         if seat.membership_id is None or seat.membership_id in found:
             continue
         membership = db.get(Membership, seat.membership_id)
@@ -154,6 +168,17 @@ def _link(settings: Settings, group: Group, meeting: CommitteeMeeting, what: str
     return f"{settings.base_url.rstrip('/')}/g/{group.slug}/committee/meetings/{meeting.id}{tail}"
 
 
+def _decision_line(decision: CommitteeDecision) -> str:
+    """Writes a decision for the mail, so a rejected motion does not read as if it were decided.
+
+    :param decision: The decision.
+    :return: Number (none while the minutes are open), result and text in one line.
+    """
+    result = _(RESULT_LABELS[decision.result.value])
+    number = decision_number(decision)
+    return f"- {f'{number}, ' if number else ''}{result}: {decision.text}"
+
+
 def compose(
     db: Session, settings: Settings, group: Group, meeting: CommitteeMeeting, what: str
 ) -> tuple[str, str]:
@@ -166,8 +191,8 @@ def compose(
     :param what: ``agenda`` or ``minutes``.
     :return: Subject and body, with the day written as the language of the request writes it
         (like the PDF; a group has no language of its own). The body names the public items by
-        title and, for the minutes, the public decisions; confidential items, their decisions and
-        tasks do not appear anywhere.
+        title and, for the minutes, the public decisions with number and result; confidential
+        items, their decisions and tasks do not appear anywhere.
     """
     heading = _("Tagesordnung") if what == AGENDA else _("Protokoll")
     title = meeting.title or _("Ausschusssitzung")
@@ -188,7 +213,7 @@ def compose(
         decisions = visible_decisions(db, meeting, False)
         if decisions:
             lines += ["", _("Beschlüsse:")]
-            lines += [f"- {decision.text}" for decision in decisions]
+            lines += [_decision_line(decision) for decision in decisions]
     lines += ["", _("Zur Sitzung: {link}").format(link=_link(settings, group, meeting, what))]
     return subject, "\n".join(lines) + "\n"
 
@@ -219,17 +244,21 @@ def send_to_committee(
     if not mail_enabled(settings):
         raise MailOff()
     if not may_send(meeting):
-        raise CommitteeError(_("Eine abgesagte Sitzung kann nicht versendet werden."))
+        raise coded(
+            CommitteeError(_("Eine abgesagte Sitzung kann nicht versendet werden.")), "conflict"
+        )
     available = {
-        recipient.membership_id: recipient for recipient in committee_recipients(db, ctx.group)
+        recipient.membership_id: recipient
+        for recipient in committee_recipients(db, ctx.group, meeting)
     }
     chosen = list(dict.fromkeys(membership_ids))
     if not chosen:
-        raise CommitteeError(_("Bitte mindestens eine Person wählen."), "recipients")
+        raise CommitteeError(_("Bitte mindestens eine Person wählen."), "member_ids")
+    check_count("member_ids", len(chosen), MAX_IDS, refuse=CommitteeError)
     if any(membership_id not in available for membership_id in chosen):
         raise CommitteeError(
             _("Mindestens eine gewählte Person kann diese E-Mail nicht bekommen."),
-            "recipients",
+            "member_ids",
         )
     what = what_to_send(meeting)
     subject, text = compose(db, settings, ctx.group, meeting, what)

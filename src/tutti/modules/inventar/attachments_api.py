@@ -23,22 +23,24 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.answers import JPEG, UPLOADED, file_answer
+from tutti.api.errors import refusal
+from tutti.api.models import Omittable, RequestModel
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.i18n import N_, _
 from tutti.models import AttachmentKind, InventoryAttachment
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.inventar.attachment_storage import file_key, preview_key
 from tutti.modules.inventar.attachments import (
     TITLE_LENGTH,
     add_attachment,
     attachment_of_item,
     delete_attachment,
-    read_upload,
     set_cover,
     set_maintenance,
     set_purchase_receipt,
@@ -85,29 +87,20 @@ def get_attachment(
 AttachmentByPath = Annotated[InventoryAttachment, Depends(get_attachment)]
 
 
-class AttachmentPatch(BaseModel):
+class AttachmentPatch(RequestModel):
     """Changes of an attachment; fields left out stay as they are."""
 
     title: str | None = Field(None, max_length=TITLE_LENGTH, description="Empty removes it")
-    position: int | None = Field(None, ge=0, le=10_000)
-    is_cover: bool | None = Field(
+    position: Omittable[int] = Field(None, ge=0, le=10_000)
+    is_cover: Omittable[bool] = Field(
         None, description="`true` makes this photo the cover; the former cover loses it"
     )
-    purchase_receipt: bool | None = Field(
+    purchase_receipt: Omittable[bool] = Field(
         None, description="`true` marks this document as invoice of the purchase, `false` unmarks"
     )
     maintenance_id: uuid.UUID | None = Field(
         None, description="Maintenance record of the same item, null removes the link"
     )
-
-
-def _refused(error: AttachmentFileError) -> HTTPException:
-    """Turns a refused file or value into the answer of the API.
-
-    :param error: Error with a German message.
-    :return: 422 with the message.
-    """
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
 
 
 def _out(
@@ -188,7 +181,7 @@ def upload_attachment(
     except QuotaExceededError as error:
         raise api_error(error) from error
     except AttachmentFileError as error:
-        raise _refused(error) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     db.commit()
@@ -234,7 +227,7 @@ def change_attachment(
         if "maintenance_id" in sent:
             set_maintenance(db, attachment, data.maintenance_id)
     except AttachmentFileError as error:
-        raise _refused(error) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     db.commit()
@@ -271,7 +264,11 @@ def remove_attachment(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/items/{item_id}/attachments/{attachment_id}/file")
+@router.get(
+    "/items/{item_id}/attachments/{attachment_id}/file",
+    response_class=Response,
+    responses=file_answer(UPLOADED, ranges=True),
+)
 def attachment_file(
     request: Request, ctx: ApiGroupAccess, visible: ItemByPath, attachment: AttachmentByPath
 ) -> Response:
@@ -297,7 +294,11 @@ def attachment_file(
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
 
 
-@router.get("/items/{item_id}/attachments/{attachment_id}/preview")
+@router.get(
+    "/items/{item_id}/attachments/{attachment_id}/preview",
+    response_class=Response,
+    responses=file_answer(JPEG, ranges=True),
+)
 def attachment_preview(
     request: Request, ctx: ApiGroupAccess, visible: ItemByPath, attachment: AttachmentByPath
 ) -> Response:

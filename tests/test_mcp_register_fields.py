@@ -143,7 +143,7 @@ def test_value_tool_sets_values_by_field_name_and_the_search_filters(
         found = run(
             client, idp, "search_register_people", {**GROUP, "field": "größe", "field_value": "M"}
         )
-        assert [p["id"] for p in found["people"]] == [str(anna.id)]
+        assert [p["id"] for p in found["items"]] == [str(anna.id)]
         none = run(
             client, idp, "search_register_people", {**GROUP, "field": "Größe", "field_value": "S"}
         )

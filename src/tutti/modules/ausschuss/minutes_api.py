@@ -10,20 +10,30 @@ another group 404. Confidential items are missing for readers without ``ausschus
 """
 
 import uuid
+from collections.abc import Collection
 from datetime import date, datetime
-from typing import Any
+from decimal import Decimal
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, status
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import ClockTime, RequestModel, ResponseModel
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
+    AppointmentOrigin,
+    AppointmentStatus,
     AttendanceStatus,
     CommitteeMeeting,
+    CommitteeTaskStatus,
     DecisionKind,
+    DecisionResult,
+    ItemOutcome,
     MeetingKind,
     MeetingStatus,
 )
@@ -69,7 +79,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Inputs ---------------------------------------------------------------------------------
 
 
-class CommitteeAttendanceEntryInput(BaseModel):
+class CommitteeAttendanceEntryInput(RequestModel):
     """One person of the attendance list: a member or a free-text name (a guest)."""
 
     membership_id: uuid.UUID | None = Field(None, description="Member of the group")
@@ -81,22 +91,22 @@ class CommitteeAttendanceEntryInput(BaseModel):
     )
 
 
-class CommitteeAttendancesInput(BaseModel):
+class CommitteeAttendancesInput(RequestModel):
     """The whole attendance list; people left out are removed."""
 
     entries: list[CommitteeAttendanceEntryInput] = Field(max_length=MAX_ATTENDANCES)
 
 
-class CommitteeNextMeetingInput(BaseModel):
+class CommitteeNextMeetingInput(RequestModel):
     """The next meeting to plan while closing."""
 
-    day: date = Field(description="Day after the day of this meeting")
+    day: HistoricDay = Field(description="Day after the day of this meeting")
     template_id: uuid.UUID | None = Field(
         None, description="Template of the group; left out, the default template (if any)"
     )
 
 
-class CommitteeStatusInput(BaseModel):
+class CommitteeStatusInput(RequestModel):
     """The wanted status of the minutes."""
 
     status: MeetingStatus = Field(description="`planned`, `running`, `review` or `final`")
@@ -113,7 +123,7 @@ class CommitteeStatusInput(BaseModel):
 # --- Answers --------------------------------------------------------------------------------
 
 
-class CommitteeCheckOut(BaseModel):
+class CommitteeCheckOut(ResponseModel):
     """A hint before closing the minutes; hints never block."""
 
     code: str = Field(
@@ -123,7 +133,7 @@ class CommitteeCheckOut(BaseModel):
     ids: list[uuid.UUID] = Field(description="Items or tasks the hint is about")
 
 
-class MinutesAssemblyOut(BaseModel):
+class MinutesAssemblyOut(ResponseModel):
     """Periods, publication and head counts of a general meeting (#755)."""
 
     notice_days: int | None = Field(description="Days before the meeting the invitation is due")
@@ -135,19 +145,25 @@ class MinutesAssemblyOut(BaseModel):
     guests: int | None = Field(description="Guests")
 
 
-class MinutesMeetingOut(BaseModel):
+class MinutesMeetingOut(ResponseModel):
     """Header of the minutes."""
 
     id: uuid.UUID
     title: str
     day: date
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     location: str | None
     online_url: str | None
     chair: str | None = Field(description="Display name")
     minutes_by: str | None = Field(description="Display name")
-    status: str
+    status: MeetingStatus | Literal["superseded"] = Field(
+        description="Stage of the meeting; `superseded` for an older version of closed minutes"
+    )
     imported: bool = Field(description="Minutes taken over from before Tutti (#603)")
     finalised_at: datetime | None = Field(description="Set once the minutes are closed")
     snapshot_sha256: str | None = Field(description="Checksum of the closed minutes")
@@ -169,15 +185,15 @@ class MinutesMeetingOut(BaseModel):
     )
 
 
-class MinutesAttendanceOut(BaseModel):
+class MinutesAttendanceOut(ResponseModel):
     """One person of the attendance list."""
 
     name: str | None
     membership_id: uuid.UUID | None
-    status: str
+    status: AttendanceStatus
 
 
-class MinutesItemOut(BaseModel):
+class MinutesItemOut(ResponseModel):
     """An agenda item with preparation and result."""
 
     id: uuid.UUID
@@ -185,11 +201,11 @@ class MinutesItemOut(BaseModel):
     title: str
     preparation: str | None = Field(None, description="Markdown; missing in old closed minutes")
     result: str | None = Field(None, description="Markdown; missing in old closed minutes")
-    outcome: str = Field("open", description="`open`, `done` or `deferred`")
+    outcome: ItemOutcome = Field("open", description="`open`, `done` or `deferred`")
     confidential: bool
 
 
-class MinutesSectionOut(BaseModel):
+class MinutesSectionOut(ResponseModel):
     """A rubric of the meeting with its items."""
 
     id: uuid.UUID
@@ -199,14 +215,16 @@ class MinutesSectionOut(BaseModel):
     items: list[MinutesItemOut]
 
 
-class MinutesCastingVoteOut(BaseModel):
+class MinutesCastingVoteOut(ResponseModel):
     """The deciding vote of the chair as the minutes show it."""
 
     used: bool
-    result: str | None = Field(description="`accepted` or `rejected`; `null` when not used")
+    result: DecisionResult | None = Field(
+        description="`accepted` or `rejected`; `null` when not used"
+    )
 
 
-class MinutesDecisionOut(BaseModel):
+class MinutesDecisionOut(ResponseModel):
     """A decision of the meeting."""
 
     id: uuid.UUID
@@ -216,7 +234,7 @@ class MinutesDecisionOut(BaseModel):
         description="`year-nnn` (`2026-007`), given on closing; `null` while the minutes are open"
     )
     text: str
-    result: str
+    result: DecisionResult
     votes_yes: int | None
     votes_no: int | None
     votes_abstain: int | None
@@ -242,19 +260,19 @@ class MinutesDecisionOut(BaseModel):
     announced: bool | None = Field(
         None, description="Whether the invitation named the change of the statute"
     )
-    amount: str | None
+    amount: Decimal | None
     condition: str | None
     confidential: bool
 
 
-class MinutesAssigneeOut(BaseModel):
+class MinutesAssigneeOut(ResponseModel):
     """A person responsible for a task."""
 
     name: str | None
     tentative: bool
 
 
-class MinutesTaskOut(BaseModel):
+class MinutesTaskOut(ResponseModel):
     """A task of the meeting or one still open from an earlier meeting."""
 
     id: uuid.UUID
@@ -264,13 +282,13 @@ class MinutesTaskOut(BaseModel):
     title: str
     note: str | None = Field(None, description="Missing in old closed minutes")
     due_on: date | None
-    status: str
+    status: CommitteeTaskStatus
     completed_at: datetime | None
     assignees: list[MinutesAssigneeOut]
     confidential: bool
 
 
-class MinutesAppointmentOut(BaseModel):
+class MinutesAppointmentOut(ResponseModel):
     """An appointment ahead of the day of the meeting, as it was when the minutes were made."""
 
     id: uuid.UUID
@@ -279,31 +297,32 @@ class MinutesAppointmentOut(BaseModel):
     location: str | None
     starts_on: date
     ends_on: date | None
-    starts_at: str | None
-    ends_at: str | None
+    starts_at: ClockTime | None = Field(serialization_alias="start_time")
+    ends_at: ClockTime | None = Field(serialization_alias="end_time")
     meeting_point: str | None
-    meeting_at: str | None
-    origin: str
-    status: str
+    meeting_at: ClockTime | None = Field(serialization_alias="meeting_time")
+    origin: AppointmentOrigin
+    status: AppointmentStatus
     reply_sent: bool | None
     terms: str | None
 
 
-class MinutesBirthdayOut(BaseModel):
+class MinutesBirthdayOut(ResponseModel):
     """A birthday after the day of the meeting."""
 
     id: uuid.UUID
     name: str
     day: date
     age: int | None
-    member_kind: str | None
-    gift_amount: str | None
+    # Text, not ``MemberKind``: closed minutes keep the words of their time
+    member_kind: str | None = Field(description="`active`, `supporting` or `honorary`")
+    gift_amount: Decimal | None
     serenade: str | None
     visitors: str | None
     done: bool | None
 
 
-class MinutesLinkOut(BaseModel):
+class MinutesLinkOut(ResponseModel):
     """An object of another module an item links to."""
 
     item_id: uuid.UUID
@@ -324,7 +343,7 @@ class MinutesLinkOut(BaseModel):
     confidential: bool
 
 
-class MinutesDecisionLinkOut(BaseModel):
+class MinutesDecisionLinkOut(ResponseModel):
     """A project of the organisation a decision is linked to (#772)."""
 
     decision_id: uuid.UUID
@@ -337,7 +356,7 @@ class MinutesDecisionLinkOut(BaseModel):
     confidential: bool
 
 
-class MinutesTopicOut(BaseModel):
+class MinutesTopicOut(ResponseModel):
     """A topic of the topic store at the end of the minutes."""
 
     id: uuid.UUID
@@ -349,7 +368,7 @@ class MinutesTopicOut(BaseModel):
     confidential: bool
 
 
-class MinutesCandidateOut(BaseModel):
+class MinutesCandidateOut(ResponseModel):
     """A candidate of an election."""
 
     name: str | None = Field(description="Display name")
@@ -357,7 +376,7 @@ class MinutesCandidateOut(BaseModel):
     elected: bool
 
 
-class MinutesElectionOut(BaseModel):
+class MinutesElectionOut(ResponseModel):
     """The result of one election of a general meeting (#755)."""
 
     id: uuid.UUID
@@ -369,7 +388,7 @@ class MinutesElectionOut(BaseModel):
     candidates: list[MinutesCandidateOut]
 
 
-class CommitteeMinutesOut(BaseModel):
+class CommitteeMinutesOut(ResponseModel):
     """The minutes in one piece; a closed meeting reads from its snapshot and never changes."""
 
     meeting: MinutesMeetingOut
@@ -378,7 +397,9 @@ class CommitteeMinutesOut(BaseModel):
     decisions: list[MinutesDecisionOut]
     tasks: list[MinutesTaskOut]
     appointments: list[MinutesAppointmentOut]
-    birthdays: list[MinutesBirthdayOut]
+    birthdays: list[MinutesBirthdayOut] = Field(
+        description="Empty in closed minutes, except in those closed before 2026-12-23 (#1112)"
+    )
     links: list[MinutesLinkOut]
     decision_links: list[MinutesDecisionLinkOut] = Field(
         default_factory=list,
@@ -501,7 +522,7 @@ def change_status_api(
         raise _not_found() from None
     except ReleaseRequired as error:
         db.rollback()
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from None
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from None
     except CommitteeError as error:
         db.rollback()
         raise _refused(error) from None
@@ -534,6 +555,7 @@ def minutes_out(
     *,
     for_sync: bool = False,
     can_see_projects: bool = False,
+    hidden: Collection[uuid.UUID] | None = None,
 ) -> CommitteeMinutesOut:
     """Puts the minutes of a meeting into the answer of the API, for the route and the sync (#601).
 
@@ -545,9 +567,10 @@ def minutes_out(
         reader (#795). The links to projects travel (#772), redacted like in the route.
     :param can_see_projects: Whether the reader may see into the organisation
         (``organisation.lesen``); without it linked projects keep no title, id or state (#772).
+    :param hidden: See ``minutes``; the sync reads it once for all minutes of a page.
     :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
     """
-    document = minutes(db, meeting, can_confidential)
+    document = minutes(db, meeting, can_confidential, hidden)
     header = document["meeting"]
     for key in ("starts_at", "ends_at"):
         header[key] = header[key][:5] if header.get(key) else None

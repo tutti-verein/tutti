@@ -5,8 +5,9 @@ Three kinds, decision of 08.12.2026: the member's own open tasks with a due day 
 Aufgaben``, chosen by default), their own shifts and duties of the shift plan, and the event days
 of the projects. Tasks are all-day events on their due day, also when they have a time, so a
 calendar shows them like a deadline; done and dropped tasks and tasks of finished projects are
-left out. Shifts carry their time, duties of a whole day are all-day. Event days are those of
-projects that are planned, running or done, not drafts or cancelled ones, from a month back.
+left out. Shifts carry their time, duties of a whole day are all-day, both from a month back.
+Event days are those of projects that are planned, running or done, not drafts or cancelled ones,
+also from a month back.
 
 Nothing confidential goes in: title, project, place and a link, never descriptions, notes, names
 of other people, phone numbers or contacts (``organisation.helfer``). The core checks the
@@ -38,7 +39,7 @@ CALENDAR_KINDS = (
     CalendarKind(SHIFTS, _l("Meine Schichten und Dienste"), OWN),
     CalendarKind(EVENTS, _l("Veranstaltungstage der Projekte"), READ),
 )
-# Event days of projects that ended longer ago are left out
+# Event days, shifts and duties that ended longer ago are left out
 EVENTS_BACK = timedelta(days=31)
 # Projects whose event days show: decided ones, not drafts or cancelled ones
 EVENT_STATUSES = (ProjectStatus.PLANNING, ProjectStatus.RUNNING, ProjectStatus.DONE)
@@ -88,10 +89,10 @@ def _shifts(db: Session, ctx: GroupContext) -> list[CalendarEntry]:
 
     :param db: Database session.
     :param ctx: Group context of the member.
-    :return: The entries from today on.
+    :return: The entries, as far back as the days of events, so a shift stays in the calendar.
     """
     entries = []
-    for item in my_duties(db, ctx):
+    for item in my_duties(db, ctx, EVENTS_BACK):
         duty = item.duty
         title = _with_project(duty.title, item.project)
         if duty.assignment is not None and duty.assignment.tentative:

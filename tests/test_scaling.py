@@ -25,6 +25,7 @@ from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_score_files import make_pdf
 from tutti import schema, worker
+from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.db import get_db
 from tutti.filestore import (
@@ -418,9 +419,9 @@ def test_worker_process_runs_until_stopped(
         }
     )
     stopped: list[tuple[int, float]] = []
-    real_stop = import_service.stop_workers
+    real_stop = worker.stop_workers
     monkeypatch.setattr(
-        import_service,
+        worker,
         "stop_workers",
         lambda workers, timeout: (
             stopped.append((len(workers), timeout)) or real_stop(workers, timeout)
@@ -438,7 +439,45 @@ def test_worker_process_runs_until_stopped(
     thread.join(timeout=15)
 
     assert alive == 0 and not thread.is_alive()
-    # Two import threads, the export thread (#408), the reminder thread (#842) and the register
-    # sync thread (#713) share one deadline
-    assert stopped == [(5, 3)]
+    # Two import threads, the export thread (#408), the reminder thread (#842), the thread for mails
+    # about expense claims (#699) and the register sync thread (#713) share one deadline
+    assert stopped == [(6, 3)]
     assert not worker.heartbeat_is_fresh(now=time.time() + worker.HEARTBEAT_MAX_AGE_SECONDS + 1)
+
+
+def test_stuck_thread_ends_the_sign_of_life_of_the_process(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One thread that stands still is enough for the health check to fail (#1096)."""
+
+    class Stuck(BackgroundWorker):
+        """Never comes back from its round until the test ends."""
+
+        name = "stuck"
+        max_silence_seconds = 0.0
+
+        def run_round(self) -> bool:
+            """Stands still."""
+            release.wait(10)
+            return False
+
+        def pause_seconds(self) -> float:
+            """Waits long after the round."""
+            return 60.0
+
+    class Fine(Stuck):
+        """Stands still as well, but nobody expects a sign of life from it for long."""
+
+        max_silence_seconds = 60.0
+
+    release = threading.Event()
+    monkeypatch.setattr(worker, "HEARTBEAT_FILE", tmp_path / "alive")
+    monkeypatch.setattr(worker, "stop_workers", lambda workers, timeout: release.set())
+    stop = threading.Event()
+    stop.set()
+
+    for threads, alive in ([Fine(), Stuck()], False), ([Fine()], True):
+        monkeypatch.setattr("tutti.modules.module_workers", lambda *_, t=threads: t)
+        release.clear()
+        worker.run(settings, stop)
+        assert worker.heartbeat_is_fresh() is alive

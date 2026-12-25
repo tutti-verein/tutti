@@ -7,15 +7,15 @@
    the chosen kind counts. Choices of work packages, checklists and tasks come from the chosen template: after changing
    the template "Vorschau" loads them. #}
 {% extends "group_base.html" %}
+{% set page_title = _("In Vorlage übernehmen") %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block scripts %}<script src="{{ url_for('static', path='js/organisation-feedback.js') }}" defer></script>{% endblock %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {% macro text(name, label, placeholder="", type="text") %}
 <label class="form-label" for="{{ name }}">{{ label }}</label>
-<input class="form-control{{ invalid(name) }}" type="{{ type }}"{% if type == "number" %} step="1"{% elif type == "time" %} step="900"{% endif %} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
-{{ feedback(name) }}
+<input {{ field_attrs(errors, name) }} type="{{ type }}"{% if type == "number" %} step="1"{% elif type == "time" %} step="900"{% endif %} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
+{{ field_error(errors, name) }}
 {% endmacro %}
 {{ back_link(back, _("Feedback")) }}
 <div class="nw-page-head">
@@ -36,7 +36,8 @@
 {% elif not template_choices %}
 <div class="alert alert-info">{{ _("Es gibt noch keine Vorlage. Lege zuerst eine Vorlage an, etwa aus diesem Projekt.") }}</div>
 {% else %}
-<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/apply" data-feedback-apply>
+{{ refusals(errors) }}
+<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/apply" data-feedback-apply data-nw-no-retry>
   {% include "_csrf.html" %}
   <fieldset class="nw-card">
     <legend>{{ _("Änderung") }}</legend>
@@ -45,20 +46,20 @@
         <span class="form-label d-block">{{ _("Art") }}</span>
         {% for value, label in change_kinds.items() %}
         <div class="form-check">
-          <input class="form-check-input" type="radio" name="kind" id="kind-{{ value }}" value="{{ value }}"{% if value == values.kind %} checked{% endif %} data-feedback-kind>
+          <input {{ field_attrs(errors, "kind", "form-check-input") }} type="radio" name="kind" id="kind-{{ value }}" value="{{ value }}"{% if value == values.kind %} checked{% endif %} data-feedback-kind>
           <label class="form-check-label" for="kind-{{ value }}">{{ label }}</label>
         </div>
         {% endfor %}
-        {{ feedback("kind") }}
+        {{ field_error(errors, "kind") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="template_id">{{ _("Vorlage") }}</label>
-        <select class="form-select{{ invalid('template_id') }}" id="template_id" name="template_id" aria-describedby="template_id_help">
+        <select {{ field_attrs(errors, "template_id", "form-select", help="template_id_help") }} id="template_id" name="template_id">
           {% if not template %}<option value="">{{ _("– bitte wählen –") }}</option>{% endif %}
           {% for value, name in template_choices %}<option value="{{ value }}"{% if template and value == template.id %} selected{% endif %}>{{ name }}</option>{% endfor %}
         </select>
         <div class="form-text" id="template_id_help">{{ _("Nach dem Wechsel der Vorlage „Vorschau“ wählen, dann passen Arbeitspakete, Checklisten und Aufgaben.") }}</div>
-        {{ feedback("template_id") }}
+        {{ field_error(errors, "template_id") }}
       </div>
     </div>
   </fieldset>
@@ -76,16 +77,16 @@
     <div class="row g-3">
       <div class="col-12">
         <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
-        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3" placeholder="{{ _("leer: der ganze Text des Feedbacks") }}">{{ values.description }}</textarea>
-        {{ feedback("description") }}
+        <textarea {{ field_attrs(errors, "description") }} id="description" name="description" rows="3" placeholder="{{ _("leer: der ganze Text des Feedbacks") }}">{{ values.description }}</textarea>
+        {{ field_error(errors, "description") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="package">{{ _("Arbeitspaket") }}</label>
-        <select class="form-select{{ invalid('package') }}" id="package" name="package">
+        <select {{ field_attrs(errors, "package", "form-select") }} id="package" name="package">
           <option value="">{{ _("– ohne Arbeitspaket –") }}</option>
           {% for each in (plan.packages if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.package %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
         </select>
-        {{ feedback("package") }}
+        {{ field_error(errors, "package") }}
       </div>
     </div>
   </fieldset>
@@ -95,11 +96,11 @@
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="checklist">{{ _("Checkliste") }}</label>
-        <select class="form-select{{ invalid('checklist') }}" id="checklist" name="checklist">
+        <select {{ field_attrs(errors, "checklist", "form-select") }} id="checklist" name="checklist">
           <option value="">{{ _("– neue Checkliste –") }}</option>
           {% for each in (plan.checklists if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.checklist %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
         </select>
-        {{ feedback("checklist") }}
+        {{ field_error(errors, "checklist") }}
       </div>
       <div class="col-12 col-md-6">{{ text("checklist_name", _("Name der neuen Checkliste"), _("z. B. Aufbau Festzelt")) }}</div>
       <div class="col-6 col-md-3">{{ text("at_time", _("Uhrzeit"), "", "time") }}</div>
@@ -111,11 +112,11 @@
     <div class="row g-3">
       <div class="col-12">
         <label class="form-label" for="task">{{ _("Aufgabe der Vorlage") }}</label>
-        <select class="form-select{{ invalid('task') }}" id="task" name="task">
+        <select {{ field_attrs(errors, "task", "form-select") }} id="task" name="task">
           <option value="">{{ _("– bitte wählen –") }}</option>
           {% for each in (plan.tasks if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.task %} selected{% endif %}>{{ each.title }}{% if each.due is not none %} ({{ describe(each.due) }}){% endif %}</option>{% endfor %}
         </select>
-        {{ feedback("task") }}
+        {{ field_error(errors, "task") }}
       </div>
     </div>
   </fieldset>

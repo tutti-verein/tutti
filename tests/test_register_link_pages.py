@@ -20,8 +20,17 @@ from tests.helpers import log_in
 from tests.register_link_helpers import give_area, make_club, make_person, membership_of
 from tutti.clock import now, today
 from tutti.config import Settings
+from tutti.groups.accounts import create_account
 from tutti.groups.roles import COMMITTEE_KEY
-from tutti.models import Group, MembershipSource, RegisterAccessLink, RegisterPerson, Role, User
+from tutti.models import (
+    Group,
+    MembershipSource,
+    PlanningPerson,
+    RegisterAccessLink,
+    RegisterPerson,
+    Role,
+    User,
+)
 from tutti.modules.mitglieder.access_links import hash_token
 from tutti.modules.mitglieder.link_routes import claim_context
 
@@ -179,6 +188,49 @@ def test_link_and_unlink_by_hand(
     # An unknown login answers 404 without text
     unknown = client.post(f"{SHEET}/{anna.id}/user", data={"user_id": str(anna.id)})
     assert unknown.status_code == 404
+
+
+@pytest.mark.parametrize("wrong", [False, True], ids=["left", "wrong"])
+def test_the_dialog_asks_whether_the_link_was_wrong(
+    client: TestClient, db_session: Session, kapelle: Group, settings: Settings, wrong: bool
+) -> None:
+    """The checkbox is off; when set, the helper card of the login is not noted as theirs."""
+    berta = make_user(db_session, "Berta Beispiel")
+    anna = make_person(db_session, kapelle.account, "1", user=berta)
+    membership = add_member(db_session, kapelle, berta)
+    card = PlanningPerson(group_id=kapelle.id, last_name="Beispiel", membership_id=membership.id)
+    db_session.add(card)
+    db_session.commit()
+    sign_in(db_session, kapelle, client, settings, "mitglieder")
+
+    page = client.get(f"{SHEET}/{anna.id}").text
+    box = re.search(r'<input[^>]*name="wrong_link"[^>]*>', page)
+    assert box is not None and "checked" not in box[0]
+    assert "Die Verknüpfung war falsch" in page
+
+    client.post(f"{SHEET}/{anna.id}/user/unlink", data={"wrong_link": "true"} if wrong else {})
+
+    db_session.expire_all()
+    assert anna.user_id is None
+    assert card.former_register_person_id == (None if wrong else anna.id)
+
+
+def test_with_several_clubs_the_dialog_points_to_the_access_link(
+    client: TestClient, db_session: Session, kapelle: Group, settings: Settings
+) -> None:
+    """Waiting users are missing in the dialog, which then says how they get in (#1125)."""
+    anna = make_person(db_session, kapelle.account, "1")
+    make_user(db_session, "Berta Wartend")
+    sign_in(db_session, kapelle, client, settings, "mitglieder")
+    hint = "Erzeuge für diese Person einen Zugangslink."
+
+    alone = client.get(f"{SHEET}/{anna.id}").text
+    create_account(db_session, "Anderer Verein", [make_user(db_session, "Chefin")])
+    db_session.commit()
+    several = client.get(f"{SHEET}/{anna.id}").text
+
+    assert "Berta Wartend" in alone and hint not in alone
+    assert "Berta Wartend" not in several and hint in several
 
 
 def test_write_routes_need_the_right_to_edit(
@@ -409,7 +461,7 @@ def test_committee_gets_no_bank_data_in_any_export(
             account_id=anna.account_id,
             payment_method=PaymentMethod.DIRECT_DEBIT,
             iban_token="geheimtoken",
-            iban_hint="DE****7777",
+            iban_hint="DE****QX7Z",
             bic="GENODEF1XYZ",
             holder_name="Kontoinhaber Geheim",
             mandate_reference="MANDAT-GEHEIM-1",
@@ -435,6 +487,7 @@ def test_committee_gets_no_bank_data_in_any_export(
         body = response.content
         if response.headers["content-type"].startswith("application/pdf"):
             body = "".join(part.get_text() for part in pymupdf.open("pdf", body)).encode()
-        for secret in (b"7777", b"GENODEF1XYZ", b"Geheim", b"MANDAT", b"geheimtoken"):
+        # No hex digits only: the ids on the pages could contain such a text by chance (#1036)
+        for secret in (b"QX7Z", b"GENODEF1XYZ", b"Geheim", b"MANDAT", b"geheimtoken"):
             assert secret not in body, path
     assert seen >= 10

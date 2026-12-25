@@ -5,9 +5,8 @@
    (plan_templates.PlanPreview or None), ``people`` (function, membership id, name), ``lead`` and ``members``. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {% macro person(prefix, index, label, member_value, name_value, member_field, name_field) %}
 <div class="row g-2 align-items-end">
   <div class="col-12 col-md-4"><strong>{{ label }}</strong></div>
@@ -34,17 +33,18 @@
   </div>
 </div>
 
+{{ refusals(errors) }}
 <form method="get" action="{{ preview_action }}" class="nw-card nw-form">
   <div class="row g-3 align-items-end">
     <div class="col-12 col-md-6">
       <label class="form-label" for="use-name">{{ _("Name des Projekts") }}</label>
-      <input class="form-control{{ invalid('name') }}" id="use-name" name="name" value="{{ values.name }}" required maxlength="200">
-      {{ feedback("name") }}
+      <input {{ field_attrs(errors, "name") }} id="use-name" name="name" value="{{ values.name }}" required maxlength="200">
+      {{ field_error(errors, "name") }}
     </div>
     <div class="col-8 col-md-4">
       <label class="form-label" for="use-anchor">{{ _("Veranstaltungstag") if plan.kind.value == "event" else _("Erster Tag") }}</label>
-      <input class="form-control{{ invalid('anchor') }}" type="date" id="use-anchor" name="anchor" value="{{ values.anchor }}" required>
-      {{ feedback("anchor") }}
+      <input {{ field_attrs(errors, "anchor") }} type="date" id="use-anchor" name="anchor" value="{{ values.anchor }}" required>
+      {{ field_error(errors, "anchor") }}
     </div>
     <div class="col-4 col-md-2">
       <button class="btn btn-outline-secondary w-100"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Vorschau") }}</button>
@@ -53,7 +53,7 @@
 </form>
 
 {% if preview %}
-<form method="post" action="{{ action }}" class="nw-form">
+<form method="post" action="{{ action }}" class="nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="name" value="{{ values.name }}">
   <input type="hidden" name="anchor" value="{{ values.anchor }}">

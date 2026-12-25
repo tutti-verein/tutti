@@ -5,6 +5,7 @@
    the MCP server is set up, #456), the columns of the score list, the instruments played in this group, leaving the group (with what is still
    to give back, #424) and, on phones, group switch, color mode and logout. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Mein Profil") %}
 {% from "layout/_avatar.html" import avatar %}
 {% from "loans/_member_loans.html" import member_loans %}
 {% block head %}<link rel="stylesheet" href="/theme/swatches.css">{% endblock %}
@@ -39,7 +40,7 @@
   </div>
   <form method="post" action="/me/onboarding" class="nw-onboarding-actions">
     {% include "_csrf.html" %}
-    <input type="hidden" name="next" value="{{ request.url.path }}">
+    <input type="hidden" name="next" value="{{ return_page(request) }}">
     {% if onboarding.complete %}
     <button class="btn btn-primary" name="state" value="done">{{ _("Fertig") }}</button>
     {% else %}
@@ -92,7 +93,7 @@
     {% if picture_upload %}
     <form method="post" action="/me/avatar" enctype="multipart/form-data" class="mt-3">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       <label class="form-label" for="own_picture">{{ _("Eigenes Bild hochladen") }}</label>
       <div class="nw-avatar-controls">
         <input class="form-control" id="own_picture" name="picture" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="own_picture_help">
@@ -104,7 +105,7 @@
     {% if picture_source == "manual" %}
     <form method="post" action="/me/avatar/delete" class="mt-2">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Bild entfernen") }}</button></div>
     </form>
     {% endif %}
@@ -115,7 +116,7 @@
   <h2 id="accent-heading">{{ _("Akzentfarbe") }}</h2>
   <form method="post" action="/me/accent" class="nw-card nw-form">
     {% include "_csrf.html" %}
-    <input type="hidden" name="next" value="{{ request.url.path }}">
+    <input type="hidden" name="next" value="{{ return_page(request) }}">
     <fieldset>
       <legend class="visually-hidden">{{ _("Akzentfarbe wählen") }}</legend>
       <p class="nw-muted">{{ _("Gilt für dich auf allen Geräten und in allen Gruppen. Druckansicht und Share-Link behalten das Design der Gruppe.") }}</p>

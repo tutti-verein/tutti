@@ -27,6 +27,7 @@ from tutti.models import PlanningMilestone, PlanningProject
 from tutti.modules.organisation.access import OrganisationWriteAccess
 from tutti.modules.organisation.milestones import dependency_choices, parse_ref
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import (
     MilestoneValues,
     PlanningError,
@@ -46,7 +47,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 
 
-class MilestoneForm(BaseModel):
+class MilestoneForm(SeenForm):
     """Fields of the form of a milestone, as text; ``depends_on`` holds ``task:<id>`` entries."""
 
     name: str = ""
@@ -228,7 +229,7 @@ def edit_milestone(
     :return: The page.
     """
     project = db.get(PlanningProject, milestone.project_id)
-    form = milestone_form_of(db, milestone)
+    form = milestone_form_of(db, milestone).stamped()
     return render_milestone_form(request, ctx, db, project, form, milestone)
 
 
@@ -250,6 +251,7 @@ def update_milestone_route(
     :return: Redirect to the milestones of the project, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: milestone_form_of(db, milestone))
         update_milestone(db, milestone, milestone_values(form))
     except PlanningError as error:
         db.rollback()

@@ -2,6 +2,7 @@
 {# Stock import, step 2: column mapping, preview of the first rows and the report of the dry run.
    ``table_json`` carries the parsed table to the next step, the file itself is never stored. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% block admin_title %}{{ _("Bestandsimport prüfen") }}{% endblock %}
 {% block admin_content %}
@@ -12,11 +13,9 @@
     <p>{{ _("%(rows)s Zeilen, %(columns)s Spalten", rows=table.rows | length, columns=table.headers | length) }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" action="{{ base }}/check" class="nw-card">
+<form method="post" action="{{ base }}/check" class="nw-card" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="table" value="{{ table_json }}">
   <h2>{{ _("Spalten zuordnen") }}</h2>
@@ -24,12 +23,13 @@
     {% for key, label in FIELDS.items() %}
     <div class="col-md-4">
       <label class="form-label" for="map_{{ key }}">{{ label }}{% if key == "title" %} *{% endif %}</label>
-      <select class="form-select" id="map_{{ key }}" name="map_{{ key }}">
+      <select {{ field_attrs(errors, "map_" ~ key, "form-select") }} id="map_{{ key }}" name="map_{{ key }}">
         <option value="">{{ _("– nicht importieren –") }}</option>
         {% for header in table.headers %}
         <option value="{{ loop.index0 }}"{% if mapping.get(key) == loop.index0 %} selected{% endif %}>{{ header or _("(Spalte %(number)s)", number=loop.index) }}</option>
         {% endfor %}
       </select>
+      {{ field_error(errors, "map_" ~ key) }}
     </div>
     {% endfor %}
   </div>

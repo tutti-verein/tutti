@@ -26,8 +26,8 @@ from tests.register_link_helpers import (
     make_person,
     membership_of,
 )
-from tutti.access import GroupContext
-from tutti.api.groups import PROBLEM_STATUS
+from tutti.access import ROLES_ADMIN, GroupContext
+from tutti.api.groups import refused
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.core_tables import core_tables
@@ -59,7 +59,7 @@ from tutti.models import (
 )
 from tutti.modules import member_sheet_links, switch_modules
 from tutti.modules.mitglieder import periods
-from tutti.modules.mitglieder.access import READ
+from tutti.modules.mitglieder.access import READ, WRITE
 from tutti.modules.mitglieder.membership_sync import (
     kept_roles,
     sync_account,
@@ -390,7 +390,9 @@ def test_a_role_of_a_group_without_the_module_is_not_given(db_session: Session) 
 
 def test_period_changes_through_the_service_sync_at_once(db_session: Session) -> None:
     env = Setup(db_session)
-    ctx = keeper_context(db_session, env.group)
+    # Giving a function with a role needs the right to give the role (#1047)
+    rights = frozenset({WRITE, ROLES_ADMIN})
+    ctx = GroupContext(env.group, env.owner, env.owner_membership, rights)
 
     added = periods.add_period(
         db_session, ctx, env.person, "functions", ref_id=env.function.id, valid_from=day()
@@ -580,7 +582,7 @@ def test_the_api_names_the_register_roles_and_refuses_to_remove_them(
     assert listed[str(membership.id)]["register_role_ids"] == [str(env.role.id)]
     assert listed[str(env.owner_membership.id)]["register_role_ids"] == []
     assert refused.status_code == 409
-    assert "Mitgliederverwaltung" in refused.json()["detail"]
+    assert "Mitgliederverwaltung" in refused.json()["detail"]["message"]
     kept = client.put(
         f"{base}/{membership.id}/roles",
         headers=headers,
@@ -643,9 +645,13 @@ def test_a_read_only_account_gets_no_role_from_a_new_function(db_session: Sessio
     assert env.roles() == {"Mitglied": RoleSource.MANUAL}
 
 
-def test_every_role_problem_has_an_api_status() -> None:
-    """A missing entry would turn a refusal into a KeyError and a 500 (#714)."""
-    assert set(RoleProblem) <= set(PROBLEM_STATUS)
+@pytest.mark.parametrize("problem", RoleProblem)
+def test_every_role_problem_has_an_answer(problem: RoleProblem) -> None:
+    """A problem nobody thought of would end in a 500 (#714)."""
+    answer = refused(RoleError(problem))
+
+    assert answer.status_code in {404, 409, 422}
+    assert answer.detail["code"] and answer.detail["message"]
 
 
 def test_member_sheet_links_only_for_readers_of_the_card_index(db_session: Session) -> None:

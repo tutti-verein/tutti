@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Import of an account export, the way to move a customer between installations. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Export importieren") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,18 +10,18 @@
     <p><a href="/admin/accounts"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Konten") }}</a></p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 {% if notes %}
 <div class="alert alert-warning" role="note">
   <strong>{{ _("Nicht alles konnte übernommen werden:") }}</strong>
   <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
 </div>
 {% endif %}
-<form method="post" action="/admin/accounts/import" enctype="multipart/form-data" class="nw-card nw-form">
+<form method="post" action="/admin/accounts/import" enctype="multipart/form-data" class="nw-card nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <p>{{ _("Legt aus einem Export einer anderen Installation ein neues Konto mit seinen Gruppen, Notensätzen, Dateien und Setlists an. Mitglieder gehören nicht zum Export, die Gruppen beginnen ohne Mitglieder.") }}</p>
-  <div><label class="form-label" for="file">{{ _("Export (ZIP)") }}</label><input class="form-control" id="file" name="file" type="file" accept=".zip,application/zip" required></div>
-  <div><label class="form-label" for="owner-email">{{ _("E-Mail des Besitzers (leer: du selbst)") }}</label><input class="form-control" id="owner-email" name="owner_email" type="email"></div>
+  <div><label class="form-label" for="file">{{ _("Export (ZIP)") }}</label><input {{ field_attrs(errors, "file") }} id="file" name="file" type="file" accept=".zip,application/zip" required>{{ field_error(errors, "file") }}</div>
+  <div><label class="form-label" for="owner-email">{{ _("E-Mail des Besitzers (leer: du selbst)") }}</label><input {{ field_attrs(errors, "owner_email") }} id="owner-email" name="owner_email" type="email" value="{{ typed.owner_email }}">{{ field_error(errors, "owner_email") }}</div>
   <div class="nw-actions"><button class="btn btn-primary">{{ _("Importieren") }}</button></div>
 </form>
 {% endblock %}

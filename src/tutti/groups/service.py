@@ -13,11 +13,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.error_codes import coded
 from tutti.i18n import N_, _
+from tutti.input_limits import check_text
 from tutti.models import Account, AccountState, Group, GroupSlugAlias, Membership, User
 
 # Marked with N_ and translated where shown, the text is a module constant
 SLUG_UNAVAILABLE = N_("Dieser Kurzname ist nicht verfügbar.")
+# Longest slug; it is part of every address of the group
+MAX_SLUG_LENGTH = 100
 GERMAN_TRANSLITERATION = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
@@ -54,6 +58,8 @@ def visible_groups(db: Session, user: User) -> Sequence[Group]:
 
 class SlugError(Exception):
     """A slug cannot be used; the message is meant for the user (German via ``_()``)."""
+
+    field = "slug"
 
     def __init__(self, message: str) -> None:
         """Keeps the message for the form.
@@ -93,14 +99,16 @@ def rename_group_slug(db: Session, group: Group, raw_slug: str) -> str:
     :param raw_slug: Slug as entered.
     :return: The slug the group has afterwards.
     :raises SlugError: When nothing usable is left or another group has the slug or an alias.
+    :raises InputLimitError: When it is too long.
     """
     new_slug = slugify(raw_slug)
+    check_text("slug", _("Kurzname"), new_slug, MAX_SLUG_LENGTH, stored=group.slug)
     if not new_slug:
         raise SlugError(_("Bitte einen Kurznamen mit Buchstaben oder Ziffern eingeben."))
     if new_slug == group.slug:
         return new_slug
     if slug_is_taken(db, new_slug, except_group=group):
-        raise SlugError(_(SLUG_UNAVAILABLE))
+        raise coded(SlugError(_(SLUG_UNAVAILABLE)), "already_exists")
     own_alias = next((alias for alias in group.slug_aliases if alias.slug == new_slug), None)
     if own_alias is not None:
         group.slug_aliases.remove(own_alias)
@@ -114,5 +122,5 @@ def rename_group_slug(db: Session, group: Group, raw_slug: str) -> str:
         # Lost a race for the slug. groups.slug and the aliases are separate tables, so the
         # database only guards each on its own; the cross-table check is ``slug_is_taken`` (app).
         db.rollback()
-        raise SlugError(_(SLUG_UNAVAILABLE)) from error
+        raise coded(SlugError(_(SLUG_UNAVAILABLE)), "already_exists") from error
     return new_slug

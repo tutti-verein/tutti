@@ -6,10 +6,13 @@ Below ``/api/v1/g/{slug}/organisation``:
 - ``GET …/projects/{project_id}/shift-plan`` the whole plan: days, areas, shifts with the people
   and placeholders assigned, duties (responsible people, first, last) and the figures in total,
   per day and per area. ``GET …/projects/{project_id}/shift-plan/people`` every person of the plan
-  with their shifts and duties and the overlaps. ``GET …/projects/{project_id}/shift-plan.pdf``
-  the plan as PDF in the print design of the group (#606, ``day`` and ``paper`` like the page), for
-  the apps to share and print; ``marks`` (``gaps``, ``unasked``, ``both``) marks shifts with places
-  missing and people not asked yet like the working copy of the page (#614).
+  with their shifts and duties and the overlaps, also with other projects of the group (#1182).
+  ``GET …/projects/{project_id}/shift-plan/elsewhere`` the shifts of named people in the other open
+  projects on the days of the plan, to warn before somebody is assigned (#1257).
+  ``GET …/projects/{project_id}/shift-plan.pdf`` the plan as PDF in the print design of the group
+  (#606, ``day`` and ``paper`` like the page), for the apps to share and print; ``marks``
+  (``gaps``, ``unasked``, ``both``) marks shifts with places missing and people
+  not asked yet like the working copy of the page (#614).
 - ``POST …/projects/{project_id}/shift-days``, ``PATCH|DELETE …/shift-days/{shift_day_id}`` days,
   ``POST …/projects/{project_id}/shift-areas``, ``PATCH|DELETE …/shift-areas/{shift_area_id}``
   areas, ``POST …/projects/{project_id}/shift-plan/shifts``, ``GET|PATCH|DELETE
@@ -26,8 +29,8 @@ check. A row of another group answers 404, a value that breaks a rule 422.
 
 import uuid
 from collections.abc import Callable
-from datetime import date, time
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -35,9 +38,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import ClockTime, Omittable, OptionalText, RequestModel, ResponseModel, Shown
+from tutti.api.versions import SeenNumber
 from tutti.db import DbSession
 from tutti.filestore import file_store
-from tutti.i18n import _
 from tutti.models import (
     Group,
     PlanningProject,
@@ -59,15 +63,18 @@ from tutti.modules.organisation.shift_pdf import (
     shift_plan_document,
 )
 from tutti.modules.organisation.shifts import (
+    AREA_COLORS,
+    MAX_HINT,
+    MAX_NAME,
     MAX_NEEDED,
     MAX_PLACES,
     AreaValues,
     AssignmentValues,
     DayValues,
+    Duty,
     Figures,
     RoleEntry,
     RoleValues,
-    ShiftConflict,
     ShiftValues,
     ShiftView,
     add_assignment,
@@ -82,12 +89,13 @@ from tutti.modules.organisation.shifts import (
     delete_day,
     delete_role,
     delete_shift,
-    people_duties,
+    plan_people,
     remove_assignment,
     role_in_group,
     shift_in_group,
     shift_plan,
     shift_view,
+    shifts_elsewhere,
     summary_of,
     update_area,
     update_assignment,
@@ -99,11 +107,14 @@ from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
+# Most people one look at the other projects takes; the ids stand in the address
+MAX_LOOKED_UP = 100
+
 
 # --- Models ------------------------------------------------------------------------------------
 
 
-class ShiftFiguresOut(BaseModel):
+class ShiftFiguresOut(ResponseModel):
     """Places counted."""
 
     needed: int = Field(description="Places needed")
@@ -115,7 +126,7 @@ class ShiftFiguresOut(BaseModel):
     shifts: int = Field(description="Number of shifts counted")
 
 
-class ShiftDayOut(BaseModel):
+class ShiftDayOut(ResponseModel):
     """A day of the plan."""
 
     id: uuid.UUID
@@ -124,7 +135,7 @@ class ShiftDayOut(BaseModel):
     title: str | None
 
 
-class ShiftAreaOut(BaseModel):
+class ShiftAreaOut(ResponseModel):
     """An area of the plan, e.g. Kasse or Spülen."""
 
     id: uuid.UUID
@@ -137,7 +148,7 @@ class ShiftAreaOut(BaseModel):
     hint: str | None = Field(description="Hint for the info sheets, e.g. „Eingang über den Hof“")
 
 
-class ShiftAssignmentOut(BaseModel):
+class ShiftAssignmentOut(ResponseModel):
     """A filled place: a person of the card index or a placeholder of a group."""
 
     id: uuid.UUID
@@ -145,23 +156,31 @@ class ShiftAssignmentOut(BaseModel):
         description="Person of the card index, `null` for a placeholder or a person deleted since"
     )
     name: str = Field(description="Name of the person, the placeholder or `Person gelöscht`")
-    kind: str = Field(description="`person`, `placeholder` or `deleted`")
+    kind: Literal["person", "placeholder", "deleted"] = Field(
+        description="`person`, `placeholder` or `deleted`"
+    )
     placeholder: str | None = Field(description="Name of the group a placeholder stands for")
     places: int = Field(description="Places held, more than 1 only for a placeholder")
-    starts_at: time | None = Field(description="Own start inside the shift, `null` for all of it")
-    ends_at: time | None = Field(description="Own end inside the shift, `null` for all of it")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time",
+        description="Own start inside the shift, `null` for all of it",
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Own end inside the shift, `null` for all of it"
+    )
     tentative: bool = Field(description="Assigned as „vorläufig“ (shown with a „?“)")
 
 
-class ShiftOut(BaseModel):
+class ShiftOut(ResponseModel):
     """A shift of an area on a day, with its places."""
 
     id: uuid.UUID
     day_id: uuid.UUID
     area_id: uuid.UUID
-    starts_at: time
-    ends_at: time | None = Field(
-        description="End; earlier than the start means the next day, `null` with `until_close`"
+    starts_at: ClockTime = Field(serialization_alias="start_time")
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time",
+        description="End; earlier than the start means the next day, `null` with `until_close`",
     )
     until_close: bool = Field(description="Lasts „bis Schluss“")
     needed: int
@@ -171,7 +190,7 @@ class ShiftOut(BaseModel):
     figures: ShiftFiguresOut
 
 
-class ShiftRoleOut(BaseModel):
+class ShiftRoleOut(ResponseModel):
     """A duty of a day: responsible for an area, first or last."""
 
     id: uuid.UUID
@@ -184,7 +203,7 @@ class ShiftRoleOut(BaseModel):
     role: str | None = Field(description="Function, e.g. `Thekenchef`")
 
 
-class ShiftSummaryOut(BaseModel):
+class ShiftSummaryOut(ResponseModel):
     """Figures of the plan in total, per day and per area."""
 
     total: ShiftFiguresOut
@@ -192,7 +211,7 @@ class ShiftSummaryOut(BaseModel):
     by_area: dict[uuid.UUID, ShiftFiguresOut] = Field(description="Figures by id of the area")
 
 
-class ShiftPlanOut(BaseModel):
+class ShiftPlanOut(ResponseModel):
     """The whole shift plan of a project."""
 
     project_id: uuid.UUID
@@ -203,19 +222,53 @@ class ShiftPlanOut(BaseModel):
     summary: ShiftSummaryOut
 
 
-class ShiftDutyOut(BaseModel):
+class ShiftElsewhereOut(ResponseModel):
+    """A shift of the same person in another project of the group at the same time (#1182)."""
+
+    project_id: uuid.UUID
+    project_name: str
+    shift_id: uuid.UUID
+    day: date
+    title: str = Field(description="Area of the shift, with its label")
+    time_text: str = Field(description="Time, own time if set")
+    tentative: bool = Field(description="Only tentatively assigned there")
+
+
+class PersonShiftElsewhereOut(ShiftElsewhereOut):
+    """A shift of a person in another open project of the group, with its span (#1257).
+
+    Two spans overlap when each starts before the other ends; touching ones do not.
+    """
+
+    person_id: uuid.UUID = Field(description="Person of the card index")
+    starts_on: date = Field(description="Day the person starts, after `day` past midnight")
+    start_time: ClockTime = Field(description="Time the person starts, own time if set")
+    ends_on: date = Field(description="Day the person ends")
+    end_time: ClockTime = Field(
+        description="Time the person ends, own time if set; „bis Schluss“ counts until 03:00 of "
+        "the next day"
+    )
+
+
+class ShiftDutyOut(ResponseModel):
     """A shift or duty of a person."""
 
     day: date
     title: str = Field(description="Area of the shift or name of the duty")
-    time_text: str = Field(description="Time, own time if set; empty for a duty")
+    time_text: OptionalText = Field(description="Time, own time if set; `null` for a duty")
     shift_id: uuid.UUID | None
     shift_role_id: uuid.UUID | None
     tentative: bool
-    overlaps: bool = Field(description="Overlaps with another shift of the same person")
+    overlaps: bool = Field(
+        description="Overlaps with another shift of the same person in this project"
+    )
+    overlaps_elsewhere: list[ShiftElsewhereOut] = Field(
+        description="Shifts of the same person at the same time in other projects of the group "
+        "that are not over, by start; empty for a duty"
+    )
 
 
-class ShiftPersonOut(BaseModel):
+class ShiftPersonOut(ResponseModel):
     """A person of the plan with their shifts and duties."""
 
     name: str
@@ -224,91 +277,101 @@ class ShiftPersonOut(BaseModel):
     duties: list[ShiftDutyOut]
 
 
-class ShiftDayInput(BaseModel):
+# Texts and colour of the plan, checked by the service
+ShiftText = Annotated[str, Shown(max_length=MAX_NAME)]
+AreaHint = Annotated[str, Shown(max_length=MAX_HINT)]
+AreaColor = Annotated[str, Shown(one_of=lambda: AREA_COLORS)]
+
+
+class ShiftDayInput(RequestModel):
     """A day of the plan."""
 
     day: date
     kind: ShiftDayKind = ShiftDayKind.EVENT
-    title: str | None = None
+    title: ShiftText | None = None
 
 
-class ShiftDayPatch(BaseModel):
+class ShiftDayPatch(RequestModel):
     """Changes of a day; only the fields sent change."""
 
-    day: date | None = None
-    kind: ShiftDayKind | None = None
-    title: str | None = None
+    day: Omittable[date] = None
+    kind: Omittable[ShiftDayKind] = None
+    title: ShiftText | None = None
 
 
-class ShiftAreaInput(BaseModel):
+class ShiftAreaInput(RequestModel):
     """An area of the plan."""
 
-    name: str
+    name: ShiftText
     position: int | None = Field(None, ge=0, le=999, description="Place, last when left out")
-    color: str | None = Field(None, description="`blau`, `orange`, `gruen`, `akzent`")
-    location: str | None = Field(None, description="Place for the info sheets (#607)")
-    hint: str | None = Field(None, description="Hint for the info sheets, at most 500 characters")
+    color: AreaColor | None = Field(None, description="Colour in the plan, `null` for none")
+    location: ShiftText | None = Field(None, description="Place for the info sheets (#607)")
+    hint: AreaHint | None = Field(None, description="Hint for the info sheets")
 
 
-class ShiftAreaPatch(BaseModel):
+class ShiftAreaPatch(RequestModel):
     """Changes of an area; only the fields sent change."""
 
-    name: str | None = None
-    position: int | None = Field(None, ge=0, le=999)
-    color: str | None = None
-    location: str | None = None
-    hint: str | None = None
+    name: Omittable[ShiftText] = None
+    position: Omittable[int] = Field(None, ge=0, le=999)
+    color: AreaColor | None = None
+    location: ShiftText | None = None
+    hint: AreaHint | None = None
 
 
-class ShiftCreateInput(BaseModel):
+class ShiftCreateInput(RequestModel):
     """A shift; times on quarter hours."""
 
     day_id: uuid.UUID
     area_id: uuid.UUID
-    starts_at: time
-    ends_at: time | None = Field(None, description="Earlier than the start means the next day")
-    until_close: bool = Field(False, description="„bis Schluss“, then without `ends_at`")
+    starts_at: ClockTime = Field(alias="start_time")
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="Earlier than the start means the next day"
+    )
+    until_close: bool = Field(False, description="„bis Schluss“, then without `end_time`")
     needed: int = Field(1, ge=1, le=MAX_NEEDED)
-    label: str | None = None
+    label: ShiftText | None = None
 
 
-class ShiftPatch(BaseModel):
+class ShiftPatch(RequestModel):
     """Changes of a shift; only the fields sent change."""
 
-    day_id: uuid.UUID | None = None
-    area_id: uuid.UUID | None = None
-    starts_at: time | None = None
-    ends_at: time | None = None
-    until_close: bool | None = None
-    needed: int | None = Field(None, ge=1, le=MAX_NEEDED)
-    label: str | None = None
-    version: int | None = Field(None, description="Version read; another one answers 409")
+    day_id: Omittable[uuid.UUID] = None
+    area_id: Omittable[uuid.UUID] = None
+    starts_at: Omittable[ClockTime] = Field(None, alias="start_time")
+    ends_at: ClockTime | None = Field(None, alias="end_time")
+    until_close: Omittable[bool] = None
+    needed: Omittable[int] = Field(None, ge=1, le=MAX_NEEDED)
+    label: ShiftText | None = None
+    version: Omittable[SeenNumber] = Field(
+        None, description="Version read; another one answers 409"
+    )
 
 
-class ShiftAssignmentInput(BaseModel):
+class ShiftAssignmentInput(RequestModel):
     """A place filled: either a person of the card index or a placeholder."""
 
     person_id: uuid.UUID | None = None
-    placeholder: str | None = Field(None, description="Group a placeholder stands for")
+    placeholder: ShiftText | None = Field(None, description="Group a placeholder stands for")
     places: int = Field(1, ge=1, le=MAX_PLACES, description="Places of a placeholder")
-    starts_at: time | None = None
-    ends_at: time | None = None
+    starts_at: ClockTime | None = Field(None, alias="start_time")
+    ends_at: ClockTime | None = Field(None, alias="end_time")
     tentative: bool = False
-    version: int | None = Field(None, description="Version of the shift read; else 409")
+    version: SeenNumber | None = Field(None, description="Version of the shift read; else 409")
 
 
-class ShiftAssignmentPatch(BaseModel):
+class ShiftAssignmentPatch(RequestModel):
     """Changes of a place; only the fields sent change."""
 
-    placeholder: str | None = None
-    places: int | None = Field(None, ge=1, le=MAX_PLACES)
-    starts_at: time | None = None
-    ends_at: time | None = None
-    tentative: bool | None = None
-    version: int | None = Field(None, description="Version of the shift read; else 409")
+    placeholder: ShiftText | None = None
+    places: Omittable[int] = Field(None, ge=1, le=MAX_PLACES)
+    starts_at: ClockTime | None = Field(None, alias="start_time")
+    ends_at: ClockTime | None = Field(None, alias="end_time")
+    tentative: Omittable[bool] = None
+    version: Omittable[SeenNumber] = Field(None, description="Version of the shift read; else 409")
 
 
-class ShiftRoleInput(BaseModel):
+class ShiftRoleInput(RequestModel):
     """A duty of a day: a person of the card index, a member or only a function."""
 
     day_id: uuid.UUID
@@ -316,7 +379,7 @@ class ShiftRoleInput(BaseModel):
     area_id: uuid.UUID | None = Field(None, description="Required for `lead`")
     person_id: uuid.UUID | None = None
     membership_id: uuid.UUID | None = None
-    role: str | None = None
+    role: ShiftText | None = None
 
 
 # --- Conversion --------------------------------------------------------------------------------
@@ -418,36 +481,14 @@ def role_out(entry: RoleEntry) -> ShiftRoleOut:
     )
 
 
-def _conflict(error: PlanningError) -> HTTPException:
-    """Answers a refused change: 409 for a newer version of the shift, else 422.
-
-    :param error: Error of the service.
-    :return: The exception to raise.
-    """
-    if isinstance(error, ShiftConflict):
-        return HTTPException(status.HTTP_409_CONFLICT, str(error))
-    return unprocessable(error)
-
-
-def _merged(
-    current: dict[str, Any], body: BaseModel, nullable: frozenset[str] = frozenset()
-) -> dict[str, Any]:
+def _merged(current: dict[str, Any], body: BaseModel) -> dict[str, Any]:
     """Lays the fields sent over the current values.
 
     :param current: The current values.
     :param body: The patch; only fields sent count, ``version`` is left out.
-    :param nullable: Fields that may be emptied with ``null``.
     :return: The values to apply.
-    :raises HTTPException: 422 for ``null`` sent for a field that cannot be empty.
     """
-    sent = body.model_dump(exclude_unset=True, exclude={"version"})
-    empty = sorted(key for key, value in sent.items() if value is None and key not in nullable)
-    if empty:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Diese Felder dürfen nicht leer sein: {fields}.").format(fields=", ".join(empty)),
-        )
-    return {**current, **sent}
+    return {**current, **body.model_dump(exclude_unset=True, exclude={"version"})}
 
 
 # --- Loading -----------------------------------------------------------------------------------
@@ -650,22 +691,47 @@ def shift_plan_pdf_api(
     )
 
 
+def _elsewhere_out(duty: Duty) -> ShiftElsewhereOut:
+    """Converts a shift of another project.
+
+    :param duty: The shift, of ``overlaps_elsewhere``.
+    :return: The answer.
+    """
+    assert duty.shift is not None and duty.assignment is not None  # noqa: S101  (always set)
+    assert duty.project_name is not None  # noqa: S101
+    return ShiftElsewhereOut(
+        project_id=duty.shift.project_id,
+        project_name=duty.project_name,
+        shift_id=duty.shift.id,
+        day=duty.day.day,
+        title=duty.title,
+        time_text=duty.time_text,
+        tentative=duty.assignment.tentative,
+    )
+
+
 @router.get("/projects/{project_id}/shift-plan/people")
 def shift_people_api(
     ctx: ApiGroupAccess,
     db: DbSession,
     project: ProjectByPath,
-    overlaps: Annotated[bool, Query(description="Only people with overlapping shifts")] = False,
+    overlaps: Annotated[
+        bool,
+        Query(description="Only people with overlapping shifts, also with another project"),
+    ] = False,
 ) -> list[ShiftPersonOut]:
     """Lists every person of the plan with their shifts and duties.
+
+    Overlaps are warnings: with other shifts of the plan in `overlaps`, with shifts of other
+    projects of the group that are not over in `overlaps_elsewhere` (#1182).
 
     :param ctx: Group context; the registry checked the read permission.
     :param db: Database session.
     :param project: Project from the path.
-    :param overlaps: Only people with overlapping shifts.
+    :param overlaps: Only people with overlapping shifts, also with another project.
     :return: The people by name.
     """
-    rows = people_duties(shift_plan(db, ctx.group, project))
+    people = plan_people(db, ctx.group, project, only_overlaps=overlaps)
     return [
         ShiftPersonOut(
             name=row.name,
@@ -680,12 +746,55 @@ def shift_people_api(
                     shift_role_id=duty.role.id if duty.role is not None else None,
                     tentative=bool(duty.assignment and duty.assignment.tentative),
                     overlaps=index in row.overlaps,
+                    overlaps_elsewhere=[_elsewhere_out(each) for each in people.others(duty)],
                 )
                 for index, duty in enumerate(row.duties)
             ],
         )
-        for row in rows
-        if row.overlaps or not overlaps
+        for row in people.rows
+    ]
+
+
+@router.get("/projects/{project_id}/shift-plan/elsewhere")
+def shifts_elsewhere_api(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    person_ids: Annotated[
+        list[uuid.UUID],
+        Query(
+            min_length=1,
+            max_length=MAX_LOOKED_UP,
+            description="People of the card index, in the plan or not; repeat for several",
+        ),
+    ],
+) -> list[PersonShiftElsewhereOut]:
+    """Lists the shifts of people in the other projects of the group on the days of the plan.
+
+    For a warning before somebody is assigned (#1257); once they are, `overlaps_elsewhere` of
+    `…/shift-plan/people` names the same shifts. Only projects that are not over count, on the
+    days of the plan and the day before and after each.
+
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param person_ids: Up to 100 people of the card index.
+    :return: The shifts, those of one person together by start; nothing for somebody without a
+        shift or not in the card index of the group.
+    """
+    found = shifts_elsewhere(db, project, set(person_ids))
+    return [
+        PersonShiftElsewhereOut(
+            **vars(_elsewhere_out(duty)),
+            person_id=person,
+            starts_on=duty.starts.date(),
+            start_time=duty.starts.time(),
+            ends_on=duty.ends.date(),
+            end_time=duty.ends.time(),
+        )
+        for person in dict.fromkeys(person_ids)
+        for duty in found.get(person, [])
+        if duty.starts is not None and duty.ends is not None
     ]
 
 
@@ -739,9 +848,7 @@ def update_day_api(
     :return: The day.
     :raises HTTPException: 422 for a value that breaks a rule or ``null`` for day or kind.
     """
-    values = _merged(
-        {"day": day.day, "kind": day.kind, "title": day.title}, body, frozenset({"title"})
-    )
+    values = _merged({"day": day.day, "kind": day.kind, "title": day.title}, body)
     try:
         update_day(db, _project_of(db, ctx, day.project_id), day, DayValues(**values))
     except PlanningError as error:
@@ -819,7 +926,6 @@ def update_area_api(
             "hint": area.hint,
         },
         body,
-        frozenset({"color", "location", "hint"}),
     )
     try:
         update_area(db, _project_of(db, ctx, area.project_id), area, AreaValues(**values))
@@ -901,7 +1007,7 @@ def update_shift_api(
         "needed": shift.needed,
         "label": shift.label,
     }
-    values = _merged(current, body, frozenset({"ends_at", "label"}))
+    values = _merged(current, body)
     if body.until_close and "ends_at" not in body.model_fields_set:
         values["ends_at"] = None
     try:
@@ -913,9 +1019,12 @@ def update_shift_api(
             ShiftValues(**values),
             body.version,
         )
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PlanningError as error:
         db.rollback()
-        raise _conflict(error) from error
+        raise unprocessable(error) from error
     db.commit()
     return shift_out(shift_view(db, ctx.group, shift))
 
@@ -926,7 +1035,7 @@ def delete_shift_api(
     db: DbSession,
     shift: ShiftByPath,
     version: Annotated[
-        int | None, Query(description="Version read; another one answers 409")
+        SeenNumber | None, Query(description="Version read; another one answers 409")
     ] = None,
 ) -> Response:
     """Deletes a shift with its places.
@@ -940,9 +1049,12 @@ def delete_shift_api(
     """
     try:
         delete_shift(db, shift, version)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PlanningError as error:
         db.rollback()
-        raise _conflict(error) from error
+        raise unprocessable(error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -974,9 +1086,12 @@ def add_assignment_api(
     )
     try:
         add_assignment(db, ctx.group, shift, values, body.version)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PlanningError as error:
         db.rollback()
-        raise _conflict(error) from error
+        raise unprocessable(error) from error
     db.commit()
     return shift_out(shift_view(db, ctx.group, shift))
 
@@ -1005,13 +1120,16 @@ def update_assignment_api(
         "ends_at": assignment.ends_at,
         "tentative": assignment.tentative,
     }
-    values = _merged(current, body, frozenset({"placeholder", "starts_at", "ends_at"}))
+    values = _merged(current, body)
     shift_id = assignment.shift_id
     try:
         update_assignment(db, ctx.group, assignment, AssignmentValues(**values), body.version)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PlanningError as error:
         db.rollback()
-        raise _conflict(error) from error
+        raise unprocessable(error) from error
     db.commit()
     return shift_out(shift_view(db, ctx.group, shift_in_group(db, ctx.group, shift_id)))
 
@@ -1022,7 +1140,7 @@ def remove_assignment_api(
     db: DbSession,
     assignment: AssignmentByPath,
     version: Annotated[
-        int | None, Query(description="Version of the shift read; another one answers 409")
+        SeenNumber | None, Query(description="Version of the shift read; another one answers 409")
     ] = None,
 ) -> Response:
     """Frees a place.
@@ -1036,9 +1154,12 @@ def remove_assignment_api(
     """
     try:
         remove_assignment(db, assignment, version)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PlanningError as error:
         db.rollback()
-        raise _conflict(error) from error
+        raise unprocessable(error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

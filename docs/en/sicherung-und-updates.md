@@ -2,6 +2,12 @@
 
 How an installation is backed up, restored, and updated. The names of services and variables come from [compose.yaml](../../compose.yaml) and the [configuration](konfiguration.md); the stack itself is described under [Operation with Docker](betrieb.md).
 
+All commands on this page run in the folder of `compose.yaml` and need both env files; otherwise Compose aborts because the secrets are missing. So in every new shell and in every script, first:
+
+```bash
+export COMPOSE_ENV_FILES=.env,.env.local
+```
+
 ## What is backed up
 
 | Component | Where | How |
@@ -21,19 +27,19 @@ docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > tutti.d
 
 **Files.** `TUTTI_DATA_DIR` contains parts, logos, fonts, photos, and documents of the inventory (under `<gruppe>/inventory/`, not in the database), profile pictures, and account exports. The folders `cache/` (assembled folders and parts with metadata, which the nightly reconciliation deletes after three days without use), `.staging/`, and `.s3-cache/` are re-created as needed and stay out. With `STORAGE_BACKEND=s3`, the files are in the bucket under `S3_PREFIX`, including copies of large folder exports under `<gruppe>/cache/` (#408), which a copy of the bucket may leave out. The provider's versioning does not replace your own copy; it does not protect against a deleted bucket or account.
 
-**Secrets.** The original of each secret lives in the password manager (see [Rotate secrets](betrieb.md#rotate-secrets)). If `SECRET_KEY` is lost, no data is lost; everyone signs in again. `POSTGRES_PASSWORD` is not in the dump: after restoring into a new database, you set it anew.
+**Secrets.** The original of each secret lives in the password manager (see [Rotate secrets](betrieb.md#rotate-secrets)). If `SECRET_KEY` is lost, no data is lost; everyone signs in again. `POSTGRES_PASSWORD` is not in the dump: after restoring into a new database, you set it anew. `DATA_ENCRYPTION_KEY` is different: it encrypts the bank details in the member register and in accounting. **Without it they are unreadable in every backup as well**; the rest of the data is not affected. It therefore belongs in the password manager, separate from the backup and within reach even when the server is gone. After changing the key, keep the old one for as long as there are backups from before the change.
 
 **Sign-in service.** Tutti recognizes users only by their identifier at the provider (`sub`, with Entra `oid`). A self-operated provider (such as PocketID, Authentik, or Authelia) belongs in the same backup together with its database. If it is set up anew, everyone gets new identifiers, and Tutti treats them as new users without groups. With Entra, the accounts are at Microsoft, so client ID and secret are enough.
 
 **Not needed:** Valkey (cache only), the reverse proxy's certificates (they are re-created), and all caches.
 
-The account export (ZIP on the account page) helps with moving groups, but it is not a backup. Besides the data for the import, it contains readable tables (XLSX and CSV), see [Table export](export.md).
+The account export (ZIP on the account page) helps with moving groups, but it is not a backup. On import the archive may be up to 4 GB in size, regardless of `MAX_UPLOAD_MB`, but only for an app admin. A reverse proxy with a limit of its own (nginx: `client_max_body_size`) must allow that for `/admin/accounts/import` and `/api/v1/admin/accounts/import` as well. Besides the data for the import, the export contains readable tables (XLSX and CSV), see [Table export](export.md). The books move along: numbers, locks and the audit log stay what they were (#706). An installation takes the same books only once, as long as the old ones are still there. The member records move along too (#1042), only the logins of the members have to be connected again there. For the bank details to arrive, `DATA_ENCRYPTION_KEY` has to be set on the new installation before the import.
 
 ## Procedure and retention
 
 The recommendation:
 
-- **Daily at night:** first the dump, then the files. Files created between the two have no row in the database and do no harm. If you want it fully consistent, briefly stop the `tutti` and `worker` services for this; the database keeps running.
+- **Daily at night:** first the dump, then the files. Files created between the two have no row in the database and do no harm. If you want it fully consistent, briefly stop the `tutti`, `worker`, and `mcp` services (as far as they run) for this; the database keeps running.
 - **One copy off site** with a tool that versions, encrypts, and transfers only changes, such as restic or Borg (3-2-1: three copies, two media, one at another location). Encrypted, because names, issues, invoices, and profile pictures are in it.
 - **Retention**, for example 7 daily, 4 weekly, and 12 monthly snapshots.
 
@@ -46,11 +52,15 @@ set -eu
 umask 077
 
 cd <compose-directory>
+# Cron does not know the variable of your shell; without it Compose finds no secrets and stops
+export COMPOSE_ENV_FILES=.env,.env.local
 export RESTIC_REPOSITORY=<target>
 export RESTIC_PASSWORD_FILE=<password-file>
 
 dump=<working-directory>/tutti.dump
-docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > "$dump"
+docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > "$dump.new"
+# Only a complete dump replaces the last one
+mv "$dump.new" "$dump"
 
 restic backup "$dump" <TUTTI_DATA_DIR> compose.yaml .env \
   --exclude '<TUTTI_DATA_DIR>/*/cache' \
@@ -63,6 +73,7 @@ With `STORAGE_BACKEND=s3`, `<TUTTI_DATA_DIR>` is dropped, and the bucket is copi
 
 Check:
 
+- Start the script once the way it runs at night, from cron and not from your own shell, and then look at `restic snapshots`.
 - The tool reports errors by email or notification; otherwise a silent failure only shows up in an emergency.
 - At least once a quarter, a trial restore into a separate installation with its own database, its own data directory, and its own address, never over the real data.
 
@@ -84,7 +95,7 @@ alias dc='docker compose -f compose.yaml -f compose.backup.yaml --env-file .env 
 Set up:
 
 1. Create a bucket in the store and a credential for this bucket only. WAL-G does not create a bucket.
-2. Set the `WALG_*` variables from [.env.example](../../.env.example) in `.env` and put the secret key into `.env.local` as `WALG_S3_SECRET_ACCESS_KEY` (original in the password manager). `WALG_S3_PREFIX` names the bucket and path, for example `s3://backups/tutti-pg18`.
+2. Set the `WALG_*` variables from [.env.example](../../.env.example) in `.env` and put the secret key into `.env.local` as `WALG_S3_SECRET_ACCESS_KEY` (original in the password manager). `WALG_S3_PREFIX` names the bucket and path, for example `s3://backups/tutti-pg19`.
 3. Start. `--build` builds the small image with WAL-G from `deploy/walg/`; nothing is downloaded:
 
    ```bash
@@ -95,32 +106,51 @@ Set up:
 
 WAL-G does not encrypt here. The store should therefore be in your own hands or encrypt on the server side, and the credential is for this bucket only. If archiving fails (store gone, wrong credential), Postgres keeps the WAL and keeps trying. The space under `TUTTI_DB_DIR` then grows, so the logs of `db` and `walg-backup` belong in monitoring.
 
-A new Postgres major version gets a new `WALG_S3_PREFIX` (for example `…/tutti-pg19`), because the old full backups do not fit the new major. After the upgrade, `walg-backup` takes the first full backup in the new path on restart. Delete the old path only once the new backup has been verified.
+A new Postgres major version gets a new `WALG_S3_PREFIX` (for example `…/tutti-pg20`), because the old full backups do not fit the new major. After the upgrade, `walg-backup` takes the first full backup in the new path on restart. Delete the old path only once the new backup has been verified.
 
 ### Verify the restore
 
-A backup that has never been restored is not a backup. The check restores the latest full backup with all WAL into a database of its own next to the real one (volume `restore-check-data`) and counts accounts, groups, users, score sets, and items there:
+A backup that has never been restored is not a backup. The check restores the latest full backup with all WAL into a database of its own next to the real one (volume `restore-check-data`) and counts accounts, groups, users, score sets, items, people in the member register, and accounting entries there, among others. It also decrypts every stored bank detail with `DATA_ENCRYPTION_KEY`, without printing it:
 
 ```bash
 dc --profile restore-check run --rm restore-check
 dc --profile restore-check rm -sf restore-check-db
 ```
 
-The exit code is 0 if everything is there, 1 if tables are missing or there is no group, and 2 if the database was not reachable. The output names the numbers and the latest event in the log, which shows how current the backup is. The database of its own writes nothing to the store. Afterwards the volume `restore-check-data` holds a complete copy of the database; the next check empties it first. Anyone who does not want to leave it there deletes it with `docker volume rm <project>_restore-check-data`. Run it once a month, for example with cron, and send the message for an exit code other than 0 to the same place as the messages of the rest of the backup.
+The exit code is 0 if everything is there, 1 if tables are missing, there is no group, or the key does not fit the bank details, and 2 if the database was not reachable. The output names the numbers and the latest event in the log, which shows how current the backup is. The database of its own writes nothing to the store. Afterwards the volume `restore-check-data` holds a complete copy of the database; the next check empties it first. Anyone who does not want to leave it there deletes it with `docker volume rm <project>_restore-check-data`. Run it once a month, for example with cron, and send the message for an exit code other than 0 to the same place as the messages of the rest of the backup.
 
 ## Restore
 
-1. Stop the `tutti` and `worker` services; the database keeps running.
-2. Create an empty database or import the dump over the existing state. The Postgres major version must be the same or newer than when backing up:
+The dump always goes into an **empty** database, never over the existing state. Even `pg_restore --clean` only deletes what is in the dump. Tables created by a newer release stay, and the result is a mixture of both states on which the next update fails.
+
+1. Stop all services that write to the database. The database keeps running:
 
    ```bash
-   docker compose exec -T db pg_restore --clean --if-exists -U <POSTGRES_USER> -d <POSTGRES_DB> < tutti.dump
+   docker compose --profile scale --profile mcp stop tutti worker mcp
    ```
 
-3. Copy the files back to `TUTTI_DATA_DIR`, owner `PUID:PGID`.
-4. Use the same or a newer image than when backing up. Migrations only run forward on start. An older image does not know the newer migrations in the backup and aborts on start (`MIGRATE_ON_START=true`, default). With `MIGRATE_ON_START=false` it starts and reports ready under `/health/ready`, but relies on the newer migrations not having removed anything it needs. This is only guaranteed within expand/contract, so never put an older image on a newer backup.
-5. Restart or flush Valkey (`docker compose exec valkey valkey-cli FLUSHDB`), because the permission version numbers can fall back while permissions are still in the cache.
-6. Start the app and check `/health/ready`, sign in, and open a part.
+2. Rename the current database and create an empty one. That way the old state stays until everything is checked. On a new server, start only the database first (`docker compose up -d db`). It creates an empty database, and this step is not needed. If the app already ran there, it has created its tables, and the step applies as well:
+
+   ```bash
+   docker compose exec -T db psql -U <POSTGRES_USER> -d postgres -c 'ALTER DATABASE "<POSTGRES_DB>" RENAME TO "<POSTGRES_DB>_old"'
+   docker compose exec -T db createdb -U <POSTGRES_USER> <POSTGRES_DB>
+   ```
+
+   If the first command reports that the database is being accessed by others, a service or a tool is still using it.
+
+3. Import the dump. With `--single-transaction` it arrives completely or not at all; after an error the database stays empty. The Postgres major version must be the same or newer than when backing up:
+
+   ```bash
+   docker compose exec -T db pg_restore --single-transaction -U <POSTGRES_USER> -d <POSTGRES_DB> < tutti.dump
+   ```
+
+4. `.env.local` must hold the same `DATA_ENCRYPTION_KEY` as when backing up. If it has been changed since, the former one goes into `DATA_ENCRYPTION_KEY_PREVIOUS`. After the start, `docker compose exec tutti python -m tutti.data_crypto rekey` encrypts the values with the new one (see [Rotate secrets](betrieb.md#rotate-secrets)).
+5. Copy the files back to `TUTTI_DATA_DIR`, owner `PUID:PGID`.
+6. Use the same or a newer image than when backing up. Migrations only run forward on start. An older image does not know the newer migrations in the backup and aborts on start (`MIGRATE_ON_START=true`, default). With `MIGRATE_ON_START=false` it starts and reports ready under `/health/ready`, but relies on the newer migrations not having removed anything it needs. This is only guaranteed within expand/contract, so never put an older image on a newer backup.
+7. Restart or flush Valkey (`docker compose exec valkey valkey-cli FLUSHDB`), because the permission version numbers can fall back while permissions are still in the cache.
+8. With `MIGRATE_ON_START=false` and a newer image than when backing up, migrate once now: `docker compose --profile scale run --rm migrate`. Otherwise `/health/ready` stays at `503`.
+9. Start the app and check `/health/ready`, sign in, and open a part. `docker compose exec tutti sh scripts/start.sh check` counts the main tables and checks the key.
+10. When everything is there, delete the old database: `docker compose exec -T db dropdb -U <POSTGRES_USER> <POSTGRES_DB>_old`.
 
 ### To a point in time with WAL-G
 
@@ -136,7 +166,7 @@ With the continuous backup, the database can be restored to a point in time, for
    ```
 
 5. Start only the database (`dc up -d db`). It replays the WAL up to the point in time and then accepts writes again. The log names `recovery stopping before …` and `database system is ready to accept connections`. If the point in time is after the last archived WAL, Postgres aborts with `recovery ended before configured recovery target was reached` and restarts over and over: then run `dc stop db`, set the point in time earlier or empty, change `recovery_target_time` in `<TUTTI_DB_DIR>/<major>/docker/postgresql.auto.conf` accordingly (on Linux with `sudo`), and start `db` again.
-6. Empty `WALG_RESTORE_TARGET_TIME` in `.env` again and take a new full backup at once, because the database now runs on a new timeline: `dc run --rm -e WALG_BACKUP_ONCE=true walg-backup`. Then continue as above from step 5 (flush Valkey, `dc up -d`, check).
+6. Empty `WALG_RESTORE_TARGET_TIME` in `.env` again and take a new full backup at once, because the database now runs on a new timeline: `dc run --rm -e WALG_BACKUP_ONCE=true walg-backup`. Then continue as above from step 7 (flush Valkey, `dc up -d`, check). If the point in time is before a change of `DATA_ENCRYPTION_KEY`, step 4 applies as well.
 7. Delete `docker.old` only when everything has been checked.
 
 ## Updates
@@ -145,12 +175,12 @@ With the continuous backup, the database can be restored to a point in time, for
 
 Releases are named `YYYY.MM.N` (see [Image and releases](betrieb.md#image-and-releases)), and the image tags are `:YYYY.MM.N` and `:latest`. For operation, the fixed release tag is recommended, raised deliberately. `latest` brings every release unchecked with the next pull.
 
-1. Read the changes ("What's new" in the sidebar or the GitHub release), above all notes on variables and migrations. Tutti is still alpha.
+1. Read the changes ("What's new" in the sidebar or the GitHub release), above all notes on variables and migrations. Tutti is a beta: updates carry the data over, but settings may still change.
 2. Back up right beforehand.
 3. Change the tag in the Compose file, then `docker compose pull` and `docker compose up -d`.
 4. Check the log and `/health/ready`, sign in.
 
-Releases may be skipped; the migrations run one after another. A downgrade is not supported: the only way back is the backup from right before the update and the old tag. With several instances, the migration runs before the rollout through the `migrate` service, see [Multiple instances](betrieb.md#multiple-instances) (`MIGRATE_ON_START=false`).
+Releases may be skipped; the migrations run one after another. A downgrade is not supported: the only way back is the backup from right before the update and the old tag, into an empty database as described under [Restore](#restore). With several instances, the migration runs before the rollout through the `migrate` service, see [Multiple instances](betrieb.md#multiple-instances) (`MIGRATE_ON_START=false`).
 
 ### Postgres
 

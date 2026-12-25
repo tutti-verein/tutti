@@ -8,9 +8,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupAccess
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.ratelimit import enforce
 from tutti.suggest.service import suggest
@@ -22,7 +23,7 @@ api_router = APIRouter(prefix="/api/v1/g/{slug}/suggest", tags=["suggest"])
 Text = Annotated[str, Query(max_length=200, description="Text typed so far, may be empty")]
 
 
-class SuggestionOut(BaseModel):
+class SuggestionOut(ResponseModel):
     """An existing value of a field."""
 
     value: str = Field(description="The value as stored; take over this spelling")

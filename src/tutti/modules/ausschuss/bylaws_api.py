@@ -14,15 +14,20 @@ route of the module opens with ``ausschuss.satzung``.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field, model_validator
 from sqlalchemy.orm import Session
 
+from tutti.api.models import Omittable, RequestModel, ResponseModel
+from tutti.api.versions import SEEN_VERSION, SeenText, version_conflict
 from tutti.clock import today
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
+from tutti.fingerprint import fingerprint
 from tutti.i18n import _
 from tutti.models import BylawKind, BylawStatus, CommitteeBylaw, CommitteeBylawVersion
 from tutti.modules.ausschuss import bylaw_paste, bylaws
@@ -44,15 +49,15 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee/bylaws", tags=["committee"
 # --- Answers ---------------------------------------------------------------------------------
 
 
-class CommitteeBylawOut(BaseModel):
+class CommitteeBylawOut(ResponseModel):
     """A regulation of the club."""
 
     id: uuid.UUID
     kind: BylawKind = Field(description="`statute`, `procedure`, `youth`, `fees` or `other`")
     title: str
-    sort: int = Field(description="Place in the list")
+    position: int = Field(description="Place in the list, ascending")
     in_force_version_id: uuid.UUID | None = Field(
-        description="The version with status `in_force`; `null` while none is"
+        description="The version that applies today; `null` while none does"
     )
     draft_version_id: uuid.UUID | None = Field(
         description="The draft; only for `ausschuss.vorlagen`, `null` for every other reader"
@@ -61,12 +66,16 @@ class CommitteeBylawOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeBylawVersionOut(BaseModel):
+class CommitteeBylawVersionOut(ResponseModel):
     """A version of a regulation, without its text."""
 
     id: uuid.UUID
     bylaw_id: uuid.UUID
-    status: BylawStatus = Field(description="`draft`, `adopted`, `in_force` or `superseded`")
+    status: BylawStatus = Field(
+        description="`draft`, `adopted`, `in_force` or `superseded`. A version with a later "
+        "`in_force_from` is `in_force` already, the one before it `superseded`; which one applies "
+        "today is in `in_force_version_id`: the one with the latest `in_force_from` up to today"
+    )
     label: str | None = Field(description='Name, e.g. "Fassung 2027"')
     adopted_on: date | None = Field(description="Day of the decision; `null` for a draft")
     adopted_by: str | None = Field(description='Body that decided, e.g. "Mitgliederversammlung"')
@@ -80,14 +89,14 @@ class CommitteeBylawVersionOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeBylawParagraphOut(BaseModel):
+class CommitteeBylawParagraphOut(ResponseModel):
     """A paragraph ("Absatz") of a section."""
 
     number: str | None = Field(description='"1", "2a" …; `null` for an unnumbered paragraph')
     text: str = Field(description="Restricted Markdown; lists are Markdown lists inside it")
 
 
-class CommitteeBylawSectionOut(BaseModel):
+class CommitteeBylawSectionOut(ResponseModel):
     """A section ("Paragraph", §) of a version."""
 
     number: str = Field(description='As text: "8", "8a"')
@@ -99,9 +108,12 @@ class CommitteeBylawVersionDetailOut(CommitteeBylawVersionOut):
     """A version with its outline."""
 
     sections: list[CommitteeBylawSectionOut]
+    version: str = Field(
+        description="Changes with the outline, send it with `sections` of the `PATCH`; opaque"
+    )
 
 
-class CommitteeBylawParagraphDiffOut(BaseModel):
+class CommitteeBylawParagraphDiffOut(ResponseModel):
     """A paragraph in a comparison."""
 
     number: str | None
@@ -112,7 +124,7 @@ class CommitteeBylawParagraphDiffOut(BaseModel):
     after: str | None = Field(description="Text in the later version; `null` when removed")
 
 
-class CommitteeBylawSectionDiffOut(BaseModel):
+class CommitteeBylawSectionDiffOut(ResponseModel):
     """A section in a comparison."""
 
     number: str
@@ -125,7 +137,7 @@ class CommitteeBylawSectionDiffOut(BaseModel):
     paragraphs: list[CommitteeBylawParagraphDiffOut]
 
 
-class CommitteeBylawDiffOut(BaseModel):
+class CommitteeBylawDiffOut(ResponseModel):
     """The comparison of two versions of one regulation."""
 
     from_version: CommitteeBylawVersionOut = Field(description="The earlier version (the path)")
@@ -139,30 +151,30 @@ class CommitteeBylawDiffOut(BaseModel):
 # --- Bodies ----------------------------------------------------------------------------------
 
 
-class CommitteeBylawCreate(BaseModel):
+class CommitteeBylawCreate(RequestModel):
     """A new regulation."""
 
-    kind: BylawKind = Field(description="A group has one `statute` (422 for a second)")
+    kind: BylawKind = Field(description="A group has one `statute` (409 for a second)")
     title: str = Field(max_length=MAX_NAME)
-    sort: int | None = Field(None, ge=0, le=100_000, description="Place; default last")
+    position: int | None = Field(None, ge=0, le=100_000, description="Place; default last")
 
 
-class CommitteeBylawPatch(BaseModel):
+class CommitteeBylawPatch(RequestModel):
     """Changes of a regulation; only the fields sent change."""
 
-    kind: BylawKind | None = None
-    title: str | None = Field(None, max_length=MAX_NAME)
-    sort: int | None = Field(None, ge=0, le=100_000)
+    kind: Omittable[BylawKind] = None
+    title: Omittable[str] = Field(None, max_length=MAX_NAME)
+    position: Omittable[int] = Field(None, ge=0, le=100_000)
 
 
-class CommitteeBylawParagraphIn(BaseModel):
+class CommitteeBylawParagraphIn(RequestModel):
     """A paragraph as sent."""
 
     number: str | None = Field(None, max_length=20)
     text: str = Field(max_length=MAX_TEXT, description="Restricted Markdown")
 
 
-class CommitteeBylawSectionIn(BaseModel):
+class CommitteeBylawSectionIn(RequestModel):
     """A section as sent."""
 
     number: str = Field(max_length=20, description="Unique in the version")
@@ -170,24 +182,39 @@ class CommitteeBylawSectionIn(BaseModel):
     paragraphs: list[CommitteeBylawParagraphIn] = Field(default_factory=list, max_length=200)
 
 
-class CommitteeBylawVersionCreate(BaseModel):
+class CommitteeBylawVersionCreate(RequestModel):
     """A new draft; it starts as a copy of the version in force."""
 
     label: str | None = Field(None, max_length=MAX_NAME)
 
 
-class CommitteeBylawVersionPatch(BaseModel):
+class CommitteeBylawVersionPatch(RequestModel):
     """Changes of a draft; only the fields sent change."""
 
     label: str | None = Field(None, max_length=MAX_NAME, description="`null` clears it")
-    sections: list[CommitteeBylawSectionIn] | None = Field(
+    sections: Omittable[list[CommitteeBylawSectionIn]] = Field(
         None,
         max_length=500,
-        description="The whole outline: it replaces the existing one, so send every section",
+        description="The whole outline: it replaces the existing one, so send every section "
+        "and `version`",
+    )
+    version: Omittable[SeenText] = Field(
+        None, description="Required with `sections`: " + SEEN_VERSION
     )
 
+    @model_validator(mode="after")
+    def _outline_names_its_base(self) -> "CommitteeBylawVersionPatch":
+        """Requires the version for a new outline.
 
-class CommitteeBylawParseIn(BaseModel):
+        :return: The input.
+        :raises ValueError: For sections without a version.
+        """
+        if self.sections is not None and self.version is None:
+            raise ValueError("version is required with sections")
+        return self
+
+
+class CommitteeBylawParseIn(RequestModel):
     """Pasted text to turn into an outline."""
 
     text: str = Field(
@@ -196,7 +223,7 @@ class CommitteeBylawParseIn(BaseModel):
     )
 
 
-class CommitteeBylawParseOut(BaseModel):
+class CommitteeBylawParseOut(ResponseModel):
     """The proposal made from pasted text; nothing is stored."""
 
     sections: list[CommitteeBylawSectionOut]
@@ -207,11 +234,11 @@ class CommitteeBylawParseOut(BaseModel):
     ignored: str = Field(description="Text before the first `§`, which the proposal leaves out")
 
 
-class CommitteeBylawStatusIn(BaseModel):
+class CommitteeBylawStatusIn(RequestModel):
     """A step of a version: `adopted` for a draft, `in_force` for an adopted version."""
 
     status: BylawStatus = Field(description="`adopted` or `in_force`, nothing else (422)")
-    adopted_on: date | None = Field(None, description="For `adopted`: day of the decision")
+    adopted_on: HistoricDay | None = Field(None, description="For `adopted`: day of the decision")
     adopted_by: str | None = Field(
         None, max_length=MAX_NAME, description="For `adopted`: body that decided"
     )
@@ -221,7 +248,9 @@ class CommitteeBylawStatusIn(BaseModel):
         "one, one of another group or without `ausschuss.lesen`); shown again only to readers "
         "of the minutes",
     )
-    in_force_from: date | None = Field(None, description="For `in_force`: first day it applies")
+    in_force_from: HistoricDay | None = Field(
+        None, description="For `in_force`: first day it applies"
+    )
 
 
 # --- Helpers ---------------------------------------------------------------------------------
@@ -246,14 +275,13 @@ def _bylaw_out(db: Session, bylaw: CommitteeBylaw, maintainer: bool) -> Committe
     :return: The answer; the draft is named for a maintainer only.
     """
     versions = bylaws.list_versions(db, bylaw)
+    applying = bylaws.applying_version(versions, today())
     return CommitteeBylawOut(
         id=bylaw.id,
         kind=bylaw.kind,
         title=bylaw.title,
-        sort=bylaw.sort,
-        in_force_version_id=next(
-            (each.id for each in versions if each.status == BylawStatus.IN_FORCE), None
-        ),
+        position=bylaw.sort,
+        in_force_version_id=applying.id if applying is not None else None,
         draft_version_id=(
             next((each.id for each in versions if each.status == BylawStatus.DRAFT), None)
             if maintainer
@@ -307,6 +335,15 @@ def _decision_visible(db: Session, ctx: ApiBylawReadAccess, version: CommitteeBy
     return True
 
 
+def outline_version(sections: Sequence[CommitteeBylawSectionOut]) -> str:
+    """Condenses an outline, so that a client notices a change of somebody else (#1111).
+
+    :param sections: The sections with their paragraphs, in order.
+    :return: A short fingerprint.
+    """
+    return fingerprint([section.model_dump(mode="json") for section in sections])
+
+
 def _detail_out(
     db: Session, ctx: ApiBylawReadAccess, version: CommitteeBylawVersion
 ) -> CommitteeBylawVersionDetailOut:
@@ -318,19 +355,21 @@ def _detail_out(
     :return: The answer.
     """
     base = _version_out(version, _decision_visible(db, ctx, version))
+    sections = [
+        CommitteeBylawSectionOut(
+            number=section.number,
+            heading=section.heading,
+            paragraphs=[
+                CommitteeBylawParagraphOut(number=each.number, text=each.text)
+                for each in section.paragraphs
+            ],
+        )
+        for section in bylaws.outline_of(db, version)
+    ]
     return CommitteeBylawVersionDetailOut(
         **base.model_dump(),
-        sections=[
-            CommitteeBylawSectionOut(
-                number=section.number,
-                heading=section.heading,
-                paragraphs=[
-                    CommitteeBylawParagraphOut(number=each.number, text=each.text)
-                    for each in section.paragraphs
-                ],
-            )
-            for section in bylaws.outline_of(db, version)
-        ],
+        sections=sections,
+        version=outline_version(sections),
     )
 
 
@@ -426,7 +465,7 @@ def create_bylaw_api(
     :raises HTTPException: 422 for a second statute or an empty title.
     """
     try:
-        bylaw = bylaws.create_bylaw(db, ctx.group, body.kind, body.title, body.sort)
+        bylaw = bylaws.create_bylaw(db, ctx.group, body.kind, body.title, body.position)
     except CommitteeError as error:
         raise _failed(db, error) from None
     db.commit()
@@ -460,11 +499,8 @@ def update_bylaw_api(
     :return: The regulation.
     :raises HTTPException: 422 for a second statute or an empty title.
     """
-    sent = body.model_dump(exclude_unset=True)
-    if sent.get("title", "") is None or sent.get("kind", "") is None:
-        raise unprocessable(CommitteeError(_("Titel und Art dürfen nicht leer sein.")))
     try:
-        bylaws.update_bylaw(db, bylaw, title=body.title, kind=body.kind, sort=body.sort)
+        bylaws.update_bylaw(db, bylaw, title=body.title, kind=body.kind, sort=body.position)
     except CommitteeError as error:
         raise _failed(db, error) from None
     db.commit()
@@ -515,7 +551,7 @@ def bylaw_at_api(
 
 
 @router.get("/{bylaw_id}/versions")
-def list_versions_api(
+def list_bylaw_versions_api(
     bylaw: BylawByPath, ctx: ApiBylawReadAccess, db: DbSession
 ) -> list[CommitteeBylawVersionOut]:
     """Lists the versions of a regulation, the newest first.
@@ -585,15 +621,17 @@ def update_version_api(
     :param ctx: Group context with ``ausschuss.vorlagen``.
     :param db: Database session of the request.
     :return: The draft as it is now.
-    :raises HTTPException: 422 for a version that is no draft or an outline that breaks a rule.
+    :raises HTTPException: 422 for a version that is no draft or an outline that breaks a rule,
+        409 when the outline changed since the `version` sent.
     """
     sent = body.model_dump(exclude_unset=True)
-    if "sections" in sent and body.sections is None:
-        raise unprocessable(CommitteeError(_("Die Gliederung darf nicht leer sein.")))
     try:
         if "label" in sent:
             bylaws.update_version_label(db, version, body.label)
         if body.sections is not None:
+            version = bylaws.lock_version(db, version)
+            if _detail_out(db, ctx, version).version != body.version:
+                raise version_conflict(db)
             bylaws.replace_outline(
                 db,
                 version,
@@ -718,7 +756,9 @@ def set_version_status_api(
         elif body.status == BylawStatus.IN_FORCE:
             bylaws.put_in_force(db, version, in_force_from=body.in_force_from)
         else:
-            raise CommitteeError(_("Möglich sind nur die Status „beschlossen“ und „in Kraft“."))
+            raise CommitteeError(
+                _("Möglich sind nur die Status „beschlossen“ und „in Kraft“."), "status"
+            )
     except CommitteeError as error:
         raise _failed(db, error) from None
     db.commit()
@@ -731,7 +771,9 @@ def diff_versions_api(
     bylaw: BylawByPath,
     ctx: ApiBylawReadAccess,
     db: DbSession,
-    to: Annotated[uuid.UUID, Query(description="Id of the later version of the same regulation")],
+    to_version_id: Annotated[
+        uuid.UUID, Query(description="Id of the later version of the same regulation")
+    ],
 ) -> CommitteeBylawDiffOut:
     """Compares two versions of a regulation per section and paragraph.
 
@@ -739,11 +781,12 @@ def diff_versions_api(
     :param bylaw: The regulation of the path.
     :param ctx: Group context of the request.
     :param db: Database session of the request.
-    :param to: The version to compare with.
-    :return: The sections in the order of `to`, each with its paragraphs.
-    :raises HTTPException: 404 when `to` is not a version of this regulation the caller may see.
+    :param to_version_id: The version to compare with.
+    :return: The sections in the order of the later version, each with its paragraphs.
+    :raises HTTPException: 404 when `to_version_id` is not a version of this regulation
+        the caller may see.
     """
-    other = get_version(to, bylaw, ctx, db)
+    other = get_version(to_version_id, bylaw, ctx, db)
     return CommitteeBylawDiffOut(
         from_version=_version_out(version, _decision_visible(db, ctx, version)),
         to_version=_version_out(other, _decision_visible(db, ctx, other)),

@@ -228,7 +228,7 @@ def test_ingredients_with_sort_and_rules(db_session: Session, group: Group) -> N
             group,
             SlipTemplateValues(name="Salat", ingredients=(Ingredient("x" * 61),)),
         )
-    assert error.value.field == "ingredients"
+    assert error.value.field == "ingredients.0.name"
     db_session.rollback()
 
 
@@ -439,6 +439,9 @@ def test_setup_and_print_pages(
     pdf = client.get(f"{slips}.pdf", params={"day": FEST.isoformat()})
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
     assert "Nr. 1, 2" in client.get(slips).text
+    # What is no day chooses nothing: the page shows its first day, the PDF every day
+    assert "Nr. 1, 2" in client.get(slips, params={"day": "bald"}).text
+    assert client.get(f"{slips}.pdf", params={"day": "bald"}).status_code == 200
     # Printed list shows the numbers too
     assert "1, 2" in client.get(f"{ORG}/projects/{project.id}/bring-list/print").text
     empty = client.get(f"{slips}.pdf", params={"blank_only": "1"}, follow_redirects=False)
@@ -510,7 +513,7 @@ def test_api_templates_numbers_and_pdf(
         json={
             "slip_template_id": template["id"],
             "drop_off_place": "Küche",
-            "drop_off_from": "11:00",
+            "drop_off_time": "11:00",
         },
         headers=headers,
     )
@@ -537,6 +540,19 @@ def test_api_templates_numbers_and_pdf(
         headers=headers,
     )
     assert none.status_code == 422
+    one = client.get(
+        f"{API}/projects/{project.id}/bring-slips.pdf",
+        params={"pledge_ids": added.json()["id"], "format": "a4", "duplex": "false"},
+        headers=headers,
+    )
+    assert one.status_code == 200 and page_count(one.content) == 4
+    stranger = client.get(
+        f"{API}/projects/{project.id}/bring-slips.pdf",
+        params={"pledge_ids": project.id},
+        headers=headers,
+    )
+    assert stranger.status_code == 422
+    assert [each["field"] for each in stranger.json()["detail"]["errors"]] == ["pledge_ids"]
     gone = client.delete(f"{API}/bring-slip-templates/{template['id']}", headers=headers)
     assert gone.status_code == 204
     db_session.expire_all()
@@ -626,6 +642,37 @@ def test_pictures_are_checked_and_leave_nothing_behind(
     # The tests store files locally; no picture of a refused upload is left in the folder
     folder = store.path(bring_slips.slip_template_prefix(group.id))
     assert not folder.exists() or not any(folder.iterdir())
+
+
+@pytest.mark.parametrize("change", ["replace", "remove", "delete"])
+def test_a_picture_outlives_a_change_that_is_not_saved(
+    db_session: Session,
+    group: Group,  # noqa: F811
+    settings: Settings,
+    change: str,
+) -> None:
+    """The old file goes after the commit, not before (#1056)."""
+    store = file_store(settings)
+    template = bring_slips.create_example(db_session, store, group)
+    db_session.commit()
+    key = bring_slips.image_key(template)
+    picture = store.path(key).read_bytes()
+
+    def apply() -> None:
+        """Runs the change of this case."""
+        if change == "replace":
+            bring_slips.set_image(db_session, store, template, picture)
+        elif change == "remove":
+            bring_slips.remove_image(db_session, store, template)
+        else:
+            bring_slips.delete_slip_template(db_session, store, template)
+
+    apply()
+    db_session.rollback()
+    assert store.path(key).exists() and bring_slips.image_key(template) == key
+    apply()
+    db_session.commit()
+    assert not store.path(key).exists()
 
 
 def test_back_shows_the_number_as_nr_at_the_top_right(

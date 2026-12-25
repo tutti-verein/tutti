@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in, sent_to_login
-from tutti.auth.oidc import read_claims, sign_in
+from tutti.auth.oidc import PartialClaims, read_claims, sign_in
 from tutti.avatars import (
     MAX_PICTURE_BYTES,
     avatar_url,
@@ -163,6 +163,18 @@ def test_missing_claim_deletes_the_stored_picture(db_session: Session, settings:
     assert user.picture_sha256 is None
     assert user.picture_type is None
     assert files_of(settings, user) == []
+
+
+def test_unasked_provider_keeps_the_stored_picture(db_session: Session, settings: Settings) -> None:
+    """A login whose claims could not be completed says nothing about the picture (#1043)."""
+    idp = serving(PNG)
+    user = log_in_with(db_session, settings, idp)
+    claims = PartialClaims({"sub": "abc", "email": "ada@example.org", "name": "Ada", "groups": []})
+
+    sign_in(db_session, claims, settings, idp.client)
+
+    assert user.picture_type == "png"
+    assert files_of(settings, user) == ["avatar.png"]
 
 
 def test_foreign_host_is_ignored_and_logged(

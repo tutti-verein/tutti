@@ -1,0 +1,84 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Receipts (#694; documents_page in document_routes.py): search, inbox filter, list and the upload dialog. Receives
+   ``result`` (documents.DocumentPage), ``waiting`` (receipts without an entry), ``filters``, ``query``, ``base``
+   (path of the receipts), ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import document_list, pager, upload_fields with context %}
+{% from "buchhaltung/_setup_macros.html" import options with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Belege") }}</h1>
+    <p>{{ _("Rechnungen, Quittungen und Kontoauszüge. Lade sie gleich hoch und buche sie später.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#document-new"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Beleg hochladen") }}</button></div>
+  {% endif %}
+</div>
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  <li class="nav-item"><a class="nav-link{% if not filters.unlinked and not filters.damaged %} active{% endif %}" href="{{ base }}"{% if not filters.unlinked and not filters.damaged %} aria-current="page"{% endif %}>{{ _("Alle Belege") }}</a></li>
+  <li class="nav-item"><a class="nav-link{% if filters.unlinked %} active{% endif %}" href="{{ base }}?unlinked=1"{% if filters.unlinked %} aria-current="page"{% endif %}>{{ _("Belegeingang (%(count)s)", count=waiting) }}</a></li>
+  {% if filters.damaged %}<li class="nav-item"><a class="nav-link active" href="{{ base }}?damaged=1" aria-current="page">{{ _("Beschädigte Dateien") }}</a></li>{% endif %}
+</ul>
+<form class="nw-filters mb-3" method="get" action="{{ base }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  {% if filters.unlinked %}<input type="hidden" name="unlinked" value="1">{% endif %}
+  {% if filters.damaged %}<input type="hidden" name="damaged" value="1">{% endif %}
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="documents-q">{{ _("Suche nach Datei, Aussteller oder Betrag") }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="documents-q" name="q" value="{{ filters.q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    <div class="col-12 col-md-4 col-lg-3">
+      <label class="form-label" for="documents-kind">{{ _("Art") }}</label>
+      <select class="form-select" id="documents-kind" name="kind">
+        <option value="">{{ _("Alle") }}</option>
+        {% for value, text in labels.DOCUMENT_KINDS.items() %}<option value="{{ value.value }}"{% if value.value == filters.kind %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+    </div>
+  </div>
+</form>
+{% if result.rows %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Beleg", "%(num)s Belege", result.total) }}</p>
+{{ document_list(result.rows, base) }}
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-receipt" aria-hidden="true"></i>
+  <strong>{% if filters.q or filters.kind %}{{ _("Keine Belege gefunden.") }}{% elif filters.unlinked %}{{ _("Der Belegeingang ist leer.") }}{% else %}{{ _("Noch keine Belege.") }}{% endif %}</strong>
+  <p>{% if filters.q or filters.kind %}{{ _("Probiere einen anderen Suchbegriff oder eine andere Art.") }}{% elif filters.unlinked %}{{ _("Alle Belege gehören zu einer Buchung.") }}{% else %}{{ _("Am Handy geht es am schnellsten: Beleg fotografieren, hochladen, fertig.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if can_write %}
+<div class="modal fade" id="document-new" tabindex="-1" aria-labelledby="document-new-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}" enctype="multipart/form-data" data-nw-files-kept>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="document-new-title">{{ _("Beleg hochladen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {{ upload_fields("document-new") }}
+        <label class="form-label mt-3" for="document-new-kind">{{ _("Art") }}</label>
+        <select class="form-select" id="document-new-kind" name="kind">{{ options(labels.DOCUMENT_KINDS) }}</select>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Hochladen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

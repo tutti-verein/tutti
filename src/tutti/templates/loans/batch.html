@@ -12,6 +12,7 @@
    #batch-pick, so saving unlocks once a swap brings the first row; ``pick_error`` (an object that
    could not be added) stands there too, ``error`` above the form only comes with a full page. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_back.html" import back_link %}
 {% from "_condition.html" import condition_select %}
@@ -19,16 +20,6 @@
 {# htmx attributes shared by the search field and the add/remove buttons #}
 {% macro pick_attrs(slug) -%}
 hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pick" hx-swap="outerHTML"
-{%- endmacro %}
-
-{# Attributes of a field of the shared data: its hint (``help``, an id) and, when it failed, the error #}
-{% macro described(field, help="") -%}
-{%- set ids = ([help] if help else []) + ([field ~ "-error"] if field in field_errors else []) -%}
-{% if ids %}aria-describedby="{{ ids|join(' ') }}"{% endif %}{% if field in field_errors %} aria-invalid="true"{% endif %}
-{%- endmacro %}
-{# The error under a field of the shared data #}
-{% macro feedback(field) -%}
-{% if field in field_errors %}<div class="invalid-feedback" id="{{ field }}-error">{{ field_errors[field] }}</div>{% endif %}
 {%- endmacro %}
 
 {% block content %}
@@ -52,9 +43,10 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
 </div>
 {% endif %}
 
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{{ refusals({"form": error}) }}
+{{ refusals(field_errors) }}
 
-<form id="batch-form" method="post" action="/g/{{ slug }}/loans/batch" class="nw-form">
+<form id="batch-form" method="post" action="/g/{{ slug }}/loans/batch" class="nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="kind" value="{{ kind.key }}">
   {# Default button for Enter in a field: searches, never saves #}
@@ -72,41 +64,41 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
         </div>
         <input type="hidden" name="membership_id" value="{{ member.id }}">
         <input type="hidden" name="recipient" value="{{ member.user.display_name }}">
-        {% if "recipient" in field_errors %}<div class="invalid-feedback d-block" id="recipient-error">{{ field_errors.recipient }}</div>{% endif %}
+        {{ field_error(field_errors, "recipient") }}
       </div>
       {% else %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="recipient">{{ _("Empfänger") }}</label>
-        <input class="form-control{{ ' is-invalid' if 'recipient' in field_errors }}" id="recipient" name="recipient" value="{{ form.recipient }}"
-               maxlength="200" {{ described("recipient", "recipient-help") }}
+        <input {{ field_attrs(field_errors, "recipient", help="recipient-help") }} id="recipient" name="recipient" value="{{ form.recipient }}"
+               maxlength="200"
                {{ suggest_attrs(ctx, kind.module ~ ".loan_recipient", "recipient") }}>
         {{ suggest_list("recipient") }}
-        {{ feedback("recipient") }}
+        {{ field_error(field_errors, "recipient") }}
         <div class="form-text" id="recipient-help">{{ _("Mitglied der Gruppe oder Name einer Person ohne Konto.") }}</div>
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="contact">{{ _("Kontakt (optional)") }}</label>
-        <input class="form-control{{ ' is-invalid' if 'contact' in field_errors }}" id="contact" name="contact" value="{{ form.contact }}"
-               maxlength="200" {{ described("contact", "contact-help") }}>
-        {{ feedback("contact") }}
+        <input {{ field_attrs(field_errors, "contact", help="contact-help") }} id="contact" name="contact" value="{{ form.contact }}"
+               maxlength="200">
+        {{ field_error(field_errors, "contact") }}
         <div class="form-text" id="contact-help">{{ _("Nur für Personen ohne Konto, z. B. Telefon.") }}</div>
       </div>
       {% endif %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="issued_on">{{ _("Ausgegeben am") }}</label>
-        <input class="form-control{{ ' is-invalid' if 'issued_on' in field_errors }}" type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}" {{ described("issued_on") }}>
-        {{ feedback("issued_on") }}
+        <input {{ field_attrs(field_errors, "issued_on") }} type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}">
+        {{ field_error(field_errors, "issued_on") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="due_on">{{ _("Zurück bis (optional)") }}</label>
-        <input class="form-control{{ ' is-invalid' if 'due_on' in field_errors }}" type="date" id="due_on" name="due_on" value="{{ form.due_on }}" {{ described("due_on") }}>
-        {{ feedback("due_on") }}
+        <input {{ field_attrs(field_errors, "due_on") }} type="date" id="due_on" name="due_on" value="{{ form.due_on }}">
+        {{ field_error(field_errors, "due_on") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
-        <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000"
-                  {% if kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}
-                  {% if kind.status_note %}aria-describedby="note-help"{% endif %}>{{ form.note }}</textarea>
+        <textarea {{ field_attrs(field_errors, "note", help="note-help" if kind.status_note else "") }} id="note" name="note" rows="2" maxlength="2000"
+                  {% if kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}>{{ form.note }}</textarea>
+        {{ field_error(field_errors, "note") }}
         {% if kind.status_note %}<div class="form-text" id="note-help">{{ kind.status_note }}</div>{% endif %}
       </div>
       <div class="col-12">

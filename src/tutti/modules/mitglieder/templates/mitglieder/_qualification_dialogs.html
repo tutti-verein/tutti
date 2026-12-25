@@ -18,7 +18,8 @@
 <div class="row g-2 mt-0">
   <div class="col-6">
     <label class="form-label mt-3" for="{{ prefix }}-obtained">{{ _("Erworben am") }}</label>
-    <input class="form-control" type="date" id="{{ prefix }}-obtained" name="obtained_on" required max="{{ today.isoformat() }}" value="{{ entry.obtained_on.isoformat() if entry else '' }}">
+    <input class="form-control" type="date" id="{{ prefix }}-obtained" name="obtained_on" max="{{ today.isoformat() }}" value="{{ entry.obtained_on.isoformat() if entry and entry.obtained_on else '' }}" aria-describedby="{{ prefix }}-obtained-hint">
+    <div class="form-text" id="{{ prefix }}-obtained-hint">{{ _("Leer, wenn der Tag unbekannt ist.") }}</div>
   </div>
   <div class="col-6">
     <label class="form-label mt-3" for="{{ prefix }}-valid-to">{{ _("Gültig bis") }}</label>

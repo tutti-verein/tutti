@@ -5,7 +5,13 @@
    it, and shows only the fields marked data-only for that mode. A refused entry opens the dialog again with its values
    (modal-retry.js). One more dialog confirms deleting a period; its address is set by the script from the button, the form has none of its own. Receives ``person``, ``base``, ``today``,
    ``options`` (values by history key, archived ones included and flagged, the instrument catalog for ``instruments``) and ``running`` (the periods that run
-   today by history key, for the choice of what a switch ends). #}
+   today by history key, for the choice of what a switch ends), ``leaving`` (the meanings of a status that end everything),
+   ``ending_fees`` (kind and, for a fee paid for somebody else, whose it is: what a leaving would end, #1224; shown one by
+   one only with ``can_fees``) and ``ended_fees`` (how many fees ended with a leaving, by id of the status). #}
+{% macro kept_fees_hint(place) %}
+{# Only for a leaving that fees ended with: register-periods.js shows it by the data of the button that opened the dialog #}
+<div class="{{ place }}" data-ended-hint hidden><div class="alert alert-info mb-0">{{ _("Beiträge, die mit diesem Austritt geendet haben, bleiben beendet, auch wenn du ihn änderst oder löschst. Soll jemand wieder zahlen, braucht es eine neue Zuordnung. Die trägt ein, wer Beiträge verwaltet.") }}</div></div>
+{% endmacro %}
 {% macro period_modal(key, label, options, running) %}
 {% set ref = "instrument_id" if key == "instruments" else "value_id" %}
 <div class="modal fade" id="period-{{ key }}-modal" tabindex="-1" aria-labelledby="period-{{ key }}-title" aria-hidden="true" data-period-modal data-kind="{{ key }}" data-today="{{ today.isoformat() }}">
@@ -23,12 +29,13 @@
             <select class="form-select" id="period-{{ key }}-ref" name="{{ ref }}" required autofocus>
               <option value="">{{ _("Bitte wählen") }}</option>
               {# Archived values are only for editing a period that already has one (register-periods.js enables them then) #}
-              {% for option in options %}<option value="{{ option.id }}"{% if key == "status" %} data-counts-default="{{ "" if option.name|lower in non_member_statuses else "1" }}"{% endif %}{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+              {% for option in options %}<option value="{{ option.id }}"{% if key == "status" %} data-counts-default="{{ "" if option.meaning in non_member else "1" }}"{% endif %}{% if key == "status" and option.meaning in leaving %} data-leaves="{{ option.meaning.value }}"{% endif %}{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
             </select>
           </div>
           <div class="col-12 col-sm-6" data-only="add edit">
             <label class="form-label" for="period-{{ key }}-from">{{ _("Von") }}</label>
-            <input class="form-control" type="date" id="period-{{ key }}-from" name="valid_from">
+            <input class="form-control" type="date" id="period-{{ key }}-from" name="valid_from" aria-describedby="period-{{ key }}-from-hint">
+            <div class="form-text" id="period-{{ key }}-from-hint">{{ _("Leer, wenn der Tag unbekannt ist.") }}</div>
           </div>
           <div class="col-12 col-sm-6" data-only="add edit">
             <label class="form-label" for="period-{{ key }}-to">{{ _("Bis") }}</label>
@@ -43,10 +50,27 @@
             <label class="form-label" for="period-{{ key }}-end">{{ _("Zu beendender Zeitraum") }}</label>
             <select class="form-select" id="period-{{ key }}-end" name="period_id">
               <option value="">{{ _("Der laufende") }}</option>
-              {% for row in running %}<option value="{{ row.id }}">{{ row.name }}{% if row.valid_from %} ({{ _("seit %(date)s", date=row.valid_from.strftime("%d.%m.%Y")) }}){% endif %}</option>{% endfor %}
+              {% for row in running %}<option value="{{ row.id }}">{{ row.name }}{% if row.valid_from %} ({{ _("seit %(date)s", date=row.valid_from|date_de) }}){% endif %}</option>{% endfor %}
             </select>
           </div>
+          {% if key == "status" and ending_fees %}
+          {# Only while a status is chosen that means a leaving or a death and ends something (register-periods.js, #1224) #}
+          <div class="col-12" data-leave-hint hidden>
+            <div class="alert alert-warning mb-0">
+              {% if can_fees %}
+              <p class="mb-1">{{ _("Damit enden auch diese Beiträge am Vortag, frühestens gestern:") }}</p>
+              <ul class="mb-1">
+                {% for kind, owner in ending_fees %}<li>{% if owner %}{{ _("%(fee)s von %(person)s, den %(payer)s zahlt", fee=kind.name, person=owner.first_name ~ " " ~ owner.last_name, payer=name) }}{% else %}{{ kind.name }}{% endif %}</li>{% endfor %}
+              </ul>
+              {% else %}
+              <p class="mb-1">{{ ngettext("Damit endet auch %(num)s Beitrag am Vortag, frühestens gestern. Einzelheiten sieht, wer Beiträge verwaltet.", "Damit enden auch %(num)s Beiträge am Vortag, frühestens gestern. Einzelheiten sieht, wer Beiträge verwaltet.", ending_fees|length) }}</p>
+              {% endif %}
+              <p class="mb-0">{{ _("Offene und schon eingezogene Beiträge bleiben, wie sie sind.") }}</p>
+            </div>
+          </div>
+          {% endif %}
           {% if key == "status" %}
+          {{ kept_fees_hint("col-12") }}
           <div class="col-12">
             <div class="form-check">
               <input class="form-check-input" type="checkbox" id="period-{{ key }}-honours" name="counts_for_honours" value="1" checked>
@@ -90,6 +114,7 @@
       <div class="modal-body">
         <p class="mb-0">{{ _("Diesen Eintrag endgültig löschen?") }} <strong data-period-delete-name></strong></p>
         <p class="nw-muted mt-2 mb-0">{{ _("Wer nur gewechselt hat, braucht ein Ende statt des Löschens: Wähle „Bearbeiten“ und trage das Enddatum ein.") }}</p>
+        {{ kept_fees_hint("mt-3") }}
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>

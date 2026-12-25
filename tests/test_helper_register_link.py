@@ -9,16 +9,19 @@ are invented, no test calls ``today()`` at import time.
 """
 
 import uuid
-from datetime import date, time
+from datetime import date, time, timedelta
+from itertools import count
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_user
 from tests.helpers import log_in
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
 from tutti.models import (
@@ -27,11 +30,15 @@ from tutti.models import (
     PlanningPerson,
     RegisterContact,
     RegisterPerson,
+    RegisterStatusPeriod,
+    RegisterValue,
     Role,
     Sharing,
     ShiftDayKind,
+    ValueKind,
 )
 from tutti.modules import switch_modules
+from tutti.modules.mitglieder.register import default_meaning
 from tutti.modules.organisation.bring import (
     CategoryValues,
     PledgeValues,
@@ -64,6 +71,9 @@ from tutti.modules.organisation.shifts import (
 
 API = "/api/v1/g/beispiel/organisation"
 ORG = "/g/beispiel/organisation"
+
+# Makes names unique. Random text would now and then hold just what a test looks for on a page.
+NUMBERS = count(1)
 
 
 @pytest.fixture
@@ -106,7 +116,7 @@ def register_person(
     """
     found = RegisterPerson(
         account_id=group.account_id,
-        member_number=f"{last}-{uuid.uuid4().hex[:6]}",
+        member_number=f"{last}-{next(NUMBERS)}",
         first_name=first,
         last_name=last,
     )
@@ -248,6 +258,41 @@ def test_pages_link_and_take_over(
     assert client.get(f"{ORG}/helpers/register").status_code == 404
 
 
+def test_api_reads_the_card_index_once_for_all_taken_over(
+    db_session: Session, group: Group, client: TestClient, idp: FakeIdp
+) -> None:
+    """The latest help is read once, not per person; the order sent stays (#1058)."""
+    api_member(db_session, group, Role.EDITOR)
+    names = ["Zoe", "Anna", "Ben"]
+    ids = [str(register_person(db_session, group, name, "Muster").id) for name in names]
+    engine = db_session.get_bind()
+    seen: list[str] = []
+
+    def before(conn, cursor, statement, *args) -> None:  # noqa: ANN001, ANN002
+        """Keeps the statements that read the list to bring, one part of the latest help.
+
+        :param conn: The connection.
+        :param cursor: The cursor.
+        :param statement: The statement about to be sent.
+        :param args: Its parameters and context.
+        """
+        if "planning_bring_pledges" in statement:
+            seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", before)
+    try:
+        taken = client.post(
+            f"{API}/helpers/from-register",
+            json={"register_person_ids": ids},
+            headers=bearer(idp.token()),
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", before)
+
+    assert [each["name"] for each in taken.json()] == [f"{name} Muster" for name in names]
+    assert len(seen) == 1
+
+
 def test_api_candidates_take_over_and_link(
     db_session: Session, group: Group, client: TestClient, idp: FakeIdp
 ) -> None:
@@ -293,6 +338,122 @@ def test_api_candidates_take_over_and_link(
     switch_modules(db_session, group, {"organisation"})
     db_session.commit()
     assert client.get(f"{API}/helpers/register-candidates", headers=headers).status_code == 404
+
+
+def leave(db: Session, person: RegisterPerson, status: str, first: date) -> None:
+    """Gives a person a status that ends the membership.
+
+    :param db: Database session.
+    :param person: The person.
+    :param status: Name of the status in lower case.
+    :param first: First day of the status.
+    """
+    value = db.scalar(
+        select(RegisterValue).where(
+            RegisterValue.account_id == person.account_id,
+            RegisterValue.kind == ValueKind.STATUS,
+            func.lower(RegisterValue.name) == status,
+        )
+    )
+    if value is None:
+        value = RegisterValue(
+            account_id=person.account_id,
+            kind=ValueKind.STATUS,
+            name=status,
+            meaning=default_meaning(ValueKind.STATUS, status),
+        )
+        db.add(value)
+        db.flush()
+    db.add(RegisterStatusPeriod(person_id=person.id, value_id=value.id, valid_from=first))
+    db.commit()
+
+
+def test_people_who_left_died_or_were_erased_are_never_offered(
+    db_session: Session, group: Group
+) -> None:
+    """Only people of today are listed, matched and accepted; a planned leaving changes nothing."""
+    stays = register_person(db_session, group, "Anna", "Bleibt")
+    leaves = register_person(db_session, group, "Ben", "Morgen")
+    leave(db_session, leaves, "ausgetreten", today() + timedelta(days=1))
+    left = register_person(db_session, group, "Carl", "Gegangen")
+    leave(db_session, left, "ausgetreten", today())
+    dead = register_person(db_session, group, "Dora", "Verstorben")
+    leave(db_session, dead, "verstorben", today() - timedelta(days=400))
+    erased = register_person(db_session, group, "Emil", "Leer")
+    erased.erased_on = today()
+    helper = create_person(db_session, group, PersonValues(last_name="Gegangen", first_name="Carl"))
+    db_session.commit()
+
+    offered = {key for key, _name in candidates(db_session, group)}
+
+    assert offered == {stays.id, leaves.id}
+    assert suggestions(db_session, group) == []
+    for person in (left, dead, erased):
+        with pytest.raises(PlanningError, match="ausgetreten"):
+            link(db_session, group, helper, person.id)
+        with pytest.raises(PlanningError, match="ausgetreten"):
+            add_register_people(db_session, group, [person.id], None)
+
+
+def test_choosing_from_the_register_needs_the_right_to_read_it(
+    db_session: Session, group: Group, client: TestClient, idp: FakeIdp, settings: Settings
+) -> None:
+    """With ``organisation.helfer`` alone no name of the register shows; unlinking still works."""
+    keeper = api_member(db_session, group, Role.MEMBER, extra_roles=("organisation",))
+    anna = register_person(db_session, group, "Anna", "Beispiel")
+    linked = create_person(db_session, group, PersonValues(last_name="Alt"))
+    link(db_session, group, linked, anna.id)
+    ben = register_person(db_session, group, "Ben", "Geheimnis")
+    free = create_person(db_session, group, PersonValues(last_name="Frei"))
+    db_session.commit()
+    headers = bearer(idp.token())
+    path = f"{API}/helpers/{free.id}/register-person"
+
+    refused = [
+        client.get(f"{API}/helpers/register-candidates", headers=headers),
+        client.post(
+            f"{API}/helpers/from-register",
+            json={"register_person_ids": [str(ben.id)]},
+            headers=headers,
+        ),
+        client.put(path, json={"register_person_id": str(ben.id)}, headers=headers),
+    ]
+    log_in(client, keeper.user, settings)
+    base = f"{ORG}/helpers"
+    pages = [client.get(each) for each in (base, f"{base}/{free.id}", f"{base}/{linked.id}")]
+    hidden = [
+        client.get(f"{base}/register"),
+        client.post(f"{base}/register", data={"register_id": str(ben.id)}),
+        client.post(f"{base}/{free.id}/register", data={"register_person_id": str(ben.id)}),
+    ]
+    kept = client.post(
+        f"{base}/{linked.id}/register",
+        data={"register_person_id": str(anna.id)},
+        follow_redirects=False,
+    )
+    same = client.put(
+        f"{API}/helpers/{linked.id}/register-person",
+        json={"register_person_id": str(anna.id)},
+        headers=headers,
+    )
+    db_session.expire_all()
+    still = linked.register_person_id
+    cleared = client.put(
+        f"{API}/helpers/{linked.id}/register-person",
+        json={"register_person_id": None},
+        headers=headers,
+    )
+    db_session.expire_all()
+
+    assert [each.status_code for each in refused] == [403] * 3
+    assert [each.status_code for each in pages] == [200] * 3
+    assert not any("Geheimnis" in each.text for each in pages)
+    assert "helpers/register" not in pages[0].text
+    assert "register_person_id" not in pages[1].text and "register_person_id" in pages[2].text
+    assert [each.status_code for each in hidden] == [404] * 3
+    assert kept.status_code == 303 and same.status_code == 200 and still == anna.id
+    assert cleared.status_code == 200 and linked.register_person_id is None
+    assert free.register_person_id is None
 
 
 def test_shift_plan_offline_names_bring_list_and_info_sheet_use_the_register_name(

@@ -18,6 +18,7 @@ members=40
 score_sets=100
 parts=8
 items=150
+bookings=800
 meetings=24
 meeting_interval_days=14
 instances="1,2,4"
@@ -45,6 +46,7 @@ Options:
   --score-sets N    score sets per group (100)
   --parts N         parts (PDF files) per score set (8)
   --items N         inventory items per group (150)
+  --bookings N      entries in the books of each group (800)
   --meetings N      committee meetings per group (24); 200 with --meeting-interval-days 18 are
                     20 meetings a year for ten years, the size to test the search of the committee
   --meeting-interval-days N  days between two committee meetings (14)
@@ -53,7 +55,8 @@ Options:
   --spawn-rate N    users started per second (10)
   --duration TIME   length of each round, Locust syntax (10m)
   --workers N       Locust worker processes (2)
-  --scenario NAME   mixed: members, app, Notenwart, Inventarwart; login: only logins (mixed)
+  --scenario NAME   mixed: members, app, Notenwart, Inventarwart, committee; login: only
+                    logins (mixed)
   --platform P      build or pull the image for this platform, e.g. linux/amd64 (native)
   --image IMAGE     test a published image instead of building one
   --keep            leave the stack running after the last round
@@ -103,6 +106,7 @@ while [ $# -gt 0 ]; do
     --score-sets) score_sets="$2"; shift 2 ;;
     --parts) parts="$2"; shift 2 ;;
     --items) items="$2"; shift 2 ;;
+    --bookings) bookings="$2"; shift 2 ;;
     --meetings) meetings="$2"; shift 2 ;;
     --meeting-interval-days) meeting_interval_days="$2"; shift 2 ;;
     --instances) instances="$2"; shift 2 ;;
@@ -124,7 +128,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$scenario" in
-  mixed) classes="Musician AppClient Editor InventoryKeeper" ;;
+  mixed) classes="Musician AppClient Editor InventoryKeeper CommitteeMember" ;;
   login) classes="LoginStorm" ;;
   *) echo "Unknown scenario $scenario, expected mixed or login" >&2; exit 64 ;;
 esac
@@ -198,7 +202,7 @@ compose --profile tools run --rm --no-deps seed \
   python -m tutti.loadtest.dex /loadtest/out/dex.json --groups "$groups" --members "$members"
 compose --profile tools run --rm seed \
   python -m tutti.loadtest.seed --out /loadtest/out --groups "$groups" --members "$members" \
-  --score-sets "$score_sets" --parts "$parts" --items "$items" \
+  --score-sets "$score_sets" --parts "$parts" --items "$items" --bookings "$bookings" \
   --meetings "$meetings" --meeting-interval-days "$meeting_interval_days"
 
 for count in $(echo "$instances" | tr ',' ' '); do

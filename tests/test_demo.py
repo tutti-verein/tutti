@@ -96,7 +96,7 @@ def demo_client(
     :return: Iterator yielding the client.
     """
     monkeypatch.setattr("tutti.main.prepare_demo", lambda engine, settings: None)
-    monkeypatch.setattr("tutti.main.start_reset_worker", lambda engine, settings: lambda: None)
+    monkeypatch.setattr("tutti.demo.reset.reset_demo", lambda engine, settings, day: None)
     application: FastAPI = create_app(demo_settings)
     application.dependency_overrides[get_db] = lambda: db_session
     with TestClient(application) as test_client:
@@ -278,6 +278,7 @@ def test_unknown_user_for_a_token_is_refused(demo_client: TestClient) -> None:
     response = anonymous(demo_client).post("/api/v1/demo/token", json={"user": "root"})
 
     assert response.status_code == 422
+    assert [error["field"] for error in response.json()["detail"]["errors"]] == ["user"]
 
 
 def test_server_names_the_demo(demo_client: TestClient) -> None:
@@ -355,6 +356,9 @@ def small_demo_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tutti.demo.reset.seed", seed_once_for_real)
 
 
+# Builds the schema from all migrations twice and seeds twice: more than the default 120 s when
+# several CI runs share the machine
+@pytest.mark.timeout(400)
 @pytest.mark.usefixtures("small_demo_seed")
 def test_reset_deletes_everything_and_seeds_again(
     demo_settings: Settings, reset_database: str

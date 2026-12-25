@@ -5,7 +5,7 @@ The app keeps meetings with their sections and attendance, topics, agenda items,
 tasks, the list of documents, appointments, the readable versions of the regulations and the
 closed minutes of a group offline and asks only for what changed since its cursor (``sync.py``).
 Documents come as metadata only: the app loads a
-file on demand through ``file_url`` of the document (``documents_api``). Closed minutes (status
+file on demand through ``file_path`` of the document (``documents_api``). Closed minutes (status
 ``signing`` or ``final``) come as a whole, in the form of ``GET .../meetings/{id}/minutes`` and
 read from the snapshot taken on closing, so the app shows them without further calls.
 
@@ -40,15 +40,19 @@ the app deletes what it holds. Writing stays online with the usual routes.
 """
 
 import uuid
-from datetime import date, datetime, time
-from typing import Annotated, Literal
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import ClockTime, ResponseModel
+from tutti.api.sync import DeletedOut, Since, SyncPageOut, cursor_expired
+from tutti.change_sync import DEFAULT_LIMIT, MAX_LIMIT, CursorExpiredError
 from tutti.db import DbSession
 from tutti.models import (
     AppointmentOrigin,
@@ -83,6 +87,7 @@ from tutti.modules.ausschuss.bylaws_api import (
     CommitteeBylawParagraphOut,
     CommitteeBylawSectionOut,
     CommitteeBylawVersionDetailOut,
+    outline_version,
 )
 from tutti.modules.ausschuss.common import label_from, membership_names
 from tutti.modules.ausschuss.decisions import decision_number
@@ -110,29 +115,19 @@ from tutti.modules.ausschuss.project_links import (
 from tutti.modules.ausschuss.project_links_out import CommitteeProjectLinkOut, link_out
 from tutti.modules.ausschuss.quorum import rules_of
 from tutti.modules.ausschuss.quorum_api import CommitteeRulesOut, rules_out
-from tutti.modules.ausschuss.sync import (
-    DEFAULT_LIMIT,
-    MAX_LIMIT,
-    CursorExpiredError,
-    changes_since,
-    purge_deleted,
-)
+from tutti.modules.ausschuss.sync import changes_since, purge_deleted
 from tutti.modules.ausschuss.tasks_api import CommitteeTaskAssigneeOut
 from tutti.modules.ausschuss.topics_api import CommitteeTopicOut, topics_out
-from tutti.modules.ausschuss.visibility import public_only
+from tutti.modules.ausschuss.visibility import confidential_object_ids, public_only
+from tutti.sync_view import view_of
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
-# Code in the error body that tells the app to start a full sync, as for the planning
-CURSOR_EXPIRED = "cursor_expired"
-SyncKind = Literal[
-    "meeting", "topic", "item", "decision", "task", "document", "appointment", "bylaw_version"
-]
 # Statuses of a meeting whose minutes travel with it
 CLOSED = (MeetingStatus.SIGNING, MeetingStatus.FINAL)
 
 
-class SyncSectionOut(BaseModel):
+class SyncSectionOut(ResponseModel):
     """A rubric inside a meeting, with the name it had when the meeting was made."""
 
     id: uuid.UUID
@@ -145,7 +140,7 @@ class SyncSectionOut(BaseModel):
     )
 
 
-class SyncAttendanceOut(BaseModel):
+class SyncAttendanceOut(ResponseModel):
     """How a person is expected at or took part in a meeting."""
 
     id: uuid.UUID
@@ -157,14 +152,18 @@ class SyncAttendanceOut(BaseModel):
     )
 
 
-class SyncMeetingOut(BaseModel):
+class SyncMeetingOut(ResponseModel):
     """A meeting with its sections and attendance; its items come as entries of their own."""
 
     id: uuid.UUID
     title: str
     day: date
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     location: str | None
     online_url: str | None
     status: MeetingStatus = Field(
@@ -189,7 +188,7 @@ class SyncMeetingOut(BaseModel):
     updated_at: datetime
 
 
-class SyncItemOut(BaseModel):
+class SyncItemOut(ResponseModel):
     """An agenda item that is not confidential."""
 
     id: uuid.UUID
@@ -215,7 +214,7 @@ class SyncItemOut(BaseModel):
     updated_at: datetime
 
 
-class SyncDecisionOut(BaseModel):
+class SyncDecisionOut(ResponseModel):
     """A decision of a meeting, not of a confidential item."""
 
     id: uuid.UUID
@@ -239,7 +238,7 @@ class SyncDecisionOut(BaseModel):
     kind: DecisionKind = Field(description="`general`, `discharge` or `bylaw_change` (#755)")
     discharge_body: str | None = Field(description="Body that is discharged (#755)")
     announced: bool = Field(description="Named in the invitation of the general meeting (#755)")
-    amount: str | None = Field(description="Euros, e.g. `349.90`")
+    amount: Decimal | None = Field(description="Euros, e.g. `349.90`")
     condition: str | None
     replaced_by_id: uuid.UUID | None = Field(
         description="The later decision that replaces it; `null` when that one is confidential. "
@@ -253,14 +252,14 @@ class SyncDecisionOut(BaseModel):
     updated_at: datetime
 
 
-class SyncTaskHandoverOut(BaseModel):
+class SyncTaskHandoverOut(ResponseModel):
     """Where a task was handed over to; the title lies in the other module."""
 
     kind: str = Field(description="Kind of the new task, `organisation.task`")
     id: uuid.UUID = Field(description="Id of the new task in its module")
 
 
-class CommitteeSyncTaskOut(BaseModel):
+class CommitteeSyncTaskOut(ResponseModel):
     """A task that came out of a meeting, not of a confidential item."""
 
     id: uuid.UUID
@@ -279,7 +278,7 @@ class CommitteeSyncTaskOut(BaseModel):
     updated_at: datetime
 
 
-class SyncAppointmentOut(BaseModel):
+class SyncAppointmentOut(ResponseModel):
     """An appointment or invitation, without the figures the pages compute."""
 
     id: uuid.UUID
@@ -288,10 +287,16 @@ class SyncAppointmentOut(BaseModel):
     location: str | None
     starts_on: date
     ends_on: date | None
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     meeting_point: str | None
-    meeting_at: str | None = Field(description="Time of day `HH:MM`")
+    meeting_at: ClockTime | None = Field(
+        serialization_alias="meeting_time", description="Time of day `HH:MM`"
+    )
     origin: AppointmentOrigin = Field(description="`own` or `invitation`")
     status: AppointmentStatus = Field(
         description="`open`, `polling`, `accepted`, `declined` or `cancelled`"
@@ -316,32 +321,19 @@ class SyncBylawVersionOut(CommitteeBylawVersionDetailOut):
         description="`statute`, `procedure`, `youth`, `fees` or `other`; of the regulation"
     )
     bylaw_title: str = Field(description="Title of the regulation, e.g. `Satzung`")
-    bylaw_sort: int = Field(description="Place of the regulation in the list")
+    bylaw_position: int = Field(description="Place of the regulation in the list")
 
 
-class CommitteeDeletedOut(BaseModel):
-    """An object of the committee that was deleted, or that the app may no longer keep."""
-
-    kind: SyncKind
-    id: uuid.UUID
-
-
-class CommitteeChangesOut(BaseModel):
+class CommitteeSyncOut(SyncPageOut):
     """One page of changes of the committee since a cursor."""
 
-    cursor: str = Field(description="Opaque cursor for the next call, store it after applying")
-    has_more: bool = Field(description="Another page follows, call again with `cursor` at once")
-    full: bool = Field(
-        description="This answer belongs to a full sync: after the last page drop every object "
-        "the full sync did not list"
-    )
     meetings: list[SyncMeetingOut]
     topics: list[CommitteeTopicOut] = Field(description="Topics that are not confidential")
     items: list[SyncItemOut]
     decisions: list[SyncDecisionOut]
     tasks: list[CommitteeSyncTaskOut]
     documents: list[CommitteeDocumentOut] = Field(
-        description="Documents, photos and links as metadata, files by their `file_url`"
+        description="Documents, photos and links as metadata, files by their `file_path`"
     )
     appointments: list[SyncAppointmentOut]
     bylaw_versions: list[SyncBylawVersionOut] = Field(
@@ -356,7 +348,7 @@ class CommitteeChangesOut(BaseModel):
         "longer closed (minutes "
         "reopened) comes without; the app drops the minutes it holds then"
     )
-    deleted: list[CommitteeDeletedOut] = Field(
+    deleted: list[DeletedOut] = Field(
         description="Gone since the cursor, or confidential now; a deleted meeting takes its "
         "sections, attendance, items, decisions, tasks, documents and minutes along, an item "
         "that became confidential comes with its decisions, tasks and documents one by one; a "
@@ -383,17 +375,9 @@ def _rows[T](db: Session, group: Group, table: type[T], ids: list[uuid.UUID]) ->
         select(table).where(table.id.in_(ids), table.group_id == group.id),  # type: ignore[attr-defined]
         table,
     )
-    found = {row.id: row for row in db.scalars(query)}  # type: ignore[attr-defined]
+    # With every column: the closed meetings go out with their stored minutes
+    found = {row.id: row for row in db.scalars(query.options(undefer("*")))}  # type: ignore[attr-defined]
     return [found[each] for each in ids if each in found]
-
-
-def _hhmm(value: time | None) -> str | None:
-    """Writes a time of day as ``HH:MM``.
-
-    :param value: The time, or none.
-    :return: The text, ``None`` without a time.
-    """
-    return value.strftime("%H:%M") if value else None
 
 
 def _meetings_out(db: Session, meetings: list[CommitteeMeeting]) -> list[SyncMeetingOut]:
@@ -449,8 +433,8 @@ def _meetings_out(db: Session, meetings: list[CommitteeMeeting]) -> list[SyncMee
             id=meeting.id,
             title=meeting.title,
             day=meeting.day,
-            starts_at=_hhmm(meeting.starts_at),
-            ends_at=_hhmm(meeting.ends_at),
+            starts_at=meeting.starts_at,
+            ends_at=meeting.ends_at,
             location=meeting.location,
             online_url=meeting.online_url,
             status=meeting.status,
@@ -688,10 +672,10 @@ def _appointment_out(appointment: CommitteeAppointment) -> SyncAppointmentOut:
         location=appointment.location,
         starts_on=appointment.starts_on,
         ends_on=appointment.ends_on,
-        starts_at=_hhmm(appointment.starts_at),
-        ends_at=_hhmm(appointment.ends_at),
+        starts_at=appointment.starts_at,
+        ends_at=appointment.ends_at,
         meeting_point=appointment.meeting_point,
-        meeting_at=_hhmm(appointment.meeting_at),
+        meeting_at=appointment.meeting_at,
         origin=appointment.origin,
         status=appointment.status,
         reply_sent=appointment.reply_sent,
@@ -756,6 +740,20 @@ def _bylaw_versions_out(
         if named
         else set()
     )
+    outlines = {
+        version.id: [
+            CommitteeBylawSectionOut(
+                number=section.number,
+                heading=section.heading,
+                paragraphs=[
+                    CommitteeBylawParagraphOut(number=each.number, text=each.text)
+                    for each in paragraphs.get(section.id, [])
+                ],
+            )
+            for section in sections.get(version.id, [])
+        ]
+        for version in versions
+    }
     return [
         SyncBylawVersionOut(
             id=version.id,
@@ -769,20 +767,11 @@ def _bylaw_versions_out(
             based_on_id=version.based_on_id,
             created_at=version.created_at,
             updated_at=version.updated_at,
-            sections=[
-                CommitteeBylawSectionOut(
-                    number=section.number,
-                    heading=section.heading,
-                    paragraphs=[
-                        CommitteeBylawParagraphOut(number=each.number, text=each.text)
-                        for each in paragraphs.get(section.id, [])
-                    ],
-                )
-                for section in sections.get(version.id, [])
-            ],
+            sections=outlines[version.id],
+            version=outline_version(outlines[version.id]),
             bylaw_kind=bylaws_by_id[version.bylaw_id].kind,
             bylaw_title=bylaws_by_id[version.bylaw_id].title,
-            bylaw_sort=bylaws_by_id[version.bylaw_id].sort,
+            bylaw_position=bylaws_by_id[version.bylaw_id].sort,
         )
         for version in versions
     ]
@@ -792,9 +781,9 @@ def _bylaw_versions_out(
 def list_committee_changes(
     ctx: ApiGroupAccess,
     db: DbSession,
-    since: Annotated[str | None, Query(description="Cursor of the previous answer")] = None,
+    since: Since = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> CommitteeChangesOut:
+) -> CommitteeSyncOut:
     """Lists objects of the committee changed, new or gone since the cursor, oldest change first.
 
     :param ctx: Group context with ``ausschuss.lesen``, which includes the right to read the
@@ -810,18 +799,13 @@ def list_committee_changes(
     purge_deleted(db, ctx.group)
     db.commit()
     try:
-        page = changes_since(db, ctx.group, since, limit, with_bylaws=can_read_bylaws(ctx))
+        page = changes_since(
+            db, ctx.group, view_of(db, ctx), since, limit, with_bylaws=can_read_bylaws(ctx)
+        )
     except CursorExpiredError as error:
-        raise HTTPException(
-            status.HTTP_410_GONE,
-            {
-                "code": CURSOR_EXPIRED,
-                "message": "Der Stand ist zu alt. Bitte alles neu abgleichen.",
-            },
-        ) from error
+        raise cursor_expired() from error
     loaded = {
-        kind: _rows(db, ctx.group, table, page.changed.get(kind, []))
-        for kind, table in SYNC_KINDS.items()
+        kind: _rows(db, ctx.group, table, page.ids(kind)) for kind, table in SYNC_KINDS.items()
     }
     # A row listed but gone meanwhile (deleted between listing and loading) is gone for the app
     present = {kind: {row.id for row in rows} for kind, rows in loaded.items()}
@@ -832,7 +816,9 @@ def list_committee_changes(
         if object_id not in present[kind]
     ]
     meetings: list[CommitteeMeeting] = loaded[MEETING]
-    return CommitteeChangesOut(
+    closed = [each for each in meetings if each.status in CLOSED and each.snapshot]
+    hidden = confidential_object_ids(db, ctx.group.id) if closed else ()
+    return CommitteeSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,
         full=page.full,
@@ -851,12 +837,9 @@ def list_committee_changes(
                 False,
                 for_sync=True,
                 can_see_projects=visible_provider(ctx) is not None,
+                hidden=hidden,
             )
-            for meeting in meetings
-            if meeting.status in CLOSED and meeting.snapshot
+            for meeting in closed
         ],
-        deleted=[
-            CommitteeDeletedOut(kind=kind, id=object_id)
-            for kind, object_id in [*page.deleted, *gone]
-        ],
+        deleted=[DeletedOut(kind=kind, id=object_id) for kind, object_id in [*page.deleted, *gone]],
     )

@@ -3,7 +3,7 @@
    one section per ``mine.MineSection`` in their order. Each section renders its entries with its own partial
    (``section.template``), so a new kind of duty such as
    shifts (#541) adds a section without touching this page. Below, the projects of these duties link their feedback
-   (#620, ``feedback_projects``), the way there for members without the read permission. Status and note of a task open the modal of
+   (#620, ``feedback_projects``) and the open cash registers the member counts (#698), the way there for members without the read permission. Status and note of a task open the modal of
    _task_modal.html (#764). #}
 {% extends "group_base.html" %}
 {% block scripts %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endblock %}
@@ -25,6 +25,23 @@
   {% endif %}
 </section>
 {% endfor %}
+
+{% if cash_registers %}
+<section class="nw-section" id="kassen" aria-labelledby="cash-heading">
+  <h2 id="cash-heading">{{ _("Kassen") }} <span class="nw-badge">{{ cash_registers|length }}</span></h2>
+  <ul class="nw-list">
+    {% for register, project_name in cash_registers %}
+    <li>
+      <a href="/g/{{ ctx.group.slug }}/organisation/cash-registers/{{ register.id }}">
+        <i class="bi bi-cash-coin" aria-hidden="true"></i>
+        <span class="nw-grow"><strong>{{ register.name }}</strong><small class="d-block nw-muted">{{ project_name }}</small></span>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 {% if feedback_projects %}
 <section class="nw-section" id="feedback" aria-labelledby="feedback-heading">

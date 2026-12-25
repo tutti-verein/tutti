@@ -8,8 +8,8 @@ over, decisions with a project, the section "Besprochen im Ausschuss" of the pro
 the rights (403, 404, hidden content). Groups, names and dates are invented.
 """
 
-import uuid
 from datetime import date
+from itertools import count
 
 import pymupdf
 import pytest
@@ -47,6 +47,9 @@ from tutti.modules.organisation.access import READ as ORGANISATION_READ
 BASE = "/g/beispiel/committee"
 ORGANISATION = "/g/beispiel/organisation"
 
+# Makes names unique. Random text would now and then hold just what a test looks for on a page.
+NUMBERS = count(1)
+
 
 @pytest.fixture
 def group(db_session: Session) -> Group:
@@ -71,7 +74,7 @@ def sign_in(client: TestClient, settings: Settings, db: Session, group: Group, *
     :param keys: Permission keys.
     :return: The user.
     """
-    user, _membership = with_permissions(db, group, f"Person {uuid.uuid4().hex[:8]}", *keys)
+    user, _membership = with_permissions(db, group, f"Person {next(NUMBERS)}", *keys)
     log_in(client, user, settings)
     return user
 

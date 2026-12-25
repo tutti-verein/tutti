@@ -10,20 +10,24 @@ number every change for the offline sync.
 
 import re
 import uuid
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, cast, func, select
+from sqlalchemy import BigInteger, cast, func, inspect, select
 from sqlalchemy.orm import Session
 
 # German labels of the conditions, re-exported for the module; the list lives in the core (#492)
 from tutti.conditions import CONDITION_LABELS as CONDITION_LABELS
+from tutti.date_limits import check_days
 from tutti.display_text import shown_unit
+from tutti.error_codes import coded, passed_on
 from tutti.filestore import FileStore
 from tutti.i18n import _, ngettext
+from tutti.loans.service import MAX_QUANTITY
 from tutti.models import (
     Group,
     Instrument,
@@ -33,10 +37,18 @@ from tutti.models import (
     ItemCondition,
     Loan,
 )
-from tutti.modules.inventar import events  # noqa: F401  (registers the change numbers)
 from tutti.modules.inventar.attachment_storage import forget_attachments, has_attachments
+
+# Importing them also registers the change numbers
+from tutti.modules.inventar.events import ITEM_LOAN_KIND, lock_items
 from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType, default_lists
-from tutti.purchase import MAX_COST, PurchaseValues, apply_purchase
+from tutti.purchase import (
+    MAX_COST,
+    PurchaseError,
+    PurchaseValues,
+    apply_purchase,
+    check_purchase_day,
+)
 from tutti.stats.daily import bump
 from tutti.value_lists import (
     LOCATION,
@@ -48,8 +60,6 @@ from tutti.value_lists import (
     model_scope,
 )
 
-# Kind of items in loans and in the history (``history.ITEM_KIND`` is the same key)
-ITEM_LOAN_KIND = "inventar.item"
 # Counting figures of the statistics (#207): items taken in and retired, per day
 ADDED_METRIC = "inventar.items_added"
 RETIRED_METRIC = "inventar.items_retired"
@@ -69,7 +79,6 @@ MAX_LENGTHS = {
     "retired_reason": 200,
 }
 MAX_NOTE_LENGTH = 5000
-MAX_QUANTITY = 1_000_000
 # Longest interval between two inspections: ten years (#212)
 MAX_CHECK_INTERVAL = 120
 
@@ -189,7 +198,8 @@ def check_details(area: ItemType, details: dict[str, Any]) -> dict[str, str]:
         raise InventoryError(
             _("Unbekanntes Feld für {area}: {fields}.").format(
                 area=area.label, fields=", ".join(unknown)
-            )
+            ),
+            field=f"details.{unknown[0]}",
         )
     checked: dict[str, str] = {}
     for key, value in details.items():
@@ -244,7 +254,7 @@ def check_prefix(prefix: str) -> str:
                 "Das Kürzel besteht aus 1 bis 10 Buchstaben und Ziffern "
                 "und beginnt mit einem Buchstaben."
             ),
-            field="prefix",
+            field="number_prefix",
         )
     return prefix
 
@@ -298,12 +308,13 @@ def ensure_default_categories(db: Session, group: Group) -> bool:
     :param group: The group.
     :return: True when categories were created.
     """
+    known = select(InventoryCategory.id).where(InventoryCategory.group_id == group.id).limit(1)
+    # Every visit asks, so whoever has categories gets away without a lock
+    if db.scalar(known) is not None:
+        return False
     # Two first visits at once (two tabs) would otherwise both insert and hit the unique index
-    db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
-    exists = db.scalar(
-        select(InventoryCategory.id).where(InventoryCategory.group_id == group.id).limit(1)
-    )
-    if exists is not None:
+    lock_items(db, (), [group.id])
+    if db.scalar(known) is not None:
         return False
     for area in TYPES_BY_KEY.values():
         for position, default in enumerate(area.categories):
@@ -364,8 +375,11 @@ def _check_category_name(
     if exclude is not None:
         query = query.where(InventoryCategory.id != exclude)
     if db.scalar(query) is not None:
-        raise InventoryConflict(
-            _("Die Kategorie „{name}“ gibt es schon.").format(name=name), field="name"
+        raise coded(
+            InventoryConflict(
+                _("Die Kategorie „{name}“ gibt es schon.").format(name=name), field="name"
+            ),
+            "already_exists",
         )
     return name
 
@@ -485,18 +499,23 @@ def delete_category(db: Session, category: InventoryCategory) -> None:
     :param category: The category.
     :raises InventoryError: while items are in it.
     """
+    # Each grant that ends numbers its receiver, the owner would come last (#1259)
+    lock_items(db, (), [category.group_id])
     used = db.scalar(
         select(func.count())
         .select_from(InventoryItem)
         .where(InventoryItem.category_id == category.id)
     )
     if used:
-        raise InventoryError(
-            ngettext(
-                "In „{name}“ ist noch ein Gegenstand. Ordne sie zuerst neu zu.",
-                "In „{name}“ sind noch {count} Gegenstände. Ordne sie zuerst neu zu.",
-                used,
-            ).format(name=category.name, count=used)
+        raise coded(
+            InventoryError(
+                ngettext(
+                    "In „{name}“ ist noch ein Gegenstand. Ordne sie zuerst neu zu.",
+                    "In „{name}“ sind noch {count} Gegenstände. Ordne sie zuerst neu zu.",
+                    used,
+                ).format(name=category.name, count=used)
+            ),
+            "in_use",
         )
     # Imported here: sharing builds on this module
     from tutti.modules.inventar.sharing import revoke_grant
@@ -586,9 +605,12 @@ def _check_number(db: Session, group: Group, number: str, exclude: uuid.UUID | N
     if exclude is not None:
         query = query.where(InventoryItem.id != exclude)
     if db.scalar(query) is not None:
-        raise InventoryConflict(
-            _("Die Inventarnummer {number} ist schon vergeben.").format(number=checked),
-            field="number",
+        raise coded(
+            InventoryConflict(
+                _("Die Inventarnummer {number} ist schon vergeben.").format(number=checked),
+                field="number",
+            ),
+            "already_exists",
         )
     return checked
 
@@ -648,7 +670,7 @@ def _check_lists(
             field="purchase_shop", previous=item.purchase_shop, extend=extend_lists,
         )  # fmt: skip
     except ValueListError as error:
-        raise InventoryError(str(error), field=error.field) from None
+        raise passed_on(InventoryError(str(error), field=error.field), error) from None
     return maker, model, location, replace(values.purchase, purchase_shop=shop)
 
 
@@ -676,7 +698,7 @@ def _apply(
 ) -> None:
     """Checks the values and writes them into the item.
 
-    :param db: Database session.
+    :param db: Database session, the groups are locked (``events.lock_items``).
     :param group: The group of the item.
     :param area: The area of the item.
     :param item: The item, new or loaded.
@@ -685,8 +707,10 @@ def _apply(
         list, and maker, model, location and shop the lists of the group do not have (#490), to
         their lists instead of refusing them; for imports of existing lists.
     :raises InventoryError: for any value the inventory cannot take.
+    :raises InventoryConflict: for a taken number, or a category that would hide the item from a
+        partner group that has issued it (#1074).
     """
-    # Imported here: field_values and checks build on this module
+    # Imported here: field_values, checks and sharing build on this module
     from tutti.modules.inventar.checks import check_item_checks, learn_checks
     from tutti.modules.inventar.field_values import (
         DEFAULT_UNIT,
@@ -699,10 +723,8 @@ def _apply(
         options_of,
         with_unit,
     )
+    from tutti.modules.inventar.sharing import check_partner_loans
 
-    # Lock the group row first: two items created at the same time must not both get the
-    # next number (the change numbers lock the same row later in the flush anyway)
-    db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
     name = _text(values.name, "name", _("Die Bezeichnung"))
     if name is None:
         raise InventoryError(_("Die Bezeichnung fehlt."), field="name")
@@ -752,7 +774,15 @@ def _apply(
             field="note",
         )
 
+    check_days(InventoryError, item, last_checked_on=values.last_checked_on)
     maker, model, location, purchase = _check_lists(db, group, area, item, values, extend_lists)
+    try:
+        check_purchase_day(item, purchase)
+    except PurchaseError as error:
+        raise InventoryError(str(error), field=error.field) from None
+
+    if inspect(item).persistent and item.category_id != values.category_id:
+        check_partner_loans(db, [item.id], group.id, values.category_id)
 
     number = values.number or ""
     # Only a new item gets a number by itself; a changed one keeps the number on its label
@@ -819,6 +849,9 @@ def create_item(
         list of the category when it allows no other sizes (``details.size``).
     """
     found = item_type(area)
+    # Lock the group first: two items created at the same time must not both get the next number
+    # (the change numbers lock the same row later in the flush anyway)
+    lock_items(db, (), [group.id])
     item = InventoryItem(id=uuid.uuid4(), group_id=group.id, area=found.key)
     _apply(db, group, found, item, values, extend_lists)
     db.add(item)
@@ -845,13 +878,14 @@ def update_item(
     :raises InventoryError: for any value the inventory cannot take, for a quantity on an
         item of a set (#211, sets consist of single items) and for a quantity below the units
         that are out (#483; lost units are written off on their loan instead).
+    :raises InventoryConflict: for a category that would hide the item from a partner group that
+        still has it issued (#1074).
     """
     group = db.get(Group, item.group_id)
     assert group is not None
-    if values.quantity != item.quantity or values.quantity != 1:
-        # Group first, then the item: the order of sets.py and of issue_loan (#483), so a change
-        # of the quantity and a loan or a set change of the same item cannot deadlock
-        db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    # Group first, then the item: the order of sets.py and of issue_loan (#483), so a change of the
+    # quantity and a loan or a set change of the same item cannot deadlock
+    lock_items(db, [item.id], [group.id])
     if values.quantity < item.quantity:
         # The lock issue_loan takes on a stock, so no unit goes out while the stock shrinks
         db.execute(select(InventoryItem.id).where(InventoryItem.id == item.id).with_for_update())
@@ -883,6 +917,33 @@ def update_item(
     return item
 
 
+def _require_returned(db: Session, item: InventoryItem, message: str) -> None:
+    """Refuses a step that would take away the proof who has an issued item (#1073).
+
+    The item is locked first, its group before it like everywhere in the inventory: an issue at
+    the same time, also by a partner group, either is seen here or waits and finds the item gone.
+
+    :param db: Database session, the lock holds until the commit.
+    :param item: The item.
+    :param message: Translated message for an item that is issued.
+    :raises InventoryConflict: while any group has the item or a part of the stock issued, or
+        when the item was deleted in the meantime.
+    """
+    lock_items(db, [item.id])
+    if (
+        db.scalar(select(InventoryItem.id).where(InventoryItem.id == item.id).with_for_update())
+        is None
+    ):
+        raise coded(InventoryConflict(_("Den Gegenstand gibt es nicht mehr.")), "already_done")
+    open_loan = db.scalar(
+        select(Loan.id)
+        .where(Loan.kind == ITEM_LOAN_KIND, Loan.object_id == item.id, Loan.returned_on.is_(None))
+        .limit(1)
+    )
+    if open_loan is not None:
+        raise coded(InventoryConflict(message), "already_lent")
+
+
 def retire_item(
     db: Session, item: InventoryItem, on: date, reason: str | None, *, counted: bool = True
 ) -> InventoryItem:
@@ -899,25 +960,79 @@ def retire_item(
         ``InventoryConflict`` while it is issued (retiring removes the names of recipients, the
         open loan would no longer say who has it).
     """
-    if item.retired_on is not None:
-        raise InventoryError(_("Der Gegenstand ist schon ausgesondert."))
-    open_loan = db.scalar(
-        select(Loan.id).where(
-            Loan.kind == ITEM_LOAN_KIND, Loan.object_id == item.id, Loan.returned_on.is_(None)
+    for problem in retire_items(db, [item], on, reason, counted=counted).values():
+        raise problem
+    return item
+
+
+def retire_items(
+    db: Session,
+    items: Collection[InventoryItem],
+    on: date,
+    reason: str | None,
+    *,
+    counted: bool = True,
+) -> dict[uuid.UUID, InventoryError]:
+    """Retires many items at once, with the same number of statements for any number (#1076).
+
+    :param db: Database session, the caller commits.
+    :param items: The items.
+    :param on: Day of retiring.
+    :param reason: Why, the same for all.
+    :param counted: Count them in the statistics, see ``retire_item``.
+    :return: Why an item could not be retired, by its id; the others are.
+    :raises InventoryError: when the reason is too long or the day has a year that cannot be meant.
+    """
+    check_days(InventoryError, retired_on=on)
+    ids = [item.id for item in items]
+    # Groups first, then the items, both in the order of their ids like everywhere: an issue at
+    # the same time either is seen here or waits and finds the item gone (#1073)
+    lock_items(db, ids)
+    # Read under the lock: of two requests at once the second must not overwrite day and reason
+    rows = db.execute(
+        select(InventoryItem.id, InventoryItem.retired_on)
+        .where(InventoryItem.id.in_(ids))
+        .order_by(InventoryItem.id)
+        .with_for_update()
+    )
+    retired_on = {item_id: day for item_id, day in rows}
+    issued = set(
+        db.scalars(
+            select(Loan.object_id).where(
+                Loan.kind == ITEM_LOAN_KIND, Loan.object_id.in_(ids), Loan.returned_on.is_(None)
+            )
         )
     )
-    if open_loan is not None:
-        raise InventoryConflict(
-            _("Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück.")
-        )
-    item.retired_on = on
-    item.retired_reason = _text(reason, "retired_reason", _("Der Grund"))
+    problems: dict[uuid.UUID, InventoryError] = {}
+    retired: Counter[uuid.UUID] = Counter()
+    text = _text(reason, "retired_reason", _("Der Grund"))
+    for item in items:
+        if item.id not in retired_on:
+            problems[item.id] = coded(
+                InventoryConflict(_("Den Gegenstand gibt es nicht mehr.")), "already_done"
+            )
+        elif item.id in issued:
+            problems[item.id] = coded(
+                InventoryConflict(
+                    _("Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück.")
+                ),
+                "already_lent",
+            )
+        elif retired_on[item.id] is not None:
+            problems[item.id] = coded(
+                InventoryError(_("Der Gegenstand ist schon ausgesondert.")), "already_done"
+            )
+        else:
+            item.retired_on = on
+            item.retired_reason = text
+            retired[item.group_id] += 1
     db.flush()
     if counted:
-        group = db.get(Group, item.group_id)
-        assert group is not None
-        bump(db, group.account_id, group.id, RETIRED_METRIC)
-    return item
+        for group_id, amount in sorted(retired.items()):
+            group = db.get(Group, group_id)
+            assert group is not None
+            bump(db, group.account_id, group.id, RETIRED_METRIC, amount)
+    return problems
 
 
 def restore_item(db: Session, item: InventoryItem) -> InventoryItem:
@@ -931,7 +1046,7 @@ def restore_item(db: Session, item: InventoryItem) -> InventoryItem:
     :raises InventoryError: when it is not retired.
     """
     if item.retired_on is None:
-        raise InventoryError(_("Der Gegenstand ist nicht ausgesondert."))
+        raise coded(InventoryError(_("Der Gegenstand ist nicht ausgesondert.")), "already_done")
     item.retired_on = None
     item.retired_reason = None
     db.flush()
@@ -948,8 +1063,13 @@ def delete_item(db: Session, item: InventoryItem, store: FileStore | None = None
     :param db: Database session, the caller commits.
     :param item: The item.
     :param store: File store with its attachments; may be left out for an item without any.
+    :raises InventoryConflict: while the item is issued, also by a group it is shared with: the
+        loan goes with the item, nobody would know who has it (#1073).
     :raises ValueError: When the item has attachments and no store is given.
     """
+    _require_returned(
+        db, item, _("Der Gegenstand ist ausgegeben. Nimm ihn vor dem Löschen zurück.")
+    )
     if store is None:
         if has_attachments(db, [item.id]):
             raise ValueError("delete_item needs the file store for the attachments")

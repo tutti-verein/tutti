@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from tests.factories import add_member, list_values, make_group, make_inventory_item, make_user
 from tests.helpers import log_in
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.loans.service import record_loan
 from tutti.models import (
@@ -478,6 +479,33 @@ def test_retire_refuses_a_day_in_the_future(
     # The error page sends modal-retry.js back to the dialog, the message goes to the field (#790)
     assert "data-nw-form-error=" in response.text
     assert 'data-field="retired_on"' in response.text
+
+
+@pytest.mark.parametrize("text", ["bald", "2026-02-30", " 2026-01-02"])
+def test_retire_refuses_what_is_no_day(
+    client: TestClient, db_session: Session, group: Group, keeper: User, text: str
+) -> None:
+    """The message stands at the field of the dialog, the item stays."""
+    item = make_inventory_item(db_session, group, "Tuba")
+
+    response = client.post(f"{LIST}/{item.id}/retire", data={"retired_on": text})
+
+    assert response.status_code == 400
+    assert "Bitte ein gültiges Datum eingeben." in response.text
+    assert 'data-field="retired_on"' in response.text
+    db_session.refresh(item)
+    assert item.retired_on is None
+
+
+def test_retire_takes_the_day_and_today_for_an_empty_field(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The day of the dialog counts, a field with nothing but spaces means today."""
+    for text, day in (("2026-01-02", date(2026, 1, 2)), ("  ", today())):
+        item = make_inventory_item(db_session, group, f"Tuba {day}")
+        client.post(f"{LIST}/{item.id}/retire", data={"retired_on": text})
+        db_session.refresh(item)
+        assert item.retired_on == day
 
 
 def test_detail_offers_the_retire_dialog_with_the_write_permission(

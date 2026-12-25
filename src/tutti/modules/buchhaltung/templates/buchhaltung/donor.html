@@ -1,0 +1,60 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A donor (#700; donor_page in donor_routes.py): address, donations and receipts. Receives ``row`` (donors.DonorRow),
+   ``donor``, ``gifts`` (donations.DonationPage), ``receipts``, ``open_years`` (years with something to confirm),
+   ``address_missing``, ``problems`` (why the club may not issue receipts), ``path``, ``base``, ``can_write`` and
+   ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_donation_macros.html" import setup_problems, gift_list, receipt_list with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block content %}
+{% set own = path ~ "/" ~ donor.id %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Spender") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ donor.name }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ donor.name }}</h1>
+    <p>{% if row.donations %}{{ ngettext("%(num)s Spende", "%(num)s Spenden", row.donations) }} · {{ row.total|money_grouped }}{% else %}{{ _("noch keine Spende") }}{% endif %}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    {% if not row.donations and not receipts %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#donor-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ own }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% if open_years and not problems %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#donor-issue"><i class="bi bi-file-earmark-check" aria-hidden="true"></i> {{ _("Bestätigung ausstellen") }}</button>{% endif %}
+    <a class="btn btn-primary" href="{{ base }}/donations/new?donor={{ donor.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Spende eintragen") }}</a>
+  </div>
+  {% endif %}
+</div>
+{% if address_missing %}<div class="alert alert-warning" role="status"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ _("Die Anschrift ist nicht vollständig, so lässt sich keine Bestätigung ausstellen.") }}{% if donor.person_id %} {{ _("Sie kommt aus der Mitgliederkartei, ergänze sie dort.") }}{% endif %}</div>{% endif %}
+{% if open_years %}{{ setup_problems(problems) }}{% endif %}
+<dl class="nw-facts">
+  <div class="nw-facts-wide"><dt>{{ _("Anschrift") }}</dt><dd>{% if donor.street or donor.city %}{{ [donor.street, (donor.postal_code ~ " " ~ donor.city)|trim, donor.country]|select|join(", ") }}{% else %}–{% endif %}</dd></div>
+  <div><dt>{{ _("E-Mail") }}</dt><dd>{% if donor.email %}<a href="mailto:{{ donor.email }}">{{ donor.email }}</a>{% else %}–{% endif %}</dd></div>
+  {% if donor.person_id %}<div><dt>{{ _("Mitgliederkartei") }}</dt><dd>{{ _("Name und Anschrift kommen von dort.") }}</dd></div>{% endif %}
+</dl>
+{% if gifts.rows %}
+<section class="nw-section" aria-labelledby="gifts-heading">
+  <h2 id="gifts-heading">{{ _("Spenden") }}</h2>
+  {{ gift_list(gifts.rows, with_donor=false) }}
+  {% if gifts.pages > 1 %}<p class="nw-muted">{{ _("Hier stehen die neuesten %(count)s.", count=gifts.rows|length) }}</p>{% endif %}
+</section>
+{% endif %}
+{% if receipts %}
+<section class="nw-section" aria-labelledby="receipts-heading">
+  <h2 id="receipts-heading">{{ _("Bestätigungen") }}</h2>
+  {{ receipt_list(receipts) }}
+</section>
+{% endif %}
+{% if can_write and open_years and not problems %}
+{% call dialog("donor-issue", _("Bestätigung ausstellen"), _("Ausstellen"), action=base ~ "/donation-receipts") %}
+<input type="hidden" name="donor_id" value="{{ donor.id }}">
+<p>{{ _("Mehrere Geldspenden eines Jahres kommen auf eine Sammelbestätigung, jede Sachspende bekommt ihre eigene.") }}</p>
+<label class="form-label" for="issue-year">{{ _("Spenden aus dem Jahr") }}</label>
+<select class="form-select" id="issue-year" name="year">{% for year in open_years %}<option value="{{ year }}">{{ year }}</option>{% endfor %}</select>
+{% endcall %}
+{% endif %}
+{% if can_write and not row.donations and not receipts %}
+{% call dialog("donor-delete", _("Spender löschen"), _("Löschen"), action=own ~ "/delete", danger=true) %}
+<input type="hidden" name="version" value="{{ donor.change_seq }}">
+<p class="mb-0">{{ _("%(name)s wird aus der Liste gelöscht.", name=donor.name) }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -78,7 +78,7 @@ def test_add_and_delete_a_section(
     assert "422" in error_text(nothing)
     assert dry_delete["would_delete"]["name"] == "Verschiedenes" and still == added
     assert removed == before
-    assert "422" in error_text(refused) and "404" in error_text(unknown)
+    assert "409" in error_text(refused) and "404" in error_text(unknown)
 
 
 def test_sections_of_closed_minutes_are_refused_in_the_dry_run(

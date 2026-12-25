@@ -3,10 +3,10 @@
    index or a name, sort, number, hint and "unsicher". Context: project, category, entry, choices, values, errors,
    category_url, org_base and the labels. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Zusage ändern") %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {{ back_link(category_url, category.name) }}
 <div class="nw-page-head">
   <div>
@@ -14,8 +14,10 @@
     <p>{{ project.name }} · {{ category.name }} · {{ entry.name }}</p>
   </div>
 </div>
-<form class="nw-card" method="post" action="{{ org_base }}/bring-pledges/{{ entry.pledge.id }}">
+{{ refusals(errors, besides=("form",)) }}
+<form class="nw-card" method="post" action="{{ org_base }}/bring-pledges/{{ entry.pledge.id }}" data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% include "organisation/_seen.html" %}
   {% with prefix="" %}{% include "organisation/_bring_pledge_fields.html" %}{% endwith %}
   <div class="nw-actions mt-3">
     <a class="btn btn-outline-secondary" href="{{ category_url }}">{{ _("Abbrechen") }}</a>

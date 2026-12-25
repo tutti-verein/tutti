@@ -2,6 +2,7 @@
 {# One setlist in display mode. Changes only happen in the edit mode (setlists/edit.html);
    rarely used actions sit in the menu "Weitere Aktionen". Played setlists show their snapshot. #}
 {% extends "group_base.html" %}
+{% set page_title = setlist.name %}
 {% from "_back.html" import back_link %}
 {% from "setlists/_recordings.html" import recordings_section, recordings_modal with context %}
 {% block content %}
@@ -85,7 +86,7 @@
 {# Only events have recordings, not repertoire folders #}
 {% if not is_repertoire %}
 {{ recordings_section(ctx, setlist, editor) }}
-{% if editor %}{{ recordings_modal(ctx, setlist, max_recordings) }}{% endif %}
+{% if editor %}{{ recordings_modal(ctx, setlist, max_recordings, version) }}{% endif %}
 {% endif %}
 {% if editor %}{% include "setlists/_template_modals.html" %}{% endif %}
 
@@ -98,7 +99,7 @@
     <p class="nw-share"><code>{{ request.app.state.settings.base_url.rstrip("/") }}/s/{{ setlist.share_token }}</code></p>
     {% if setlist.recordings %}<p class="nw-muted">{% if setlist.share_show_recordings %}<i class="bi bi-play-circle" aria-hidden="true"></i> {{ _("Die öffentliche Seite zeigt die Aufnahmen.") }}{% else %}{{ _("Die öffentliche Seite zeigt die Aufnahmen nicht.") }}{% endif %}</p>{% endif %}
     {% if setlist.share_expires_at %}<p class="nw-muted">{{ _("Gültig bis %(date)s", date=setlist.share_expires_at|date_de) }}</p>{% endif %}
-    <form method="post" action="{{ base_url }}/share/revoke">
+    <form method="post" action="{{ base_url }}/share/revoke" data-confirm="{{ _("Link widerrufen? Wer ihn hat, sieht die Seite dann nicht mehr.") }}">
       {% include "_csrf.html" %}
       <div class="nw-actions">
         <button class="btn btn-outline-danger">{{ _("Link widerrufen") }}</button>

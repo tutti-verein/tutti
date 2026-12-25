@@ -3,8 +3,8 @@
 
 Closing the minutes freezes what came from living objects, as a played setlist keeps its list as
 it was: attendance, the state of tasks, the postponed and wished topics of the topic store, the
-appointments and birthdays the minutes show, the state of the objects items link to, and the items,
-decisions and tasks of the meeting themselves (so a signature covers the text as it was, and a
+appointments the minutes show, the state of the objects items link to, and the items, decisions and
+tasks of the meeting themselves (so a signature covers the text as it was, and a
 change after reopening changes the checksum).
 ``snapshot_checksum`` is the SHA-256 of the canonical JSON of the snapshot; a signature (#756)
 stores it. Entries of confidential items carry ``"confidential": true`` so
@@ -13,11 +13,13 @@ stores it. Entries of confidential items carry ``"confidential": true`` so
 
 import hashlib
 import json
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import false, func, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
+from tutti.clock import end_of_day, today
 from tutti.history.service import jsonable
 from tutti.models import (
     CommitteeAppointment,
@@ -81,8 +83,8 @@ def build_snapshot(db: Session, meeting: CommitteeMeeting) -> dict[str, Any]:
     """Collects what the minutes take from living objects, in a fixed order, JSON-compatible.
 
     :param db: Database session.
-    :param meeting: The meeting being closed.
-    :return: The snapshot to store in ``CommitteeMeeting.snapshot``. Taken-over minutes (#603)
+    :param meeting: The meeting, open or being closed (``closing_snapshot``).
+    :return: The contents of the minutes as they are now. Taken-over minutes (#603)
         hold no appointments, birthdays, tasks of other meetings or topic lists of today: those
         are living objects of a later time.
     """
@@ -142,6 +144,20 @@ def build_snapshot(db: Session, meeting: CommitteeMeeting) -> dict[str, Any]:
         "deferred_topics": [] if meeting.imported else _topics(db, meeting, TopicStatus.DEFERRED),
         "wanted_topics": [] if meeting.imported else _topics(db, meeting, TopicStatus.REQUESTED),
     }
+
+
+def closing_snapshot(db: Session, meeting: CommitteeMeeting) -> dict[str, Any]:
+    """Collects what the minutes keep when they are closed: ``build_snapshot`` without birthdays.
+
+    Birthdays are a reminder for the meeting and data of third persons that are deleted a year
+    after their day (``birthdays.purge_old_birthdays``); closed minutes would keep them for good
+    (#1112). The key stays, so the layout is the same; minutes closed before keep what they hold.
+
+    :param db: Database session.
+    :param meeting: The meeting being closed.
+    :return: The snapshot to store in ``CommitteeMeeting.snapshot``, ``birthdays`` empty.
+    """
+    return {**build_snapshot(db, meeting), "birthdays": []}
 
 
 def _rules_entry(meeting: CommitteeMeeting) -> dict[str, Any]:
@@ -278,22 +294,51 @@ def _items(db: Session, meeting: CommitteeMeeting) -> list[dict[str, Any]]:
     ]
 
 
+def _next_meeting_starts(db: Session, meeting: CommitteeMeeting) -> datetime:
+    """Finds the moment from which new topics belong to a later meeting.
+
+    :param db: Database session.
+    :param meeting: The meeting.
+    :return: Start of the day of the next meeting that took place, the end of today without one.
+    """
+    following = db.scalar(
+        select(func.min(CommitteeMeeting.day)).where(
+            CommitteeMeeting.group_id == meeting.group_id,
+            CommitteeMeeting.day > meeting.day,
+            CommitteeMeeting.day <= today(),
+            CommitteeMeeting.status != MeetingStatus.CANCELLED,
+        )
+    )
+    return end_of_day(following - timedelta(days=1) if following is not None else today())
+
+
 def _topics(db: Session, meeting: CommitteeMeeting, status: TopicStatus) -> list[dict[str, Any]]:
     """Lists the topics of the topic store in a status, for the end of the minutes (#598).
 
     ``deferred`` is the section "Zurückgestellt", ``requested`` "Gewünschte Themen". Both are the
     state of the store when the minutes were closed; the topics of other meetings' agendas
-    (``scheduled``) and finished ones are not part of it.
+    (``scheduled``) and finished ones are not part of it. A topic written down after the next
+    meeting belongs to the minutes of that one; until then it may still come out of this meeting.
 
     :param db: Database session.
     :param meeting: The meeting.
     :param status: ``deferred`` or ``requested``.
     :return: Topics, the longest waiting first (wished days first for ``requested``).
     """
+    # Closing late creates the topics of the postponed items only now
+    own = CommitteeTopic.id.in_(
+        select(CommitteeItem.topic_id)
+        .join(CommitteeSection, CommitteeSection.id == CommitteeItem.section_id)
+        .where(CommitteeSection.meeting_id == meeting.id, CommitteeItem.topic_id.is_not(None))
+    )
     rows = db.execute(
         select(CommitteeTopic, CommitteeRubric.name)
         .outerjoin(CommitteeRubric, CommitteeRubric.id == CommitteeTopic.rubric_id)
-        .where(CommitteeTopic.group_id == meeting.group_id, CommitteeTopic.status == status)
+        .where(
+            CommitteeTopic.group_id == meeting.group_id,
+            CommitteeTopic.status == status,
+            or_(CommitteeTopic.created_at < _next_meeting_starts(db, meeting), own),
+        )
         .order_by(
             CommitteeTopic.wanted_for.is_(None),
             CommitteeTopic.wanted_for,
@@ -389,6 +434,8 @@ def _decisions(
 def _tasks(db: Session, meeting: CommitteeMeeting, confidential_ids: set) -> list[dict[str, Any]]:
     """Lists the tasks of the meeting and the tasks still open from earlier ones, as they stand.
 
+    Minutes closed late, or opened again after months, keep out the tasks of later meetings.
+
     :param db: Database session.
     :param meeting: The meeting.
     :param confidential_ids: Ids of the confidential items of the meeting.
@@ -396,7 +443,16 @@ def _tasks(db: Session, meeting: CommitteeMeeting, confidential_ids: set) -> lis
         list only their own tasks.
     """
     active = (CommitteeTaskStatus.OPEN, CommitteeTaskStatus.IN_PROGRESS)
-    earlier = (CommitteeTask.meeting_id != meeting.id) & CommitteeTask.status.in_(active)
+    earlier = and_(
+        CommitteeTask.meeting_id != meeting.id,
+        CommitteeTask.status.in_(active),
+        # As ``tasks.open_from_earlier`` shows them while the minutes are open
+        CommitteeTask.meeting_id.in_(
+            select(CommitteeMeeting.id).where(
+                CommitteeMeeting.group_id == meeting.group_id, CommitteeMeeting.day <= meeting.day
+            )
+        ),
+    )
     rows = db.execute(
         select(CommitteeTask, func.coalesce(CommitteeItem.confidential, False))
         .outerjoin(CommitteeItem, CommitteeItem.id == CommitteeTask.item_id)
@@ -517,8 +573,9 @@ def block_content(
 
     :param db: Database session.
     :param meeting: The meeting.
-    :return: Appointments and birthdays as entries; a closed meeting shows what it showed when it
-        was closed, whatever happened to the objects since.
+    :return: Appointments and birthdays as entries; a closed meeting shows what its snapshot
+        holds, whatever happened to the objects since (birthdays only in minutes closed before
+        #1112).
     """
     if meeting.status in (MeetingStatus.SIGNING, MeetingStatus.FINAL) and meeting.snapshot:
         return (

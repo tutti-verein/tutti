@@ -17,16 +17,16 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from tutti.access import GroupAccess
+from tutti.clock import today
 from tutti.db import DbSession
+from tutti.forms import day_or_none
 from tutti.modules.ausschuss.access import TEMPLATES
+from tutti.modules.ausschuss.history_text import APPOINTMENT_LABELS, SEAT_KIND_LABELS
 from tutti.modules.ausschuss.office_views import (
-    APPOINTMENT_LABELS,
     INTERIM_KINDS,
-    KIND_LABELS,
     chronicle_groups,
     elections_view,
     members_in_chronicle,
-    parse_cutoff,
 )
 from tutti.modules.ausschuss.offices import (
     CutoffSource,
@@ -35,7 +35,7 @@ from tutti.modules.ausschuss.offices import (
     office_history,
     offices_of,
 )
-from tutti.modules.ausschuss.seats import is_current
+from tutti.modules.ausschuss.seats import holds_on
 from tutti.modules.ausschuss.setup_forms import committee_path
 from tutti.templating import templates
 
@@ -58,7 +58,7 @@ def elections_page(
         setting, else a year from today.
     :return: Rendered page.
     """
-    due = elections_due(db, ctx.group, parse_cutoff(cutoff))
+    due = elections_due(db, ctx.group, day_or_none(cutoff.strip()))
     shared = getattr(request.app.state, "shared", None)
     return templates.TemplateResponse(
         request,
@@ -69,7 +69,7 @@ def elections_page(
             "view": elections_view(db, due),
             "from_setting": due.source is CutoffSource.SETTING,
             "from_default": due.source is CutoffSource.DEFAULT,
-            "kind_labels": KIND_LABELS,
+            "kind_labels": SEAT_KIND_LABELS,
             "interim_kinds": INTERIM_KINDS,
             "hints": office_hints(db, ctx.group, shared, with_roles=False),
             "can_setup": ctx.can(TEMPLATES),
@@ -111,10 +111,10 @@ def office_history_page(
             "office_filter": _known_id(office),
             "person_filter": _known_id(person),
             "total": len(everyone),
-            "kind_labels": KIND_LABELS,
+            "kind_labels": SEAT_KIND_LABELS,
             "appointment_labels": APPOINTMENT_LABELS,
             "interim_kinds": INTERIM_KINDS,
-            "is_current": is_current,
+            "in_office": {entry.seat.id for entry in entries if holds_on(entry.seat, today())},
         },
     )
 

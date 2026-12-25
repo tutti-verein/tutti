@@ -5,8 +5,9 @@ Areas, functions and other statuses end the day before, planned ones go, the acc
 revoked, the memberships follow, and the person leaves the standard lists. All people are invented.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,17 +19,25 @@ from tests.register_link_helpers import (
     make_person,
     membership_of,
 )
+from tutti.access import GroupContext
+from tutti.clock import today
 from tutti.models import (
+    Group,
     RegisterAccessLink,
     RegisterAreaPeriod,
+    RegisterPerson,
     RegisterStatusPeriod,
     RegisterValue,
     Role,
+    User,
     ValueKind,
 )
-from tutti.modules.mitglieder import access_links, periods
+from tutti.modules.mitglieder import access_links, erasure, periods
 from tutti.modules.mitglieder.membership_sync import sync_person
-from tutti.modules.mitglieder.people import PeopleFilter, list_people
+from tutti.modules.mitglieder.people import PeopleFilter, RegisterPersonError, list_people
+from tutti.modules.mitglieder.register import default_meaning
+from tutti.modules.mitglieder.stats import counts
+from tutti.modules.mitglieder.values import update_value
 
 EXIT = date(2026, 12, 1)
 
@@ -49,7 +58,12 @@ def status_value(db: Session, account_id, name: str) -> RegisterValue:
         )
     )
     if found is None:
-        found = RegisterValue(account_id=account_id, kind=ValueKind.STATUS, name=name)
+        found = RegisterValue(
+            account_id=account_id,
+            kind=ValueKind.STATUS,
+            name=name,
+            meaning=default_meaning(ValueKind.STATUS, name),
+        )
         db.add(found)
         db.flush()
     return found
@@ -190,3 +204,132 @@ def test_future_exit_keeps_the_link_and_deceased_ends_too(db_session: Session) -
     assert area.valid_to == date(2026, 11, 30)
     db_session.refresh(link)
     assert link.revoked_at is not None
+
+
+def club_member(db: Session) -> tuple[Group, GroupContext, User, RegisterPerson]:
+    """Creates a person with a login who was a member before and came back in 2005.
+
+    :param db: Database session, committed at the end.
+    :return: The group, the context of the keeper, the user and the person.
+    """
+    (group,) = make_club(db, "beispiel")
+    ctx = keeper_context(db, group)
+    user = make_user(db, "Erika Muster")
+    person = make_person(db, group.account, "1", user=user)
+    active = status_value(db, group.account_id, "Aktiv")
+    for start, end in ((date(1990, 1, 1), date(1999, 12, 31)), (date(2005, 1, 1), None)):
+        periods.add_period(
+            db, ctx, person, "status", ref_id=active.id, valid_from=start, valid_to=end
+        )
+    give_area(db, person, group, date(2005, 3, 1))
+    sync_person(db, person)
+    db.commit()
+    return group, ctx, user, person
+
+
+def rows_of(db: Session) -> set[tuple[object, date | None, date | None]]:
+    """Reads every status and area of the test.
+
+    :param db: Database session.
+    :return: Value and days of each.
+    """
+    db.expire_all()
+    return {
+        (row.value_id, row.valid_from, row.valid_to)
+        for model in (RegisterStatusPeriod, RegisterAreaPeriod)
+        for row in db.scalars(select(model))
+    }
+
+
+def test_a_late_exit_never_deletes_what_began_already(db_session: Session) -> None:
+    """Every way to enter it is refused with the day that fits; the bulk action skips (#1049)."""
+    group, ctx, user, person = club_member(db_session)
+    left = status_value(db_session, group.account_id, "Ausgetreten")
+    db_session.commit()
+    before = rows_of(db_session)
+    late = date(2000, 1, 1)
+    first = db_session.scalars(
+        select(RegisterStatusPeriod).where(RegisterStatusPeriod.valid_from == date(1990, 1, 1))
+    ).one()
+
+    def add(day: date, end: date | None = None) -> None:
+        """Adds the leaving."""
+        periods.add_period(
+            db_session, ctx, person, "status", ref_id=left.id, valid_from=day, valid_to=end
+        )
+
+    def switch() -> None:
+        """Switches to the leaving, whose dialog has no end."""
+        periods.switch_period(db_session, ctx, person, "status", ref_id=left.id, on=late)
+
+    def change() -> None:
+        """Turns an old status into the leaving."""
+        changes = {"ref_id": left.id, "valid_to": None}
+        periods.update_period(db_session, ctx, person, "status", first, changes)
+
+    for attempt, field, text in (
+        (lambda: add(late), "valid_to", "31.12.2004"),
+        (switch, "on", "31.12.2004"),
+        (change, "valid_to", "31.12.2004"),
+        # The wrong year hits the very day of the entry
+        (lambda: add(date(2005, 1, 1)), "valid_to", "am selben Tag"),
+        # Over already, but the area runs on without a break
+        (lambda: add(date(2010, 1, 1), date(2012, 12, 31)), "valid_to", "01.01.2013"),
+    ):
+        with pytest.raises(RegisterPersonError) as error:
+            attempt()
+        assert (error.value.status, error.value.field) == (409, field)
+        assert text in str(error.value)
+        db_session.rollback()
+        assert rows_of(db_session) == before
+    result = periods.bulk_assign(db_session, ctx, [person.id], "status", left.id, late)[0]
+    assert not result.ok and "Bis" in (result.reason or "")
+    assert rows_of(db_session) == before
+
+    # With the end the message names it goes in and leaves the time after it alone
+    add(late, date(2004, 12, 31))
+    db_session.commit()
+    assert rows_of(db_session) == before | {(left.id, late, date(2004, 12, 31))}
+    assert membership_of(db_session, group, user) is not None
+
+
+def test_an_exit_today_still_ends_what_begins_today(db_session: Session) -> None:
+    """Nothing is lost there: what began today has not run for a day; a plan goes too."""
+    group, ctx, user, person = club_member(db_session)
+    for start in (today(), today() + timedelta(days=30)):
+        give_area(db_session, person, group, start)
+    left = status_value(db_session, group.account_id, "Ausgetreten")
+    periods.add_period(db_session, ctx, person, "status", ref_id=left.id, valid_from=today())
+    db_session.commit()
+    areas = db_session.scalars(select(RegisterAreaPeriod)).all()
+    assert [(row.valid_from, row.valid_to) for row in areas] == [
+        (date(2005, 3, 1), today() - timedelta(days=1))
+    ]
+    assert membership_of(db_session, group, user) is None
+
+
+def test_a_renamed_status_still_ends_everything(db_session: Session) -> None:
+    """The club calls "Ausgetreten" something else: leaving, retention and figures stay (#1066)."""
+    (group,) = make_club(db_session, "beispiel")
+    ctx = keeper_context(db_session, group)
+    person = make_person(db_session, group.account, "1")
+    area = give_area(db_session, person, group, date(2010, 1, 1))
+    active = status_value(db_session, group.account_id, "Aktiv")
+    gone = status_value(db_session, group.account_id, "Ausgetreten")
+    update_value(db_session, active, {"name": "Musikant(in)"})
+    update_value(db_session, gone, {"name": "Austritt"})
+    for value, start in ((active, date(2010, 1, 1)), (gone, date(2020, 1, 1))):
+        periods.add_period(db_session, ctx, person, "status", ref_id=value.id, valid_from=start)
+    stays = make_person(db_session, group.account, "2")
+    periods.add_period(
+        db_session, ctx, stays, "status", ref_id=active.id, valid_from=date(2015, 1, 1)
+    )
+    db_session.commit()
+
+    assert area.valid_to == date(2019, 12, 31)
+    due = erasure.due_people(db_session, group.account_id, today())
+    assert [(entry.person.id, entry.status) for entry in due] == [(person.id, "Austritt")]
+    figures = counts(db_session, group)
+    assert (figures["mitglieder.members"], figures["mitglieder.active"]) == (1, 1)
+    shown = list_people(db_session, group.account_id, PeopleFilter())
+    assert [row.person.id for row in shown.rows] == [stays.id]

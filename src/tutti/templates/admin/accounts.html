@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Account list of the app administration with the form for a new account and the import. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Konten") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -10,7 +11,7 @@
   </div>
   <a class="btn btn-outline-secondary" href="/admin/accounts/import"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> {{ _("Export importieren") }}</a>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 <ul class="nw-list">
   {% for account in accounts %}
   <li class="nw-row">
@@ -21,15 +22,17 @@
   </li>
   {% endfor %}
 </ul>
-<form method="post" action="/admin/accounts" class="nw-card nw-inline nw-section">
+<form method="post" action="/admin/accounts" class="nw-card nw-inline nw-section" data-nw-no-retry>
   {% include "_csrf.html" %}
   <div class="nw-grow">
     <label class="form-label" for="account-name">{{ _("Name des neuen Kontos") }}</label>
-    <input class="form-control" id="account-name" name="name" maxlength="80" required>
+    <input {{ field_attrs(errors, "name") }} id="account-name" name="name" value="{{ typed.name }}" maxlength="80" required>
+    {{ field_error(errors, "name") }}
   </div>
   <div class="nw-grow">
     <label class="form-label" for="owner-email">{{ _("E-Mail des ersten Besitzers") }}</label>
-    <input class="form-control" id="owner-email" name="owner_email" type="email" required>
+    <input {{ field_attrs(errors, "owner_email") }} id="owner-email" name="owner_email" type="email" value="{{ typed.owner_email }}" required>
+    {{ field_error(errors, "owner_email") }}
   </div>
   <button class="btn btn-primary align-self-end"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Konto anlegen") }}</button>
 </form>

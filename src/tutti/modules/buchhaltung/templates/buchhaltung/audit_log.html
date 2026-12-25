@@ -1,0 +1,55 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The audit log of the books (#695; log_page in locking_routes.py). Receives ``log`` (audit.LogPage), ``linked`` (ids of
+   entries that still exist), ``actions`` (names of the actions), ``kinds`` (HistoryKind by kind of the object),
+   ``notices`` (names of the notices of the tax office), ``base`` and ``books``. #}
+{% extends "group_base.html" %}
+{% set page_title = pgettext("accounting", "Protokoll") %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% macro value_of(field, value, kind) -%}
+{% if value is boolean %}{{ _("Ja") if value else _("Nein") }}{% elif field == "notice_kind" and value is string %}{{ notices.get(value, value)|history_value }}{% else %}{{ value|history_value(field in kind.amounts) }}{% endif %}
+{%- endmacro %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}">{{ _("Festschreiben") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ pgettext("accounting", "Protokoll") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ pgettext("accounting", "Protokoll") }}</h1>
+    <p>{{ _("Jede Änderung an gebuchten Buchungen. Zeilen kommen nur dazu, keine lässt sich ändern oder löschen.") }}</p>
+  </div>
+</div>
+<ul class="nw-list">
+  {% for row in log.rows %}
+  {% set data = row.data %}
+  <li class="nw-note">
+    <div class="nw-note-head">
+      <strong>{{ actions.get(row.action, row.action) }}{% if row.action == "period_locked" %}: {{ data.starts_on|history_value }} – {{ data.ends_on|history_value }}{% elif row.label %}: {% if row.object_id in linked %}<a href="{{ books }}/entries/{{ row.object_id }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}{% endif %}</strong>
+      <small>{{ _("Zeile %(number)s", number=row.seq) }} · {{ row.occurred_at|datetime_de }} · {{ row.actor_name or _("System") }}</small>
+    </div>
+    {% if data.changes %}
+    <ul class="nw-history-changes">
+      {% set kind = kinds[row.object_kind] %}
+      {% for field, values in data.changes.items() %}
+      <li>{{ kind.field_label(field) }}: {{ value_of(field, values[0], kind) }} → {{ value_of(field, values[1], kind) }}</li>
+      {% endfor %}
+    </ul>
+    {% elif row.action == "reversed" %}
+    <p>{{ _("Mit Belegnummer %(number)s", number=data.number) }}: {{ data.reason }}</p>
+    {% elif row.action == "period_locked" %}
+    <p>{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", data.entries) }}</p>
+    {% elif row.action == "year_closed" %}
+    <ul class="nw-history-changes">
+      {% for name, amount in data.balances.items() %}<li>{{ _("Endbestand %(name)s", name=name) }}: {{ amount|history_value(true) }}</li>{% endfor %}
+    </ul>
+    {% elif row.action == "year_deleted" %}
+    <p>{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", data.entries) }}, {{ ngettext("%(num)s Beleg", "%(num)s Belege", data.documents) }}</p>
+    {% elif row.action == "second_approval_changed" %}
+    <p>{{ _("Zweite Freigabe ab") }}: {{ data.old|history_value(true) if data.old else _("nie") }} → {{ data.new|history_value(true) if data.new else _("nie") }}</p>
+    {% elif row.action == "vat_status_changed" %}
+    <p>{{ _("Ab %(day)s", day=data.valid_from|history_value) }}: {{ vat_labels.get(data.old, "–") }} → {{ vat_labels.get(data.new, "–") }}</p>
+    {% endif %}
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Einträge.") }}</span></li>
+  {% endfor %}
+</ul>
+{{ pager(log, "") }}
+{% endblock %}

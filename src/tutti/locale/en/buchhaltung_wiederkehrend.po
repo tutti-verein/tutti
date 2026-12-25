@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the recurring bookings of the accounting (#1004).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Wiederkehrend"
+msgstr "Recurring"
+
+msgid "Wiederkehrende Buchungen"
+msgstr "Recurring bookings"
+
+msgid "Jeden Monat"
+msgstr "Every month"
+
+msgid "Alle drei Monate"
+msgstr "Every three months"
+
+msgid "Jedes halbe Jahr"
+msgstr "Every half year"
+
+msgid "Jedes Jahr"
+msgstr "Every year"
+
+msgid "Die wiederkehrende Buchung „%(name)s“ nutzt dieses Geldkonto noch."
+msgstr "The recurring booking \"%(name)s\" still uses this money account."
+
+msgid "Der nächste Termin liegt zu weit in der Zukunft."
+msgstr "The next date is too far in the future."
+
+msgid "Das Ende liegt vor dem ersten Termin."
+msgstr "The end is before the first date."
+
+msgid "Diese wiederkehrende Buchung ist beendet."
+msgstr "This recurring booking has ended."
+
+msgid "Der nächste Termin hat sich inzwischen geändert. Bitte lade die Seite neu."
+msgstr "The next date has changed in the meantime. Please reload the page."
+
+msgid "Der Termin wird ausgelassen."
+msgstr "The date is skipped."
+
+msgid "Wiederkehrende Buchung gelöscht."
+msgstr "Recurring booking deleted."
+
+msgid "Regelmäßig wiederholen"
+msgstr "Repeat regularly"
+
+msgid "Wiederkehrende Buchung"
+msgstr "Recurring booking"
+
+msgid "Miete, Versicherung, Lizenzen: Am Termin entsteht ein Entwurf, den du prüfst und buchst. Von selbst wird nie gebucht."
+msgstr "Rent, insurance, licences: on the date a draft is made, which you check and book. Nothing is ever booked by itself."
+
+msgid "Wiederkehrende Buchung anlegen"
+msgstr "Add recurring booking"
+
+msgid "pausiert"
+msgstr "paused"
+
+msgid "nächster Termin %(day)s"
+msgstr "next date %(day)s"
+
+msgid "bis %(day)s"
+msgstr "until %(day)s"
+
+msgid "Für den %(day)s konnte kein Entwurf entstehen."
+msgstr "No draft could be made for %(day)s."
+
+msgid "Nächsten Termin von %(name)s auslassen"
+msgstr "Skip the next date of %(name)s"
+
+msgid "Nächsten Termin auslassen"
+msgstr "Skip the next date"
+
+msgid "Du kannst auch eine vorhandene Buchung öffnen und „Regelmäßig wiederholen“ wählen."
+msgstr "You can also open an existing booking and choose \"Repeat regularly\"."
+
+msgid "Termin auslassen"
+msgstr "Skip date"
+
+msgid "Auslassen"
+msgstr "Skip"
+
+msgid "Für diesen Termin entsteht kein Entwurf, danach geht es wie gewohnt weiter."
+msgstr "No draft is made for this date, afterwards it goes on as usual."
+
+msgid "Wiederkehrende Buchung löschen"
+msgstr "Delete recurring booking"
+
+msgid "Diese wiederkehrende Buchung wirklich löschen? Entwürfe und Buchungen, die daraus entstanden sind, bleiben."
+msgstr "Really delete this recurring booking? Drafts and bookings made from it stay."
+
+msgid "Schon entstandene Entwürfe ändern sich nicht mit."
+msgstr "Drafts that were already made do not change."
+
+msgid "Wann"
+msgstr "When"
+
+msgid "Wie oft"
+msgstr "How often"
+
+msgid "Nächster Termin"
+msgstr "Next date"
+
+msgid "Letzter Tag (optional)"
+msgstr "Last day (optional)"
+
+msgid "Pausiert"
+msgstr "Paused"
+
+msgid "Solange entsteht kein Entwurf. Termine aus der Pause werden später nicht nachgeholt."
+msgstr "No drafts are made meanwhile. Dates that pass during the pause are not made up for later."
+
+msgid "Wiederkehrende Buchung bearbeiten"
+msgstr "Edit recurring booking"
+
+msgid "Kommt nie ein Beleg? Warum nicht"
+msgstr "Never a receipt? Why not"
+
+msgid "Leer lassen, wenn es zu jeder Zahlung eine Rechnung gibt. Du hängst sie dann an den Entwurf."
+msgstr "Leave empty when every payment has an invoice. You then attach it to the draft."
+
+msgid "Gespeichert. %(num)s fälliger Entwurf wurde angelegt."
+msgid_plural "Gespeichert. %(num)s fällige Entwürfe wurden angelegt."
+msgstr[0] "Saved. %(num)s draft that was due has been made."
+msgstr[1] "Saved. %(num)s drafts that were due have been made."

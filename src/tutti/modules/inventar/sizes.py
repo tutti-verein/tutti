@@ -30,6 +30,7 @@ from tutti.modules.inventar.maintenance import repair_items
 from tutti.modules.inventar.service import InventoryError
 from tutti.modules.inventar.sharing import VisibleItem, visible_items
 from tutti.modules.inventar.types import TYPES_BY_KEY
+from tutti.parts import is_number
 
 # Separators between sizes in the text field of the category form
 _SEPARATORS = re.compile(r"[,;\n]+")
@@ -111,7 +112,7 @@ def set_sizes(category: InventoryCategory, options: Iterable[str]) -> InventoryC
     if not has_sizes(category.area):
         if any(o.strip() for o in options):
             raise InventoryError(
-                _("In diesem Bereich haben Gegenstände keine Größe."), field="size"
+                _("In diesem Bereich haben Gegenstände keine Größe."), field="size_options"
             )
         return category
     category.size_options = check_options(category.area, options)
@@ -135,7 +136,7 @@ def natural_key(value: str) -> tuple:
     :return: Key for ``sorted``.
     """
     parts = _DIGITS.split(value.lower())
-    return tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in parts if part)
+    return tuple((0, int(part), "") if is_number(part) else (1, 0, part) for part in parts if part)
 
 
 def size_order(options: Iterable[str]) -> Callable[[str | None], tuple]:

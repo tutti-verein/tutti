@@ -115,6 +115,32 @@ def test_catalogue_tools_create_defaults_change_and_delete(
         assert "404" in error_text(unknown)
 
 
+def test_the_dry_run_of_the_defaults_names_what_writing_creates(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run lists the steps that are missing, the same ones the real call adds (#1276)."""
+    keeper_setup(db_session)
+    # Spelled differently and archived: the club has this step already
+    have = {"name": SILVER.upper(), "basis": "active_years", "years": 20}
+    with mcp_client(app, settings, db_session, idp) as client:
+        run(client, idp, "create_register_honour", {**GROUP, "data": have, "dry_run": False})
+        archived = {"honour": SILVER, "data": {"archived": True}, "dry_run": False}
+        run(client, idp, "update_register_honour", {**GROUP, **archived})
+
+        plan = run(client, idp, "create_default_register_honours", GROUP)
+        made = run(client, idp, "create_default_register_honours", {**GROUP, "dry_run": False})
+        again = run(client, idp, "create_default_register_honours", GROUP)
+
+    created = [
+        {key: honour[key] for key in ("name", "issuer", "basis", "years")}
+        for honour in made["created"]
+    ]
+    assert len(created) == 6
+    assert plan["would_create"] == created
+    assert plan["already_there"] == [SILVER]
+    assert again["would_create"] == [] and len(again["already_there"]) == 7
+
+
 def test_person_tools_and_the_due_flow_by_names(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:

@@ -23,7 +23,7 @@ from tests.factories import (
     make_template,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.config import Settings
 from tutti.models import (
     AttendanceStatus,
@@ -40,6 +40,12 @@ from tutti.models import (
 )
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, RELEASE, TEMPLATES, WRITE
 from tutti.modules.ausschuss.common import Person
+from tutti.modules.ausschuss.meetings import (
+    close_meeting,
+    reopen_meeting,
+    start_meeting,
+    submit_for_review,
+)
 from tutti.modules.ausschuss.seats import SeatValues, create_seat
 
 BASE = "/g/beispiel/committee/meetings"
@@ -256,7 +262,7 @@ def test_history_of_the_meeting_does_not_name_a_confidential_title(
     """The history of a meeting loads for a reader and holds no confidential title."""
     page = writer.get(f"{BASE}/{meeting.id}?history=1")
     assert page.status_code == 200
-    history = writer.get(f"{BASE}/{meeting.id}/history")
+    history = writer.get(f"{BASE}/{meeting.id}/history", headers=HTMX)
     assert history.status_code == 200
     assert SECRET not in history.text
 
@@ -373,6 +379,25 @@ def test_delete_needs_freigeben_and_removes_the_meeting(
 
     assert response.headers["location"] == BASE
     assert db_session.get(CommitteeMeeting, meeting.id) is None
+
+
+def test_a_meeting_closed_once_offers_no_delete(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, meeting
+) -> None:
+    """Reopened minutes show no button to delete the meeting, and the route refuses (#1112)."""
+    sign_in(client, settings, db_session, group, READ, WRITE, RELEASE)
+    start_meeting(db_session, meeting)
+    submit_for_review(db_session, meeting)
+    close_meeting(db_session, meeting, make_user(db_session, "Mia"), require_signatures=False)
+    reopen_meeting(db_session, meeting, "Korrektur")
+    db_session.commit()
+    path = f"{BASE}/{meeting.id}"
+    assert f'action="{path}/delete"' not in client.get(path).text
+
+    answer = client.post(f"{path}/delete", follow_redirects=True)
+
+    assert "kann deshalb nicht gelöscht werden" in answer.text
+    assert db_session.get(CommitteeMeeting, meeting.id) is not None
 
 
 def test_save_as_template_needs_vorlagen(
@@ -530,6 +555,13 @@ def test_old_version_is_refused_with_a_hint(
     db_session.refresh(item)
     assert item.title == "Erste"
     assert "inzwischen von jemand anderem" in answer.text
+    # The dialog opens again with the text and its old version, so the message names the way out
+    assert "data-nw-refused" in answer.text and "lade die Seite neu" in answer.text
+    assert "noch einmal versuchen" not in answer.text
+    # Deleting has no dialog, the page already shows the item as it is now
+    answer = writer.post(f"{BASE}/{meeting.id}/items/{item.id}/delete", data={"version": str(old)})
+    assert "inzwischen von jemand anderem" in answer.text
+    assert "data-nw-refused" not in answer.text and "Dein Text" not in answer.text
 
 
 def test_move_item_to_another_section_and_keep_the_result(

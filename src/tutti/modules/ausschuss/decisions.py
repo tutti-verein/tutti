@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from tutti.groups.account_export import csv_bytes
 from tutti.history.service import record_event
 from tutti.i18n import _
+from tutti.input_limits import check_count
 from tutti.models import (
     BylawStatus,
     CommitteeBylawVersion,
@@ -44,6 +45,9 @@ from tutti.modules.ausschuss.common import (
     CommitteeError,
     DecisionNumbered,
     changes_of,
+    check_votes,
+    deleted_flag,
+    on_confidential_item,
     required_text,
     text_or_none,
     values_of,
@@ -51,7 +55,7 @@ from tutti.modules.ausschuss.common import (
 )
 from tutti.modules.ausschuss.history import DECISION_FIELDS, DECISION_KIND
 from tutti.modules.ausschuss.quorum import decide, quorum_of
-from tutti.modules.ausschuss.visibility import decision_query
+from tutti.modules.ausschuss.visibility import decision_query, item_visible
 
 # Largest amount the column holds (Numeric(12, 2))
 MAX_AMOUNT = Decimal("9999999999.99")
@@ -188,8 +192,7 @@ def _apply_decision(
         ("votes_no", values.votes_no),
         ("votes_abstain", values.votes_abstain),
     ):
-        if votes is not None and votes < 0:
-            raise CommitteeError(_("Stimmen können nicht negativ sein."), field)
+        check_votes(votes, field, getattr(decision, field))
     amount = values.amount
     if amount is not None:
         try:
@@ -563,7 +566,11 @@ def delete_decision(db: Session, decision: CommitteeDecision) -> None:
         kind=DECISION_KIND,
         object_id=decision.id,
         event="deleted",
-        data={"number": decision_number(decision), "meeting": str(meeting.id)},
+        data={
+            "number": decision_number(decision),
+            "meeting": str(meeting.id),
+            **deleted_flag(on_confidential_item(db, decision.item_id)),
+        },
     )
     db.delete(decision)
     db.flush()
@@ -577,8 +584,8 @@ def replaces_of(
     :param db: Database session.
     :param decisions: The replacing decisions.
     :return: The replaced decisions by id of the replacing one, by year and number; a decision
-        that replaces nothing is missing. Confidential ones are not filtered here, the caller
-        checks each with ``visible_decision``.
+        that replaces nothing is missing. Confidential ones are not filtered here, for a reader
+        there is ``visible_links``.
     """
     ids = [decision.id for decision in decisions]
     found: dict[uuid.UUID, list[CommitteeDecision]] = {}
@@ -621,10 +628,13 @@ def set_replaced(
     :param selectable: Ids the caller could choose from (the candidates of the dialog), ``None``
         when every visible decision can be chosen.
     :return: The decision, flushed.
-    :raises CommitteeError: when one of them is the decision itself or would make a circle.
+    :raises CommitteeError: when one of them is the decision itself or would make a circle, or
+        there are too many.
     """
     wanted = {each.id: each for each in earlier}
-    for each in replaces_of(db, [decision]).get(decision.id, []):
+    before = replaces_of(db, [decision]).get(decision.id, [])
+    check_count("replaces", len(wanted), stored=len(before), refuse=CommitteeError)
+    for each in before:
         if each.id in wanted:
             continue
         if visible_decision(db, each.id, can_confidential) is None:
@@ -677,6 +687,7 @@ def list_decisions(
     amount_max: Decimal | None = None,
     meeting_id: uuid.UUID | None = None,
     numbered_only: bool = False,
+    limit: int | None = None,
 ) -> list[DecisionRow]:
     """Searches the decisions of a group, the decision book.
 
@@ -693,6 +704,7 @@ def list_decisions(
     :param amount_max: Only decisions with an amount of at most this.
     :param meeting_id: Only decisions of this meeting.
     :param numbered_only: Only decisions of closed minutes, which have a number.
+    :param limit: Only so many of the first ones; the database cuts, the rest is never loaded.
     :return: The newest first: by year and number descending, decisions without a number (open
         minutes) before them, by day of the meeting.
     """
@@ -734,6 +746,8 @@ def list_decisions(
         CommitteeDecision.created_at.desc(),
         CommitteeDecision.id,
     )
+    if limit is not None:
+        statement = statement.limit(limit)
     return [DecisionRow(*row) for row in db.execute(statement).all()]
 
 
@@ -746,10 +760,33 @@ def _german_amount(amount: Decimal | None) -> str:
     return "" if amount is None else f"{amount:.2f}".replace(".", ",")
 
 
+def visible_decisions_by_id(
+    db: Session, decision_ids: Collection[uuid.UUID], can_confidential: bool
+) -> dict[uuid.UUID, CommitteeDecision]:
+    """Loads decisions that others point at with one query, without those the reader may not see.
+
+    :param db: Database session.
+    :param decision_ids: The decisions; none is fine and asks nothing.
+    :param can_confidential: Whether the reader holds the right for confidential items.
+    :return: The decisions by id; a missing one and one of a confidential item the reader may not
+        see are left out alike (a link must not tell that it exists).
+    """
+    if not decision_ids:
+        return {}
+    rows = db.scalars(
+        select(CommitteeDecision)
+        .outerjoin(CommitteeItem, CommitteeItem.id == CommitteeDecision.item_id)
+        .where(CommitteeDecision.id.in_(decision_ids), item_visible(can_confidential))
+    )
+    return {row.id: row for row in rows}
+
+
 def visible_decision(
     db: Session, decision_id: uuid.UUID | None, can_confidential: bool
 ) -> CommitteeDecision | None:
     """Loads a decision that another one points at, unless the reader may not see it.
+
+    For one decision; a list takes ``visible_links`` or ``visible_decisions_by_id``.
 
     :param db: Database session.
     :param decision_id: The decision, or none.
@@ -759,13 +796,43 @@ def visible_decision(
     """
     if decision_id is None:
         return None
-    decision = db.get(CommitteeDecision, decision_id)
-    if decision is None:
-        return None
-    item = db.get(CommitteeItem, decision.item_id) if decision.item_id else None
-    if item is not None and not can_confidential and item.confidential:
-        return None
-    return decision
+    return visible_decisions_by_id(db, {decision_id}, can_confidential).get(decision_id)
+
+
+@dataclass(frozen=True)
+class DecisionLinks:
+    """What a decision replaces and what replaces it, as far as the reader may see it.
+
+    :param replaced_by: The later decision that replaces or revokes it, or none.
+    :param replaces: The earlier decisions it replaces or revokes, by year and number.
+    """
+
+    replaced_by: CommitteeDecision | None
+    replaces: list[CommitteeDecision]
+
+
+def visible_links(
+    db: Session, decisions: Sequence[CommitteeDecision], can_confidential: bool
+) -> dict[uuid.UUID, DecisionLinks]:
+    """Finds the links of the decisions of a list, with two queries however many there are (#1262).
+
+    :param db: Database session.
+    :param decisions: The decisions of the list.
+    :param can_confidential: Whether the reader holds the right for confidential items.
+    :return: The links by id of the decision, an entry for each; links to decisions of
+        confidential items are left out for a reader without the right.
+    """
+    earlier = replaces_of(db, decisions)
+    linked = {each.replaced_by_id for each in decisions if each.replaced_by_id is not None}
+    linked.update(each.id for replaced in earlier.values() for each in replaced)
+    visible = visible_decisions_by_id(db, linked, can_confidential)
+    return {
+        decision.id: DecisionLinks(
+            replaced_by=visible.get(decision.replaced_by_id),
+            replaces=[each for each in earlier.get(decision.id, []) if each.id in visible],
+        )
+        for decision in decisions
+    }
 
 
 def decisions_csv(rows: Sequence[DecisionRow], db: Session, can_confidential: bool) -> bytes:
@@ -798,10 +865,12 @@ def decisions_csv(rows: Sequence[DecisionRow], db: Session, can_confidential: bo
         DecisionResult.REJECTED: _("Abgelehnt"),
     }
     unnumbered = _("(noch ohne Nummer)")
+    later = {row.decision.replaced_by_id for row in rows if row.decision.replaced_by_id is not None}
+    visible = visible_decisions_by_id(db, later, can_confidential)
     lines = []
     for row in rows:
         decision = row.decision
-        replacing = visible_decision(db, decision.replaced_by_id, can_confidential)
+        replacing = visible.get(decision.replaced_by_id)
         lines.append(
             [
                 decision_number(decision) or "",

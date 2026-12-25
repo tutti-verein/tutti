@@ -23,8 +23,10 @@ person in ``mark_person`` covers. Rows must be written through the session (the 
 """
 
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy import Connection, event, select, update
+from sqlalchemy.orm import Session
 
 from tutti.change_seq import has_changes
 from tutti.models import (
@@ -72,8 +74,48 @@ def next_change(connection: Connection, account_id: uuid.UUID) -> int | None:
     ).scalar()
 
 
+def lock_people(
+    session: Session, person_ids: Collection[uuid.UUID], *, deleting: bool = False
+) -> None:
+    """Locks people until commit, before the first of them or the account is written (#1227).
+
+    Whoever changes several people one after the other holds the account from the first one on and
+    then waits for the second, while somebody else has that one and waits for the account.
+
+    :param session: Session of the transaction; nothing is flushed.
+    :param person_ids: The people; ids of nobody are skipped, none is fine.
+    :param deleting: Some of them are about to be deleted, which takes a stronger lock.
+    """
+    if person_ids:
+        session.connection().execute(
+            select(RegisterPerson.id)
+            .where(RegisterPerson.id.in_(person_ids))
+            .order_by(RegisterPerson.id)
+            .with_for_update(key_share=not deleting)
+        ).all()
+
+
+def holders(connection: Connection, target: RegisterValue | RegisterField) -> set[uuid.UUID]:
+    """Finds the people whose sheet shows a value or a field.
+
+    :param connection: Connection of the flush.
+    :param target: The value or the field.
+    :return: Their ids.
+    """
+    if isinstance(target, RegisterField):
+        query = select(RegisterFieldValue.person_id).where(RegisterFieldValue.field_id == target.id)
+        return set(connection.execute(query).scalars())
+    found: set[uuid.UUID] = set()
+    for table in VALUE_PERIODS:
+        query = select(table.person_id).where(table.value_id == target.id)
+        found.update(connection.execute(query).scalars())
+    return found
+
+
 def mark_person(connection: Connection, person_id: uuid.UUID) -> None:
     """Gives a person the next change number of its account.
+
+    The person is locked already, see ``moving.hold_groups``.
 
     :param connection: Connection of the flush.
     :param person_id: Id of the person; one that is gone (deleted in the same flush) is skipped.
@@ -161,12 +203,7 @@ def _value_renamed(mapper, connection, target: RegisterValue) -> None:  # noqa: 
     """
     if not has_changes(target):
         return
-    person_ids: set[uuid.UUID] = set()
-    for table in VALUE_PERIODS:
-        person_ids.update(
-            connection.execute(select(table.person_id).where(table.value_id == target.id)).scalars()
-        )
-    for person_id in sorted(person_ids):
+    for person_id in sorted(holders(connection, target)):
         mark_person(connection, person_id)
 
 
@@ -180,10 +217,7 @@ def _field_changed(mapper, connection, target: RegisterField) -> None:  # noqa: 
     :param connection: Connection of the flush.
     :param target: The changed or removed field.
     """
-    person_ids = connection.execute(
-        select(RegisterFieldValue.person_id).where(RegisterFieldValue.field_id == target.id)
-    ).scalars()
-    for person_id in sorted(set(person_ids)):
+    for person_id in sorted(holders(connection, target)):
         mark_person(connection, person_id)
 
 

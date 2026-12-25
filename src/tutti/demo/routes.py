@@ -13,9 +13,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 
+from tutti.api.errors import refused_field
+from tutti.api.models import RequestModel, ResponseModel, Shown
 from tutti.auth.session import (
     SESSION_LOGIN_AT_KEY,
     SESSION_USER_KEY,
@@ -26,6 +28,7 @@ from tutti.db import DbSession
 from tutti.demo.tokens import issue_token
 from tutti.demo.users import DEMO_USERS, USERS_BY_KEY, DemoUser, ensure_demo_users
 from tutti.i18n import N_, _
+from tutti.input_limits import MAX_NAME_LENGTH
 from tutti.models import User
 from tutti.ratelimit import client_address, enforce
 from tutti.templating import templates
@@ -116,7 +119,7 @@ def demo_login(
     return RedirectResponse(safe_next_path(next), status.HTTP_303_SEE_OTHER)
 
 
-class DemoUserInfo(BaseModel):
+class DemoUserInfo(ResponseModel):
     """A demo user the app offers to sign in as."""
 
     key: str = Field(description="Key for POST /api/v1/demo/token.")
@@ -125,13 +128,15 @@ class DemoUserInfo(BaseModel):
     description: str = Field(description="One German line on what the user may do.")
 
 
-class DemoTokenRequest(BaseModel):
+class DemoTokenRequest(RequestModel):
     """Which demo user the app signs in as."""
 
-    user: str = Field(description="Key of a demo user from GET /api/v1/demo/users.")
+    user: Annotated[str, Shown(max_length=MAX_NAME_LENGTH)] = Field(
+        description="Key of a demo user from GET /api/v1/demo/users."
+    )
 
 
-class DemoToken(BaseModel):
+class DemoToken(ResponseModel):
     """Access token of a demo user, sent as Bearer token like one of the IdP."""
 
     access_token: str = Field(description="Bearer token for /api/v1.")
@@ -181,7 +186,7 @@ def demo_token(request: Request, db: DbSession, body: DemoTokenRequest) -> DemoT
     enforce(request, "login", client_address(request))
     demo = USERS_BY_KEY.get(body.user)
     if demo is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _(UNKNOWN_USER))
+        raise refused_field("user", _(UNKNOWN_USER))
     demo_user(db, demo)
     token, seconds = issue_token(settings, demo)
     return DemoToken(access_token=token, expires_in=seconds, user=_info(demo))

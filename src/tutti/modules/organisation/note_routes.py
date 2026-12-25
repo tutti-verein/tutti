@@ -14,7 +14,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel
 
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
@@ -33,6 +32,7 @@ from tutti.modules.organisation.notes import (
     update_note,
 )
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError, packages
 from tutti.modules.organisation.task_routes import _uuid
 from tutti.templating import templates
@@ -40,7 +40,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 
 
-class NoteForm(BaseModel):
+class NoteForm(SeenForm):
     """Fields of the form of a note, as text."""
 
     title: str = ""
@@ -49,7 +49,7 @@ class NoteForm(BaseModel):
     package_id: str = ""
 
 
-class ReviewForm(BaseModel):
+class ReviewForm(SeenForm):
     """The review of a project, as text."""
 
     review: str = ""
@@ -189,6 +189,20 @@ def create_note_route(
     return redirect_to(notes_anchor(ctx, project.id))
 
 
+def note_form_of(note: PlanningNote) -> NoteForm:
+    """Fills the form with the values of a note.
+
+    :param note: The object.
+    :return: The form.
+    """
+    return NoteForm(
+        title=note.title,
+        body=note.body or "",
+        noted_on=note.noted_on.isoformat(),
+        package_id=str(note.package_id or ""),
+    )
+
+
 @router.get("/notes/{note_id}/edit", response_class=HTMLResponse)
 def edit_note(
     request: Request, ctx: OrganisationWriteAccess, db: DbSession, note: NoteByPath
@@ -202,12 +216,7 @@ def edit_note(
     :return: The page.
     """
     project = db.get(PlanningProject, note.project_id)
-    form = NoteForm(
-        title=note.title,
-        body=note.body or "",
-        noted_on=note.noted_on.isoformat(),
-        package_id=str(note.package_id or ""),
-    )
+    form = note_form_of(note).stamped()
     return render_note_form(request, ctx, db, project, form, note)
 
 
@@ -230,6 +239,7 @@ def update_note_route(
     """
     project_id = note.project_id
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: note_form_of(note))
         update_note(db, note, note_values(form))
     except PlanningError as error:
         db.rollback()
@@ -263,6 +273,15 @@ def delete_note_route(
 
 
 # --- Review ---------------------------------------------------------------------------------
+
+
+def review_form_of(project: PlanningProject) -> ReviewForm:
+    """Fills the form with the review written so far.
+
+    :param project: The project.
+    :return: The form.
+    """
+    return ReviewForm(review=project.review or "")
 
 
 def render_review_form(
@@ -309,7 +328,7 @@ def edit_review(
     :param project: Project from the path.
     :return: The page.
     """
-    return render_review_form(request, ctx, project, ReviewForm(review=project.review or ""))
+    return render_review_form(request, ctx, project, review_form_of(project).stamped())
 
 
 @router.post("/projects/{project_id}/review", response_model=None)
@@ -330,11 +349,14 @@ def save_review(
     :return: Redirect to the review on the project page, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: review_form_of(project))
         set_review(db, project, form.review, ctx.user)
     except PlanningError as error:
         db.rollback()
         project = db.get(PlanningProject, project.id)
-        return render_review_form(request, ctx, project, form, errors={"review": str(error)})
+        return render_review_form(
+            request, ctx, project, form, errors={error.field or "review": str(error)}
+        )
     db.commit()
     flash(request, _("Rückblick gespeichert.") if project.review else _("Rückblick entfernt."))
     return redirect_to(f"{project_path(ctx, project)}#rueckblick")

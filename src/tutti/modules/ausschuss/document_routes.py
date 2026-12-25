@@ -17,30 +17,37 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, ngettext
 from tutti.models import AttachmentKind, CommitteeDocument, CommitteeMeeting
-from tutti.modules.ausschuss.access import CONFIDENTIAL, CommitteeWriteAccess
+from tutti.modules.ausschuss.access import (
+    CONFIDENTIAL,
+    CommitteeSendAccess,
+    CommitteeUploadAccess,
+    CommitteeWriteAccess,
+    hold_after_upload,
+)
 from tutti.modules.ausschuss.appointment_routes import back_to
 from tutti.modules.ausschuss.common import CommitteeError
 from tutti.modules.ausschuss.documents import (
     MAX_URL,
-    add_document,
     add_link,
+    attach_file,
     delete_document,
     file_key,
     is_link,
+    item_again,
     preview_key,
-    read_upload,
+    store_file,
 )
 from tutti.modules.ausschuss.loading import document_in_group, item_in_group
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path
 from tutti.modules.ausschuss.send import MailOff, send_to_committee
 from tutti.modules.ausschuss.setup_forms import parse_uuid, refuse
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.quotas.guard import web_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
@@ -100,7 +107,7 @@ def _documents_path(ctx: GroupContext, meeting: CommitteeMeeting, return_to: str
 @router.post("/meetings/{meeting_id}/documents", response_model=None)
 def add_documents_route(
     request: Request,
-    ctx: CommitteeWriteAccess,
+    ctx: CommitteeUploadAccess,
     db: DbSession,
     meeting: MeetingByPath,
     files: Annotated[list[UploadFile] | None, File()] = None,
@@ -145,24 +152,36 @@ def add_documents_route(
                     limit=MAX_FILES_AT_ONCE
                 )
             )
-        if url.strip():
-            add_link(db, meeting, url, item=target, title=title, user=ctx.user)
+        stored = []
         for upload in uploads:
             try:
-                add_document(
-                    db,
-                    settings,
-                    meeting,
-                    kind,
-                    read_upload(upload.file, settings),
-                    upload.filename,
-                    item=target,
-                    title=title if len(uploads) == 1 else None,
-                    user=ctx.user,
+                content = read_upload(upload.file, settings)
+            except AttachmentFileError as refused:
+                # Names the field of the upload, unlike a file of the wrong kind below
+                raise CommitteeError(str(refused), refused.field) from refused
+            try:
+                stored.append(
+                    store_file(
+                        db, settings, ctx.group.id, meeting.id, kind, content, upload.filename
+                    )
                 )
             except AttachmentFileError as refused:
                 prefix = f"{upload.filename}: " if len(uploads) > 1 else ""
                 raise CommitteeError(f"{prefix}{refused}") from refused
+        ctx = hold_after_upload(request, db, ctx)
+        target = item_again(db, ctx.group, target, can_confidential=ctx.can(CONFIDENTIAL))
+        if url.strip():
+            add_link(db, meeting, url, item=target, title=title, user=ctx.user)
+        for file in stored:
+            attach_file(
+                db,
+                settings,
+                meeting,
+                file,
+                item=target,
+                title=title if len(stored) == 1 else None,
+                user=ctx.user,
+            )
     except QuotaExceededError as quota:
         db.rollback()
         raise web_error(quota) from quota
@@ -260,7 +279,7 @@ def document_preview(request: Request, document: DocumentByPath) -> Response:
 @router.post("/meetings/{meeting_id}/send", response_model=None)
 def send_route(
     request: Request,
-    ctx: CommitteeWriteAccess,
+    ctx: CommitteeSendAccess,
     db: DbSession,
     meeting: MeetingByPath,
     form: Annotated[SendForm, Form()],
@@ -280,7 +299,7 @@ def send_route(
     back = _documents_path(ctx, meeting, form.return_to)
     try:
         ids = [
-            parse_uuid(value, "recipients", _("Bitte Personen der Liste wählen."))
+            parse_uuid(value, "members", _("Bitte Personen der Liste wählen."))
             for value in form.members
             if value.strip()
         ]
@@ -296,7 +315,7 @@ def send_route(
         db.rollback()
         if isinstance(error, MailOff):
             raise HTTPException(status.HTTP_404_NOT_FOUND) from None
-        return refuse(request, error, back)
+        return refuse(request, error, back, {"member_ids": "members"})
     db.commit()
     flash(
         request,

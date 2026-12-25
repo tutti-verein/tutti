@@ -33,6 +33,7 @@ from tutti.models import (
     SetlistTemplate,
     User,
 )
+from tutti.modules.noten.setlists.service import InvalidEntryError
 from tutti.modules.noten.setlists.templates import save_as_template
 
 ADMIN = "/g/beispiel/admin/setlist-templates"
@@ -251,6 +252,34 @@ def test_create_from_template_takes_entries_and_names_dropped_pieces(
     assert [e.text or e.score_set.piece.title for e in new.entries] == ["Teil 1", "Alpenglühen"]
     page = client.get(response.headers["location"])
     assert "Diese Stücke gibt es nicht mehr und fehlen deshalb: Böhmischer Traum" in page.text
+
+
+def test_a_piece_deleted_at_this_moment_is_told(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Creating from a template answers 422, a copy leads back with a toast; nothing is made."""
+    setlist = filled_setlist(db_session, group)
+    template = save_as_template(db_session, setlist, "Vorlage")
+    db_session.commit()
+
+    def refuse(*_args: object) -> None:
+        """Stands in for the save that finds the piece gone."""
+        raise InvalidEntryError("Ein Stück ist nicht mehr vorhanden.")
+
+    monkeypatch.setattr("tutti.modules.noten.setlists.templates.replace_entries", refuse)
+    created = post(
+        client, "/g/beispiel/setlists", name="Neu", template_id=str(template.id), kind="event"
+    )
+    copied = post(client, f"/g/beispiel/setlists/{setlist.id}/copy", name="Kopie")
+
+    assert created.status_code == 422
+    assert copied.headers["location"] == f"/g/beispiel/setlists/{setlist.id}"
+    assert "Ein Stück ist nicht mehr vorhanden." in client.get(copied.headers["location"]).text
+    assert db_session.scalars(select(Setlist.id)).all() == [setlist.id]
 
 
 def test_create_with_wrong_or_foreign_template_is_422(

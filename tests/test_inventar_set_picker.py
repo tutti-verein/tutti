@@ -298,7 +298,7 @@ def test_add_parts_is_all_or_nothing_and_names_every_refused_id(
         add_parts(db_session, main, ids)
     db_session.rollback()
 
-    problems = {problem.item_id: problem for problem in refused.value.problems}
+    problems = {problem.object_id: problem for problem in refused.value.problems}
     assert set(problems) == set(ids[1:])
     assert problems[mixed["in_other_set"].id].label == "IN-12"
     assert problems[unknown].label == ""
@@ -354,7 +354,7 @@ def test_api_part_candidates_rejects_a_bad_area_and_page_size(
         == 422
     )
     assert (
-        client.get(f"{API}/items/{main.id}/part-candidates?per_page=7", headers=headers).status_code
+        client.get(f"{API}/items/{main.id}/part-candidates?per_page=0", headers=headers).status_code
         == 422
     )
 
@@ -453,7 +453,7 @@ def test_api_post_parts_is_all_or_nothing_with_a_problem_per_id(
 
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert {problem["item_id"] for problem in detail["problems"]} == set(ids[1:])
+    assert {problem["object_id"] for problem in detail["problems"]} == set(ids[1:])
     assert all(problem["error"] for problem in detail["problems"])
     db_session.refresh(mixed["free"])
     assert mixed["free"].parent_id is None

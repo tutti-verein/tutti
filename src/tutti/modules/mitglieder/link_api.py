@@ -14,9 +14,13 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.access import refuse_assistant
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import User
 from tutti.modules.mitglieder import access_links, user_link
 from tutti.modules.mitglieder.access import ApiRegisterWriteAccess, account_scope
@@ -28,7 +32,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/register", tags=["register"])
 LINK_PATH = "/register/link/{token}"
 
 
-class AccessLinkOut(BaseModel):
+class AccessLinkOut(ResponseModel):
     """A new access link; the only answer that holds the token."""
 
     url: str = Field(
@@ -38,14 +42,14 @@ class AccessLinkOut(BaseModel):
     expires_at: datetime = Field(description="Until when the link works (14 days), single use")
 
 
-class UserCandidateOut(BaseModel):
+class UserCandidateOut(ResponseModel):
     """A login a person may be linked to."""
 
     id: uuid.UUID
     display_name: str
 
 
-class UserLinkIn(BaseModel):
+class UserLinkIn(RequestModel):
     """The login to link to a person."""
 
     user_id: uuid.UUID = Field(description="Id of a login from `GET /register/users`")
@@ -57,9 +61,7 @@ def _refuse(error: user_link.UserLinkError | RegisterPersonError) -> HTTPExcepti
     :param error: The error of the service.
     :return: The exception to raise; a 404 carries no text.
     """
-    status_code = error.status
-    message = error.message if isinstance(error, user_link.UserLinkError) else str(error)
-    return HTTPException(status_code, message or None)
+    return refusal(error.status, error)
 
 
 @router.post(
@@ -77,9 +79,13 @@ def post_access_link(
     :param request: The request, for the public address of the instance.
     :param person_id: Id of the person.
     :return: The URL with the token and its expiry; the token cannot be read again.
-    :raises HTTPException: 404 for an unknown person or one of another club, 409 when the person
-        is linked to a login already.
+    :raises HTTPException: 403 through the MCP server (whoever holds the link takes the login of
+        the person, #1078) and when a function of the person gives a role that the caller may not
+        give (an app admin whom only the token names counts by their roles, #1263), 404
+        for an unknown person or one of another club, 409 when the person is linked to a login
+        already.
     """
+    refuse_assistant(ctx, _("Das Erstellen eines Zugangslinks"))
     try:
         person = find_person(db, account_scope(ctx), person_id)
         link, token = access_links.create_link(db, ctx, person)
@@ -128,14 +134,16 @@ def get_user_candidates(
     """Lists the logins a person of the club may be linked to, by name.
 
     Users without a record in this club, without service users, and only those who wait without a
-    group or belong to a group of this club. Suggestions only, nobody is linked automatically.
+    group or belong to a group of this club. With more than one account in the installation only an
+    app admin sees those who wait (#1125); an access link brings them in. Suggestions only, nobody
+    is linked automatically.
 
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session.
     :param q: Search text, empty for all (at most 50 are listed).
     :return: Candidates with id and name, no e-mail address.
     """
-    return user_link.candidate_users(db, account_scope(ctx), q)
+    return user_link.candidate_users(db, ctx, q)
 
 
 @router.put("/people/{person_id}/user", response_model=RegisterPersonOut)
@@ -154,8 +162,10 @@ def put_person_user(
     :param person_id: Id of the person.
     :param body: The login.
     :return: The master sheet with `linked_user`.
-    :raises HTTPException: 404 for an unknown person, an unknown login or one of another club,
-        409 when the person or the login is linked already or the account is at its member
+    :raises HTTPException: 403 when a function of the person gives a role that the caller may not
+        give, or for the caller's own login when the person has bank data and the caller lacks
+        ``mitglieder.beitraege``, 404 for an unknown person, an unknown login or one of another
+        club, 409 when the person or the login is linked already or the account is at its member
         limit, 422 for a service user.
     """
     try:
@@ -170,19 +180,33 @@ def put_person_user(
 
 @router.delete("/people/{person_id}/user", response_model=RegisterPersonOut)
 def delete_person_user(
-    ctx: ApiRegisterWriteAccess, db: DbSession, person_id: uuid.UUID
+    ctx: ApiRegisterWriteAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    wrong_link: Annotated[
+        bool,
+        Query(
+            description="The login never was this person: its loans and helper cards do not count "
+            "as theirs"
+        ),
+    ] = False,
 ) -> RegisterPersonOut:
     """Cuts the link of a person to their login and removes the register memberships.
+
+    Loans and helper cards of the login go on counting as those of the person, in the information
+    file and when their data are erased, unless the link was wrong.
 
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session.
     :param person_id: Id of the person.
+    :param wrong_link: Whether the link was a mistake.
     :return: The master sheet without a login.
-    :raises HTTPException: 404 for an unknown person, 409 when the person has no login.
+    :raises HTTPException: 403 for an assistant when a function of the person gives a role, 404 for
+        an unknown person, 409 when the person has no login.
     """
     try:
         person = find_person(db, account_scope(ctx), person_id)
-        user_link.unlink_user(db, ctx, person)
+        user_link.unlink_user(db, ctx, person, wrong_link=wrong_link)
     except (user_link.UserLinkError, RegisterPersonError) as error:
         db.rollback()
         raise _refuse(error) from error

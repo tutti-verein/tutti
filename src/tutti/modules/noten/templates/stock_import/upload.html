@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Stock import, step 1: upload a CSV or Excel file #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Bestandsimport") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,13 +10,14 @@
     <p>{{ _("Lege den vorhandenen Bestand aus einer Tabelle an.") }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
-<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card">
+{# Every refusal of this page is about the uploaded file #}
+{% set errors = {"file": error} %}
+{{ refusals(errors) }}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card" data-nw-no-retry>
   {% include "_csrf.html" %}
   <label class="form-label" for="file">{{ _("CSV- oder Excel-Datei (.xlsx)") }}</label>
-  <input class="form-control" type="file" id="file" name="file" accept=".csv,.xlsx,text/csv" required>
+  <input {{ field_attrs(errors, "file") }} type="file" id="file" name="file" accept=".csv,.xlsx,text/csv" required>
+  {{ field_error(errors, "file") }}
   <p class="form-text">{{ _("Die erste Zeile enthält die Spaltenüberschriften, höchstens %(max)s Zeilen. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.", max=MAX_ROWS) }}</p>
   <p class="form-text">{{ _("Mögliche Felder:") }} {% for label in FIELDS.values() %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
   <div class="nw-actions">

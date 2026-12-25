@@ -11,6 +11,7 @@ The same through the API.
 
 import json
 from datetime import date, timedelta
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
@@ -224,6 +225,23 @@ def test_export_and_import_of_a_template_file(
     names = set(db_session.scalars(select(PlanningTemplate.name)))
     assert names == {"Sommerfest", "Sommerfest Musterhausen"}
     assert broken.status_code == 400 and "keine JSON-Datei" in broken.text
+
+
+def test_export_of_a_template_named_beyond_latin_1(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """A Polish letter in the name ends up in the file name instead of an error (#1103)."""
+    editor = join(db_session, group, "Ella", Role.EDITOR)
+    project = festival(db_session, group, editor)
+    template = save_as_template(db_session, group, project, "Święto Łąki", {})
+    db_session.commit()
+    log_in(client, editor.user, settings)
+
+    exported = client.get(f"{ORG}/templates/{template.id}/export.json")
+
+    assert exported.status_code == 200
+    disposition = exported.headers["content-disposition"]
+    assert disposition == f"attachment; filename*=utf-8''{quote('vorlage-święto-łąki.json')}"
 
 
 def test_project_from_template_with_preview_and_suggestions(
@@ -479,9 +497,17 @@ def test_api_templates_round_trip(
     )
     document = saved.json()["document"]
     document["tasks"][0]["due_offset"] = -50
-    replaced = client.put(f"{API}/templates/{template_id}", json=document, headers=headers)
+    replaced = client.put(
+        f"{API}/templates/{template_id}",
+        json={"document": document, "version": saved.json()["version"]},
+        headers=headers,
+    )
     document["tasks"][0]["depends_on"] = ["t9"]
-    broken = client.put(f"{API}/templates/{template_id}", json=document, headers=headers)
+    broken = client.put(
+        f"{API}/templates/{template_id}",
+        json={"document": document, "version": replaced.json()["version"]},
+        headers=headers,
+    )
     copied = client.post(
         f"{API}/projects/{project.id}/copy",
         json={"name": "Sommerfest Nachholtermin", "anchor": "2026-09-05"},
@@ -521,6 +547,83 @@ def test_api_templates_round_trip(
     assert imported.status_code == 201 and imported.json()["document"]["name"] == "Kopie"
     assert deleted.status_code == 204
     assert client.get(f"{API}/templates/{template_id}", headers=headers).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"days": [{"key": "a", "offset": 0, "title": 5}]},
+        {"areas": [{"key": "a", "name": ["Kasse"]}]},
+        {"areas": [{"key": "a", "name": "Kasse", "color": ["blau"]}]},
+        {"areas": [{"key": "a", "name": "Kasse", "location": {"x": 1}}]},
+        {"shifts": [{"area": ["a"], "day": {"d": 1}, "starts": "10:00", "ends": "12:00"}]},
+        {"leads": [{"area": ["a"], "day": "d", "role": "Leitung"}]},
+    ],
+)
+def test_api_refuses_wrong_types_in_the_shift_plan(
+    db_session: Session, group: Group, client: TestClient, idp: FakeIdp, part: dict
+) -> None:
+    """A file changed by hand answers with the place of the mistake, not with a crash (#1057)."""
+    api_member(db_session, group, Role.EDITOR)
+
+    answer = client.post(
+        f"{API}/templates",
+        json={"name": "Fest", "extras": {"shifts": part}},
+        headers=bearer(idp.token()),
+    )
+
+    assert answer.status_code == 422, answer.text
+    assert "extras.shifts." in answer.text
+
+
+def test_a_mistyped_year_keeps_the_forms_usable(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Preview, copy and move at the edge of the calendar show the form (#1057)."""
+    editor = join(db_session, group, "Ella", Role.EDITOR)
+    project = festival(db_session, group, editor)
+    template = save_as_template(db_session, group, project, "Fest", {}, None)
+    db_session.commit()
+    log_in(client, editor.user, settings)
+    base = f"{ORG}/projects/{project.id}"
+    hint = "Bitte zuerst das Jahr prüfen."
+
+    preview = client.get(f"{ORG}/templates/{template.id}/use?anchor=0001-01-10")
+    project.ends_on = date(9999, 12, 31)
+    db_session.commit()
+    moved = client.post(f"{base}/shift", data={"anchor": (DAY + timedelta(days=7)).isoformat()})
+    project.event_starts_on = project.event_ends_on = date(9999, 12, 31)
+    db_session.commit()
+    copy = client.get(f"{base}/copy")
+
+    assert preview.status_code == 400 and "“ liegt vom 10.01." in preview.text
+    assert moved.status_code == 400 and hint in moved.text
+    assert copy.status_code == 200
+
+
+def test_moving_a_project_names_the_true_reason(
+    client: TestClient, settings: Settings, idp: FakeIdp, db_session: Session, group: Group
+) -> None:
+    """Too far away is not "the same day as before", neither on the page nor in the API (#1181)."""
+    editor = api_member(db_session, group, Role.EDITOR)
+    project = festival(db_session, group, editor)
+    db_session.commit()
+    log_in(client, editor.user, settings)
+    far = {"anchor": (DAY + timedelta(days=3661)).isoformat()}
+    same = {"anchor": DAY.isoformat()}
+
+    for body, message in (
+        (far, "Höchstens 3660 Tage auf einmal."),
+        (same, "Der neue Tag ist derselbe wie bisher."),
+    ):
+        page = client.post(f"{ORG}/projects/{project.id}/shift", data=body)
+        answer = client.post(
+            f"{API}/projects/{project.id}/shift", json=body, headers=bearer(idp.token())
+        )
+
+        assert page.status_code == 400 and message in page.text
+        assert answer.status_code == 422
+        assert answer.json()["detail"]["errors"] == [{"field": "anchor", "message": message}]
 
 
 def test_api_rights_of_templates(

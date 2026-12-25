@@ -5,22 +5,21 @@
    to the tab of the area on "Kategorien", #489), errors, ctx. Without JavaScript the text field is
    always visible and wins when filled; static/js/inventory-tags.js shows it only while "Andere…" is chosen. In the answer of the
    route (`oob`, inventory/_category_fields.html) it is swapped out of band next to the inspection fields (#488). #}
+{% from "_field_error.html" import field_attrs, field_error %}
 <div class="col-12" id="listed-fields"{% if oob %} hx-swap-oob="true"{% endif %}>
   <div class="row g-3">
     {% for choice in listed.fields %}
-    {% set message = errors.get(choice.name) if errors else none %}
     <div class="col-12 col-md-6">
       <label class="form-label" for="{{ choice.name }}">{{ choice.label }}</label>
-      <select class="form-select{{ ' is-invalid' if message }}" id="{{ choice.name }}" name="{{ choice.name }}"
-              {% if choice.free %}data-other-field="{{ choice.name }}-other-box"{% endif %}
-              {% if message or choice.hint %}aria-describedby="{% if message %}{{ choice.name }}-error {% endif %}{% if choice.hint %}{{ choice.name }}-hint{% endif %}"{% endif %}>
+      <select {{ field_attrs(errors, choice.name, "form-select", help=choice.name ~ "-hint" if choice.hint else "") }} id="{{ choice.name }}" name="{{ choice.name }}"
+              {% if choice.free %}data-other-field="{{ choice.name }}-other-box"{% endif %}>
         <option value="">{{ _("– keine –") }}</option>
         {% for value, text in choice.options %}
         <option value="{{ value }}" {{ "selected" if value == choice.selected }}>{{ text }}</option>
         {% endfor %}
         {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>{{ _("Andere…") }}</option>{% endif %}
       </select>
-      {% if message %}<div class="invalid-feedback" id="{{ choice.name }}-error">{{ message }}</div>{% endif %}
+      {{ field_error(errors, choice.name) }}
       {% if choice.free %}
       <div class="nw-other-value" id="{{ choice.name }}-other-box">
         <label class="form-label nw-muted" for="{{ choice.name }}_other">{{ _("%(label)s: anderer Wert", label=choice.label) }}</label>

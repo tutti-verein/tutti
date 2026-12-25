@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Pages of an account for its owners: groups, state and the export of all data.
+"""Pages of an account for its owners: groups, leading groups, state and the export of all data.
 
 Owners see only their own accounts; for everybody else an account does not exist (404). App
 admins may open every account here too, they manage them under ``/admin/accounts``. The export
@@ -9,7 +9,7 @@ runs in the background, its ZIP is downloaded from the finished job.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, Response
 
 from tutti.auth.session import CurrentUser
@@ -23,13 +23,13 @@ from tutti.groups.account_export import (
     export_file,
     export_in_account,
     list_exports,
-    purge_expired,
-    run_export,
+    start_export,
 )
 from tutti.groups.accounts import groups_of, owned_account
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
 from tutti.models import Account
+from tutti.modules.leading import LeadingGroupError, leading_groups, set_leading_group
 from tutti.quotas.usage import usage_of
 from tutti.stats.labels import LABELS, label_for
 from tutti.stats.read import export_rows, group_stats, quota_history
@@ -76,6 +76,7 @@ def account_page(
             "account": account,
             "groups": groups_of(db, account),
             "exports": list_exports(db, account),
+            "leading": leading_groups(db, account),
             "lines": usage_of(db, request.app.state.settings, account.id),
             "group_stats": [
                 (group, group_stats(db, group, charts=True)) for group in groups_of(db, account)
@@ -85,6 +86,46 @@ def account_page(
             "export_base": f"/accounts/{account.id}",
         },
     )
+
+
+@router.post("/{account_id}/modules/{key}/group")
+def change_leading_group(
+    request: Request,
+    user: CurrentUser,
+    account: OwnAccount,
+    db: DbSession,
+    key: str,
+    group: Annotated[str, Form()],
+    from_admin: Annotated[bool, Form()] = False,
+) -> Response:
+    """Moves a module that runs in one group only to another group of the account (#691).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in owner or app admin.
+    :param account: Account from the path.
+    :param db: Database session of the request.
+    :param key: Key of the module.
+    :param group: Slug of the group that leads the module from now on.
+    :param from_admin: The form stood in the app administration; the redirect leads back there.
+    :return: Redirect back to the page of the account.
+    :raises HTTPException: 404 for a module without a leading group or an unknown group.
+    """
+    page = f"/admin/accounts/{account.id}" if from_admin and user.is_admin else ""
+    page = page or f"/accounts/{account.id}"
+    target = next((each for each in groups_of(db, account) if each.slug == group), None)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    try:
+        set_leading_group(db, request.app.state.settings, account, key, target)
+    except LookupError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    except LeadingGroupError as error:
+        db.rollback()
+        flash(request, str(error), "danger", field=error.field)
+        return redirect_to(page)
+    db.commit()
+    flash(request, _("Das Modul läuft jetzt in der Gruppe „%(group)s“.") % {"group": target.name})
+    return redirect_to(page)
 
 
 @router.get("/{account_id}/stats.csv")
@@ -113,7 +154,7 @@ def stats_csv(account: OwnAccount, db: DbSession) -> Response:
 
 
 @router.post("/{account_id}/exports")
-def start_export(
+def post_export(
     request: Request,
     background: BackgroundTasks,
     user: CurrentUser,
@@ -130,14 +171,17 @@ def start_export(
     :return: Redirect back to the account.
     """
     settings = request.app.state.settings
-    purge_expired(db, settings)
     try:
-        export = create_export(db, account, user)
+        start_export(
+            db,
+            settings,
+            background,
+            request.app.state.session_factory,
+            lambda: create_export(db, account, user),
+        )
     except ExportRunningError as error:
         flash(request, str(error), "warning")
         return redirect_to(f"/accounts/{account.id}")
-    db.commit()
-    background.add_task(run_export, request.app.state.session_factory, settings, export.id)
     flash(request, _("Der Export läuft. Lade die Seite neu, bis er fertig ist."), "info")
     return redirect_to(f"/accounts/{account.id}")
 

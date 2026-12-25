@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
 from tutti.modules.inventar.access import InventoryWriteAccess
@@ -88,14 +89,14 @@ def locations_path(ctx: GroupContext) -> str:
 
 
 def render_locations(
-    request: Request, ctx: GroupContext, locations: list[str], error: str | None = None
+    request: Request, ctx: GroupContext, locations: list[str], errors: dict[str, str] | None = None
 ) -> HTMLResponse:
     """Renders the page "Standorte", with status 400 when the list was refused.
 
     :param request: Current request.
     :param ctx: Group context of the request.
     :param locations: The values to show.
-    :param error: Message to show above the list.
+    :param errors: Messages by field (``errors_at``).
     :return: The page.
     """
     return templates.TemplateResponse(
@@ -104,11 +105,11 @@ def render_locations(
         {
             "ctx": ctx,
             "locations": locations,
-            "error": error,
+            "errors": errors,
             "action": locations_path(ctx),
             "max_length": MAX_LENGTH,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -141,10 +142,10 @@ def save_locations(
     """
     wanted = sent_values(form.opt_location, form.new_location, form.remove_location)
     try:
-        set_list(db, ctx.group.id, LOCATION, "", wanted)
+        set_list(db, ctx.group.id, LOCATION, "", wanted, "new_location")
     except ValueListError as error:
         db.rollback()
-        return render_locations(request, ctx, wanted, str(error))
+        return render_locations(request, ctx, wanted, errors_at(error))
     db.commit()
     if not (form.add_location or form.remove_location):
         flash(request, _("Standorte gespeichert."))
@@ -177,7 +178,12 @@ def unknown_area(request: Request, ctx: GroupContext, db: DbSession) -> Response
 
     first = next(iter(TYPES_BY_KEY.values()))
     return render_categories(
-        request, ctx, db, first, error=_("Bitte einen Bereich wählen."), error_at="makers"
+        request,
+        ctx,
+        db,
+        first,
+        errors=errors_at(_("Bitte einen Bereich wählen.")),
+        error_at="makers",
     )
 
 
@@ -205,7 +211,7 @@ def save_makers(
     area = TYPES_BY_KEY[form.area]
     wanted = sent_values(form.opt_manufacturer, form.new_manufacturer, form.remove_manufacturer)
     try:
-        set_manufacturers(db, ctx.group.id, area.key, wanted)
+        set_manufacturers(db, ctx.group.id, area.key, wanted, "new_manufacturer")
     except ValueListError as error:
         db.rollback()
         return render_categories(
@@ -213,7 +219,7 @@ def save_makers(
             ctx,
             db,
             area,
-            error=str(error),
+            errors=errors_at(error),
             error_at="makers",
             maker_override={"makers": wanted},
         )
@@ -251,7 +257,7 @@ def save_models(
     try:
         if maker is None:
             raise ValueListError(_("Den Hersteller gibt es in der Liste nicht."), "manufacturer")
-        set_list(db, ctx.group.id, MODEL, model_scope(area.key, maker), wanted)
+        set_list(db, ctx.group.id, MODEL, model_scope(area.key, maker), wanted, "new_model")
     except ValueListError as error:
         db.rollback()
         return render_categories(
@@ -259,7 +265,7 @@ def save_models(
             ctx,
             db,
             area,
-            error=str(error),
+            errors=errors_at(error),
             error_at=anchor,
             maker_override={"models": {maker: wanted}} if maker is not None else None,
         )

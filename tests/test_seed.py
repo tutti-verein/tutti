@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -20,18 +21,31 @@ from sqlalchemy.orm import Session
 from tests.conftest import build_settings, module_data_session, settings_with_copied_files
 from tests.factories import make_user
 from tests.helpers import log_in
+from tests.transfer_helpers import changed, differences, export_and_forget, plain
 from tutti.access import load_group_context
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.demo.users import ensure_demo_users
 from tutti.filestore import file_store
+from tutti.groups.account_deletion import delete_account
+from tutti.groups.account_import import import_archive
 from tutti.groups.roles import COMMITTEE_KEY, standard_role, sync_standard_roles
 from tutti.loans.people import person_loans, recipients
 from tutti.loans.receipt import build_receipt
 from tutti.loans.slip import open_handover
 from tutti.loans.terms import slip_terms, terms_for
 from tutti.models import (
+    Account,
+    AccountingDocument,
+    AccountingEntry,
+    AccountingFiscalYear,
+    AccountingProposal,
+    AccountingSettings,
+    AccountState,
     AttachmentKind,
+    EntryDirection,
+    EntryStatus,
+    FiscalYearStatus,
     FolderExport,
     FolderExportFormat,
     FolderExportStatus,
@@ -53,6 +67,8 @@ from tutti.models import (
     ObjectEvent,
     OnboardingState,
     Piece,
+    PlanningCashRegister,
+    ProposalStatus,
     QuotaMetric,
     ReportKind,
     Role,
@@ -70,12 +86,17 @@ from tutti.models import (
     membership_roles,
 )
 from tutti.models.base import Base, utc_now
+from tutti.modules.buchhaltung.annual_report import annual_report
+from tutti.modules.buchhaltung.audit import check_books
+from tutti.modules.buchhaltung.sphere_report import sphere_report
+from tutti.modules.buchhaltung.transfer_export import books_data
 from tutti.modules.importer.forscore import NO_PDF_PREFIX, PENDING_PREFIX
 from tutti.modules.inventar.attachment_storage import file_key
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
 from tutti.modules.inventar.loans import slip_details
 from tutti.modules.inventar.service import categories
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.modules.mitglieder.transfer_export import register_data
 from tutti.modules.noten.folder import jobs
 from tutti.modules.noten.forscore_sync.service import MISSING_PREFIX
 from tutti.modules.noten.scores.lineup import parts_overview
@@ -113,25 +134,38 @@ pytestmark = [
 ]
 
 
+def rows_per_table(db: Session) -> dict[str, int]:
+    """Counts the rows of every table.
+
+    :param db: Database session.
+    :return: Number of rows by the name of the table.
+    """
+    return {table.name: count(db, table) for table in Base.metadata.sorted_tables}
+
+
 @pytest.fixture(scope="module")
 def module_seed(
     module_db_connection: Connection, database_url: str, tmp_path_factory: pytest.TempPathFactory
-) -> tuple[int, Path]:
+) -> tuple[int, Path, dict[str, int]]:
     """Seeds the demo once for the module, in its transaction; each run took 8 to 10 s (#564).
 
     :param module_db_connection: Connection of the module, its transaction holds the demo.
     :param database_url: URL of the test database.
     :param tmp_path_factory: Factory for the data directory of the seeded files.
-    :return: Number of groups the seed created and the directory of its files.
+    :return: Number of groups the seed created, the directory of its files and the rows of every
+        table before the seed.
     """
     data_dir = tmp_path_factory.mktemp("seed")
     with module_data_session(module_db_connection) as session:
+        before = rows_per_table(session)
         created = seed(session, build_settings(database_url, data_dir))
-    return created, data_dir
+    return created, data_dir, before
 
 
 @pytest.fixture
-def settings(module_seed: tuple[int, Path], database_url: str, tmp_path: Path) -> Settings:
+def settings(
+    module_seed: tuple[int, Path, dict[str, int]], database_url: str, tmp_path: Path
+) -> Settings:
     """Settings of the test, with a copy of the files of the seeded demo.
 
     :param module_seed: The demo seeded for the module.
@@ -143,7 +177,7 @@ def settings(module_seed: tuple[int, Path], database_url: str, tmp_path: Path) -
 
 
 @pytest.fixture
-def seeded(module_seed: tuple[int, Path], db_session: Session) -> int:
+def seeded(module_seed: tuple[int, Path, dict[str, int]], db_session: Session) -> int:
     """Gives a test the seeded demo, in the savepoint of the test.
 
     :param module_seed: The demo seeded for the module.
@@ -229,6 +263,36 @@ def test_running_seed_twice_changes_nothing(db_session: Session, settings: Setti
 
     assert seed(db_session, settings) == 0
     assert count(db_session, ScoreSet) == 17
+
+
+def test_deleting_the_club_of_the_demo_leaves_nothing_behind(
+    db_session: Session,
+    settings: Settings,
+    module_seed: tuple[int, Path, dict[str, int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No row of any table and no file stays, whatever module it belongs to.
+
+    The demo fills nearly every table, so a new one that the deletion forgets shows up here. Only
+    the logins stay, with their own calendar link: they may be members of other clubs.
+    """
+    # The books of the demo have to be kept for years, this test is about what comes after that
+    monkeypatch.setattr("tutti.groups.account_deletion.refusal", lambda db, account: None)
+    before = module_seed[2]
+    account = db_session.scalars(select(Account)).one()
+    filled = {name for name, rows in rows_per_table(db_session).items() if rows > before[name]}
+    assert len(filled) > 100, sorted(filled)
+    assert any(path.is_file() for path in settings.data_dir.rglob("*"))
+    db_session.add(Account(name="Bleibt"))
+    account.state = AccountState.DELETION
+    db_session.commit()
+
+    delete_account(db_session, settings, account, account.name)
+
+    after = rows_per_table(db_session)
+    left = {name for name, rows in after.items() if rows > before[name]}
+    assert left == {"users", "calendar_feeds"}
+    assert not [path for path in settings.data_dir.rglob("*") if path.is_file()]
 
 
 def group_named(db: Session, slug: str) -> Group:
@@ -1177,11 +1241,13 @@ def test_seed_distributes_tasks_with_notes_for_my_tasks(
     assert max(busy.count(member) for member in busy) >= 3
     assert db_session.get(Membership, busy[0]) is not None
     notes = db_session.scalars(
-        select(ObjectEvent).where(
+        select(ObjectEvent)
+        .where(
             ObjectEvent.kind == TASK_KIND,
             ObjectEvent.event == "note",
             ObjectEvent.object_id.in_([task.id for task in tasks]),
         )
+        .order_by(ObjectEvent.seq)
     ).all()
     assert len(notes) >= 3
     assert all(note.actor_name for note in notes)
@@ -1435,7 +1501,7 @@ def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: S
     """Set-up, three days, tear-down, eight areas and every state of a place (#541, #606)."""
     from tutti.models import PlanningProject, ShiftDayKind
     from tutti.modules.organisation.helpers import project_requests
-    from tutti.modules.organisation.shifts import people_duties, shift_plan
+    from tutti.modules.organisation.shifts import people_duties, plan_people, shift_plan
 
     festival = db_session.scalar(
         select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
@@ -1456,6 +1522,9 @@ def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: S
     assert any(entry.own_time for view in plan.views for entry in view.entries)
     assert {entry.role.kind.value for entry in plan.roles} == {"lead", "first", "last"}
     assert any(row.overlaps for row in people_duties(plan))
+    # One helper is needed in another project at the same time (#1182)
+    [found] = plan_people(db_session, group, festival).elsewhere.values()
+    assert [duty.project_name for duty in found] == ["Ständchen im Stadtpark"]
     mismatches = {row.mismatch for row in project_requests(db_session, group, festival)}
     assert {"not_promised", "more_than_promised"} <= mismatches
 
@@ -1637,14 +1706,74 @@ def exampleton(db: Session) -> Group:
 
 
 def test_seed_creates_exampleton_with_every_module(db_session: Session, settings: Settings) -> None:
-    """The English group exists next to the German ones and shows every module."""
+    """The English group shows every module; the accounting runs in Beispielstadt (#691)."""
     from tutti.modules import MODULES
 
     group = exampleton(db_session)
 
     assert group.name == "Exampleton Community Band"
-    assert sorted(group.enabled_modules) == sorted(module.key for module in MODULES)
+    assert sorted(group.enabled_modules) == sorted(
+        module.key for module in MODULES if not module.single_group
+    )
     assert len(group.enabled_modules) > 1
+
+
+def test_seed_has_a_purchase_in_every_state_of_the_books(db_session: Session, seeded: int) -> None:
+    """Booked, changed after booking, rejected and waiting, one of them with its payment (#697)."""
+    from tutti.modules.buchhaltung.proposal_list import payments
+
+    rows = db_session.scalars(select(AccountingProposal)).all()
+    states = {row.status: row for row in rows}
+    assert set(states) == set(ProposalStatus)
+    assert states[ProposalStatus.ACCEPTED].document_id is not None
+    waiting = [row for row in rows if row.status == ProposalStatus.OPEN]
+    assert payments(db_session, waiting[0].account_id, waiting)
+
+
+def test_the_reports_of_the_seeded_years_add_up(db_session: Session, seeded: int) -> None:
+    """Both reports agree with every booked entry and the balances of the years (#703).
+
+    Early in a year the entries of the last weeks reach back over new year, the open year before
+    then holds them and the new one hardly any (#1286).
+    """
+    from tutti.modules.buchhaltung.annual_report import annual_report
+    from tutti.modules.buchhaltung.sphere_report import sphere_report
+    from tutti.modules.buchhaltung.years import closing_balances, opening_balances
+    from tutti.seed.buchhaltung import FIRST_DAY
+
+    sign = {EntryDirection.IN: 1, EntryDirection.OUT: -1, EntryDirection.TRANSFER: 0}
+    years = db_session.scalars(
+        select(AccountingFiscalYear).order_by(AccountingFiscalYear.starts_on)
+    ).all()
+    open_years = sorted({(today() - timedelta(days=FIRST_DAY)).year, today().year})
+    assert [year.starts_on.year for year in years] == [open_years[0] - 1, *open_years]
+    assert [year.status for year in years] == [
+        FiscalYearStatus.CLOSED,
+        *[FiscalYearStatus.OPEN] * len(open_years),
+    ]
+    reports, counts = [], []
+    for year in years:
+        entries = db_session.scalars(
+            select(AccountingEntry).where(
+                AccountingEntry.fiscal_year_id == year.id,
+                AccountingEntry.status == EntryStatus.BOOKED,
+            )
+        ).all()
+        counts.append(len(entries))
+        moved = sum(sign[entry.direction] * entry.amount for entry in entries)
+        report, areas = annual_report(db_session, year), sphere_report(db_session, year)
+        assert report.result + report.transit == areas.result + areas.transit == moved
+        assert report.opening + moved == report.closing
+        balances = closing_balances(db_session, year)
+        assert all(row.closing == balances.get(row.money.id, 0) for row in report.money)
+        assert (report.income.amount, report.expenses.amount) == (areas.income, areas.expenses)
+        centers = [(row.income, row.expenses) for row in report.centers]
+        assert tuple(map(sum, zip(*centers, strict=True))) == (areas.income, areas.expenses)
+        reports.append(report)
+    assert counts[0] > 10 and sum(counts[1:]) > 10
+    assert sum(opening_balances(db_session, years[0]).values()) == reports[0].opening
+    for earlier, later in pairwise(reports):
+        assert (later.opening, later.previous_result) == (earlier.closing, earlier.result)
 
 
 def test_seed_gives_exampleton_members_with_english_names(
@@ -1967,17 +2096,29 @@ def test_seed_leaves_no_german_texts_in_exampleton(db_session: Session, settings
 def test_seed_gives_a_member_a_calendar_subscription(
     db_session: Session, settings: Settings
 ) -> None:
-    """A member of the festival group has a calendar link with every kind and entries (#604)."""
+    """A member of the festival group has a calendar link with every kind (#604).
+
+    Tasks, general and other meetings and accepted dates of the committee are among what it shows.
+    """
     from tutti.calendar_feed.service import feed_entries
     from tutti.models import CalendarFeed
 
     feeds = db_session.scalars(select(CalendarFeed)).all()
     assert feeds
     feed = feeds[0]
-    assert set(feed.kinds) == {"organisation.tasks", "organisation.shifts", "organisation.events"}
+    assert set(feed.kinds) == {
+        "organisation.tasks",
+        "organisation.shifts",
+        "organisation.events",
+        "ausschuss.tasks",
+        "ausschuss.assemblies",
+        "ausschuss.meetings",
+        "ausschuss.appointments",
+    }
     assert feed.last_fetched_at is not None
     user = db_session.get(User, feed.user_id)
-    assert feed_entries(db_session, user, feed.kinds)
+    shown = {item.entry.kind for item in feed_entries(db_session, user, feed.kinds)}
+    assert shown >= {kind for kind in feed.kinds if kind.startswith("ausschuss.")}
 
 
 def test_seed_switches_ausschuss_on_for_the_demo_groups(db_session: Session) -> None:
@@ -2178,7 +2319,7 @@ def test_seeded_committee_gives_the_sync_of_the_apps_something_to_show(
 
     group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
 
-    page = changes_since(db_session, group, None, 1000)
+    page = changes_since(db_session, group, "", None, 1000)
 
     assert page.full
     assert not page.has_more
@@ -2715,6 +2856,7 @@ def test_seed_writes_one_card_index_with_every_state(db_session: Session, seeded
         Sharing,
         ValueKind,
     )
+    from tutti.modules.mitglieder.erasure import due_and_undated
     from tutti.modules.mitglieder.register import (
         current_areas,
         current_functions,
@@ -2731,8 +2873,8 @@ def test_seed_writes_one_card_index_with_every_state(db_session: Session, seeded
     by_name: dict[str, RegisterPerson] = {}
     for person in sorted(people, key=lambda each: int(each.member_number), reverse=True):
         by_name[person.last_name] = person
-    assert len(people) == 49
-    assert len({person.member_number for person in people}) == 49
+    assert len(people) == 50
+    assert len({person.member_number for person in people}) == 50
     # Some people are linked to the demo members, some are not
     linked = [person for person in people if person.user_id]
     assert 2 <= len(linked) < len(people)
@@ -2761,6 +2903,9 @@ def test_seed_writes_one_card_index_with_every_state(db_session: Session, seeded
     assert names(ended) == ["Aktiv"]
     assert names(current_statuses(db_session, by_name["Weber"])) == ["Ausgetreten"]
     assert names(current_statuses(db_session, by_name["Ruhe"])) == ["Verstorben"]
+    # Somebody left on a day nobody knows, for the page "Datenschutz" (#1256)
+    _, undated = due_and_undated(db_session, account.id)
+    assert [entry.person.last_name for entry in undated] == ["Busch"]
     assert current_areas(db_session, by_name["Weber"]) == []
     assert len(current_areas(db_session, by_name["Schlag"])) == 2
     assert names(current_functions(db_session, by_name["Beispiel"])) == ["1. Vorsitzende(r)"]
@@ -3034,11 +3179,21 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     from tutti.groups.accounts import default_account
     from tutti.models import (
         RegisterBankAccount,
+        RegisterFeeCharge,
         RegisterFeeKind,
+        RegisterFeeRun,
+        RegisterPerson,
         RegisterPersonFee,
         RegisterSettings,
     )
-    from tutti.seed.mitglieder import seed_register_fees
+    from tutti.modules.mitglieder import fee_preview
+    from tutti.modules.mitglieder.own import own_bank
+    from tutti.seed import GROUPS
+    from tutti.seed.mitglieder import (
+        demo_register,
+        seed_register_fee_runs,
+        seed_register_fees,
+    )
 
     account = default_account(db_session)
 
@@ -3052,16 +3207,49 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     assert db_session.scalars(select(RegisterPersonFee)).all()
     assert db_session.scalars(select(RegisterSettings)).one().creditor_id
     assert len(banks) >= 3 and not any(b.iban_token for b in banks)
+    # Without a key nobody is debited, a run still says who owes what (#720)
+    closed, draft = db_session.scalars(select(RegisterFeeRun).order_by(RegisterFeeRun.status))
+    assert (str(closed.status), closed.debit_count) == ("closed", 0)
+    assert closed.charge_count == len(db_session.scalars(select(RegisterFeeCharge)).all()) > 5
+    assert fee_preview.build(db_session, settings, draft).positions
 
-    for model in (RegisterBankAccount, RegisterPersonFee, RegisterSettings, RegisterFeeKind):
+    for model in (
+        RegisterFeeCharge,
+        RegisterFeeRun,
+        RegisterBankAccount,
+        RegisterPersonFee,
+        RegisterSettings,
+        RegisterFeeKind,
+    ):
         for row in db_session.scalars(select(model)).all():
             db_session.delete(row)
-    db_session.flush()
+        db_session.flush()
     settings.data_encryption_key = SecretStr(data_crypto.new_key())
-    seed_register_fees(db_session, settings, account)
+    demo = demo_register(db_session, account, [slug for slug, _name in GROUPS])
+    assert demo.fresh, "the seed must know its own people again"
+    seed_register_fees(db_session, settings, demo)
     stored = [b for b in db_session.scalars(select(RegisterBankAccount)).all() if b.iban_token]
     assert stored and all(b.iban_hint.startswith(("DE", "AT")) for b in stored)
     assert all("3000" not in b.iban_token for b in stored)
+    # "Meine Daten" of the member the demo logs in as shows them, too (#1240)
+    clara = db_session.scalars(
+        select(RegisterPerson).where(
+            RegisterPerson.account_id == account.id,
+            RegisterPerson.first_name == "Clara",
+            RegisterPerson.user_id.is_not(None),
+        )
+    ).one()
+    bank = own_bank(db_session, db_session.get(User, clara.user_id), clara)
+    assert bank is not None and bank.iban_hint and bank.mandate_date
+
+    seed_register_fee_runs(db_session, settings, demo)
+    closed, draft = db_session.scalars(select(RegisterFeeRun).order_by(RegisterFeeRun.status))
+    assert closed.debit_count == 3 and closed.file_token
+    preview = fee_preview.build(db_session, settings, draft)
+    assert (preview.debits.count, preview.blockers) == (1, ())
+    # A second run of the seed adds nothing
+    seed_register_fee_runs(db_session, settings, demo)
+    assert len(db_session.scalars(select(RegisterFeeRun)).all()) == 2
 
 
 def test_seed_register_start_page_has_a_birthday_and_a_mandate(
@@ -3079,3 +3267,72 @@ def test_seed_register_start_page_has_a_birthday_and_a_mandate(
     group = db_session.scalars(select(Group).where(Group.account_id == account.id)).first()
     figures = counts(db_session, group)
     assert figures["mitglieder.members"] > 0 and figures["mitglieder.average_age"] > 0
+
+
+def test_the_demo_books_travel_with_the_account(
+    db_session: Session, settings: Settings, seeded: int
+) -> None:
+    """Every table and report of the books is the same after an export and import (#706).
+
+    The demo has locked years, reversals, bank statements, claims, donations, a finished audit,
+    cash registers and purchases of other modules.
+    """
+    account_id = db_session.scalars(select(AccountingSettings.account_id)).one()
+    before = books_data(db_session, settings, account_id)
+    people = register_data(db_session, account_id)
+
+    def reports() -> list[object]:
+        years = db_session.scalars(select(AccountingFiscalYear).order_by(AccountingFiscalYear.id))
+        return [
+            plain((annual_report(db_session, year), sphere_report(db_session, year)))
+            for year in years
+        ]
+
+    def without_committees(data: dict) -> None:
+        # A quarter of the time went into their meetings, and the books know nothing of them
+        for group in data["groups"]:
+            del group["modules"]["ausschuss"]
+
+    figures = reports()
+    linked = select(func.count()).where(PlanningCashRegister.money_account_id.is_not(None))
+    registers = db_session.scalar(linked)
+    shared = select(func.count()).where(AccountingDocument.source_storage_key.is_not(None))
+    receipts = db_session.scalar(shared)
+    assert figures and registers and receipts
+    empty = {name for name, table in before["tables"].items() if not table["rows"]}
+    # The demo has no key for bank data, so nothing to pay with
+    assert empty <= {"accounting_payout_details", "accounting_expense_payments"}
+
+    path = export_and_forget(db_session, settings, account_id)
+    path = changed(path, lambda books: None, account=without_committees)
+    account, notes = import_archive(db_session, settings, path, [make_user(db_session)])
+    db_session.commit()
+    db_session.expire_all()
+
+    # Who has a login in the card index is asked to connect it again
+    assert [note.partition(":")[0] for note in notes] == [
+        "Mitglieder mit einer Anmeldung in der Kartei"
+    ]
+    after = books_data(db_session, settings, account.id)
+    assert {name.partition(".")[2] for name in differences(before, after)} == {
+        # Members stay with the old installation, the books keep their names
+        *("user_id", "created_by_id", "closed_by_id", "approved_by_id", "issued_by_id"),
+        *("cancelled_by_id", "first_auditor_id", "second_auditor_id", "notes"),
+        # Groups, projects and purchases are new rows here
+        *("group_id", "planning_project_id", "source_id"),
+        # No mail about a claim goes out again, and the import noted the result of its check
+        *("notice", "updated_at"),
+    }
+    assert reports() == figures
+    assert check_books(db_session, account.id) is None
+    # The card index comes along whole (#1042), only its rows are new ones
+    after_people = register_data(db_session, account.id)
+    assert {name: len(table["rows"]) for name, table in after_people["tables"].items()} == {
+        name: len(table["rows"]) for name, table in people["tables"].items()
+    }
+    assert len(after_people["helpers"]) == len(people["helpers"]) > 0
+    assert db_session.scalar(shared) == receipts
+    group_ids = select(Group.id).where(Group.account_id == account.id)
+    assert (
+        db_session.scalar(linked.where(PlanningCashRegister.group_id.in_(group_ids))) == registers
+    )

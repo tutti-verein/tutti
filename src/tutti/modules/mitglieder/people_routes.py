@@ -13,20 +13,22 @@ to edit, like the history kind itself (``history.py``).
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 
 from tutti.access import GroupAccess
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import day_or_none, read_optional_day
 from tutti.groups.routes import not_found, redirect_to
-from tutti.history.service import add_correction, history_kind_for
+from tutti.history.service import add_correction
 from tutti.history.views import render_history
 from tutti.i18n import _, _l
 from tutti.loans.people import Recipient, person_loans
@@ -40,10 +42,19 @@ from tutti.models import (
     RegisterPerson,
     RegisterValue,
     Sharing,
+    StatusMeaning,
     User,
     ValueKind,
 )
-from tutti.modules.mitglieder import access_links, bank_log, honours, relations, user_link, values
+from tutti.modules.mitglieder import (
+    access_links,
+    bank_log,
+    honours,
+    periods,
+    relations,
+    user_link,
+    values,
+)
 from tutti.modules.mitglieder import fields as custom_fields
 from tutti.modules.mitglieder import people as service
 from tutti.modules.mitglieder import qualifications as qualification_service
@@ -56,18 +67,22 @@ from tutti.modules.mitglieder.access import (
     account_scope,
 )
 from tutti.modules.mitglieder.consents import CONSENT_LABELS, consent_rows, set_consents
+from tutti.modules.mitglieder.elsewhere import look
 from tutti.modules.mitglieder.fee_routes import fee_context
+from tutti.modules.mitglieder.fees import fees_ending_with
 from tutti.modules.mitglieder.field_routes import KIND_LABELS as FIELD_KIND_LABELS
-from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.history import person_history_kind
 from tutti.modules.mitglieder.honour_routes import STATE_LABELS
 from tutti.modules.mitglieder.membership_sync import kept_roles
 from tutti.modules.mitglieder.photos import photo_view
 from tutti.modules.mitglieder.qualification_routes import STATE_LABELS as QUALIFICATION_STATE_LABELS
-from tutti.modules.mitglieder.register import NON_MEMBER_STATUSES, next_member_number
+from tutti.modules.mitglieder.register import LEFT, NON_MEMBER, next_member_number
 from tutti.modules.mitglieder.timeline import build_timeline
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/register/people", tags=["register"])
+# Boxes of the dialog (``_erasure_dialog.html``): keys of findings to delete altogether
+RemoveField = Annotated[list[str], Form(max_length=20)]
 
 # Optional columns of the list next to number and name, in display order
 COLUMNS = {
@@ -120,10 +135,7 @@ def parse_day(raw: str) -> date | None:
     :param raw: ISO date from the query.
     :return: The day, ``None`` for empty or invalid text (then today applies).
     """
-    try:
-        return date.fromisoformat(raw.strip()) if raw.strip() else None
-    except ValueError:
-        return None
+    return day_or_none(raw.strip())
 
 
 def choices(
@@ -150,6 +162,19 @@ def choices(
     ]
 
 
+def parse_incomplete(text: str, *, sees_fees: bool) -> service.Incomplete | None:
+    """Reads the filter for incomplete people of the page.
+
+    :param text: Value of the select.
+    :param sees_fees: Whether the viewer holds ``mitglieder.beitraege``.
+    :return: The filter; ``None`` for anything the viewer cannot choose on the page.
+    """
+    try:
+        return service.incomplete_filter(service.Incomplete(text), sees_fees=sees_fees)
+    except (ValueError, service.RegisterPersonError):
+        return None
+
+
 @router.get("", response_class=HTMLResponse)
 def people_list(
     request: Request,
@@ -163,6 +188,7 @@ def people_list(
     field: Annotated[str, Query(max_length=40)] = "",
     field_value: Annotated[str, Query(max_length=500)] = "",
     unguarded: Annotated[str, Query(max_length=1)] = "",
+    incomplete: Annotated[str, Query(max_length=10)] = "",
     former: Annotated[str, Query(max_length=1)] = "",
     on: Annotated[str, Query(max_length=10)] = "",
     sort: Annotated[str, Query(max_length=12)] = "number",
@@ -183,6 +209,7 @@ def people_list(
     :param field: Id of a custom field (#716); only fields the viewer may see are offered.
     :param field_value: The wanted value of that field.
     :param unguarded: ``1`` to list only minors without a guardian (#716).
+    :param incomplete: One of ``people.Incomplete``: only people who lack something (#722).
     :param former: ``1`` to list people who left or died as well (#724).
     :param on: Reference day (ISO), today when empty or invalid.
     :param sort: Sort key of ``people.SORTS``, ``-`` in front reverses; unknown keys sort by number.
@@ -207,6 +234,7 @@ def people_list(
         chosen_field = None
         field_id = None
         field_value = ""
+    lacking = parse_incomplete(incomplete, sees_fees=ctx.can(FEES))
     if sort.removeprefix("-") not in service.SORTS:
         sort = "number"
     if per_page not in service.PAGE_SIZES:
@@ -225,6 +253,7 @@ def people_list(
                 field_id=field_id,
                 field_value=field_value.strip(),
                 unguarded=unguarded == "1",
+                incomplete=lacking,
                 former=former == "1",
                 on=day,
                 sort=sort,
@@ -247,6 +276,7 @@ def people_list(
         "field": str(field_id or ""),
         "field_value": field_value.strip() if field_id else "",
         "unguarded": "1" if unguarded == "1" else "",
+        "incomplete": lacking.value if lacking else "",
         "former": "1" if former == "1" else "",
         "on": day.isoformat() if day else "",
         "sort": sort,
@@ -281,6 +311,7 @@ def people_list(
             *ids.values(),
             field_id,
             unguarded == "1",
+            lacking,
             former == "1",
             day and day != today(),
         ]
@@ -307,12 +338,15 @@ def people_list(
             "can_write": can_write,
             "next_number": next_member_number(db, account_scope(ctx)) if can_write else "",
             "status_choices": status_choices,
-            # Start status proposed in the dialog: "Aktiv" when the club has it
-            "default_status": next((v.id for v in status_choices if v.name == "Aktiv"), None),
+            # Start status proposed in the dialog: the first that means an active member (#1066)
+            "default_status": next(
+                (v.id for v in status_choices if v.meaning == StatusMeaning.ACTIVE), None
+            ),
             "today": today(),
             # Bulk action (#712): the values to give or end, and the list as the user has it
             "bulk_statuses": choices(db, ctx, ValueKind.STATUS, None, True) if can_write else [],
             "bulk_areas": choices(db, ctx, ValueKind.AREA, None, True) if can_write else [],
+            "leaving": LEFT,
             "return_to": url(page=result.page),
             "duplicates": take_duplicates(request, db, ctx) if can_write else [],
             "statuses": choices(db, ctx, ValueKind.STATUS, ids["status"]),
@@ -325,6 +359,8 @@ def people_list(
             "field_value": field_value.strip() if chosen_field else "",
             "field_kind_labels": FIELD_KIND_LABELS,
             "unguarded": unguarded == "1",
+            "incomplete": lacking.value if lacking else "",
+            "can_fees": ctx.can(FEES),
             "former": former == "1",
         },
     )
@@ -386,9 +422,7 @@ def person_page(
     open_link = access_links.open_link(db, sheet.person) if can_write else None
     user_q = user_q.strip()
     candidates = (
-        user_link.candidate_users(db, account_scope(ctx), user_q)
-        if can_write and linked_user is None
-        else []
+        user_link.candidate_users(db, ctx, user_q) if can_write and linked_user is None else []
     )
     rel_q = rel_q.strip()
     options: dict[str, list] = {}
@@ -407,7 +441,12 @@ def person_page(
             "options": options,
             "running": {key: [r for r in rows if r.current] for key, rows in histories.items()},
             "today": today(),
-            "non_member_statuses": [name.casefold() for name in NON_MEMBER_STATUSES],
+            "non_member": NON_MEMBER,
+            # What a leaving ends besides the histories (#1224), for the hint of the status dialog
+            "leaving": LEFT,
+            "ending_fees": fees_ending_with(db, sheet.person) if can_write else [],
+            # Fees that stay ended when a leaving is moved or deleted, by id of the status
+            "ended_fees": periods.ended_fee_counts(db, [sheet.person.id]) if can_write else {},
             "ctx": ctx,
             "sheet": sheet,
             "person": sheet.person,
@@ -416,6 +455,7 @@ def person_page(
             "linked_user": linked_user,
             "open_link": open_link,
             "candidates": candidates,
+            "waiting_hidden": user_link.waiting_hidden(db, ctx),
             "user_q": user_q,
             "can_write": can_write,
             # Which role a function gives, only for readers of the card index (#714)
@@ -489,7 +529,7 @@ def person_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a person, newest first.
 
     :param request: Current request.
@@ -503,7 +543,7 @@ def person_history(
         club, the group of the request only decides who made the change).
     :raises HTTPException: 404 for a person of another club, 403 without ``mitglieder.bearbeiten``.
     """
-    kind = history_kind_for(ctx, PERSON_KIND)
+    kind = person_history_kind(ctx)
     try:
         person = service.find_person(db, account_scope(ctx), person_id)
     except service.RegisterPersonError as error:
@@ -540,7 +580,7 @@ def add_person_correction(
     :return: Redirect to the sheet.
     :raises HTTPException: 404 for a person of another club, 403 without ``mitglieder.bearbeiten``.
     """
-    kind = history_kind_for(ctx, PERSON_KIND, write=True)
+    kind = person_history_kind(ctx, write=True)
     try:
         person = service.find_person(db, account_scope(ctx), person_id)
     except service.RegisterPersonError as error:
@@ -619,13 +659,8 @@ def parse_values(raw: dict[str, str]) -> dict:
     """
     values: dict = {key: raw[key] for key in FORM_TEXT if key in raw}
     for key in FORM_DATES:
-        text = raw.get(key, "").strip()
-        try:
-            values[key] = date.fromisoformat(text) if text else None
-        except ValueError:
-            raise service.RegisterPersonError(
-                _("Das Datum ist ungültig."), 422, field=key
-            ) from None
+        wrong = service.RegisterPersonError(_("Bitte ein gültiges Datum eingeben."), 422, field=key)
+        values[key] = read_optional_day(raw.get(key, ""), wrong)
     values["gema_free"] = bool(raw.get("gema_free"))
     return values
 
@@ -658,23 +693,25 @@ def parse_contacts(
     return entries
 
 
-def refuse(request: Request, error: service.RegisterPersonError, target: str) -> RedirectResponse:
+def refuse(
+    request: Request,
+    error: service.RegisterPersonError,
+    target: str,
+    names: Mapping[str, str] | None = None,
+) -> RedirectResponse:
     """Answers an entry the service refused: a red toast at its field, back to the page.
 
     :param request: Current request; the message is queued in its session.
     :param error: What the service refused.
     :param target: Path of the page with the dialog (the page the form was sent from).
+    :param names: Name in the form by the name the service gives a field, where they differ.
     :return: Redirect with 303. Possible duplicates are noted in the session for the list page.
     """
     message = str(error) or _("Diese Auswahl gibt es nicht.")
-    field = error.field
+    field = (names or {}).get(error.field, error.field)
     if error.duplicates:
         request.session[DUPLICATES_KEY] = [str(p.id) for p in error.duplicates]
         field = "confirm_duplicate"
-    elif error.status == 409 and not field:
-        field = "member_number"
-    elif not field and message == str(_("Ein Vorname oder Nachname ist nötig.")):
-        field = "first_name"
     flash(request, message, "danger", field=field)
     return redirect_to(target)
 
@@ -703,14 +740,10 @@ def create_person_route(
     target = f"/g/{ctx.group.slug}/register/people"
     try:
         values = parse_values(fields)
-        status_day = None
-        if status_from.strip():
-            try:
-                status_day = date.fromisoformat(status_from.strip())
-            except ValueError:
-                raise service.RegisterPersonError(
-                    _("Das Datum ist ungültig."), 422, field="status_from"
-                ) from None
+        wrong = service.RegisterPersonError(
+            _("Bitte ein gültiges Datum eingeben."), 422, field="status_from"
+        )
+        status_day = read_optional_day(status_from, wrong)
         chosen = None
         if status_id.strip():
             chosen = parse_id(status_id)
@@ -727,7 +760,8 @@ def create_person_route(
         )
     except service.RegisterPersonError as error:
         db.rollback()
-        return refuse(request, error, target)
+        names = {"initial_status_id": "status_id", "initial_status_from": "status_from"}
+        return refuse(request, error, target, names)
     db.commit()
     flash(request, _("Mitglied angelegt."))
     return redirect_to(f"{target}/{person.id}")
@@ -821,7 +855,14 @@ def edit_contacts_route(
         service.update_person(db, ctx, person, {"contacts": entries})
     except service.RegisterPersonError as error:
         db.rollback()
-        return refuse(request, error, target)
+        # The service counts the entries, the dialog its lines, also the empty ones
+        lines = [line for line, value in enumerate(contact_value or []) if value.strip()]
+        names = {
+            f"contacts.{entry}.{part}": f"contact_{part}#{line}"
+            for entry, line in enumerate(lines)
+            for part in ("kind", "scope", "value", "remark", "sharing")
+        }
+        return refuse(request, error, target, names)
     db.commit()
     flash(request, _("Gespeichert."))
     return redirect_to(f"{target}#kontakt")
@@ -855,23 +896,55 @@ def edit_consents_route(
     return redirect_to(f"/g/{ctx.group.slug}/register/people/{person.id}#einwilligungen")
 
 
-@router.post("/{person_id}/delete", response_model=None)
-def delete_person_route(
+@router.get("/{person_id}/erasure", response_class=HTMLResponse)
+def delete_check(
     request: Request, ctx: RegisterWriteAccess, db: DbSession, person_id: uuid.UUID
-) -> RedirectResponse:
-    """Deletes a person that nothing points at; otherwise points to ending the membership.
+) -> HTMLResponse:
+    """Tells the dialog what other modules hold about the person (#1152), loaded when it opens.
 
     :param request: Current request.
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session of the request.
     :param person_id: Id from the path.
+    :return: Text, findings and buttons of the dialog.
+    :raises HTTPException: 404 for a person of another club.
+    """
+    person = writable_person(ctx, db, person_id)
+    return templates.TemplateResponse(
+        request,
+        "mitglieder/_erasure_dialog.html",
+        {
+            "ctx": ctx,
+            "erasing": False,
+            "person": person,
+            "name": service.display_name(person),
+            "findings": look(db, ctx, person),
+        },
+    )
+
+
+@router.post("/{person_id}/delete", response_model=None)
+def delete_person_route(
+    request: Request,
+    ctx: RegisterWriteAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    remove: RemoveField = [],  # noqa: B006 - FastAPI copies the default
+) -> RedirectResponse:
+    """Deletes a person who has nothing on loan; otherwise points to ending the membership.
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.bearbeiten``.
+    :param db: Database session of the request.
+    :param person_id: Id from the path.
+    :param remove: What to delete altogether in other modules.
     :return: Redirect to the list; on a refusal back to the sheet with a red toast.
     :raises HTTPException: 404 for a person of another club.
     """
     person = writable_person(ctx, db, person_id)
     base = f"/g/{ctx.group.slug}/register/people"
     try:
-        service.delete_person(db, ctx, person, request.app.state.settings)
+        service.delete_person(db, ctx, person, request.app.state.settings, remove)
     except service.RegisterPersonError as error:
         db.rollback()
         # Not a refused entry of a form with values: the dialog has nothing to bring back

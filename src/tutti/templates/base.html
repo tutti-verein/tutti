@@ -62,8 +62,10 @@
   {% block head %}{% endblock %}
   {% block scripts %}{% endblock %}
 </head>
+{# data-nw-posted: this page answers a POST, so its address may not lead back to it (modal-retry.js).
+   data-nw-file-again: what that script says at a file field it cannot fill again #}
 <body class="nw-body{% if not has_sidebar %} nw-no-sidebar{% endif %}{% block body_class %}{% endblock %}"
-      hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}'>
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}' data-nw-file-again="{{ _("Die Datei musst du noch einmal auswählen.") }}"{% if request.method == "POST" %} data-nw-posted{% endif %}>
   <a class="visually-hidden-focusable nw-skip" href="#inhalt">{{ _("Zum Inhalt") }}</a>
   <div class="nw-shell">
     {% if has_sidebar %}

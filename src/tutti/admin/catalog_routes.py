@@ -7,18 +7,21 @@ them here. Every route depends on ``AdminUser``.
 """
 
 import uuid
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, Response
 
 from tutti.access import AdminUser
+from tutti.admin import reference
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
+from tutti.input_limits import InputLimitError
 from tutti.models import Piece
-from tutti.modules.noten.catalog import reference
 from tutti.templating import templates
 
 router = APIRouter(prefix="/admin/catalog")
@@ -46,7 +49,12 @@ ReferencePiece = Annotated[Piece, Depends(get_reference_piece)]
 
 
 def render_list(
-    request: Request, user: AdminUser, db: DbSession, q: str = "", error: str | None = None
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    q: str = "",
+    errors: dict[str, str] | None = None,
+    typed: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the list of reference pieces with the form for a new one.
 
@@ -54,15 +62,48 @@ def render_list(
     :param user: Logged-in app admin.
     :param db: Database session of the request.
     :param q: Search text, empty for all.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: What a refused form had in its fields by name; it stays there.
     :return: Rendered page.
     """
-    pieces, total = reference.list_reference_pieces(db, q, LIST_LIMIT)
+    pieces = reference.list_reference_pieces(db, q, LIST_LIMIT)
+    total = reference.count_reference_pieces(db)
     return templates.TemplateResponse(
         request,
         "admin/catalog.html",
-        {"user": user, "pieces": pieces, "total": total, "q": q, "error": error},
-        status_code=400 if error else 200,
+        {
+            "user": user,
+            "pieces": pieces,
+            "total": total,
+            "q": q,
+            "errors": errors,
+            "typed": typed or {},
+        },
+        status_code=400 if errors else 200,
+    )
+
+
+def render_edit(
+    request: Request,
+    user: AdminUser,
+    piece: Piece,
+    errors: dict[str, str] | None = None,
+    typed: Mapping[str, str] | None = None,
+) -> HTMLResponse:
+    """Renders the form of one reference piece.
+
+    :param request: Current request.
+    :param user: Logged-in app admin.
+    :param piece: Piece to edit.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: What a refused form had in its fields by name; it stays there.
+    :return: Rendered form.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/catalog_edit.html",
+        {"user": user, "piece": piece, "errors": errors, "typed": typed or {}},
+        status_code=400 if errors else 200,
     )
 
 
@@ -104,21 +145,18 @@ def add_piece(
     :param gema_work_number: GEMA work number.
     :return: Redirect to the list, or the list with an error.
     """
+    values = {
+        "composer": composer,
+        "arranger": arranger,
+        "publisher": publisher,
+        "genre": genre,
+        "gema_work_number": gema_work_number,
+    }
     try:
-        reference.save_reference_piece(
-            db,
-            None,
-            title,
-            {
-                "composer": composer,
-                "arranger": arranger,
-                "publisher": publisher,
-                "genre": genre,
-                "gema_work_number": gema_work_number,
-            },
-        )
-    except reference.ReferencePieceError as error:
-        return render_list(request, user, db, error=str(error))
+        reference.save_reference_piece(db, None, title, values)
+    except (reference.ReferencePieceError, InputLimitError) as error:
+        typed = {"title": title, **values}
+        return render_list(request, user, db, errors=errors_at(error), typed=typed)
     db.commit()
     flash(request, _("Stück aufgenommen."))
     return redirect_to("/admin/catalog")
@@ -133,9 +171,7 @@ def piece_page(request: Request, user: AdminUser, piece: ReferencePiece) -> HTML
     :param piece: Piece from the path.
     :return: Rendered form.
     """
-    return templates.TemplateResponse(
-        request, "admin/catalog_edit.html", {"user": user, "piece": piece, "error": None}
-    )
+    return render_edit(request, user, piece)
 
 
 @router.post("/{piece_id}")
@@ -165,26 +201,17 @@ def save_piece(
     :param gema_work_number: GEMA work number.
     :return: Redirect to the list, or the form with an error.
     """
+    values = {
+        "composer": composer,
+        "arranger": arranger,
+        "publisher": publisher,
+        "genre": genre,
+        "gema_work_number": gema_work_number,
+    }
     try:
-        reference.save_reference_piece(
-            db,
-            piece,
-            title,
-            {
-                "composer": composer,
-                "arranger": arranger,
-                "publisher": publisher,
-                "genre": genre,
-                "gema_work_number": gema_work_number,
-            },
-        )
-    except reference.ReferencePieceError as error:
-        return templates.TemplateResponse(
-            request,
-            "admin/catalog_edit.html",
-            {"user": user, "piece": piece, "error": str(error)},
-            status_code=400,
-        )
+        reference.save_reference_piece(db, piece, title, values)
+    except (reference.ReferencePieceError, InputLimitError) as error:
+        return render_edit(request, user, piece, errors_at(error), {"title": title, **values})
     db.commit()
     flash(request, _("Stück gespeichert."))
     return redirect_to("/admin/catalog")
@@ -205,12 +232,7 @@ def delete_piece(
     try:
         reference.delete_reference_piece(db, piece)
     except reference.ReferencePieceError as error:
-        return templates.TemplateResponse(
-            request,
-            "admin/catalog_edit.html",
-            {"user": user, "piece": piece, "error": str(error)},
-            status_code=400,
-        )
+        return render_edit(request, user, piece, errors_at(error))
     db.commit()
     flash(request, _("Stück gelöscht."))
     return redirect_to("/admin/catalog")

@@ -4,6 +4,8 @@
    ``status_labels``. The course lists every item that dealt with the topic, newest meeting first, with its decisions
    and tasks; confidential items are not in ``detail`` for a reader without the right. #}
 {% extends "group_base.html" %}
+{# A confidential topic keeps the name of the menu entry: its title does not belong into the browser history (#1103) #}
+{% set page_title = "" if topic.confidential else topic.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_topics.html" import topic_li, topic_modal with context %}
 {% from "ausschuss/_responsibles.html" import responsibles_text, responsibles_modal with context %}

@@ -22,7 +22,9 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.api.models import Shown
 from tutti.loans.slip_settings_api import SlipSettingsIn
+from tutti.loans.terms import MAX_LENGTH
 from tutti.mcp_server.inventory_common import (
     DELETE,
     done,
@@ -37,6 +39,7 @@ from tutti.mcp_server.people import fold
 from tutti.modules.inventar.api import ShareInput
 from tutti.modules.inventar.items_api import CategoryInput, CategoryPatch
 from tutti.modules.inventar.lists_api import ValueListIn
+from tutti.modules.inventar.types import AreaKey
 
 BASE = "/inventory"
 CategoryArg = Annotated[
@@ -135,7 +138,7 @@ def register_inventory_admin_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Change a category of the inventory (needs inventar.schreiben): name, number prefix
         (existing numbers stay), inspection kinds and intervals, sizes, value lists. Fields left
-        out stay, null clears a list; a list sent replaces the stored one. Items keep their
+        out stay; a list sent replaces the stored one, an empty one clears it. Items keep their
         values when a list changes."""
         found = find_category((await categories_of(ctx, group))["categories"], category)
         body = dump(data, only_set=True)
@@ -223,7 +226,7 @@ def register_inventory_admin_tools(server: MCPServer, call: CallApi) -> None:
         ],
         group: GroupArg = None,
         area: Annotated[
-            str | None, Field(description="Area key; required for manufacturer and model")
+            AreaKey | None, Field(description="Area key; required for manufacturer and model")
         ] = None,
         manufacturer: Annotated[
             str | None, Field(description="Maker the models belong to; required for model")
@@ -297,7 +300,7 @@ def register_inventory_admin_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context,
         scope: Annotated[str, Field(description="Key of the scope from get_loan_terms")],
         text: Annotated[
-            str,
+            Annotated[str, Shown(max_length=MAX_LENGTH)],
             Field(description="Plain text, '# ' starts a heading; empty deletes the terms"),
         ],
         group: GroupArg = None,

@@ -11,6 +11,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from tutti.api.errors import refused_field
+from tutti.api.paging import Paging
 from tutti.db import DbSession
 from tutti.history.service import add_correction, events_page, history_kind_for
 from tutti.history.views import (
@@ -53,21 +55,29 @@ def list_item_events(
     ctx: ApiInventoryWriteAccess,
     item: OwnItem,
     db: DbSession,
+    paging: Paging,
     event: Annotated[str | None, Query(max_length=32, description="Only this event")] = None,
-    page: Annotated[int, Query(ge=1, le=10000)] = 1,
 ) -> EventPageOut:
-    """Returns the history of an item, newest first, 25 events per page.
+    """Returns the history of an item, newest first.
 
     :param ctx: Group context with ``inventar.schreiben``.
     :param item: Item from the path, already checked against the group.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param event: Only this event.
-    :param page: Page from 1; beyond the last the last is returned.
     :return: The page.
     """
     kind = history_kind_for(ctx, ITEM_KIND)
-    page_data = events_page(db, ctx.group.id, kind.key, item.id, event=event, page=page)
-    return event_page_out(page_data, kind, may_see_recipients(ctx, kind))
+    page_data = events_page(
+        db,
+        ctx.group.id,
+        kind.key,
+        item.id,
+        event=event,
+        page=paging.page,
+        page_size=paging.per_page,
+    )
+    return event_page_out(page_data, paging, kind, may_see_recipients(ctx, kind))
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
@@ -86,7 +96,7 @@ def add_item_correction(
     kind = history_kind_for(ctx, ITEM_KIND, write=True)
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
+        raise refused_field("note", _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, item.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))

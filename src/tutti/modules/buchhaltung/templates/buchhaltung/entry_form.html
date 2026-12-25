@@ -1,0 +1,178 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of an entry (#694; entry_routes.py): new, copied or changed. Receives ``form`` (entry_form.EntryForm, what the
+   fields show), ``entry`` (None for a new one), ``errors`` of a refused form, ``choices``
+   (entry_form.Choices), ``limits`` (longest texts), ``base``, ``labels`` and ``tax_labels``. The parts of the form that
+   depend on each other are switched by static/js/accounting-entry.js: a transfer has a second money account and no lines,
+   tax key, sphere, net and tax follow from the ledger account and the day. ``transaction`` is the transaction of the bank
+   a new entry is made from (#696), ``views`` the proposals it covers (proposal_list.ProposalView, #697), the one it is made from first,
+   ``other_total`` their sum when it is not the amount of the form, ``max_rule_text`` the longest text of the rule it can leave behind. #}
+{% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% from "buchhaltung/_entry_macros.html" import file_icon, upload_fields with context %}
+{% from "buchhaltung/_entry_fields.html" import money_select, direction_field, lines_card, script_attributes with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/accounting-entry.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set booked = entry and entry.status.value == "booked" %}
+{% set path = base ~ "/entries/" ~ entry.id if entry else base ~ "/entries" %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/entries">{{ _("Buchungen") }}</a></li>{% if entry %}<li class="breadcrumb-item"><a href="{{ path }}">{{ entry.display_number or _("Entwurf") }}</a></li>{% endif %}<li class="breadcrumb-item active" aria-current="page">{{ _("Bearbeiten") if entry else _("Neu") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchung bearbeiten") if entry else _("Buchung erfassen") }}</h1>
+    {% if booked %}<p>{{ _("Diese Buchung ist schon gebucht. Jede Änderung steht danach im Verlauf.") }}</p>{% endif %}
+  </div>
+</div>
+{{ refusals(errors, besides=errors if outdated else ()) }}
+{% with stored_url=path ~ "/edit" %}{% include "buchhaltung/_outdated.html" %}{% endwith %}
+{% if not choices.money %}<div class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Es gibt noch kein Geldkonto.") }} <a class="alert-link" href="{{ base }}/setup/money-accounts">{{ _("Zu den Geldkonten") }}</a></div>{% endif %}
+<form class="nw-form" method="post" action="{{ path }}" enctype="multipart/form-data" {{ script_attributes() }} data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="version" value="{{ form.version }}">
+  {% if form.proposal_id %}
+  <input type="hidden" name="proposal_id" value="{{ form.proposal_id }}">
+  <input type="hidden" name="proposal_version" value="{{ form.proposal_version }}">
+  {% for other in form.also_id %}<input type="hidden" name="also_id" value="{{ other }}"><input type="hidden" name="also_version" value="{{ form.also_version[loop.index0] }}">{% endfor %}
+  {% endif %}
+  {% if views %}
+  <div class="alert alert-info" role="status">
+    {% for view in views %}
+    <p class="mb-0"><i class="bi bi-inbox" aria-hidden="true"></i> {% if view.topic %}{{ labels.TOPICS[view.topic] }}: {% endif %}{% if view.url %}<a class="alert-link" href="{{ view.url }}">{{ view.proposal.text }}</a>{% else %}{{ view.proposal.text }}{% endif %}{% if view.proposal.group %} · {{ view.proposal.group.name }}{% endif %} · {{ view.proposal.amount|money_grouped }}</p>
+    {% endfor %}
+    {% if not transaction %}<p class="mb-0 mt-1">{{ _("Trage unter „Bezahlt am“ den Tag ein, an dem das Geld wirklich geflossen ist.") }}</p>{% endif %}
+  </div>
+  {% if other_total is not none %}<div class="alert alert-warning" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Der Vorschlag nennt jetzt %(amount)s, hier steht ein anderer Betrag. Prüfe, welcher stimmt.", amount=other_total|money_grouped) }}</div>{% endif %}
+  {% if views|selectattr("may_be_asset")|list %}{% include "buchhaltung/_asset_hint.html" %}{% endif %}
+  {% endif %}
+  {% if transaction %}
+  <input type="hidden" name="transaction_id" value="{{ transaction.id }}">
+  <div class="alert alert-info" role="status">
+    <p class="mb-0"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Aus dem Umsatz vom %(day)s auf %(name)s über %(amount)s. Betrag und Geldkonto müssen dazu passen.", day=transaction.booked_on|date_de, name=transaction.money_account.name, amount=transaction.amount|money_grouped) }}</p>
+    {% if transaction.amount > 0 %}<p class="mb-0 mt-1">{{ _("Kam das Geld von einem eigenen Konto, wähle „Umbuchung“ und trage „%(name)s“ als Ziel ein.", name=transaction.money_account.name) }}</p>{% endif %}
+  </div>
+  {% endif %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Beleg") }}</legend>
+    <div>
+      {% if choices.documents %}
+      <div class="nw-receipt-picks mb-3">
+        {% for document in choices.documents %}
+        {% set ticked = document.id|string in form.document_ids %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="document-{{ document.id }}" name="document_id" value="{{ document.id }}"{% if ticked %} checked{% endif %} data-document>
+          <label class="form-check-label" for="document-{{ document.id }}">{{ file_icon(document) }} {{ document.filename }}<small class="d-block nw-muted">{{ labels.DOCUMENT_KINDS[document.kind] }}{% if document.document_date %} · {{ document.document_date|date_de }}{% endif %}{% if document.issuer %} · {{ document.issuer }}{% endif %}{% if document.amount is not none %} · {{ document.amount|money_grouped }}{% endif %}{% if not ticked %} · {{ _("aus dem Belegeingang") }}{% endif %}</small></label>
+          <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}/documents/{{ document.id }}/file" target="_blank" rel="noopener" aria-label="{{ _("%(name)s ansehen", name=document.filename) }}" title="{{ _("Ansehen") }}"><i class="bi bi-eye" aria-hidden="true"></i></a>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {{ upload_fields("entry") }}
+      <div class="mt-3" data-reason>
+        <label class="form-label" for="entry-reason">{{ _("Kein Beleg? Warum nicht") }}</label>
+        <input {{ field_attrs(errors, "no_document_reason") }} id="entry-reason" name="no_document_reason" maxlength="{{ limits.no_document_reason }}" value="{{ form.no_document_reason }}" list="reasons" autocomplete="off">
+        {{ field_error(errors, "no_document_reason") }}
+        {% include "buchhaltung/_reasons.html" %}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zahlung") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        {{ direction_field() }}
+      </div>
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="entry-amount">{{ _("Betrag in Euro") }}</label>
+        <input {{ field_attrs(errors, "amount") }} id="entry-amount" name="amount" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.amount }}" required data-amount>
+        {{ field_error(errors, "amount") }}
+      </div>
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="entry-booked">{{ _("Bezahlt am") }}</label>
+        <input {{ field_attrs(errors, "booked_on") }} type="date" id="entry-booked" name="booked_on" value="{{ form.booked_on }}" required data-day="booked">
+        {{ field_error(errors, "booked_on") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="entry-money"><span data-when="lines">{{ _("Geldkonto") }}</span><span data-when="transfer" hidden>{{ _("Von Geldkonto") }}</span></label>
+        {{ money_select("money_account_id", "entry-money") }}
+      </div>
+      <div class="col-12 col-md-4" data-when="transfer" hidden>
+        <label class="form-label" for="entry-target">{{ _("An Geldkonto") }}</label>
+        {{ money_select("transfer_money_account_id", "entry-target") }}
+      </div>
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="entry-counterparty">{{ _("Von wem oder an wen") }}</label>
+        <input {{ field_attrs(errors, "counterparty") }} id="entry-counterparty" name="counterparty" maxlength="{{ limits.counterparty }}" value="{{ form.counterparty }}" autocomplete="off">
+        {{ field_error(errors, "counterparty") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="entry-document-date">{{ _("Belegdatum") }}</label>
+        <input {{ field_attrs(errors, "document_date") }} type="date" id="entry-document-date" name="document_date" value="{{ form.document_date }}" data-day="document">
+        {{ field_error(errors, "document_date") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="entry-text">{{ _("Buchungstext") }}</label>
+        <input {{ field_attrs(errors, "text") }} id="entry-text" name="text" maxlength="{{ limits.text }}" value="{{ form.text }}" autocomplete="off">
+        {{ field_error(errors, "text") }}
+      </div>
+      <div class="col-12">
+        <details{% if form.service_date or form.external_reference or form.document_number or errors and (errors.get("service_date") or errors.get("external_reference") or errors.get("document_number")) %} open{% endif %}>
+          <summary>{{ _("Rechnungsnummer und Leistungsdatum") }}</summary>
+          <div class="row g-3 mt-0">
+            <div class="col-12 col-md-4">
+              <label class="form-label" for="entry-reference">{{ _("Rechnungsnummer") }}</label>
+              <input {{ field_attrs(errors, "external_reference") }} id="entry-reference" name="external_reference" maxlength="{{ limits.external_reference }}" value="{{ form.external_reference }}" autocomplete="off">
+              {{ field_error(errors, "external_reference") }}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label" for="entry-number">{{ _("Eigene Belegnummer") }}</label>
+              <input {{ field_attrs(errors, "document_number") }} id="entry-number" name="document_number" maxlength="{{ limits.document_number }}" value="{{ form.document_number }}" autocomplete="off">
+              {{ field_error(errors, "document_number") }}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label" for="entry-service">{{ _("Leistungsdatum") }}</label>
+              <input {{ field_attrs(errors, "service_date", help="entry-service-help") }} type="date" id="entry-service" name="service_date" value="{{ form.service_date }}" data-day="service">
+              {{ field_error(errors, "service_date") }}
+              <div class="form-text" id="entry-service-help">{{ _("Nur, wenn es vom Belegdatum abweicht. Es entscheidet über die Umsatzsteuer.") }}</div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  </fieldset>
+
+  {{ lines_card() }}
+  {% if transaction %}
+  <fieldset class="nw-card" data-when="lines">
+    <legend>{{ _("Für die Zukunft merken") }}</legend>
+    <div>
+      <p class="nw-muted">{{ _("Beim nächsten passenden Umsatz sind Sachkonto und Kostenstelle der ersten Zeile schon ausgefüllt.") }}</p>
+      <div class="form-check">
+        <input class="form-check-input" type="radio" id="remember-none" name="remember" value=""{% if not form.remember %} checked{% endif %}>
+        <label class="form-check-label" for="remember-none">{{ _("Nicht merken") }}</label>
+      </div>
+      {% if transaction.iban_token %}
+      <div class="form-check">
+        <input class="form-check-input" type="radio" id="remember-iban" name="remember" value="iban"{% if form.remember == "iban" %} checked{% endif %}>
+        <label class="form-check-label" for="remember-iban">{{ _("Für diese IBAN: %(hint)s", hint=transaction.iban_hint) }}</label>
+      </div>
+      {% endif %}
+      <div class="form-check">
+        <input class="form-check-input" type="radio" id="remember-text" name="remember" value="text"{% if form.remember == "text" %} checked{% endif %}>
+        <label class="form-check-label" for="remember-text">{{ _("Für Umsätze mit diesem Text") }}</label>
+      </div>
+      <input {{ field_attrs(errors, "remember_text", "form-control mt-2") }} name="remember_text" maxlength="{{ max_rule_text }}" value="{{ form.remember_text }}" autocomplete="off" aria-label="{{ _("Suchtext") }}">
+      {{ field_error(errors, "remember_text") }}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base ~ "/bank/transactions/" ~ transaction.id if transaction else base ~ "/proposals/" ~ views[0].proposal.id if views else path }}">{{ _("Abbrechen") }}</a>
+    {% if booked %}
+    <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+    {% else %}
+    <button type="submit" class="btn btn-outline-secondary" name="book" value="">{{ _("Entwurf speichern") }}</button>
+    <button type="submit" class="btn btn-primary" name="book" value="1">{{ _("Buchen") }}</button>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}

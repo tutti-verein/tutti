@@ -1,0 +1,41 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Spenden" (#700; donations_page in donation_routes.py): the donations of a calendar year. Receives ``result``
+   (donations.DonationPage), ``year`` (None for all), ``years``, ``state``, ``q``, ``query``, ``problems`` (why the club may
+   not issue receipts), ``expires`` (last day of a notice that ends soon), ``missing_address``, ``path``, ``base``,
+   ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_donation_macros.html" import tabs, setup_problems, gift_list, filters with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Spenden") }}</h1>
+    <p>{{ _("Was der Verein geschenkt bekommt, als Geld, als Sache oder weil jemand auf eine Erstattung verzichtet.") }}</p>
+  </div>
+  {% if can_write %}<div class="nw-actions"><a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Spende eintragen") }}</a></div>{% endif %}
+</div>
+{{ tabs("donations") }}
+{{ setup_problems(problems) }}
+{% if expires and not problems %}<div class="alert alert-info" role="status"><i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Mit dem Bescheid vom Finanzamt darf der Verein nur noch bis zum %(day)s Spenden bestätigen. Kümmere dich rechtzeitig um einen neuen.", day=expires|date_de) }}</div>{% endif %}
+{% call filters(path, q, _("Suche nach Spender, Zweck, Nummer oder Betrag"), years, year) %}
+<div class="col-6 col-md-auto">
+  <label class="form-label" for="list-state">{{ _("Stand") }}</label>
+  <select class="form-select" id="list-state" name="state">
+    <option value="">{{ _("Alle") }}</option>
+    {% for key, text in labels.DONATION_STATES.items() %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</div>
+{% endcall %}
+{% if result.rows %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Spende", "%(num)s Spenden", result.total) }} · {{ result.amount|money_grouped }}</p>
+{{ gift_list(result.rows, missing=missing_address) }}
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-gift" aria-hidden="true"></i>
+  <strong>{% if q or state %}{{ _("Keine Spenden gefunden.") }}{% elif year %}{{ _("%(year)s gibt es noch keine Spenden.", year=year) }}{% else %}{{ _("Noch keine Spenden.") }}{% endif %}</strong>
+  <p>{% if q or state %}{{ _("Probiere einen anderen Filter.") }}{% else %}{{ _("Kommt das Geld aufs Konto, trägst du die Spende am einfachsten im Bankabgleich ein.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

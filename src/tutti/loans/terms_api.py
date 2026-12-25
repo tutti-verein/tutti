@@ -11,32 +11,34 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.errors import refusal
+from tutti.api.models import OptionalText, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
 from tutti.loans.terms import MAX_LENGTH, ScopeTerms, TermsError, scope_terms, set_terms
 
 router = APIRouter(prefix="/api/v1/g/{slug}/loan-terms", tags=["loans"])
 
 
-class LoanTermsOut(BaseModel):
+class LoanTermsOut(ResponseModel):
     """The loan terms of one scope."""
 
     key: str = Field(description="Key of the scope, e.g. noten or inventar.instrument")
     label: str = Field(description="Name of the scope in the request language, e.g. Instrumente")
     module: str = Field(description="Key of the module the scope belongs to, e.g. inventar")
-    text: str = Field(description="Plain text, empty without terms")
+    text: OptionalText = Field(description="Plain text, `null` without terms")
     updated_at: datetime | None = Field(description="Last change, null without terms")
     editable: bool = Field(description="Whether the caller may change the text")
 
 
-class LoanTermsIn(BaseModel):
+class LoanTermsIn(RequestModel):
     """New text of one scope."""
 
-    # No max_length: the length is checked after the permission of the scope (403 before 422);
+    # Only shown: the length is checked after the permission of the scope (403 before 422);
     # the body itself is capped by BodySizeLimitMiddleware, the text by RAW_LIMIT before cleaning
-    text: str = Field(
+    text: Annotated[str, Shown(max_length=MAX_LENGTH)] = Field(
         description=f"Plain text, at most {MAX_LENGTH} characters after trimming; empty deletes",
     )
 
@@ -102,6 +104,6 @@ def put_terms(
     except PermissionError as error:
         raise HTTPException(status.HTTP_403_FORBIDDEN) from error
     except TermsError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return next(entry for entry in all_terms(db, ctx) if entry.key == scope)

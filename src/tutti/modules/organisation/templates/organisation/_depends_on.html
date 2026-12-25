@@ -3,9 +3,10 @@
    ``task:<id>`` or ``milestone:<id>``. Expects ``choices`` (milestones.Waiting), ``values.depends_on``, ``errors`` and
    optionally ``plan`` (milestones.TaskPlan) for the hint that the task begins before something it waits for ends.
    Dates never move by themselves (decision of 05.12.2026). #}
-<fieldset class="nw-card" aria-describedby="depends-on-hint{% if errors.get('depends_on') %} depends_on-error{% endif %}">
+{% from "_field_error.html" import field_attrs, field_error %}
+<fieldset class="nw-card" aria-describedby="depends-on-hint">
   <legend>{{ _("Wartet auf") }}</legend>
-  {% if errors.get("depends_on") %}<div class="alert alert-danger py-2" id="depends_on-error" role="alert">{{ errors["depends_on"] }}</div>{% endif %}
+  {{ field_error(errors, "depends_on") }}
   {% if plan and plan.late %}
   <p class="nw-badge nw-badge-warn nw-depends-hint"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("Beginnt, bevor „%(late)s“ fertig ist.", late=plan.late|join('“, „')) }}</p>
   {% endif %}
@@ -13,7 +14,7 @@
   <div class="nw-depends-list">
     {% for choice in choices %}
     <div class="form-check">
-      <input class="form-check-input" type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice.value }}"{% if choice.value in values.depends_on %} checked{% endif %}>
+      <input {{ field_attrs(errors, "depends_on", "form-check-input") }} type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice.value }}"{% if choice.value in values.depends_on %} checked{% endif %}>
       <label class="form-check-label" for="depends-{{ loop.index }}">
         <i class="bi bi-{{ 'flag' if choice.kind.value == 'milestone' else 'check2-square' }}" aria-hidden="true"></i>
         <span class="visually-hidden">{{ _("Meilenstein") if choice.kind.value == "milestone" else _("Aufgabe") }}:</span>

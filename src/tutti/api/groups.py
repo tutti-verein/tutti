@@ -28,11 +28,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from tutti.access import (
-    ApiGroupAccessForLeaving,
+    ApiGroupAccessAlsoReadOnly,
     ApiGroupAdminAccess,
     ApiRolesAdminAccess,
+    RequirePermission,
+    context_again,
     refuse_assistant,
 )
+from tutti.api.errors import ApiError, refusal, refused_field
+from tutti.api.paging import Paging
 from tutti.api.schemas import (
     DayValue,
     GroupModulesIn,
@@ -54,6 +58,7 @@ from tutti.api.schemas import (
     PermissionOut,
     RoleInput,
     RoleLogEntry,
+    RoleLogPage,
     RoleOut,
     StatsOut,
     TopScoreSetOut,
@@ -61,11 +66,14 @@ from tutti.api.schemas import (
 )
 from tutti.db import DbSession
 from tutti.display_text import shown
+from tutti.groups.account_lock import GroupMovedError
 from tutti.groups.design import PRINT_FONTS
 from tutti.groups.membership import (
+    MAX_EMAIL,
     MemberAddError,
     RemovalForbiddenError,
     check_removal,
+    find_newcomer,
     leave_group,
     take_in,
     users_without_membership,
@@ -77,10 +85,12 @@ from tutti.groups.role_admin import (
     RoleError,
     RoleProblem,
     add_role_member,
+    count_log,
     create_role,
     delete_role,
     german_log_detail,
     list_roles,
+    lock_leaving,
     member_counts,
     recent_log,
     register_roles_of,
@@ -100,16 +110,19 @@ from tutti.groups.settings import (
     save_modules,
 )
 from tutti.i18n import _
+from tutti.input_limits import check_count
 from tutti.loans.service import OpenLoansSummary, own_open_loans, removal_summary
 from tutti.models import GroupRole, Membership, User
 from tutti.modules import (
     MODULES,
     ApiGroupStatsAccess,
+    ModuleNeededError,
     ordered_modules,
     permission_sections,
     stats_module_keys,
 )
-from tutti.permissions import ROLES_ADMIN
+from tutti.modules.leading import ModuleTakenError, any_unled, led_elsewhere
+from tutti.permissions import GROUP_ADMIN, ROLES_ADMIN
 from tutti.quotas.entitlements import entitlements_for
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError, usage_of
@@ -118,20 +131,6 @@ from tutti.storage import RejectedUploadError
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["groups"])
 
-PROBLEM_STATUS = {
-    RoleProblem.NAME_EMPTY: status.HTTP_400_BAD_REQUEST,
-    RoleProblem.NAME_TAKEN: status.HTTP_409_CONFLICT,
-    RoleProblem.UNKNOWN_PERMISSION: status.HTTP_400_BAD_REQUEST,
-    RoleProblem.STANDARD_ROLE: status.HTTP_409_CONFLICT,
-    RoleProblem.ROLE_IN_USE: status.HTTP_409_CONFLICT,
-    RoleProblem.LAST_OWNER: status.HTTP_409_CONFLICT,
-    RoleProblem.NO_ROLE: status.HTTP_400_BAD_REQUEST,
-    RoleProblem.UNKNOWN_ROLE: status.HTTP_404_NOT_FOUND,
-    RoleProblem.REGISTER_ROLE: status.HTTP_409_CONFLICT,
-    RoleProblem.REGISTER_MEMBER: status.HTTP_409_CONFLICT,
-    RoleProblem.REGISTER_LEAVE: status.HTTP_409_CONFLICT,
-}
-
 
 def refused(error: RoleError) -> HTTPException:
     """Turns a refused change into the matching HTTP error.
@@ -139,7 +138,8 @@ def refused(error: RoleError) -> HTTPException:
     :param error: The refusal of the role rules.
     :return: Exception to raise, its detail is the German message.
     """
-    return HTTPException(PROBLEM_STATUS[error.problem], error.message)
+    unknown = error.problem == RoleProblem.UNKNOWN_ROLE
+    return refusal(404 if unknown else 422, error)
 
 
 def role_out(role: GroupRole, counts: dict[uuid.UUID, int]) -> RoleOut:
@@ -169,7 +169,6 @@ def member_out(membership: Membership, register_role_ids: set[uuid.UUID]) -> Mem
         id=membership.id,
         display_name=membership.user.display_name,
         email=membership.user.email,
-        from_oidc=False,
         role_ids=sorted(role.id for role in membership.roles),
         register_role_ids=sorted(register_role_ids),
     )
@@ -268,7 +267,7 @@ def set_module_order(
     try:
         save_module_order(ctx.group, body.modules)
     except ModuleOrderError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return module_order_out(ctx)
 
@@ -295,6 +294,7 @@ def settings_out(request: Request, ctx: ApiGroupAdminAccess, db: DbSession) -> G
     :return: All settings of the group.
     """
     group = ctx.group
+    elsewhere = led_elsewhere(db, group)
     included = entitlements_for(request.app.state.settings).limits_for(db, group.account_id).modules
     return GroupSettingsOut(
         name=group.name,
@@ -309,6 +309,7 @@ def settings_out(request: Request, ctx: ApiGroupAdminAccess, db: DbSession) -> G
                 label=shown(module.label),
                 enabled=module.key in group.enabled_modules,
                 available=included is None or module.key in included,
+                leading_group=elsewhere[module.key].name if module.key in elsewhere else None,
             )
             for module in MODULES
         ],
@@ -355,7 +356,7 @@ def put_group_settings(
             body.print_font,
         )
     except GroupSettingsError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return settings_out(request, ctx, db)
 
@@ -376,19 +377,21 @@ def put_group_slug(
     :raises HTTPException: 422 when nothing usable is left, 409 when another group has the name.
     """
     if not slugify(body.slug):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Bitte einen Kurznamen mit Buchstaben oder Ziffern eingeben."),
+        raise refused_field(
+            "slug", _("Bitte einen Kurznamen mit Buchstaben oder Ziffern eingeben.")
         )
     try:
         rename_group_slug(db, ctx.group, body.slug)
         db.commit()
     except SlugError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, error.message) from error
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     except IntegrityError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, _(SLUG_UNAVAILABLE)) from error
+        message = _(SLUG_UNAVAILABLE)
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "already_exists", message, fields=[("slug", message)]
+        ) from error
     return settings_out(request, ctx, db)
 
 
@@ -406,13 +409,24 @@ def put_group_modules(
     :param ctx: Group context of a group admin.
     :param db: Database session of the request.
     :return: The settings after the change.
-    :raises HTTPException: 422 for an unknown key, 403 for a module the account does not include.
+    :raises HTTPException: 422 for an unknown key, 403 for a module the account does not include
+        and, through the MCP server, for one no group of the account leads yet (#1078), 409 for
+        one that another group of the account leads (#691) or a group that has just moved to
+        another account and, as `already_lent`, for the inventory while a partner group has issued
+        shared items (#1110).
     """
+    if ctx.assistant and any_unled(db, ctx.group, body.modules):
+        refuse_assistant(
+            ctx, _("Das erste Einschalten eines Moduls, das nur eine Gruppe des Vereins führt,")
+        )
     try:
         refused = save_modules(request.app.state.settings, db, ctx.group, body.modules, strict=True)
     except GroupSettingsError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
+    except (ModuleTakenError, ModuleNeededError, GroupMovedError) as error:
+        db.rollback()
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     if refused:
         db.rollback()
         raise HTTPException(
@@ -448,7 +462,7 @@ def put_group_logo(
         raise api_error(error) from error
     except RejectedUploadError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, error.message) from error
+        raise refused_field("file", error.message) from error
     db.commit()
     return settings_out(request, ctx, db)
 
@@ -493,7 +507,7 @@ def put_group_heading_font(
         raise api_error(error) from error
     except RejectedUploadError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, error.message) from error
+        raise refused_field("file", error.message) from error
     db.commit()
     return settings_out(request, ctx, db)
 
@@ -591,26 +605,27 @@ def get_stats(ctx: ApiGroupStatsAccess, db: DbSession) -> StatsOut:
 
 
 @router.get("/roles/log")
-def get_role_log(
-    ctx: ApiRolesAdminAccess, db: DbSession, limit: Annotated[int, Query(ge=1, le=500)] = 100
-) -> list[RoleLogEntry]:
+def get_role_log(ctx: ApiRolesAdminAccess, db: DbSession, paging: Paging) -> RoleLogPage:
     """Lists the latest changes of roles and assignments.
 
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
-    :param limit: Maximum number of entries, 1 to 500.
+    :param paging: The page.
     :return: Entries, newest first.
     """
-    return [
-        RoleLogEntry(
-            at=entry.at,
-            actor=entry.actor_name,
-            action=entry.action,
-            subject=entry.subject,
-            detail=german_log_detail(entry) or None,
+    return RoleLogPage(
+        **paging.of(
+            recent_log(db, ctx.group, paging.per_page, paging.offset),
+            count_log(db, ctx.group),
+            lambda entry: RoleLogEntry(
+                at=entry.at,
+                actor=entry.actor_name,
+                action=entry.action,
+                subject=entry.subject,
+                detail=german_log_detail(entry) or None,
+            ),
         )
-        for entry in recent_log(db, ctx.group, limit)
-    ]
+    )
 
 
 @router.post("/roles", status_code=status.HTTP_201_CREATED)
@@ -621,7 +636,7 @@ def post_role(data: RoleInput, ctx: ApiRolesAdminAccess, db: DbSession) -> RoleO
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
     :return: The new role.
-    :raises HTTPException: 403 for a call through the MCP server, 400 or 409
+    :raises HTTPException: 403 for a call through the MCP server, 422 or 409
         when the rules refuse it.
     """
     refuse_assistant(ctx, _("Das Ändern von Rollen und Berechtigungen"))
@@ -644,7 +659,7 @@ def put_role(
     :param role: Role from the path.
     :param db: Database session of the request.
     :return: The changed role.
-    :raises HTTPException: 403 for a call through the MCP server, 400 or 409
+    :raises HTTPException: 403 for a call through the MCP server, 422 or 409
         when the rules refuse it.
     """
     refuse_assistant(ctx, _("Das Ändern von Rollen und Berechtigungen"))
@@ -729,18 +744,28 @@ def open_loans_out(summary: OpenLoansSummary) -> OpenLoansOut:
 
 
 @router.get("/members/candidates")
-def get_member_candidates(ctx: ApiGroupAdminAccess, db: DbSession) -> list[MemberCandidateOut]:
+def get_member_candidates(
+    ctx: ApiGroupAdminAccess,
+    db: DbSession,
+    email: Annotated[
+        str, Query(max_length=MAX_EMAIL, description="Only users with exactly this address")
+    ] = "",
+) -> list[MemberCandidateOut]:
     """Lists the signed-in users the group may take in (#919).
+
+    With more than one account in the installation, users who wait without a group are only listed
+    when `email` names their exact address, or for an app admin (#1125).
 
     :param ctx: Group context of a group admin.
     :param db: Database session of the request.
+    :param email: Only users with exactly this address.
     :return: Users without a group and members of other groups of the same account, by name.
     :raises HTTPException: 403 for a call through the MCP server.
     """
     refuse_assistant(ctx, _("Das Aufnehmen von Mitgliedern"))
     return [
         MemberCandidateOut(id=user.id, display_name=user.display_name, email=user.email)
-        for user in users_without_membership(db, ctx.group)
+        for user in users_without_membership(db, ctx.group, email=email, sees_all=ctx.user.is_admin)
     ]
 
 
@@ -764,19 +789,14 @@ def post_member(
     owner = ctx.can(ROLES_ADMIN)
     if body.role_ids and not owner:
         raise HTTPException(status.HTTP_403_FORBIDDEN, _("Rollen vergibt nur ein Besitzer."))
-    user = db.get(User, body.user_id)
-    if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND)
     # Only users of `GET /members/candidates` (or a member already, which is a 409 below): users
     # of other accounts and service users stay as unknown as an invented id
-    offered = {candidate.id for candidate in users_without_membership(db, ctx.group)}
-    is_member = db.scalar(
-        select(Membership.id).where(
-            Membership.group_id == ctx.group.id, Membership.user_id == user.id
-        )
+    user = find_newcomer(
+        db, ctx.group, body.user_id, email=body.email or "", sees_all=ctx.user.is_admin
     )
-    if user.id not in offered and is_member is None:
+    if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
+    check_count("role_ids", len(body.role_ids))
     roles = [role_in_group(db, ctx.group, role_id) for role_id in dict.fromkeys(body.role_ids)]
     if None in roles:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -795,13 +815,14 @@ def post_member(
         raise api_error(error) from error
     except MemberAddError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, error.message) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return member_out(member, register_roles_of(db, [member.id]).get(member.id, set()))
 
 
 @router.delete("/members/{membership_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_member(
+    request: Request,
     ctx: ApiGroupAdminAccess,
     member: GroupMemberByPath,
     db: DbSession,
@@ -813,32 +834,33 @@ def delete_member(
 
     Their loans stay open with the name of the member.
 
+    :param request: Current request.
     :param ctx: Group context of a group admin.
     :param member: Membership from the path.
     :param db: Database session of the request.
     :param confirm: Remove although the member still has open loans.
     :return: Empty answer.
     :raises HTTPException: 403 for a call through the MCP server or when a group admin without
-        `gruppe.rollen` removes an owner, 400 for the last owner, 409 `open_loans` when the
-        member still has loans and `confirm` is not set.
+        `gruppe.rollen` removes an owner, 409 for the last owner and with `open_loans`
+        when the member still has loans and `confirm` is not set.
     """
     refuse_assistant(ctx, _("Das Entfernen von Mitgliedern"))
+    # The rights of the caller count as they are after the wait as well (#1241)
+    lock_leaving(db, ctx.group, member)
+    ctx = RequirePermission(GROUP_ADMIN)(context_again(request, db, ctx))
     try:
         check_removal(db, ctx.group, member, may_remove_owner=ctx.can(ROLES_ADMIN))
     except RemovalForbiddenError as error:
         raise HTTPException(status.HTTP_403_FORBIDDEN) from error
     except RoleError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     summary = removal_summary(db, ctx, member)
     if summary.total and not confirm:
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_409_CONFLICT,
-            {
-                "code": "open_loans",
-                "message": _("Das Mitglied hat noch %(what)s.") % {"what": summary.phrase},
-                "total": summary.total,
-                "phrase": summary.phrase,
-            },
+            "open_loans",
+            _("Das Mitglied hat noch %(what)s.") % {"what": summary.phrase},
+            more={"total": summary.total, "phrase": summary.phrase},
         )
     remove_member_from_group(db, ctx.group, member, Actor.of(ctx.user))
     db.commit()
@@ -881,7 +903,7 @@ def delete_role_member(
     :param db: Database session of the request.
     :return: The member with their remaining roles; unchanged when they did not hold the role.
     :raises HTTPException: 403 for a call through the MCP server, 404 for a foreign role or
-        member, 400 for the last role of the member, 409 for the last owner.
+        member, 422 for the last role of the member, 409 for the last owner.
     """
     refuse_assistant(ctx, _("Das Ändern der Rollen eines Mitglieds"))
     try:
@@ -894,7 +916,7 @@ def delete_role_member(
 
 
 @router.post("/leave")
-def post_leave(ctx: ApiGroupAccessForLeaving, db: DbSession) -> LeaveOut:
+def post_leave(ctx: ApiGroupAccessAlsoReadOnly, db: DbSession) -> LeaveOut:
     """Lets the member leave the group (#919). Open loans do not stop it.
 
     Works in a read-only account too, like on the web.
@@ -929,7 +951,7 @@ def put_member_roles(
     :param member: Membership from the path.
     :param db: Database session of the request.
     :return: The member with their new roles.
-    :raises HTTPException: 403 for a call through the MCP server, 400, 404 or 409 when the rules
+    :raises HTTPException: 403 for a call through the MCP server, 422, 404 or 409 when the rules
         refuse it (409 also for a role that comes from a function of the card index).
     """
     refuse_assistant(ctx, _("Das Ändern der Rollen eines Mitglieds"))

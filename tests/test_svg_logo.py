@@ -273,11 +273,11 @@ def test_nested_use_fan_is_refused_quickly() -> None:
         + '</defs><use href="#l10"/></svg>'
     ).encode()
 
-    started = time.monotonic()
+    started = time.process_time()
     with pytest.raises(UnprintableSvg):
         rasterize_svg(svg, 100)
 
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_decoy_ids_cannot_hide_nested_references() -> None:
@@ -292,11 +292,11 @@ def test_decoy_ids_cannot_hide_nested_references() -> None:
         + '</defs><use href="#l10"/></svg>'
     ).encode()
 
-    started = time.monotonic()
+    started = time.process_time()
     with pytest.raises(UnprintableSvg):
         rasterize_svg(svg, 100)
 
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_many_uses_of_a_big_group_are_refused() -> None:

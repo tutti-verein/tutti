@@ -28,16 +28,20 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field, model_validator
 
-from tutti.mcp_server.inventory_common import DELETE
+from tutti.api.models import Shown
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+)
 from tutti.mcp_server.organisation_tools import WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.setlist_template_tools import API_KIND, TOOL_KIND, find_by_id_or_name
 from tutti.mcp_server.setlist_type_tools import find_type
 from tutti.mcp_server.shift_tools import Require
+from tutti.modules.noten.api import Location, PieceText
+from tutti.modules.noten.setlists.service import MAX_ENTRIES, SetlistName
 
 RIGHT = "noten.schreiben"
-PAGE_SIZE = 100
-MAX_PAGES = 200
 
 SetlistArg = Annotated[
     str,
@@ -59,7 +63,7 @@ class EntryInput(BaseModel):
         description="A piece: UUID of its score set, its archive number or its title (several "
         "matches are an error that lists them)",
     )
-    heading: str | None = Field(None, description="A heading with this text, e.g. 'Pause'")
+    heading: PieceText | None = Field(None, description="A heading with this text, e.g. 'Pause'")
 
     @model_validator(mode="after")
     def exactly_one(self) -> "EntryInput":
@@ -324,7 +328,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         :return: The setlist (``SetlistDetail``).
         :raises ToolError: 404 when unknown, 409 when the name is ambiguous.
         """
-        found = await call(ctx, group, "GET", "/setlists")
+        found = await read_all(lambda page: call(ctx, group, "GET", "/setlists", page))
         current = find_by_id_or_name(found, wanted, "Die Setlist")
         return await call(ctx, group, "GET", f"/setlists/{current['id']}")
 
@@ -335,13 +339,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         :param group: Slug or ``None`` for the only group.
         :return: The score sets (``ScoreSetSummary``).
         """
-        items: list[dict[str, Any]] = []
-        for page in range(1, MAX_PAGES + 1):
-            answer = await call(ctx, group, "GET", "/scores", {"page": page, "per_page": PAGE_SIZE})
-            items.extend(answer["items"])
-            if page * answer["per_page"] >= answer["total"] or not answer["items"]:
-                break
-        return items
+        return await read_all(lambda page: call(ctx, group, "GET", "/scores", page))
 
     def resolve_piece(catalog: list[dict[str, Any]], wanted: str) -> Entry:
         """Finds the score set a text stands for.
@@ -503,6 +501,8 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
             "event_date": detail["event_date"],
             "location": detail["location"],
             "sort_mode": detail["sort_mode"],
+            # A save between reading and writing is refused with 409 (#1083)
+            "version": detail["version"],
         }
         body.update(changes)
         return body
@@ -510,7 +510,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
     @server.tool(annotations=WRITE)
     async def create_setlist(
         ctx: Context,
-        name: Annotated[str, Field(min_length=1, description="Name of the setlist or folder")],
+        name: Annotated[SetlistName, Field(description="Name of the setlist or folder")],
         group: GroupArg = None,
         kind: Annotated[
             Literal["setlist", "folder"],
@@ -526,7 +526,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         event_date: Annotated[
             str | None, Field(description="Date (YYYY-MM-DD); not for a folder")
         ] = None,
-        location: Annotated[str | None, Field(description="Place; not for a folder")] = None,
+        location: Annotated[Location | None, Field(description="Place; not for a folder")] = None,
         sort: Annotated[
             Literal["manual", "alphabetical"] | None,
             Field(description="Order of a folder; alphabetical sorts by title. Not for a setlist"),
@@ -539,7 +539,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
             ),
         ] = None,
         entries: Annotated[
-            list[EntryInput] | None,
+            Annotated[list[EntryInput], Shown(max_items=MAX_ENTRIES)] | None,
             Field(description="Pieces and headings in order; not together with template"),
         ] = None,
         dry_run: DryRunArg = True,
@@ -635,7 +635,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         ctx: Context,
         setlist: SetlistArg,
         group: GroupArg = None,
-        name: Annotated[str | None, Field(description="New name")] = None,
+        name: Annotated[SetlistName | None, Field(description="New name")] = None,
         type: Annotated[  # noqa: A002
             str | None,
             Field(
@@ -647,7 +647,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
             Field(description="New date (YYYY-MM-DD); empty text removes it; not for a folder"),
         ] = None,
         location: Annotated[
-            str | None, Field(description="New place; empty text removes it; not for a folder")
+            Location | None, Field(description="New place; empty text removes it; not for a folder")
         ] = None,
         sort: Annotated[
             Literal["manual", "alphabetical"] | None,
@@ -733,7 +733,8 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
             saved = await call(ctx, group, "POST", f"{path}/reopen")
         if body_changes:
             # No entries in the body: the API keeps them, so nothing of them can be overwritten
-            saved = await call(ctx, group, "PUT", path, body=details_body(detail, **body_changes))
+            # From the reopened setlist: its version is the one the API compares with
+            saved = await call(ctx, group, "PUT", path, body=details_body(saved, **body_changes))
         if play:
             saved = await call(ctx, group, "POST", f"{path}/played")
         return {
@@ -749,7 +750,8 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         ctx: Context,
         setlist: SetlistArg,
         entries: Annotated[
-            list[EntryInput], Field(min_length=1, description="Pieces and headings to insert")
+            Annotated[list[EntryInput], Shown(max_items=MAX_ENTRIES)],
+            Field(min_length=1, description="Pieces and headings to insert"),
         ],
         group: GroupArg = None,
         position: Annotated[
@@ -790,12 +792,12 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
 
         return await edit_entries(ctx, group, setlist, dry_run, plan)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def remove_from_setlist(
         ctx: Context,
         setlist: SetlistArg,
         entries: Annotated[
-            list[EntryRef],
+            Annotated[list[EntryRef], Shown(max_items=MAX_ENTRIES)],
             Field(min_length=1, description="What to remove, each by position, piece or heading"),
         ],
         group: GroupArg = None,
@@ -832,7 +834,7 @@ def register_setlist_tools(server: MCPServer, call: CallApi, require: Require) -
         ctx: Context,
         setlist: SetlistArg,
         moves: Annotated[
-            list[Move],
+            Annotated[list[Move], Shown(max_items=MAX_ENTRIES)],
             Field(
                 min_length=1,
                 description="Moves in this order; each names an entry (position, piece or "

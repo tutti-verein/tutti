@@ -3,6 +3,7 @@
    ``past`` (appointment_views.BirthdayRow), ``period``, the label maps and ``base`` (committee path). Birthdays hold
    data of third persons and are deleted a year after their day. Forms are modals (#760). #}
 {% extends "group_base.html" %}
+{% set page_title = _("Geburtstage") %}
 {% from "ausschuss/_appointments.html" import birthday_li with context %}
 {% block content %}
 {% set can_write = ctx.can("ausschuss.schreiben") %}
@@ -100,7 +101,7 @@
     <li class="nw-row">
       <span class="nw-grow">
         <strong>{{ entry.name }}</strong>
-        <small>{{ entry.day.strftime("%d.%m.%Y") }} · {{ _("%(age)s Jahre", age=entry.age) }} · {{ kind_labels[entry.member_kind] }}</small>
+        <small>{{ entry.day|date_de }} · {{ _("%(age)s Jahre", age=entry.age) }} · {{ kind_labels[entry.member_kind] }}</small>
       </span>
       {% if entry.taken %}
       <span class="nw-badge nw-badge-muted">{{ _("Schon angelegt") }}</span>

@@ -7,19 +7,23 @@ which ignores case and accents.
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select
 from sqlalchemy.orm import Session, contains_eager
 
+from tutti.change_seq import lock_groups
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
+from tutti.forscore.metadata import MAX_TEXT_LENGTH
 from tutti.i18n import N_, _
+from tutti.input_limits import check_count, check_text, check_texts
 from tutti.loans.service import open_loan
 from tutti.models import (
     Group,
+    ImportJob,
     Loan,
     Piece,
     ScoreSet,
@@ -28,6 +32,7 @@ from tutti.models import (
     SetlistEntry,
 )
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature, parse_key
+from tutti.pieces import PIECE_TEXTS, copy_piece, matches_search, normalized_search
 from tutti.quotas.reconcile import refresh_storage
 from tutti.storage import score_set_key
 
@@ -35,19 +40,43 @@ from tutti.storage import score_set_key
 PAGE_SIZES = (10, 25, 50, 100)
 PAGE_SIZE = 25
 SUGGESTION_LIMIT = 8
-SIMILARITY_MATCH_OPERATOR = "%>"
+# Longest duration of a piece: 999:59 minutes, what the form shows and takes (#1222)
+MAX_DURATION_SECONDS = 59_999
+# Texts of a score set by their field; as long as forScore's (#1233)
+SCORE_SET_TEXTS = {
+    "archive_number": N_("Archivnummer"),
+    "storage_location": N_("Lagerort"),
+}
 
 
 class InvalidDurationError(ValueError):
     """Duration that is neither ``M:SS`` nor plain minutes."""
 
+    field = "duration"
+
+
+class DurationTooLongError(ValueError):
+    """Duration above ``MAX_DURATION_SECONDS`` in a request; the message is German (#1222)."""
+
+    field = "duration_seconds"
+
 
 class ScoreSetInUseError(Exception):
     """A score set cannot be deleted: a setlist uses it or it is lent; the message is German."""
 
+    api_code = "in_use"
+
 
 class InvalidMusicalFieldError(ValueError):
-    """Tempo, time signature or key that cannot be read; the message is German (#388)."""
+    """Tempo, time signature or key that cannot be read (#388).
+
+    :param message: German message.
+    :param field: Name of the field in the form of a score set.
+    """
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 INVALID_TEMPO = N_("Das Tempo bitte als Zahl von 1 bis 400 Schlägen pro Minute angeben.")
@@ -124,6 +153,26 @@ def parse_duration(value: str) -> int | None:
     return int(match[1]) * 60 + int(match[2] or 0)
 
 
+def check_duration(seconds: int | None, stored: int | None) -> int | None:
+    """Checks a duration a client sends in seconds.
+
+    A longer one was possible once. A client that changes another field sends it back as it is,
+    so the stored value always passes.
+
+    :param seconds: The duration, ``None`` for none.
+    :param stored: What the piece has now.
+    :return: The duration.
+    :raises DurationTooLongError: When it is longer than ``MAX_DURATION_SECONDS``.
+    """
+    if seconds is not None and seconds > MAX_DURATION_SECONDS and seconds != stored:
+        raise DurationTooLongError(
+            _("Die Dauer darf höchstens {limit} Minuten betragen.").format(
+                limit=format_duration(MAX_DURATION_SECONDS)
+            )
+        )
+    return seconds
+
+
 def parse_tempo(value: str) -> int | None:
     """Reads a tempo in beats per minute as typed in a form or a table.
 
@@ -135,11 +184,11 @@ def parse_tempo(value: str) -> int | None:
     if not text:
         return None
     if not (text.isascii() and text.isdigit() and len(text) <= 3):
-        raise InvalidMusicalFieldError(_(INVALID_TEMPO))
+        raise InvalidMusicalFieldError(_(INVALID_TEMPO), "tempo")
     try:
         return check_tempo(int(text))
     except ValueError as error:
-        raise InvalidMusicalFieldError(_(INVALID_TEMPO)) from error
+        raise InvalidMusicalFieldError(_(INVALID_TEMPO), "tempo") from error
 
 
 def parse_time_signature(value: str) -> str | None:
@@ -152,7 +201,7 @@ def parse_time_signature(value: str) -> str | None:
     try:
         return clean_time_signature(value)
     except ValueError as error:
-        raise InvalidMusicalFieldError(_(INVALID_TIME_SIGNATURE)) from error
+        raise InvalidMusicalFieldError(_(INVALID_TIME_SIGNATURE), "time_signature") from error
 
 
 def parse_musical_key(value: str, *, code_only: bool = False) -> str | None:
@@ -170,7 +219,7 @@ def parse_musical_key(value: str, *, code_only: bool = False) -> str | None:
     try:
         key = MusicalKey.from_code(text) if code_only else parse_key(text)
     except ValueError as error:
-        raise InvalidMusicalFieldError(_(INVALID_KEY)) from error
+        raise InvalidMusicalFieldError(_(INVALID_KEY), "musical_key") from error
     return key.code if key else None
 
 
@@ -185,35 +234,44 @@ def format_duration(seconds: int | None) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def check_piece_texts(piece: Piece, given: object, tags: Collection[str]) -> None:
+    """Refuses texts and tags of a piece that are too long, or too many tags (#1233).
+
+    :param piece: The piece before the change; what it has already is never refused.
+    :param given: Form or body with the fields of ``PIECE_TEXTS`` and ``difficulty``.
+    :param tags: The tags entered.
+    :raises InputLimitError: With the field.
+    """
+    labels = PIECE_TEXTS | {"difficulty": N_("Schwierigkeit")}
+    check_texts(labels, given, piece, MAX_TEXT_LENGTH)
+    kept = piece.tags or []
+    check_count("tags", len(tags), stored=len(kept))
+    for tag in tags:
+        if tag not in kept:
+            check_text("tags", _("Stichwort"), tag, MAX_TEXT_LENGTH)
+
+
 def parse_tags(value: str) -> list[str]:
     """Splits a comma separated tag list.
 
-    :param value: Tags as entered in the form.
+    :param value: Tags as entered, for example in a cell of a table.
     :return: Sorted tags without duplicates and blanks.
     """
-    return sorted({tag.strip() for tag in value.split(",") if tag.strip()})
+    return clean_tags(value.split(","))
 
 
-def normalized_search(query: str) -> ColumnElement[str]:
-    """Normalizes a search term the same way as ``Piece.search_text``.
+def clean_tags(tags: Iterable[str], stored: Collection[str] | None = None) -> list[str]:
+    """Brings tags into the form they are stored in (#1312).
 
-    :param query: Search term as entered.
-    :return: SQL expression in lower case without accents.
+    :param tags: Tags as entered.
+    :param stored: What the piece has already. Entered just like that, it stays as it is: tags from
+        before this rule are no change of somebody who saves something else.
+    :return: Sorted tags without duplicates, blanks and spaces around them.
     """
-    return func.f_unaccent(func.lower(query))
-
-
-def matches_search(query: str) -> ColumnElement[bool]:
-    """Builds the search condition: substring match or trigram similarity.
-
-    :param query: Search term as entered.
-    :return: SQL condition on ``Piece.search_text``.
-    """
-    normalized = normalized_search(query)
-    return or_(
-        func.strpos(Piece.search_text, normalized) > 0,
-        Piece.search_text.op(SIMILARITY_MATCH_OPERATOR)(normalized),
-    )
+    entered = [tag.strip() for tag in tags if tag.strip()]
+    if stored is not None and entered == [tag.strip() for tag in stored if tag.strip()]:
+        return list(stored)
+    return sorted(set(entered))
 
 
 def search_score_sets(
@@ -318,30 +376,6 @@ def new_piece(group: Group) -> Piece:
     return Piece(account_id=group.account_id)
 
 
-def copy_piece(piece: Piece, account_id: uuid.UUID) -> Piece:
-    """Copies a piece into an account.
-
-    :param piece: Piece to copy.
-    :param account_id: Account that owns the copy.
-    :return: The new, not yet stored piece.
-    """
-    return Piece(
-        account_id=account_id,
-        title=piece.title,
-        composer=piece.composer,
-        arranger=piece.arranger,
-        publisher=piece.publisher,
-        genre=piece.genre,
-        gema_work_number=piece.gema_work_number,
-        duration_seconds=piece.duration_seconds,
-        difficulty=piece.difficulty,
-        tags=list(piece.tags or []),
-        tempo_bpm=piece.tempo_bpm,
-        time_signature=piece.time_signature,
-        musical_key=piece.musical_key,
-    )
-
-
 def piece_for_editing(db: Session, group: Group, score_set: ScoreSet) -> Piece:
     """Returns the piece of a score set in a form that may be changed by the group.
 
@@ -382,11 +416,77 @@ def suggest_pieces(db: Session, query: str, account_id: uuid.UUID) -> Sequence[P
     ).all()
 
 
+def lock_score_set(db: Session, score_set_id: uuid.UUID) -> bool:
+    """Locks a score set until the end of the transaction, before it is lent or deleted (#1085).
+
+    Nothing in the database ties a loan to its score set, so lending and deleting one at the same
+    moment have to wait for each other. The group comes first, as in every change of a score set.
+
+    :param db: Database session.
+    :param score_set_id: Id of the score set.
+    :return: ``False`` when it is gone, deleted while this request waited.
+    """
+    group_id = db.scalar(select(ScoreSet.group_id).where(ScoreSet.id == score_set_id))
+    if group_id is None:
+        return False
+    lock_groups(db, [group_id])
+    locked = select(ScoreSet.id).where(ScoreSet.id == score_set_id).with_for_update()
+    return db.scalar(locked) is not None
+
+
+def lock_groups_of_pieces(
+    db: Session, group_id: uuid.UUID, piece_ids: Collection[uuid.UUID] | Select[tuple[uuid.UUID]]
+) -> None:
+    """Locks a group together with every group that plays one of its pieces (#1085).
+
+    A changed piece gives each of them a new change number (``setlists.ordering``). Whoever holds
+    the own group already and only then takes the others blocks a request of such a group that does
+    the same the other way round.
+
+    :param db: Database session, the locks hold until the commit.
+    :param group_id: The group that changes the pieces.
+    :param piece_ids: The pieces, or a query for them. Those of the reference catalog do not count,
+        the group gets a copy of its own (``piece_for_editing``).
+    """
+    with db.no_autoflush:
+        sharing = db.scalars(
+            select(ScoreSet.group_id)
+            .join(Piece, Piece.id == ScoreSet.piece_id)
+            .where(Piece.id.in_(piece_ids), Piece.account_id.is_not(None))
+            .distinct()
+        ).all()
+    lock_groups(db, {group_id, *sharing})
+
+
+def _lock_for_deletion(db: Session, score_set: ScoreSet) -> bool:
+    """Locks everything a deletion touches, before it looks for loans and setlists.
+
+    :param db: Database session.
+    :param score_set: Score set to delete.
+    :return: ``False`` when somebody else has deleted it already.
+    """
+    # Deleting them empties the suggestion and the target of these imports. Whoever confirms one
+    # holds its row first and takes the group for the numbers of the sync afterwards, so the same
+    # order here
+    db.execute(
+        select(ImportJob.id)
+        .where(
+            or_(
+                ImportJob.suggested_piece_id == score_set.piece_id,
+                ImportJob.target_score_set_id == score_set.id,
+            )
+        )
+        .order_by(ImportJob.id)
+        .with_for_update()
+    )
+    return lock_score_set(db, score_set.id)
+
+
 def delete_score_set(db: Session, score_set: ScoreSet) -> None:
     """Deletes a score set and its piece once no other group uses the piece.
 
     :param db: Database session, committed at the end.
-    :param score_set: Score set to delete.
+    :param score_set: Score set to delete, locked by ``_lock_for_deletion``.
     """
     piece = score_set.piece
     db.delete(score_set)
@@ -402,7 +502,8 @@ def delete_score_set(db: Session, score_set: ScoreSet) -> None:
 def remove_score_set(db: Session, settings: Settings, group: Group, score_set: ScoreSet) -> None:
     """Deletes a score set with its files, unless a setlist still uses it or it is lent.
 
-    Web and API both delete through here, so the rules stay the same (#929).
+    Web and API both delete through here, so the rules stay the same (#929). A score set somebody
+    else has deleted in the meantime counts as deleted.
 
     :param db: Database session, committed at the end.
     :param settings: Settings, for the file store.
@@ -410,6 +511,10 @@ def remove_score_set(db: Session, settings: Settings, group: Group, score_set: S
     :param score_set: Score set to delete.
     :raises ScoreSetInUseError: naming the setlists that still contain it, or when it is lent.
     """
+    if not _lock_for_deletion(db, score_set):
+        return
+    # A receipt or another piece may have come while this request waited
+    db.refresh(score_set)
     names = db.scalars(
         select(Setlist.name)
         .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)

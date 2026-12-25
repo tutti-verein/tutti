@@ -17,19 +17,29 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from tutti.access import GroupRenamedError
+from tutti.accounting_sources import watch  # noqa: F401  (registers the session events, #697)
+from tutti.accounting_sources.api import router as api_accounting_status_router
 from tutti.admin.account_routes import router as account_admin_router
 from tutti.admin.account_routes import stats_router as stats_admin_router
 from tutti.admin.app_routes import router as app_admin_router
 from tutti.admin.catalog_routes import router as catalog_admin_router
 from tutti.admin.group_routes import router as group_admin_router
+from tutti.admin.import_limit import import_limit
 from tutti.admin.quota_routes import router as quota_admin_router
 from tutti.admin.role_routes import router as role_admin_router
 from tutti.api.accounts import router as api_accounts_router
 from tutti.api.app_admin import router as api_app_admin_router
 from tutti.api.groups import router as api_groups_router
+from tutti.api.idempotency import (
+    IdempotencyMiddleware,
+    RepeatedRequestError,
+    send_stored_answer,
+)
 from tutti.api.instruments import admin_router as api_admin_instruments_router
 from tutti.api.instruments import router as api_instruments_router
 from tutti.api.module_export import router as api_module_export_router
@@ -43,22 +53,29 @@ from tutti.auth.providers import warn_about_app_login
 from tutti.auth.routes import router as auth_router
 from tutti.auth.session import LoginRequiredError, redirect_to_login
 from tutti.auth.session_middleware import RotatingSessionMiddleware
+from tutti.background import BackgroundWorker, stop_workers
 from tutti.calendar_feed.api import router as api_calendar_router
 from tutti.calendar_feed.routes import feed_router as calendar_feed_router
 from tutti.calendar_feed.routes import page_router as calendar_page_router
 from tutti.config import Settings, get_settings
 from tutti.data_crypto import warn_about_invalid_keys
-from tutti.db import DbSession, make_engine
-from tutti.db_outage import RetryReadsMiddleware, database_unavailable
-from tutti.demo.reset import prepare_demo, start_reset_worker
+from tutti.db import SETTINGS, DbSession, RowGoneError, make_engine, wait_for_database
+from tutti.db_outage import RetryReadsMiddleware, database_unavailable, deleted_meanwhile
+from tutti.demo.reset import ResetWorker, prepare_demo
 from tutti.demo.routes import router as demo_router
-from tutti.errors import render_http_error, render_validation_error
+from tutti.errors import (
+    render_crash,
+    render_http_error,
+    render_refused_input,
+    render_validation_error,
+)
 from tutti.groups.account_export import fail_stale_exports, purge_expired
 from tutti.groups.account_routes import router as account_router
 from tutti.groups.module_export_routes import router as module_export_router
 from tutti.groups.roles import sync_standard_roles
 from tutti.groups.routes import global_router, group_router
 from tutti.i18n import LanguageMiddleware
+from tutti.input_limits import InputLimitError
 from tutti.labels.api import router as api_labels_router
 from tutti.links.api import router as api_links_router
 from tutti.links.routes import router as links_router
@@ -71,13 +88,13 @@ from tutti.loans.routes import router as loans_router
 from tutti.loans.slip_settings_api import router as api_slip_settings_router
 from tutti.loans.terms_api import router as api_loan_terms_router
 from tutti.loans.terms_routes import router as loan_terms_router
-from tutti.modules import MODULES, module_routers
+from tutti.modules import module_routers, module_workers
 from tutti.observability import RequestMetricsMiddleware, configure_logging, render_metrics
 from tutti.observability import configure as configure_metrics
 from tutti.personal_tasks.routes import api_router as api_personal_tasks_router
 from tutti.personal_tasks.routes import page_router as personal_tasks_page_router
 from tutti.quotas import events as quota_events  # noqa: F401  (registers the mapper events)
-from tutti.quotas.reconcile import start_reconcile_worker
+from tutti.quotas.reconcile import ReconcileWorker
 from tutti.ratelimit import parse_limits
 from tutti.schema import schema_problem
 from tutti.security_headers import SecurityHeadersMiddleware
@@ -239,6 +256,8 @@ ALL_ROUTERS = [
     api_admin_instruments_router,
     # The export of a single module of a group (#924)
     api_module_export_router,
+    # What became of purchases in the books of the club (#697)
+    api_accounting_status_router,
     suggest_router,
     api_suggest_router,
     # Before the loan routers, whose {loan_id} would read "people" or "batch" as an id (#433,
@@ -295,6 +314,21 @@ def apply_settings(app: FastAPI, settings: Settings) -> None:
     app.state.token_verifier = TokenVerifier(settings, shared=app.state.shared)
 
 
+def resolve_routes(app: FastAPI) -> None:
+    """Builds every route before the first request comes (#1108).
+
+    FastAPI builds the routes of an included router when a request is compared with it for the first
+    time. For all routers of Tutti that takes seconds of computing in the event loop, in which the
+    process answers nobody, not even a health check. An address that no route fits is compared with
+    all of them.
+
+    :param app: The app with all routers.
+    """
+    scope = {"type": "http", "method": "GET", "path": "/-/-", "root_path": "", "headers": []}
+    for route in app.router.routes:
+        route.matches({**scope, "app": app})
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Builds the FastAPI app with all middleware, error handlers and routers.
 
@@ -316,30 +350,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             application.state.settings.oidc_provider,
             application.state.settings.oidc_api_audience,
         )
+        await run_in_threadpool(wait_for_database, application.state.engine)
         # A module update may bring new permissions, the editors of every group get them here
         with application.state.session_factory() as db:
             sync_standard_roles(db)
-            fail_stale_exports(db)
-            purge_expired(db, application.state.settings)
+            fail_stale_exports(db, application.state.settings)
             db.commit()
+            try:
+                purge_expired(db, application.state.settings)
+                db.commit()
+            except Exception:
+                # Repeated every night, a file store that is away must not stop the start
+                logger.exception("Expired exports were not removed")
         if application.state.settings.demo_mode:
             # The demo seeds itself at the first start and resets every night
             prepare_demo(application.state.engine, application.state.settings)
-        stoppers = [module.start_workers(application) for module in MODULES]
-        if application.state.settings.demo_mode:
-            stoppers.append(
-                start_reset_worker(application.state.engine, application.state.settings)
+        settings = application.state.settings
+        workers: list[BackgroundWorker] = []
+        if settings.import_worker:
+            workers += module_workers(application.state.session_factory, settings)
+        else:
+            # A warning, because the text log shows nothing below; right with a worker process
+            logger.warning(
+                "IMPORT_WORKER is off: imports, large folder downloads, reminders, mails and the "
+                "sync of the card index only run in a worker process (python -m tutti.worker)"
             )
-        if application.state.settings.quota_reconcile:
-            stoppers.append(
-                start_reconcile_worker(
-                    application.state.session_factory, application.state.settings
-                )
-            )
+        if settings.demo_mode:
+            workers.append(ResetWorker(application.state.engine, settings))
+        if settings.quota_reconcile:
+            workers.append(ReconcileWorker(application.state.session_factory, settings))
+        resolve_routes(application)
+        for worker in workers:
+            worker.start()
         yield
-        for stop in stoppers:
-            if stop is not None:
-                stop()
+        # All of them stop taking work at once and share one deadline
+        await run_in_threadpool(stop_workers, workers, settings.import_stop_timeout_seconds)
 
     app = FastAPI(
         title="Tutti",
@@ -352,15 +397,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     apply_settings(app, app_settings)
     engine = make_engine(app_settings.database_url)
     app.state.engine = engine
-    app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
+    app.state.session_factory = sessionmaker(
+        engine, expire_on_commit=False, info={SETTINGS: app_settings}
+    )
     configure_metrics(app.state.session_factory, lambda: engine.pool)
     configure_logging(app_settings.log_format, app_settings.access_log_client_ips)
 
-    # Innermost: the language of the request (#559) is known to routes, templates and error
+    # Innermost: stores the answer of a request with an Idempotency-Key before it is sent (#1061)
+    app.add_middleware(IdempotencyMiddleware)
+    # Around it: the language of the request (#559) is known to routes, templates and error
     # pages. DEFAULT_LANGUAGE is read per request, so tests that swap the settings see theirs.
     app.add_middleware(LanguageMiddleware, default=lambda: app.state.settings.default_language)
     app.add_middleware(
-        BodySizeLimitMiddleware, max_upload_bytes=app_settings.max_upload_mb * 1024 * 1024
+        BodySizeLimitMiddleware,
+        max_upload_bytes=app_settings.max_upload_mb * 1024 * 1024,
+        larger_limit=import_limit,
     )
     app.add_middleware(
         RotatingSessionMiddleware,
@@ -382,9 +433,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestMetricsMiddleware)
     app.add_exception_handler(LoginRequiredError, redirect_to_login)
     app.add_exception_handler(GroupRenamedError, redirect_renamed_group)
+    app.add_exception_handler(RepeatedRequestError, send_stored_answer)
     app.add_exception_handler(HTTPException, render_http_error)
     app.add_exception_handler(RequestValidationError, render_validation_error)
+    app.add_exception_handler(InputLimitError, render_refused_input)
     app.add_exception_handler(DBAPIError, database_unavailable)
+    app.add_exception_handler(StaleDataError, deleted_meanwhile)
+    app.add_exception_handler(ObjectDeletedError, deleted_meanwhile)
+    app.add_exception_handler(RowGoneError, deleted_meanwhile)
+    app.add_exception_handler(Exception, render_crash)
 
     app.mount("/static", VersionedStaticFiles(directory=STATIC_DIR), name="static")
     for included_router in ALL_ROUTERS:

@@ -34,6 +34,7 @@ from joserfc import jwt
 from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 
+from tutti.auth.oidc import PartialClaims
 from tutti.config import Settings
 from tutti.observability import count_idp_call
 from tutti.shared_state import SharedState
@@ -404,14 +405,15 @@ class TokenVerifier:
         :return: Claims with groups, email and name where the IdP knows them. Without the groups
             claim (``OIDC_GROUPS_CLAIM``) even there the result has none, which counts as "in no
             group". Providers whose userinfo endpoint refuses API tokens (Entra) are not asked,
-            their tokens must carry every claim themselves.
+            their tokens must carry every claim themselves. ``PartialClaims`` whenever userinfo
+            added nothing, so a missing email or name does not clear the stored one (#1043).
         :raises IdpUnavailableError: When the token lacks the groups claim and the userinfo
             endpoint cannot be reached.
         """
         if not self.settings.api_userinfo:
-            return claims
+            return PartialClaims(claims)
         if {self.settings.oidc_groups_claim, "email"} <= claims.keys():
-            return claims
+            return PartialClaims(claims)
         digest = hashlib.sha256(token.encode()).hexdigest()
         try:
             extra = self._cached_userinfo(token, digest, claims["sub"])
@@ -419,7 +421,10 @@ class TokenVerifier:
             if self.settings.oidc_groups_claim not in claims:
                 raise
             logger.info("Userinfo not available, going on without email")
-            return claims
+            return PartialClaims(claims)
+        if not extra:
+            # Refused or answered for somebody else: nothing was learned about this person
+            return PartialClaims(claims)
         return {**extra, **claims}
 
     def _cached_userinfo(self, token: str, digest: str, subject: str) -> dict[str, Any]:

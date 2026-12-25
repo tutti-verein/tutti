@@ -515,6 +515,17 @@ def test_amount_and_dates_are_read_in_german_and_iso_form(db_session, group):
     assert item.values.last_checked_on == date(2026, 2, 3)
 
 
+def test_a_check_long_ago_is_taken_from_an_old_table(db_session, group):
+    """An import brings along what was recorded, also a day the form refuses (#1183)."""
+    report = run(db_session, group, values_sheet(("Letzte Prüfung", "1885-02-03")))
+    assert only(report).errors == []
+
+    write(db_session, group, report)
+
+    stored = db_session.scalars(select(InventoryItem.last_checked_on)).all()
+    assert stored == [date(1885, 2, 3)]
+
+
 def test_a_purchase_date_in_the_future_is_an_error(db_session, group):
     """The purchase date must not lie in the future."""
     report = run(db_session, group, values_sheet(("Anschaffungsdatum", future_day())))
@@ -1094,8 +1105,10 @@ def test_retiring_an_imported_item_anonymises_the_free_text_recipient(db_session
 
 def test_deleting_an_imported_item_removes_its_loans(db_session, group):
     """After ``delete_item`` no loan is left and the ``loaned`` event holds no name."""
-    item, _ = imported_loan(db_session, group)
+    item, loan = imported_loan(db_session, group)
     item_id = item.id
+    loan.returned_on = today()
+    db_session.commit()
 
     delete_item(db_session, item)
     db_session.commit()

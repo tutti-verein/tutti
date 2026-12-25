@@ -47,6 +47,7 @@ from sqlalchemy import func, select
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import InventoryCategory, InventoryItem
@@ -65,6 +66,7 @@ from tutti.modules.inventar.field_values import (
     SIZE_KEY,
     UNIT_KEY,
     listed_fields,
+    options_field,
     options_of,
     set_free_fields,
     set_options,
@@ -372,7 +374,7 @@ def render_categories(
     db: DbSession,
     area: ItemType,
     *,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     error_at: str = "",
     maker_override: dict[str, Any] | None = None,
 ) -> HTMLResponse:
@@ -382,8 +384,8 @@ def render_categories(
     :param ctx: Group context with ``inventar.schreiben``.
     :param db: Database session of the request.
     :param area: The area whose tab shows.
-    :param error: Message to show, the status is then 400.
-    :param error_at: Where to show it: ``list`` above the table, ``makers`` or ``models-<n>`` at
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param error_at: Where to show them: ``list`` above the table, ``makers`` or ``models-<n>`` at
         the lists of makers and models (#490).
     :param maker_override: Values of a refused list form of makers or models (#490), so they
         stay in the chips: ``{"makers": [...]}`` or ``{"models": {maker: [...]}}``.
@@ -424,11 +426,24 @@ def render_categories(
             "models": models,
             "makers_action": f"/g/{ctx.group.slug}/inventory/makers",
             "max_length": MAX_LENGTH,
-            "error": error,
+            "errors": errors,
             "error_at": error_at,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
+
+
+def category_errors(error: InventoryError) -> dict[str, str]:
+    """Sorts an error under the field of the category form it belongs to (``errors_at``).
+
+    :param error: Error of the service.
+    :return: The message by the name of its field; a list of values is refused at the field
+        that adds to it (``new_<key>``).
+    """
+    names = {"number_prefix": "prefix", "check_interval_months": "interval"}
+    names |= {key: f"new_{key}" for key in _CHECK_KEYS}
+    names |= {options_field(key): f"new_{key}" for key in _LISTED_KEYS}
+    return errors_at(error, names)
 
 
 def render_category_form(
@@ -438,7 +453,7 @@ def render_category_form(
     area: ItemType,
     category: InventoryCategory | None,
     *,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     form: BaseModel | None = None,
 ) -> HTMLResponse:
     """Renders the page with the form of one category, or of a new one in an area (#509).
@@ -448,7 +463,7 @@ def render_category_form(
     :param db: Database session of the request.
     :param area: The area of the category.
     :param category: The category, ``None`` for the form that adds one.
-    :param error: Message to show above the form, the status is then 400.
+    :param errors: Messages by field (``category_errors``), the status is then 400.
     :param form: The refused ``CategoryForm``, so its values stay in the fields.
     :return: Rendered page.
     """
@@ -464,7 +479,7 @@ def render_category_form(
             "base": base,
             "back": categories_path(ctx, area.key),
             "count": category_count(db, ctx, category) if category is not None else 0,
-            "error": error,
+            "errors": errors,
             "form": form.model_dump() if form is not None else {},
             "listed": listed_fields(area.key),
             "lists": form_lists(form, category, area.key),
@@ -475,7 +490,7 @@ def render_category_form(
             ),
             "kind_max": MAX_KIND_LENGTH,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -578,7 +593,7 @@ def add_category(
             ctx,
             db,
             ITEM_TYPES[0],
-            error=_("Bitte einen Bereich wählen."),
+            errors=errors_at(_("Bitte einen Bereich wählen.")),
             error_at="list",
         )
     try:
@@ -598,7 +613,7 @@ def add_category(
     except InventoryError as error:
         db.rollback()
         return render_category_form(
-            request, ctx, db, TYPES_BY_KEY[area], None, error=str(error), form=form
+            request, ctx, db, TYPES_BY_KEY[area], None, errors=category_errors(error), form=form
         )
     path = category_page_path(ctx, category)
     db.commit()
@@ -648,7 +663,9 @@ def change_category(
         db.flush()
     except InventoryError as error:
         db.rollback()
-        return render_category_form(request, ctx, db, area, category, error=str(error), form=form)
+        return render_category_form(
+            request, ctx, db, area, category, errors=category_errors(error), form=form
+        )
     path = category_page_path(ctx, category)
     db.commit()
     if not _added(form):
@@ -675,7 +692,7 @@ def remove_category(
         delete_category(db, category)
     except InventoryError as error:
         db.rollback()
-        return render_category_form(request, ctx, db, area, category, error=str(error))
+        return render_category_form(request, ctx, db, area, category, errors=category_errors(error))
     db.commit()
     flash(request, _("Kategorie „{name}“ gelöscht.").format(name=name))
     return redirect_to(categories_path(ctx, area.key))

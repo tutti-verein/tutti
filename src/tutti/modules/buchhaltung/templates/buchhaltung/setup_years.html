@@ -1,0 +1,51 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fiscal years (#693; years_page in setup_routes.py). Receives ``years`` (newest first), ``next_bounds`` (first and last
+   day of the year that would follow, None before the first one), ``start_month`` and ``this_year``. #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block admin_title %}{{ _("Geschäftsjahre") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geschäftsjahre") }}</h1>
+    <p>{{ _("Jede Buchung gehört in ein Geschäftsjahr und bekommt dort ihre Belegnummer.") }}</p>
+  </div>
+  {% if can_edit %}<div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#year-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Geschäftsjahr anlegen") }}</button></div>{% endif %}
+</div>
+<ul class="nw-list">
+  {% for year in years %}
+  <li class="nw-row nw-setup-row">
+    <div class="nw-grow">
+      <a class="fw-semibold" href="{{ base }}/fiscal-years/{{ year.id }}">{{ year.name }}</a>
+      <span class="nw-badge ms-1{% if year.status.value == 'open' %} nw-badge-ok{% endif %}">{{ labels.YEAR_STATUSES[year.status] }}</span>
+      <small class="d-block nw-muted">{{ year.starts_on|date_de }} – {{ year.ends_on|date_de }}{% if year.last_number %} · {{ _("letzte Belegnummer %(number)s", number="%s-%04d"|format(year.name, year.last_number)) }}{% endif %}</small>
+    </div>
+    <div class="nw-setup-row-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/fiscal-years/{{ year.id }}">{{ _("Anfangsbestände") }}</a>
+      {% if can_edit and not year.last_number and (loop.first or loop.last) %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#year-delete-{{ year.id }}" aria-label="{{ _("%(name)s löschen", name=year.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+    </div>
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Geschäftsjahre.") }}</span></li>
+  {% endfor %}
+</ul>
+{% if can_edit %}
+{% call dialog("year-modal", _("Geschäftsjahr anlegen"), _("Anlegen"), action=base ~ "/fiscal-years") %}
+{% if next_bounds %}
+<p>{{ _("Das nächste Geschäftsjahr geht vom %(start)s bis zum %(end)s.", start=next_bounds[0]|date_de, end=next_bounds[1]|date_de) }}</p>
+<label class="form-label" for="year-year">{{ _("Anderes Jahr (optional)") }}</label>
+<input class="form-control" id="year-year" type="number" name="year" min="2000" max="2100" aria-describedby="year-help">
+<div class="form-text" id="year-help">{{ _("Leer lassen für das nächste. Ein früheres Jahr muss direkt vor dem ersten liegen.") }}</div>
+{% else %}
+<label class="form-label" for="year-year">{{ _("Beginnt im Jahr") }}</label>
+<input class="form-control" id="year-year" type="number" name="year" min="2000" max="2100" value="{{ this_year }}" required autofocus aria-describedby="year-help">
+<div class="form-text" id="year-help">{{ _("Das Geschäftsjahr beginnt im %(month)s. Das lässt sich unter „Buchhaltung einrichten“ ändern.", month=start_month) }}</div>
+{% endif %}
+{% endcall %}
+{% for year in years %}{% if not year.last_number and (loop.first or loop.last) %}
+{% call dialog("year-delete-" ~ year.id, _("Geschäftsjahr löschen"), _("Löschen"), action=base ~ "/fiscal-years/" ~ year.id ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("Das Geschäftsjahr %(name)s mit seinen Anfangsbeständen und seinem Budget wirklich löschen?", name=year.name) }}</p>
+{% endcall %}
+{% endif %}{% endfor %}
+{% endif %}
+{% endblock %}

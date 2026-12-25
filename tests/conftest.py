@@ -35,8 +35,13 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from starlette.routing import BaseRoute
 
+# Hooks: with FAIL_ON_SKIP (CI) a skipped test counts as failed
+from tests.skip_guard import (  # noqa: F401
+    pytest_make_collect_report,
+    pytest_runtest_makereport,
+)
 from tutti.config import Settings
-from tutti.db import get_db
+from tutti.db import SETTINGS, get_db
 from tutti.main import apply_settings, create_app
 from tutti.schema import upgrade_to_head
 
@@ -478,7 +483,23 @@ class SharedApp:
         app = self.restore(settings)
         app.dependency_overrides.clear()
         app.dependency_overrides[get_db] = lambda: db_session
+        # As the session factory of the app does it, names the file store for the session events
+        db_session.info[SETTINGS] = settings
         return app
+
+
+@pytest.fixture(scope="session", autouse=True)
+def routes_resolved_on_demand() -> Iterator[None]:
+    """Leaves out ``resolve_routes`` when a test starts the app.
+
+    It compares an address with all routes, for every test with a client again, and an app of its
+    own takes seconds for it. ``tests/test_app.py`` covers it (#1108).
+
+    :return: Iterator yielding while the function is replaced.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("tutti.main.resolve_routes", lambda app: None)
+        yield
 
 
 @pytest.fixture(scope="session")

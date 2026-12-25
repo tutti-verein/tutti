@@ -1,0 +1,109 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The audits of the books (#704; audits_page in audit_routes.py): open questions, then the audits, and for auditors the
+   form for a new one. Receives ``audits``, ``label_of``, ``questions`` (marks that wait for an answer), ``answers`` (answered marks
+   of the audits of this auditor), ``notes_of``,
+   ``years`` (that have begun), ``suggested`` (year the form starts with), ``candidates`` (who can audit), ``can_audit``,
+   ``advice`` (names of the recommendations), ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_entry_macros.html" import title with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kassenprüfung") }}</h1>
+    <p>{{ _("Die Kassenprüfer sehen sich die Bücher an und berichten der Mitgliederversammlung.") }}</p>
+  </div>
+  {% if can_audit and years and candidates %}
+  <div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#audit-start"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kassenprüfung anlegen") }}</button></div>
+  {% endif %}
+</div>
+{% if can_audit and not candidates %}
+<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Prüfen kann nur, wer die Rolle „Kassenprüfer“ hat und selbst nicht bucht. Die Rolle vergibt die Verwaltung der Gruppe.") }}</div>
+{% endif %}
+
+{# Lists marks with their last note. ``key``: id of the section, start page and API link to it; ``icon``: Bootstrap icon #}
+{% macro mark_list(key, heading, icon, marks) %}
+<section class="nw-section" aria-labelledby="{{ key }}-heading" id="{{ key }}">
+  <h2 id="{{ key }}-heading">{{ heading }}</h2>
+  <ul class="nw-list">
+    {% for mark in marks %}
+    <li>
+      <a href="{{ base }}/entries/{{ mark.entry_id }}#audit">
+        <i class="bi {{ icon }}" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ notes_of(mark)[-1].text }}</strong>
+          <small>{{ mark.entry.display_number }} · {{ title(mark.entry) }} · {{ mark.entry.amount|money_grouped }}</small>
+          <small>{{ notes_of(mark)[-1].by_name }}, {{ notes_of(mark)[-1].at|datetime_de }}</small>
+        </span>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+{% if questions %}{{ mark_list("questions", _("Offene Rückfragen"), "bi-question-circle", questions) }}{% endif %}
+{% if answers %}{{ mark_list("answers", _("Antworten auf deine Rückfragen"), "bi-chat-left-text", answers) }}{% endif %}
+
+{% if audits %}
+<section class="nw-section" aria-labelledby="audits-heading">
+  <h2 id="audits-heading">{{ _("Prüfungen") }}</h2>
+  <ul class="nw-list">
+    {% for row in audits %}
+    <li>
+      <a href="{{ base }}/audit/{{ row.id }}">
+        <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+        <span class="nw-grow">
+          <strong>{{ label_of(row) }}</strong>
+          <small>{{ row.auditor_names|join(", ") }}</small>
+          {% if row.closed_at %}<small>{{ _("Abgeschlossen am %(day)s", day=row.closed_at|datetime_de) }} · {{ advice[row.advice] }}</small>{% endif %}
+        </span>
+        {% if row.closed_at %}<span class="nw-badge nw-badge-ok">{{ _("abgeschlossen") }}</span>{% else %}<span class="nw-badge nw-badge-accent">{{ _("läuft") }}</span>{% endif %}
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Kassenprüfung.") }}</strong>
+  <p>{% if can_audit %}{{ _("Leg eine an, zieh eine Stichprobe und sieh dir die Belege dazu an.") }}{% else %}{{ _("Sie wird von den Kassenprüfern angelegt. Sie brauchen dafür ein eigenes Konto mit der Rolle „Kassenprüfer“ in dieser Gruppe.") }}{% endif %}</p>
+</div>
+{% endif %}
+
+{% if can_audit and years and candidates %}
+{% call dialog("audit-start", _("Kassenprüfung anlegen"), _("Anlegen"), action=base ~ "/audit") %}
+<div class="mb-3">
+  <label class="form-label" for="audit-year">{{ _("Geschäftsjahr") }}</label>
+  <select class="form-select" id="audit-year" name="fiscal_year_id" required>
+    {% for year in years %}<option value="{{ year.id }}"{% if year.id == suggested.id %} selected{% endif %}>{{ year.name }}</option>{% endfor %}
+  </select>
+</div>
+<div class="row g-2 mb-3">
+  <div class="col-6">
+    <label class="form-label" for="audit-from">{{ _("Von") }}</label>
+    <input class="form-control" id="audit-from" type="date" name="starts_on" aria-describedby="audit-period-help">
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="audit-to">{{ _("Bis") }}</label>
+    <input class="form-control" id="audit-to" type="date" name="ends_on" aria-describedby="audit-period-help">
+  </div>
+  <div class="form-text" id="audit-period-help">{{ _("Leer lassen für das ganze Geschäftsjahr, beim laufenden bis heute.") }}</div>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="audit-first">{{ _("Wer prüft?") }}</label>
+  <select class="form-select" id="audit-first" name="first_auditor_id" required>
+    {% for user in candidates %}<option value="{{ user.id }}"{% if user.id == ctx.user.id %} selected{% endif %}>{{ user.display_name }}</option>{% endfor %}
+  </select>
+</div>
+<label class="form-label" for="audit-second">{{ _("Zweite Person") }}</label>
+<select class="form-select" id="audit-second" name="second_auditor_id" aria-describedby="audit-second-help">
+  <option value="">{{ _("keine") }}</option>
+  {% for user in candidates %}<option value="{{ user.id }}">{{ user.display_name }}</option>{% endfor %}
+</select>
+<div class="form-text" id="audit-second-help">{{ _("Zur Wahl steht, wer die Rolle „Kassenprüfer“ hat und selbst nicht bucht. Nur wer hier eingetragen ist, kann prüfen und abschließen.") }}</div>
+{% endcall %}
+{% endif %}
+{% endblock %}

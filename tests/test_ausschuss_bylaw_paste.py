@@ -159,11 +159,11 @@ def test_statute_with_fourteen_sections() -> None:
 def test_a_huge_text_is_read_in_linear_time() -> None:
     """200 000 short lines in one paragraph, torn words included, stay far below a second each."""
     lines = ["§ 1 Name", "(1) Anfang des Mit-"] + ["glied und weiter"] * 200_000
-    started = time.perf_counter()
+    started = time.process_time()
 
     result = parse_bylaw_text("\n".join(lines))
 
-    assert time.perf_counter() - started < 5
+    assert time.process_time() - started < 5
     text = result.sections[0].paragraphs[0].text
     assert text.startswith("Anfang des Mitglied und weiter glied und weiter")
     assert len(text) > 3_000_000

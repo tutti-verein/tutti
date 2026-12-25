@@ -1,0 +1,54 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Bestätigungen" (#700; receipts_page in donation_receipt_routes.py): the donation receipts of a year. Receives
+   ``result`` (donation_receipts.ReceiptPage), ``year`` (None for all), ``years``, ``q``, ``query``, ``to_confirm``
+   (donations.DonationPage, only its totals count), ``unsent`` (receipts "send all" would mail), ``problems`` (why the club
+   may not issue any), ``max_donors``, ``path``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Bestätigungen") %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_donation_macros.html" import tabs, setup_problems, receipt_list, filters with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% set issuing = can_write and year and to_confirm.total and not problems %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Bestätigungen") }}</h1>
+    <p>{{ _("Damit setzen Spender ihre Spende von der Steuer ab. Der Verein bewahrt jede zehn Jahre auf.") }}</p>
+  </div>
+  <div class="nw-actions">
+    {% if year and result.total %}<a class="btn btn-outline-secondary" href="{{ path }}/print?year={{ year }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Alle drucken") }}</a>{% endif %}
+    {% if can_write and unsent %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#receipts-mail"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("Alle verschicken") }}</button>{% endif %}
+    {% if issuing %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#receipts-issue"><i class="bi bi-file-earmark-check" aria-hidden="true"></i> {{ _("Für %(year)s ausstellen", year=year) }}</button>{% endif %}
+  </div>
+</div>
+{{ tabs("donation-receipts") }}
+{{ setup_problems(problems) }}
+{% if to_confirm.total %}<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Spende über %(amount)s ist noch nicht bestätigt.", "%(num)s Spenden über zusammen %(amount)s sind noch nicht bestätigt.", to_confirm.total, amount=to_confirm.amount|money_grouped) }} <a class="alert-link" href="{{ base }}/donations?year={{ year or 'all' }}&state=open">{{ _("Ansehen") }}</a></div>{% endif %}
+{{ filters(path, q, _("Suche nach Spender oder Nummer"), years, year) }}
+{% if result.rows %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Bestätigung", "%(num)s Bestätigungen", result.total) }}</p>
+{{ receipt_list(result.rows) }}
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+  <strong>{% if q %}{{ _("Keine Bestätigung gefunden.") }}{% elif year %}{{ _("Für %(year)s gibt es noch keine Bestätigung.", year=year) }}{% else %}{{ _("Noch keine Bestätigung.") }}{% endif %}</strong>
+  <p>{{ _("Probiere einen anderen Suchbegriff.") if q else _("Du stellst sie einzeln bei der Spende aus oder am Jahresende hier für alle.") }}</p>
+</div>
+{% endif %}
+{% if issuing %}
+{% call dialog("receipts-issue", _("Bestätigungen für %(year)s ausstellen", year=year), _("Ausstellen"), action=path) %}
+<input type="hidden" name="year" value="{{ year }}">
+<p>{{ _("Jeder Spender bekommt eine Bestätigung über alles, was noch nicht bestätigt ist. Mehrere Geldspenden kommen auf eine Sammelbestätigung, jede Sachspende bekommt ihre eigene.") }}</p>
+<p>{{ _("Wessen Anschrift fehlt oder wessen Geld noch nicht gebucht ist, der wird ausgelassen und danach genannt. In einem Durchgang sind es höchstens %(max)s Spender.", max=max_donors) }}</p>
+<p class="mb-0">{{ _("Ausgestellte Bestätigungen lassen sich nicht mehr ändern, nur stornieren.") }}</p>
+{% endcall %}
+{% endif %}
+{% if can_write and unsent %}
+{% call dialog("receipts-mail", _("Alle verschicken"), _("Verschicken"), action=path ~ "/mail") %}
+<input type="hidden" name="year" value="{{ year }}">
+<p class="mb-0">{{ ngettext("%(num)s Bestätigung aus %(year)s geht als PDF an die E-Mail-Adresse des Spenders. Was schon verschickt ist, geht nicht noch einmal hinaus.", "%(num)s Bestätigungen aus %(year)s gehen als PDF an die E-Mail-Adressen der Spender. Was schon verschickt ist, geht nicht noch einmal hinaus.", unsent, year=year) }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

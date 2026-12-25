@@ -11,6 +11,7 @@ objects of the group asks first and lists them (#424).
 
 import logging
 import uuid
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
@@ -19,21 +20,26 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from tutti.access import GroupAdminAccess, GroupContext
+from tutti.access import GroupAdminAccess, GroupContext, RequirePermission, context_again
 from tutti.admin import instruments
 from tutti.db import DbSession
+from tutti.display_text import shown
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.account_export import csv_bytes
+from tutti.groups.account_lock import GroupMovedError
 from tutti.groups.accounts import accounts_visible
 from tutti.groups.design import (
     PRINT_FONTS,
     logo_info,
 )
 from tutti.groups.membership import (
+    MAX_EMAIL,
     MemberAddError,
     RemovalForbiddenError,
     check_removal,
+    find_newcomer,
     membership_of_group,
     take_in,
     users_without_membership,
@@ -46,12 +52,14 @@ from tutti.groups.role_admin import (
     Actor,
     RoleError,
     list_roles,
+    lock_leaving,
     role_in_group,
 )
 from tutti.groups.routes import not_found, redirect_to
 from tutti.groups.service import SLUG_UNAVAILABLE, SlugError, rename_group_slug
 from tutti.groups.settings import (
     GroupSettingsError,
+    dropped_modules,
     remove_heading_font,
     remove_logo,
     replace_heading_font,
@@ -60,6 +68,7 @@ from tutti.groups.settings import (
     save_modules,
 )
 from tutti.i18n import _
+from tutti.input_limits import InputLimitError
 from tutti.loans.service import OpenLoansSummary, open_loan_counts
 from tutti.loans.service import removal_summary as loans_removal_summary
 from tutti.models import (
@@ -73,11 +82,13 @@ from tutti.modules import (
     MODULES,
     GroupStatsAccess,
     InstrumentsAccess,
+    ModuleNeededError,
     members_managed_by,
     ordered_modules,
     stats_module_keys,
 )
-from tutti.permissions import ROLES_ADMIN
+from tutti.modules.leading import ModuleTakenError, led_elsewhere
+from tutti.permissions import GROUP_ADMIN, ROLES_ADMIN
 from tutti.print_design import ensure_print_logo, is_svg_logo
 from tutti.quotas.usage import QuotaExceededError, usage_of
 from tutti.stats.labels import label_for
@@ -118,14 +129,21 @@ def admin_entry(ctx: GroupAdminAccess) -> Response:
 
 
 def render_settings(
-    request: Request, ctx: GroupContext, error: str | None = None, slug_error: bool = False
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    errors: dict[str, str] | None = None,
+    slug_errors: dict[str, str] | None = None,
+    typed: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the settings page, with status 400 when an error is shown.
 
     :param request: Current request.
     :param ctx: Group context of the request.
-    :param error: Message shown above the form.
-    :param slug_error: Whether the error comes from renaming the slug (reopens its modal).
+    :param db: Database session of the request.
+    :param errors: Messages by field (``errors_at``).
+    :param slug_errors: The same for the form that renames the slug (its modal opens again).
+    :param typed: What a refused form had in its fields by name; it stays there.
     :return: Rendered settings page.
     """
     # An SVG logo that cannot be turned into a print PNG stays off the PDFs (#681)
@@ -136,27 +154,30 @@ def render_settings(
         "admin/settings.html",
         {
             "ctx": ctx,
-            "error": error,
-            "slug_error": slug_error,
+            "errors": errors,
+            "slug_errors": slug_errors,
+            "typed": typed or {},
             "PRINT_FONTS": PRINT_FONTS,
             "MODULES": MODULES,
+            "led_elsewhere": led_elsewhere(db, ctx.group),
             "ordered_modules": ordered_modules(ctx.group),
             "logo_unprintable": logo_unprintable,
             "logo_info": logo_info(store, ctx.group),
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=status.HTTP_400_BAD_REQUEST if errors or slug_errors else status.HTTP_200_OK,
     )
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, ctx: GroupAdminAccess) -> HTMLResponse:
+def settings_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
     """Shows name, short name and print design of the group.
 
     :param request: Current request.
     :param ctx: Group context, editor role.
+    :param db: Database session of the request.
     :return: Rendered settings page.
     """
-    return render_settings(request, ctx)
+    return render_settings(request, ctx, db)
 
 
 @router.get("/settings/preview", response_class=HTMLResponse)
@@ -227,8 +248,14 @@ def update_settings(
     """
     try:
         save_group_settings(ctx.group, name, print_primary_color, print_accent_color, print_font)
-    except GroupSettingsError as error:
-        return render_settings(request, ctx, str(error))
+    except (GroupSettingsError, InputLimitError) as error:
+        typed = {
+            "name": name,
+            "print_primary_color": print_primary_color,
+            "print_accent_color": print_accent_color,
+            "print_font": print_font,
+        }
+        return render_settings(request, ctx, db, errors_at(error), typed=typed)
     db.commit()
     flash(request, _("Einstellungen gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -252,17 +279,19 @@ def update_slug(
     :return: Redirect to the settings below the new slug, or the page with an error.
     """
     if confirm != "1":
-        return render_settings(request, ctx, _("Bitte die Änderung bestätigen."), slug_error=True)
+        return render_settings(
+            request, ctx, db, slug_errors={"confirm": _("Bitte die Änderung bestätigen.")}
+        )
     try:
         current = rename_group_slug(db, ctx.group, new_slug)
-    except SlugError as error:
+    except (SlugError, InputLimitError) as error:
         db.rollback()
-        return render_settings(request, ctx, error.message, slug_error=True)
+        return render_settings(request, ctx, db, slug_errors=errors_at(error))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        return render_settings(request, ctx, _(SLUG_UNAVAILABLE), slug_error=True)
+        return render_settings(request, ctx, db, slug_errors={"slug": _(SLUG_UNAVAILABLE)})
     flash(request, _("Kurzname geändert. Die alte Adresse leitet weiter."))
     return RedirectResponse(f"/g/{current}/admin/settings", status.HTTP_303_SEE_OTHER)
 
@@ -278,17 +307,35 @@ def update_modules(
 
     Only the visibility changes: the data of a module that is off stays and comes back when the
     module is switched on again. Unknown keys are ignored, nothing ticked is a valid choice.
-    Modules the quota profile of the account does not include cannot be switched on.
+    Modules the quota profile of the account does not include cannot be switched on; one that is on
+    and still needed by a partner group stays on, and a message says so (#1110).
 
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context, editor role.
     :param db: Database session of the request.
     :param modules: Keys of the ticked modules.
-    :return: Redirect to the settings page.
+    :return: Redirect to the settings page, or the page with a message when another group of the
+        account leads one of the modules (#691), a module is still needed (#1110) or the group has
+        just moved to another account.
     """
-    save_modules(request.app.state.settings, db, ctx.group, modules or [])
+    try:
+        save_modules(request.app.state.settings, db, ctx.group, modules or [])
+    except (ModuleTakenError, ModuleNeededError, GroupMovedError) as error:
+        db.rollback()
+        return render_settings(request, ctx, db, errors_at(error))
     db.commit()
     flash(request, _("Module gespeichert."))
+    kept = dropped_modules(request.app.state.settings, db, ctx.group)
+    if kept:
+        flash(
+            request,
+            _(
+                "Noch eingeschaltet, obwohl das Konto es nicht mehr enthält: {modules}. Eine "
+                "Partnergruppe hat davon noch etwas ausgegeben. Hat sie alles zurückgenommen, "
+                "schaltet das nächste Speichern es aus."
+            ).format(modules=", ".join(shown(module.label) for module in kept)),
+            "info",
+        )
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -367,7 +414,7 @@ def upload_logo(
         replace_logo(db, request.app.state.settings, ctx.group, ctx.user, logo.file, logo.filename)
     except (QuotaExceededError, RejectedUploadError) as error:
         db.rollback()
-        return render_settings(request, ctx, error.message)
+        return render_settings(request, ctx, db, {"logo": error.message})
     db.commit()
     flash(request, _("Logo gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -409,7 +456,7 @@ def upload_heading_font(
         )
     except (QuotaExceededError, RejectedUploadError) as error:
         db.rollback()
-        return render_settings(request, ctx, error.message)
+        return render_settings(request, ctx, db, {"heading_font": error.message})
     db.commit()
     flash(request, _("Schmuckschrift gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
@@ -517,6 +564,7 @@ def members_page(
     db: DbSession,
     q: str = "",
     role: str = "",
+    email: str = "",
 ) -> HTMLResponse:
     """Shows the members of the group and the signed-in users the board can take in.
 
@@ -528,6 +576,7 @@ def members_page(
     :param db: Database session of the request.
     :param q: Part of the name or e-mail address to search for, empty for all.
     :param role: Id of a role of the group to filter by; unknown values are ignored.
+    :param email: Exact address of somebody to take in, empty for the usual list (#1125).
     :return: Rendered member page.
     """
     roles = list_roles(db, ctx.group)
@@ -558,6 +607,7 @@ def members_page(
         select(func.count()).select_from(Membership).where(Membership.group_id == ctx.group.id)
     )
     managed = members_managed_by(ctx.group) is not None
+    address = email.strip()[:MAX_EMAIL]
     return templates.TemplateResponse(
         request,
         "admin/members.html",
@@ -570,7 +620,12 @@ def members_page(
             "chosen_role": chosen_role,
             # Where a module keeps the memberships (#713) nobody is taken in by hand
             "managed": managed,
-            "newcomers": [] if managed else users_without_membership(db, ctx.group),
+            "newcomers": []
+            if managed
+            else users_without_membership(db, ctx.group, email=address, sees_all=ctx.user.is_admin),
+            "email": address,
+            # Nobody knows which club a waiting user belongs to: the board names their address
+            "ask_email": accounts_visible(db) and not ctx.user.is_admin,
             # Only numbers: the list is for every group admin, the objects need the loan right
             "open_loans": open_loan_counts(db, ctx.group),
         },
@@ -584,6 +639,7 @@ def take_in_member(
     db: DbSession,
     user_id: Annotated[uuid.UUID, Form()],
     role: Annotated[list[uuid.UUID] | None, Form()] = None,
+    email: Annotated[str, Form()] = "",
 ) -> Response:
     """Takes a signed-in user into the group.
 
@@ -596,10 +652,12 @@ def take_in_member(
     :param db: Database session of the request.
     :param user_id: User to take in.
     :param role: Ids of the roles the member gets, honoured only for owners.
+    :param email: Address the page found the user by (#1125).
     :return: Redirect to the role page of the new member for owners, else to the member page.
-    :raises HTTPException: 404 for an unknown user or a role of another group.
+    :raises HTTPException: 404 for an unknown user, also one the page does not offer, or a role of
+        another group.
     """
-    user = db.get(User, user_id)
+    user = find_newcomer(db, ctx.group, user_id, email=email, sees_all=ctx.user.is_admin)
     if user is None:
         raise not_found()
     chosen = [role_in_group(db, ctx.group, role_id) for role_id in dict.fromkeys(role or [])]
@@ -631,21 +689,29 @@ def take_in_member(
     return redirect_to(admin_path(ctx, "/members"))
 
 
-def check_removable(db: DbSession, ctx: GroupContext, member: Membership) -> None:
-    """Checks that the admin asking may take this member out of the group.
+def check_removable(
+    request: Request, db: DbSession, ctx: GroupContext, member: Membership
+) -> GroupContext:
+    """Checks that the admin asking may take this member out of the group, and holds the member.
 
+    :param request: Current request.
     :param db: Database session of the request.
     :param ctx: Group context, group admin.
     :param member: Membership from the path.
-    :raises HTTPException: 403 when a group admin without the roles right removes an owner,
-        400 for the last owner.
+    :return: The context as it is after the wait (#1241).
+    :raises HTTPException: 403 when a group admin without the roles right removes an owner or the
+        caller is no longer a group admin, 400 for the last owner.
+    :raises tutti.db.RowGoneError: when the membership has ended meanwhile.
     """
+    lock_leaving(db, ctx.group, member)
+    ctx = RequirePermission(GROUP_ADMIN)(context_again(request, db, ctx))
     try:
         check_removal(db, ctx.group, member, may_remove_owner=ctx.can(ROLES_ADMIN))
     except RemovalForbiddenError as error:
         raise HTTPException(status.HTTP_403_FORBIDDEN) from error
     except RoleError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
+    return ctx
 
 
 def removal_summary(db: DbSession, ctx: GroupContext, member: Membership) -> OpenLoansSummary:
@@ -694,7 +760,7 @@ def confirm_removal(
     :raises HTTPException: 403 when a group admin without the roles right removes an owner,
         400 for the last owner.
     """
-    check_removable(db, ctx, member)
+    ctx = check_removable(request, db, ctx, member)
     return removal_page(request, ctx, member, removal_summary(db, ctx, member))
 
 
@@ -720,7 +786,7 @@ def remove_member(
     :raises HTTPException: 403 when a group admin without the roles right removes an owner,
         400 for the last owner.
     """
-    check_removable(db, ctx, member)
+    ctx = check_removable(request, db, ctx, member)
     summary = removal_summary(db, ctx, member)
     if summary.total and not confirm:
         return removal_page(request, ctx, member, summary)

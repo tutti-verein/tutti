@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Body and buttons of a dialog that deletes a person or erases their data. They are fetched anew each time the
+   dialog opens, because they say what other modules hold about the person by now (#1152); until then there is no
+   button to delete. Context: ``check_url`` and what ``_erasure_dialog.html`` needs, with ``findings`` as none. #}
+<div class="d-flex flex-column flex-grow-1" hx-get="{{ check_url }}" hx-trigger="show.bs.modal from:closest .modal" hx-swap="innerHTML">
+  {% include "mitglieder/_erasure_dialog.html" %}
+</div>

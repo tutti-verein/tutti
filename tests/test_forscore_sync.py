@@ -7,6 +7,7 @@ Routes and API are tested in ``test_forscore_sync_routes.py``.
 
 import base64
 import json
+import uuid
 import zlib
 
 import pytest
@@ -14,9 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import make_group, make_score_set
+from tutti.fingerprint import fingerprint
 from tutti.forscore import encode_key
 from tutti.models import Group, Piece, ScoreSet, Setlist, SetlistEntryKind, SetlistStatus
 from tutti.modules.noten.forscore_sync.service import (
+    FIELDS,
     MISSING_PREFIX,
     UNMATCHED_PREFIX,
     Decision,
@@ -38,6 +41,8 @@ from tutti.modules.noten.forscore_sync.source import (
     SOURCE_TOO_LARGE,
     Source,
     SyncFileError,
+    decode_seen,
+    encode_seen,
     read_source,
 )
 from tutti.musical_keys import MusicalKey
@@ -239,6 +244,94 @@ def test_differing_values_are_kept_unless_taken(db_session: Session, group: Grou
     assert [c.action for w in report.works if w.key == waltz.key for c in w.changes] == ["take"]
     report = analyze(db_session, group, read, selection, prefer_forscore=True)
     assert [c.action for w in report.works if w.key == waltz.key for c in w.changes] == ["take"]
+
+
+@pytest.mark.parametrize("prefer", [False, True])
+def test_values_changed_since_the_report_stay(
+    db_session: Session, group: Group, prefer: bool
+) -> None:
+    """With what the report saw, a value somebody entered, changed or cleared since is kept."""
+    read, selection = source(), Selection(STADT, ())
+    before = analyze(db_session, group, read, selection)
+    waltz = next(work for work in before.works if work.title == "Abendwalzer")
+    decisions = {waltz.key: Decision(take=frozenset({"genre"}))}
+    march = score_set_of(db_session, group, "Beispielmarsch").piece
+    march.tempo_bpm, march.arranger = 96, "Carl Probe"
+    score_set_of(db_session, group, "Abendwalzer").piece.genre = None
+    db_session.commit()
+
+    report = analyze(db_session, group, read, selection, decisions, prefer, seen=before.seen)
+    assert {(work.title, change.field) for work, change in report.changed_since} == {
+        ("Beispielmarsch", "tempo_bpm"),
+        ("Beispielmarsch", "arranger"),
+        ("Abendwalzer", "genre"),
+    }
+    apply_sync(db_session, group, report)
+    db_session.commit()
+    assert (march.tempo_bpm, march.arranger) == (96, "Carl Probe")
+    assert score_set_of(db_session, group, "Abendwalzer").piece.genre is None
+    # What nobody touched is filled as planned
+    assert march.time_signature == "2/4"
+
+    again = analyze(db_session, group, read, selection, decisions, prefer)
+    assert again.changed_since == []
+
+
+@pytest.mark.parametrize("touched", [False, True])
+@pytest.mark.parametrize("step", ["match", "setlist"])
+def test_a_field_not_compared_before_counts_as_seen(
+    db_session: Session, group: Group, step: str, touched: bool
+) -> None:
+    """A choice made after the report decides about it too, unless somebody did change it."""
+    march = score_set_of(db_session, group, "Beispielmarsch")
+    march.piece.genre = "Tanz"
+    db_session.commit()
+    files = {
+        # Knows no genre
+        "Marsch.pdf": {"title": "Beispielmarsch", "composer": "Anna Muster", "bpm": 116},
+        "Walzer.pdf": {"title": "Fremder Titel", "composer": "Eva Probe", "genre": "Walzer"},
+    }
+    libraries = {"Marsch.pdf": STADT, "Walzer.pdf": STADT if step == "match" else "Andere"}
+    for path, name in libraries.items():
+        files[path]["libraries"] = name
+    lines = [line("Fremder Titel", "Walzer.pdf")]
+    read = read_source("forscore.4sb", forscore_backup(files, {"Konzert": (STADT, lines)}), LIMIT)
+    before = analyze(db_session, group, read, Selection(STADT, ()))
+    whole = analyze(db_session, group, read, Selection(STADT, (0,)))
+    other = next(work for work in whole.works if work.title == "Fremder Titel")
+
+    if touched:
+        march.piece.genre = "Samba"
+        db_session.commit()
+    chosen = Selection(STADT, () if step == "match" else (0,))
+    decisions = {other.key: Decision(score_set_id=march.id, chosen=True)}
+    report = analyze(db_session, group, read, chosen, decisions, True, seen=before.seen)
+
+    assert [change.field for _work, change in report.changed_since] == ["genre"] * touched
+    apply_sync(db_session, group, report)
+    genre = score_set_of(db_session, group, "Beispielmarsch").piece.genre
+    assert genre == ("Samba" if touched else "Walzer")
+
+
+def test_the_state_of_the_largest_file_fits_into_the_form() -> None:
+    """A file at the limit, each PDF another score set with a value in every field."""
+    seen = {
+        uuid.uuid4(): {name: fingerprint([number, name]) for name in FIELDS}
+        for number in range(MAX_FILES)
+    }
+    assert decode_seen(encode_seen(seen)) == seen
+
+
+def test_a_value_changed_to_the_one_of_forscore_is_nothing_to_report(
+    db_session: Session, group: Group
+) -> None:
+    """Both sides have the same value then."""
+    read, selection = source(), Selection(STADT, ())
+    before = analyze(db_session, group, read, selection)
+    score_set_of(db_session, group, "Beispielmarsch").piece.tempo_bpm = 116
+    db_session.commit()
+    report = analyze(db_session, group, read, selection, prefer_forscore=True, seen=before.seen)
+    assert report.changed_since == []
 
 
 @pytest.mark.parametrize(

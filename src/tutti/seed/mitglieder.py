@@ -12,31 +12,38 @@ three levels of passing on. Four people are linked to the demo members of ``memb
 login) whose memberships then come from the card index (#713), one more person holds an open
 access link, the others have no login. Names, addresses and numbers are invented; the phone numbers
 sit in the range reserved for fiction, the domains end in ``.example``. Running it again
-changes nothing: a card index that has people is left alone. The linked people and some others
+changes nothing. Where the card index already holds other people, the demo people come beside them
+and nothing else changes: no data for the others, no lists or settings of the club, no module in
+their groups (``DemoRegister``, #1026). The linked people and some others
 have dated consents and the first linked person has changed the address, which shows as an open
 notice "Geänderte Daten" (#715). ``seed_register_extras`` adds the custom fields with values and
 the first photos (#716), ``seed_register_relations`` the family: a guardian with a login for a
 child without one, external guardians and a minor without a guardian (#716), and
 ``seed_register_honours`` the catalogue of honours with awarded and planned ones (#717).
 ``seed_register_qualifications`` qualifications in every state and teacher data (#718).
-``seed_register_fees`` fee kinds, fees and bank data (#719).
+``seed_register_fees`` fee kinds, fees and bank data (#719), ``seed_register_fee_runs`` a closed
+fee run and a draft (#720).
 """
 
 import itertools
 import secrets
+import uuid
+from collections.abc import Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import Integer, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti import data_crypto
+from tutti.access import GroupContext
 from tutti.clock import now as clock_now
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
+from tutti.iban import iban_hint
 from tutti.loans.service import record_loan
 from tutti.models import (
     Account,
@@ -44,6 +51,7 @@ from tutti.models import (
     ConsentKind,
     ContactKind,
     ContactScope,
+    FeeChargeStatus,
     FeeRhythm,
     FieldKind,
     FieldVisibility,
@@ -62,6 +70,7 @@ from tutti.models import (
     RegisterConsent,
     RegisterContact,
     RegisterFeeKind,
+    RegisterFeeRun,
     RegisterField,
     RegisterFunctionPeriod,
     RegisterHonour,
@@ -78,17 +87,17 @@ from tutti.models import (
     Role,
     ScoreSet,
     Sharing,
+    StatusMeaning,
     User,
     ValueKind,
 )
+from tutti.modules.mitglieder.access import FEES, READ
 from tutti.modules.mitglieder.access_links import LINK_VALID_DAYS, hash_token
-from tutti.modules.mitglieder.fees import iban_hint
 from tutti.modules.mitglieder.fields import create_field, set_field_value
 from tutti.modules.mitglieder.honours import DueEntry, create_default_honours, due_entries
-from tutti.modules.mitglieder.membership_sync import sync_account
+from tutti.modules.mitglieder.membership_sync import sync_person
 from tutti.modules.mitglieder.photos import store_photo
 from tutti.modules.mitglieder.register import (
-    EXTERNAL_STATUS,
     ensure_default_values,
     next_member_number,
     running_on,
@@ -515,7 +524,8 @@ EXTRA_PEOPLE = (
         "Eichenweg 14",
         B_,
         66,
-        (Period("Passiv/Fördernd", 9 * YEAR),),
+        # Nobody knows any more when the active time began (#722)
+        (Period("Aktiv", None, 9 * YEAR + 1), Period("Passiv/Fördernd", 9 * YEAR)),
         (Period("Förderverein", 9 * YEAR),),
         contact="phone",
     ),
@@ -711,9 +721,112 @@ EXTRA_PEOPLE = (
     _extra(
         "Ines", "Falk", "Lerchenweg 16", M_, 53, _active(13), (Period(MH, 13 * YEAR),), "Schlagwerk"
     ),
+    _extra(
+        "Harald",
+        "Busch",
+        "Tannenweg 5",
+        B_,
+        69,
+        # Nobody knows the day of the leaving, so no period of retention ever ends (#1256)
+        (Period("Ausgetreten", None),),
+        (),
+        contact="phone",
+        memo="Aus der alten Mitgliederliste übernommen, der Austrittstag fehlt dort.",
+    ),
 )
 
 PEOPLE = PEOPLE + EXTRA_PEOPLE
+
+# People ``seed_register_relations`` adds: first name, last name, street, city
+FAMILY = (
+    ("Jonas", "Beispiel", "Hauptstraße 12", B_),
+    ("Katrin", "Neumann", "Rosenweg 8", B_),
+    ("Peter", "Neumann", "Rosenweg 8", B_),
+    ("Gerda", "Altmann", "Gartenstraße 21", B_),
+    ("Mila", "Findling", "", B_),
+)
+_OWN = frozenset(
+    {(each.first_name, each.last_name, each.street, each.city) for each in PEOPLE} | set(FAMILY)
+)
+
+
+@dataclass(frozen=True)
+class DemoRegister:
+    """What the seed may touch in the card index of an account (#1026).
+
+    The demo groups may lie in an account whose card index holds real people. Everything the seed
+    adds to a person goes to its own people only. Lists and settings of the whole club (custom
+    fields, fee kinds, honours, roles of functions, retention) are filled only in a card index
+    that was empty before.
+
+    :param account: The account of the demo groups.
+    :param groups: The demo groups, in the order of their slugs.
+    :param fresh: Whether the card index held no other people.
+    """
+
+    account: Account
+    groups: tuple[Group, ...]
+    fresh: bool
+
+    def people(self, db: Session) -> list[RegisterPerson]:
+        """Loads the people of the seed.
+
+        :param db: Database session.
+        :return: The people by member number.
+        """
+        everyone = db.scalars(
+            select(RegisterPerson).where(RegisterPerson.account_id == self.account.id)
+        )
+        # The numbers of other people are free text ("A12"), those of the seed are digits
+        return sorted(
+            (person for person in everyone if _is_own(person)),
+            key=lambda person: (len(person.member_number), person.member_number),
+        )
+
+    def ids(self, db: Session) -> list[uuid.UUID]:
+        """Gives the ids of the people of the seed.
+
+        :param db: Database session.
+        :return: The ids by member number.
+        """
+        return [person.id for person in self.people(db)]
+
+
+def _is_own(person: RegisterPerson) -> bool:
+    """Tells whether the seed created a person, by name and invented address.
+
+    :param person: A person of the card index.
+    :return: ``True`` for the people of ``PEOPLE`` and ``FAMILY``.
+    """
+    key = (person.first_name, person.last_name, person.street or "", person.city or "")
+    return key in _OWN
+
+
+def other_people(db: Session, account: Account) -> int:
+    """Counts the people of a card index that the seed did not create.
+
+    :param db: Database session.
+    :param account: The account.
+    :return: How many there are.
+    """
+    everyone = db.scalars(select(RegisterPerson).where(RegisterPerson.account_id == account.id))
+    return sum(not _is_own(person) for person in everyone)
+
+
+def demo_register(db: Session, account: Account, slugs: Collection[str]) -> DemoRegister:
+    """Describes what the seed may touch, before it adds anything.
+
+    :param db: Database session.
+    :param account: The account of the demo groups.
+    :param slugs: Slugs of the demo groups.
+    :return: The description.
+    """
+    groups = db.scalars(
+        select(Group)
+        .where(Group.account_id == account.id, Group.slug.in_(slugs))
+        .order_by(Group.slug)
+    )
+    return DemoRegister(account, tuple(groups), other_people(db, account) == 0)
 
 
 def _day(days_ago: int | None, base: date) -> date | None:
@@ -726,29 +839,26 @@ def _day(days_ago: int | None, base: date) -> date | None:
     return None if days_ago is None else base - timedelta(days=days_ago)
 
 
-def seed_register(db: Session, account: Account) -> int:
+def seed_register(db: Session, demo: DemoRegister) -> int:
     """Writes the card index of the demo club, without commit.
 
-    Switches the module on for every group of the account, fills the default values and adds the
-    people of ``PEOPLE``. An account whose card index already has people is left alone.
+    Switches the module on for the demo groups, fills the default values and adds the people of
+    ``PEOPLE``. Left alone once one of them is there.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
-    :return: Number of people created, 0 when the card index was not empty.
+    :param demo: What the seed may touch.
+    :return: Number of people created, 0 when they exist already.
     """
-    groups = list(db.scalars(select(Group).where(Group.account_id == account.id)))
-    for group in groups:
+    account = demo.account
+    for group in demo.groups:
         if MODULE_KEY not in group.enabled_modules:
             group.enabled_modules = [*group.enabled_modules, MODULE_KEY]
     ensure_default_values(db, account)
-    people_so_far = db.scalar(
-        select(func.count())
-        .select_from(RegisterPerson)
-        .where(RegisterPerson.account_id == account.id)
-    )
-    if people_so_far:
+    seeded = {(each.first_name, each.last_name) for each in PEOPLE}
+    if any((each.first_name, each.last_name) in seeded for each in demo.people(db)):
         return 0
-    _add_value_examples(db, account)
+    if demo.fresh:
+        _add_value_examples(db, account)
     values = {
         (value.kind, value.name): value
         for value in db.scalars(select(RegisterValue).where(RegisterValue.account_id == account.id))
@@ -757,12 +867,12 @@ def seed_register(db: Session, account: Account) -> int:
     for number, seed_person in enumerate(PEOPLE):
         _add_person(db, account, seed_person, values, base, number)
     db.flush()
-    _seed_logins(db, account, groups, base)
-    _seed_consents(db, account)
+    _seed_logins(db, demo, base)
+    _seed_consents(db, demo)
     return len(PEOPLE)
 
 
-def _seed_consents(db: Session, account: Account) -> None:
+def _seed_consents(db: Session, demo: DemoRegister) -> None:
     """Adds dated consents and one open notice of a changed address (#715).
 
     The people linked to a login gave their consents themselves (the first: photo on the website,
@@ -772,16 +882,10 @@ def _seed_consents(db: Session, account: Account) -> None:
     keeper on "Geänderte Daten". Only names and states, no personal data.
 
     :param db: Database session; flushed, not committed.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
     moment = clock_now()
-    people = list(
-        db.scalars(
-            select(RegisterPerson)
-            .where(RegisterPerson.account_id == account.id)
-            .order_by(RegisterPerson.member_number.cast(Integer))
-        )
-    )
+    people = demo.people(db)
     linked = [person for person in people if person.user_id is not None]
     for index, person in enumerate(linked):
         states = (
@@ -814,7 +918,7 @@ def _seed_consents(db: Session, account: Account) -> None:
     if linked:
         db.add(
             RegisterChangeNotice(
-                account_id=account.id,
+                account_id=demo.account.id,
                 person_id=linked[0].id,
                 part=ChangeGroup.ADDRESS,
                 changed_at=moment - timedelta(days=2),
@@ -824,7 +928,7 @@ def _seed_consents(db: Session, account: Account) -> None:
     db.flush()
 
 
-def _seed_logins(db: Session, account: Account, groups: list[Group], base: date) -> None:
+def _seed_logins(db: Session, demo: DemoRegister, base: date) -> None:
     """Makes the memberships of the linked demo people follow the card index, opens one link (#713).
 
     In a group with the module on, memberships come from the card index. The demo members that
@@ -834,16 +938,18 @@ def _seed_logins(db: Session, account: Account, groups: list[Group], base: date)
     random and thrown away; only its hash is stored, the demo never needs to open it.
 
     :param db: Database session; flushed, not committed.
-    :param account: The demo account.
-    :param groups: The groups of the account, all with the module on.
+    :param demo: What the seed may touch.
     :param base: Today.
     """
-    sync_account(db, account, base)
-    group_ids = [group.id for group in groups]
+    people = demo.people(db)
+    own = [person.id for person in people]
+    for person in people:
+        sync_person(db, person, base)
+    group_ids = [group.id for group in demo.groups]
     linked = db.execute(
         select(Membership, RegisterPerson)
         .join(RegisterPerson, RegisterPerson.user_id == Membership.user_id)
-        .where(RegisterPerson.account_id == account.id, Membership.group_id.in_(group_ids))
+        .where(RegisterPerson.id.in_(own), Membership.group_id.in_(group_ids))
     ).all()
     for membership, person in linked:
         runs = db.scalar(
@@ -860,25 +966,26 @@ def _seed_logins(db: Session, account: Account, groups: list[Group], base: date)
             membership.source = MembershipSource.REGISTER
     # The memberships are register memberships now: the running functions give their roles (#714)
     db.flush()
-    sync_account(db, account, base)
+    for person in people:
+        sync_person(db, person, base)
     waiting = db.scalar(
         select(RegisterPerson)
         .join(RegisterAreaPeriod, RegisterAreaPeriod.person_id == RegisterPerson.id)
         .join(RegisterValue, RegisterValue.id == RegisterAreaPeriod.value_id)
         .where(
-            RegisterPerson.account_id == account.id,
+            RegisterPerson.id.in_(own),
             RegisterPerson.user_id.is_(None),
             RegisterValue.group_id.in_(group_ids),
             running_on(RegisterAreaPeriod, base),
         )
-        .order_by(RegisterPerson.member_number.cast(Integer))
+        .order_by(func.length(RegisterPerson.member_number), RegisterPerson.member_number)
         .limit(1)
     )
     if waiting is not None:
         moment = clock_now()
         db.add(
             RegisterAccessLink(
-                account_id=account.id,
+                account_id=demo.account.id,
                 person_id=waiting.id,
                 token_hash=hash_token(secrets.token_urlsafe(32)),
                 created_at=moment,
@@ -916,7 +1023,15 @@ def _add_value_examples(db: Session, account: Account) -> None:
         )
     cashier = by_key.get((ValueKind.FUNCTION, "Kassier(in)"))
     area = by_key.get((ValueKind.AREA, BEISPIELSTADT))
-    if cashier is not None and area is not None and area.group_id is not None:
+    if cashier is not None:
+        # The association lists the officers under its own names (#722)
+        cashier.association_name = "Schatzmeister(in)"
+    if (
+        cashier is not None
+        and cashier.role_id is None
+        and area is not None
+        and area.group_id is not None
+    ):
         with suppress(LookupError):
             cashier.role_id = standard_role(db, area.group_id, COMMITTEE_KEY).id
     # Functions that give a role in their group (#714): "Notenwart(in)" the role Notenwart, and
@@ -928,7 +1043,9 @@ def _add_value_examples(db: Session, account: Account) -> None:
     ):
         value = by_key.get((ValueKind.FUNCTION, function))
         target = by_key.get((ValueKind.AREA, area_name))
-        if value is not None and target is not None and target.group_id is not None:
+        if value is None or value.role_id is not None:
+            continue
+        if target is not None and target.group_id is not None:
             with suppress(LookupError):
                 value.role_id = standard_role(db, target.group_id, role_key).id
     db.flush()
@@ -957,6 +1074,11 @@ def _add_person(
             select(User).where(
                 User.oidc_subject.startswith(SUBJECT_PREFIX),
                 User.display_name == f"{seed_person.first_name} {seed_person.last_name}",
+                User.id.not_in(
+                    select(RegisterPerson.user_id).where(
+                        RegisterPerson.account_id == account.id, RegisterPerson.user_id.is_not(None)
+                    )
+                ),
             )
         )
     birth = base - timedelta(days=seed_person.born_years_ago * YEAR + 30 * number + 17)
@@ -1034,17 +1156,12 @@ PORTRAIT_COLOURS = ((120, 150, 190), (190, 150, 120), (130, 170, 140), (170, 130
 PHOTO_COUNT = 6
 
 
-def seed_register_extras(db: Session, settings: Settings, account: Account) -> None:
-    """Adds the custom fields with values and some photos to the demo card index (#716).
-
-    Five fields of every kind (one visible only to the keeper), values for part of the people, and
-    portraits for the first six people. Two of them have the consent "Foto in Tutti" (the others
-    show the note "keine Einwilligung" to the keeper), and the second linked person has uploaded
-    their photo, which leaves a notice "Foto". Left alone where the club already has fields.
+def _seed_fields(db: Session, account: Account, people: list[RegisterPerson]) -> None:
+    """Adds the custom fields of the demo club and values for part of its people (#716).
 
     :param db: Database session, the caller commits.
-    :param settings: Settings naming the file store for the photos.
-    :param account: The demo account.
+    :param account: The demo account; left alone when it already has fields.
+    :param people: The people of the seed by member number.
     """
     if db.scalar(
         select(func.count())
@@ -1052,13 +1169,6 @@ def seed_register_extras(db: Session, settings: Settings, account: Account) -> N
         .where(RegisterField.account_id == account.id)
     ):
         return
-    people = list(
-        db.scalars(
-            select(RegisterPerson)
-            .where(RegisterPerson.account_id == account.id)
-            .order_by(RegisterPerson.member_number.cast(Integer))
-        )
-    )
     fields = [
         create_field(db, account.id, name, kind, choices=options, visibility=visibility)
         for name, kind, options, visibility in DEMO_FIELDS
@@ -1081,8 +1191,29 @@ def seed_register_extras(db: Session, settings: Settings, account: Account) -> N
                 fields, ("S-007", "L", True, base - timedelta(days=400), 2), strict=True
             ):
                 set_field_value(db, person, field, value)
+
+
+def seed_register_extras(db: Session, settings: Settings, demo: DemoRegister) -> None:
+    """Adds the custom fields with values and some photos to the demo card index (#716).
+
+    Five fields of every kind (one visible only to the keeper), values for part of the people, and
+    portraits for the first six people. Two of them have the consent "Foto in Tutti" (the others
+    show the note "keine Einwilligung" to the keeper), and the second linked person has uploaded
+    their photo, which leaves a notice "Foto". The fields come only to a card index that was empty
+    before, the photos once.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store for the photos.
+    :param demo: What the seed may touch.
+    """
+    account = demo.account
+    people = demo.people(db)
+    if demo.fresh:
+        _seed_fields(db, account, people)
+    if any(person.photo_key for person in people):
+        return
     moment = clock_now()
-    group_id = db.scalar(select(Group.id).where(Group.account_id == account.id).limit(1))
+    group_id = demo.groups[0].id
     # The first people, and Walter Altmann, whose sheet the screenshots show, in place of the last
     shown = people[:PHOTO_COUNT]
     altmann = next((p for p in people if p.last_name == "Altmann"), None)
@@ -1126,22 +1257,21 @@ def seed_register_extras(db: Session, settings: Settings, account: Account) -> N
     db.flush()
 
 
-def seed_register_relations(db: Session, account: Account) -> None:
+def seed_register_relations(db: Session, demo: DemoRegister) -> None:
     """Adds the family of the demo club: relations, external people and minors (#716).
 
     The linked member Lena Beispiel is parent of Jonas (9), who has no login, so her "Meine Daten"
     switches between the two. Paula Neumann (12) has an external guardian (status "Extern"), a
     spouse relation links two external people, and Mila Findling (11) has no guardian: she shows
-    the hint and the badge in the list. Left alone where the club already has relations.
+    the hint and the badge in the list. Left alone once one of the people of ``FAMILY`` is there.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
-    if db.scalar(
-        select(func.count())
-        .select_from(RegisterRelation)
-        .where(RegisterRelation.account_id == account.id)
-    ):
+    account = demo.account
+    present = demo.people(db)
+    family = {(first, last) for first, last, _street, _city in FAMILY}
+    if any((person.first_name, person.last_name) in family for person in present):
         return
     kinds = {
         value.name: value
@@ -1155,7 +1285,7 @@ def seed_register_relations(db: Session, account: Account) -> None:
         select(RegisterValue).where(
             RegisterValue.account_id == account.id,
             RegisterValue.kind == ValueKind.STATUS,
-            RegisterValue.name == EXTERNAL_STATUS,
+            RegisterValue.meaning == StatusMeaning.EXTERNAL,
         )
     )
     active = db.scalar(
@@ -1208,6 +1338,9 @@ def seed_register_relations(db: Session, account: Account) -> None:
         :param b: Person B.
         :param user: Who created it.
         """
+        if kind not in kinds:
+            # The club has renamed or removed this kind
+            return
         db.add(
             RegisterRelation(
                 account_id=account.id,
@@ -1218,10 +1351,7 @@ def seed_register_relations(db: Session, account: Account) -> None:
             )
         )
 
-    people = {
-        (p.first_name, p.last_name): p
-        for p in db.scalars(select(RegisterPerson).where(RegisterPerson.account_id == account.id))
-    }
+    people = {(person.first_name, person.last_name): person for person in present}
     mother = people.get(("Lena", "Beispiel"))
     if mother is not None and active is not None and "Erziehungsberechtigte(r)" in kinds:
         jonas = add("Jonas", "Beispiel", 9, active, street=mother.street, city=mother.city)
@@ -1261,19 +1391,20 @@ def seed_register_relations(db: Session, account: Account) -> None:
     db.flush()
 
 
-def seed_register_honours(db: Session, account: Account) -> None:
+def seed_register_honours(db: Session, demo: DemoRegister) -> None:
     """Adds the honours of the demo club: the catalogue, awarded and planned honours (#717).
 
     The default catalogue (steps of an association and of the club under neutral names) is created
     and computed from the periods of the people: up to three people who reached a step by the end
     of last year got it at last year's concert, up to two who reach one this year are planned for
     it, the others stay on the list of the honours falling due; next year has some more. Left alone
-    where the club has a catalogue already.
+    where the club has a catalogue already or the card index held other people.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
-    if db.scalar(
+    account = demo.account
+    if not demo.fresh or db.scalar(
         select(func.count())
         .select_from(RegisterHonour)
         .where(RegisterHonour.account_id == account.id)
@@ -1325,21 +1456,22 @@ def seed_register_honours(db: Session, account: Account) -> None:
     db.flush()
 
 
-def seed_register_qualifications(db: Session, account: Account) -> None:
+def seed_register_qualifications(db: Session, demo: DemoRegister) -> None:
     """Adds qualifications and teacher data to the demo club (#718).
 
     The first people who have not left get one qualification each in every state: one valid, one
     that ends within the next weeks (expiring), one that ended last year (expired, without a
     renewal) and one that was renewed (an old entry, superseded by a later one). The first two of
-    them also carry teacher data. Left alone where the club has an entry already.
+    them also carry teacher data. Left alone once one of the people of the seed has an entry.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
+    account = demo.account
     if db.scalar(
         select(func.count())
         .select_from(RegisterPersonQualification)
-        .where(RegisterPersonQualification.account_id == account.id)
+        .where(RegisterPersonQualification.person_id.in_(demo.ids(db)))
     ):
         return
     kinds = {
@@ -1353,19 +1485,19 @@ def seed_register_qualifications(db: Session, account: Account) -> None:
     }
     if not kinds:
         return
-    running = (
-        select(RegisterStatusPeriod.person_id)
-        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
-        .where(RegisterValue.name.in_(("Ausgetreten", "Verstorben")))
-    )
-    people = list(
+    gone = set(
         db.scalars(
-            select(RegisterPerson)
-            .where(RegisterPerson.account_id == account.id, RegisterPerson.id.not_in(running))
-            .order_by(RegisterPerson.member_number)
-            .limit(5)
+            select(RegisterStatusPeriod.person_id)
+            .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+            .where(
+                RegisterValue.account_id == account.id,
+                RegisterValue.name.in_(("Ausgetreten", "Verstorben")),
+            )
         )
     )
+    # By the number as text, like the lists of the demo have always been filled
+    everyone = sorted(demo.people(db), key=lambda person: person.member_number)
+    people = [person for person in everyone if person.id not in gone][:5]
     base = today()
     first_aid = kinds.get("Erste Hilfe") or next(iter(kinds.values()))
     plan = (
@@ -1402,7 +1534,8 @@ def seed_register_qualifications(db: Session, account: Account) -> None:
                 account_id=account.id,
                 person_id=people[0].id,
                 kind_value_id=course.id,
-                obtained_on=base - timedelta(days=2000),
+                # An old course of which nobody knows the day any more (#722)
+                obtained_on=None,
             )
         )
     for person, instruments, students, hours in (
@@ -1426,18 +1559,12 @@ def seed_register_qualifications(db: Session, account: Account) -> None:
 _DEMO_IBANS = ("DE89370400440532013000", "AT611904300234573201", "DE02120300000000202051")
 
 
-def seed_register_fees(db: Session, settings: Settings, account: Account) -> None:
-    """Adds fee kinds, fees, bank data and a creditor ID to the demo club (#719).
-
-    Four kinds (one a family fee), the first people who have not left get a fee each (one exempt,
-    one with an own amount, a family fee paid by the first person), and payment methods in all
-    three kinds. An IBAN is only stored when the app has a ``DATA_ENCRYPTION_KEY``; without it the
-    demo shows the locked state and the rows carry the payment method only. Left alone where the
-    club has a fee kind already.
+def _seed_fee_kinds(db: Session, account: Account, people: list[RegisterPerson]) -> None:
+    """Adds the fee kinds, the creditor ID and the fees of the demo club (#719).
 
     :param db: Database session, the caller commits.
-    :param settings: Settings of the app, the data encryption key decides about the IBANs.
-    :param account: The demo account.
+    :param account: The demo account; left alone when it already has a fee kind.
+    :param people: The first people of the seed who have not left.
     """
     if db.scalar(
         select(func.count())
@@ -1445,7 +1572,6 @@ def seed_register_fees(db: Session, settings: Settings, account: Account) -> Non
         .where(RegisterFeeKind.account_id == account.id)
     ):
         return
-    base = today()
     kinds = [
         RegisterFeeKind(
             account_id=account.id,
@@ -1468,21 +1594,8 @@ def seed_register_fees(db: Session, settings: Settings, account: Account) -> Non
     db.add_all(kinds)
     db.flush()
     db.add(RegisterSettings(account_id=account.id, creditor_id="DE98ZZZ09999999999"))
-    running = (
-        select(RegisterStatusPeriod.person_id)
-        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
-        .where(RegisterValue.name.in_(("Ausgetreten", "Verstorben")))
-    )
-    people = list(
-        db.scalars(
-            select(RegisterPerson)
-            .where(RegisterPerson.account_id == account.id, RegisterPerson.id.not_in(running))
-            .order_by(RegisterPerson.member_number)
-            .limit(6)
-        )
-    )
     active, youth, supporter, family = kinds
-    start = base.replace(month=1, day=1)
+    start = today().replace(month=1, day=1)
     plan = (
         (active, None, False, None),
         (active, Decimal("30.00"), False, None),
@@ -1516,6 +1629,44 @@ def seed_register_fees(db: Session, settings: Settings, account: Account) -> Non
                 remark="Früher Förderer",
             )
         )
+
+
+def seed_register_fees(db: Session, settings: Settings, demo: DemoRegister) -> None:
+    """Adds fee kinds, fees, bank data and a creditor ID to the demo club (#719).
+
+    Four kinds (one a family fee), the first people who have not left get a fee each (one exempt,
+    one with an own amount, a family fee paid by the first person), and payment methods in all
+    three kinds. An IBAN is only stored when the app has a ``DATA_ENCRYPTION_KEY``; without it the
+    demo shows the locked state and the rows carry the payment method only. Fee kinds, fees and
+    creditor ID come only to a card index that was empty before, bank data once.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings of the app, the data encryption key decides about the IBANs.
+    :param demo: What the seed may touch.
+    """
+    account = demo.account
+    gone = set(
+        db.scalars(
+            select(RegisterStatusPeriod.person_id)
+            .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+            .where(
+                RegisterValue.account_id == account.id,
+                RegisterValue.name.in_(("Ausgetreten", "Verstorben")),
+            )
+        )
+    )
+    # By the number as text, like the lists of the demo have always been filled
+    everyone = sorted(demo.people(db), key=lambda person: person.member_number)
+    people = [person for person in everyone if person.id not in gone][:6]
+    if demo.fresh:
+        _seed_fee_kinds(db, account, people)
+    if db.scalar(
+        select(func.count())
+        .select_from(RegisterBankAccount)
+        .where(RegisterBankAccount.person_id.in_(demo.ids(db)))
+    ):
+        return
+    base = today()
     methods = (PaymentMethod.DIRECT_DEBIT, PaymentMethod.TRANSFER, PaymentMethod.CASH)
     for index, person in enumerate(people):
         method = methods[index % len(methods)]
@@ -1537,7 +1688,145 @@ def seed_register_fees(db: Session, settings: Settings, account: Account) -> Non
     db.flush()
 
 
-def seed_register_helpers(db: Session, account: Account) -> None:
+def _seed_debit_payers(
+    db: Session, settings: Settings, demo: DemoRegister, kind: RegisterFeeKind
+) -> list[RegisterPerson]:
+    """Lets three more people of the demo club pay by direct debit with a valid mandate.
+
+    :param db: Database session.
+    :param settings: Settings of the app, the data encryption key decides about the IBANs.
+    :param demo: What the seed may touch.
+    :param kind: The fee they get.
+    :return: The people.
+    """
+    account, base = demo.account, today()
+    busy = {
+        *db.scalars(select(RegisterPersonFee.person_id)),
+        *db.scalars(select(RegisterBankAccount.person_id)),
+        *db.scalars(
+            select(RegisterStatusPeriod.person_id)
+            .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+            .where(
+                RegisterValue.account_id == account.id,
+                RegisterValue.meaning.in_((StatusMeaning.LEFT, StatusMeaning.DECEASED)),
+            )
+        ),
+    }
+    people = [person for person in demo.people(db) if person.id not in busy][:3]
+    for index, person in enumerate(people):
+        db.add(
+            RegisterPersonFee(
+                account_id=account.id,
+                person_id=person.id,
+                fee_kind_id=kind.id,
+                valid_from=base.replace(month=1, day=1),
+            )
+        )
+        bank = RegisterBankAccount(
+            account_id=account.id,
+            person_id=person.id,
+            payment_method=PaymentMethod.DIRECT_DEBIT,
+            holder_name=f"{person.first_name} {person.last_name}".strip(),
+            mandate_reference=f"M{person.member_number}",
+            mandate_date=base - timedelta(days=300 + index),
+        )
+        if data_crypto.available(settings):
+            iban = _DEMO_IBANS[index % 2]
+            bank.iban_token = data_crypto.encrypt(settings, iban)
+            bank.iban_hint = iban_hint(iban)
+        db.add(bank)
+    db.flush()
+    return people
+
+
+def seed_register_fee_runs(db: Session, settings: Settings, demo: DemoRegister) -> None:
+    """Charges the yearly fees of the demo club and prepares a second run (#720).
+
+    The first run is closed: with a ``DATA_ENCRYPTION_KEY`` three people are debited and there is
+    a file for the bank, without one everybody still owes their fee. One fee was paid by transfer
+    and one waived. The draft holds the monthly fee of a supporter. Only for a card index that was
+    empty before and has no run yet.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings of the app with the key for the bank data.
+    :param demo: What the seed may touch.
+    """
+    from tutti.modules.mitglieder import fee_charges, fee_preview, fee_runs
+    from tutti.modules.mitglieder.fees import set_club_account
+
+    account = demo.account
+    kinds = {
+        kind.name: kind
+        for kind in db.scalars(
+            select(RegisterFeeKind).where(RegisterFeeKind.account_id == account.id)
+        )
+    }
+    member = db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.group_id.in_([group.id for group in demo.groups]))
+        .order_by(User.display_name, Membership.id)
+    ).first()
+    supporter, active = kinds.get("Fördermitglied"), kinds.get("Aktives Mitglied")
+    if (
+        not demo.fresh
+        or member is None
+        or supporter is None
+        or active is None
+        or db.scalar(select(RegisterFeeRun.id).where(RegisterFeeRun.account_id == account.id))
+    ):
+        return
+    membership, user = member
+    group = db.get_one(Group, membership.group_id)
+    ctx = GroupContext(group, user, membership, frozenset({READ, FEES}))
+    if data_crypto.available(settings):
+        set_club_account(db, settings, account.id, {"iban": _DEMO_IBANS[2]})
+    payers = _seed_debit_payers(db, settings, demo, active)
+    base = today()
+    year = fee_runs.create_run(
+        db,
+        ctx,
+        fee_runs.RunFields(
+            title=f"Jahresbeiträge {base.year}",
+            due_to=base,
+            collect_on=fee_preview.earliest_collection(),
+            kind_ids=[kind.id for kind in kinds.values() if kind is not supporter],
+        ),
+    )
+    seen = fee_preview.build(db, settings, year).fingerprint
+    fee_runs.close_run(db, settings, ctx, year.id, seen)
+    charges, _count, _amount = fee_charges.list_charges(
+        db, account.id, status=FeeChargeStatus.OPEN, run_id=year.id
+    )
+    by_hand = [charge for charge in charges if not charge.to_collect]
+    if by_hand:
+        fee_charges.record_payment(db, ctx, [by_hand[0].id], paid_on=base)
+    if len(by_hand) > 1:
+        fee_charges.waive_charge(db, ctx, by_hand[1].id, "Beschluss des Vorstands")
+    if payers:
+        db.add(
+            RegisterPersonFee(
+                account_id=account.id,
+                person_id=payers[0].id,
+                fee_kind_id=supporter.id,
+                valid_from=base.replace(month=1, day=1),
+                remark="Fördert den Verein zusätzlich",
+            )
+        )
+        db.flush()
+    fee_runs.create_run(
+        db,
+        ctx,
+        fee_runs.RunFields(
+            title=f"Förderbeiträge {base.year}",
+            due_to=base,
+            collect_on=fee_preview.earliest_collection(),
+            kind_ids=[supporter.id],
+        ),
+    )
+
+
+def seed_register_helpers(db: Session, demo: DemoRegister) -> None:
     """Links the helper card index of the demo club to the member register (#721).
 
     In the first group with the modules Organisation and Mitgliederverwaltung two register people
@@ -1546,12 +1835,12 @@ def seed_register_helpers(db: Session, account: Account) -> None:
     Mitgliederkartei" offers a match. Left alone once a helper is linked.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
     group = db.scalars(
         select(Group)
         .where(
-            Group.account_id == account.id,
+            Group.id.in_([each.id for each in demo.groups]),
             Group.enabled_modules.any("organisation"),
             Group.enabled_modules.any("mitglieder"),
         )
@@ -1566,7 +1855,7 @@ def seed_register_helpers(db: Session, account: Account) -> None:
     people = list(
         db.scalars(
             select(RegisterPerson)
-            .where(RegisterPerson.account_id == account.id)
+            .where(RegisterPerson.id.in_(demo.ids(db)))
             .order_by(RegisterPerson.last_name, RegisterPerson.first_name)
         )
     )
@@ -1581,37 +1870,32 @@ def seed_register_helpers(db: Session, account: Account) -> None:
     )
 
 
-def seed_register_loans(db: Session, account: Account) -> None:
-    """Lends a score set to a person of the member records without a login (#721).
+def _lending_group(db: Session, demo: DemoRegister) -> Group | None:
+    """Finds the group of the demo that lends score sets to people of the member records.
 
-    The first group with the modules Noten and Mitgliederverwaltung gives its first free score
-    set to the first person of the records who has no user, so the master sheet shows the loan
-    and the loans page lists the person. Left alone once such a loan exists.
-
-    :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param db: Database session.
+    :param demo: What the seed may touch.
+    :return: The first group with the modules Noten and Mitgliederverwaltung, if there is one.
     """
-    group = db.scalars(
+    return db.scalars(
         select(Group)
         .where(
-            Group.account_id == account.id,
+            Group.id.in_([each.id for each in demo.groups]),
             Group.enabled_modules.any("noten"),
             Group.enabled_modules.any("mitglieder"),
         )
         .order_by(Group.slug)
     ).first()
-    if group is None or db.scalar(
-        select(func.count())
-        .select_from(Loan)
-        .where(Loan.group_id == group.id, Loan.recipient_register_person_id.is_not(None))
-    ):
-        return
-    child = db.scalars(
-        select(RegisterPerson)
-        .where(RegisterPerson.account_id == account.id, RegisterPerson.user_id.is_(None))
-        .order_by(RegisterPerson.last_name, RegisterPerson.first_name)
-    ).first()
-    free = db.scalars(
+
+
+def _free_score_set(db: Session, group: Group) -> ScoreSet | None:
+    """Finds a score set of a group that is not lent.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: The newest one, if there is one.
+    """
+    return db.scalars(
         select(ScoreSet)
         .where(
             ScoreSet.group_id == group.id,
@@ -1623,6 +1907,31 @@ def seed_register_loans(db: Session, account: Account) -> None:
         )
         .order_by(ScoreSet.created_at.desc())
     ).first()
+
+
+def seed_register_loans(db: Session, demo: DemoRegister) -> None:
+    """Lends a score set to a person of the member records without a login (#721).
+
+    The first group with the modules Noten and Mitgliederverwaltung gives its first free score
+    set to the first person of the records who has no user, so the master sheet shows the loan
+    and the loans page lists the person. Left alone once such a loan exists.
+
+    :param db: Database session, the caller commits.
+    :param demo: What the seed may touch.
+    """
+    group = _lending_group(db, demo)
+    if group is None or db.scalar(
+        select(func.count())
+        .select_from(Loan)
+        .where(Loan.group_id == group.id, Loan.recipient_register_person_id.is_not(None))
+    ):
+        return
+    child = db.scalars(
+        select(RegisterPerson)
+        .where(RegisterPerson.id.in_(demo.ids(db)), RegisterPerson.user_id.is_(None))
+        .order_by(RegisterPerson.last_name, RegisterPerson.first_name)
+    ).first()
+    free = _free_score_set(db, group)
     if child is None or free is None:
         return
     record_loan(
@@ -1638,42 +1947,79 @@ def seed_register_loans(db: Session, account: Account) -> None:
     )
 
 
-def seed_register_retention(db: Session, account: Account) -> None:
+def seed_register_retention(db: Session, demo: DemoRegister) -> None:
     """Sets a short retention period so the demo shows people due for erasure (#724).
 
     Twelve months after leaving make everyone who left a year or more ago due, so the privacy
     page and the hint on the start page have something to show. Left alone once the period
-    differs from the default.
+    differs from the default, and where the card index held other people. The first of them has a
+    helper card and a loan that came back, the second one still has a score set, so the dialog
+    shows both what is cleared and what blocks (#1152).
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
-    from tutti.modules.mitglieder.erasure import retention, set_retention
+    from tutti.modules.mitglieder.erasure import due_people, retention, set_retention
 
+    if not demo.fresh:
+        return
+    account = demo.account
     current = retention(db, account.id)
     if current.left_months != 24:
         return
     set_retention(db, account.id, 12, current.deceased_months, current.keep_chronicle)
+    group = _lending_group(db, demo)
+    if group is None:
+        return
+    for number, entry in enumerate(due_people(db, account.id, today())[:2]):
+        free = _free_score_set(db, group)
+        if free is None:
+            return
+        name = " ".join(part for part in (entry.person.first_name, entry.person.last_name) if part)
+        record_loan(
+            db,
+            group_id=group.id,
+            kind=SCORE_SET_KIND,
+            object_id=free.id,
+            recipient=name,
+            membership_id=None,
+            register_person_id=entry.person.id,
+            issued_on=entry.left_on - timedelta(days=60),
+            returned_on=None if number else entry.left_on - timedelta(days=5),
+        )
+        if number == 0 and "organisation" in group.enabled_modules:
+            db.add(
+                PlanningPerson(
+                    group_id=group.id,
+                    first_name=entry.person.first_name,
+                    last_name=entry.person.last_name,
+                    phone="0151 0000199",
+                    note="Hat bei Festen an der Kasse geholfen",
+                    register_person_id=entry.person.id,
+                )
+            )
 
 
-def seed_register_bank_log(db: Session, account: Account) -> None:
+def seed_register_bank_log(db: Session, demo: DemoRegister) -> None:
     """Adds some entries to the access log of the bank data so its page has content (#724).
 
     One look, one change and one information file for the first person with bank data, written
-    by an invented treasurer. Left alone once the log has entries.
+    by an invented treasurer. Left alone once the log has entries about the people of the seed.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
+    account = demo.account
+    own = demo.ids(db)
     if db.scalar(
         select(func.count())
         .select_from(RegisterBankAccess)
-        .where(RegisterBankAccess.account_id == account.id)
+        .where(RegisterBankAccess.person_id.in_(own))
     ):
         return
     bank = db.scalars(
         select(RegisterBankAccount)
-        .where(RegisterBankAccount.account_id == account.id)
+        .where(RegisterBankAccount.person_id.in_(own))
         .order_by(RegisterBankAccount.person_id)
     ).first()
     person = db.get(RegisterPerson, bank.person_id) if bank else None
@@ -1692,7 +2038,7 @@ def seed_register_bank_log(db: Session, account: Account) -> None:
         )
 
 
-def seed_register_start(db: Session, account: Account) -> None:
+def seed_register_start(db: Session, demo: DemoRegister) -> None:
     """Makes the start page of the demo show something under "Demnächst" (#725).
 
     The birth date of one person who consented to the birthday moves to a day five days ahead,
@@ -1700,23 +2046,25 @@ def seed_register_start(db: Session, account: Account) -> None:
     left alone once the start page already lists such an entry, so a second run changes nothing.
 
     :param db: Database session, the caller commits.
-    :param account: The demo account.
+    :param demo: What the seed may touch.
     """
     from tutti.modules.mitglieder.fees import MANDATE_EXPIRY_MONTHS, add_months
     from tutti.modules.mitglieder.start import mandates_expiring, occasions
 
     now = today()
+    account = demo.account
+    own = demo.ids(db)
     if not any(row.birthday for row in occasions(db, account.id, now)):
         person = db.scalars(
             select(RegisterPerson)
             .join(RegisterConsent, RegisterConsent.person_id == RegisterPerson.id)
             .where(
-                RegisterPerson.account_id == account.id,
+                RegisterPerson.id.in_(own),
                 RegisterConsent.kind == ConsentKind.BIRTHDAY,
                 RegisterConsent.granted.is_(True),
                 RegisterPerson.birth_date.is_not(None),
             )
-            .order_by(RegisterPerson.member_number.cast(Integer))
+            .order_by(func.length(RegisterPerson.member_number), RegisterPerson.member_number)
         ).first()
         if person is not None and person.birth_date is not None:
             ahead = now + timedelta(days=5)
@@ -1725,7 +2073,7 @@ def seed_register_start(db: Session, account: Account) -> None:
         bank = db.scalars(
             select(RegisterBankAccount)
             .where(
-                RegisterBankAccount.account_id == account.id,
+                RegisterBankAccount.person_id.in_(own),
                 RegisterBankAccount.mandate_date.is_not(None),
                 RegisterBankAccount.mandate_last_used.is_(None),
             )

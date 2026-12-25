@@ -67,6 +67,13 @@ body.nw-body {
   outline-offset: 2px;
 }
 
+/* The button of a form on its way (#1101, confirm.js). It is not disabled, the browser would leave out
+   its value, so it only looks like it and takes no second click */
+.btn[aria-busy="true"] {
+  opacity: .65;
+  cursor: progress;
+}
+
 /* Checkboxes, radios and switches (#624): Bootstrap hardcodes its blue for the checked, indeterminate
    and focused states instead of reading --bs-primary, so they are pointed at the accent here. The tick
    stays white like the label of .btn-primary, which has the same accent surface behind it. */
@@ -100,33 +107,70 @@ body.nw-body {
   --bs-btn-hover-color: #fff;
   --bs-btn-active-color: #fff;
 }
-/* Bootstrap keeps the light-mode text color of outline buttons in dark mode: 3.9:1 and 4.0:1 on
-   the dark surfaces, below the 4.5:1 of WCAG AA (#80). Muted text and the danger emphasis color
-   are readable on all dark surfaces; hover fills with the raised surface instead of the text color. */
-[data-bs-theme=dark] .btn-outline-secondary {
+/* Bootstrap's own colours of outline buttons, of code and of a message at a field are too faint for WCAG AA (4.5:1): on the dark surfaces
+   (3.5 to 4.0:1, #80) and in light mode on every box tone (3.9 to 4.2:1, #1103). These tokens read on all surfaces
+   of their mode; tests/test_layout_css.py measures them. */
+:root, [data-bs-theme=light] { --nw-success-text: #146c43; --nw-danger-text: #b02a37; --bs-code-color: #ab296a; --bs-form-invalid-color: var(--nw-danger-text); }
+[data-bs-theme=dark] {
+  --nw-success-text: var(--bs-success-text-emphasis);
+  --nw-danger-text: var(--bs-danger-text-emphasis);
+  --bs-code-color: #e685b5;
+  --bs-form-invalid-color: var(--nw-danger-text);
+}
+/* The outline of the accent, not Bootstrap's blue; hover fills with the accent surface like a primary button */
+.btn-outline-primary {
+  --bs-btn-color: var(--nw-accent-text);
+  --bs-btn-border-color: var(--nw-accent-text);
+  --bs-btn-hover-bg: var(--nw-accent);
+  --bs-btn-hover-border-color: var(--nw-accent);
+  --bs-btn-active-bg: var(--nw-accent);
+  --bs-btn-active-border-color: var(--nw-accent);
+  --bs-btn-disabled-color: var(--nw-accent-text);
+  --bs-btn-disabled-border-color: var(--nw-accent-text);
+}
+.btn-outline-secondary {
   --bs-btn-color: var(--nw-text-muted);
-  /* the hairline border is 1.6:1 on the dark page, the muted text colour reaches 3:1 (#901) */
   --bs-btn-border-color: var(--nw-text-muted);
-  --bs-btn-hover-color: var(--nw-text);
-  --bs-btn-hover-bg: var(--nw-bg-3);
+  --bs-btn-hover-bg: var(--nw-text-muted);
   --bs-btn-hover-border-color: var(--nw-text-muted);
-  --bs-btn-active-color: var(--nw-text);
-  --bs-btn-active-bg: var(--nw-bg-3);
+  --bs-btn-active-bg: var(--nw-text-muted);
   --bs-btn-active-border-color: var(--nw-text-muted);
   --bs-btn-disabled-color: var(--nw-text-muted);
   --bs-btn-disabled-border-color: var(--nw-text-muted);
 }
-[data-bs-theme=dark] .btn-outline-danger {
-  --bs-btn-color: var(--bs-danger-text-emphasis);
-  --bs-btn-border-color: var(--bs-danger-text-emphasis);
+/* In dark mode hover fills with the raised surface instead of the text colour. The hairline border is 1.6:1 on the
+   dark page, the muted text colour reaches 3:1 (#901) */
+[data-bs-theme=dark] .btn-outline-secondary {
+  --bs-btn-border-color: var(--nw-text-muted);
+  --bs-btn-disabled-border-color: var(--nw-text-muted);
+  --bs-btn-hover-color: var(--nw-text);
+  --bs-btn-hover-bg: var(--nw-bg-3);
+  --bs-btn-active-color: var(--nw-text);
+  --bs-btn-active-bg: var(--nw-bg-3);
+}
+.btn-outline-success {
+  --bs-btn-color: var(--nw-success-text);
+  --bs-btn-border-color: var(--nw-success-text);
   --bs-btn-hover-color: var(--nw-bg);
-  --bs-btn-hover-bg: var(--bs-danger-text-emphasis);
-  --bs-btn-hover-border-color: var(--bs-danger-text-emphasis);
+  --bs-btn-hover-bg: var(--nw-success-text);
+  --bs-btn-hover-border-color: var(--nw-success-text);
   --bs-btn-active-color: var(--nw-bg);
-  --bs-btn-active-bg: var(--bs-danger-text-emphasis);
-  --bs-btn-active-border-color: var(--bs-danger-text-emphasis);
-  --bs-btn-disabled-color: var(--bs-danger-text-emphasis);
-  --bs-btn-disabled-border-color: var(--bs-danger-text-emphasis);
+  --bs-btn-active-bg: var(--nw-success-text);
+  --bs-btn-active-border-color: var(--nw-success-text);
+  --bs-btn-disabled-color: var(--nw-success-text);
+  --bs-btn-disabled-border-color: var(--nw-success-text);
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--nw-danger-text);
+  --bs-btn-border-color: var(--nw-danger-text);
+  --bs-btn-hover-color: var(--nw-bg);
+  --bs-btn-hover-bg: var(--nw-danger-text);
+  --bs-btn-hover-border-color: var(--nw-danger-text);
+  --bs-btn-active-color: var(--nw-bg);
+  --bs-btn-active-bg: var(--nw-danger-text);
+  --bs-btn-active-border-color: var(--nw-danger-text);
+  --bs-btn-disabled-color: var(--nw-danger-text);
+  --bs-btn-disabled-border-color: var(--nw-danger-text);
 }
 /* As tall as the form fields (--nw-touch), a button next to a field would sit 4 px lower (#86).
    The min-height makes buttons taller than Bootstrap's padding and line height, so an inline-block
@@ -426,6 +470,16 @@ a.nw-card:hover { background: var(--nw-bg-3); border-color: var(--nw-accent-bord
       height: 100%;
       text-align: center;
     }
+    /* An issued item locks retiring and deleting (#1073): both buttons side by side, the hint
+       below them, and the main button in a row of its own */
+    > .nw-retire-blocked:has(> .btn ~ .btn) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-column: 1 / -1;
+
+      > small { grid-column: 1 / -1; text-align: center; }
+      ~ .btn { grid-column: 1 / -1; }
+    }
   }
 
   /* Page head (#675): the actions move below the title block and span the full width; a button placed directly in the
@@ -597,7 +651,8 @@ textarea.form-control { min-height: auto; }
 .nw-list { margin-bottom: 0; padding-left: 0; list-style: none; border: 1px solid var(--nw-border); border-radius: 10px; overflow: hidden; background: var(--nw-surface); }
 .nw-list > li { border-bottom: 1px solid var(--nw-border); }
 .nw-list > li:last-child { border-bottom: 0; }
-.nw-list > li > a, .nw-row {
+/* Not the buttons of a row, they keep their own size (#1329); :where() leaves the weight of the selector as it is */
+.nw-list > li > a:where(:not(.btn)), .nw-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -606,7 +661,7 @@ textarea.form-control { min-height: auto; }
   color: var(--nw-text);
   text-decoration: none;
 }
-.nw-list > li > a:hover { background: var(--nw-bg-3); }
+.nw-list > li > a:where(:not(.btn)):hover { background: var(--nw-bg-3); }
 /* Own recordings of a setlist (#778): the links are list rows, the dialog has one line per recording
    (label and address side by side, stacked on a phone), the symbol in the setlist list sits before the badge */
 .nw-recordings .nw-grow { overflow-wrap: anywhere; }
@@ -625,6 +680,57 @@ textarea.form-control { min-height: auto; }
 .nw-setup-row-actions > * { flex: none; }
 .nw-setup-row-actions .nw-icon-btn { min-width: var(--nw-touch); }
 .nw-setup-row-actions form { margin: 0; }
+/* Budget report (#701): a table per cost center, the same columns below each other */
+.nw-budget-table { table-layout: fixed; }
+.nw-budget-table th:first-child { width: 36%; }
+.nw-budget-table th:nth-child(5) { width: 9%; }
+.nw-budget-table th:last-child { width: 16%; }
+.nw-budget-table td:first-child { overflow-wrap: anywhere; }
+/* Reports of a fiscal year (#703): rows of a name and one to four amounts, groups fold open. On a phone the last amount
+   stands beside the name, the others small below it with their label; from tablet width on every amount has a column. */
+.nw-report { border: 1px solid var(--nw-border); border-radius: 10px; background: var(--nw-surface); overflow: hidden; }
+.nw-report-row { --nw-report-columns: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 14px; }
+.nw-report > .nw-report-row + *, .nw-report > .nw-report-group + *, .nw-report-group > .nw-report-row, .nw-report-line { border-top: 1px solid var(--nw-border); }
+.nw-report-name { min-width: 0; overflow-wrap: anywhere; }
+.nw-report-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nw-report-before, .nw-report-minor { grid-column: 1 / -1; color: var(--nw-text-muted); font-size: 0.875em; }
+.nw-report-last { grid-row: 1; grid-column: 2; }
+.nw-report-head { display: none; color: var(--nw-text-muted); }
+/* On the cells and not on the row: the width of the columns follows the font size of the row */
+.nw-report-head > span { font-size: 0.875em; }
+.nw-report-sum, .nw-report-group > summary { font-weight: 600; }
+.nw-report-sum { background: var(--nw-bg-3); }
+.nw-report-group > summary { display: block; cursor: pointer; }
+.nw-report-group > summary::-webkit-details-marker { display: none; }
+.nw-report-group > summary:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: -2px; }
+.nw-report-group > summary .nw-report-name::before { content: "\F285"; display: inline-block; width: 1em; margin-right: 0.4em; color: var(--nw-text-muted); font-family: "bootstrap-icons"; font-size: 0.75em; font-weight: 400; text-align: center; transition: transform 0.15s; }
+.nw-report-group[open] > summary .nw-report-name::before { transform: rotate(90deg); }
+.nw-report-detail, .nw-report-line { padding-left: calc(14px + 1em); }
+.nw-report-line { display: flex; justify-content: space-between; gap: 16px; padding-top: 8px; padding-bottom: 8px; padding-right: 14px; }
+.nw-report-side { margin: 0; padding: 8px 14px 4px calc(14px + 1em); border-top: 1px solid var(--nw-border); color: var(--nw-text-muted); font-size: 0.875em; }
+.nw-report-side + .nw-report-line { border-top: 0; }
+@media (min-width: 768px) {
+  .nw-report-row { grid-template-columns: minmax(0, 1fr) repeat(var(--nw-report-columns), minmax(6.5em, 8.5em)); }
+  .nw-report-compared .nw-report-row { --nw-report-columns: 2; }
+  .nw-report-3 .nw-report-row { --nw-report-columns: 3; }
+  .nw-report-4 .nw-report-row { --nw-report-columns: 4; }
+  .nw-report-head { display: grid; }
+  .nw-report-before, .nw-report-minor { grid-column: auto; font-size: inherit; }
+  .nw-report-last { grid-row: auto; grid-column: auto; }
+  .nw-report-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* The report on the projector of the assembly: the whole screen, larger, with a heading of its own */
+/* Four amounts leave no room for a name on a tablet: it gets a line of its own above them */
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .nw-report-4 .nw-report-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nw-report-4 .nw-report-row > :first-child { grid-column: 1 / -1; }
+  .nw-report-4 .nw-report-head > :first-child { display: none; }
+}
+.nw-report-title { display: none; }
+.nw-report-stage:fullscreen { padding: 4vh 6vw; overflow-y: auto; background: var(--nw-bg); color: var(--nw-text); font-size: clamp(1rem, 1.5vw, 1.75rem); }
+.nw-report-stage:fullscreen .nw-report-title { display: block; margin-bottom: 1em; font-size: 1.5em; font-weight: 700; }
+.nw-report-stage:fullscreen h2 { font-size: 1.2em; }
+.nw-report-stage:fullscreen .nw-facts dd { font-size: 1.1em; }
 /* Election rows of the general assembly (#755): below tablet width the name and the candidates keep the full line and the
    actions (edit, delete, adopt into the line-up) wrap below them, so the adopt button is never cut off and the text column
    never shrinks to one character per line */
@@ -653,6 +759,8 @@ textarea.form-control { min-height: auto; }
    inside it; a row without a box keeps the same space so the cards stay aligned */
 .nw-list > li.nw-list-pick { display: flex; align-items: stretch; }
 .nw-list > li.nw-list-pick > a { flex: 1; min-width: 0; padding-left: 4px; }
+/* A row with buttons beside the box: only the box takes the whole height, the buttons keep theirs */
+.nw-list > li.nw-setup-row.nw-list-pick > :not(.nw-list-pick-box) { align-self: center; }
 .nw-list-pick-box { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; margin: 0; cursor: pointer; }
 .nw-list-pick-box .form-check-input { margin: 0; width: 1.25rem; height: 1.25rem; }
 /* Selection bar of the score list (#730): sticks above the results from tablet width on, is fixed at the
@@ -1001,6 +1109,8 @@ textarea.form-control { min-height: auto; }
 /* Permission groups of the role editor */
 .nw-permissions { border: 0; margin: 16px 0; padding: 0; }
 .nw-permissions legend { font-size: 1rem; font-weight: 600; }
+/* The rights of a fixed role stay readable, Bootstrap would fade the labels below the contrast limit */
+.nw-permissions .form-check-input:disabled ~ .form-check-label { opacity: 1; }
 .nw-member .nw-actions { margin-left: auto; }
 .nw-member .nw-inline { flex-wrap: nowrap; }
 .nw-member .nw-inline .form-select { width: auto; flex: none; }
@@ -1861,15 +1971,17 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-count-scan .btn { min-height: var(--nw-touch); }
 .nw-count-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .nw-count-filters .btn { min-height: var(--nw-touch); display: inline-flex; align-items: center; }
-.nw-count-entry { padding: 10px 14px; }
+/* The page jumps to the entry after saving it, its head must stay clear of the top bar */
+.nw-count-entry { padding: 10px 14px; scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
 .nw-count-head { display: flex; align-items: flex-start; gap: 8px; }
 .nw-count-head .nw-grow strong { overflow-wrap: anywhere; }
 .nw-count-remark { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .nw-count-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .nw-count-actions .btn, .nw-count-actions .form-control { min-height: var(--nw-touch); }
 .nw-count-qty { width: 7rem; flex: none; }
-/* Opens the dialog "Zustand und Bemerkung" (#763): a link-style button of touch size */
-.nw-count-more { display: inline-flex; align-items: center; min-height: var(--nw-touch); margin-top: 4px; padding-left: 0; color: var(--nw-accent-text); }
+/* Opens the dialog "Zustand und Bemerkung" (#763): a link-style button of touch size. It has the page tone of every
+   button in a box (#901), so it keeps the padding of a button on both sides */
+.nw-count-more { display: inline-flex; align-items: center; min-height: var(--nw-touch); margin-top: 8px; color: var(--nw-accent-text); }
 .nw-count-pick { margin: 0 0 12px; padding: 0; list-style: none; }
 .nw-count-pick li { min-height: var(--nw-touch); display: flex; align-items: center; gap: 8px; }
 .nw-count-pick .form-check { padding-left: 0; margin: 0; }
@@ -2213,6 +2325,10 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-shift-setup-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .nw-shift-setup-row > div { min-width: min(100%, 150px); flex: 1; }
 .nw-shift-setup-row > .nw-actions { flex: none; }
+/* The message about a change made meanwhile (#1146) stands above the fields */
+.nw-shift-setup-row > .w-100 { flex: 1 0 100%; }
+/* A sent row is the target of the page; it must not hide below the bar at the top */
+.nw-shift-setup-item { scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
 /* The hint of an area for the info sheets (#607) needs room for a sentence */
 .nw-shift-setup-row > .nw-shift-setup-wide { flex: 2 1 260px; }
 /* On phones each field of the setup forms takes a line of its own */
@@ -2523,7 +2639,8 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-appointment { flex-wrap: wrap; align-items: flex-start; }
 .nw-appointment > .nw-grow { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .nw-appointment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.nw-status-buttons { margin-top: 8px; }
+/* Named with the row: .nw-row form sets the margin of every form in a row to 0 (#1103) */
+.nw-row .nw-status-buttons { margin-top: 8px; }
 .nw-status-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .nw-status-buttons .btn { min-height: var(--nw-touch); }
 .nw-birthday-tick { flex: none; margin: 0; }
@@ -2668,6 +2785,99 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-list-badges.nw-list-badges-below { flex-direction: row; flex-wrap: wrap; align-items: center; margin-top: 4px; }
 .nw-name-col { min-width: 11rem; }
 
+/* Import of members (#722) */
+/* Buttons of a long form stay in view at the bottom of the screen; the rows below keep out of the bar when they get the focus */
+.nw-actions-sticky { position: sticky; bottom: 0; z-index: 5; padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--nw-border); background: var(--nw-bg); }
+html:has(.nw-actions-sticky) { scroll-padding-bottom: 88px; }
+/* Heading of a group of selects, stronger than their labels */
+.nw-import-kind { margin: 20px 0 12px; padding-top: 16px; border-top: 1px solid var(--nw-border); font-size: 1rem; font-weight: 600; }
+.nw-import-unused { overflow-wrap: anywhere; }
+/* The note about unused columns links here, below the bar at the top of a phone */
+.nw-import-anchor { scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
+.nw-import-unused ul { margin: 4px 0; padding-left: 1.4em; }
+/* On a phone the text of a person takes the whole line, the badge and the box stand below it */
+.nw-import-person > .nw-grow { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+  .nw-import-person { flex-wrap: wrap; gap: 0 12px; }
+  .nw-import-person > .nw-grow { flex: 1 0 100%; }
+}
+
 /* Tab bar that scrolls sideways on phones instead of wrapping, so the active tab stays in line */
 .nw-tabs-scroll { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
 .nw-tabs-scroll .nav-item { flex: none; }
+
+/* Bookkeeping (#694) */
+/* Amounts are what a list of entries is read for: in the text color, not muted like other numbers */
+.nw-amount { color: var(--nw-text); font-weight: 600; }
+/* Folded parts of a form or filter: the summary is a touch target of its own */
+.nw-more-filters > summary, .nw-form details > summary { display: flex; align-items: center; gap: 6px; min-height: var(--nw-touch); color: var(--nw-accent-text); cursor: pointer; }
+.nw-more-filters > summary::before, .nw-form details > summary::before { content: "›"; flex: none; width: 1em; text-align: center; transition: transform .15s; }
+.nw-more-filters[open] > summary::before, .nw-form details[open] > summary::before { transform: rotate(90deg); }
+.nw-more-filters > summary::-webkit-details-marker, .nw-form details > summary::-webkit-details-marker { display: none; }
+/* Lines of a split entry */
+.nw-entry-line { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--nw-border); }
+.nw-entry-split { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.nw-entry-split .btn { min-height: var(--nw-touch); }
+.nw-form .nw-wanted { border-color: var(--bs-warning-border-subtle); box-shadow: 0 0 0 1px var(--bs-warning-border-subtle); }
+.nw-direction-choices .btn { flex: 1 1 0; }
+@media (min-width: 768px) { .nw-direction-choices .btn { flex: 0 1 auto; min-width: 9rem; } }
+/* Only devices with a camera at hand offer to take a photo; elsewhere the field opens the same file dialog twice */
+.nw-camera-only { display: none; }
+@media (pointer: coarse) { .nw-camera-only { display: block; } }
+/* Receipts to tick: box, name and a button to look at the file */
+.nw-receipt-picks { display: grid; gap: 8px; }
+.nw-receipt-picks .form-check { display: flex; align-items: center; gap: 10px; min-height: var(--nw-touch); margin: 0; padding: 0; }
+.nw-receipt-picks .form-check-input { float: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
+.nw-receipt-picks .form-check-input:checked { background-color: var(--nw-accent); border-color: var(--nw-accent); }
+.nw-receipt-picks .form-check-label { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.nw-receipt-picks .nw-icon-btn { flex: none; min-width: var(--nw-touch); min-height: var(--nw-touch); }
+/* Preview of a receipt */
+.nw-receipt-frame { width: 100%; height: 70vh; border: 1px solid var(--nw-border); border-radius: 10px; background: var(--nw-bg); }
+.nw-receipt-image { display: block; max-width: 100%; max-height: 80vh; border: 1px solid var(--nw-border); border-radius: 10px; }
+/* The signature on donation receipts (#700); always on white like the paper it is printed on */
+.nw-signature-sample { display: block; max-width: 100%; max-height: 120px; padding: 8px; border: 1px solid var(--nw-border); border-radius: 10px; background: #fff; }
+.nw-year-choice { display: flex; gap: 8px; }
+.nw-year-choice .form-select { width: auto; }
+/* Cash registers of an event (#698). Counting: one row per note and coin with the number to type and its sum, two
+   columns from tablet on; the sum of all stays at the bottom of the screen while one types */
+.nw-cash-grid { display: grid; gap: 8px 32px; }
+.nw-cash-piece { display: grid; grid-template-columns: 5rem minmax(0, 1fr) 7rem; align-items: center; gap: 8px; }
+.nw-cash-piece .form-control { min-height: 48px; font-size: 1.15rem; text-align: right; font-variant-numeric: tabular-nums; }
+.nw-cash-piece output { text-align: right; }
+.nw-cash-piece .invalid-feedback { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 768px) {
+  .nw-cash-grid { grid-auto-flow: column; grid-template-rows: repeat(8, auto); }
+}
+.nw-cash-total { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px solid var(--nw-accent-border); border-radius: 10px; background: var(--nw-surface); }
+.nw-cash-total[hidden] { display: none; }
+.nw-cash-sum { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nw-cash-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The result as a sum on paper: names at the left, amounts at the right, a line above each subtotal */
+.nw-cash-result { display: grid; gap: 6px; max-width: 32rem; margin: 0; }
+.nw-cash-result > div { display: flex; justify-content: space-between; gap: 16px; }
+.nw-cash-result dt { font-weight: 400; }
+.nw-cash-result dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nw-cash-result .nw-cash-line { padding-top: 6px; border-top: 1px solid var(--nw-border); }
+.nw-cash-result .nw-cash-line > * { font-weight: 600; }
+/* Splitting: name, amount and the button for the rest in one row, the name above them on a phone */
+.nw-cash-share { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; margin-bottom: 12px; }
+.nw-cash-share label { grid-column: 1 / -1; }
+.nw-cash-share .form-control, .nw-cash-share .btn { min-height: var(--nw-touch); }
+.nw-cash-share .form-control { text-align: right; font-variant-numeric: tabular-nums; }
+.nw-cash-share .invalid-feedback { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 768px) {
+  .nw-cash-share { grid-template-columns: minmax(0, 16rem) 12rem auto; justify-content: start; }
+  .nw-cash-share label { grid-column: auto; }
+}
+/* A delivery of drinks (#1005): article at the left, its number at the right, in one row on a phone as well */
+.nw-drink-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; align-items: center; gap: 4px 12px; max-width: 32rem; padding: 6px 0; }
+.nw-drink-row + .nw-drink-row { border-top: 1px solid var(--nw-border); }
+.nw-drink-row .form-control { min-height: 48px; font-size: 1.15rem; text-align: right; font-variant-numeric: tabular-nums; }
+.nw-drink-row .invalid-feedback { grid-column: 1 / -1; margin: 0; }
+/* What auditors and treasurer said about an entry (#704), one below the other with a line at the side */
+.nw-audit-talk { margin: 6px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--nw-border); list-style: none; }
+.nw-audit-talk li + li { margin-top: 8px; }
+.nw-audit-talk strong { display: inline; }
+.nw-audit-talk p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.nw-audit-mark { margin-bottom: 16px; }
+.nw-audit-text { overflow-wrap: anywhere; white-space: pre-line; }

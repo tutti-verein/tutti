@@ -14,6 +14,7 @@ appointments change nothing in it; an open meeting gets the same document from t
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -21,6 +22,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.i18n import _
 from tutti.models import (
     AttendanceStatus,
@@ -36,6 +39,7 @@ from tutti.models import (
 from tutti.modules.ausschuss.common import (
     CommitteeError,
     Person,
+    lock_meeting,
     resolve_person,
     writable_meeting,
 )
@@ -56,6 +60,7 @@ from tutti.modules.ausschuss.meetings import (
 from tutti.modules.ausschuss.signing import needs_signatures
 from tutti.modules.ausschuss.snapshot import build_snapshot, snapshot_checksum
 from tutti.modules.ausschuss.visibility import (
+    confidential_object_ids,
     current_topics,
     visible_items,
     visible_snapshot,
@@ -152,8 +157,12 @@ def change_status(
     """
     current = meeting.status
     if target == MeetingStatus.FINAL and meeting.imported:
-        raise CommitteeError(
-            _("Eine übernommene Sitzung wird mit „Übernahme abschließen“ abgeschlossen."), "status"
+        raise coded(
+            CommitteeError(
+                _("Eine übernommene Sitzung wird mit „Übernahme abschließen“ abgeschlossen."),
+                "status",
+            ),
+            "conflict",
         )
     if meeting.imported and target in (MeetingStatus.PLANNED, MeetingStatus.RUNNING):
         raise CommitteeError(
@@ -217,8 +226,12 @@ def _close(
     :return: The closed meeting.
     :raises CommitteeError: when the next meeting breaks a rule; the caller rolls back.
     """
+    # Locked before anything is decided: the chair or the day may have changed since it was read
+    meeting = lock_meeting(db, meeting.id)
     if next_meeting is not None and next_meeting.day <= meeting.day:
-        raise CommitteeError(_("Die nächste Sitzung muss nach dieser liegen."), "next_meeting")
+        raise CommitteeError(_("Die nächste Sitzung muss nach dieser liegen."), "next_meeting.day")
+    if next_meeting is not None:
+        check_days(CommitteeError, historic=True, **{"next_meeting.day": next_meeting.day})
     closed = close_meeting(db, meeting, user, require_signatures=needs_signatures(db, meeting))
     if next_meeting is not None:
         # Without a template there is no title to take, so the next meeting keeps the one of this
@@ -260,13 +273,17 @@ def set_attendances(
     meeting = writable_meeting(db, meeting.id)
     resolved: list[tuple[uuid.UUID | None, str | None, AttendanceStatus]] = []
     seen: set[tuple[str, str]] = set()
-    for entry in entries:
-        membership_id, name = resolve_person(db, group, entry.person, "entries")
+    for place, entry in enumerate(entries):
+        row = f"entries.{place}."
+        membership_id, name = resolve_person(db, group, entry.person, row)
         if membership_id is None and name is None:
-            raise CommitteeError(_("Die Person fehlt."), "entries")
+            raise CommitteeError(_("Die Person fehlt."), f"{row}membership_id")
         key = ("m", str(membership_id)) if membership_id is not None else ("n", name or "")
         if key in seen:
-            raise CommitteeError(_("Jede Person darf nur einmal in der Liste stehen."), "entries")
+            raise CommitteeError(
+                _("Jede Person darf nur einmal in der Liste stehen."),
+                f"{row}membership_id" if membership_id is not None else f"{row}name",
+            )
         seen.add(key)
         resolved.append((membership_id, name, entry.status))
     result = [
@@ -392,7 +409,12 @@ def _section_ids_of_items(snapshot: dict[str, Any]) -> list[str]:
     return found
 
 
-def minutes(db: Session, meeting: CommitteeMeeting, can_confidential: bool) -> dict[str, Any]:
+def minutes(
+    db: Session,
+    meeting: CommitteeMeeting,
+    can_confidential: bool,
+    hidden: Collection[uuid.UUID] | None = None,
+) -> dict[str, Any]:
     """Puts the minutes in one piece: header, attendance, items by section, decisions and tasks.
 
     A meeting in ``signing`` or ``final`` is read from its snapshot, any other from the live
@@ -402,6 +424,8 @@ def minutes(db: Session, meeting: CommitteeMeeting, can_confidential: bool) -> d
     :param db: Database session.
     :param meeting: The meeting, loaded with ``loading.meeting_in_group``.
     :param can_confidential: Whether the reader holds ``ausschuss.vertraulich``.
+    :param hidden: ``visibility.confidential_object_ids`` of the group, for a caller that reads
+        many minutes; read here when left out.
     :return: A JSON-compatible mapping: ``meeting``, ``attendance``, ``sections`` (with
         ``items``), ``decisions``, ``tasks``, ``appointments``, ``birthdays``, ``links``,
         ``elections`` (#755), ``deferred_topics`` and ``wanted_topics`` (the end of the minutes,
@@ -410,7 +434,10 @@ def minutes(db: Session, meeting: CommitteeMeeting, can_confidential: bool) -> d
     """
     closed = meeting.status in (MeetingStatus.SIGNING, MeetingStatus.FINAL) and meeting.snapshot
     source = meeting.snapshot if closed else build_snapshot(db, meeting)
-    document = document_of_snapshot(db, meeting.group_id, source, can_confidential)
+    # Live data carry the flags of today
+    document = document_of_snapshot(
+        db, meeting.group_id, source, can_confidential, hidden if closed else ()
+    )
     header = document["meeting"]
     header["status"] = meeting.status.value
     header["imported"] = meeting.imported
@@ -422,7 +449,11 @@ def minutes(db: Session, meeting: CommitteeMeeting, can_confidential: bool) -> d
 
 
 def document_of_snapshot(
-    db: Session, group_id: uuid.UUID, source: dict[str, Any], can_confidential: bool
+    db: Session,
+    group_id: uuid.UUID,
+    source: dict[str, Any],
+    can_confidential: bool,
+    hidden: Collection[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """Lays a snapshot out as the document ``minutes`` returns, for any snapshot (#756).
 
@@ -437,9 +468,12 @@ def document_of_snapshot(
     :param group_id: Group of the meeting; topics of other groups in the snapshot are left out.
     :param source: A snapshot as ``build_snapshot`` makes it, live or stored.
     :param can_confidential: Whether the reader holds ``ausschuss.vertraulich``.
+    :param hidden: ``visibility.confidential_object_ids`` of the group, read here when left out.
     :return: The document, see ``minutes``.
     """
-    snapshot = visible_snapshot(source, can_confidential)
+    if hidden is None:
+        hidden = () if can_confidential else confidential_object_ids(db, group_id)
+    snapshot = visible_snapshot(source, can_confidential, hidden)
     items_of: dict[str, list[dict[str, Any]]] = {}
     numbers: dict[str, int] = {}
     section_ids = _section_ids_of_items(snapshot)

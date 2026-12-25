@@ -27,7 +27,7 @@ from tutti.history.kinds import HistoryKind
 from tutti.history.service import is_suspended, jsonable, record_event
 from tutti.i18n import _l
 from tutti.links.service import forget_links
-from tutti.loans.service import anonymise_object, forget_object
+from tutti.loans.service import anonymise_objects, forget_object
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -38,7 +38,7 @@ from tutti.models import (
     ObjectLink,
 )
 from tutti.modules.inventar.access import WRITE
-from tutti.modules.inventar.history_text import present_item_event
+from tutti.modules.inventar.history_text import item_event, present_item_event
 from tutti.modules.inventar.maintenance import HISTORY_FIELDS as MAINTENANCE_FIELDS
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.types import ITEM_TYPES
@@ -113,6 +113,7 @@ HISTORY_KIND = HistoryKind(
     amounts=frozenset({"replacement_value", "purchase_cost"}),
     # Keys, raw values and the German labels of older events in the language of the reader
     present=present_item_event,
+    event_text=item_event,
 )
 
 
@@ -297,11 +298,12 @@ def _record_set(session: Session, item: InventoryItem) -> None:
         _record_on_parent(session, parent_id, parent_event, item)
 
 
-def _record_update(session: Session, item: InventoryItem) -> None:
+def _record_update(session: Session, item: InventoryItem) -> bool:
     """Records the events of a changed item: move, retiring and changed fields.
 
     :param session: Session of the flush.
     :param item: A persistent item of the flush.
+    :return: Whether the item is retired in this flush.
     """
     old_group, new_group, touched = _old_and_new(item, "group_id")
     if touched and old_group is not None and old_group != new_group:
@@ -337,17 +339,16 @@ def _record_update(session: Session, item: InventoryItem) -> None:
             **{"from": _group_name(session, old_group), "to": _group_name(session, new_group)},
         )
     old_day, new_day, touched = _old_and_new(item, "retired_on")
-    if touched and old_day is None and new_day is not None:
+    retired = touched and old_day is None and new_day is not None
+    if retired:
         _record(session, item, "retired", on=new_day, reason=item.retired_reason)
-        # Names of free-text recipients do not outlive the item (#204); an issued item cannot
-        # be retired (``service.retire_item``), so only returned loans lose their names
-        anonymise_object(session.connection(), ITEM_KIND, item.id)
     elif touched and old_day is not None and new_day is None:
         _record(session, item, "restored", on=old_day)
     _record_set(session, item)
     changed = _changes(session, item)
     if changed:
         _record(session, item, "updated", changes=changed)
+    return retired
 
 
 @event.listens_for(Session, "before_flush")
@@ -371,6 +372,15 @@ def record_item_history(session: Session, flush_context: object, instances: obje
             # A deleted part leaves its set; the main item remembers it
             if obj.parent_id is not None:
                 _record_on_parent(session, obj.parent_id, "part_removed", obj)
-    for obj in list(session.dirty):
-        if isinstance(obj, InventoryItem) and session.is_modified(obj):
-            _record_update(session, obj)
+    retired = [
+        obj.id
+        for obj in list(session.dirty)
+        if isinstance(obj, InventoryItem)
+        and session.is_modified(obj)
+        and _record_update(session, obj)
+    ]
+    if retired:
+        # Names of free-text recipients do not outlive the item (#204); an issued item cannot
+        # be retired (``service.retire_items``), so only returned loans lose their names.
+        # All at once, a finished count may retire hundreds (#1076)
+        anonymise_objects(session.connection(), ITEM_KIND, retired)

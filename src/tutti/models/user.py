@@ -5,8 +5,9 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, text
+from sqlalchemy import Boolean, ColumnElement, DateTime, ForeignKey, String, text
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, string_enum, utc_now
@@ -34,8 +35,10 @@ class OnboardingState(StrEnum):
 class User(Base):
     """User created on the first login.
 
-    ``is_admin`` is set from the OIDC admin groups on every login and never stored per
-    group. It covers app-wide actions only and grants no rights inside a group.
+    ``is_admin`` comes from the OIDC admin groups and is never stored per group. The web login
+    stores it (``stored_admin``); a request with a token decides it for itself with
+    ``decide_admin``, because a token may lack the groups the login got. A token that names the
+    groups without an admin group takes the stored right away, none ever stores it (#1081).
     The ``picture_*`` columns describe the stored profile picture, see ``tutti.avatars``.
     """
 
@@ -48,7 +51,9 @@ class User(Base):
     # "preferred_username" or "upn" (#612); empty without address and for users not logged in since
     email_claim: Mapped[str | None] = mapped_column(String(32))
     display_name: Mapped[str]
-    is_admin: Mapped[bool] = mapped_column(default=False)
+    # What the last web login said, or no longer since a token named other groups; everything but
+    # ``apply_claims`` reads ``is_admin``
+    stored_admin: Mapped[bool] = mapped_column("is_admin", default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     # Sessions whose login is older count as logged out (factory reset, #531); empty for none
@@ -90,3 +95,40 @@ class User(Base):
         default=OnboardingState.DONE,
         server_default=OnboardingState.DONE.value,
     )
+
+    # Answer of the token of this request, ``None`` without one; belongs to the object in memory,
+    # so neither a commit stores it nor a rollback brings the stored value back
+    _token_admin = None
+
+    @hybrid_property
+    def is_admin(self) -> bool:
+        """Tells whether the user is app admin, in a query as of the last web login.
+
+        :return: What the token of the request said, without one what the last web login stored.
+        """
+        return self.stored_admin if self._token_admin is None else self._token_admin
+
+    @is_admin.inplace.setter
+    def _is_admin_setter(self, value: bool) -> None:
+        """Stores the flag, as the web login does.
+
+        :param value: Whether the user is app admin.
+        """
+        self.stored_admin = value
+        self._token_admin = None
+
+    @is_admin.inplace.expression
+    @classmethod
+    def _is_admin_expression(cls) -> ColumnElement[bool]:
+        """Names the stored column in a query.
+
+        :return: The column.
+        """
+        return cls.stored_admin
+
+    def decide_admin(self, value: bool) -> None:
+        """Sets the flag for this request only, without storing it (#1081).
+
+        :param value: Whether the token names an admin group.
+        """
+        self._token_admin = value

@@ -220,6 +220,8 @@ def test_natural_key_compares_numbers_as_numbers() -> None:
     """ "9" comes before "10", and letters sort case-insensitively after the digits rule."""
     assert sorted(["10", "9", "102", "48"], key=natural_key) == ["9", "10", "48", "102"]
     assert sorted(["xl", "M", "S"], key=natural_key) == ["M", "S", "xl"]
+    # A digit that int() refuses is text and does not break the page (#1189)
+    assert sorted(["40²", "38"], key=natural_key) == ["38", "40²"]
 
 
 def test_size_order_puts_listed_sizes_first_others_natural_and_none_last() -> None:

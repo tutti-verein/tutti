@@ -13,16 +13,19 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.conditions import Condition, ConditionInput
 from tutti.db import DbSession
 from tutti.history.anonymous import api_recipient
 from tutti.loans.reservations import ReservedError
 from tutti.loans.routes import receipt_response, require_some_kind, slip_response
 from tutti.loans.service import (
-    PAGE_SIZE,
+    MAX_QUANTITY,
     AlreadyLentError,
     LoanError,
     LoanRow,
@@ -33,6 +36,7 @@ from tutti.loans.service import (
     issue_loan,
     loan_in_group,
     loan_kind_for,
+    member_left,
     object_for,
     return_loan,
     write_off_loan,
@@ -56,10 +60,24 @@ def group_loan(ctx: ApiGroupAccess, db: DbSession, loan_id: uuid.UUID) -> Loan:
     return loan
 
 
+def handover_loan(ctx: ApiGroupAccess, db: DbSession, loan_id: uuid.UUID) -> Loan:
+    """Loads the loan a slip was printed for, without locking it: what comes back is locked later.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan from the path.
+    :return: The loan of the group.
+    :raises HTTPException: See ``group_loan``.
+    """
+    loan, _kind = loan_in_group(db, ctx, loan_id, lock=False)
+    return loan
+
+
 GroupLoan = Annotated[Loan, Depends(group_loan)]
+HandoverLoan = Annotated[Loan, Depends(handover_loan)]
 
 
-class LoanOut(BaseModel):
+class LoanOut(ResponseModel):
     """A loan of an object."""
 
     id: uuid.UUID
@@ -72,7 +90,8 @@ class LoanOut(BaseModel):
     )
     recipient_membership_id: uuid.UUID | None
     recipient_register_person_id: uuid.UUID | None = Field(
-        description="Person of the member register the loan went to (#721), empty otherwise"
+        description="Person of the member register the loan went to (#721), also of a member who "
+        "has left the group since (#1152); empty otherwise and once the person was erased"
     )
     member_left: bool = Field(description="Went to a member who is no longer in the group")
     recipient_contact: str | None
@@ -102,14 +121,15 @@ class LoanOut(BaseModel):
     )
 
 
-class LoanPage(BaseModel):
+class LoanPage(PageOut[LoanOut]):
     """One page of loans."""
 
-    items: list[LoanOut]
-    total: int
+
+# Units of a loan; the service refuses more than are there (#1233)
+Units = Annotated[int, Shown(maximum=MAX_QUANTITY)]
 
 
-class LoanInput(BaseModel):
+class LoanInput(RequestModel):
     """Lending an object."""
 
     kind: str = Field(max_length=64, description="Kind of the object, e.g. noten.score_set")
@@ -127,7 +147,7 @@ class LoanInput(BaseModel):
         "Replaces recipient; a name that exactly one register person has is taken as well",
     )
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
-    issued_on: date | None = Field(None, description="Today when empty")
+    issued_on: date | None = Field(None, description="Today when empty, not in the future")
     due_on: date | None = None
     condition: ConditionInput = Field(
         None,
@@ -135,7 +155,7 @@ class LoanInput(BaseModel):
         "case ignored; any other value is refused with 422. Stored and returned as the key",
     )
     note: str | None = Field(None, max_length=2000)
-    quantity: int = Field(
+    quantity: Units = Field(
         1, ge=1, description="Units to lend; above 1 only for a stock, at most its free units"
     )
     override_reservation: bool = Field(
@@ -146,7 +166,7 @@ class LoanInput(BaseModel):
     )
 
 
-class ExtendInput(BaseModel):
+class ExtendInput(RequestModel):
     """New planned return of an open loan."""
 
     due_on: date | None = Field(description="Empty for open-ended")
@@ -159,17 +179,17 @@ class ExtendInput(BaseModel):
     )
 
 
-class ReturnInput(BaseModel):
+class ReturnInput(RequestModel):
     """Taking an object back."""
 
-    returned_on: date | None = Field(None, description="Today when empty")
+    returned_on: date | None = Field(None, description="Today when empty, not in the future")
     condition: ConditionInput = Field(
         None,
         description="Condition at return: key (good) or German label (Gut) of the list, "
         "case ignored; any other value is refused with 422. Stored and returned as the key",
     )
     note: str | None = Field(None, max_length=2000)
-    quantity: int | None = Field(
+    quantity: Units | None = Field(
         None,
         ge=1,
         description="Units that come back, all when empty; fewer leave the rest open on the loan "
@@ -177,10 +197,10 @@ class ReturnInput(BaseModel):
     )
 
 
-class WriteOffInput(BaseModel):
+class WriteOffInput(RequestModel):
     """Writing lost units of a stock off (#483)."""
 
-    quantity: int | None = Field(
+    quantity: Units | None = Field(
         None, ge=1, description="Lost units, all units of the loan when empty"
     )
     note: str | None = Field(None, max_length=2000)
@@ -202,9 +222,7 @@ def loan_out(loan: Loan, label: str | None) -> LoanOut:
         recipient_kind=loan.recipient_kind,
         recipient_membership_id=loan.recipient_membership_id,
         recipient_register_person_id=loan.recipient_register_person_id,
-        member_left=(
-            loan.recipient_kind == RecipientKind.MEMBER and loan.recipient_membership_id is None
-        ),
+        member_left=member_left(loan),
         recipient_contact=loan.recipient_contact,
         issued_on=loan.issued_on,
         due_on=loan.due_on,
@@ -255,30 +273,28 @@ def _unprocessable(error: LoanError) -> HTTPException:
         if isinstance(error, AlreadyLentError | ReservedError)
         else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
-    return HTTPException(code, str(error))
+    return refusal(code, error)
 
 
 @router.get("")
 def list_loans(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     module: Annotated[str | None, Query(max_length=64, description="Only this module")] = None,
     recipient: Annotated[str | None, Query(max_length=200)] = None,
     overdue: bool = False,
     returned: bool = False,
-    limit: Annotated[int, Query(ge=1, le=200)] = PAGE_SIZE,
-    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> LoanPage:
     """Lists open loans of the group (or returned ones) over all modules the user may lend from.
 
     :param ctx: Group context of the API request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param module: Only this module.
     :param recipient: Only recipients whose name contains this text.
     :param overdue: Only overdue loans.
     :param returned: Returned loans instead of open ones, newest first.
-    :param limit: Rows per page.
-    :param offset: Rows to skip.
     :return: The page and the number of all matching loans.
     """
     require_some_kind(ctx)
@@ -289,10 +305,10 @@ def list_loans(
         recipient=recipient,
         overdue=overdue,
         returned=returned,
-        limit=limit,
-        offset=offset,
+        limit=paging.per_page,
+        offset=paging.offset,
     )
-    return LoanPage(items=[row_out(row) for row in rows], total=total)
+    return LoanPage(**paging.of(rows, total, row_out))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -400,22 +416,22 @@ def take_back(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ReturnI
     return loan_out(back, _label(db, ctx, back))
 
 
-class HandoverLineInput(BaseModel):
+class HandoverLineInput(RequestModel):
     """One object of a handover to take back, with its own state (#925)."""
 
     loan_id: uuid.UUID = Field(description="Loan of the object, one of `GET …/handover`")
     condition: ConditionInput = Field(
         None, description="Condition at return, as for `…/return`; empty keeps it unset"
     )
-    quantity: int | None = Field(
+    quantity: Units | None = Field(
         None, ge=1, description="Units that come back, all when empty (stocks only)"
     )
 
 
-class HandoverReturnInput(BaseModel):
+class HandoverReturnInput(RequestModel):
     """Taking back the chosen objects of a handover (#925)."""
 
-    returned_on: date | None = Field(None, description="Today when empty")
+    returned_on: date | None = Field(None, description="Today when empty, not in the future")
     note: str | None = Field(
         None, max_length=2000, description="Free text, added to every loan taken back"
     )
@@ -425,7 +441,7 @@ class HandoverReturnInput(BaseModel):
 
 
 @router.get("/{loan_id}/handover")
-def get_handover(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan) -> list[LoanOut]:
+def get_handover(ctx: ApiGroupAccess, db: DbSession, loan: HandoverLoan) -> list[LoanOut]:
     """Lists what of a handover is still out (#925), the page the QR code of a slip opens.
 
     :param ctx: Group context of the API request.
@@ -440,7 +456,7 @@ def get_handover(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan) -> list[Lo
 
 @router.post("/{loan_id}/handover")
 def take_back_handover_objects(
-    ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: HandoverReturnInput
+    ctx: ApiGroupAccess, db: DbSession, loan: HandoverLoan, data: HandoverReturnInput
 ) -> list[LoanOut]:
     """Takes back the chosen objects of a handover, each with its own state (#925).
 
@@ -488,7 +504,7 @@ def write_off(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: WriteOf
         lost = write_off_loan(db, ctx, kind, loan, quantity=data.quantity, note=data.note)
     except WriteOffDeniedError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from error
     except LoanError as error:
         db.rollback()
         raise _unprocessable(error) from error

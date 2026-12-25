@@ -1,21 +1,31 @@
 {{- /*
 SPDX-License-Identifier: AGPL-3.0-or-later
-Keeps a web instance running while nodes are drained. Only with more than one instance: with one,
-minAvailable 1 would block every drain. With the HPA its lower bound counts.
+Keeps an instance of the web role and of the MCP server running while nodes are drained. Only with
+more than one instance: with one, minAvailable 1 would block every drain. With the HPA its lower
+bound counts.
 */ -}}
-{{- $smallest := ternary .Values.web.autoscaling.minReplicas .Values.web.replicas .Values.web.autoscaling.enabled }}
-{{- $several := gt (int $smallest) 1 }}
-{{- if and .Values.web.podDisruptionBudget.enabled $several }}
+{{- range $component := list "web" "mcp" }}
+{{- $values := index $.Values $component }}
+{{- $active := $values.podDisruptionBudget.enabled }}
+{{- $smallest := $values.replicas }}
+{{- if eq $component "mcp" }}
+{{- $active = and $active $values.enabled }}
+{{- else if $values.autoscaling.enabled }}
+{{- $smallest = $values.autoscaling.minReplicas }}
+{{- end }}
+{{- if and $active (gt (int $smallest) 1) }}
+---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "tutti.fullname" . }}-web
+  name: {{ include "tutti.fullname" $ }}-{{ $component }}
   labels:
-    {{- include "tutti.labels" . | nindent 4 }}
-    app.kubernetes.io/component: web
+    {{- include "tutti.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
 spec:
-  minAvailable: {{ .Values.web.podDisruptionBudget.minAvailable }}
+  minAvailable: {{ $values.podDisruptionBudget.minAvailable }}
   selector:
     matchLabels:
-      {{- include "tutti.selectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+      {{- include "tutti.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+{{- end }}
 {{- end }}

@@ -10,8 +10,10 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import OptionalText, ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.models import ChangeGroup, RegisterChangeNotice, RegisterPerson, User
 from tutti.modules.mitglieder import changes as service
@@ -21,7 +23,7 @@ from tutti.modules.mitglieder.people import display_name
 router = APIRouter(prefix="/api/v1/g/{slug}/register/changes", tags=["register"])
 
 
-class ChangeNoticeOut(BaseModel):
+class ChangeNoticeOut(ResponseModel):
     """A note that a member changed a part of their own sheet."""
 
     id: uuid.UUID
@@ -34,8 +36,14 @@ class ChangeNoticeOut(BaseModel):
     )
     changed_at: datetime = Field(description="Time of the latest change of this part")
     changed_by_id: uuid.UUID | None
-    changed_by_name: str = Field(description="Name of the user who changed it, empty when unknown")
+    changed_by_name: OptionalText = Field(
+        description="Name of the user who changed it, `null` when unknown"
+    )
     done_at: datetime | None = Field(description="`null` while the notice is open")
+
+
+class ChangeNoticePage(PageOut[ChangeNoticeOut]):
+    """One page of the open notices."""
 
 
 def notice_out(
@@ -62,18 +70,23 @@ def notice_out(
     )
 
 
-@router.get("", response_model=list[ChangeNoticeOut])
-def get_changes(ctx: ApiRegisterWriteAccess, db: DbSession) -> list[ChangeNoticeOut]:
+@router.get("")
+def get_changes(ctx: ApiRegisterWriteAccess, db: DbSession, paging: Paging) -> ChangeNoticePage:
     """Lists the open notices of the club, the oldest first.
 
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session.
+    :param paging: The page.
     :return: The open notices.
     """
-    return [
-        notice_out(row.notice, display_name(row.person), row.person.member_number, row.by_name)
-        for row in service.open_notices(db, account_scope(ctx))
-    ]
+    return ChangeNoticePage(
+        **paging.cut(
+            service.open_notices(db, account_scope(ctx)),
+            lambda row: notice_out(
+                row.notice, display_name(row.person), row.person.member_number, row.by_name
+            ),
+        )
+    )
 
 
 @router.post("/{notice_id}/done", response_model=ChangeNoticeOut)

@@ -2,6 +2,7 @@
 {# List of stocktakings (#241, render_list in count_routes.py): form to start one, open counts with
    progress, finished counts with their result. The location filter is a select of the location list (#490). #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 
 {# One count as a list row linking to its page #}
 {% macro count_row(count) -%}
@@ -40,35 +41,36 @@
 </div>
 
 <section class="nw-section" aria-labelledby="new-count-heading">
-  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/counts" class="nw-card">
+  {{ refusals(errors) }}
+  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/counts" class="nw-card" data-nw-no-retry>
     {% include "_csrf.html" %}
     <h2 id="new-count-heading" class="h5">{{ _("Neue Inventur") }}</h2>
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="count-area">{{ _("Bereich") }}</label>
-        <select class="form-select {{ 'is-invalid' if errors.get('area') }}" id="count-area" name="area">
+        <select {{ field_attrs(errors, "area", "form-select") }} id="count-area" name="area">
           <option value="">{{ _("Alle Bereiche") }}</option>
           {% for area in areas %}
           <option value="{{ area.key }}" {{ "selected" if values.area == area.key }}>{{ area.label }}</option>
           {% endfor %}
         </select>
-        {% if errors.get("area") %}<div class="invalid-feedback">{{ errors["area"] }}</div>{% endif %}
+        {{ field_error(errors, "area") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="location">{{ _("Standort") }} <span class="nw-muted">{{ _("(optional)") }}</span></label>
-        <select class="form-select {{ 'is-invalid' if errors.get('location') }}" id="location" name="location">
+        <select {{ field_attrs(errors, "location", "form-select") }} id="location" name="location">
           <option value="">{{ _("Alle Standorte") }}</option>
           {% for place, text in location_options %}
           <option value="{{ place }}" {{ "selected" if place == location_selected }}>{{ text }}</option>
           {% endfor %}
         </select>
-        {% if errors.get("location") %}<div class="invalid-feedback">{{ errors["location"] }}</div>{% endif %}
+        {{ field_error(errors, "location") }}
         {% if not locations %}<p class="form-text">{{ _("Noch kein Standort angelegt.") }} <a href="/g/{{ ctx.group.slug }}/inventory/locations">{{ _("Standorte anlegen") }}</a></p>{% endif %}
       </div>
       <div class="col-12">
         <label class="form-label" for="count-note">{{ _("Bemerkung") }} <span class="nw-muted">{{ _("(optional)") }}</span></label>
-        <textarea class="form-control {{ 'is-invalid' if errors.get('note') }}" id="count-note" name="note" rows="2" maxlength="5000">{{ values.note or "" }}</textarea>
-        {% if errors.get("note") %}<div class="invalid-feedback">{{ errors["note"] }}</div>{% endif %}
+        <textarea {{ field_attrs(errors, "note") }} id="count-note" name="note" rows="2" maxlength="5000">{{ values.note or "" }}</textarea>
+        {{ field_error(errors, "note") }}
       </div>
     </div>
     <div class="nw-actions mt-3">

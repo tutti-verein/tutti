@@ -8,10 +8,9 @@
    create_url, preview_stamp. #}
 {% extends "admin/group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ template.name if template else _("Neue Zettelvorlage") }}{% endblock %}
 {% block admin_content %}
-{% macro invalid(name) %}{% if error and error.field == name %} is-invalid" aria-describedby="slip-{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if error and error.field == name %}<div class="invalid-feedback" id="slip-{{ name }}-error">{{ error }}</div>{% endif %}{% endmacro %}
 {{ back_link(back_url, _("Druckvorlagen")) }}
 <div class="nw-page-head">
   <div>
@@ -20,27 +19,29 @@
   </div>
 </div>
 
-{% if error and error.field not in ("name", "title", "body", "ingredients") %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{% set errors = errors_at(error) %}
+{{ refusals(errors, besides=("form",)) }}
 
-<form method="post" action="{{ base if template else create_url }}" class="nw-form">
+<form method="post" action="{{ base if template else create_url }}" class="nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% with stored_url=base %}{% include "organisation/_seen.html" %}{% endwith %}
   <section class="nw-card">
     <h2 class="fs-5">{{ _("Vorderseite") }}</h2>
     <div class="mb-3">
       <label class="form-label" for="slip-name">{{ _("Name") }}</label>
-      <input class="form-control{{ invalid('name') }}" id="slip-name" name="name" value="{{ values.name }}" maxlength="{{ max_name }}" required placeholder="{{ _('z. B. Kuchen, Salat') }}">
-      {{ feedback("name") }}
+      <input {{ field_attrs(errors, "name") }} id="slip-name" name="name" value="{{ values.name }}" maxlength="{{ max_name }}" required placeholder="{{ _('z. B. Kuchen, Salat') }}">
+      {{ field_error(errors, "name") }}
     </div>
     <div class="mb-3">
       <label class="form-label" for="slip-title">{{ _("Überschrift") }}</label>
-      <input class="form-control{{ invalid('title') }}" id="slip-title" name="title" value="{{ values.title }}" maxlength="{{ max_name }}" aria-describedby="slip-title-help">
-      {{ feedback("title") }}
+      <input {{ field_attrs(errors, "title", help="slip-title-help") }} id="slip-title" name="title" value="{{ values.title }}" maxlength="{{ max_name }}">
+      {{ field_error(errors, "title") }}
       <p class="form-text mb-0" id="slip-title-help">{{ _("Ohne Überschrift steht der Name oben.") }}</p>
     </div>
     <div class="mb-3">
       <label class="form-label" for="slip-body">{{ _("Text") }}</label>
-      <textarea class="form-control{{ invalid('body') }}" id="slip-body" name="body" rows="9" maxlength="{{ max_text }}">{{ values.body }}</textarea>
-      {{ feedback("body") }}
+      <textarea {{ field_attrs(errors, "body") }} id="slip-body" name="body" rows="9" maxlength="{{ max_text }}">{{ values.body }}</textarea>
+      {{ field_error(errors, "body") }}
     </div>
     <h3 class="h6">{{ _("Platzhalter") }}</h3>
     <ul class="mb-0">
@@ -53,8 +54,8 @@
   <section class="nw-card">
     <h2 class="fs-5">{{ _("Rückseite") }}</h2>
     <label class="form-label" for="slip-ingredients">{{ _("Zutaten zum Ankreuzen") }}</label>
-    <textarea class="form-control{{ invalid('ingredients') }}" id="slip-ingredients" name="ingredients" rows="12" aria-describedby="slip-ingredients-help">{{ values.ingredients }}</textarea>
-    {{ feedback("ingredients") }}
+    <textarea {{ field_attrs(errors, "ingredients", help="slip-ingredients-help") }} id="slip-ingredients" name="ingredients" rows="12">{{ values.ingredients }}</textarea>
+    {{ field_error(errors, "ingredients") }}
     <p class="form-text mb-0" id="slip-ingredients-help">{{ _("Eine Zutat je Zeile, höchstens %(max)s. Mit „%(mark)s“ dahinter folgt eine Linie für die Sorte, z. B. „Mehl %(mark)s“.", max=max_ingredients, mark=variety_mark) }}</p>
   </section>
 
@@ -66,11 +67,11 @@
 {% if template %}
 <section class="nw-section" aria-labelledby="slip-image-heading">
   <h2 id="slip-image-heading">{{ _("Bild") }}</h2>
-  <form method="post" action="{{ base }}/image" enctype="multipart/form-data" class="nw-card">
+  <form method="post" action="{{ base }}/image" enctype="multipart/form-data" class="nw-card" data-nw-no-retry>
     {% include "_csrf.html" %}
     <label class="form-label" for="slip-image">{{ _("Bild hochladen") }}</label>
-    <input class="form-control{{ invalid('image') }}" type="file" id="slip-image" name="image" accept="image/png,image/jpeg,image/webp" required aria-describedby="slip-image-help">
-    {{ feedback("image") }}
+    <input {{ field_attrs(errors, "image", help="slip-image-help") }} type="file" id="slip-image" name="image" accept="image/png,image/jpeg,image/webp" required>
+    {{ field_error(errors, "image") }}
     <p class="form-text" id="slip-image-help">{{ _("PNG, JPEG oder WebP, höchstens 2 MB. Es steht in der Mitte der Vorderseite.") }}</p>
     <div class="nw-actions">
       <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>

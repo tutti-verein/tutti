@@ -13,9 +13,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.models import ContactKind, RegisterPerson
 from tutti.modules.mitglieder import relations as service
@@ -28,7 +30,7 @@ router = APIRouter(
 )
 
 
-class RelationOtherOut(BaseModel):
+class RelationOtherOut(ResponseModel):
     """The other person of a relation."""
 
     id: uuid.UUID
@@ -37,7 +39,7 @@ class RelationOtherOut(BaseModel):
     external: bool = Field(description='Whether the person has the status "Extern"')
 
 
-class RelationOut(BaseModel):
+class RelationOut(ResponseModel):
     """A relation as the sheet of one person shows it."""
 
     id: uuid.UUID = Field(description="Id of the stored relation, to remove it")
@@ -52,7 +54,7 @@ class RelationOut(BaseModel):
     )
 
 
-class NewExternalPerson(BaseModel):
+class NewExternalPerson(RequestModel):
     """A person outside the club, created together with the relation."""
 
     first_name: str = Field("", max_length=120)
@@ -61,7 +63,7 @@ class NewExternalPerson(BaseModel):
     contact_value: str = Field("", max_length=255)
 
 
-class RelationIn(BaseModel):
+class RelationIn(RequestModel):
     """A new relation: the kind, which name it carries on this sheet and the other person."""
 
     kind_id: uuid.UUID
@@ -94,7 +96,7 @@ def refuse(error: service.RelationError) -> HTTPException:
     :param error: The error of the service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def get_person(ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID) -> RegisterPerson:
@@ -175,6 +177,7 @@ def post_relation(
             other = service.create_external(
                 db,
                 ctx,
+                person,
                 body.new_person.first_name,
                 body.new_person.last_name,
                 contact_kind=body.new_person.contact_kind.value,
@@ -186,6 +189,8 @@ def post_relation(
         raise refuse(error) from error
     except RegisterPersonError as error:
         db.rollback()
+        if error.field is not None:
+            error.field = f"new_person.{error.field}"
         raise refuse_person(error) from error
     db.commit()
     return next(row for row in rows_out(db, person) if row.id == relation.id)

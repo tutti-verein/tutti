@@ -90,7 +90,7 @@ def test_invalid_order_is_422_and_changes_nothing(
     response = client.put(URL, headers=bearer(idp.token()), json={"modules": modules})
 
     assert response.status_code == 422
-    assert response.json()["detail"]
+    assert response.json()["detail"]["message"]
     assert me_modules(client, idp) == before
 
 

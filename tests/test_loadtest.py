@@ -13,6 +13,7 @@ import os
 import py_compile
 import re
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -65,7 +66,15 @@ from .factories import make_group
 
 ROOT = Path(__file__).resolve().parent.parent
 SMALL = SeedSize(
-    groups=2, members=3, score_sets=4, parts=3, setlists=2, entries=3, items=20, repertoire=4
+    groups=2,
+    members=3,
+    score_sets=4,
+    parts=3,
+    setlists=2,
+    entries=3,
+    items=20,
+    repertoire=4,
+    bookings=40,
 )
 
 
@@ -141,6 +150,7 @@ def test_seed_refuses_a_database_with_other_groups(db_session: Session, settings
 # defaults every group gets meetings with snapshots, shift plans and more, and twelve groups ran
 # past the timeout in the CI (#826).
 GROUP_SETTINGS_ONLY = {
+    "bookings": 0,
     "setlists": 0,
     "setlist_templates": 0,
     "entries": 0,
@@ -157,6 +167,8 @@ GROUP_SETTINGS_ONLY = {
     "shifts": 0,
     "full_day": 0,
     "pledges": 0,
+    "cash_registers": 0,
+    "drinks": 0,
     "reservations": 0,
     "linked_setlists": 0,
     "feedback": 0,
@@ -226,7 +238,7 @@ def test_locustfile_syncs_every_offline_part_of_the_app() -> None:
     """The app user pulls each changes endpoint the app keeps offline, the planning too (#451)."""
     text = (ROOT / "loadtest" / "locustfile.py").read_text()
 
-    for path in ("/changes", "/inventory/changes", "/organisation/changes"):
+    for path in ("/sync", "/inventory/sync", "/organisation/sync"):
         assert f'"/api/v1/g/[slug]{path}"' in text, path
 
 
@@ -405,6 +417,60 @@ def test_seed_command_refuses_too_few_members(tmp_path: Path) -> None:
         seed_main(["--out", str(tmp_path), "--members", "1"])
 
 
+# Amounts of the seed that can be changed on the command line
+SEED_OPTIONS = (
+    "groups",
+    "members",
+    "score_sets",
+    "parts",
+    "setlists",
+    "entries",
+    "items",
+    "repertoire",
+    "returns",
+    "reserved",
+    "stocks",
+    "projects",
+    "tasks",
+    "checklist_items",
+    "notes",
+    "contacts",
+    "documents",
+    "bookings",
+    "meetings",
+    "meeting_interval_days",
+)
+
+
+def test_seed_command_puts_every_amount_where_it_belongs(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each option changes its own amount and no other, without options the defaults apply."""
+    sizes: list[SeedSize] = []
+
+    def remember(db: Session, settings: Settings, size: SeedSize) -> dict:
+        """Keeps the size and stops the command, nothing is written.
+
+        :param db: Database session, unused.
+        :param settings: Unused.
+        :param size: What the command asks for.
+        :raises SeedError: Always.
+        """
+        sizes.append(size)
+        raise SeedError("stop")
+
+    monkeypatch.setattr("tutti.loadtest.seed.seed", remember)
+    monkeypatch.setattr("tutti.loadtest.seed.get_settings", lambda: settings)
+    out = ["--out", str(tmp_path)]
+
+    assert seed_main(out) == 1
+    assert sizes.pop() == SeedSize()
+
+    for number, name in enumerate(SEED_OPTIONS, 1001):
+        assert seed_main([*out, f"--{name.replace('_', '-')}", str(number)]) == 1
+        assert sizes.pop() == replace(SeedSize(), **{name: number})
+
+
 def test_overlay_mounts_resolve_from_the_project_directory() -> None:
     """Every relative bind mount of the overlay names a file that exists below the repo root.
 
@@ -424,7 +490,7 @@ def test_seed_gives_the_charts_purchases_repair_costs_and_due_days(
     db_session: Session, settings: Settings
 ) -> None:
     """The load-test seed has purchases, paid repairs and due days, the editor is on the board."""
-    size = SeedSize(groups=1, members=3, score_sets=30, parts=1, items=200)
+    size = SeedSize(groups=1, members=3, score_sets=30, parts=1, bookings=0, items=200)
     seed(db_session, settings, size)
     group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
     assert group is not None
@@ -481,7 +547,16 @@ def test_seed_without_reserved_items_lists_none(db_session: Session, settings: S
     data = seed(
         db_session,
         settings,
-        SeedSize(groups=1, members=2, score_sets=0, parts=1, items=20, repertoire=0, reserved=0),
+        SeedSize(
+            groups=1,
+            members=2,
+            score_sets=0,
+            parts=1,
+            bookings=0,
+            items=20,
+            repertoire=0,
+            reserved=0,
+        ),
     )
 
     assert data["groups"]["lastgruppe-000"]["reserved_items"] == []
@@ -492,7 +567,9 @@ def test_seed_without_stocks_lists_none(db_session: Session, settings: Settings)
     data = seed(
         db_session,
         settings,
-        SeedSize(groups=1, members=2, score_sets=0, parts=1, items=20, repertoire=0, stocks=0),
+        SeedSize(
+            groups=1, members=2, score_sets=0, parts=1, bookings=0, items=20, repertoire=0, stocks=0
+        ),
     )
 
     assert data["groups"]["lastgruppe-000"]["stock_items"] == []
@@ -506,7 +583,9 @@ def test_seed_leaves_the_onboarding_open_for_part_of_the_members(
     So the pages of the group check its steps under load, and "Meine Mappe" keeps its parts.
     """
     members = ONBOARDING_EVERY * 2
-    size = SeedSize(groups=1, members=members, score_sets=0, parts=1, items=0, repertoire=0)
+    size = SeedSize(
+        groups=1, members=members, score_sets=0, parts=1, bookings=0, items=0, repertoire=0
+    )
     seed(db_session, settings, size)
     group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
 
@@ -530,7 +609,14 @@ def test_seed_gives_a_share_of_the_members_their_own_start_page(
 ) -> None:
     """``custom_layouts`` decides how many memberships store a layout, in the stored form (#672)."""
     size = SeedSize(
-        groups=1, members=4, score_sets=0, parts=1, items=0, repertoire=0, custom_layouts=share
+        groups=1,
+        members=4,
+        score_sets=0,
+        parts=1,
+        bookings=0,
+        items=0,
+        repertoire=0,
+        custom_layouts=share,
     )
     seed(db_session, settings, size)
 
@@ -552,7 +638,15 @@ def test_seed_plans_projects_with_packages_tasks_and_milestones(
     from tutti.models import PlanningMilestone, PlanningPackage, PlanningTask
 
     size = SeedSize(
-        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=2, tasks=6
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        bookings=0,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=6,
     )
     data = seed(db_session, settings, size)
 
@@ -598,7 +692,15 @@ def test_seed_gives_every_member_open_tasks_and_part_of_the_tasks_notes(
     from tutti.modules.organisation.service import TASK_KIND
 
     size = SeedSize(
-        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=1, tasks=8
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        bookings=0,
+        items=0,
+        repertoire=0,
+        projects=1,
+        tasks=8,
     )
     seed(db_session, settings, size)
 
@@ -627,6 +729,7 @@ def test_seed_writes_two_checklists_per_project(db_session: Session, settings: S
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -667,6 +770,7 @@ def test_seed_writes_notes_documents_and_contacts_per_project(
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -706,6 +810,7 @@ def test_seed_writes_helpers_and_requests(db_session: Session, settings: Setting
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -743,6 +848,7 @@ def test_seed_writes_shift_plans(db_session: Session, settings: Settings) -> Non
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -783,6 +889,7 @@ def test_seed_writes_a_full_day_that_fits_one_a3_page(
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -844,6 +951,7 @@ def test_seed_writes_lists_to_bring(db_session: Session, settings: Settings) -> 
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -881,6 +989,7 @@ def test_seed_reserves_items_and_links_setlists(db_session: Session, settings: S
         members=2,
         score_sets=3,
         parts=1,
+        bookings=0,
         setlists=2,
         entries=2,
         items=10,
@@ -919,6 +1028,7 @@ def test_seed_saves_projects_as_templates(db_session: Session, settings: Setting
         members=2,
         score_sets=0,
         parts=1,
+        bookings=0,
         items=0,
         repertoire=0,
         projects=2,
@@ -949,7 +1059,15 @@ def test_seed_spreads_finished_tasks_over_the_months(
     from tutti.models import PlanningTask, TaskStatus
 
     size = SeedSize(
-        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=1, tasks=30
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        bookings=0,
+        items=0,
+        repertoire=0,
+        projects=1,
+        tasks=30,
     )
     seed(db_session, settings, size)
 
@@ -1123,3 +1241,43 @@ def test_locustfile_user_reads_relations_and_the_people_a_guardian_maintains() -
     assert '"unguarded": "true"' in text
     assert '"/api/v1/g/[slug]/register/people/[person_id]/relations"' in text
     assert '"/api/v1/g/[slug]/register/me/people"' in text
+
+
+def test_locustfile_board_user_opens_the_fee_runs() -> None:
+    """The Locust user of the board opens the runs, a draft with its preview and the charges."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert "\"/g/[slug]/register/fee-runs/[run_id] ({run['status']})\"" in text
+    assert '"/g/[slug]/register/fee-charges"' in text
+
+
+def test_seed_writes_cash_registers_and_drinks(db_session: Session, settings: Settings) -> None:
+    """Every project gets counted registers and drinks compared with them (#698, #1005)."""
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.drinks import view_of
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        bookings=0,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        helpers=0,
+        cash_registers=2,
+        drinks=5,
+        templates=0,
+    )
+    seed(db_session, settings, size)
+
+    projects = db_session.scalars(select(PlanningProject)).all()
+    assert len(projects) == 2
+    for project in projects:
+        view = view_of(db_session, project)
+        assert len(view.rows) == 5 and [len(each.items) for each in view.deliveries] == [5, 5, 5]
+        assert view.total is not None and view.total.actual == 2 * 1400
+        assert view.expected > 0 and not any(row.problem for row in view.rows)

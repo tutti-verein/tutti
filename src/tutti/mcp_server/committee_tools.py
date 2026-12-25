@@ -33,12 +33,14 @@ from pydantic import BaseModel, Field, ValidationError
 
 from tutti.clock import today
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import People, fold
 from tutti.modules.ausschuss.common import MAX_NAME, MAX_TEXT, CommitteeError, check_times
-from tutti.modules.ausschuss.decisions_api import CommitteeDecisionInput
+from tutti.modules.ausschuss.decisions_api import CommitteeDecisionInput, Votes
 from tutti.modules.ausschuss.meetings_api import CommitteeMeetingInput
 from tutti.modules.ausschuss.tasks_api import CommitteeTaskInput
 from tutti.modules.ausschuss.topics_api import CommitteeTopicInput
+from tutti.parts import short_number
 
 BASE = "/committee"
 # Entries a list tool returns when the assistant names no limit, and the most it may ask for
@@ -254,8 +256,8 @@ def meeting_view(
             "id": meeting["id"],
             "title": meeting["title"],
             "day": meeting["day"],
-            "starts_at": meeting["starts_at"],
-            "ends_at": meeting["ends_at"],
+            "start_time": meeting["start_time"],
+            "end_time": meeting["end_time"],
             "location": meeting["location"],
             "status": meeting["status"],
             "imported": meeting.get("imported") or None,
@@ -428,9 +430,9 @@ class DecisionDraft(BaseModel):
     item: str = Field(description="Number of the agenda item (as in get_meeting) or its UUID")
     text: str = Field(min_length=1, max_length=MAX_TEXT, description="The decision, short")
     result: Literal["accepted", "rejected"] = "accepted"
-    votes_yes: int | None = Field(None, ge=0)
-    votes_no: int | None = Field(None, ge=0)
-    votes_abstain: int | None = Field(None, ge=0)
+    votes_yes: Votes | None = Field(None, ge=0)
+    votes_no: Votes | None = Field(None, ge=0)
+    votes_abstain: Votes | None = Field(None, ge=0)
     amount: Decimal | None = Field(None, description="Euros, if the decision is about money")
     condition: str | None = Field(None, max_length=MAX_TEXT)
 
@@ -484,8 +486,9 @@ def find_item(items: list[dict[str, Any]], reference: str) -> dict[str, Any] | N
     :return: The item, ``None`` when none fits.
     """
     text = reference.strip().lstrip("#").rstrip(".").strip().lower()
-    if text.isdigit():
-        return next((item for item in items if item["number"] == int(text)), None)
+    number = short_number(text)
+    if number is not None:
+        return next((item for item in items if item["number"] == number), None)
     found = next((item for item in items if item["id"] == text), None)
     if found is not None:
         return found
@@ -740,7 +743,11 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         """
         found: list[dict[str, Any]] = []
         for status in ACTIVE_STATUSES:
-            found.extend(await read(ctx, group, "/tasks", {**params, "status": status}))
+            found.extend(
+                await read_all(
+                    lambda page: read(ctx, group, "/tasks", page), {**params, "status": status}
+                )
+            )
         return by_due_day(found)
 
     @server.tool(annotations=READ)
@@ -758,7 +765,9 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         ones (the latest first), each with day, place, status, number of agenda items and number of
         open tasks (taken-over minutes are marked `imported` and have none). Use the id with
         get_meeting. Confidential items are never delivered to assistants and are not counted."""
-        meetings = await read(ctx, group, "/meetings", {"year": year, "status": status})
+        meetings = await read_all(
+            lambda page: read(ctx, group, "/meetings", page), {"year": year, "status": status}
+        )
         counts: dict[str, int] = {}
         for task in await open_tasks(ctx, group, {}):
             counts[task["meeting_id"]] = counts.get(task["meeting_id"], 0) + 1
@@ -768,7 +777,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
                     "id": meeting["id"],
                     "title": meeting["title"],
                     "day": meeting["day"],
-                    "starts_at": meeting["starts_at"],
+                    "start_time": meeting["start_time"],
                     "location": meeting["location"],
                     "status": meeting["status"],
                     "imported": meeting.get("imported") or None,
@@ -790,8 +799,12 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         tasks without an item follow. Confidential items are never delivered to assistants."""
         base = f"/meetings/{meeting_id}"
         meeting = await read(ctx, group, base, missing=MEETING_MISSING)
-        decisions = await read(ctx, group, "/decisions", {"meeting": str(meeting_id)})
-        tasks = await read(ctx, group, "/tasks", {"meeting": str(meeting_id)})
+        decisions = await read_all(
+            lambda page: read(ctx, group, "/decisions", page), {"meeting_id": str(meeting_id)}
+        )
+        tasks = await read_all(
+            lambda page: read(ctx, group, "/tasks", page), {"meeting_id": str(meeting_id)}
+        )
         return meeting_view(meeting, decisions, tasks)
 
     @server.tool(annotations=READ)
@@ -811,19 +824,18 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         year: Annotated[
             int | None, Field(ge=1900, le=2200, description="Only meetings of this year")
         ] = None,
-        limit: Annotated[int, Field(ge=1, le=50, description="Hits to return")] = 10,
-        offset: Annotated[int, Field(ge=0, description="Hits to skip, for the next page")] = 0,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: Annotated[int, Field(ge=1, le=50, description="Hits to return")] = 10,
     ) -> dict[str, Any]:
         """Search everything the committee discussed: agenda items with preparation and result,
         decisions, tasks and topics, the best hits first. Each hit names kind, id, meeting and an
         excerpt with the found words in **. Answers "What did we decide about the new music
         stands?" together with list_decisions. Confidential items are never delivered to
         assistants and are not found."""
-        page = await read(
-            ctx, group, "/search", {"q": query, "year": year, "limit": limit, "offset": offset}
-        )
-        hits = [compact_hit(hit) for hit in page["hits"]]
-        return {"total": page["total"], "offset": offset, "count": len(hits), "hits": hits}
+        params = {"q": query, "year": year, "page": page, "per_page": per_page}
+        found = await read(ctx, group, "/search", params)
+        hits = [compact_hit(hit) for hit in found["items"]]
+        return {"total": found["total"], "page": page, "count": len(hits), "hits": hits}
 
     @server.tool(annotations=READ)
     async def list_committee_tasks(
@@ -851,7 +863,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         day, status, whether it is overdue and the meeting. By default only tasks still to do.
         Answers "What is still open from the last meeting?" (with meeting_id) and "What does Anna
         still have to do?" (with person). Confidential items are never delivered to assistants."""
-        params: dict[str, Any] = {"meeting": str(meeting_id) if meeting_id else None}
+        params: dict[str, Any] = {"meeting_id": str(meeting_id) if meeting_id else None}
         resolved = None
         if person is not None and person.strip():
             people = People(seat_candidates(await read(ctx, group, "/seats", {"current": True})))
@@ -859,16 +871,14 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             if resolved is None:
                 return unclear_name(people) or {}
             if resolved["membership_id"]:
-                params["person"] = resolved["membership_id"]
+                params["membership_id"] = resolved["membership_id"]
             else:
                 params["name"] = resolved["name"]
         if status == "active" and not overdue:
             tasks = await open_tasks(ctx, group, params)
         else:
-            tasks = await read(
-                ctx,
-                group,
-                "/tasks",
+            tasks = await read_all(
+                lambda page: read(ctx, group, "/tasks", page),
                 {
                     **params,
                     "overdue": overdue or None,
@@ -894,8 +904,8 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         rubric: Annotated[
             str | None, Field(description="Name of the rubric of the item, e.g. `Finanzen`")
         ] = None,
-        amount_min: Annotated[float | None, Field(description="Smallest amount in euros")] = None,
-        amount_max: Annotated[float | None, Field(description="Largest amount in euros")] = None,
+        amount_min: Annotated[Decimal | None, Field(description="Smallest amount in euros")] = None,
+        amount_max: Annotated[Decimal | None, Field(description="Largest amount in euros")] = None,
         meeting_id: Annotated[uuid.UUID | None, Field(description="Only this meeting")] = None,
         numbered: Annotated[
             bool, Field(description="Only decisions of closed minutes, which have a number")
@@ -911,12 +921,12 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             "year": year,
             "amount_min": amount_min,
             "amount_max": amount_max,
-            "meeting": str(meeting_id) if meeting_id else None,
+            "meeting_id": str(meeting_id) if meeting_id else None,
             "numbered": numbered or None,
         }
         if rubric:
-            params["rubric"] = await rubric_id_for(ctx, group, rubric)
-        decisions = await read(ctx, group, "/decisions", params)
+            params["rubric_id"] = await rubric_id_for(ctx, group, rubric)
+        decisions = await read_all(lambda page: read(ctx, group, "/decisions", page), params)
         listed = [compact_decision(decision) for decision in decisions[:limit]]
         return {"total": len(decisions), "count": len(listed), "decisions": listed}
 
@@ -935,10 +945,10 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         title: Annotated[
             str | None, Field(max_length=MAX_NAME, description="Default: title of the template")
         ] = None,
-        starts_at: Annotated[
+        start_time: Annotated[
             time | None, Field(description="`HH:MM`, on a quarter of an hour; default: template")
         ] = None,
-        ends_at: Annotated[
+        end_time: Annotated[
             time | None, Field(description="`HH:MM`, on a quarter of an hour; default: template")
         ] = None,
         location: Annotated[
@@ -1021,8 +1031,8 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             "day": day,
             "title": title,
             "template_id": chosen["id"] if chosen else None,
-            "starts_at": starts_at,
-            "ends_at": ends_at,
+            "start_time": start_time,
+            "end_time": end_time,
             "location": location,
             "chair_membership_id": chair_person["membership_id"] if chair_person else None,
             "chair_name": (chair_person["name"] or None)
@@ -1036,7 +1046,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         }
         try:
             checked = CommitteeMeetingInput.model_validate(body)
-            check_times(checked.starts_at or None, checked.ends_at or None)
+            check_times(checked.starts_at, checked.ends_at)
         except ValidationError as error:
             errors.append(f"Ungültige Angaben: {error}")
         except CommitteeError as error:
@@ -1045,7 +1055,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             errors.append("Bei imported den Titel aus dem Protokoll angeben (title).")
         if chosen is None and not title:
             errors.append("Es gibt keine Standardvorlage: bitte template oder title angeben.")
-        meetings = await read(ctx, group, "/meetings")
+        meetings = await read_all(lambda page: read(ctx, group, "/meetings", page))
         same_day = [
             entry
             for entry in meetings
@@ -1069,7 +1079,9 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
         last = earlier[-1] if earlier else None
         candidates = []
         for status in () if imported else ("requested", "deferred"):
-            candidates.extend(await read(ctx, group, "/topics", {"status": status, "limit": 500}))
+            candidates.extend(
+                await read_all(lambda page: read(ctx, group, "/topics", page), {"status": status})
+            )
         suggested = suggested_topics(candidates, day)
         if topic_ids is None:
             topics = suggested
@@ -1093,13 +1105,13 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
                     for item in flat_items(before)
                     if item["outcome"] == "open" and item["topic_id"] not in taken_topics
                 ]
-            open_tasks_before = await open_tasks(ctx, group, {"meeting": last["id"]})
+            open_tasks_before = await open_tasks(ctx, group, {"meeting_id": last["id"]})
         plan = {
             "template": chosen["name"] if chosen else None,
             "sections": [entry["rubric_name"] for entry in chosen["sections"]] if chosen else [],
             "day": day.isoformat(),
             "title": title or (chosen["title"] if chosen else None),
-            "starts_at": f"{starts_at:%H:%M}" if starts_at else (chosen or {}).get("starts_at"),
+            "start_time": f"{start_time:%H:%M}" if start_time else (chosen or {}).get("start_time"),
             "location": location or (chosen or {}).get("location"),
             "chair": chair_person["name"] if chair_person else None,
             "minutes_by": minutes_person["name"] if minutes_person else None,
@@ -1129,7 +1141,9 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
                 "note": "Nichts geschrieben. Zum Anlegen noch einmal mit dry_run=false aufrufen. "
                 + (IMPORT_NOTE if imported else PLAN_MEETING_NOTE),
             }
-        created = await send(ctx, group, "POST", "/meetings", checked.model_dump(mode="json"))
+        created = await send(
+            ctx, group, "POST", "/meetings", checked.model_dump(mode="json", by_alias=True)
+        )
         meeting_id = created["id"]
         failed: list[dict[str, str]] = []
         if topics:
@@ -1261,8 +1275,12 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             }
             items.append(virtual)
             items_plan.append(virtual)
-        known_decisions = await read(ctx, group, "/decisions", {"meeting": str(meeting_id)})
-        known_tasks = await read(ctx, group, "/tasks", {"meeting": str(meeting_id)})
+        known_decisions = await read_all(
+            lambda page: read(ctx, group, "/decisions", page), {"meeting_id": str(meeting_id)}
+        )
+        known_tasks = await read_all(
+            lambda page: read(ctx, group, "/tasks", page), {"meeting_id": str(meeting_id)}
+        )
         people = await line_up(ctx, group)
         errors: list[dict[str, Any]] = list(item_errors)
         results_plan: list[dict[str, Any]] = []
@@ -1349,7 +1367,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             item = locate("decision", draft.item, clip(draft.text, 60) or "")
             if item is None:
                 continue
-            body = draft.model_dump(mode="json", exclude={"item"})
+            body = draft.model_dump(mode="json", by_alias=True, exclude={"item"})
             try:
                 CommitteeDecisionInput.model_validate(body)
             except ValidationError as error:
@@ -1502,7 +1520,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             if done is not None:
                 written["results"].append({"item": entry["item"], "title": entry["title"]})
         for entry in decisions_plan:
-            body = {key: value for key, value in entry.items() if key not in ("item", "item_id")}
+            body = without(entry, "item", "item_id", "version")
             done = await attempt(
                 "decision",
                 clip(entry["text"], 60) or "",
@@ -1513,7 +1531,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
             if done is not None:
                 written["decisions"].append(compact_decision(done, with_meeting=False))
         for entry in tasks_plan:
-            body = {key: value for key, value in entry.items() if key not in ("item", "people")}
+            body = without(entry, "item", "people", "version")
             done = await attempt("task", entry["title"], "POST", "/tasks", body)
             if done is not None:
                 written["tasks"].append(compact_task(done))
@@ -1561,7 +1579,7 @@ def register_committee_tools(server: MCPServer, call: CallApi) -> None:
                 "wanted_for": wanted_for,
                 "confidential": confidential,
             }
-        ).model_dump(mode="json")
+        ).model_dump(mode="json", by_alias=True)
         try:
             topic = await send(ctx, group, "POST", "/topics", body)
         except ToolError as error:

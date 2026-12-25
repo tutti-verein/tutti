@@ -2,39 +2,40 @@
 """Information on the stored data of a person ("Auskunft", #724, part 3).
 
 Everything the club stores about one person of the card index: master data, contacts, the
-histories, honours, qualifications, relations, consents, custom fields, and what other modules
-hold that points at the person (loans, helper requests and shifts), plus the change history of
-the master sheet. Bank data and fees only come with ``mitglieder.beitraege``, and then the bank
-data only as the hint of the IBAN (the whole number is never put into a file). The result is a
-list of sections of rows, each row a list of (key, label, text); ``as_json`` and ``as_pages``
-turn it into the JSON file and into pages of the print design. The module decides nothing about
-rights: the routes check them and pass ``with_fees``.
+histories, honours, qualifications, relations, consents, custom fields, loans, and what the other
+modules hand over (``ModuleSpec.disclosure``), plus the change history of the master sheet. Bank
+data and fees only come with ``mitglieder.beitraege``, and then the bank data only as the hint of
+the IBAN (the whole number is never put into a file); who looked at them only with
+``mitglieder.protokoll``. The last section says what the file does not hold and why (#1067). The
+result is a list of sections of rows, each row a list of (key, label, text); ``as_json`` and
+``as_facts`` turn it into the JSON file and into pages of the print design. The routes check who
+may ask at all.
 """
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from tutti.disclosure import Missing, Section, not_allowed, parts_of_modules, row
 from tutti.i18n import _, format_day
+from tutti.loans.erasure import loans_of
 from tutti.models import (
     Group,
     Loan,
-    Membership,
     ObjectEvent,
-    PlanningPerson,
-    PlanningProject,
-    PlanningRequest,
-    PlanningShift,
-    PlanningShiftAssignment,
-    PlanningShiftDay,
     RegisterAccessLink,
+    RegisterBankAccess,
     RegisterBankAccount,
+    RegisterChangeNotice,
     RegisterConsent,
+    RegisterFeeCharge,
+    RegisterFeeDebit,
     RegisterFeeKind,
+    RegisterFeeRun,
     RegisterField,
     RegisterFieldValue,
     RegisterHonour,
@@ -46,50 +47,10 @@ from tutti.models import (
     RegisterTeacher,
     RegisterValue,
 )
+from tutti.modules.mitglieder.access import FEES, PROTOCOL
+from tutti.modules.mitglieder.elsewhere import subject_of
 from tutti.modules.mitglieder.history import PERSON_HISTORY_KIND, PERSON_KIND
 from tutti.modules.mitglieder.people import display_name, person_sheet
-
-Row = tuple[tuple[str, str, str], ...]
-
-
-@dataclass(frozen=True)
-class Section:
-    """One block of the information.
-
-    :param key: Stable key, the name in the JSON file.
-    :param title: German title for the pages.
-    :param rows: The entries; each is a tuple of (key, label, text).
-    """
-
-    key: str
-    title: str
-    rows: tuple[Row, ...]
-
-
-def _text(value: Any) -> str:
-    """Writes a stored value as text.
-
-    :param value: A date, time stamp, boolean, number or text.
-    :return: Text; empty for ``None``.
-    """
-    if value is None:
-        return ""
-    if isinstance(value, datetime):
-        return value.isoformat(timespec="minutes")
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, bool):
-        return _("ja") if value else _("nein")
-    return str(value)
-
-
-def _row(*items: tuple[str, str, Any]) -> Row:
-    """Builds a row and drops the empty items.
-
-    :param items: (key, label, value) triples.
-    :return: The row without the items that have no value.
-    """
-    return tuple((key, label, _text(value)) for key, label, value in items if _text(value))
 
 
 def _names(db: Session, model: Any, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
@@ -105,13 +66,13 @@ def _names(db: Session, model: Any, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]
     return {row.id: row.name for row in db.scalars(select(model).where(model.id.in_(ids)))}
 
 
-def _master(person: RegisterPerson) -> Row:
+def _master(person: RegisterPerson) -> tuple[tuple[str, str, str], ...]:
     """Lists the master data of a person.
 
     :param person: The person.
     :return: One row of everything stored in the record, the memo included.
     """
-    return _row(
+    return row(
         ("member_number", _("Mitgliedsnummer"), person.member_number),
         ("salutation", _("Anrede"), person.salutation),
         ("first_name", _("Vorname"), person.first_name),
@@ -136,17 +97,19 @@ def _master(person: RegisterPerson) -> Row:
 
 
 def collect(
-    db: Session, account_id: uuid.UUID, person_id: uuid.UUID, *, with_fees: bool
+    db: Session, group: Group, person_id: uuid.UUID, can: Callable[[str], bool]
 ) -> tuple[RegisterPerson, tuple[Section, ...]]:
     """Gathers everything stored about a person.
 
     :param db: Database session.
-    :param account_id: The club.
+    :param group: The group the member asks from; the person is looked for in its club.
     :param person_id: The person.
-    :param with_fees: Whether fees and the bank hint are included (``mitglieder.beitraege``).
-    :return: The person and the sections; empty sections are left out.
+    :param can: Tells whether the member has a permission in that group.
+    :return: The person and the sections; empty sections are left out, the last one names what is
+        missing.
     :raises RegisterPersonError: 404 for a person of another club.
     """
+    account_id = group.account_id
     sheet = person_sheet(db, account_id, person_id)
     person = sheet.person
     sections: list[Section] = [Section("master", _("Stammdaten"), (_master(person),))]
@@ -155,7 +118,7 @@ def collect(
             "contacts",
             _("Kontakte"),
             tuple(
-                _row(
+                row(
                     ("kind", _("Art"), c.kind),
                     ("scope", _("Bereich"), c.scope),
                     ("value", _("Wert"), c.value),
@@ -176,7 +139,7 @@ def collect(
                 key,
                 title,
                 tuple(
-                    _row(
+                    row(
                         ("name", _("Name"), r.name),
                         ("valid_from", _("Von"), r.valid_from),
                         ("valid_to", _("Bis"), r.valid_to),
@@ -191,7 +154,7 @@ def collect(
             "instruments",
             _("Instrumente"),
             tuple(
-                _row(
+                row(
                     ("name", _("Name"), i.name),
                     ("rank", _("Rang"), i.rank),
                     ("valid_from", _("Von"), i.valid_from),
@@ -202,9 +165,34 @@ def collect(
             ),
         )
     )
-    sections.extend(_register_sections(db, account_id, person, with_fees))
-    sections.extend(_other_modules(db, account_id, person))
+    sections.extend(_register_sections(db, account_id, person, can(FEES)))
+    sections.append(_change_notices(db, person))
+    missing: list[Missing] = []
+    if not can(FEES):
+        what = _("Beiträge, Bankdaten und Stundensatz als Ausbilder")
+        missing.append(Missing(what, not_allowed()))
+    if can(PROTOCOL):
+        sections.append(_bank_log(db, person))
+    else:
+        missing.append(Missing(_("Zugriffe auf die Bankdaten"), not_allowed()))
+    sections.append(_loans(db, account_id, person))
+    subject = subject_of(group, person, can)
+    for part in parts_of_modules(db, subject):
+        sections.extend(part.sections)
+        missing.extend(part.missing)
     sections.append(_history(db, person))
+    missing.append(
+        Missing(
+            _("Dateien: Foto und Nachweise"), _("Sie liegen auf dem Stammblatt zum Herunterladen.")
+        )
+    )
+    sections.append(
+        Section(
+            "missing",
+            _("Nicht enthalten"),
+            tuple(row(("what", _("Was"), m.what), ("why", _("Warum"), m.why)) for m in missing),
+        )
+    )
     return person, tuple(s for s in sections if s.rows)
 
 
@@ -229,7 +217,7 @@ def _register_sections(
             "honours",
             _("Ehrungen"),
             tuple(
-                _row(
+                row(
                     ("name", _("Ehrung"), names.get(h.honour_id, "")),
                     ("state", _("Stand"), h.state.value),
                     ("year", _("Jahr"), h.year),
@@ -252,7 +240,7 @@ def _register_sections(
             "qualifications",
             _("Qualifikationen"),
             tuple(
-                _row(
+                row(
                     ("name", _("Art"), kinds.get(q.kind_value_id, "")),
                     ("obtained_on", _("Erworben am"), q.obtained_on),
                     ("valid_to", _("Gültig bis"), q.valid_to),
@@ -270,7 +258,7 @@ def _register_sections(
                 "teacher",
                 _("Ausbilder-Angaben"),
                 (
-                    _row(
+                    row(
                         ("instruments", _("Instrumente"), teacher.instruments),
                         ("students", _("Schüler"), teacher.students),
                         ("weekly_hours", _("Wochenstunden"), teacher.weekly_hours),
@@ -311,7 +299,7 @@ def _register_sections(
             "relations",
             _("Beziehungen"),
             tuple(
-                _row(
+                row(
                     ("kind", _("Art"), relation_label(r)),
                     (
                         "other",
@@ -331,7 +319,7 @@ def _register_sections(
             "consents",
             _("Einwilligungen"),
             tuple(
-                _row(
+                row(
                     ("kind", _("Art"), c.kind.value),
                     ("granted", _("Erteilt"), c.granted),
                     ("changed_at", _("Geändert am"), c.changed_at),
@@ -348,7 +336,7 @@ def _register_sections(
             "access_links",
             _("Zugangslinks"),
             tuple(
-                _row(
+                row(
                     ("created_at", _("Erstellt am"), link.created_at),
                     ("expires_at", _("Gültig bis"), link.expires_at),
                     ("used_at", _("Benutzt am"), link.used_at),
@@ -367,7 +355,7 @@ def _register_sections(
             "custom_fields",
             _("Eigene Felder"),
             tuple(
-                _row(("name", _("Feld"), fields.get(v.field_id, "")), ("value", _("Wert"), v.value))
+                row(("name", _("Feld"), fields.get(v.field_id, "")), ("value", _("Wert"), v.value))
                 for v in values
             ),
         )
@@ -382,7 +370,7 @@ def _register_sections(
                 "fees",
                 _("Beiträge"),
                 tuple(
-                    _row(
+                    row(
                         ("name", _("Beitragsart"), fee_names.get(f.fee_kind_id, "")),
                         ("valid_from", _("Von"), f.valid_from),
                         ("valid_to", _("Bis"), f.valid_to),
@@ -394,6 +382,7 @@ def _register_sections(
                 ),
             )
         )
+        out.extend(_fee_account(db, person))
         bank = db.get(RegisterBankAccount, person.id)
         if bank is not None:
             out.append(
@@ -401,7 +390,7 @@ def _register_sections(
                     "bank",
                     _("Bankdaten"),
                     (
-                        _row(
+                        row(
                             ("payment_method", _("Zahlungsart"), bank.payment_method.value),
                             ("iban", _("IBAN (gekürzt)"), bank.iban_hint),
                             ("holder_name", _("Kontoinhaber"), bank.holder_name),
@@ -410,6 +399,16 @@ def _register_sections(
                             ("bic", _("BIC"), bank.bic),
                             ("mandate_first_used", _("Erste Lastschrift"), bank.mandate_first_used),
                             ("mandate_last_used", _("Letzte Lastschrift"), bank.mandate_last_used),
+                            (
+                                "last_mandate_reference",
+                                _("Letztes Mandat, Referenz"),
+                                bank.last_mandate_reference,
+                            ),
+                            (
+                                "last_mandate_date",
+                                _("Letztes Mandat vom"),
+                                bank.last_mandate_date,
+                            ),
                         ),
                     ),
                 )
@@ -417,124 +416,167 @@ def _register_sections(
     return out
 
 
-def _other_modules(db: Session, account_id: uuid.UUID, person: RegisterPerson) -> list[Section]:
-    """Gathers what other modules hold that points at the person.
+def _fee_account(db: Session, person: RegisterPerson) -> tuple[Section, Section]:
+    """Gathers what the person was charged and what was debited from them.
+
+    Whoever else pays for the person or is paid for is only named as the one the fee is for; that
+    somebody else pays is said without the name, and so is that a fee was waived for them, because
+    the reason may be about them.
+
+    :param db: Database session.
+    :param person: The person.
+    :return: The charges and the direct debits, the latest first.
+    """
+    charge, debit = RegisterFeeCharge, RegisterFeeDebit
+    charges = db.scalars(
+        select(charge)
+        .where(or_(charge.payer_person_id == person.id, charge.person_id == person.id))
+        .order_by(charge.due_on.desc(), charge.id)
+    )
+    debits = db.scalars(
+        select(debit)
+        .join(RegisterFeeRun, RegisterFeeRun.id == debit.run_id)
+        .where(debit.payer_person_id == person.id)
+        .order_by(RegisterFeeRun.collect_on.desc(), debit.id)
+    ).all()
+    runs = {
+        run.id: run
+        for run in db.scalars(
+            select(RegisterFeeRun).where(RegisterFeeRun.id.in_({each.run_id for each in debits}))
+        )
+    }
+    return (
+        Section(
+            "fee_charges",
+            _("Beitragsforderungen"),
+            tuple(
+                row(
+                    ("name", _("Beitragsart"), each.title),
+                    ("person", _("Für"), each.person_name),
+                    ("period_from", _("Von"), each.period_from),
+                    ("period_to", _("Bis"), each.period_to),
+                    ("due_on", _("Fällig am"), each.due_on),
+                    ("amount", _("Betrag"), each.amount),
+                    ("paid_on", _("Bezahlt am"), each.paid_on),
+                    ("paid_via", _("Zahlungsart"), each.paid_via.value if each.paid_via else ""),
+                    ("waived_on", _("Erlassen am"), each.waived_on),
+                    (
+                        "waive_reason",
+                        _("Grund des Erlasses"),
+                        each.waive_reason if each.payer_person_id == person.id else "",
+                    ),
+                    (
+                        "other_payer",
+                        _("Zahlt jemand anderes"),
+                        True if each.payer_person_id != person.id else None,
+                    ),
+                )
+                for each in charges
+            ),
+        ),
+        Section(
+            "fee_debits",
+            _("Lastschriften"),
+            tuple(
+                row(
+                    ("collect_on", _("Eingezogen am"), runs[each.run_id].collect_on),
+                    ("cancelled", _("Zurückgenommen am"), runs[each.run_id].cancelled_at),
+                    ("amount", _("Betrag"), each.amount),
+                    ("purpose", _("Verwendungszweck"), each.purpose),
+                    ("holder_name", _("Kontoinhaber"), each.holder_name),
+                    ("mandate_reference", _("Mandatsreferenz"), each.mandate_reference),
+                    ("returned_on", _("Rücklastschrift am"), each.returned_on),
+                    ("return_reason", _("Grund"), each.return_reason),
+                    ("return_fee", _("Gebühr der Bank"), each.return_fee),
+                )
+                for each in debits
+            ),
+        ),
+    )
+
+
+def _loans(db: Session, account_id: uuid.UUID, person: RegisterPerson) -> Section:
+    """Gathers what the person borrowed from the groups of the club.
 
     :param db: Database session.
     :param account_id: The club; only its groups are looked at.
     :param person: The person.
-    :return: Sections for loans, helper requests and shifts.
+    :return: The loans, the latest first.
     """
     groups = {g.id: g.name for g in db.scalars(select(Group).where(Group.account_id == account_id))}
-    who = [Loan.recipient_register_person_id == person.id]
-    if person.user_id is not None:
-        who.append(
-            Loan.recipient_membership_id.in_(
-                select(Membership.id).where(Membership.user_id == person.user_id)
-            )
-        )
     loans = db.scalars(
-        select(Loan).where(Loan.group_id.in_(groups), or_(*who)).order_by(Loan.issued_on.desc())
+        select(Loan)
+        .where(loans_of(account_id, person.id, person.user_id))
+        .order_by(Loan.issued_on.desc())
     ).all()
-    out = [
-        Section(
-            "loans",
-            _("Ausleihen"),
-            tuple(
-                _row(
-                    ("group", _("Gruppe"), groups.get(loan.group_id, "")),
-                    ("object", _("Gegenstand"), loan.kind),
-                    ("issued_on", _("Ausgegeben am"), loan.issued_on),
-                    ("due_on", _("Fällig am"), loan.due_on),
-                    ("returned_on", _("Zurück am"), loan.returned_on),
-                    ("quantity", _("Menge"), loan.quantity),
-                    ("recipient_contact", _("Kontakt"), loan.recipient_contact),
-                    ("note", _("Notiz"), loan.note),
-                    ("confirmed_at", _("Empfang bestätigt am"), loan.confirmed_at),
-                    ("confirmed_terms", _("Bestätigte Bedingungen"), loan.confirmed_terms),
-                )
-                for loan in loans
-            ),
-        )
-    ]
-    helpers = db.scalars(
-        select(PlanningPerson).where(
-            PlanningPerson.register_person_id == person.id, PlanningPerson.group_id.in_(groups)
-        )
-    ).all()
-    helper_ids = {h.id for h in helpers}
-    if not helper_ids:
-        return out
-    out.append(
-        Section(
-            "helpers",
-            _("Helferkartei"),
-            tuple(
-                _row(
-                    ("group", _("Gruppe"), groups.get(h.group_id, "")),
-                    ("phone", _("Telefon"), h.phone),
-                    ("email", _("E-Mail"), h.email),
-                    ("circle", _("Kreis"), h.circle),
-                    ("affiliation", _("Herkunft"), h.affiliation),
-                    ("note", _("Notiz"), h.note),
-                )
-                for h in helpers
-            ),
-        )
+    return Section(
+        "loans",
+        _("Ausleihen"),
+        tuple(
+            row(
+                ("group", _("Gruppe"), groups.get(loan.group_id, "")),
+                ("object", _("Gegenstand"), loan.kind),
+                ("issued_on", _("Ausgegeben am"), loan.issued_on),
+                ("due_on", _("Fällig am"), loan.due_on),
+                ("returned_on", _("Zurück am"), loan.returned_on),
+                ("quantity", _("Menge"), loan.quantity),
+                ("recipient_contact", _("Kontakt"), loan.recipient_contact),
+                ("note", _("Notiz"), loan.note),
+                ("confirmed_at", _("Empfang bestätigt am"), loan.confirmed_at),
+                ("confirmed_terms", _("Bestätigte Bedingungen"), loan.confirmed_terms),
+            )
+            for loan in loans
+        ),
     )
-    requests = db.execute(
-        select(PlanningRequest, PlanningProject.name)
-        .join(PlanningProject, PlanningProject.id == PlanningRequest.project_id)
-        .where(PlanningRequest.person_id.in_(helper_ids), PlanningRequest.group_id.in_(groups))
-        .order_by(PlanningRequest.created_at)
+
+
+def _change_notices(db: Session, person: RegisterPerson) -> Section:
+    """Lists the notes that the person changed a part of their own sheet.
+
+    :param db: Database session.
+    :param person: The person.
+    :return: One entry per note, without values: the note holds none.
+    """
+    notices = db.scalars(
+        select(RegisterChangeNotice)
+        .where(RegisterChangeNotice.person_id == person.id)
+        .order_by(RegisterChangeNotice.changed_at)
     ).all()
-    out.append(
-        Section(
-            "helper_requests",
-            _("Helferanfragen"),
-            tuple(
-                _row(
-                    ("project", _("Projekt"), name),
-                    ("status", _("Antwort"), request.status.value),
-                    ("requested_on", _("Angefragt am"), request.requested_on),
-                    ("note", _("Notiz"), request.note),
-                    ("shifts", _("Schichten"), request.shifts),
-                    ("wishes", _("Wünsche"), request.wishes),
-                )
-                for request, name in requests
-            ),
-        )
+    return Section(
+        "change_notices",
+        _("Hinweise auf eigene Änderungen"),
+        tuple(
+            row(
+                ("part", _("Teil"), notice.part.value),
+                ("changed_at", _("Geändert am"), notice.changed_at),
+                ("done_at", _("Erledigt am"), notice.done_at),
+            )
+            for notice in notices
+        ),
     )
-    shifts = db.execute(
-        select(PlanningShiftAssignment, PlanningShift, PlanningShiftDay, PlanningProject.name)
-        .join(PlanningShift, PlanningShift.id == PlanningShiftAssignment.shift_id)
-        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
-        .join(PlanningProject, PlanningProject.id == PlanningShift.project_id)
-        .where(PlanningShiftAssignment.person_id.in_(helper_ids))
-        .order_by(PlanningShiftDay.day, PlanningShift.starts_at)
+
+
+def _bank_log(db: Session, person: RegisterPerson) -> Section:
+    """Lists when somebody looked at the bank data of the person.
+
+    Who it was stays out: that is data about somebody else, and the club decides whether to tell.
+
+    :param db: Database session.
+    :param person: The person.
+    :return: Time and action of every access.
+    """
+    looks = db.scalars(
+        select(RegisterBankAccess)
+        .where(RegisterBankAccess.person_id == person.id)
+        .order_by(RegisterBankAccess.at)
     ).all()
-    out.append(
-        Section(
-            "helper_shifts",
-            _("Helfereinsätze"),
-            tuple(
-                _row(
-                    ("project", _("Projekt"), name),
-                    ("day", _("Tag"), day.day),
-                    ("starts_at", _("Beginn"), shift.starts_at.strftime("%H:%M")),
-                    ("label", _("Schicht"), shift.label),
-                    (
-                        "ends_at",
-                        _("Ende"),
-                        shift.ends_at.strftime("%H:%M") if shift.ends_at else "",
-                    ),
-                    ("tentative", _("Vorläufig"), assignment.tentative),
-                )
-                for assignment, shift, day, name in shifts
-            ),
-        )
+    return Section(
+        "bank_access",
+        _("Zugriffe auf die Bankdaten"),
+        tuple(
+            row(("at", _("Zeit"), look.at), ("action", _("Vorgang"), look.action)) for look in looks
+        ),
     )
-    return out
 
 
 def _history(db: Session, person: RegisterPerson) -> Section:
@@ -553,7 +595,7 @@ def _history(db: Session, person: RegisterPerson) -> Section:
         "history",
         _("Verlauf der Änderungen"),
         tuple(
-            _row(
+            row(
                 ("at", _("Zeit"), event.occurred_at),
                 ("event", _("Ereignis"), PERSON_HISTORY_KIND.event_label(event.event)),
                 ("by", _("Von"), event.actor_name),
@@ -614,15 +656,15 @@ def as_facts(sections: tuple[Section, ...]) -> tuple[tuple[str, tuple[tuple[str,
     out = []
     for section in sections:
         facts: list[tuple[str, str]] = []
-        for number, row in enumerate(section.rows, start=1):
+        for number, entry in enumerate(section.rows, start=1):
             if len(section.rows) > 1:
                 facts.append(
                     (
                         f"{number}.",
-                        " · ".join(f"{label}: {_shown(text)}" for _k, label, text in row),
+                        " · ".join(f"{label}: {_shown(text)}" for _k, label, text in entry),
                     )
                 )
             else:
-                facts.extend((label, _shown(text)) for _k, label, text in row)
+                facts.extend((label, _shown(text)) for _k, label, text in entry)
         out.append((section.title, tuple(facts)))
     return tuple(out)

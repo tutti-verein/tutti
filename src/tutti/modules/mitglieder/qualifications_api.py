@@ -18,10 +18,14 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.answers import UPLOADED, file_answer
+from tutti.api.errors import refusal
+from tutti.api.models import BlankText, OptionalText, RequestModel, ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.models import RegisterPerson, RegisterTeacher
 from tutti.modules.mitglieder import qualifications as service
@@ -40,13 +44,15 @@ teacher_router = APIRouter(
 )
 
 
-class QualificationOut(BaseModel):
+class QualificationOut(ResponseModel):
     """A qualification of a person."""
 
     id: uuid.UUID
     kind_value_id: uuid.UUID = Field(description="Entry of the list `qualification` of the club")
     name: str = Field(description="Name of that entry")
-    obtained_on: date = Field(description="Day it was earned, or checked for a certificate")
+    obtained_on: date | None = Field(
+        description="Day it was earned, or checked for a certificate; `null` when nobody knows it"
+    )
     valid_to: date | None = Field(description="Last day it counts, `null` when it never expires")
     state: service.QualificationState = Field(
         description="`valid`, `expiring` (ends within 60 days), `expired` or `superseded` "
@@ -55,27 +61,29 @@ class QualificationOut(BaseModel):
     days_left: int | None = Field(
         description="Days until `valid_to`, negative when over, `null` without an end"
     )
-    remark: str
+    remark: OptionalText
     has_proof: bool
-    proof_name: str = Field(description="Name of the uploaded proof, empty without")
+    proof_name: OptionalText = Field(description="Name of the uploaded proof, `null` without")
     created_at: datetime
 
 
-class QualificationIn(BaseModel):
+class QualificationIn(RequestModel):
     """A qualification entered for a person."""
 
     kind_value_id: uuid.UUID = Field(description="Id of an entry of the list `qualification`")
-    obtained_on: date = Field(description="Not in the future (`422`)")
+    obtained_on: date | None = Field(
+        description="Not in the future (`422`); required, `null` when nobody knows the day"
+    )
     valid_to: date | None = Field(None, description="Not before `obtained_on` (`422`)")
     remark: str | None = Field(None, max_length=service.MAX_REMARK)
 
 
-class QualificationPatch(BaseModel):
+class QualificationPatch(RequestModel):
     """Changes of a qualification of a person; fields left out stay."""
 
-    obtained_on: date | None = None
+    obtained_on: date | None = Field(None, description="`null` when nobody knows the day")
     valid_to: date | None = Field(None, description="`null` removes the end")
-    remark: str | None = Field(None, max_length=service.MAX_REMARK)
+    remark: BlankText = Field(None, max_length=service.MAX_REMARK)
 
 
 class QualificationRowOut(QualificationOut):
@@ -86,11 +94,15 @@ class QualificationRowOut(QualificationOut):
     member_number: str
 
 
-class TeacherOut(BaseModel):
+class QualificationPage(PageOut[QualificationRowOut]):
+    """One page of the qualifications of the club."""
+
+
+class TeacherOut(ResponseModel):
     """The teacher data of a person; every field is empty when nothing is kept."""
 
     exists: bool = Field(description="`false` when no teacher data is kept for the person")
-    instruments: str = Field(description="Instruments taught, free text")
+    instruments: OptionalText = Field(description="Instruments taught, free text")
     students: int | None = Field(description="Number of students, `null` when not stated")
     weekly_hours: Decimal | None = Field(description="Hours per week, `null` when not stated")
     hourly_rate: Decimal | None = Field(
@@ -100,13 +112,13 @@ class TeacherOut(BaseModel):
     hourly_rate_visible: bool = Field(
         description="Whether the member may see and change the hourly rate"
     )
-    remark: str
+    remark: OptionalText
 
 
-class TeacherPatch(BaseModel):
+class TeacherPatch(RequestModel):
     """Changes of the teacher data; fields left out stay, `null` clears a number."""
 
-    instruments: str | None = Field(None, max_length=service.MAX_INSTRUMENTS)
+    instruments: BlankText = Field(None, max_length=service.MAX_INSTRUMENTS)
     students: int | None = Field(None, ge=0, le=service.MAX_STUDENTS)
     weekly_hours: Decimal | None = Field(
         None, ge=0, le=service.MAX_WEEKLY_HOURS, decimal_places=2, description="At most 168"
@@ -118,7 +130,7 @@ class TeacherPatch(BaseModel):
         decimal_places=2,
         description="Only with `mitglieder.beitraege` (`403` without)",
     )
-    remark: str | None = Field(None, max_length=service.MAX_REMARK)
+    remark: BlankText = Field(None, max_length=service.MAX_REMARK)
 
 
 def refuse(error: service.RegisterQualificationError | RegisterPersonError) -> HTTPException:
@@ -127,7 +139,7 @@ def refuse(error: service.RegisterQualificationError | RegisterPersonError) -> H
     :param error: The error of a service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def entry_out(
@@ -208,10 +220,11 @@ def get_person(ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID) -> Regi
 # ---- overview of the club -----------------------------------------------------------------
 
 
-@router.get("", response_model=list[QualificationRowOut])
+@router.get("")
 def get_overview(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     kind_value_id: Annotated[uuid.UUID | None, Query(description="Only this qualification")] = None,
     state: Annotated[
         service.QualificationState | None,
@@ -224,11 +237,12 @@ def get_overview(
         str | None,
         Query(max_length=100, description="Part of the name or member number, ignoring case"),
     ] = None,
-) -> list[QualificationRowOut]:
+) -> QualificationPage:
     """Lists the qualifications of the whole club, the ones ending soonest first.
 
     :param ctx: Group context; the registry has checked the module switch and the read right.
     :param db: Database session.
+    :param paging: Wanted page.
     :param kind_value_id: Only this qualification.
     :param state: Only entries in this state.
     :param q: Part of the name or the member number.
@@ -242,17 +256,19 @@ def get_overview(
         except service.RegisterQualificationError as error:
             raise refuse(error) from error
     rows = service.list_qualifications(db, account_id, kind_id=kind_value_id, state=state, search=q)
-    return [
-        QualificationRowOut(
-            **entry_out(
-                service.QualificationEntry(row.entry, row.kind), row.state, row.days_left
-            ).model_dump(),
-            person_id=row.person.id,
-            person_name=service.display_name(row.person),
-            member_number=row.person.member_number,
+    return QualificationPage(
+        **paging.cut(
+            rows,
+            lambda row: QualificationRowOut(
+                **entry_out(
+                    service.QualificationEntry(row.entry, row.kind), row.state, row.days_left
+                ).model_dump(),
+                person_id=row.person.id,
+                person_name=service.display_name(row.person),
+                member_number=row.person.member_number,
+            ),
         )
-        for row in rows
-    ]
+    )
 
 
 # ---- qualifications of a person -----------------------------------------------------------
@@ -370,7 +386,7 @@ def delete_person_qualification(
 @person_router.get(
     "/{qualification_entry_id}/proof",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}, "image/*": {}}}},
+    responses=file_answer(UPLOADED, ranges=True),
 )
 def get_proof(
     request: Request,

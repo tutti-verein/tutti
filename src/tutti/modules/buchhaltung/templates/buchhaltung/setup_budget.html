@@ -1,0 +1,136 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Plan of a fiscal year by cost center (#701; budget_page in budget_setup_routes.py). Receives ``years`` (newest first),
+   ``budget`` (budget.Budget, None without a year), ``sides``, ``side_of_line`` (side of a plan), ``groups`` and ``ledgers`` (what can be planned, by side)
+   and ``centers`` (cost centers in use). One dialog serves every row (dialog-fill.js). #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block admin_title %}{{ _("Budget planen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script><script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+{% set year = budget.year if budget else none %}
+{% set can_plan = can_edit and budget and budget.editable %}
+{% set can_take = can_plan and budget.previous %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Budget planen") }}</h1>
+    <p>{{ _("Was der Verein in einem Geschäftsjahr einnehmen und ausgeben will, je Kostenstelle. Geplant wird für ein Konto oder für eine ganze Kontengruppe.") }}</p>
+  </div>
+  {% if budget %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/accounting/reports/budget?year={{ year.id }}"><i class="bi bi-bar-chart-line" aria-hidden="true"></i> {{ _("Plan und Ist") }}</a>
+    {% if can_take and budget.centers %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#take-modal"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> {{ _("Aus dem Vorjahr") }}</button>{% endif %}
+    {% if can_plan %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#plan-modal" data-action="{{ base }}/fiscal-years/{{ year.id }}/budget" data-heading="{{ _("Planwert anlegen") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Planwert anlegen") }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if not budget %}
+<div class="nw-empty">
+  <i class="bi bi-calendar-range" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Geschäftsjahre.") }}</strong>
+  <p>{{ _("Ein Budget gehört zu einem Geschäftsjahr.") }}</p>
+  <a class="btn btn-outline-secondary" href="{{ base }}/fiscal-years">{{ _("Zu den Geschäftsjahren") }}</a>
+</div>
+{% else %}
+<form class="nw-filters mb-3" method="get" action="{{ base }}/budget" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-8 col-md-4">
+      <label class="form-label" for="budget-year">{{ _("Geschäftsjahr") }}</label>
+      <select class="form-select" id="budget-year" name="year">{% for row in years %}<option value="{{ row.id }}"{% if row.id == year.id %} selected{% endif %}>{{ row.name }}{% if row.status.value != "open" %} ({{ labels.YEAR_STATUSES[row.status] }}){% endif %}</option>{% endfor %}</select>
+    </div>
+    <div class="col-4 col-md-auto"><button class="btn btn-outline-secondary" type="submit" data-list-filter-button><span data-list-filter-clean>{{ _("Anzeigen") }}</span><span data-list-filter-dirty hidden>{{ _("Anzeigen") }}</span></button></div>
+  </div>
+</form>
+{% if not budget.editable %}<p class="nw-muted"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Das Geschäftsjahr %(name)s ist abgeschlossen, sein Budget bleibt.", name=year.name) }}</p>{% endif %}
+{% if budget.centers %}
+<dl class="nw-facts nw-facts-compact">
+  <div><dt>{{ _("Geplante Einnahmen") }}</dt><dd class="text-nowrap">{{ budget.income|money_grouped }}</dd></div>
+  <div><dt>{{ _("Geplante Ausgaben") }}</dt><dd class="text-nowrap">{{ budget.expenses|money_grouped }}</dd></div>
+  <div><dt>{{ _("Differenz") }}</dt><dd class="text-nowrap">{{ (budget.income - budget.expenses)|money_grouped }}</dd></div>
+</dl>
+{% for plan in budget.centers %}
+{% set place = plan.center.id if plan.center else "none" %}
+<section class="nw-section" aria-labelledby="plan-{{ place }}">
+  <div class="nw-section-head">
+    <h2 id="plan-{{ place }}">{{ plan.center.name if plan.center else _("Ohne Kostenstelle") }}</h2>
+    {% if can_plan and not (plan.center and plan.center.archived) %}<button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#plan-modal" data-action="{{ base }}/fiscal-years/{{ year.id }}/budget" data-heading="{{ _("Planwert anlegen") }}" data-values="{{ {'cost_center_id': plan.center.id|string if plan.center else ''}|tojson|forceescape }}" aria-label="{{ _("Planwert für %(name)s anlegen", name=plan.center.name if plan.center else _("Ohne Kostenstelle")) }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Planwert") }}</button>{% endif %}
+  </div>
+  <ul class="nw-list">
+    {% for side in sides %}
+    {% set lines = [] %}
+    {% for line in plan.lines %}{% if side_of_line(line) == side %}{% set _x = lines.append(line) %}{% endif %}{% endfor %}
+    {% for line in lines %}
+    {% set named = line.ledger_account.number ~ " " ~ line.ledger_account.name if line.ledger_account else line.ledger_group.name %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <span class="nw-inline-strong">{{ named }}</span>
+        {% if line.ledger_group %}<span class="nw-badge ms-1">{{ _("Gruppe") }}</span>{% endif %}
+        {% if line.note %}<small class="d-block nw-muted">{{ line.note }}</small>{% endif %}
+      </div>
+      <span class="nw-num nw-amount">{{ line.amount|money_grouped }}</span>
+      {% if can_plan %}
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#plan-modal" data-action="{{ base }}/budget-lines/{{ line.id }}" data-heading="{{ _("Planwert bearbeiten") }}" data-values="{{ {'target': 'ledger:' ~ line.ledger_account_id if line.ledger_account_id else 'group:' ~ line.ledger_group_id, 'cost_center_id': line.cost_center_id|string if line.cost_center_id else '', 'amount': ('%.2f'|format(line.amount)).replace('.', ','), 'note': line.note}|tojson|forceescape }}" aria-label="{{ _("%(name)s bearbeiten", name=named) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#plan-delete-modal" data-action="{{ base }}/budget-lines/{{ line.id }}/delete" data-texts="{{ {'name': named}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=named) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+    {% if lines %}<li class="nw-row fw-semibold"><span class="nw-grow">{{ labels.SIDES[side] }}</span><span class="nw-num nw-amount">{{ (plan.income if side.value == "in" else plan.expenses)|money_grouped }}</span></li>{% endif %}
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-bullseye" aria-hidden="true"></i>
+  <strong>{{ _("Für %(name)s ist noch nichts geplant.", name=year.name) }}</strong>
+  <p>{% if can_take %}{{ _("Beginne mit den Werten des Vorjahres und passe sie an, oder lege die Planwerte einzeln an.") }}{% else %}{{ _("Lege für die wichtigsten Konten fest, wie viel ihr einnehmen und ausgeben wollt.") }}{% endif %}</p>
+  {% if can_take %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#take-modal"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> {{ _("Aus dem Vorjahr übernehmen") }}</button>{% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% if can_plan %}
+{% call dialog("plan-modal", _("Planwert anlegen"), _("Speichern"), fill=true) %}
+<label class="form-label" for="plan-target">{{ _("Kontengruppe oder Konto") }}</label>
+<select class="form-select" id="plan-target" name="target" required aria-describedby="plan-target-help">
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for side in sides %}
+  {% if groups[side] %}<optgroup label="{{ _("%(side)s: Gruppen", side=labels.SIDES[side]) }}">{% for row in groups[side] %}<option value="group:{{ row.id }}">{{ row.name }}</option>{% endfor %}</optgroup>{% endif %}
+  {% if ledgers[side] %}<optgroup label="{{ _("%(side)s: einzelne Konten", side=labels.SIDES[side]) }}">{% for row in ledgers[side] %}<option value="ledger:{{ row.id }}">{{ row.number }} {{ row.name }}</option>{% endfor %}</optgroup>{% endif %}
+  {% endfor %}
+  {# Archived accounts are not offered, but a plan that names one keeps it #}
+  {% set offered = (ledgers[sides[0]] + ledgers[sides[1]])|map(attribute="id")|list %}
+  {% set old = [] %}
+  {% for plan in budget.centers %}{% for line in plan.lines %}{% if line.ledger_account and line.ledger_account_id not in offered and line.ledger_account not in old %}{% set _x = old.append(line.ledger_account) %}{% endif %}{% endfor %}{% endfor %}
+  {% if old %}<optgroup label="{{ _("Archiviert") }}">{% for row in old %}<option value="ledger:{{ row.id }}">{{ row.number }} {{ row.name }}</option>{% endfor %}</optgroup>{% endif %}
+</select>
+<div class="form-text" id="plan-target-help">{{ _("Hat ein Konto der Gruppe einen eigenen Planwert, zählen seine Buchungen dort und nicht bei der Gruppe.") }}</div>
+<label class="form-label mt-3" for="plan-center">{{ _("Kostenstelle") }}</label>
+<select class="form-select" id="plan-center" name="cost_center_id">
+  <option value="">{{ _("Ohne Kostenstelle") }}</option>
+  {% for row in centers %}<option value="{{ row.id }}">{{ row.name }}</option>{% endfor %}
+  {% for plan in budget.centers if plan.center and plan.center.archived %}<option value="{{ plan.center.id }}">{{ plan.center.name }} ({{ _("archiviert") }})</option>{% endfor %}
+</select>
+<label class="form-label mt-3" for="plan-amount">{{ _("Betrag für das ganze Jahr") }}</label>
+<div class="input-group">
+  <input class="form-control" id="plan-amount" name="amount" inputmode="decimal" maxlength="20" autocomplete="off" required>
+  <span class="input-group-text">€</span>
+</div>
+<label class="form-label mt-3" for="plan-note">{{ _("Notiz (optional)") }}</label>
+<input class="form-control" id="plan-note" name="note" maxlength="200" autocomplete="off">
+{% endcall %}
+{% call dialog("plan-delete-modal", _("Planwert löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diesen Planwert wirklich löschen?") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% if can_take %}
+{% call dialog("take-modal", _("Aus %(name)s übernehmen", name=budget.previous.name), _("Übernehmen"), action=base ~ "/fiscal-years/" ~ year.id ~ "/budget/take-over") %}
+<fieldset>
+  <legend class="form-label fs-6">{{ _("Womit soll das Budget %(name)s beginnen?", name=year.name) }}</legend>
+  <div class="form-check"><input class="form-check-input" type="radio" name="source" value="plan" id="take-plan" checked><label class="form-check-label" for="take-plan">{{ _("Mit den Planwerten von %(name)s", name=budget.previous.name) }}</label></div>
+  <div class="form-check"><input class="form-check-input" type="radio" name="source" value="actual" id="take-actual"><label class="form-check-label" for="take-actual">{{ _("Mit dem, was %(name)s gebucht wurde, auf ganze Euro gerundet", name=budget.previous.name) }}</label></div>
+</fieldset>
+<p class="form-text mb-0 mt-3">{{ _("Was für %(name)s schon geplant ist, bleibt unverändert. Kostenstellen von Projekten werden nicht übernommen.", name=year.name) }}</p>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

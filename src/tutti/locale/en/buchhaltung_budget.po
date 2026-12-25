@@ -1,0 +1,315 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of budget and account groups (#701).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Budget"
+msgstr "Budget"
+
+msgid "Budget planen"
+msgstr "Plan the budget"
+
+msgid "Plan und Ist je Kostenstelle vergleichen."
+msgstr "Compare plan and actual per cost center."
+
+msgid "Das Geschäftsjahr %(name)s ist abgeschlossen, sein Budget bleibt."
+msgstr "The fiscal year %(name)s is closed, its budget stays."
+
+msgid "Der Planbetrag muss größer als 0 sein."
+msgstr "The planned amount must be greater than 0."
+
+msgid "Bitte wähle ein Sachkonto oder eine Kontengruppe."
+msgstr "Please choose a ledger account or an account group."
+
+msgid "Dieses Sachkonto lässt sich nicht planen."
+msgstr "This ledger account cannot be planned."
+
+msgid "Diese Kontengruppe gibt es nicht."
+msgstr "This account group does not exist."
+
+msgid "Dafür gibt es in dieser Kostenstelle schon einen Planwert."
+msgstr "There is already a planned amount for this in this cost center."
+
+msgid "Die Notiz darf höchstens %(num)s Zeichen haben."
+msgstr "The note can have at most %(num)s characters."
+
+msgid "Mehr als %(num)s Planwerte je Jahr sind nicht möglich."
+msgstr "More than %(num)s planned amounts per year are not possible."
+
+msgid "Vor diesem Geschäftsjahr gibt es keins."
+msgstr "There is no fiscal year before this one."
+
+msgid "Im Geschäftsjahr %(name)s gibt es nichts zu übernehmen."
+msgstr "There is nothing to take over in the fiscal year %(name)s."
+
+msgid "Ohne Kostenstelle"
+msgstr "Without cost center"
+
+msgid "Es gibt noch kein Geschäftsjahr."
+msgstr "There is no fiscal year yet."
+
+msgid "Der Zeitraum muss im Geschäftsjahr %(name)s liegen."
+msgstr "The period must be within the fiscal year %(name)s."
+
+msgid "übrig im Budget %(name)s"
+msgstr "left in the budget %(name)s"
+
+msgid "%(num)s Planwert übernommen."
+msgid_plural "%(num)s Planwerte übernommen."
+msgstr[0] "%(num)s planned amount taken over."
+msgstr[1] "%(num)s planned amounts taken over."
+
+msgid "%(num)s gab es schon, er bleibt unverändert."
+msgid_plural "%(num)s gab es schon, sie bleiben unverändert."
+msgstr[0] "%(num)s existed already and stays unchanged."
+msgstr[1] "%(num)s existed already and stay unchanged."
+
+msgid "%(num)s gehört zu einem archivierten Konto oder einer archivierten Kostenstelle und fehlt."
+msgid_plural "%(num)s gehören zu archivierten Konten oder Kostenstellen und fehlen."
+msgstr[0] "%(num)s belongs to an archived account or cost center and is missing."
+msgstr[1] "%(num)s belong to archived accounts or cost centers and are missing."
+
+msgid "Planwert gelöscht."
+msgstr "Planned amount deleted."
+
+msgid "Kontengruppe angelegt."
+msgstr "Account group created."
+
+msgid "Kontengruppe gelöscht."
+msgstr "Account group deleted."
+
+msgid "im Plan"
+msgstr "on plan"
+
+msgid "fast aufgebraucht"
+msgstr "almost used up"
+
+msgid "überzogen"
+msgstr "over budget"
+
+msgid "Diese Kontengruppe passt nicht zur Art des Kontos."
+msgstr "This account group does not fit the kind of the account."
+
+msgid "Die Kontengruppe „%(name)s“ gibt es schon."
+msgstr "The account group “%(name)s” already exists."
+
+msgid "Eine Kontengruppe ist für Einnahmen oder für Ausgaben."
+msgstr "An account group is for income or for expenses."
+
+msgid "Mehr als %(num)s Kontengruppen sind nicht möglich."
+msgstr "More than %(num)s account groups are not possible."
+
+msgid "Für diese Kontengruppe gibt es Planwerte im Budget. Lösche sie dort zuerst."
+msgstr "There are planned amounts for this account group in the budget. Delete them there first."
+
+msgid "%(name)s: %(percent)s Prozent des Plans"
+msgstr "%(name)s: %(percent)s percent of the plan"
+
+msgid "Plan %(planned)s, Rest %(rest)s"
+msgstr "Plan %(planned)s, left %(rest)s"
+
+msgid "Plan"
+msgstr "Plan"
+
+msgid "nicht geplant"
+msgstr "not planned"
+
+msgid "Summe %(side)s"
+msgstr "Total: %(side)s"
+
+msgid "Plan %(planned)s"
+msgstr "Plan %(planned)s"
+
+msgid "Durchlaufende Posten, z. B. Pfand oder Wechselgeld, zählen nicht: %(amount)s"
+msgstr "Money that only passes through, e.g. deposits or change, does not count: %(amount)s"
+
+msgid "Was geplant war und was gebucht ist, je Kostenstelle."
+msgstr "What was planned and what is booked, per cost center."
+
+msgid "Bericht exportieren"
+msgstr "Export the report"
+
+msgid "Sobald die Buchhaltung eingerichtet ist, stehen hier Plan und Ist."
+msgstr "Once the bookkeeping is set up, plan and actual are shown here."
+
+msgid "Gebucht im Geschäftsjahr %(name)s"
+msgstr "Booked in the fiscal year %(name)s"
+
+msgid "Gebucht vom %(start)s bis %(end)s, Plan des ganzen Jahres"
+msgstr "Booked from %(start)s to %(end)s, plan of the whole year"
+
+msgid "ohne Entwürfe"
+msgstr "without drafts"
+
+msgid "Alle zusammen"
+msgstr "All together"
+
+msgid "Du siehst die Summen je Kostenstelle. Einzelne Konten und Buchungen sieht nur, wer die Buchhaltung lesen darf."
+msgstr "You see the totals per cost center. Only members who may read the bookkeeping see single accounts and bookings."
+
+msgid "Für %(name)s ist nichts geplant und nichts gebucht."
+msgstr "Nothing is planned and nothing is booked for %(name)s."
+
+msgid "Lege zuerst fest, wie viel ihr einnehmen und ausgeben wollt."
+msgstr "First decide how much you want to take in and spend."
+
+msgid "Sobald ein Budget geplant oder etwas gebucht ist, steht es hier."
+msgstr "As soon as a budget is planned or something is booked, it is shown here."
+
+msgid "Hat ein Konto der Gruppe einen eigenen Planwert, zählen seine Buchungen dort und nicht bei der Gruppe."
+msgstr "If an account of the group has a planned amount of its own, its bookings count there and not for the group."
+
+msgid "Betrag für das ganze Jahr"
+msgstr "Amount for the whole year"
+
+msgid "Planwert löschen"
+msgstr "Delete planned amount"
+
+msgid "Diesen Planwert wirklich löschen?"
+msgstr "Really delete this planned amount?"
+
+msgid "Aus %(name)s übernehmen"
+msgstr "Take over from %(name)s"
+
+msgid "Womit soll das Budget %(name)s beginnen?"
+msgstr "What should the budget %(name)s start with?"
+
+msgid "Mit den Planwerten von %(name)s"
+msgstr "With the planned amounts of %(name)s"
+
+msgid "Mit dem, was %(name)s gebucht wurde, auf ganze Euro gerundet"
+msgstr "With what was booked in %(name)s, rounded to whole euros"
+
+msgid "Was für %(name)s schon geplant ist, bleibt unverändert. Kostenstellen von Projekten werden nicht übernommen."
+msgstr "What is already planned for %(name)s stays unchanged. Cost centers of projects are not taken over."
+
+msgid "Was der Verein in einem Geschäftsjahr einnehmen und ausgeben will, je Kostenstelle. Geplant wird für ein Konto oder für eine ganze Kontengruppe."
+msgstr "What the club wants to take in and spend in a fiscal year, per cost center. You plan for one account or for a whole account group."
+
+msgid "Plan und Ist"
+msgstr "Plan and actual"
+
+msgid "Aus dem Vorjahr"
+msgstr "From the year before"
+
+msgid "Planwert anlegen"
+msgstr "Add planned amount"
+
+msgid "Ein Budget gehört zu einem Geschäftsjahr."
+msgstr "A budget belongs to a fiscal year."
+
+msgid "Zu den Geschäftsjahren"
+msgstr "To the fiscal years"
+
+msgid "Geplante Einnahmen"
+msgstr "Planned income"
+
+msgid "Geplante Ausgaben"
+msgstr "Planned expenses"
+
+msgid "Planwert für %(name)s anlegen"
+msgstr "Add a planned amount for %(name)s"
+
+msgid "Planwert"
+msgstr "Planned amount"
+
+msgid "Planwert bearbeiten"
+msgstr "Edit planned amount"
+
+msgid "Für %(name)s ist noch nichts geplant."
+msgstr "Nothing is planned for %(name)s yet."
+
+msgid "Beginne mit den Werten des Vorjahres und passe sie an, oder lege die Planwerte einzeln an."
+msgstr "Start with the amounts of the year before and adjust them, or add the planned amounts one by one."
+
+msgid "Lege für die wichtigsten Konten fest, wie viel ihr einnehmen und ausgeben wollt."
+msgstr "Decide for the most important accounts how much you want to take in and spend."
+
+msgid "Aus dem Vorjahr übernehmen"
+msgstr "Take over from the year before"
+
+msgid "Kontengruppe oder Konto"
+msgstr "Account group or account"
+
+msgid "%(side)s: Gruppen"
+msgstr "%(side)s: groups"
+
+msgid "%(side)s: einzelne Konten"
+msgstr "%(side)s: single accounts"
+
+msgid "Eine Kontengruppe fasst Sachkonten zusammen. Im Budget lässt sich für sie ein gemeinsamer Betrag planen, und der Bericht zeigt sie in dieser Reihenfolge."
+msgstr "An account group combines ledger accounts. In the budget you can plan one amount for all of them, and the report shows the groups in this order."
+
+msgid "Kontengruppe anlegen"
+msgstr "Add account group"
+
+msgid "%(num)s Konto"
+msgid_plural "%(num)s Konten"
+msgstr[0] "%(num)s account"
+msgstr[1] "%(num)s accounts"
+
+msgid "%(num)s Planwert"
+msgid_plural "%(num)s Planwerte"
+msgstr[0] "%(num)s planned amount"
+msgstr[1] "%(num)s planned amounts"
+
+msgid "Kontengruppe umbenennen"
+msgstr "Rename account group"
+
+msgid "Für"
+msgstr "For"
+
+msgid "Lässt sich später nicht ändern."
+msgstr "This cannot be changed later."
+
+msgid "Kontengruppen"
+msgstr "Account groups"
+
+msgid "Kontengruppe löschen"
+msgstr "Delete account group"
+
+msgid "Diese Kontengruppe wirklich löschen? Ihre Konten bleiben, dann ohne Gruppe."
+msgstr "Really delete this account group? Its accounts stay, then without a group."
+
+msgid "Kontengruppe (optional)"
+msgstr "Account group (optional)"
+
+msgid "Fasst Konten für Budget und Bericht zusammen, z. B. alle Kosten eines Festes."
+msgstr "Combines accounts for budget and report, e.g. all costs of a festival."
+
+msgid "Das Geschäftsjahr %(name)s mit seinen Anfangsbeständen und seinem Budget wirklich löschen?"
+msgstr "Really delete the fiscal year %(name)s with its opening balances and its budget?"
+
+msgid "Dafür fehlt dir ein Recht."
+msgstr "You lack a permission for this."
+
+msgid "dazu %(amount)s noch nicht gebucht"
+msgstr "plus %(amount)s not booked yet"
+
+msgid "Von den geplanten Ausgaben sind noch %(amount)s übrig."
+msgstr "%(amount)s of the planned expenses are left."
+
+msgid "Die Ausgaben liegen %(amount)s über dem Plan."
+msgstr "The expenses are %(amount)s over the plan."
+
+msgid "Für dieses Projekt ist noch nichts geplant."
+msgstr "Nothing is planned for this project yet."
+
+# Money paid, not things handed out as in the inventory
+msgctxt "money"
+msgid "Ausgaben"
+msgstr "Expenses"
+
+msgctxt "of a plan"
+msgid "Rest"
+msgstr "Left"
+
+msgid "Einen Zeitraum wählen kann nur, wer die Buchhaltung lesen darf."
+msgstr "Only members who may read the accounting can choose a period."
+
+msgid "Für diese Auswahl ist nichts geplant und nichts gebucht."
+msgstr "Nothing is planned and nothing is booked for this selection."

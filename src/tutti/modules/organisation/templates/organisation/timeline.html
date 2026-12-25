@@ -3,6 +3,7 @@
    chart with the names in a column that stays put (_gantt.html), and the same rows as a table, the text alternative.
    Dates are changed in the forms on the project page, every row links there. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Zeitplan") ~ " · " ~ project.name %}
 {% from "_back.html" import back_link %}
 {% from "organisation/_gantt.html" import gantt_chart %}
 {% block scripts %}<script src="{{ url_for('static', path='js/gantt.js') }}" defer></script>{% endblock %}

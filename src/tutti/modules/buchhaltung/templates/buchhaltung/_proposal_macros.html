@@ -1,0 +1,21 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the proposals share (#697). #}
+
+{# What it is for, where it comes from and when: "Kauf von Noten · Jugendkapelle · 04.05.2026 · Musikhaus Beispiel" #}
+{% macro facts_line(view) %}
+{%- set row = view.proposal -%}
+{{ labels.TOPICS[view.topic] if view.topic else _("Vorschlag") }}
+{%- if row.group %} · {{ row.group.name }}{% endif %}{% if row.occurred_on %} · {{ row.occurred_on|date_de }}{% endif %}{% if row.counterparty %} · {{ row.counterparty }}{% endif -%}
+{% endmacro %}
+
+{# Field of the dialog "Ablehnen" #}
+{% macro reject_fields() %}
+<label class="form-label" for="reject-reason">{{ _("Warum wird das nicht gebucht?") }}</label>
+<input class="form-control" id="reject-reason" name="reason" maxlength="{{ max_reason }}" list="reject-reasons" autocomplete="off" required aria-describedby="reject-help">
+<datalist id="reject-reasons">
+  <option value="{{ _("Privat bezahlt") }}"></option>
+  <option value="{{ _("War schon vor der Umstellung gebucht") }}"></option>
+  <option value="{{ _("Doppelt erfasst") }}"></option>
+</datalist>
+<div class="form-text" id="reject-help">{{ _("Den Grund sehen nur Personen, die die Buchhaltung lesen dürfen. Du kannst den Vorschlag später wieder öffnen.") }}</div>
+{% endmacro %}

@@ -1,0 +1,575 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Bank statements of the module Buchhaltung (#696): import, transactions, rules.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bankabgleich"
+msgstr "Bank reconciliation"
+
+msgid "Bankregeln"
+msgstr "Bank rules"
+
+msgid "Kontoauszüge einlesen und Umsätze den Buchungen zuordnen."
+msgstr "Import bank statements and match their transactions with the bookings."
+
+msgid "Kontoumsatz zugeordnet"
+msgstr "Bank transaction assigned"
+
+msgid "Zuordnung zum Kontoumsatz gelöst"
+msgstr "Bank transaction released"
+
+msgid "Die Datei ist kein vollständiger Kontoauszug."
+msgstr "The file is not a complete bank statement."
+
+msgid "Die XML-Datei lässt sich nicht lesen."
+msgstr "The XML file cannot be read."
+
+msgid "Diese XML-Datei ist kein Kontoauszug im Format CAMT.053 (Version 02 bis 08), sondern %(name)s."
+msgstr "This XML file is not a bank statement in the format CAMT.053 (version 02 to 08) but %(name)s."
+
+msgid "Tutti liest nur Kontoauszüge in Euro."
+msgstr "Tutti only reads bank statements in euros."
+
+msgid "Die ZIP-Datei enthält zu viele Dateien."
+msgstr "The ZIP file contains too many files."
+
+msgid "Die ZIP-Datei ist entpackt zu groß."
+msgstr "The ZIP file is too large once unpacked."
+
+msgid "Die ZIP-Datei lässt sich nicht lesen."
+msgstr "The ZIP file cannot be read."
+
+msgid "In der ZIP-Datei ist kein Kontoauszug im Format CAMT.053 (XML)."
+msgstr "The ZIP file contains no bank statement in the format CAMT.053 (XML)."
+
+msgid "Dieser Auszug gehört zu einem anderen Konto als das gewählte Geldkonto."
+msgstr "This statement belongs to another account than the chosen money account."
+
+msgid "Die Datei enthält mehrere Konten. Trage beim Geldkonto die IBAN ein, damit Tutti das richtige findet."
+msgstr "The file contains several accounts. Enter the IBAN of the money account so that Tutti finds the right one."
+
+msgid "In der Datei ist kein Kontoauszug."
+msgstr "There is no bank statement in the file."
+
+msgid "Die Datei hat mehr als %(max)s Umsätze. Bitte teile sie auf."
+msgstr "The file has more than %(max)s transactions. Please split it."
+
+msgid "Tutti kennt die Spalten dieser Datei nicht: %(names)s. Ordne sie einmal zu, danach merkt sich das Geldkonto die Zuordnung."
+msgstr "Tutti does not know the columns of this file: %(names)s. Say once what they mean, the money account remembers it."
+
+msgid "Bitte wähle die Spalte mit dem Datum."
+msgstr "Please choose the column with the date."
+
+msgid "Bitte wähle entweder eine Spalte mit dem Betrag oder die Spalten für Eingang und Ausgang."
+msgstr "Please choose either one column with the amount or the columns for money in and money out."
+
+msgid "Die Zuordnung der Spalten ist zu lang."
+msgstr "The description of the columns is too long."
+
+msgid "„%(text)s“ ist kein Betrag. Stimmt die Zuordnung der Spalten?"
+msgstr "“%(text)s” is not an amount. Are the columns chosen correctly?"
+
+msgid "Die CSV-Datei lässt sich nicht lesen."
+msgstr "The CSV file cannot be read."
+
+msgid "Das ist kein Kontoauszug im Format CAMT.053 oder CSV."
+msgstr "This is not a bank statement in the format CAMT.053 or CSV."
+
+msgid "„%(text)s“ ist kein Datum. Stimmt die Zuordnung der Spalten?"
+msgstr "“%(text)s” is not a date. Are the columns chosen correctly?"
+
+msgid "In der Datei ist kein gebuchter Umsatz."
+msgstr "The file contains no booked transaction."
+
+msgid "Ein Betrag in der Datei ist ungültig oder zu groß."
+msgstr "An amount in the file is invalid or too large."
+
+msgid "Eine Barkasse hat keinen Kontoauszug."
+msgstr "A cash box has no bank statement."
+
+msgid "Diese Datei wurde schon eingelesen."
+msgstr "This file has already been imported."
+
+msgid "Von diesem Auszug sind schon Umsätze zugeordnet. Löse zuerst die Zuordnungen."
+msgstr "Some transactions of this statement are already assigned. Release them first."
+
+msgid "Ein später eingelesener Auszug (bis %(day)s) überschneidet sich mit diesem. Lösche zuerst den späteren."
+msgstr "A statement imported later (up to %(day)s) overlaps with this one. Delete the later one first."
+
+msgid "Die Datei ist zu groß (höchstens 10 MB)."
+msgstr "The file is too large (at most 10 MB)."
+
+msgid "Ein PDF lässt sich nicht einlesen. Lade den Auszug bei der Bank als CAMT.053 (XML oder ZIP) oder als CSV herunter."
+msgstr "A PDF cannot be imported. Download the statement from the bank as CAMT.053 (XML or ZIP) or as CSV."
+
+msgid "Tutti liest Kontoauszüge als CAMT.053 (XML oder ZIP) und als CSV."
+msgstr "Tutti reads bank statements as CAMT.053 (XML or ZIP) and as CSV."
+
+msgid "Dieser Umsatz ist schon zugeordnet."
+msgstr "This transaction is already assigned."
+
+msgid "Die Umsätze gehören zu verschiedenen Geldkonten."
+msgstr "The transactions belong to different money accounts."
+
+msgid "Bitte wähle mindestens eine Buchung."
+msgstr "Please choose at least one booking."
+
+msgid "Eine Zuordnung hat höchstens %(max)s Umsätze und Buchungen."
+msgstr "At most %(max)s transactions and bookings can be assigned together."
+
+msgid "Eine der Buchungen passt nicht: Sie liegt auf einem anderen Geldkonto, ist storniert oder hat schon einen Umsatz."
+msgstr "One of the bookings does not fit: it is on another money account, has been reversed or already has a transaction."
+
+msgid "Die Umsätze ergeben %(paid)s, die Buchungen %(booked)s. Beides muss gleich sein."
+msgstr "The transactions add up to %(paid)s, the bookings to %(booked)s. Both have to be the same."
+
+msgid "Dieser Umsatz ist nicht zugeordnet."
+msgstr "This transaction is not assigned."
+
+msgid "Zugeordnet."
+msgstr "Assigned."
+
+msgid "Zuordnung gelöst."
+msgstr "Assignment removed."
+
+msgid "%(num)s neuer Umsatz eingelesen."
+msgid_plural "%(num)s neue Umsätze eingelesen."
+msgstr[0] "%(num)s new transaction imported."
+msgstr[1] "%(num)s new transactions imported."
+
+msgid "%(num)s war schon da."
+msgid_plural "%(num)s waren schon da."
+msgstr[0] "%(num)s was already there."
+msgstr[1] "%(num)s were already there."
+
+msgid "Kontoauszug gelöscht."
+msgstr "Bank statement deleted."
+
+msgid "Regel gelöscht."
+msgstr "Rule deleted."
+
+msgid "Eine Regel gilt für Einnahmen oder Ausgaben."
+msgstr "A rule applies to income or expenses."
+
+msgid "Der Suchtext braucht mindestens %(min)s Buchstaben oder Ziffern."
+msgstr "The search text needs at least %(min)s letters or digits."
+
+msgid "Eine Regel braucht eine IBAN oder einen Suchtext."
+msgstr "A rule needs an IBAN or a search text."
+
+msgid "Es gibt schon %(max)s Regeln. Lösche zuerst eine."
+msgstr "There are already %(max)s rules. Delete one first."
+
+msgid "Zu diesem Umsatz ist keine IBAN gespeichert. Nimm stattdessen einen Suchtext."
+msgstr "No IBAN is stored for this transaction. Use a search text instead."
+
+msgid "Dieser Beleg ist ein eingelesener Kontoauszug. Lösche den Auszug im Bankabgleich."
+msgstr "This receipt is an imported bank statement. Delete the statement in the bank reconciliation."
+
+msgid "Die Buchung ist einem Umsatz des Kontoauszugs zugeordnet. Löse zuerst die Zuordnung, dann kannst du Betrag, Richtung und Geldkonto ändern."
+msgstr "The booking is assigned to a transaction of the bank statement. Remove the assignment first, then you can change amount, direction and money account."
+
+msgid "Gebühr"
+msgstr "Fee"
+
+msgid "Bitte gib den Suchtext der Regel ein."
+msgstr "Please enter the search text of the rule."
+
+msgid "passt sehr gut"
+msgstr "very good match"
+
+msgid "passt wahrscheinlich"
+msgstr "probable match"
+
+msgid "Betrag passt"
+msgstr "amount fits"
+
+msgid "Zu diesem Geldkonto sind Kontoauszüge eingelesen. Archiviere es, statt es zu löschen."
+msgstr "Bank statements have been imported for this money account. Archive it instead of deleting it."
+
+msgid "Dieser Vorschlag ist schon erledigt."
+msgstr "This suggestion has already been dealt with."
+
+msgid "Vorschlag"
+msgstr "Suggestion"
+
+msgid "Kontoauszug einlesen"
+msgstr "Import bank statement"
+
+msgid "CAMT.053 (XML oder ZIP) oder CSV aus dem Onlinebanking, bei PayPal der Bericht über alle Aktivitäten als CSV. Höchstens 10 MB. Umsätze, die schon da sind, werden übersprungen."
+msgstr "CAMT.053 (XML or ZIP) or CSV from online banking, for PayPal the report of all activities as CSV. At most 10 MB. Transactions that are already there are skipped."
+
+msgid "Einlesen"
+msgstr "Import"
+
+msgid "Ohne Namen"
+msgstr "No name"
+
+msgid "%(num)s weiterer"
+msgid_plural "%(num)s weitere"
+msgstr[0] "%(num)s more"
+msgstr[1] "%(num)s more"
+
+msgid "%(name)s zuordnen"
+msgstr "Assign %(name)s"
+
+msgid "%(name)s neu buchen"
+msgstr "New booking for %(name)s"
+
+msgid "Neu buchen"
+msgstr "New booking"
+
+msgid "Keine Umsätze gefunden."
+msgstr "No transactions found."
+
+msgid "Alles zugeordnet."
+msgstr "Everything assigned."
+
+msgid "Noch keine Umsätze."
+msgstr "No transactions yet."
+
+msgid "Probiere einen anderen Suchbegriff oder ein anderes Geldkonto."
+msgstr "Try another search term or another money account."
+
+msgid "Kein Umsatz wartet auf seine Buchung."
+msgstr "No transaction is waiting for its booking."
+
+msgid "Hier stehen die Umsätze, sobald sie in den Büchern sind."
+msgstr "Transactions appear here once they are in the books."
+
+msgid "Kontoauszug einlesen, Umsätze zuordnen, fertig. Tutti schlägt nur vor, zugeordnet und gebucht wird nie von selbst."
+msgstr "Import a bank statement, assign its transactions, done. Tutti only makes suggestions, nothing is ever assigned or booked by itself."
+
+msgid "Eingelesene Auszüge"
+msgstr "Imported statements"
+
+msgid "Es gibt noch kein Bankkonto und keinen Bezahldienst unter den Geldkonten."
+msgstr "There is no bank account or payment service among the money accounts yet."
+
+msgid "Stand der Konten"
+msgstr "Account status"
+
+msgid "stimmt überein"
+msgstr "matches"
+
+msgid "Noch kein Auszug eingelesen."
+msgstr "No statement imported yet."
+
+msgid "Auszüge bis %(day)s"
+msgstr "Statements up to %(day)s"
+
+msgid "%(num)s Umsatz offen"
+msgid_plural "%(num)s Umsätze offen"
+msgstr[0] "%(num)s transaction open"
+msgstr[1] "%(num)s transactions open"
+
+msgid "%(amount)s Unterschied zu den Büchern"
+msgstr "%(amount)s difference to the books"
+
+msgid "Bank am %(day)s"
+msgstr "Bank on %(day)s"
+
+msgid "Bücher am selben Tag"
+msgstr "Books on the same day"
+
+msgid "Offene Umsätze bis dahin"
+msgstr "Open transactions up to then"
+
+msgid "%(num)s Buchung ohne Umsatz"
+msgid_plural "%(num)s Buchungen ohne Umsatz"
+msgstr[0] "%(num)s booking without a transaction"
+msgstr[1] "%(num)s bookings without a transaction"
+
+msgid "Damit nicht erklärt"
+msgstr "Still unexplained"
+
+msgid "Häufige Gründe: Der Anfangsbestand stimmt nicht, oder es fehlt ein Auszug."
+msgstr "Common reasons: the opening balance is wrong or a statement is missing."
+
+msgid "Für den %(day)s gibt es kein Geschäftsjahr, deshalb lässt sich der Kontostand nicht vergleichen."
+msgstr "There is no fiscal year for %(day)s, so the balance cannot be compared."
+
+msgid "Die Datei nennt keinen Kontostand, deshalb gibt es nichts zu vergleichen."
+msgstr "The file names no balance, so there is nothing to compare."
+
+msgid "Umsätze"
+msgstr "Transactions"
+
+msgid "In den Büchern"
+msgstr "In the books"
+
+msgid "Suche nach Name, Zweck oder Betrag"
+msgstr "Search for name, purpose or amount"
+
+msgid "%(num)s Umsatz"
+msgid_plural "%(num)s Umsätze"
+msgstr[0] "%(num)s transaction"
+msgstr[1] "%(num)s transactions"
+
+msgid "nur aus dem zuletzt gewählten Auszug"
+msgstr "only from the statement chosen last"
+
+msgid "Jede Datei bleibt als Beleg erhalten."
+msgstr "Every file is kept as a receipt."
+
+msgid "%(num)s neuer Umsatz"
+msgid_plural "%(num)s neue Umsätze"
+msgstr[0] "%(num)s new transaction"
+msgstr[1] "%(num)s new transactions"
+
+msgid "%(num)s schon bekannt"
+msgid_plural "%(num)s schon bekannt"
+msgstr[0] "%(num)s already known"
+msgstr[1] "%(num)s already known"
+
+msgid "%(num)s Zeile übersprungen"
+msgid_plural "%(num)s Zeilen übersprungen"
+msgstr[0] "%(num)s row skipped"
+msgstr[1] "%(num)s rows skipped"
+
+msgid "Kontostand von %(first)s auf %(last)s"
+msgstr "Balance from %(first)s to %(last)s"
+
+msgid "Kontostand %(last)s"
+msgstr "Balance %(last)s"
+
+msgid "Die Umsätze der Datei erklären %(amount)s zwischen den beiden Kontoständen nicht. Vermutlich fehlen welche."
+msgstr "The transactions in the file do not explain %(amount)s between the two balances. Some are probably missing."
+
+msgid "%(name)s herunterladen"
+msgstr "Download %(name)s"
+
+msgid "Lade ihn im Onlinebanking als CAMT.053 oder CSV herunter und lies ihn hier ein."
+msgstr "Download it from online banking as CAMT.053 or CSV and import it here."
+
+msgid "Kontoauszug löschen"
+msgstr "Delete bank statement"
+
+msgid "Diesen Auszug mit seinen Umsätzen und seiner Datei wirklich löschen?"
+msgstr "Really delete this statement with its transactions and its file?"
+
+msgid "Nicht dabei"
+msgstr "Not included"
+
+msgid "Tutti kennt den Aufbau dieser Datei noch nicht. Sag einmal, was in welcher Spalte steht, „%(name)s“ merkt es sich für die nächsten Auszüge."
+msgstr "Tutti does not know the layout of this file yet. Say once what each column contains, “%(name)s” remembers it for the next statements."
+
+msgid "Die ersten Zeilen von %(name)s"
+msgstr "The first rows of %(name)s"
+
+msgid "Das braucht es"
+msgstr "What is needed"
+
+msgid "Datum der Buchung"
+msgstr "Booking date"
+
+msgid "Betrag mit Vorzeichen"
+msgstr "Amount with its sign"
+
+msgid "Oder stattdessen Eingang und Ausgang in zwei Spalten."
+msgstr "Or money in and money out in two columns instead."
+
+msgid "Eingang"
+msgstr "Money in"
+
+msgid "Ausgang"
+msgstr "Money out"
+
+msgid "Das hilft beim Zuordnen"
+msgstr "What helps with the matching"
+
+msgid "Name der Gegenseite"
+msgstr "Name of the other side"
+
+msgid "Verwendungszweck"
+msgstr "Purpose"
+
+msgid "Verwendungszweck, Teil %(number)s"
+msgstr "Purpose, part %(number)s"
+
+msgid "IBAN der Gegenseite"
+msgstr "IBAN of the other side"
+
+msgid "Eindeutige Nummer"
+msgstr "Unique number"
+
+msgid "Zum Beispiel ein Transaktionscode. Damit erkennt Tutti einen Umsatz sicher wieder."
+msgstr "For example a transaction code. Tutti uses it to recognise a transaction reliably."
+
+msgid "Umsatzart"
+msgstr "Kind of transaction"
+
+msgid "Weitere Spalten"
+msgstr "Further columns"
+
+msgid "Wertstellung"
+msgstr "Value date"
+
+msgid "Kontostand nach dem Umsatz"
+msgstr "Balance after the transaction"
+
+msgid "Nur, wenn sie im Betrag schon abgezogen ist."
+msgstr "Only if it is already deducted from the amount."
+
+msgid "Währung"
+msgstr "Currency"
+
+msgid "Umsätze in einer anderen Währung als Euro werden übersprungen."
+msgstr "Transactions in another currency than euros are skipped."
+
+msgid "Zeilen überspringen, wenn die Spalte"
+msgstr "Skip rows if the column"
+
+msgid "diesen Text enthält"
+msgstr "contains this text"
+
+msgid "Zum Beispiel „vorgemerkt“."
+msgstr "For example “pending”."
+
+msgid "Merken und einlesen"
+msgstr "Remember and import"
+
+msgid "Umsätze, die immer gleich gebucht werden: Die Regel füllt Sachkonto und Kostenstelle aus, prüfen und buchen tust du."
+msgstr "Transactions that are always booked the same way: the rule fills in ledger account and cost center, you check and book."
+
+msgid "Regel anlegen"
+msgstr "Add rule"
+
+msgid "enthält „%(text)s“"
+msgstr "contains “%(text)s”"
+
+msgid "Das Sachkonto ist archiviert, die Regel wirkt nicht."
+msgstr "The ledger account is archived, the rule has no effect."
+
+msgid "Regel bearbeiten"
+msgstr "Edit rule"
+
+msgid "Am einfachsten entstehen Regeln beim Buchen eines Umsatzes mit „Für die Zukunft merken“."
+msgstr "The easiest way to add a rule is “Remember for the future” when you book a transaction."
+
+msgid "Gilt für"
+msgstr "Applies to"
+
+msgid "Nur zur Anzeige, gesucht wird nach IBAN und Text."
+msgstr "Only shown, the rule looks for IBAN and text."
+
+msgid "Gespeichert ist:"
+msgstr "Stored:"
+
+msgid "Suchtext"
+msgstr "Search text"
+
+msgid "Kommt in Name, Verwendungszweck oder Umsatzart vor. IBAN oder Suchtext braucht es, sind beide da, muss beides passen."
+msgstr "Appears in name, purpose or kind of transaction. An IBAN or a search text is needed, with both of them both have to match."
+
+msgid "Regel löschen"
+msgstr "Delete rule"
+
+msgid "Diese Regel wirklich löschen? Buchungen, die mit ihr entstanden sind, bleiben."
+msgstr "Really delete this rule? Bookings made with it stay."
+
+msgid "Selbst auswählen"
+msgstr "Choose yourself"
+
+msgid "Eine Sammelbuchung der Bank kann mehrere Buchungen bezahlen, und mehrere Umsätze eine Buchung, zum Beispiel Raten. Beide Seiten müssen denselben Betrag ergeben."
+msgstr "One bank transaction can pay several bookings, and several transactions one booking, for example instalments. Both sides have to add up to the same amount."
+
+msgid "Buchungen auf %(name)s"
+msgstr "Bookings on %(name)s"
+
+msgid "Weitere Umsätze dazunehmen"
+msgstr "Add further transactions"
+
+msgid "Offene Umsätze"
+msgstr "Open transactions"
+
+msgid "Umsatz"
+msgstr "Transaction"
+
+msgid "Umsätze {paid}, Buchungen {booked}"
+msgstr "Transactions {paid}, bookings {booked}"
+
+msgid "geht auf"
+msgstr "adds up"
+
+msgid "Unterschied {rest}"
+msgstr "difference {rest}"
+
+msgid "Auswahl zuordnen"
+msgstr "Assign selection"
+
+msgid "In den Büchern gibt es 60 Tage vorher und nachher keine Buchung auf diesem Geldkonto, die noch auf ihren Umsatz wartet."
+msgstr "Within 60 days before and after, the books have no booking on this money account that is still waiting for its transaction."
+
+msgid "Zuordnung lösen"
+msgstr "Remove assignment"
+
+msgid "Darin Gebühr"
+msgstr "Fee included"
+
+msgid "Zusammen zugeordnet mit"
+msgstr "Assigned together with"
+
+msgid "Der Umsatz ist danach wieder offen. Die Buchungen bleiben, wie sie sind."
+msgstr "The transaction is open again afterwards. The bookings stay as they are."
+
+msgid "Alles, was zusammen zugeordnet wurde, wird gelöst."
+msgstr "Everything that was assigned together is released."
+
+msgid "Vorschläge"
+msgstr "Suggestions"
+
+msgid "Eingelesener Kontoauszug, seine Umsätze stehen im Bankabgleich."
+msgstr "Imported bank statement, its transactions are in the bank reconciliation."
+
+msgid "Umsätze ansehen"
+msgstr "View transactions"
+
+msgid "Dieser Kontoauszug ist noch nicht eingelesen. Lösche ihn oder lies ihn im Bankabgleich noch einmal ein."
+msgstr "This bank statement has not been imported yet. Delete it or import it again in the bank reconciliation."
+
+msgid "eingelesen"
+msgstr "imported"
+
+msgid "Kontoumsatz"
+msgstr "Bank transaction"
+
+msgid "Für die Zukunft merken"
+msgstr "Remember for the future"
+
+msgid "Beim nächsten passenden Umsatz sind Sachkonto und Kostenstelle der ersten Zeile schon ausgefüllt."
+msgstr "For the next matching transaction, ledger account and cost center of the first line are already filled in."
+
+msgid "Nicht merken"
+msgstr "Do not remember"
+
+msgid "Für diese IBAN: %(hint)s"
+msgstr "For this IBAN: %(hint)s"
+
+msgid "Für Umsätze mit diesem Text"
+msgstr "For transactions with this text"
+
+msgid "Aus dem Umsatz vom %(day)s auf %(name)s über %(amount)s. Betrag und Geldkonto müssen dazu passen."
+msgstr "From the transaction of %(day)s on %(name)s over %(amount)s. Amount and money account have to fit."
+
+msgid "Kam das Geld von einem eigenen Konto, wähle „Umbuchung“ und trage „%(name)s“ als Ziel ein."
+msgstr "If the money came from an account of your own, choose “Transfer” and enter “%(name)s” as the target."
+
+msgid "Offene Kontoumsätze"
+msgstr "Open bank transactions"
+
+msgid "Zugeordnet, aber bis dahin nicht gebucht"
+msgstr "Assigned, but not booked by then"
+
+msgid "Die Kostenstelle ist archiviert, die Regel wirkt nicht."
+msgstr "The cost center is archived, the rule has no effect."
+
+msgid "Die XML-Datei ist zu groß. Bitte teile den Zeitraum auf."
+msgstr "The XML file is too large. Please split the period."
+
+msgid "In der CSV-Datei fehlt die Zeile mit den Namen der Spalten."
+msgstr "The CSV file lacks the row with the names of the columns."

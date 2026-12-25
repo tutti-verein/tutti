@@ -20,8 +20,8 @@ from sqlalchemy import select
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
-from tutti.i18n import _
-from tutti.models import Group, GroupRole, RegisterValue, ValueKind
+from tutti.i18n import N_, _
+from tutti.models import Group, GroupRole, RegisterValue, StatusMeaning, ValueKind
 from tutti.modules.mitglieder import values as service
 from tutti.modules.mitglieder.access import RegisterSetupAccess, account_scope, can_link_role
 from tutti.templating import templates
@@ -36,6 +36,20 @@ KINDS = (
     ValueKind.QUALIFICATION,
     ValueKind.RELATION,
 )
+# What a status can mean, in the words of the page (#1066)
+MEANINGS = {
+    StatusMeaning.ACTIVE: N_("Aktives Mitglied"),
+    StatusMeaning.SUPPORTING: N_("Förderndes oder passives Mitglied"),
+    StatusMeaning.HONORARY: N_("Ehrenmitglied"),
+    StatusMeaning.EXTERNAL: N_("Kein Mitglied: nur als Angehörige(r) in der Kartei"),
+    StatusMeaning.HELPER: N_("Kein Mitglied: hilft aus"),
+    StatusMeaning.GUEST: N_("Kein Mitglied: Gast"),
+    StatusMeaning.LEFT: N_("Ausgetreten"),
+    StatusMeaning.DECEASED: N_("Verstorben"),
+}
+
+# Option of the select for a membership without a rule of its own
+NO_MEANING = "none"
 
 
 def base_path(ctx: RegisterSetupAccess) -> str:
@@ -75,10 +89,11 @@ def get_value(value_id: uuid.UUID, ctx: RegisterSetupAccess, db: DbSession) -> R
 ValueByPath = Annotated[RegisterValue, Depends(get_value)]
 
 
-def optional_id(raw: str) -> uuid.UUID | None:
+def optional_id(raw: str, field: str) -> uuid.UUID | None:
     """Reads the id of a select that may be left empty.
 
     :param raw: Text of the form field.
+    :param field: Name of the form field.
     :return: The id, ``None`` for an empty field.
     :raises RegisterValueError: 422 for text that is no id.
     """
@@ -88,23 +103,22 @@ def optional_id(raw: str) -> uuid.UUID | None:
         return uuid.UUID(raw.strip())
     except ValueError as error:
         raise service.RegisterValueError(
-            _("Bitte wähle einen Eintrag aus der Liste."), 422
+            _("Bitte wähle einen Eintrag aus der Liste."), 422, field
         ) from error
 
 
-def refuse(
-    request: Request, error: service.RegisterValueError, target: str, field: str | None
-) -> RedirectResponse:
+def refuse(request: Request, error: service.RegisterValueError, target: str) -> RedirectResponse:
     """Answers an entry the service refused: a red toast and back to the page.
+
+    The modal shows the message at the field the error names, else above the form.
 
     :param request: Current request, the message is queued in its session.
     :param error: What the service refused.
     :param target: Path of the page, with the tab.
-    :param field: Form field the message belongs to, so the modal shows it there.
     :return: Redirect with 303; an empty message (unknown group or role) gets a generic text.
     """
     message = str(error) or _("Diese Auswahl gibt es nicht.")
-    flash(request, message, "danger", field=field)
+    flash(request, message, "danger", field=error.field)
     return redirect_to(target)
 
 
@@ -118,10 +132,33 @@ def link_changes(kind: ValueKind, group_id: str, role_id: str) -> dict[str, uuid
     :raises RegisterValueError: 422 for a choice that is no id.
     """
     if kind == ValueKind.AREA:
-        return {"group_id": optional_id(group_id)}
+        return {"group_id": optional_id(group_id, "group_id")}
     if kind == ValueKind.FUNCTION:
-        return {"role_id": optional_id(role_id)}
+        return {"role_id": optional_id(role_id, "role_id")}
     return {}
+
+
+def chosen_meaning(raw: str) -> dict[str, StatusMeaning | None]:
+    """Reads the meaning of a status from its select.
+
+    A form without the field (a page opened before the select existed) must not clear a meaning,
+    so "no meaning" has a value of its own (#1066).
+
+    :param raw: Text of the form field.
+    :return: ``meaning`` with the choice, ``None`` for :data:`NO_MEANING`; nothing for an empty or
+        missing field.
+    :raises RegisterValueError: 422 for something the select does not offer.
+    """
+    if not raw:
+        return {}
+    if raw == NO_MEANING:
+        return {"meaning": None}
+    try:
+        return {"meaning": StatusMeaning(raw)}
+    except ValueError as error:
+        raise service.RegisterValueError(
+            _("Bitte wähle einen Eintrag aus der Liste."), 422, "meaning"
+        ) from error
 
 
 @router.get("", response_class=HTMLResponse)
@@ -166,6 +203,8 @@ def list_values_page(
             "ctx": ctx,
             "kind": kind,
             "kinds": KINDS,
+            "meanings": MEANINGS,
+            "no_meaning": NO_MEANING,
             "rows": rows,
             "base": base_path(ctx),
             "groups": groups,
@@ -186,8 +225,10 @@ def create_value_route(
     name: Annotated[str, Form()] = "",
     group_id: Annotated[str, Form()] = "",
     role_id: Annotated[str, Form()] = "",
+    association_name: Annotated[str, Form()] = "",
     reverse_name: Annotated[str, Form()] = "",
     guardian: Annotated[str, Form()] = "",
+    meaning: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     """Adds a value at the end of a list.
 
@@ -198,8 +239,10 @@ def create_value_route(
     :param name: Name as entered.
     :param group_id: Group of an area, empty for none.
     :param role_id: Role of a function, empty for none.
+    :param association_name: What the association calls a function, empty for the same name.
     :param reverse_name: Name from the other side of a relation kind, empty for the same name.
     :param guardian: ``1`` when person A of a relation kind is guardian of B.
+    :param meaning: What a status means, ``none`` for no rule of its own; empty goes by the name.
     :return: Redirect to the list, with a toast.
     :raises HTTPException: 404 for a list this page does not maintain.
     """
@@ -208,19 +251,23 @@ def create_value_route(
     target = list_path(ctx, kind)
     try:
         links = link_changes(kind, group_id, role_id)
+        meant = chosen_meaning(meaning)
         value = service.create_value(
             db,
             account_scope(ctx),
             kind,
             name,
             ctx=ctx,
+            association_name=association_name,
             reverse_name=reverse_name,
             guardian=guardian == "1",
+            by_name=not meant,
+            **meant,
             **links,
         )
     except service.RegisterValueError as error:
         db.rollback()
-        return refuse(request, error, target, "name")
+        return refuse(request, error, target)
     db.commit()
     flash(request, _("„%(name)s“ angelegt.") % {"name": value.name})
     return redirect_to(f"{target}#value-{value.id}")
@@ -235,8 +282,10 @@ def update_value_route(
     name: Annotated[str, Form()] = "",
     group_id: Annotated[str, Form()] = "",
     role_id: Annotated[str, Form()] = "",
+    association_name: Annotated[str, Form()] = "",
     reverse_name: Annotated[str, Form()] = "",
     guardian: Annotated[str, Form()] = "",
+    meaning: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     """Renames a value and sets its group or role or, for a relation kind, its second name.
 
@@ -247,8 +296,10 @@ def update_value_route(
     :param name: New name as entered.
     :param group_id: Group of an area, empty for none.
     :param role_id: Role of a function, empty for none.
+    :param association_name: What the association calls a function, empty for the same name.
     :param reverse_name: Name from the other side of a relation kind, empty for the same name.
     :param guardian: ``1`` when person A of a relation kind is guardian of B.
+    :param meaning: What a status means, ``none`` for no rule of its own; empty changes nothing.
     :return: Redirect to the list, with a toast.
     """
     target = list_path(ctx, value.kind)
@@ -256,10 +307,14 @@ def update_value_route(
         changes: dict = {"name": name, **link_changes(value.kind, group_id, role_id)}
         if value.kind == ValueKind.RELATION:
             changes.update(reverse_name=reverse_name, guardian=guardian == "1")
+        if value.kind == ValueKind.FUNCTION:
+            changes.update(association_name=association_name)
+        if value.kind == ValueKind.STATUS:
+            changes.update(chosen_meaning(meaning))
         service.update_value(db, value, changes, ctx)
     except service.RegisterValueError as error:
         db.rollback()
-        return refuse(request, error, target, "name")
+        return refuse(request, error, target)
     db.commit()
     flash(request, _("Gespeichert."))
     return redirect_to(f"{target}#value-{value.id}")

@@ -31,15 +31,13 @@ from tutti.models import (
     RegisterPerson,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
 )
-from tutti.modules.mitglieder.honours import LEFT_STATUSES
 from tutti.modules.mitglieder.people import age_on
-from tutti.modules.mitglieder.register import NON_MEMBER_STATUSES, running_on
+from tutti.modules.mitglieder.register import LEFT, OUTSIDE, meaning_not_in, running_on
 from tutti.stats.charts import ChartSeries, OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
 
-# Status names (lower case) that are no membership: guests, helpers, external relations, leavers
-OUTSIDE_STATUSES = frozenset(name.casefold() for name in NON_MEMBER_STATUSES) | LEFT_STATUSES
 # Smallest number of people with a birth date for which an average age is shown
 MIN_FOR_AVERAGE = 3
 # Upper limit (exclusive) of each age band of the chart; the last band is open
@@ -87,7 +85,7 @@ def member_birth_dates(
         .where(
             RegisterPerson.account_id == account_id,
             running_on(RegisterStatusPeriod, on),
-            func.lower(RegisterValue.name).not_in(OUTSIDE_STATUSES),
+            meaning_not_in(OUTSIDE),
         )
         .distinct()
     ).all()
@@ -110,7 +108,7 @@ def counts(db: Session, group: Group) -> dict[str, int]:
         .where(
             RegisterPerson.account_id == account_id,
             running_on(RegisterStatusPeriod, now),
-            func.lower(RegisterValue.name) == "aktiv",
+            RegisterValue.meaning == StatusMeaning.ACTIVE,
         )
     )
     first_day, last_day = date(now.year, 1, 1), date(now.year, 12, 31)
@@ -121,10 +119,14 @@ def counts(db: Session, group: Group) -> dict[str, int]:
             .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
             .where(
                 RegisterPerson.account_id == account_id,
-                func.lower(RegisterValue.name).not_in(OUTSIDE_STATUSES),
+                meaning_not_in(OUTSIDE),
             )
             .group_by(RegisterStatusPeriod.person_id)
-            .having(func.min(RegisterStatusPeriod.valid_from).between(first_day, last_day))
+            .having(
+                func.min(RegisterStatusPeriod.valid_from).between(first_day, last_day),
+                # A membership without a start day is an old one, not one of this year (#722)
+                func.bool_and(RegisterStatusPeriod.valid_from.is_not(None)),
+            )
             .subquery()
         )
     )
@@ -134,7 +136,7 @@ def counts(db: Session, group: Group) -> dict[str, int]:
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .where(
             RegisterPerson.account_id == account_id,
-            func.lower(RegisterValue.name).in_(LEFT_STATUSES),
+            RegisterValue.meaning.in_(LEFT),
             RegisterStatusPeriod.valid_from.between(first_day, last_day),
         )
     )

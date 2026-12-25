@@ -12,7 +12,9 @@ token exists in the clear once, in the answer of ``create_link``. A link is sing
 Whoever holds a link that is unknown, expired, used or revoked gets the same answer
 (``resolve_link`` returns ``None``), so a guess learns nothing. A claim that is refused (the login
 belongs to another record, the record to another login) does not use the link up and names
-nobody. Time comes from ``clock.now()``. Nothing here commits; the caller owns the transaction.
+nobody. When the record gives a role, making and using the link ask for the same right of whoever
+makes it (``check_roles(later=True)``, #1263). Time comes from ``clock.now()``. Nothing here
+commits; the caller owns the transaction.
 """
 
 import hashlib
@@ -26,11 +28,19 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import now as clock_now
 from tutti.config import Settings
+from tutti.db import lock_row
+from tutti.groups.account_lock import stay_in_account
 from tutti.groups.role_admin import Actor
 from tutti.i18n import _
 from tutti.models import RegisterAccessLink, RegisterPerson, User
 from tutti.modules.mitglieder.access import account_scope
-from tutti.modules.mitglieder.user_link import UserLinkError, attach_user
+from tutti.modules.mitglieder.user_link import (
+    UserLinkError,
+    attach_user,
+    check_own_login,
+    check_roles,
+    hold_link,
+)
 
 __all__ = [
     "LINK_VALID_DAYS",
@@ -106,13 +116,36 @@ def create_link(
     :param at: The moment, now (``clock.now()``) when left out.
     :return: The link and the token in the clear; the token is not stored and cannot be shown
         again. The URL is ``/register/link/<token>`` on the public address of the instance.
-    :raises UserLinkError: 404 for a record of another club, 409 when the record is linked to a
-        login already (cut the link first).
+    :raises UserLinkError: 403 when a function of the record gives a role the keeper may not hand
+        out, also for an app admin whom only the token of an app names (#1263), 404
+        for a record of another club, 409 when the record is linked to a login already (cut the
+        link first).
+    :raises ObjectDeletedError: when somebody deleted the record during the wait.
     """
     if person.account_id != account_scope(ctx):
         raise UserLinkError("", 404)
+    # The record before the old links, like whoever uses one of them; before that the account, whose
+    # deletion waits for the record while the new link refers to the account (#1227)
+    stay_in_account(db, person.account_id)
+    lock_row(db, person)
     if person.user_id is not None:
-        raise UserLinkError(_("Diese Person ist schon mit einem Konto verknüpft."), 409)
+        raise UserLinkError(
+            _("Diese Person ist schon mit einem Konto verknüpft."), 409, api_code="already_exists"
+        )
+    check_roles(db, person, ctx.user)
+    # The same check as in ``claim_link``: nobody gets a link that is refused when it is used
+    check_roles(
+        db,
+        person,
+        ctx.user,
+        _(
+            "Diese Person hat eine Funktion, mit der eine Rolle verbunden ist. Dass du App-Admin "
+            "bist, weiß Tutti gerade nur aus der Anmeldung in dieser App, deshalb würde der Link "
+            "beim Einlösen abgelehnt. Bitte melde dich einmal im Browser bei Tutti an und erzeuge "
+            "den Link dann noch einmal."
+        ),
+        later=True,
+    )
     moment = at or clock_now()
     db.execute(
         update(RegisterAccessLink)
@@ -215,11 +248,20 @@ def claim_link(
     :param at: The moment, now (``clock.now()``) when left out.
     :param settings: App settings for the member limit, the process settings when left out.
     :return: The record, now linked to the user (the sync of the memberships has run).
-    :raises UserLinkError: 404 when the link is no longer open (used by a request that was faster,
+    :raises UserLinkError: 403 when the record gives a role whoever made the link may not hand out
+        or when they claim it themselves and the record has bank data they may not see,
+        404 when the link is no longer open (used by a request that was faster,
         revoked, expired), 422 for a service user, 409 when the user is linked to another record
         of the club or the record to another login, or the account is at its member limit.
+    :raises ObjectDeletedError: when somebody deleted the record during the wait.
     """
     moment = at or clock_now()
+    person = db.get(RegisterPerson, link.person_id)
+    if person is None:
+        raise UserLinkError("", 404)
+    # The groups, the record, the link (#1213, #1227); the record as it is after the wait
+    held = hold_link(db, person, user)
+    lock_row(db, person)
     locked = db.scalar(
         select(RegisterAccessLink)
         .where(RegisterAccessLink.id == link.id)
@@ -228,10 +270,20 @@ def claim_link(
     )
     if locked is None or not _is_open(locked, moment):
         raise UserLinkError("", 404)
-    person = db.get(RegisterPerson, locked.person_id)
-    if person is None:
-        raise UserLinkError("", 404)
-    attach_user(db, person, user, Actor.of(user), settings=settings)
+    if person.user_id != user.id:
+        # The record may have got a function with a role after the link was made (#1047)
+        giver = db.get(User, locked.created_by_id) if locked.created_by_id else None
+        check_roles(
+            db,
+            person,
+            giver,
+            _("Dieser Link reicht nicht mehr aus. Bitte lass dir vom Vorstand einen neuen geben."),
+            later=True,
+        )
+        # Their own link is no way around the refusal of link_user (#1240)
+        if locked.created_by_id == user.id:
+            check_own_login(db, person, user)
+    attach_user(db, person, user, Actor.of(user), settings=settings, held=held)
     locked.used_at = moment
     locked.used_by_id = user.id
     db.flush()

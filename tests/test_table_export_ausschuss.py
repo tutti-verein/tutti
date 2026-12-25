@@ -51,6 +51,7 @@ from tutti.models import (
     CommitteeMeeting,
     CommitteeMeetingVersion,
     CommitteeSeat,
+    CommitteeStoredId,
     CommitteeSyncDeletion,
     CommitteeTaskAssignee,
     Group,
@@ -458,8 +459,12 @@ def test_every_committee_table_is_exported_or_left_out_on_purpose(db_session: Se
         if mapper.class_.__name__.startswith("Committee")
     }
 
-    # The deletion records of the offline sync are bookkeeping of the app
-    assert committee - exported == {CommitteeSyncDeletion.__tablename__}
+    # The deletion records of the offline sync are bookkeeping of the app, the ids of imported
+    # minutes travel in ``export.json``
+    assert committee - exported == {
+        CommitteeSyncDeletion.__tablename__,
+        CommitteeStoredId.__tablename__,
+    }
 
 
 def test_queries_do_not_grow_with_the_data(db_session: Session, committee: tuple) -> None:

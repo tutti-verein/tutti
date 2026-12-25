@@ -6,6 +6,7 @@
    Later: when it was made and last fetched, the choice of kinds, make anew and delete. Expects
    ctx, feed, kinds (key, label, selected), feed_url, webcal_url and error. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% block scripts %}{% if feed_url %}<script src="{{ url_for('static', path='js/copy.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="nw-page-head">
@@ -15,7 +16,7 @@
   </div>
 </div>
 
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{{ refusals({"form": error}) }}
 
 {% if feed_url %}
 <section class="nw-section" aria-labelledby="calendar-link-heading">
@@ -82,7 +83,7 @@
 {% if feed %}
 <section class="nw-section" aria-labelledby="calendar-kinds-heading">
   <h2 id="calendar-kinds-heading">{{ _("Was der Kalender zeigt") }}</h2>
-  <form method="post" action="/g/{{ ctx.group.slug }}/calendar/kinds" class="nw-card nw-form">
+  <form method="post" action="/g/{{ ctx.group.slug }}/calendar/kinds" class="nw-card nw-form" data-nw-no-retry>
     {% include "_csrf.html" %}
     {% if kinds %}
     <fieldset>
@@ -110,7 +111,8 @@
     <ul class="nw-muted mb-0">
       <li>{{ _("Kalender fragen von sich aus nach, Google oft erst nach mehreren Stunden. Für kurzfristige Änderungen schau in Tutti.") }}</li>
       <li>{{ _("Das Abo ist nur zum Lesen: Abhaken und Ändern geht weiter nur in Tutti.") }}</li>
-      <li>{{ _("Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti.") }}</li>
+      <li>{{ _("Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und meist ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti.") }}</li>
+      <li>{{ _("Vertrauliches steht nie im Kalender, auch keine eigene Aufgabe dazu. Du findest sie in Tutti unter „Für mich“.") }}</li>
       <li>{{ _("Verlierst du ein Recht oder verlässt eine Gruppe, verschwinden ihre Einträge beim nächsten Abruf.") }}</li>
     </ul>
   </div>

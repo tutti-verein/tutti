@@ -1,0 +1,46 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Beiträge" (runs_page in fee_run_routes.py, #720): the fee runs of the club, the newest first, and the dialog for a
+   new one. Receives ``runs``, ``page``, ``pages``, ``path``, ``status_labels``, ``status_badges``, ``can_setup`` and what
+   ``run_fields`` needs. #}
+{% extends "group_base.html" %}
+{% from "mitglieder/_fee_run_macros.html" import dialog, fee_tabs, pager, run_fields with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Beiträge") }}</h1>
+    <p>{{ _("Fällige Beiträge berechnen, per Lastschrift einziehen und offene Beiträge verfolgen.") }}</p>
+  </div>
+  {% if kinds %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#run-new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Beitragslauf vorbereiten") }}</button>
+  </div>
+  {% endif %}
+</div>
+{{ fee_tabs("runs") }}
+{% if runs %}
+<ul class="nw-list">
+  {% for run in runs %}
+  <li>
+    <a href="{{ path }}/{{ run.id }}">
+      <span class="nw-grow">
+        <strong>{{ run.title }}</strong>
+        <small>{{ _("fällig %(first)s bis %(last)s", first=run.due_from|date_de, last=run.due_to|date_de) }} · {{ _("Einzug am %(day)s", day=run.collect_on|date_de) }}</small>
+        <span class="nw-list-badges nw-list-badges-below"><span class="nw-badge nw-badge-{{ status_badges[run.status] }}">{{ status_labels[run.status] }}</span></span>
+      </span>
+      {% if run.status.value != "draft" %}<span class="nw-num nw-amount">{{ run.charge_total|money_grouped }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(page, pages) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-cash-coin" aria-hidden="true"></i>
+  <strong>{{ _("Noch kein Beitragslauf.") }}</strong>
+  <p>{% if kinds %}{{ _("Ein Beitragslauf sammelt, was fällig ist, und erstellt die Lastschriftdatei für eure Bank. Vor dem Abschließen siehst du alles in einer Vorschau.") }}{% elif can_setup %}{{ _("Lege zuerst Beitragsarten an und ordne sie den Mitgliedern zu.") }} <a href="/g/{{ ctx.group.slug }}/register/fee-kinds">{{ _("Zu den Beitragsarten") }}</a>{% else %}{{ _("Es gibt noch keine Beitragsarten. Wer die Mitgliederverwaltung einrichtet, legt sie in der Verwaltung an.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if kinds %}
+{% call dialog("run-new", _("Beitragslauf vorbereiten"), _("Vorschau anzeigen"), path) %}{{ run_fields("run-new") }}{% endcall %}
+{% endif %}
+{% endblock %}

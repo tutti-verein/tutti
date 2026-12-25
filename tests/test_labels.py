@@ -8,6 +8,7 @@ labels creates the short links of the printed score sets.
 
 import uuid
 
+import httpx2
 import pymupdf
 import pytest
 from fastapi import FastAPI
@@ -281,6 +282,8 @@ def test_render_labels_keeps_the_caron_of_a_composer_name() -> None:
 def test_natural_key_compares_numbers_as_numbers() -> None:
     """A-9 comes before A-10, which comes before B-1."""
     assert natural_key("A-9") < natural_key("A-10") < natural_key("B-1")
+    # A digit that int() refuses is text (#1189)
+    assert natural_key("A-9") < natural_key("A-10²") < natural_key("B-1")
 
 
 def test_selection_range_picks_exactly_the_range(db_session: Session, group: Group) -> None:
@@ -478,7 +481,7 @@ def test_api_returns_a_pdf(
     [
         {"layout": "gibt-es-nicht"},
         {"layout": "a4-3x8", "start": 25},
-        {"query": "zzzz"},
+        {"q": "zzzz"},
     ],
     ids=["unknown-layout", "start-beyond-sheet", "empty-selection"],
 )
@@ -488,11 +491,25 @@ def test_api_refuses_bad_requests_with_422(
     """Unknown format, a start beyond the sheet and an empty selection answer 422."""
     response = client.post(
         "/api/v1/g/beispiel/scores/labels",
-        json={"score_set_ids": [str(score_set.id)], **body} if "query" not in body else body,
+        json={"score_set_ids": [str(score_set.id)], **body} if "q" not in body else body,
         headers=auth(idp, editor),
     )
 
     assert response.status_code == 422
+
+
+def test_api_takes_the_search_of_the_list(
+    client: TestClient, idp: FakeIdp, editor: User, score_set: ScoreSet
+) -> None:
+    """``q`` narrows the score sets; its name before #1285 is refused, not passed over."""
+
+    def ask(body: dict[str, str]) -> httpx2.Response:
+        return client.post("/api/v1/g/beispiel/scores/labels", json=body, headers=auth(idp, editor))
+
+    found, old_name = ask({"q": score_set.piece.title}), ask({"query": "zzzz"})
+
+    assert found.status_code == 200 and page_count(found.content) == 1
+    assert [each["field"] for each in old_name.json()["detail"]["errors"]] == ["query"]
 
 
 def test_api_refuses_a_member(
@@ -530,6 +547,9 @@ def test_api_lists_layouts(client: TestClient, idp: FakeIdp, member: User) -> No
     by_key = {item["key"]: item for item in body["items"]}
     assert by_key["a4-3x8"]["per_page"] == 24 and by_key["a4-3x8"]["sheet"] is True
     assert by_key["roll-29x90"]["sheet"] is False
+    # Millimetres are decimal text like every number with decimal places (#1275)
+    assert by_key["a4-3x8"]["label_width_mm"] == "70.0"
+    assert by_key["a4-3x8"]["label_height_mm"] == "37.0"
     assert body["default"] == "a4-3x8"
     assert body["max_labels"] == MAX_LABELS
 

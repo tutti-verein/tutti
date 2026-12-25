@@ -19,7 +19,7 @@ Diese Seite zeigt auf einen Blick, was Tutti zum Laufen braucht und was sich bei
 | Metriken | Prometheus-Endpunkt `/metrics` | `/metrics` antwortet `404` | `METRICS_ENABLED=true` |
 | KI-Bilderkennung beim Import | Vorschläge für Seiten, die die Texterkennung nicht zuordnet | solche Seiten bleiben „unsicher“ und werden von Hand zugeordnet | `IMPORT_VISION_ENDPOINT` und `IMPORT_VISION_MODEL` |
 | Gravatar-Fallback | Profilbild, wenn der Anbieter keines liefert | Initialen | `GRAVATAR_FALLBACK=true` |
-| Kalender-Abo | Aufgaben, Schichten und Veranstaltungstage per geheimem Link im Kalender | ist standardmäßig eingeschaltet, abschaltbar | `CALENDAR_FEEDS_ENABLED=false` schaltet es aus |
+| Kalender-Abo | Aufgaben, Schichten, Veranstaltungstage und Sitzungen per geheimem Link im Kalender | ist standardmäßig eingeschaltet, abschaltbar | `CALENDAR_FEEDS_ENABLED=false` schaltet es aus |
 | E-Mail-Versand (SMTP-Relay) | E-Mails über einen Relay eurer Wahl, Grundlage für Benachrichtigungen | keine E-Mails, *Verwaltung → Allgemein* erklärt die Variablen | `SMTP_HOST` und `SMTP_FROM_ADDRESS` |
 
 ## Valkey
@@ -56,7 +56,7 @@ Mehr: [Konfiguration](konfiguration.md), [Mehrere Instanzen](betrieb.md#mehrere-
 docker compose --profile mcp up -d
 ```
 
-Dahinter gehört ein Reverse-Proxy mit TLS, der `/mcp` und `/.well-known/oauth-protected-resource/mcp` an den Container gibt. Mehr: [MCP-Server](mcp.md).
+Dahinter gehört ein Reverse-Proxy mit TLS, der `/mcp` und `/.well-known/oauth-protected-resource/mcp` an den Container gibt. Im [Helm-Chart](../deploy/helm/README.md#mcp-server-für-ki-assistenten) schaltet ihn `mcp.enabled` ein, samt den Pfaden im Ingress. Mehr: [MCP-Server](mcp.md).
 
 ## Mehrere Instanzen
 
@@ -64,7 +64,7 @@ Dahinter gehört ein Reverse-Proxy mit TLS, der `/mcp` und `/.well-known/oauth-p
 
 **Ohne:** Eine Instanz führt Migrationen und Import-Worker selbst aus und legt Dateien unter `/data` ab.
 
-**Einschalten:** Die Dateien liegen dann in einem S3-Bucket, die Migrationen laufen einmal vor dem Rollout, der Import in eigenen Workern. Ein Valkey ist dabei empfohlen.
+**Einschalten:** Die Dateien liegen dann in einem S3-Bucket, die Migrationen laufen einmal vor dem Rollout, Import, Erinnerungen, Mails und Kartei-Abgleich in eigenen Workern. Ein Valkey ist dabei empfohlen.
 
 ```bash
 # .env
@@ -124,9 +124,9 @@ Mehr: [Datenschutz beim Bild-Fallback](profilbilder.md#datenschutz-beim-bild-fal
 
 ## E-Mail-Versand (SMTP-Relay)
 
-**Wann:** wenn Tutti E-Mails verschicken soll. Heute geht damit nur die Test-E-Mail, der Versand ist die Grundlage für spätere Benachrichtigungen.
+**Wann:** wenn Tutti E-Mails verschicken soll. Damit verschickt der Ausschuss Tagesordnungen, Protokolle und Erinnerungen, bei Auslagen (#699) bekommen Kassier und Mitglied Bescheid, und Spender ihre Zuwendungsbestätigung (#700).
 
-**Ohne:** Tutti verschickt keine E-Mails. Der Abschnitt „E-Mail“ unter *Verwaltung → Allgemein* erklärt dann die Variablen. Tutti bringt keinen Mailserver mit.
+**Ohne:** Tutti verschickt keine E-Mails, der Stand einer Auslage steht nur auf den Seiten, Zuwendungsbestätigungen lädt der Kassier herunter. Der Abschnitt „E-Mail“ unter *Verwaltung → Allgemein* erklärt dann die Variablen. Tutti bringt keinen Mailserver mit.
 
 **Einschalten:** Ein Relay eurer Wahl (eigener Mailserver, Mailanbieter oder Versanddienst):
 
@@ -139,7 +139,7 @@ SMTP_FROM_ADDRESS=tutti@example.org
 SMTP_PASSWORD=<passwort>
 ```
 
-Danach unter *Verwaltung → Allgemein* eine Test-E-Mail senden oder `docker compose exec app python -m tutti.mail test <adresse>` aufrufen.
+Danach unter *Verwaltung → Allgemein* eine Test-E-Mail senden oder `docker compose exec tutti python -m tutti.mail test <adresse>` aufrufen.
 
 Mehr: [E-Mail-Versand](konfiguration.md#e-mail-versand).
 
@@ -162,7 +162,7 @@ Mehr: [Profilbilder von Gravatar](profilbilder.md#profilbilder-von-gravatar).
 
 ## Kalender-Abo
 
-**Wann:** Mitglieder wollen ihre Aufgaben, Schichten und Veranstaltungstage im Kalender ihres Telefons sehen.
+**Wann:** Mitglieder wollen ihre Aufgaben, Schichten, Veranstaltungstage und Ausschusssitzungen im Kalender ihres Telefons sehen.
 
 **Ohne:** Menüeintrag und Seite *Für mich → Kalender-Abo* verschwinden, der Feed `/calendar/<token>.ics` und die API `/api/v1/me/calendar` antworten `404`. Gespeicherte Links bleiben und gehen wieder, wenn die Funktion eingeschaltet wird.
 

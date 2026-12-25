@@ -207,7 +207,7 @@ jobs:
           stage=$(sed -n 's/^RELEASE_STAGE = "\(.*\)"$/\1/p' src/tutti/build_info.py)
           {
             if [ -n "${stage}" ]; then
-              echo "> **${stage}:** Tutti is not stable yet. Features may be missing, and the interface, API and data format may change between releases. Back up before every update."
+              echo "> **${stage}:** All planned modules are in place and still being tested. The API under /api/v1 only gets additions, and updates carry your data over. The interface and settings may still change. Back up before every update."
               echo
             fi
             echo "## Changes"

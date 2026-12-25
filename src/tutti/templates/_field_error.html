@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Refused fields of a form, the same everywhere (#1264): how a field is marked and where its message stands. Do not write
+   ``is-invalid`` or ``invalid-feedback`` by hand (``tests/test_field_errors.py``).
+
+   ``errors`` are messages by the name of their field (``tutti.forms.errors_at`` makes them of a refusal), or none.
+   A key without a field in the form ("form", "version") only shows up in ``refusals``.
+
+   field_attrs: the attributes class, aria-describedby and aria-invalid of a control; the tag has none of the three itself.
+     name: key in ``errors``; css: classes of the control; help: id(s) of the hints below the field, they stay announced.
+   field_error: the message, right below the field (below its input group, if it has one).
+   refusals: goes on top of the form. It shows every message, also one whose field the form does not show, so none gets
+     lost. ``modal-retry.js`` takes those away that the reader sees at their field and moves the focus
+     to the first of them, or to a message that stays on top.
+     besides: keys the page shows on its own.
+   file_again: tells that a file came with the refused form and is gone, because a browser never fills a file field
+     again (#1324). ``modal-retry.js`` says the same in the forms it opens again.
+     sent: whether a file came with it that was not refused itself. #}
+{% macro field_attrs(errors, name, css="form-control", help="") -%}
+{%- set wrong = errors and errors.get(name) -%}
+{%- set ids = ([help] if help else []) + ([name ~ "-error"] if wrong else []) -%}
+class="{{ css }}{{ ' is-invalid' if wrong }}"{% if ids %} aria-describedby="{{ ids|join(' ') }}"{% endif %}{% if wrong %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+
+{% macro field_error(errors, name) -%}
+{% if errors and errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}
+{%- endmacro %}
+
+{% macro refusals(errors, besides=()) -%}
+{% for name, message in (errors or {}).items() if message and name not in besides %}
+<p class="alert alert-danger" role="alert" tabindex="-1" data-nw-refusal="{{ name }}-error"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ message }}</p>
+{% endfor %}
+{%- endmacro %}
+
+{% macro file_again(sent) -%}
+{% if sent %}<p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Die Datei musst du noch einmal auswählen.") }}</p>{% endif %}
+{%- endmacro %}

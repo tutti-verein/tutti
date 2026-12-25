@@ -8,6 +8,8 @@ takes the two calls, and a plain member gets the 403 of the API. Groups and item
 """
 
 # ruff: noqa: F811
+from datetime import date
+
 from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,6 +27,7 @@ from tests.test_mcp_server import (
     token,
 )
 from tutti.config import Settings
+from tutti.loans.service import record_loan
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -130,6 +133,35 @@ def test_item_dry_runs_write_nothing_and_real_runs_write(
     assert renamed["item"]["name"] == "Horn B" and gone["item"]["retired_reason"] == "verkauft"
     assert back["item"]["retired_on"] is None and removed["written"] is True
     assert count_of(db_session, InventoryItem) == before
+
+
+def test_an_issued_item_is_neither_retired_nor_deleted(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Both tools answer 409 already in the dry run, the item stays (#1073)."""
+    group = inventory_group(db_session)
+    tuba = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind="inventar.item",
+        object_id=tuba.id,
+        recipient="Frieda Muster",
+        membership_id=None,
+        issued_on=date(2026, 1, 1),
+    )
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as client:
+        for tool, extra in (("delete_inventory_item", {}), ("retire_inventory_item", {"data": {}})):
+            for dry_run in (True, False):
+                refused = call_tool(
+                    client,
+                    token(idp),
+                    tool,
+                    {**GROUP, "item": tuba.number, "dry_run": dry_run, **extra},
+                )
+                assert "409" in error_text(refused)
+    assert count_of(db_session, InventoryItem) == 1
 
 
 def test_unknown_item_and_plain_member_are_refused(
@@ -462,6 +494,19 @@ def test_stocktaking(app: FastAPI, settings: Settings, db_session: Session, idp:
             },
         )
         detail = run(client, idp, "get_inventory_count", {**GROUP, "count_id": cid})
+        entries = run(client, idp, "list_count_entries", {**GROUP, "count_id": cid})
+        missing = run(
+            client,
+            idp,
+            "list_count_entries",
+            {**GROUP, "count_id": cid, "wanted": {"state": "missing"}},
+        )
+        by_id = run(
+            client,
+            idp,
+            "update_count_entry",
+            {**GROUP, "count_id": cid, "entry": entry["entry"]["id"], "data": {"note": "weg"}},
+        )
         listed = run(client, idp, "list_inventory_counts", GROUP)
         finish_plan = run(client, idp, "finish_inventory_count", {**GROUP, "count_id": cid})
         run(
@@ -489,7 +534,11 @@ def test_stocktaking(app: FastAPI, settings: Settings, db_session: Session, idp:
         assert count_of(db_session, InventoryCount) == 2
         run(client, idp, "delete_inventory_count", {**GROUP, "count_id": spare, "dry_run": False})
     assert scan_plan["written"] is False and scanned["outcome"] == "found"
-    assert entry["entry"]["state"] == "missing" and len(detail["entries"]) == 2
+    assert entry["entry"]["state"] == "missing" and entries["total"] == 2
+    assert detail["summary"]["missing"] == 1 and "entries" not in detail
+    assert [e["number"] for e in missing["items"]] == [lost.number]
+    assert by_id["entry"]["number"] == lost.number
+    assert scan_plan["entry"]["number"] == seen.number
     assert listed["count"] == 1 and finish_plan["would_finish"] == {"adopt_quantities": False}
     assert [e["number"] for e in retire_plan["would_retire"]] == [lost.number]
     assert len(retired["retired"]) == 1 and count_of(db_session, InventoryCount) == 1
@@ -560,7 +609,7 @@ def test_lists_terms_and_slip_settings(
     assert second["added"] == ["Keller"] and second["removed"] == ["Probenraum"]
     assert lists["lists"][0]["values"] == ["Probenraum", "Lager"]
     assert shop_plan["added"] == ["Musikhaus"] and shops["values"] == ["Musikhaus"]
-    assert terms_plan["current_text"] == "" and terms["terms"][0]["text"] == "Pfleglich behandeln"
+    assert terms_plan["current_text"] is None and terms["terms"][0]["text"] == "Pfleglich behandeln"
     assert slip_plan["current"]["signatures"] is False and slip["signatures"] is True
     assert sizes["area"] == "clothing" and mine["count"] == 0 and "404" in error_text(unknown)
 

@@ -6,6 +6,7 @@
    only; they are path data written into the attribute ``d`` of an SVG ``<path>``, escaped like any value. Earlier
    versions of reopened minutes list the signatures that lapsed, with the reason. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Prüfseite") ~ ": " ~ meeting.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_meeting_badge.html" import badge %}
 {% from "ausschuss/_signing.html" import drawing %}

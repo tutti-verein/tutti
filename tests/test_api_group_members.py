@@ -174,7 +174,7 @@ def test_post_conflicts_and_unknown_ids(
 def test_delete_removes_a_member_and_protects_the_last_owner(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group
 ) -> None:
-    """A member goes with 204, the last owner is 400, a foreign membership 404."""
+    """A member goes with 204, the last owner is 409, a foreign membership 404."""
     colleague = add_member(db_session, group, make_user(db_session, "Kai"))
     own = db_session.scalars(
         select(Membership).where(Membership.group_id == group.id, Membership.id != colleague.id)
@@ -186,7 +186,7 @@ def test_delete_removes_a_member_and_protects_the_last_owner(
     last_owner = client.delete(f"{BASE}/members/{own.id}", headers=bearer(idp.token()))
     foreign = client.delete(f"{BASE}/members/{stranger.id}", headers=bearer(idp.token()))
 
-    assert (gone.status_code, last_owner.status_code, foreign.status_code) == (204, 400, 404)
+    assert (gone.status_code, last_owner.status_code, foreign.status_code) == (204, 409, 404)
     assert db_session.get(Membership, colleague.id) is None
     assert db_session.get(Membership, stranger.id) is not None
     assert "member.remove" in db_session.scalars(select(RoleAuditEntry.action)).all()
@@ -213,7 +213,7 @@ def test_admin_without_the_roles_right_cannot_remove_an_owner(
 def test_put_and_delete_give_and_take_a_role(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group
 ) -> None:
-    """The role of a member is added and taken away, the last role is kept (400)."""
+    """The role of a member is added and taken away, the last role is kept (422)."""
     member = add_member(db_session, group, make_user(db_session, "Kai"))
     inventar = standard_role(db_session, group.id, "inventar")
     url = f"{BASE}/roles/{inventar.id}/members/{member.id}"
@@ -228,7 +228,7 @@ def test_put_and_delete_give_and_take_a_role(
     assert str(inventar.id) in added.json()["role_ids"]
     assert again.status_code == 200 and removed.status_code == 200 and gone.status_code == 200
     assert str(inventar.id) not in removed.json()["role_ids"]
-    assert last.status_code == 400
+    assert last.status_code == 422
 
 
 def test_role_members_of_a_foreign_group_are_404(
@@ -309,6 +309,29 @@ def test_post_takes_in_nobody_of_another_account(
 
     assert response.status_code == 404
     assert db_session.scalars(select(Membership).where(Membership.group_id == group.id)).one()
+
+
+def test_waiting_users_need_their_address_when_there_are_several_accounts(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group
+) -> None:
+    """Nobody knows which club they wait for (#1125): hidden, unless the address is named."""
+    create_account(db_session, "Fremd", [make_user(db_session, "F")])
+    waiting = make_user(db_session, "Nora Neu")
+    waiting.email = "nora@example.org"
+    db_session.commit()
+    headers = bearer(idp.token())
+    url = f"{BASE}/members/candidates"
+
+    listed = client.get(url, headers=headers).json()
+    found = client.get(url, params={"email": "Nora@example.org"}, headers=headers).json()
+    body = {"user_id": str(waiting.id)}
+    without = client.post(f"{BASE}/members", headers=headers, json=body)
+    body["email"] = "nora@example.org"
+    taken = client.post(f"{BASE}/members", headers=headers, json=body)
+
+    assert listed == []
+    assert [entry["id"] for entry in found] == [str(waiting.id)]
+    assert (without.status_code, taken.status_code) == (404, 201)
 
 
 def test_read_only_account_refuses_new_members_but_lets_members_leave(

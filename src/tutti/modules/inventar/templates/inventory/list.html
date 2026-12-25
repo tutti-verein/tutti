@@ -7,6 +7,7 @@
    only sent on submit, so ``kind`` never reaches the reload). The same form downloads the list as
    CSV or Excel file (#205), the export buttons send ``format``. #}
 {% extends "group_base.html" %}
+{% set page_title = area.label %}
 {% block content %}
 <div class="nw-page-head">
   <div>

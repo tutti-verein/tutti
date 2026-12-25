@@ -1,0 +1,123 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The preview of a fee run (run_page in fee_run_routes.py, #720): what closing it would charge and collect now, by payer.
+   Receives ``run``, ``preview`` (fee_preview.Preview) with its positions in ``debited``, ``undebited`` and ``excluded``,
+   ``blockers`` (texts), ``creditor_changed`` (closing it has to be confirmed), the labels, ``period_label``, ``short_notice``, ``can_setup``, the paths and what ``run_fields``
+   needs. "Abschließen" sends the fingerprint of this preview. #}
+{% extends "group_base.html" %}
+{% from "mitglieder/_fee_run_macros.html" import dialog, run_fields with context %}
+{# One payer; ``out`` for who was taken out of the run #}
+{% macro position_row(position, out=false) %}
+{% set name = position.payer.first_name ~ " " ~ position.payer.last_name %}
+<li class="nw-row nw-setup-row" id="payer-{{ position.payer.id }}">
+  <div class="nw-grow">
+    <strong><a href="{{ people_url }}/{{ position.payer.id }}#beitraege">{{ name }}</a></strong>
+    {% for item in position.items %}
+    <small>{{ item.title }} {{ period_label(item.period.first, item.period.last) if item.period else "" }}{% if item.person and item.person.id != position.payer.id %} · {{ _("für %(name)s", name=item.person.first_name ~ " " ~ item.person.last_name) }}{% endif %}{% if item.charge %} · {{ _("offen seit %(day)s", day=item.due_on|date_de) }}{% endif %}{% if position.items|length > 1 %} · {{ item.amount|money_grouped }}{% endif %}</small>
+    {% if item.other_kind %}<small class="text-danger"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Für diesen Zeitraum ist schon „%(name)s“ berechnet.", name=item.other_kind) }}</small>{% endif %}
+    {% endfor %}
+    <span class="nw-list-badges nw-list-badges-below">
+      {% if position.debited %}<span class="nw-badge nw-badge-muted">{{ sequence_labels[position.sequence] }}</span>
+      {% else %}
+      {% for problem in position.problems %}<span class="nw-badge nw-badge-warn">{{ problem_labels[problem] }}</span>{% else %}<span class="nw-badge nw-badge-muted">{{ method_labels[position.method] }}</span>{% endfor %}
+      {% endif %}
+    </span>
+  </div>
+  <span class="nw-num nw-amount">{{ position.amount|money_grouped }}</span>
+  <form method="post" action="{{ path }}/exclusions/{{ position.payer.id }}">
+    {% include "_csrf.html" %}
+    {% if not out %}<input type="hidden" name="excluded" value="1">{% endif %}
+    <button type="submit" class="btn btn-outline-secondary" aria-label="{{ _("%(name)s wieder aufnehmen", name=name) if out else _("%(name)s ausnehmen", name=name) }}">{{ _("Aufnehmen") if out else _("Ausnehmen") }}</button>
+  </form>
+</li>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ run.title }}</h1>
+    <p>{{ _("Vorschau: Noch ist nichts berechnet und nichts eingezogen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#run-edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#run-delete" aria-label="{{ _("Entwurf löschen") }}" title="{{ _("Entwurf löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#run-close"{% if blockers %} disabled{% endif %}><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Abschließen") }}</button>
+  </div>
+</div>
+{% if blockers %}
+<div class="alert alert-warning" role="status">
+  <strong>{{ _("So lässt sich der Lauf noch nicht abschließen:") }}</strong>
+  <ul class="mb-0">{% for text in blockers %}<li>{{ text }}</li>{% endfor %}</ul>
+  {% if can_setup %}<a href="/g/{{ ctx.group.slug }}/register/fee-kinds#glaeubiger">{{ _("Angaben des Vereins für Lastschriften") }}</a>{% endif %}
+</div>
+{% endif %}
+{% if creditor_changed %}
+<div class="alert alert-warning" role="status">{{ _("Eure Gläubiger-Identifikationsnummer hat sich seit dem letzten Einzug geändert. Mandate gelten für die Nummer, die darauf steht. Kläre mit eurer Bank, ob ihr neue Mandate braucht, sonst kommen die Lastschriften zurück.") }}</div>
+{% endif %}
+{% if short_notice and debited %}
+<div class="alert alert-info" role="status">{{ _("Bis zum Einzug sind es weniger als %(count)s Tage. So lange vorher müssen die Mitglieder davon wissen, wenn ihr keine kürzere Frist vereinbart habt.", count=notice_days) }}</div>
+{% endif %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Lastschriften") }}</dt><dd>{{ preview.debits.count }} · {{ preview.debits.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Bleiben offen") }}</dt><dd>{{ preview.others.count }} · {{ preview.others.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Fällig") }}</dt><dd>{{ run.due_from|date_de }} – {{ run.due_to|date_de }}</dd></div>
+  <div><dt>{{ _("Einzug am") }}</dt><dd>{{ run.collect_on|date_de }}</dd></div>
+</dl>
+{% if debited %}
+<section class="nw-section" aria-labelledby="debited-heading">
+  <h2 id="debited-heading">{{ _("Lastschriften") }}</h2>
+  <ul class="nw-list">{% for position in debited %}{{ position_row(position) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% if undebited %}
+<section class="nw-section" aria-labelledby="undebited-heading">
+  <h2 id="undebited-heading">{{ _("Bleiben offen") }}</h2>
+  <p class="nw-muted">{{ _("Diese Beiträge werden berechnet, aber nicht eingezogen. Fehlt nur das Mandat oder die IBAN, trag sie auf dem Stammblatt nach. Nach einer neuen IBAN trägst du dort das neue Mandat ein.") }}</p>
+  <ul class="nw-list">{% for position in undebited %}{{ position_row(position) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% if excluded %}
+<section class="nw-section" aria-labelledby="excluded-heading">
+  <h2 id="excluded-heading">{{ _("Ausgenommen") }}</h2>
+  <p class="nw-muted">{{ _("Für sie wird in diesem Lauf nichts berechnet. Der nächste Lauf bietet die Beiträge wieder an.") }}</p>
+  <ul class="nw-list">{% for position in excluded %}{{ position_row(position, true) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% if preview.skipped %}
+<section class="nw-section" aria-labelledby="skipped-heading">
+  <h2 id="skipped-heading">{{ _("Nicht berechnet") }}</h2>
+  {% if "left" in skipped_reasons %}<p class="nw-muted">{{ _("Wer nicht mehr Mitglied ist, zahlt nichts. Beende die Zuordnung auf dem Stammblatt, wenn sie nicht mehr gilt.") }}</p>{% endif %}
+  {% if "other_family" in skipped_reasons %}<p class="nw-muted">{{ _("Ein Familienbeitrag wird für jede Familie nur einmal berechnet. Trag bei allen, die dazugehören, dieselbe Person als Zahler ein. Gehören sie nicht zusammen, braucht jede Familie einen eigenen Zahler.") }}</p>{% endif %}
+  <ul class="nw-list">
+    {% for fee in preview.skipped %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong><a href="{{ people_url }}/{{ fee.person.id }}#beitraege">{{ fee.person.first_name }} {{ fee.person.last_name }}</a></strong>
+        <small>{{ fee.title }} · {{ _("fällig am %(day)s", day=fee.due_on|date_de) }}{% if fee.reason.value != "other_family" %} · {{ skipped_labels[fee.reason] }}{% endif %}</small>
+        {% if fee.reason.value == "other_family" %}<small>{% if fee.payer.id == fee.person.id %}{{ _("Für die Familie zahlt schon %(other)s.", other=fee.charged_to) }}{% else %}{{ _("Zahler ist %(payer)s. Für einen Teil der Familie zahlt aber schon %(other)s.", payer=fee.payer.first_name ~ " " ~ fee.payer.last_name, other=fee.charged_to) }}{% endif %}</small>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% call dialog("run-edit", _("Beitragslauf bearbeiten"), _("Speichern"), path) %}{{ run_fields("run-edit") }}{% endcall %}
+{% call dialog("run-delete", _("Entwurf löschen"), _("Löschen"), path ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("Der Entwurf „%(name)s“ wird gelöscht. Berechnet oder eingezogen wurde damit noch nichts.", name=run.title) }}</p>
+{% endcall %}
+{% if not blockers %}
+{% call dialog("run-close", _("Beitragslauf abschließen"), _("Abschließen"), path ~ "/close") %}
+<input type="hidden" name="fingerprint" value="{{ preview.fingerprint }}">
+<p>{{ _("Danach lässt sich der Lauf nicht mehr ändern.") }}</p>
+<ul>
+  {% if preview.debits.count %}<li>{{ ngettext("%(num)s Lastschrift über %(sum)s zum %(day)s", "%(num)s Lastschriften über zusammen %(sum)s zum %(day)s", preview.debits.count, sum=preview.debits.amount|money_grouped, day=run.collect_on|date_de) }}</li>{% endif %}
+  {% if preview.others.count %}<li>{{ ngettext("%(num)s Mitglied zahlt %(sum)s auf anderem Weg", "%(num)s Mitglieder zahlen zusammen %(sum)s auf anderem Weg", preview.others.count, sum=preview.others.amount|money_grouped) }}</li>{% endif %}
+</ul>
+{% if preview.debits.count %}<p class="mb-0">{{ _("Tutti erstellt die Datei für die Bank (SEPA, pain.008). Eingezogen wird erst, wenn du sie im Onlinebanking hochlädst und freigibst.") }}</p>{% endif %}
+{% if creditor_changed %}
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="close-creditor" name="confirm_creditor_id" value="1" required>
+  <label class="form-check-label" for="close-creditor">{{ _("Die Mandate gelten auch für die neue Gläubiger-Identifikationsnummer.") }}</label>
+</div>
+{% endif %}
+{% endcall %}
+{% endif %}
+{% endblock %}

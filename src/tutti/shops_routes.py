@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
 from tutti.modules import may_manage_shops
@@ -65,14 +66,14 @@ def render_page(
     request: Request,
     ctx: GroupContext,
     shops: list[str],
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the page, with status 400 when the list was refused.
 
     :param request: Current request.
     :param ctx: Group context of the request.
     :param shops: The values to show.
-    :param error: Message to show above the list.
+    :param errors: Messages by field (``errors_at``).
     :return: The page.
     """
     return templates.TemplateResponse(
@@ -81,11 +82,11 @@ def render_page(
         {
             "ctx": ctx,
             "shops": shops,
-            "error": error,
+            "errors": errors,
             "action": f"/g/{ctx.group.slug}/admin/shops",
             "max_length": MAX_LENGTH,
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=status.HTTP_400_BAD_REQUEST if errors else status.HTTP_200_OK,
     )
 
 
@@ -115,10 +116,10 @@ def save_shops(
     """
     wanted = sent_values(form.opt_shop, form.new_shop, form.remove_shop)
     try:
-        set_list(db, ctx.group.id, SHOP, "", wanted)
+        set_list(db, ctx.group.id, SHOP, "", wanted, "new_shop")
     except ValueListError as error:
         db.rollback()
-        return render_page(request, ctx, wanted, str(error))
+        return render_page(request, ctx, wanted, errors_at(error))
     db.commit()
     if not (form.add_shop or form.remove_shop):
         flash(request, _("Shops gespeichert."))

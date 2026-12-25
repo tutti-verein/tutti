@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.error_codes import coded
 from tutti.i18n import _
 from tutti.models import (
     ObjectEvent,
@@ -190,9 +191,14 @@ def check_own_change(entry: MyTask) -> None:
     :raises PlanningError: for a dropped task or a task of a closed project.
     """
     if entry.task.status == TaskStatus.DROPPED:
-        raise PlanningError(_("Diese Aufgabe entfällt, das ändern nur die Organisatoren."))
+        raise coded(
+            PlanningError(_("Diese Aufgabe entfällt, das ändern nur die Organisatoren.")), "closed"
+        )
     if entry.project.status in CLOSED_STATUSES:
-        raise PlanningError(_("Das Projekt ist abgeschlossen, die Aufgabe ändert sich nicht mehr."))
+        raise coded(
+            PlanningError(_("Das Projekt ist abgeschlossen, die Aufgabe ändert sich nicht mehr.")),
+            "closed",
+        )
 
 
 def _tasks_section(db: Session, ctx: GroupContext) -> MineSection:
@@ -318,7 +324,10 @@ def check_own_item_change(entry: MyChecklistItem) -> None:
     :raises PlanningError: for an item of a closed project.
     """
     if entry.project.status in CLOSED_STATUSES:
-        raise PlanningError(_("Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr."))
+        raise coded(
+            PlanningError(_("Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr.")),
+            "closed",
+        )
 
 
 def _checklist_section(db: Session, ctx: GroupContext) -> MineSection:
@@ -342,7 +351,7 @@ def _shifts_section(db: Session, ctx: GroupContext) -> MineSection:
 
     :param db: Database session.
     :param ctx: Group context of the request.
-    :return: The section, entries are ``shifts.MyDuty`` from today on.
+    :return: The section, entries are ``shifts.MyDuty``, past ones left out.
     """
     return MineSection(
         key="schichten",

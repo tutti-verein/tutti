@@ -9,9 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
+from tests.test_refused_fields_committee import refused_at
 from tests.test_score_files import instrument_named, make_pdf, upload
 from tutti.config import Settings
 from tutti.models import (
@@ -278,6 +279,35 @@ def test_editor_builds_the_lineup_with_the_forms(
     assert score_set.lineup == []
 
 
+@pytest.mark.parametrize(
+    ("typed", "field"),
+    [
+        ({"parts": ",".join(str(number) for number in range(1, 101))}, "parts"),
+        ({"instrument_id": "00000000-0000-0000-0000-000000000000"}, "instrument_id"),
+    ],
+)
+def test_a_refused_line_is_marked_in_the_dialog(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    score_set: ScoreSet,
+    editor: User,
+    typed: dict[str, str],
+    field: str,
+) -> None:
+    """The message is a refusal at its input, not a green toast as after saving (#1304)."""
+    lineup(db_session, score_set, ("Posaune", 1))
+    trumpet = instrument_named(db_session, "Trompete")
+    log_in(client, editor, settings)
+
+    page = client.post(
+        f"{BASE}/{score_set.id}/lineup", data={"instrument_id": str(trumpet.id), **typed}
+    )
+
+    assert "nw-toast-danger" in page.text
+    assert refused_at(page) == field
+
+
 def test_lineup_change_redirects_to_the_parts_overview(
     client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
 ) -> None:
@@ -375,19 +405,31 @@ def test_api_lineup_roundtrip(
 
     put = client.put(
         f"{url}/lineup",
-        json={"lines": [{"instrument_id": trumpet, "part_count": 2}]},
+        json={"lines": [{"instrument_id": trumpet, "part_count": 2}], **seen(client, url, headers)},
         headers=headers,
     )
     # A client that sends the detail back with a stale status must not break the calculation
     edited = client.put(
-        url, json={"title": "Böhmischer Traum", "status": "complete"}, headers=headers
+        url,
+        json={"title": "Böhmischer Traum", "status": "complete", **seen(client, url, headers)},
+        headers=headers,
     )
     twice = client.put(
         f"{url}/lineup",
-        json={"lines": [{"instrument_id": trumpet}, {"instrument_id": trumpet}]},
+        json={
+            "lines": [{"instrument_id": trumpet}, {"instrument_id": trumpet}],
+            **seen(client, url, headers),
+        },
         headers=headers,
     )
-    cleared = client.put(f"{url}/lineup", json={"lines": []}, headers=headers)
+    too_many = client.put(
+        f"{url}/lineup",
+        json={"lines": [{"instrument_id": trumpet}] * 501, **seen(client, url, headers)},
+        headers=headers,
+    )
+    cleared = client.put(
+        f"{url}/lineup", json={"lines": [], **seen(client, url, headers)}, headers=headers
+    )
 
     assert put.status_code == 200
     assert put.json()["status"] == "incomplete"
@@ -399,11 +441,12 @@ def test_api_lineup_roundtrip(
             "parts": ["1", "2"],
             "part_count": 2,
             "missing_parts": ["2"],
-            "missing": [2],
         }
     ]
     assert edited.json()["status"] == "incomplete"
     assert twice.status_code == 422
+    assert too_many.status_code == 422
+    assert [error["field"] for error in too_many.json()["detail"]["errors"]] == ["lines"]
     assert cleared.json()["lineup"] == []
 
 
@@ -422,7 +465,8 @@ def test_api_from_files_and_member_cannot_write(
     headers = bearer(idp.token(sub=member.oidc_subject, email=member.email))
     url = f"/api/v1/g/beispiel/scores/{score_set.id}"
 
-    assert client.put(f"{url}/lineup", json={"lines": []}, headers=headers).status_code == 403
+    body = {"lines": [], **seen(client, url, headers)}
+    assert client.put(f"{url}/lineup", json=body, headers=headers).status_code == 403
     assert client.post(f"{url}/lineup/from-files", headers=headers).status_code == 403
 
 
@@ -563,7 +607,7 @@ def test_form_adds_two_tunings_and_delete_removes_only_one(
     assert score_set.lineup == []
 
 
-def test_api_lineup_accepts_tuning_parts_and_legacy_count(
+def test_api_lineup_accepts_tuning_parts_and_count(
     client: TestClient,
     app: FastAPI,
     settings: Settings,
@@ -571,11 +615,12 @@ def test_api_lineup_accepts_tuning_parts_and_legacy_count(
     score_set: ScoreSet,
     editor: User,
 ) -> None:
-    """The API takes `parts` and `tuning` and still the old `part_count`."""
+    """The API takes `parts` and `tuning` or just a number of parts, `part_count`."""
     idp = FakeIdp()
     use_fake_idp(app, settings, idp)
     headers = bearer(idp.token(sub=editor.oidc_subject, email=editor.email))
-    url = f"/api/v1/g/beispiel/scores/{score_set.id}/lineup"
+    detail_url = f"/api/v1/g/beispiel/scores/{score_set.id}"
+    url = f"{detail_url}/lineup"
     clarinet = str(instrument_named(db_session, "Klarinette").id)
     add_file(db_session, score_set, "Klarinette", "1+2", "B")
 
@@ -585,7 +630,8 @@ def test_api_lineup_accepts_tuning_parts_and_legacy_count(
             "lines": [
                 {"instrument_id": clarinet, "tuning": "B", "parts": ["1", "2", "Solo"]},
                 {"instrument_id": clarinet, "tuning": "Es", "part_count": 2},
-            ]
+            ],
+            **seen(client, detail_url, headers),
         },
         headers=headers,
     )
@@ -595,13 +641,15 @@ def test_api_lineup_accepts_tuning_parts_and_legacy_count(
     assert lines["B"]["parts"] == ["1", "2", "Solo"]
     assert lines["B"]["part_count"] == 3
     assert lines["B"]["missing_parts"] == ["Solo"]
-    assert lines["B"]["missing"] == []
     assert lines["Es"]["parts"] == ["1", "2"]
-    assert lines["Es"]["missing"] == [1, 2]
+    assert lines["Es"]["missing_parts"] == ["1", "2"]
 
     twice = client.put(
         url,
-        json={"lines": [{"instrument_id": clarinet, "tuning": "B"}] * 2},
+        json={
+            "lines": [{"instrument_id": clarinet, "tuning": "B"}] * 2,
+            **seen(client, detail_url, headers),
+        },
         headers=headers,
     )
     assert twice.status_code == 422

@@ -10,23 +10,27 @@ no title, no project and no kept state.
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
+from tutti.api.models import OptionalText, ResponseModel
+from tutti.models import ProjectStatus
 from tutti.modules.ausschuss.project_links import LinkView
 
 
-class LinkableProjectOut(BaseModel):
+class LinkableProjectOut(ResponseModel):
     """A project of the organisation the minutes can link."""
 
     id: uuid.UUID
     name: str
-    status: str = Field(description="`draft`, `planning`, `running`, `done` or `cancelled`")
+    status: ProjectStatus = Field(
+        description="`draft`, `planning`, `running`, `done` or `cancelled`"
+    )
     status_label: str = Field(description="Translated name of the status")
     detail: str = Field(description="Kind and day of the event, e.g. `Veranstaltung · 12.06.2027`")
     path: str = Field(description="Page of the project below `/g/{slug}` of the web app")
 
 
-class ChecklistStandOut(BaseModel):
+class ChecklistStandOut(ResponseModel):
     """How far a checklist of the project is."""
 
     name: str
@@ -37,7 +41,7 @@ class ChecklistStandOut(BaseModel):
     )
 
 
-class TaskEntryOut(BaseModel):
+class TaskEntryOut(ResponseModel):
     """A task of the project, without the person in charge."""
 
     title: str
@@ -45,7 +49,7 @@ class TaskEntryOut(BaseModel):
     done_on: date | None = Field(description="Local day it was done, `null` for an open task")
 
 
-class MilestoneEntryOut(BaseModel):
+class MilestoneEntryOut(ResponseModel):
     """A milestone of the project."""
 
     name: str
@@ -53,20 +57,22 @@ class MilestoneEntryOut(BaseModel):
     reached_on: date | None
 
 
-class NoteEntryOut(BaseModel):
+class NoteEntryOut(ResponseModel):
     """A note of the project, cut short."""
 
     title: str
     noted_on: date
-    excerpt: str = Field(description='The first characters of the text, `""` without text')
+    excerpt: OptionalText = Field(
+        description="The first characters of the text, `null` without text"
+    )
 
 
-class ProjectStandOut(BaseModel):
+class ProjectStandOut(ResponseModel):
     """The state of a project as the minutes take it over; never helpers, shifts or contacts."""
 
     project_id: uuid.UUID
     name: str
-    status: str
+    status: ProjectStatus
     status_label: str
     since: datetime | None = Field(
         description="Moment of the previous meeting that linked the project; `null` without one, "
@@ -85,7 +91,7 @@ class ProjectStandOut(BaseModel):
     notes: list[NoteEntryOut] = Field(description="The newest three notes")
 
 
-class CommitteeProjectLinkOut(BaseModel):
+class CommitteeProjectLinkOut(ResponseModel):
     """A project an agenda item or a decision is linked to."""
 
     id: uuid.UUID = Field(description="Id of the link (for `…/links/{link_id}`)")
@@ -99,7 +105,9 @@ class CommitteeProjectLinkOut(BaseModel):
     )
     visible: bool = Field(description="`false` when the reader may not see into the organisation")
     gone: bool = Field(description="The project was deleted; the link stays")
-    status: str | None = Field(description="Status of the project; `null` when not `visible`/gone")
+    status: ProjectStatus | None = Field(
+        description="Status of the project; `null` when not `visible`/gone"
+    )
     status_label: str | None
     detail: str | None
     path: str | None = Field(

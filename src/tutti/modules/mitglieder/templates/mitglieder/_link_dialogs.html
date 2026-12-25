@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Dialogs of the section "Zugang" (#713), only included for whoever may edit: "Benutzer verbinden" (pick a login,
-   never automatic) and "Verbindung lösen" (confirm). Receives ``person``, ``base``, ``linked_user``, ``candidates``
-   and ``user_q``. The search is a plain GET that reloads the sheet; register-link.js reopens the dialog. A refused
+   never automatic) and "Verbindung lösen" (confirm). Receives ``person``, ``base``, ``linked_user``, ``candidates``,
+   ``waiting_hidden`` and ``user_q``. The search is a plain GET that reloads the sheet; register-link.js reopens the dialog. A refused
    entry opens the dialog again (modal-retry.js). #}
 {% if linked_user %}
 <div class="modal fade" id="unlink-modal" tabindex="-1" aria-labelledby="unlink-title" aria-hidden="true">
@@ -14,6 +14,11 @@
       </div>
       <div class="modal-body">
         <p>{{ _("%(name)s wird von dieser Person getrennt. Mitgliedschaften, die die Mitgliederverwaltung angelegt hat, enden, von Hand angelegte bleiben. Die Daten der Person bleiben erhalten.", name=linked_user.display_name) }}</p>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="wrong-link" name="wrong_link" value="true" aria-describedby="wrong-link-hint">
+          <label class="form-check-label" for="wrong-link">{{ _("Die Verknüpfung war falsch") }}</label>
+          <div class="form-text" id="wrong-link-hint">{{ _("Dann zählen Ausleihen und Helferkarten dieses Kontos nicht zu dieser Person. Sie stehen nicht in ihrer Auskunft und bleiben, wenn ihre Daten gelöscht werden. Endet dabei eine Mitgliedschaft, gehören deren Ausleihen und Helferkarten zu niemandem mehr, auch wenn du das Konto danach mit der richtigen Person verbindest.") }}</div>
+        </div>
       </div>
       <div class="modal-footer nw-actions">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
@@ -31,7 +36,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
       </div>
       <div class="modal-body">
-        <p class="nw-muted">{{ _("Es wird nie automatisch verbunden, auch nicht bei gleichem Namen. Du wählst das Konto selbst. Die Liste zeigt angemeldete Benutzer, die noch keiner Person zugeordnet sind.") }}</p>
+        <p class="nw-muted">{{ _("Es wird nie automatisch verbunden, auch nicht bei gleichem Namen. Du wählst das Konto selbst. Die Liste zeigt angemeldete Benutzer, die noch keiner Person zugeordnet sind.") }}{% if waiting_hidden %} {{ _("Wer noch in keiner Gruppe eures Vereins ist, erscheint hier nicht. Erzeuge für diese Person einen Zugangslink.") }}{% endif %}</p>
         <form method="get" action="{{ base }}/{{ person.id }}#zugang" class="mb-3" role="search">
           <label class="form-label" for="user-q">{{ _("Nach Namen suchen") }}</label>
           <div class="input-group">

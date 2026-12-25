@@ -27,6 +27,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
+from tutti.clock import today
 from tutti.db import DbSession
 from tutti.groups.routes import not_found
 from tutti.models import (
@@ -108,12 +109,14 @@ def list_regulations_page(request: Request, ctx: BylawReadAccess, db: DbSession)
         bylaw_read.readable_bylaws(db, ctx), key=lambda each: each.kind != BylawKind.STATUTE
     ):
         versions = bylaw_read.versions_for(db, ctx, bylaw)
+        shown = bylaws.shown_statuses(versions, today())
         rows.append(
             (
                 bylaw,
-                next((each for each in versions if each.status == BylawStatus.IN_FORCE), None),
+                bylaws.applying_version(versions, today()),
+                bylaws.upcoming_version(versions, today()),
                 next((each for each in versions if each.status == BylawStatus.DRAFT), None),
-                [each for each in versions if each.status == BylawStatus.SUPERSEDED],
+                [each for each in versions if shown[each.id] == BylawStatus.SUPERSEDED],
             )
         )
     return templates.TemplateResponse(
@@ -172,7 +175,7 @@ def _read_page(
     """
     base = f"{_base(ctx)}/{bylaw.id}"
     versions = bylaw_read.versions_for(db, ctx, bylaw)
-    in_force = next((each for each in versions if each.status == BylawStatus.IN_FORCE), None)
+    in_force = bylaws.applying_version(versions, today())
     decision = _decision_for(db, ctx, version)
     pair = bylaw_read.default_pair(db, ctx, bylaw)
     context = {
@@ -182,6 +185,7 @@ def _read_page(
         "version": version,
         "sections": bylaw_read.read_outline(bylaws.outline_of(db, version)),
         "versions": versions,
+        "statuses": bylaws.shown_statuses(versions, today()),
         "in_force": in_force,
         "at": at,
         "decision": decision,
@@ -343,6 +347,7 @@ def compare_page(
             "ctx": ctx,
             "bylaw": bylaw,
             "versions": versions,
+            "statuses": bylaws.shown_statuses(versions, today()),
             "earlier": pair[0] if pair else None,
             "later": pair[1] if pair else None,
             "sections": sections,

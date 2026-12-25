@@ -284,7 +284,7 @@ def test_errors_of_the_api_come_through(
             "create_bring_slip_template",
             {"data": {"name": "Torte"}, "dry_run": False},
         )
-        assert "Tutti antwortet 422" in error_text(clash)
+        assert "Tutti antwortet 409" in error_text(clash)
         no_person = call_tool(
             client,
             mine,

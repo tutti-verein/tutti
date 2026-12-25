@@ -1,0 +1,167 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Spendenbescheinigung" (#700; donation_setup_page in donation_setup_routes.py): what the receipts say about the club.
+   Receives ``settings`` (AccountingDonationSettings), ``form`` (DonationSetupForm: stored or refused values), ``errors``,
+   ``books`` (AccountingSettings with tax number and office),
+   ``problems``, ``valid_until`` (last day of the notice), ``expires`` (it ends soon), ``machine_ready``, ``limits``,
+   ``valid_years`` (years per kind of notice), ``today``, ``base`` and ``labels``. Without ``can_edit`` the form is closed. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block admin_title %}{{ _("Spendenbescheinigung") }}{% endblock %}
+{% block admin_content %}
+{% set own = base ~ "/donations" %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Spendenbescheinigung") }}</h1>
+    <p>{{ _("Was auf den Zuwendungsbestätigungen über den Verein steht. Die Angaben findest du im letzten Bescheid vom Finanzamt.") }}</p>
+  </div>
+</div>
+{% if problems %}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Der Verein kann noch keine Zuwendungsbestätigung ausstellen:") }}</p>
+  <ul class="mb-0">{% for text in problems %}<li>{{ text }}</li>{% endfor %}</ul>
+</div>
+{% else %}
+<div class="alert alert-{{ 'warning' if expires else 'success' }}" role="status"><i class="bi bi-{{ 'calendar-event' if expires else 'check-circle' }}" aria-hidden="true"></i> {{ _("Der Verein kann Spenden bestätigen, mit diesem Bescheid bis zum %(day)s.", day=valid_until|date_de) }}{% if expires %} {{ _("Kümmere dich rechtzeitig um einen neuen.") }}{% endif %}</div>
+{% endif %}
+
+{{ refusals(errors) }}
+<form method="post" action="{{ own }}" class="nw-card" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <fieldset{% if not can_edit %} disabled{% endif %}>
+    <h2 class="h5">{{ _("Verein") }}</h2>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="club-name">{{ _("Name wie in der Satzung") }}</label>
+        <input {{ field_attrs(errors, "club_name") }} id="club-name" name="club_name" maxlength="{{ limits.club_name }}" autocomplete="off" value="{{ form.club_name }}">
+        {{ field_error(errors, "club_name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="club-street">{{ _("Straße und Hausnummer") }}</label>
+        <input {{ field_attrs(errors, "street") }} id="club-street" name="street" maxlength="{{ limits.street }}" autocomplete="off" value="{{ form.street }}">
+        {{ field_error(errors, "street") }}
+      </div>
+      <div class="col-4 col-md-2">
+        <label class="form-label" for="club-code">{{ _("PLZ") }}</label>
+        <input {{ field_attrs(errors, "postal_code") }} id="club-code" name="postal_code" maxlength="{{ limits.postal_code }}" autocomplete="off" value="{{ form.postal_code }}">
+        {{ field_error(errors, "postal_code") }}
+      </div>
+      <div class="col-8 col-md-4">
+        <label class="form-label" for="club-city">{{ _("Ort") }}</label>
+        <input {{ field_attrs(errors, "city") }} id="club-city" name="city" maxlength="{{ limits.city }}" autocomplete="off" value="{{ form.city }}">
+        {{ field_error(errors, "city") }}
+      </div>
+      <div class="col-12 form-text mt-2">{{ _("Steuernummer: %(number)s, Finanzamt: %(office)s.", number=books.tax_number or "–", office=books.tax_office or "–") }} <a href="{{ base }}">{{ _("Unter „Allgemein“ ändern") }}</a></div>
+    </div>
+
+    <h2 class="h5 mt-4">{{ _("Bescheid vom Finanzamt") }}</h2>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="notice-kind">{{ _("Art") }}</label>
+        <select {{ field_attrs(errors, "notice_kind", "form-select", help="notice-kind-help") }} id="notice-kind" name="notice_kind">
+          <option value="">{{ _("Bitte wählen") }}</option>
+          {% for kind, text in labels.NOTICE_KINDS.items() %}<option value="{{ kind.value }}"{% if kind.value == form.notice_kind %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "notice_kind") }}
+        <div class="form-text" id="notice-kind-help">{{ _("Neue Vereine haben zuerst nur die Feststellung nach § 60a AO. Sie gilt drei Jahre, die anderen fünf.") }}</div>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="notice-date">{{ _("Datum") }}</label>
+        <input {{ field_attrs(errors, "notice_date") }} type="date" id="notice-date" name="notice_date" max="{{ today }}" value="{{ form.notice_date }}">
+        {{ field_error(errors, "notice_date") }}
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="notice-period">{{ _("Letzter Zeitraum") }}</label>
+        <input {{ field_attrs(errors, "notice_period") }} id="notice-period" name="notice_period" maxlength="{{ limits.notice_period }}" autocomplete="off" placeholder="{{ _("z. B. 2022 bis 2024") }}" value="{{ form.notice_period }}">
+        {{ field_error(errors, "notice_period") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="purposes">{{ _("Begünstigte Zwecke") }}</label>
+        <textarea {{ field_attrs(errors, "purposes", help="purposes-help") }} id="purposes" name="purposes" rows="2" maxlength="{{ limits.purposes }}" placeholder="{{ _("z. B. von Kunst und Kultur") }}">{{ form.purposes }}</textarea>
+        {{ field_error(errors, "purposes") }}
+        <div class="form-text" id="purposes-help">{{ _("So eintragen, dass sie nach dem Wort „Förderung“ weitergehen, zum Beispiel „von Kunst und Kultur sowie der Heimatpflege“.") }}</div>
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input {{ field_attrs(errors, "fees_deductible", "form-check-input", help="fees-help") }} type="checkbox" id="fees-deductible" name="fees_deductible" value="1"{% if form.fees_deductible %} checked{% endif %}>
+          <label class="form-check-label" for="fees-deductible">{{ _("Auch Mitgliedsbeiträge sind steuerlich abziehbar") }}</label>
+          {{ field_error(errors, "fees_deductible") }}
+          <div class="form-text mt-0" id="fees-help">{{ _("Bei Musikvereinen in der Regel nicht, weil sie der Freizeitgestaltung dienen. Dann steht auf der Bestätigung, dass die Spende kein Beitrag ist.") }}</div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="h5 mt-4">{{ _("Ohne Unterschrift von Hand") }}</h2>
+    <p>{{ _("Hat der Verein dem Finanzamt angezeigt, dass er Bestätigungen maschinell erstellt, reicht bei Geldspenden die eingescannte Unterschrift. Erst dann lassen sie sich auch per E-Mail verschicken. Sachspenden und den Verzicht auf eine Erstattung unterschreibst du immer von Hand.") }}</p>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="machine-day">{{ _("Dem Finanzamt angezeigt am") }}</label>
+        <input {{ field_attrs(errors, "machine_reported_on") }} type="date" id="machine-day" name="machine_reported_on" max="{{ today }}" value="{{ form.machine_reported_on }}">
+        {{ field_error(errors, "machine_reported_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="signer">{{ _("Wer unterschreibt") }}</label>
+        <input {{ field_attrs(errors, "signer") }} id="signer" name="signer" maxlength="{{ limits.signer }}" autocomplete="off" placeholder="{{ _("z. B. Karin Klein, Kassierin") }}" value="{{ form.signer }}">
+        {{ field_error(errors, "signer") }}
+      </div>
+    </div>
+    {% if can_edit %}<div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
+  </fieldset>
+</form>
+
+<section class="nw-section" aria-labelledby="signature-heading">
+  <div class="nw-section-head">
+    <h2 id="signature-heading">{{ _("Unterschrift") }}</h2>
+    {% if can_edit %}
+    <div class="nw-actions">
+      {% if settings.signature_key %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#signature-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Entfernen") }}</button>{% endif %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#signature-upload"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Ersetzen") if settings.signature_key else _("Hochladen") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if settings.signature_key %}
+  {% if can_edit %}<img class="nw-signature-sample" src="{{ own }}/signature" alt="{{ _("Eingescannte Unterschrift") }}">{% else %}<p>{{ _("Eine Unterschrift ist hinterlegt.") }}</p>{% endif %}
+  <p class="form-text">{% if machine_ready %}{{ _("Sie steht auf jeder Bestätigung über Geldspenden.") }}{% else %}{{ _("Sie wird erst gedruckt, wenn oben eingetragen ist, wann der Verein das Verfahren angezeigt hat.") }}{% endif %}</p>
+  {% else %}
+  <p>{{ _("Keine hinterlegt. Bestätigungen werden ausgedruckt und von Hand unterschrieben.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="sample-heading">
+  <h2 id="sample-heading">{{ _("Muster ansehen") }}</h2>
+  <p>{{ _("Prüfe die Angaben mit einem Muster, bevor du die erste Bestätigung ausstellst.") }}</p>
+  {% if problems %}<p class="nw-muted">{{ _("Muster gibt es, sobald nichts mehr fehlt.") }}</p>
+  {% else %}
+  <div class="nw-actions nw-actions-flat">
+    {% for kind, text in labels.RECEIPT_KINDS.items() %}<a class="btn btn-outline-secondary" href="{{ own }}/sample?kind={{ kind.value }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ text }}</a>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% if can_edit %}
+<div class="modal fade" id="signature-upload" tabindex="-1" aria-labelledby="signature-upload-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ own }}/signature" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="signature-upload-title">{{ _("Unterschrift hochladen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="signature-picture">{{ _("Bild") }}</label>
+        <input class="form-control" type="file" id="signature-picture" name="picture" accept="image/png,image/jpeg" required aria-describedby="signature-help">
+        <div class="form-text" id="signature-help">{{ _("PNG oder JPEG, höchstens 2 MB, eng zugeschnitten auf weißem Papier. Sehen kann es nur, wer die Buchhaltung einrichten darf.") }}</div>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Hochladen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% if settings.signature_key %}
+{% call dialog("signature-delete", _("Unterschrift entfernen"), _("Entfernen"), action=own ~ "/signature/delete", danger=true) %}
+<p class="mb-0">{{ _("Neue Bestätigungen musst du dann wieder von Hand unterschreiben. Schon ausgestellte bleiben, wie sie sind.") }}</p>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

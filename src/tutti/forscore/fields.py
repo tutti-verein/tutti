@@ -31,6 +31,9 @@ MAX_NAME_LENGTH = 200
 
 # Most labels, libraries or keywords kept per PDF; forScore users have a handful
 MAX_LIST_ENTRIES = 50
+# Longest duration (10 hours) and fastest tempo read; anything beyond is a mistake in the file
+MAX_DURATION_SECONDS = 36_000
+MAX_TEMPO_BPM = 400
 
 # Fields of the JSON that hold one text, and those that hold a list of texts
 _TEXT_FIELDS = ("file_path", "title", "composer", "arranger", "genre")
@@ -127,13 +130,13 @@ def piece_values(metadata: dict[str, Any]) -> dict[str, Any]:
     tags = texts(metadata.get("tags"))
     if tags:
         values["tags"] = sorted({tag[:100] for tag in tags})
-    duration = _whole(metadata.get("duration_seconds"), 1, 36_000)
+    duration = _whole(metadata.get("duration_seconds"), 1, MAX_DURATION_SECONDS)
     if duration is not None:
         values["duration_seconds"] = duration
     difficulty = metadata.get("difficulty")
     if difficulty in DIFFICULTY and not isinstance(difficulty, bool):
         values["difficulty"] = DIFFICULTY[difficulty]
-    tempo = _whole(metadata.get("tempo_bpm"), 1, 400)
+    tempo = _whole(metadata.get("tempo_bpm"), 1, MAX_TEMPO_BPM)
     if tempo is not None:
         values["tempo_bpm"] = tempo
     signature = metadata.get("time_signature")

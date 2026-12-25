@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of modules that run in one group of an account only (#691).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Ändern der führenden Gruppe"
+msgstr "Changing the leading group"
+
+msgid "%(group)s: Ein Modul läuft schon in einer anderen Gruppe des Kontos."
+msgstr "%(group)s: A module already runs in another group of the account."
+
+msgid "Das Modul läuft jetzt in der Gruppe „%(group)s“."
+msgstr "The module now runs in the group “%(group)s”."
+
+msgid "Das Konto ist nur lesbar oder zur Löschung vorgemerkt."
+msgstr "The account is read-only or marked for deletion."
+
+msgid "Das Konto enthält dieses Modul nicht."
+msgstr "The account does not include this module."
+
+msgid "Diese Gruppe gehört nicht zum Konto."
+msgstr "This group does not belong to the account."
+
+msgid "„%(module)s“ führt im Verein die Gruppe „%(group)s“. Ein Besitzer des Kontos kann das Modul in eine andere Gruppe verlegen."
+msgstr "In this club “%(module)s” is led by the group “%(group)s”. An owner of the account can move the module to another group."
+
+msgid "ausgeschaltet"
+msgstr "switched off"
+
+msgid "Noch in keiner Gruppe eingeschaltet"
+msgstr "Not switched on in any group yet"
+
+msgid "Gruppe ändern…"
+msgstr "Change group…"
+
+msgid "Gruppe wählen…"
+msgstr "Choose group…"
+
+msgid "Gruppe für „%(module)s“"
+msgstr "Group for “%(module)s”"
+
+msgid "In %(group)s wird das Modul ausgeschaltet, alle Daten bleiben erhalten. Zugriff haben danach nur noch Mitglieder der neuen Gruppe mit einer passenden Rolle."
+msgstr "The module is switched off in %(group)s, all data is kept. Afterwards only members of the new group with a suitable role have access."
+
+msgid "Gruppe ändern"
+msgstr "Change group"
+
+msgid "Gruppe wählen"
+msgstr "Choose group"
+
+msgid "Module für den ganzen Verein"
+msgstr "Modules for the whole club"
+
+msgid "Diese Module gehören dem ganzen Verein und laufen in genau einer Gruppe. Deren Rollen entscheiden, wer sie sieht."
+msgstr "These modules belong to the whole club and run in exactly one group. Its roles decide who sees them."
+
+msgid "Läuft in der Gruppe „%(group)s“."
+msgstr "Runs in the group “%(group)s”."
+
+msgid "Die Gruppe ist gerade in ein anderes Konto umgezogen. Bitte versuche es noch einmal."
+msgstr "The group has just moved to another account. Please try again."

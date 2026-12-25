@@ -20,6 +20,15 @@ TOO_MANY_MODULES = N_("Zu viele Module in der Reihenfolge.")
 class ModuleOrderError(ValueError):
     """The submitted order is not a list of distinct, known module keys."""
 
+    def __init__(self, message: str, field: str) -> None:
+        """Stores the message and the field.
+
+        :param message: Text for the user, translated.
+        :param field: ``modules``, or the place of the refused key like ``modules.2``.
+        """
+        super().__init__(message)
+        self.field = field
+
 
 def save_module_order(group: Group, keys: Sequence[str]) -> list[str]:
     """Stores the order of the modules of a group.
@@ -36,12 +45,14 @@ def save_module_order(group: Group, keys: Sequence[str]) -> list[str]:
     """
     keys = list(keys)
     if len(keys) > len(MODULES):
-        raise ModuleOrderError(_(TOO_MANY_MODULES))
+        raise ModuleOrderError(_(TOO_MANY_MODULES), "modules")
     known = {module.key for module in MODULES}
-    if any(key not in known for key in keys):
-        raise ModuleOrderError(_(NOT_A_MODULE))
-    if len(set(keys)) != len(keys):
-        raise ModuleOrderError(_(DUPLICATE_MODULE))
+    for place, key in enumerate(keys):
+        if key not in known:
+            raise ModuleOrderError(_(NOT_A_MODULE), f"modules.{place}")
+    for place, key in enumerate(keys):
+        if key in keys[:place]:
+            raise ModuleOrderError(_(DUPLICATE_MODULE), f"modules.{place}")
     group.module_order = keys
     return keys
 

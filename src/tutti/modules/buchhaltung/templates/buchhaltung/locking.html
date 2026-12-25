@@ -1,0 +1,121 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Locking the books (#695; locking_page in locking_routes.py). Receives ``state`` (locking.LockState), ``months`` (open
+   ones), ``overdue`` (list only the overdue ones), ``suggested`` (day the form starts with), ``years`` (locking.YearRow, newest first), ``can_lock``, ``base`` (path
+   of this page), ``books`` (path of the books) and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Festschreiben") }}</h1>
+    <p>{{ _("Was festgeschrieben ist, kann niemand mehr ändern. Fehler korrigierst du danach mit einem Storno.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/log"><i class="bi bi-journal-check" aria-hidden="true"></i> {{ pgettext("accounting", "Protokoll") }}</a>
+    {% if can_lock and months %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#lock-modal"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Festschreiben") }}</button>{% endif %}
+  </div>
+</div>
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Festgeschrieben bis") }}</dt><dd class="fw-semibold">{{ state.locked_until|date_de if state.locked_until else _("noch nichts") }}</dd></div>
+  <div><dt>{{ _("Letzte Prüfung") }}</dt><dd>{{ state.checked_at|datetime_de if state.checked_at else _("noch keine") }}</dd></div>
+</dl>
+
+<section class="nw-section" aria-labelledby="months-heading">
+  <h2 id="months-heading">{{ _("Überfällige Monate") if overdue else _("Offene Monate") }}</h2>
+  {% if state.overdue %}<p class="nw-muted">{{ _("Ein Monat sollte nach spätestens zwei Monaten festgeschrieben sein.") }}</p>{% endif %}
+  <ul class="nw-list">
+    {% for month in months if month.overdue or not overdue %}
+    <li class="nw-row">
+      <span class="nw-grow">
+        <strong>{{ month.starts_on|date_de }} – {{ month.ends_on|date_de }}</strong>
+        <small>{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", month.entries) }}</small>
+      </span>
+      {% if month.drafts %}<a class="d-inline-flex align-items-center text-decoration-none" href="{{ books }}/entries?status=draft&year=all&starts_on={{ month.starts_on.isoformat() }}&ends_on={{ month.ends_on.isoformat() }}"><span class="nw-badge nw-badge-accent">{{ ngettext("%(num)s Entwurf", "%(num)s Entwürfe", month.drafts) }}</span></a>{% endif %}
+      {% if month.overdue %}<span class="nw-badge nw-badge-warn">{{ _("überfällig") }}</span>{% endif %}
+    </li>
+    {% else %}
+    <li class="nw-row"><span class="nw-muted">{{ _("Kein Monat ist überfällig.") if overdue else _("Kein Monat ist offen.") }}</span></li>
+    {% endfor %}
+  </ul>
+  {% if overdue %}<p class="mt-2 mb-0"><a href="{{ base }}">{{ _("Alle offenen Monate anzeigen") }}</a></p>{% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="years-heading">
+  <h2 id="years-heading">{{ _("Geschäftsjahre") }}</h2>
+  <ul class="nw-list">
+    {% for row in years %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ row.year.name }}</strong>
+        <small class="d-block nw-muted">{% if row.year.closed_at %}{{ _("Abgeschlossen am %(day)s", day=row.year.closed_at|datetime_de) }} · {% endif %}{{ _("Aufbewahren bis %(day)s", day=row.retain_until|date_de) }}</small>
+      </div>
+      <span class="nw-badge {% if not row.year.closed_at %}nw-badge-ok{% endif %}">{{ labels.YEAR_STATUSES[row.year.status] }}</span>
+      {% if can_lock and (row.closable or row.deletable) %}
+      <div class="nw-setup-row-actions">
+        {% if row.closable %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#year-close-{{ row.year.id }}">{{ pgettext("accounting", "Abschließen") }}</button>{% endif %}
+        {% if row.deletable %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#year-delete-{{ row.year.id }}">{{ _("Löschen") }}</button>{% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% else %}
+    <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Geschäftsjahre.") }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="nw-section" aria-labelledby="check-heading">
+  <h2 id="check-heading">{{ pgettext("accounting", "Prüfung") }}</h2>
+  {% if not state.intact %}
+  <div class="alert alert-danger" role="alert">
+    <p class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Etwas ist nicht mehr so, wie es festgeschrieben wurde.") }}</p>
+    <ul class="mb-1">
+      {% if state.findings and state.findings.chain %}<li>{{ _("Protokoll: Zeile %(number)s passt nicht zur Zeile davor.", number=state.findings.chain) }}</li>{% endif %}
+      {% if state.findings and state.findings.entries %}<li>{{ ngettext("%(num)s Buchung wurde verändert oder fehlt:", "%(num)s Buchungen wurden verändert oder fehlen:", state.findings.count) }} {{ state.findings.entries|join(", ") }}{% if state.findings.count > state.findings.entries|length %} …{% endif %}</li>{% endif %}
+      {% if state.damaged %}<li>{{ ngettext("Die Datei von %(num)s Beleg fehlt oder wurde verändert.", "Die Dateien von %(num)s Belegen fehlen oder wurden verändert.", state.damaged) }} <a class="alert-link" href="{{ books }}/documents?damaged=1">{{ _("Ansehen") }}</a></li>{% endif %}
+    </ul>
+    <p class="mb-0">{{ _("Tutti ändert Festgeschriebenes nicht. Bitte wende dich an den Betreiber, er kann den Stand mit einer Sicherung vergleichen.") }}</p>
+  </div>
+  {% elif state.checked_at %}
+  <p><i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i> {{ _("Protokoll und festgeschriebene Buchungen sind unverändert.") }}</p>
+  {% endif %}
+  <p class="nw-muted">{{ _("Tutti prüft jede Nacht, ob Protokoll und festgeschriebene Buchungen unverändert sind. Die Dateien der Belege vergleicht es beim Festschreiben und auf Wunsch hier.") }}</p>
+  <form method="post" action="{{ base }}/check" class="nw-card nw-inline">
+    {% include "_csrf.html" %}
+    <div class="nw-grow">
+      <label class="form-label" for="check-year">{{ _("Belege vergleichen") }}</label>
+      <select class="form-select" id="check-year" name="fiscal_year_id">
+        <option value="">{{ _("keine") }}</option>
+        {% for row in years %}<option value="{{ row.year.id }}">{{ _("Geschäftsjahr %(name)s", name=row.year.name) }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-outline-secondary align-self-end">{{ _("Jetzt prüfen") }}</button>
+  </form>
+</section>
+
+{% if can_lock %}
+{% if months %}
+{% call dialog("lock-modal", _("Festschreiben"), _("Festschreiben"), action=base) %}
+<label class="form-label" for="lock-day">{{ _("Alles festschreiben bis einschließlich") }}</label>
+<input class="form-control" id="lock-day" type="date" name="day" min="{{ months[0].starts_on.isoformat() }}" value="{{ suggested.isoformat() if suggested else "" }}" required aria-describedby="lock-day-help">
+<div class="form-text" id="lock-day-help">{{ _("In der Regel das Ende eines Monats, der fertig gebucht ist.") }}</div>
+<p class="mt-3 mb-0"><strong>{{ _("Das lässt sich nicht rückgängig machen.") }}</strong> {{ _("Bis zu diesem Tag kann danach niemand mehr buchen, ändern oder löschen, auch kein Admin.") }}</p>
+{% endcall %}
+{% endif %}
+{% for row in years %}
+{% if row.closable %}
+{% call dialog("year-close-" ~ row.year.id, _("Geschäftsjahr abschließen"), pgettext("accounting", "Abschließen"), action=base ~ "/fiscal-years/" ~ row.year.id ~ "/close") %}
+<p>{{ _("Die Endbestände des Geschäftsjahres %(name)s werden die Anfangsbestände des nächsten.", name=row.year.name) }}</p>
+<p class="mb-0"><strong>{{ _("Das lässt sich nicht rückgängig machen.") }}</strong></p>
+{% endcall %}
+{% endif %}
+{% if row.deletable %}
+{% call dialog("year-delete-" ~ row.year.id, _("Geschäftsjahr löschen"), _("Endgültig löschen"), action=base ~ "/fiscal-years/" ~ row.year.id ~ "/delete", danger=true) %}
+<p>{{ _("Die Aufbewahrungsfrist ist abgelaufen. Alle Buchungen und Belege des Geschäftsjahres %(name)s werden gelöscht, das lässt sich nicht rückgängig machen.", name=row.year.name) }}</p>
+<label class="form-label" for="year-confirm-{{ row.year.id }}">{% trans name=row.year.name %}Zum Bestätigen den Namen des Geschäftsjahres eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
+<input class="form-control" id="year-confirm-{{ row.year.id }}" name="confirm_name" autocomplete="off" required>
+{% endcall %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

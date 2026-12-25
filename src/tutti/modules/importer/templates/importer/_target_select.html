@@ -1,8 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The "Wohin?" selection of the review: score sets to add to, a new score set for the suggested
    piece, or a new piece. ``target_sets`` lists sets in the order to offer them (search hits first),
-   ``chosen`` is the preselected value (a submitted value after an error). #}
-<select class="form-select" id="target" name="target" aria-describedby="target-hint">
+   ``chosen`` is the preselected value (a submitted value after an error).
+   ``errors`` marks it when the target was refused; the message stands in the review. #}
+{% from "_field_error.html" import field_attrs %}
+<select {{ field_attrs(errors, "target", "form-select", help="target-hint") }} id="target" name="target">
   {% for s in target_sets %}
   <option value="set:{{ s.id }}"{% if chosen == "set:" ~ s.id %} selected{% endif %}>{% if s.archive_number %}{{ _("Zum Notensatz „%(title)s“ (%(number)s) hinzufügen", title=s.piece.title, number=s.archive_number) }}{% else %}{{ _("Zum Notensatz „%(title)s“ hinzufügen", title=s.piece.title) }}{% endif %}</option>
   {% endfor %}

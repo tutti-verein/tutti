@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from tests.helpers import count_queries
+from tests.helpers import count_queries, without_ids
 from tests.test_register_people_api import PEOPLE, Env, env  # noqa: F401
 from tutti.clock import today
 from tutti.models import (
@@ -90,7 +90,7 @@ def test_the_own_sheet_shows_the_record_without_the_memo(env: Env) -> None:
         "birthday",
     ]
     assert not any(c["granted"] for c in body["consents"])
-    assert body["bank"] == []
+    assert body["bank"] is None
 
 
 def test_a_login_without_a_linked_record_gets_404_everywhere(env: Env) -> None:
@@ -167,7 +167,9 @@ def test_an_address_change_opens_one_notice_without_values(env: Env) -> None:
     )
     assert rows[0].changed_by_id == env.membership.user_id
     events = env.db.scalars(
-        select(ObjectEvent).where(ObjectEvent.kind == PERSON_KIND, ObjectEvent.event == "updated")
+        select(ObjectEvent)
+        .where(ObjectEvent.kind == PERSON_KIND, ObjectEvent.event == "updated")
+        .order_by(ObjectEvent.seq)
     ).all()
     assert [e.data for e in events] == [{"address": [None, None]}, {"address": [None, None]}]
     stored = " ".join(str(e.data) for e in events)
@@ -218,7 +220,7 @@ def test_contacts_are_added_changed_and_deleted_with_notices(env: Env) -> None:
     assert env.client.delete(f"{ME}/contacts/{contact_id}", headers=env.headers).status_code == 204
     assert env.client.get(ME, headers=env.headers).json()["contacts"] == []
     stored = " ".join(str(e.data) for e in env.db.scalars(select(ObjectEvent)))
-    assert "0555" not in stored
+    assert "0555" not in without_ids(stored)
 
 
 def test_an_invalid_contact_is_refused(env: Env) -> None:
@@ -310,7 +312,7 @@ def test_the_birthday_shows_in_the_list_only_with_the_consent(env: Env) -> None:
 
     page = people.list_people(env.db, env.group.account_id, flt)
     assert [row.birthday for row in page.rows] == [None, None]
-    api = env.client.get(PEOPLE, headers=env.headers).json()["people"]
+    api = env.client.get(PEOPLE, headers=env.headers).json()["items"]
     assert [row["birthday"] for row in api] == [None, None]
 
     env.client.put(f"{PEOPLE}/{anna.id}/consents", json={"birthday": True}, headers=env.headers)
@@ -318,7 +320,7 @@ def test_the_birthday_shows_in_the_list_only_with_the_consent(env: Env) -> None:
 
     page = people.list_people(env.db, env.group.account_id, flt)
     assert [row.birthday for row in page.rows] == [date(1990, 3, 14), None]
-    api = env.client.get(PEOPLE, headers=env.headers).json()["people"]
+    api = env.client.get(PEOPLE, headers=env.headers).json()["items"]
     assert [row["birthday"] for row in api] == ["03-14", None]
     assert consents.granted_ids(env.db, [anna.id], ConsentKind.BIRTHDAY) == {anna.id}
     assert consents.granted_ids(env.db, [], ConsentKind.BIRTHDAY) == set()
@@ -350,21 +352,21 @@ def test_the_keeper_lists_and_ticks_off_notices_of_his_club_only(env: Env) -> No
     listed = env.client.get(CHANGES, headers=env.headers)
 
     assert listed.status_code == 200
-    rows = listed.json()
+    rows = listed.json()["items"]
     assert [(r["person_name"], r["part"], r["done_at"]) for r in rows] == [
         ("Anna Beispiel", "address", None)
     ]
     assert "Musterhausen" not in listed.text
     done = env.client.post(f"{CHANGES}/{rows[0]['id']}/done", headers=env.headers)
     assert done.status_code == 200 and done.json()["done_at"]
-    assert env.client.get(CHANGES, headers=env.headers).json() == []
+    assert env.client.get(CHANGES, headers=env.headers).json()["items"] == []
     again = env.client.post(f"{CHANGES}/{rows[0]['id']}/done", headers=env.headers)
     assert again.json()["done_at"] == done.json()["done_at"]
     # A later change opens a new notice
     env.give("member")
     env.client.patch(ME, json={"city": "Beispielstadt"}, headers=env.headers)
     env.give("mitglieder")
-    assert len(env.client.get(CHANGES, headers=env.headers).json()) == 1
+    assert len(env.client.get(CHANGES, headers=env.headers).json()["items"]) == 1
     unknown = "00000000-0000-0000-0000-000000000001"
     assert env.client.post(f"{CHANGES}/{unknown}/done", headers=env.headers).status_code == 404
 
@@ -376,7 +378,7 @@ def test_a_notice_of_another_club_does_not_exist_here(env: Env) -> None:
     env.db.commit()
     env.give("mitglieder")
 
-    assert [r["id"] for r in env.client.get(CHANGES, headers=env.headers).json()] == [
+    assert [r["id"] for r in env.client.get(CHANGES, headers=env.headers).json()["items"]] == [
         str(notice.id)
     ]
     foreign = env.foreign.account_id

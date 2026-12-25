@@ -16,32 +16,37 @@ the job stores which of them the requester held (``AccountExport.granted``), and
 built without the rest (``table_export.restrict`` for declared tables, columns and files,
 ``ModuleSpec.export_restrict`` for rows). The account export never restricts. The core part
 restricts the history and the loans by the permission of each object kind, so an admin without the
-right for confidential committee items gets no history of them.
+right for confidential committee items gets no history of them. Of a field with a permission of its
+own (``HistoryKind.restricted``) only the fact stays that it changed.
 """
 
+import json
 import uuid
-import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi import BackgroundTasks
+from sqlalchemy import ColumnElement, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from tutti.access import GroupContext
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.account_export import (
-    ExportRunningError,
-    export_directory_key,
+    LiveArchive,
+    export_file,
     group_folders,
-    purge_expired,
+    no_beat,
+    queue_export,
+    start_export,
+    unfinished_exports,
     write_tables_of_module,
 )
-from tutti.groups.core_tables import CORE_KEY, core_tables
+from tutti.groups.core_tables import CORE_KEY, as_json, core_tables
 from tutti.groups.table_export import ExportTable, ModuleTables, restrict
 from tutti.i18n import _
-from tutti.models import AccountExport, ExportState, Group, User
-from tutti.models.base import utc_now
+from tutti.models import AccountExport, Group, User
 from tutti.modules import MODULES, ModuleSpec, module_enabled, module_of, module_readable
 from tutti.permissions import GROUP_ADMIN
 
@@ -69,9 +74,13 @@ def exportable_modules() -> tuple[ModuleSpec, ...]:
 def core_export_rights() -> tuple[str, ...]:
     """Lists the restricted permissions of the core part: those of history and loan kinds.
 
+    Those of single fields of a history count as well.
+
     :return: Distinct permission keys, sorted.
     """
-    rights = {kind.read_permission for module in MODULES for kind in module.history_kinds}
+    kinds = [kind for module in MODULES for kind in module.history_kinds]
+    rights = {kind.read_permission for kind in kinds}
+    rights |= {permission for kind in kinds for permission in kind.restricted.values()}
     rights |= {kind.permission for module in MODULES for kind in module.loan_kinds}
     return tuple(sorted(rights))
 
@@ -110,15 +119,44 @@ def granted_rights(ctx: GroupContext, key: str) -> list[str]:
     return [right for right in export_rights(key) if ctx.can(right)]
 
 
-def _restrict_core(tables: ModuleTables, may: Callable[[str | None], bool]) -> ModuleTables:
-    """Drops the history events and loans of kinds the reader may not see.
+def _without_values(row: Mapping[str, Any], hidden: set[str]) -> dict[str, Any]:
+    """Takes the values of fields out of a row of the history, not that they changed.
+
+    :param row: The row of the table ``history``, not changed.
+    :param hidden: Names of the fields.
+    :return: The row for who may not see them.
+    """
+    data = json.loads(row.get("data") or "{}")
+    if not hidden & data.keys():
+        return dict(row)
+    data |= {name: [None, None] for name in hidden & data.keys()}
+    return {**row, "data": as_json(data)}
+
+
+def _restrict_core(
+    tables: ModuleTables, group: Group, may: Callable[[str | None], bool]
+) -> ModuleTables:
+    """Drops the history events and loans of kinds the reader may not see, and restricted fields.
+
+    The history of what belongs to the account counts only while the module is on in the group:
+    it may have come from a group that left the account (#1041), and the right to read it says
+    nothing where the module is off.
 
     :param tables: The core tables, not changed.
+    :param group: The exported group.
     :param may: Tells whether the reader holds a permission.
-    :return: A copy without those rows.
+    :return: A copy without those rows and values.
     """
+    hidden = {
+        kind.key: {name for name, permission in kind.restricted.items() if not may(permission)}
+        for module in MODULES
+        for kind in module.history_kinds
+    }
     history = {
-        kind.key: kind.read_permission for module in MODULES for kind in module.history_kinds
+        kind.key: kind.read_permission
+        for module in MODULES
+        for kind in module.history_kinds
+        if not kind.of_account or module_enabled(group, module.key)
     }
     loans = {kind.key: kind.permission for module in MODULES for kind in module.loan_kinds}
     allowed = {"history": history, "loans": loans}
@@ -129,6 +167,8 @@ def _restrict_core(tables: ModuleTables, may: Callable[[str | None], bool]) -> M
         if wanted is not None:
             # Fail closed: a kind no module announces has no permission to check, so it is dropped
             rows = [row for row in rows if row["kind"] in wanted and may(wanted[row["kind"]])]
+        if table.name == "history":
+            rows = [_without_values(row, hidden[row["kind"]]) for row in rows]
         result.tables.append(
             ExportTable(table.name, table.title, table.columns, rows, table.requires)
         )
@@ -148,6 +188,17 @@ def export_readable(ctx: GroupContext, export: AccountExport) -> bool:
     return all(ctx.can(right) for right in (export.granted or []))
 
 
+def _of_group(group: Group) -> tuple[ColumnElement[bool], ...]:
+    """Narrows exports to a group in its present account.
+
+    An export built before the group moved here holds data of the old account (#1041).
+
+    :param group: The group.
+    :return: Conditions for ``where``.
+    """
+    return (AccountExport.group_id == group.id, AccountExport.account_id == group.account_id)
+
+
 def list_module_exports(db: Session, ctx: GroupContext, key: str) -> list[AccountExport]:
     """Lists the exports of one module of a group that the requester may read, newest first.
 
@@ -158,7 +209,7 @@ def list_module_exports(db: Session, ctx: GroupContext, key: str) -> list[Accoun
     """
     exports = db.scalars(
         select(AccountExport)
-        .where(AccountExport.group_id == ctx.group.id, AccountExport.module_key == key)
+        .where(*_of_group(ctx.group), AccountExport.module_key == key)
         .order_by(AccountExport.created_at.desc(), AccountExport.id.desc())
     ).all()
     return [export for export in exports if export_readable(ctx, export)]
@@ -178,7 +229,7 @@ def module_export_in_group(
     return db.scalar(
         select(AccountExport).where(
             AccountExport.id == export_id,
-            AccountExport.group_id == group.id,
+            *_of_group(group),
             AccountExport.module_key == key,
         )
     )
@@ -195,9 +246,9 @@ def module_export_running(db: Session, group: Group, key: str) -> bool:
     return (
         db.scalar(
             select(AccountExport.id).where(
-                AccountExport.group_id == group.id,
+                *_of_group(group),
                 AccountExport.module_key == key,
-                AccountExport.state.in_([ExportState.QUEUED, ExportState.RUNNING]),
+                *unfinished_exports(),
             )
         )
         is not None
@@ -218,33 +269,18 @@ def create_module_export(
     :raises ExportRunningError: when this module of this group already has a queued or running
         export.
     """
-    if module_export_running(db, group, key):
-        raise ExportRunningError(_("Für dieses Modul läuft schon ein Export."))
-    export = AccountExport(
-        account_id=group.account_id,
-        requested_by=user.id,
-        group_id=group.id,
-        module_key=key,
-        granted=granted,
+    return queue_export(
+        db,
+        AccountExport(
+            account_id=group.account_id,
+            requested_by=user.id,
+            group_id=group.id,
+            module_key=key,
+            granted=granted,
+        ),
+        (*_of_group(group), AccountExport.module_key == key),
+        _("Für dieses Modul läuft schon ein Export."),
     )
-    db.add(export)
-    db.flush()
-    return export
-
-
-def module_export_file(settings: Settings, export: AccountExport) -> str | None:
-    """Returns the key of the file of a finished module export if it still exists.
-
-    :param settings: Settings naming the file store.
-    :param export: The export record.
-    :return: Key of the ZIP, ``None`` when the export is not done, expired or removed.
-    """
-    if export.state != ExportState.DONE or not export.file_name:
-        return None
-    if export.expires_at is not None and export.expires_at <= utc_now():
-        return None
-    key = f"{export_directory_key(export.account_id)}/{export.file_name}"
-    return key if file_store(settings).size(key) is not None else None
 
 
 def module_export_denial(ctx: GroupContext, key: str) -> int | None:
@@ -269,19 +305,32 @@ def module_export_denial(ctx: GroupContext, key: str) -> int | None:
 
 
 def start_module_export(
-    db: Session, settings: Settings, ctx: GroupContext, key: str
+    db: Session,
+    settings: Settings,
+    background: BackgroundTasks,
+    factory: sessionmaker[Session],
+    ctx: GroupContext,
+    key: str,
 ) -> AccountExport:
-    """Cleans up expired files and records a new export of a module; the caller commits and starts.
+    """Starts the export of a module in the background.
 
-    :param db: Database session, the caller commits.
+    :param db: Database session of the request, committed here.
     :param settings: Settings naming the file store.
+    :param background: Runs the job after the response.
+    :param factory: Session factory of the app, for the job.
     :param ctx: Group context of the request.
     :param key: Module key, or ``allgemein`` for the core.
-    :return: The queued export; the caller runs ``run_export`` for it after the commit.
+    :return: The queued export.
     :raises ExportRunningError: when this module of this group already has a running export.
     """
-    purge_expired(db, settings)
-    return create_module_export(db, ctx.group, key, ctx.user, granted_rights(ctx, key))
+    granted = granted_rights(ctx, key)
+    return start_export(
+        db,
+        settings,
+        background,
+        factory,
+        lambda: create_module_export(db, ctx.group, key, ctx.user, granted),
+    )
 
 
 def readable_module_export_file(
@@ -300,11 +349,15 @@ def readable_module_export_file(
     export = module_export_in_group(db, ctx.group, key, export_id)
     if export is None or not export_readable(ctx, export):
         return None
-    return module_export_file(settings, export)
+    return export_file(settings, export)
 
 
 def build_module_archive(
-    db: Session, settings: Settings, export: AccountExport, target: Path
+    db: Session,
+    settings: Settings,
+    export: AccountExport,
+    target: Path,
+    beat: Callable[[], None] = no_beat,
 ) -> None:
     """Builds the ZIP of a module export, without what the requester may not read.
 
@@ -312,11 +365,13 @@ def build_module_archive(
     :param settings: Settings naming the file store.
     :param export: The job; ``group_id``, ``module_key`` and ``granted`` say what to build.
     :param target: File to write.
-    :raises ValueError: when the group or module is gone or the module is switched off now.
+    :param beat: Called again and again while the archive grows.
+    :raises ValueError: when the group or module is gone, the group is in another account or the
+        module is switched off now.
     """
     group = db.get(Group, export.group_id) if export.group_id else None
     key = export.module_key or ""
-    if group is None or export_permission(key) is None:
+    if group is None or group.account_id != export.account_id or export_permission(key) is None:
         raise ValueError("The group or the module of the export does not exist")
     granted = set(export.granted or [])
 
@@ -329,7 +384,7 @@ def build_module_archive(
         return permission is None or permission in granted
 
     if key == CORE_KEY:
-        tables = _restrict_core(restrict(core_tables(db, group), may), may)
+        tables = _restrict_core(restrict(core_tables(db, group), may), group, may)
     else:
         spec = module_of(key)
         if spec is None or spec.table_export is None or not module_enabled(group, key):
@@ -338,5 +393,5 @@ def build_module_archive(
         if spec.export_restrict is not None:
             tables = spec.export_restrict(tables, may)
     folder = group_folders([group])[group.id]
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+    with LiveArchive(target, beat) as archive:
         write_tables_of_module(archive, file_store(settings), folder, key, tables)

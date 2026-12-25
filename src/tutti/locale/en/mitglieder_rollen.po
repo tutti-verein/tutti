@@ -39,3 +39,27 @@ msgstr "Comes from the member administration"
 
 msgid "gibt Rolle %(role)s in %(group)s"
 msgstr "gives role %(role)s in %(group)s"
+
+msgid "Das Ändern einer Funktion mit Rolle"
+msgstr "Changing a function with a role"
+
+msgid "Mit dieser Funktion ist die Rolle „{role}“ verbunden. Vergeben darf sie nur, wer in der Gruppe der Rolle Rollen und Rechte verwalten darf."
+msgstr "This function comes with the role \"{role}\". Only someone who may manage roles and permissions in the group of the role can give it."
+
+msgid "Diese Person hat eine Funktion, mit der eine Rolle verbunden ist. Verbinden oder einen Zugangslink erzeugen darf hier nur, wer Rollen und Rechte verwalten darf."
+msgstr "This person has a function that comes with a role. Only someone who may manage roles and permissions can link a login or create an access link here."
+
+msgid "Diese Person hat eine Funktion, mit der eine Rolle verbunden ist. Dass du App-Admin bist, weiß Tutti gerade nur aus der Anmeldung in dieser App, deshalb würde der Link beim Einlösen abgelehnt. Bitte melde dich einmal im Browser bei Tutti an und erzeuge den Link dann noch einmal."
+msgstr "This person has a function that comes with a role. Right now Tutti knows that you are app admin only from signing in to this app, so the link would be refused when it is used. Please sign in to Tutti in a browser once and then create the link again."
+
+msgid "Das Verbinden einer Person, deren Funktion eine Rolle vergibt,"
+msgstr "Linking a person whose function gives a role"
+
+msgid "Das Eintragen der Bekanntmachung"
+msgstr "Entering the day of the announcement"
+
+msgid "Das Ändern der Rolle einer Funktion"
+msgstr "Changing the role of a function"
+
+msgid "Dieser Link reicht nicht mehr aus. Bitte lass dir vom Vorstand einen neuen geben."
+msgstr "This link is no longer enough. Please ask the board for a new one."

@@ -9,10 +9,13 @@ write nothing; the tests check the stored state, not only the answer.
 """
 
 # ruff: noqa: F811
+import uuid
+from collections.abc import Collection
 from datetime import date, datetime, time
 from typing import Any
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +23,7 @@ from tests.api_helpers import FakeIdp
 from tests.factories import make_project
 from tests.test_mcp_server import (
     OTHER_SUBJECT,
+    all_tools,
     call_tool,
     error_text,
     idp,  # noqa: F401
@@ -28,9 +32,9 @@ from tests.test_mcp_server import (
     named_member,
     organisation_group,
     payload,
-    rpc,
     token,
 )
+from tests.test_organisation_shifts import only
 from tutti.config import Settings
 from tutti.mcp_server.shift_tools import (
     HelperDraft,
@@ -52,12 +56,15 @@ from tutti.models import (
     PlanningShiftDay,
     PlanningShiftRole,
 )
+from tutti.modules.organisation import shift_api
 from tutti.modules.organisation.helpers import PersonValues, create_person
 from tutti.modules.organisation.plan_templates import save_as_template
 from tutti.modules.organisation.shifts import (
     AreaValues,
+    AssignmentValues,
     DayValues,
     ShiftValues,
+    add_assignment,
     create_area,
     create_day,
     create_shift,
@@ -141,7 +148,7 @@ def test_shift_and_checklist_tools_are_listed(
 ) -> None:
     """tools/list offers the new tools of the shift plan, the card index and the checklists."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
     names = {tool["name"] for tool in tools}
     assert {
         "get_shift_plan",
@@ -161,7 +168,7 @@ def test_dry_run_is_refused_with_403_without_the_right_but_the_plan_is_readable(
     fill_plan(db_session, group, project)
     member(db_session, group, subject=OTHER_SUBJECT)
     other = token(idp, OTHER_SUBJECT)
-    shift = {"day": "2027-06-12", "area": "Kasse", "starts_at": "10:00", "ends_at": "12:00"}
+    shift = {"day": "2027-06-12", "area": "Kasse", "start_time": "10:00", "end_time": "12:00"}
     with mcp_client(app, settings, db_session, idp) as test_client:
         shifts = call_tool(
             test_client, other, "create_shifts", {"project_id": str(project.id), "shifts": [shift]}
@@ -172,7 +179,7 @@ def test_dry_run_is_refused_with_403_without_the_right_but_the_plan_is_readable(
             "assign_helpers",
             {
                 "project_id": str(project.id),
-                "places": [{"day": "2027-06-12", "area": "Kasse", "starts_at": "16:00"}],
+                "places": [{"day": "2027-06-12", "area": "Kasse", "start_time": "16:00"}],
             },
         )
         helpers = call_tool(
@@ -202,13 +209,13 @@ def test_create_shifts_dry_run_writes_nothing_then_creates(
         "project_id": str(project.id),
         "days": [{"day": "2027-06-11", "kind": "setup", "title": "Aufbau"}],
         "shifts": [
-            {"day": "2027-06-11", "area": "Zelt", "starts_at": "09:00", "ends_at": "12:00"},
-            {"day": "2027-06-12", "area": "Theke", "starts_at": "18:00", "until_close": True},
+            {"day": "2027-06-11", "area": "Zelt", "start_time": "09:00", "end_time": "12:00"},
+            {"day": "2027-06-12", "area": "Theke", "start_time": "18:00", "until_close": True},
             {
                 "day": "2027-06-12",
                 "area": "Kasse",
-                "starts_at": "22:00",
-                "ends_at": "01:00",
+                "start_time": "22:00",
+                "end_time": "01:00",
                 "needed": 2,
             },
         ],
@@ -252,13 +259,13 @@ def test_create_shifts_reports_all_errors_and_writes_nothing(
     written."""
     group, project = world(db_session)
     fill_plan(db_session, group, project)
-    twice = {"day": "2027-06-12", "area": "Theke", "starts_at": "10:00", "ends_at": "12:00"}
+    twice = {"day": "2027-06-12", "area": "Theke", "start_time": "10:00", "end_time": "12:00"}
     shifts = [
-        {"day": "2027-06-12", "area": "Kasse", "starts_at": "10:10", "ends_at": "12:00"},
-        {"day": "2027-06-12", "area": "Kasse", "starts_at": "13:00"},
+        {"day": "2027-06-12", "area": "Kasse", "start_time": "10:10", "end_time": "12:00"},
+        {"day": "2027-06-12", "area": "Kasse", "start_time": "13:00"},
         twice,
         twice,
-        {"day": "2027-06-12", "area": "kasse", "starts_at": "16:00", "ends_at": "20:00"},
+        {"day": "2027-06-12", "area": "kasse", "start_time": "16:00", "end_time": "20:00"},
     ]
     arguments = {"project_id": str(project.id), "shifts": shifts}
     with mcp_client(app, settings, db_session, idp) as test_client:
@@ -336,12 +343,17 @@ def test_assign_helpers_by_name_and_placeholder_warns_about_overlaps(
     arguments = {
         "project_id": str(project.id),
         "places": [
-            {"day": "2027-06-12", "area": "Kasse", "starts_at": "16:00", "person": "Anna Beispiel"},
-            {"day": "2027-06-12", "area": "Theke", "starts_at": "18:00", "person": "beispiel"},
+            {
+                "day": "2027-06-12",
+                "area": "Kasse",
+                "start_time": "16:00",
+                "person": "Anna Beispiel",
+            },
+            {"day": "2027-06-12", "area": "Theke", "start_time": "18:00", "person": "beispiel"},
             {
                 "day": "2027-06-12",
                 "area": "Theke",
-                "starts_at": "18:00",
+                "start_time": "18:00",
                 "placeholder": "Jugend",
                 "places": 3,
             },
@@ -367,6 +379,255 @@ def test_assign_helpers_by_name_and_placeholder_warns_about_overlaps(
     assert {entry.person_id for entry in stored if entry.person_id} == {anna.id}
     assert [entry.places for entry in stored if entry.placeholder == "Jugend"] == [3]
     assert {entry.shift_id for entry in stored} == {parts["early"].id, parts["late"].id}
+
+
+def test_assign_helpers_names_overlaps_with_another_project(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The shift of the other project is named for the new place only, after writing (#1182) and
+    already in the dry run (#1257)."""
+    group, project = world(db_session)
+    fill_plan(db_session, group, project)
+    other = make_project(db_session, group, "Landesfest", event_starts_on=EVENT_DAY)
+    elsewhere = fill_plan(db_session, group, other)
+    anna = card_person(db_session, group, "Anna", "Beispiel")
+    add_assignment(db_session, group, elsewhere["early"], AssignmentValues(person_id=anna.id))
+    card_person(db_session, group, "Bert", "Frei")
+    db_session.commit()
+
+    def place(who: str, area: str, starts: str) -> dict[str, Any]:
+        """Builds the arguments for one place.
+
+        :param who: Name of the person.
+        :param area: Area of the shift.
+        :param starts: Start of the shift.
+        :return: The arguments.
+        """
+        entry = {"day": "2027-06-12", "area": area, "start_time": starts, "person": who}
+        return {"project_id": str(project.id), "places": [entry]}
+
+    with mcp_client(app, settings, db_session, idp) as test_client:
+
+        def assign(arguments: dict[str, Any], dry_run: bool) -> Any:
+            """Calls the tool.
+
+            :param arguments: Arguments of ``place``.
+            :param dry_run: Whether to write nothing.
+            :return: The answer.
+            """
+            arguments = {**arguments, "dry_run": dry_run}
+            return payload(call_tool(test_client, token(idp), "assign_helpers", arguments))
+
+        dry = assign(place("Anna Beispiel", "Theke", "18:00"), True)
+        written = assign(place("Anna Beispiel", "Theke", "18:00"), False)
+        free = assign(place("Bert Frei", "Kasse", "16:00"), False)
+
+    assert dry["written"] is False and dry["notes"] == []
+    assert dry["overlaps_elsewhere"] == written["overlaps_elsewhere"]
+    assert "prüfenswert" in dry["note"]
+    assert written["overlaps"] == []
+    [found] = written["overlaps_elsewhere"]
+    assert found["name"] == "Anna Beispiel" and "Theke" in found["shift"]
+    assert [(each["project_name"], each["title"]) for each in found["with"]] == [
+        ("Landesfest", "Kasse")
+    ]
+    assert free["written"] is True and free["overlaps_elsewhere"] == []
+
+
+def test_the_dry_run_names_the_same_overlaps_as_writing(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Own times, a night until close, several people and places in one call; a project that is over
+    never counts, a place already in the plan is not named again (#1257)."""
+    group, project = world(db_session)
+    parts = fill_plan(db_session, group, project)
+    anna = card_person(db_session, group, "Anna", "Beispiel")
+    bert = card_person(db_session, group, "Bert", "Muster")
+    cora = card_person(db_session, group, "Cora", "Frei")
+    # The evening before runs until close, so until 03:00 of the event day
+    night_before = make_project(db_session, group, "Vorabend", event_starts_on=EVENT_DAY)
+    eve = create_day(db_session, group, night_before, DayValues(day=date(2027, 6, 11)))
+    bar = create_area(db_session, group, night_before, AreaValues(name="Bar"))
+    values = ShiftValues(area_id=bar.id, day_id=eve.id, starts_at=time(20), until_close=True)
+    night = create_shift(db_session, group, night_before, values)
+    add_assignment(db_session, group, night, AssignmentValues(person_id=bert.id))
+    # Anna helps there from 19:00 only, after the end of her own time in the first shift
+    other = make_project(db_session, group, "Landesfest", event_starts_on=EVENT_DAY)
+    elsewhere = fill_plan(db_session, group, other)
+    late = AssignmentValues(person_id=anna.id, starts_at=time(19), ends_at=time(21))
+    add_assignment(db_session, group, elsewhere["late"], late)
+    add_assignment(db_session, group, elsewhere["early"], AssignmentValues(person_id=bert.id))
+    for number, status in enumerate(("done", "cancelled")):
+        over = make_project(
+            db_session, group, f"Vorbei {number}", event_starts_on=EVENT_DAY, status=status
+        )
+        shifts = fill_plan(db_session, group, over)
+        for who in (anna, bert, cora):
+            add_assignment(db_session, group, shifts["early"], AssignmentValues(person_id=who.id))
+    dawn = create_shift(
+        db_session,
+        group,
+        project,
+        ShiftValues(
+            area_id=parts["kasse"].id, day_id=parts["day"].id, starts_at=time(2), ends_at=time(6)
+        ),
+    )
+    # In the plan already: named by the person view, not as something new
+    add_assignment(db_session, group, parts["early"], AssignmentValues(person_id=bert.id))
+    db_session.commit()
+    early, late_shift = str(parts["early"].id), str(parts["late"].id)
+    places = [
+        {"shift_id": str(dawn.id), "person_id": str(bert.id)},
+        {"shift_id": early, "person": "Anna Beispiel", "own_end_time": "19:00"},
+        {"shift_id": late_shift, "person": "Anna Beispiel"},
+        {"shift_id": early, "person": "Cora Frei"},
+        {"shift_id": late_shift, "placeholder": "Jugend"},
+    ]
+    arguments = {"project_id": str(project.id), "places": places}
+    # More people than one request takes are asked for in several
+    monkeypatch.setattr("tutti.mcp_server.shift_tools.MAX_LOOKED_UP", 2)
+    asked: list[int] = []
+    look = shift_api.shifts_elsewhere
+
+    def counted(db: Session, of: PlanningProject, person_ids: Collection[uuid.UUID]) -> Any:
+        """Notes how many people a request asks for.
+
+        :param db: Database session of the request.
+        :param of: The project.
+        :param person_ids: The people.
+        :return: The answer of the service.
+        """
+        asked.append(len(person_ids))
+        return look(db, of, person_ids)
+
+    monkeypatch.setattr(shift_api, "shifts_elsewhere", counted)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        dry = payload(call_tool(test_client, token(idp), "assign_helpers", arguments))
+        written = payload(
+            call_tool(test_client, token(idp), "assign_helpers", {**arguments, "dry_run": False})
+        )
+
+    assert dry["written"] is False and written["failed"] == []
+    assert asked == [2, 1]
+    assert [each["person_id"] for each in dry["overlaps_elsewhere"]] == [str(anna.id), str(bert.id)]
+    named = [
+        (
+            each["name"],
+            each["shift"].split(" ", 1)[1],
+            [row["project_name"] for row in each["with"]],
+        )
+        for each in dry["overlaps_elsewhere"]
+    ]
+    assert named == [
+        ("Anna Beispiel", "Theke 18:00–22:00", ["Landesfest"]),
+        ("Bert Muster", "Kasse 02:00–06:00", ["Vorabend"]),
+    ]
+    assert dry["overlaps_elsewhere"] == written["overlaps_elsewhere"]
+
+
+def test_without_the_card_index_the_dry_run_names_the_person_by_id(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Without ``organisation.helfer`` the name shows only after writing, the id always (#1257)."""
+    group, project = world(db_session)
+    parts = fill_plan(db_session, group, project)
+    other = make_project(db_session, group, "Landesfest", event_starts_on=EVENT_DAY)
+    elsewhere = fill_plan(db_session, group, other)
+    anna = card_person(db_session, group, "Anna", "Beispiel")
+    add_assignment(db_session, group, elsewhere["late"], AssignmentValues(person_id=anna.id))
+    planner = member(db_session, group, subject=OTHER_SUBJECT)
+    only(db_session, group, planner, "organisation.lesen", "organisation.schichten")
+    who = str(anna.id)
+    place = {"shift_id": str(parts["late"].id), "person_id": who}
+    arguments = {"project_id": str(project.id), "places": [place]}
+    other_token = token(idp, OTHER_SUBJECT)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        dry = payload(call_tool(test_client, other_token, "assign_helpers", arguments))
+        written = payload(
+            call_tool(test_client, other_token, "assign_helpers", {**arguments, "dry_run": False})
+        )
+
+    [ahead], [after] = dry["overlaps_elsewhere"], written["overlaps_elsewhere"]
+    assert (ahead["person_id"], ahead["name"]) == (who, who)
+    assert (after["person_id"], after["name"]) == (who, "Anna Beispiel")
+    assert ahead["with"] == after["with"]
+
+
+def test_the_dry_run_goes_on_when_the_other_projects_cannot_be_read(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The overlaps are a hint: without them the dry run still answers and says so (#1257)."""
+    group, project = world(db_session)
+    parts = fill_plan(db_session, group, project)
+    card_person(db_session, group, "Anna", "Beispiel")
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        """Fails like an API that is short of a resource.
+
+        :param args: Unused.
+        :param kwargs: Unused.
+        :raises HTTPException: Always.
+        """
+        raise HTTPException(503, "Gerade nicht erreichbar.")
+
+    monkeypatch.setattr(shift_api, "shifts_elsewhere", broken)
+    entry = {"shift_id": str(parts["late"].id), "person": "Anna Beispiel"}
+    arguments = {"project_id": str(project.id), "places": [entry]}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        dry = payload(call_tool(test_client, token(idp), "assign_helpers", arguments))
+
+    assert [place["person"] for place in dry["places"]] == ["Anna Beispiel"]
+    assert dry["overlaps_elsewhere"] == []
+    [note] = dry["notes"]
+    assert "nicht geprüft" in note and "503" in note
+
+
+def test_assign_helpers_tells_what_is_written_when_the_check_after_it_fails(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The place stays and the answer says so; only the other projects are not checked (#1182)."""
+    group, project = world(db_session)
+    fill_plan(db_session, group, project)
+    anna = card_person(db_session, group, "Anna", "Beispiel")
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        """Fails like an API that is short of a resource.
+
+        :param args: Unused.
+        :param kwargs: Unused.
+        :raises HTTPException: Always.
+        """
+        raise HTTPException(503, "Gerade nicht erreichbar.")
+
+    monkeypatch.setattr(shift_api, "plan_people", broken)
+    entry = {
+        "day": "2027-06-12",
+        "area": "Theke",
+        "start_time": "18:00",
+        "person": "Anna Beispiel",
+    }
+    arguments = {"project_id": str(project.id), "places": [entry], "dry_run": False}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        written = payload(call_tool(test_client, token(idp), "assign_helpers", arguments))
+
+    assert written["written"] is True and written["failed"] == []
+    assert [place["person"] for place in written["places"]] == ["Anna Beispiel"]
+    assert written["overlaps_elsewhere"] == []
+    [note] = written["notes"]
+    assert "nicht geprüft" in note and "503" in note
+    assert db_session.scalars(select(PlanningShiftAssignment.person_id)).all() == [anna.id]
 
 
 def test_assign_helpers_writes_a_duty_of_an_area(
@@ -409,7 +670,7 @@ def test_assign_helpers_asks_back_for_ambiguous_and_unknown_names(
     fill_plan(db_session, group, project)
     card_person(db_session, group, "Anna", "Beispiel")
     card_person(db_session, group, "Anna", "Muster")
-    place = {"day": "2027-06-12", "area": "Kasse", "starts_at": "16:00"}
+    place = {"day": "2027-06-12", "area": "Kasse", "start_time": "16:00"}
     arguments = {
         "project_id": str(project.id),
         "places": [{**place, "person": "Anna"}, {**place, "person": "Zacharias Niemand"}],
@@ -437,7 +698,7 @@ def test_assign_helpers_refuses_a_person_already_in_the_shift(
     arguments = {
         "project_id": str(project.id),
         "places": [
-            {"day": "2027-06-12", "area": "Kasse", "starts_at": "16:00", "person": "Anna Beispiel"}
+            {"day": "2027-06-12", "area": "Kasse", "start_time": "16:00", "person": "Anna Beispiel"}
         ],
         "dry_run": False,
     }
@@ -541,6 +802,9 @@ def test_busy_span_runs_over_midnight_and_until_close() -> None:
     assert close == (datetime(2027, 6, 12, 21), datetime(2027, 6, 13, 3))
     own = busy_span("2027-06-12", "16:00", "20:00", "17:00", "19:00")
     assert own == (datetime(2027, 6, 12, 17), datetime(2027, 6, 12, 19))
+    # An own start past midnight takes its end along
+    late = busy_span("2027-06-12", "02:00", None, "00:30", "02:30")
+    assert late == (datetime(2027, 6, 13, 0, 30), datetime(2027, 6, 13, 2, 30))
 
 
 def test_overlaps_warns_only_for_shifts_that_really_overlap() -> None:
@@ -567,8 +831,8 @@ def test_overlaps_warns_only_for_shifts_that_really_overlap() -> None:
 def test_own_time_follows_the_rules_of_the_service() -> None:
     """An own time lies inside the shift; „bis Schluss“ allows a start after 02:00 and an end up
     to 03:00 of the next day, as the service does."""
-    close = {"day": "2027-06-12", "starts_at": "21:00", "ends_at": None}
-    evening = {"day": "2027-06-12", "starts_at": "16:00", "ends_at": "20:00"}
+    close = {"day": "2027-06-12", "start_time": "21:00", "end_time": None}
+    evening = {"day": "2027-06-12", "start_time": "16:00", "end_time": "20:00"}
 
     def place(start: str | None, end: str | None) -> PlaceDraft:
         """Builds a place with an own time.
@@ -579,8 +843,8 @@ def test_own_time_follows_the_rules_of_the_service() -> None:
         """
         return PlaceDraft(
             placeholder="Jugend",
-            own_starts_at=time.fromisoformat(start) if start else None,
-            own_ends_at=time.fromisoformat(end) if end else None,
+            own_start_time=time.fromisoformat(start) if start else None,
+            own_end_time=time.fromisoformat(end) if end else None,
         )
 
     assert own_time_problem(close, place("02:30", None)) is None

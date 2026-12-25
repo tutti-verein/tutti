@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the information on the data of a person, with the parts of all modules (#1067).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Dir fehlt das Recht dafür. Ob es solche Daten gibt, ist nicht geprüft."
+msgstr "You do not have the permission for this. Whether there are such data was not checked."
+
+msgid "Ausschuss: Geburtstage, Protokolle und Themen"
+msgstr "Committee: birthdays, minutes and topics"
+
+msgid "Ausschuss: Protokolle und Themen"
+msgstr "Committee: minutes and topics"
+
+msgid "Freitexte werden nicht durchsucht. Bitte dort nach dem Namen suchen."
+msgstr "Free texts are not searched. Please search for the name there."
+
+msgid "Ausschuss: Geburtstage der anderen Gruppen"
+msgstr "Committee: birthdays of the other groups"
+
+msgid "Gesucht wird nur in der Gruppe, in der die Auskunft abgerufen wird."
+msgstr "Only the group in which the information is requested is searched."
+
+msgid "Ausschuss: Geburtstage"
+msgstr "Committee: birthdays"
+
+msgid "Ohne Geburtsdatum in der Kartei lassen sie sich nicht zuordnen."
+msgstr "Without a date of birth in the card index they cannot be matched."
+
+msgid "Geburtstage im Ausschuss"
+msgstr "Birthdays in the committee"
+
+msgid "Betrag des Geschenks"
+msgstr "Amount of the gift"
+
+msgid "Besuch"
+msgstr "Visit"
+
+msgid "E-Mail an"
+msgstr "E-mail to"
+
+msgid "Storniert am"
+msgstr "Cancelled on"
+
+msgid "Grund der Stornierung"
+msgstr "Reason for cancelling"
+
+#, python-format
+msgid "Auslagen: %(count)s"
+msgstr "Expenses: %(count)s"
+
+msgid "Das Mitglied sieht sie mit Belegen unter „Meine Auslagen“."
+msgstr "The member sees them with the documents under “My expenses”."
+
+msgid "Buchhaltung: Spenden, Zuwendungsbestätigungen und Auslagen"
+msgstr "Accounting: donations, donation receipts and expenses"
+
+msgid "Die Buchhaltung läuft in einer anderen Gruppe. Bitte die Auskunft dort abrufen."
+msgstr "The accounting runs in another group. Please request the information there."
+
+msgid "Ausgestellt am"
+msgstr "Issued on"
+
+msgid "Beiträge, Bankdaten und Stundensatz als Ausbilder"
+msgstr "Fees, bank data and hourly rate as a teacher"
+
+msgid "Zugriffe auf die Bankdaten"
+msgstr "Access to the bank data"
+
+msgid "Dateien: Foto und Nachweise"
+msgstr "Files: photo and proofs"
+
+msgid "Sie liegen auf dem Stammblatt zum Herunterladen."
+msgstr "They can be downloaded from the master sheet."
+
+msgid "Nicht enthalten"
+msgstr "Not included"
+
+msgid "Was"
+msgstr "What"
+
+msgid "Warum"
+msgstr "Why"
+
+msgid "Hinweise auf eigene Änderungen"
+msgstr "Notes about own changes"
+
+msgid "Teil"
+msgstr "Part"
+
+msgid "Verantwortung im Schichtplan"
+msgstr "Duties in the shift plan"
+
+msgid "Vorgang"
+msgstr "Action"

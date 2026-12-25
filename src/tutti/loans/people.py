@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.groups.membership import membership_of_group
+from tutti.history.anonymous import DELETED_PERSON
 from tutti.i18n import _
 from tutti.loans.kinds import LoanKind
 from tutti.loans.service import PAGE_SIZE, LoanRow, group_loans, loan_kinds
@@ -62,9 +63,13 @@ class Recipient:
     def member_left(self) -> bool:
         """Tells whether the loans went to a member who is no longer in the group.
 
-        :return: ``True`` for a member recipient without membership.
+        :return: ``True`` for a member recipient without membership whose data were not erased.
         """
-        return self.kind == RecipientKind.MEMBER and self.membership_id is None
+        return (
+            self.kind == RecipientKind.MEMBER
+            and self.membership_id is None
+            and self.name != DELETED_PERSON
+        )
 
     def where(self) -> ColumnElement[bool]:
         """Builds the condition that selects the loans of this person.

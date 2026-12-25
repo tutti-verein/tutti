@@ -18,10 +18,14 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
+from tutti.api.paging import Paging
 from tutti.clock import today
 from tutti.conditions import ConditionInput
 from tutti.db import DbSession
@@ -31,6 +35,7 @@ from tutti.loans.api import (
     LoanOut,
     LoanPage,
     ReturnInput,
+    Units,
     WriteOffInput,
     loan_out,
     row_out,
@@ -39,7 +44,6 @@ from tutti.loans.kinds import LoanKind
 from tutti.loans.reservations import ReservationLine, ReservedError, object_lines
 from tutti.loans.reservations import cancel as cancel_reservation
 from tutti.loans.service import (
-    PAGE_SIZE,
     AlreadyLentError,
     LoanError,
     WriteOffDeniedError,
@@ -48,6 +52,7 @@ from tutti.loans.service import (
     issue_companions,
     issue_loan,
     loan_kind_for,
+    lock_returning,
     return_companions,
     return_loan,
     write_off_loan,
@@ -62,7 +67,7 @@ from tutti.modules.inventar.sharing import allowed_permissions, item_for_group
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
 
-class IssueInput(BaseModel):
+class IssueInput(RequestModel):
     """Issuing an item."""
 
     recipient: str = Field(
@@ -78,7 +83,7 @@ class IssueInput(BaseModel):
         "Replaces recipient; a name that exactly one register person has is taken as well",
     )
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
-    issued_on: date | None = Field(None, description="Today when empty")
+    issued_on: date | None = Field(None, description="Today when empty, not in the future")
     due_on: date | None = Field(None, description="Planned return, empty for open-ended")
     condition: ConditionInput = Field(
         None,
@@ -91,7 +96,7 @@ class IssueInput(BaseModel):
         description="Issue the parts of the set too (#211), each with its own loan; parts "
         "that cannot go out are named in `skipped`",
     )
-    quantity: int = Field(
+    quantity: Units = Field(
         1,
         ge=1,
         description="Units to issue (#483); above 1 only for a stock, at most its free units",
@@ -148,17 +153,39 @@ def item_loan(ctx: ApiGroupAccess, db: DbSession, item_loan_id: uuid.UUID) -> Lo
     :raises HTTPException: 404 for loans of other groups or of other kinds, 403 without
         ``inventar.ausgeben``.
     """
-    # The kind first: a loan of another kind answers 404, whatever the permissions for it; locked
-    # like in the core, so two returns at once cannot both pass
-    loan = db.scalar(
-        select(Loan)
-        .where(
-            Loan.id == item_loan_id,
-            Loan.group_id == ctx.group.id,
-            Loan.kind == ITEM_LOAN_KIND,
-        )
-        .with_for_update()
+    # Locked like in the core, so two returns at once cannot both pass
+    return _find_loan(ctx, db, item_loan_id, lock=True)
+
+
+def returned_item_loan(ctx: ApiGroupAccess, db: DbSession, item_loan_id: uuid.UUID) -> Loan:
+    """Loads the loan of a return without a lock: with its parts it is locked later, in one go.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param item_loan_id: Id of the loan from the path.
+    :return: The loan.
+    :raises HTTPException: See ``item_loan``.
+    """
+    return _find_loan(ctx, db, item_loan_id, lock=False)
+
+
+def _find_loan(ctx: GroupContext, db: Session, loan_id: uuid.UUID, *, lock: bool) -> Loan:
+    """Does the work of ``item_loan`` and ``returned_item_loan``.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :param lock: Whether to lock it, and to read it again if it is loaded already.
+    :return: The loan.
+    :raises HTTPException: See ``item_loan``.
+    """
+    query = select(Loan).where(
+        Loan.id == loan_id, Loan.group_id == ctx.group.id, Loan.kind == ITEM_LOAN_KIND
     )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    # The kind first: a loan of another kind answers 404, whatever the permissions for it
+    loan = db.scalar(query)
     if loan is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     item_kind(ctx)
@@ -166,6 +193,7 @@ def item_loan(ctx: ApiGroupAccess, db: DbSession, item_loan_id: uuid.UUID) -> Lo
 
 
 ItemLoan = Annotated[Loan, Depends(item_loan)]
+ReturnedItemLoan = Annotated[Loan, Depends(returned_item_loan)]
 
 
 def _failed(error: LoanError) -> HTTPException:
@@ -180,7 +208,7 @@ def _failed(error: LoanError) -> HTTPException:
         if isinstance(error, AlreadyLentError | ReservedError)
         else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
-    return HTTPException(code, str(error))
+    return refusal(code, error)
 
 
 def _label(db: DbSession, ctx: GroupContext, loan: Loan) -> str | None:
@@ -201,21 +229,19 @@ def _label(db: DbSession, ctx: GroupContext, loan: Loan) -> str | None:
 def list_item_loans(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     recipient: Annotated[str | None, Query(max_length=200)] = None,
     overdue: bool = False,
     returned: bool = False,
-    limit: Annotated[int, Query(ge=1, le=200)] = PAGE_SIZE,
-    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> LoanPage:
     """Lists the items the group has issued (or got back), by return date.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param recipient: Only recipients whose name contains this text.
     :param overdue: Only overdue loans.
     :param returned: Returned loans instead of open ones, newest first.
-    :param limit: Rows per page.
-    :param offset: Rows to skip.
     :return: The page and the number of all matching loans.
     :raises HTTPException: 403 without ``inventar.ausgeben``.
     """
@@ -227,10 +253,10 @@ def list_item_loans(
         recipient=recipient,
         overdue=overdue and not returned,
         returned=returned,
-        limit=limit,
-        offset=offset,
+        limit=paging.per_page,
+        offset=paging.offset,
     )
-    return LoanPage(items=[row_out(row) for row in rows], total=total)
+    return LoanPage(**paging.of(rows, total, row_out))
 
 
 def loans_out(db: DbSession, ctx: GroupContext, loans: list[Loan]) -> list[LoanOut]:
@@ -297,7 +323,7 @@ def post_item_loan(
 
 @router.post("/loans/{item_loan_id}/return")
 def post_item_return(
-    data: ItemReturnInput, ctx: ApiGroupAccess, db: DbSession, loan: ItemLoan
+    data: ItemReturnInput, ctx: ApiGroupAccess, db: DbSession, loan: ReturnedItemLoan
 ) -> ItemLoanOut:
     """Takes an issued item back, with the parts still out with the same recipient if asked.
 
@@ -311,6 +337,9 @@ def post_item_return(
     :raises HTTPException: 422 when it is returned already, the day lies before the issue or the
         quantity does not fit.
     """
+    if data.with_parts:
+        lock_returning(db, ctx, item_kind(ctx), [loan], with_companions=True)
+    loan = _find_loan(ctx, db, loan.id, lock=True)
     try:
         back = return_loan(
             db,
@@ -351,7 +380,7 @@ def post_item_write_off(
         lost = write_off_loan(db, ctx, item_kind(ctx), loan, quantity=data.quantity, note=data.note)
     except WriteOffDeniedError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from error
     except LoanError as error:
         db.rollback()
         raise _failed(error) from error
@@ -389,7 +418,7 @@ def post_item_extend(
     return loan_out(loan, _label(db, ctx, loan))
 
 
-class ItemReservationOut(BaseModel):
+class ItemReservationOut(ResponseModel):
     """A reservation of a project for an item (#453): in its period the item does not go out."""
 
     id: uuid.UUID
@@ -466,5 +495,5 @@ def delete_item_reservation(
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except PermissionError as error:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from error
     db.commit()

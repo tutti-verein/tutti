@@ -19,12 +19,15 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
+from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import read_optional_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, ngettext
 from tutti.modules.mitglieder import periods as service
-from tutti.modules.mitglieder.access import RegisterWriteAccess
+from tutti.modules.mitglieder.access import FEES, RegisterWriteAccess
+from tutti.modules.mitglieder.fees import EndedFee
 from tutti.modules.mitglieder.people import RegisterPersonError
 from tutti.modules.mitglieder.people_routes import refuse, writable_person
 
@@ -42,13 +45,9 @@ def parse_day(raw: str, field: str) -> date | None:
     :return: The day, ``None`` for an empty field.
     :raises RegisterPersonError: 422 for text that is no ISO date.
     """
-    text = raw.strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise RegisterPersonError(_("Das Datum ist ungültig."), 422, field=field) from None
+    return read_optional_day(
+        raw, RegisterPersonError(_("Bitte ein gültiges Datum eingeben."), 422, field=field)
+    )
 
 
 def parse_ref(raw: str, field: str) -> uuid.UUID | None:
@@ -120,6 +119,42 @@ def warn(request: Request, warnings: list[str]) -> None:
         flash(request, text, "warning")
 
 
+def tell_ended_fees(request: Request, ctx: GroupContext, ended: list[EndedFee]) -> None:
+    """Queues a toast about the fees that ended with a leaving (#1224).
+
+    :param request: Current request.
+    :param ctx: Group context; without the fees right the text only counts.
+    :param ended: The fees, of one or of many people. The text names nobody, it travels in the
+        session cookie.
+    """
+    if not ended:
+        return
+    others = sum(1 for each in ended if each.paid_for_other) if ctx.can(FEES) else 0
+    text = ngettext("%(num)s Beitrag beendet", "%(num)s Beiträge beendet", len(ended)) % {
+        "num": len(ended)
+    }
+    if others:
+        text += ngettext(
+            ", davon %(num)s für eine andere Person", ", davon %(num)s für andere Personen", others
+        ) % {"num": others}
+    flash(request, f"{text}.", "info")
+
+
+def tell_kept_fees(request: Request, count: int) -> None:
+    """Queues a toast about fees that stay ended although their leaving moved or went (#1224).
+
+    :param request: Current request.
+    :param count: How many.
+    """
+    if count:
+        text = ngettext(
+            "%(num)s Beitrag, der mit dem Austritt geendet hat, bleibt beendet.",
+            "%(num)s Beiträge, die mit dem Austritt geendet haben, bleiben beendet.",
+            count,
+        )
+        flash(request, text % {"num": count}, "warning")
+
+
 def ref_field(kind: str) -> str:
     """Names the form field with the value of a history.
 
@@ -153,7 +188,7 @@ def add_period_route(
     :param period_kind: ``status``, ``areas``, ``functions`` or ``instruments``.
     :param value_id: The status, area or function (not for instruments).
     :param instrument_id: The catalog instrument (only for instruments).
-    :param valid_from: Start day (ISO), today when empty; instruments may leave it empty.
+    :param valid_from: Start day (ISO), empty when nobody knows it; the dialog proposes today.
     :param valid_to: End day, empty for a period that runs on.
     :param remark: Free text.
     :param counts_for_honours: Not empty when the time counts for the honours (status).
@@ -185,6 +220,7 @@ def add_period_route(
     db.commit()
     flash(request, _("Eintrag hinzugefügt."))
     warn(request, result.warnings)
+    tell_ended_fees(request, ctx, result.ended_fees)
     return redirect_to(f"{sheet_path(ctx, person.id)}#{period_kind}")
 
 
@@ -244,6 +280,7 @@ def switch_period_route(
     db.commit()
     flash(request, _("Wechsel eingetragen."))
     warn(request, result.warnings)
+    tell_ended_fees(request, ctx, result.ended_fees)
     return redirect_to(f"{sheet_path(ctx, person.id)}#{period_kind}")
 
 
@@ -273,7 +310,7 @@ def edit_period_route(
     :param period_id: The period.
     :param value_id: The status, area or function; empty keeps it.
     :param instrument_id: The catalog instrument; empty keeps it.
-    :param valid_from: Start day, empty only for an instrument ("from the beginning").
+    :param valid_from: Start day, empty when nobody knows it.
     :param valid_to: End day, empty for a period that runs on.
     :param remark: Free text.
     :param counts_for_honours: Not empty when the time counts for the honours (status).
@@ -309,6 +346,8 @@ def edit_period_route(
     db.commit()
     flash(request, _("Gespeichert."))
     warn(request, result.warnings)
+    tell_ended_fees(request, ctx, result.ended_fees)
+    tell_kept_fees(request, result.kept_ended_fees)
     return redirect_to(f"{sheet_path(ctx, person.id)}#{period_kind}")
 
 
@@ -338,9 +377,10 @@ def delete_period_route(
         row = service.find_period(db, person, period_kind, period_id)
     except RegisterPersonError as error:
         raise not_found() from error
-    service.delete_period(db, ctx, person, period_kind, row)
+    kept = service.delete_period(db, ctx, person, period_kind, row)
     db.commit()
     flash(request, _("Eintrag gelöscht."))
+    tell_kept_fees(request, kept)
     return redirect_to(f"{sheet_path(ctx, person.id)}#{period_kind}")
 
 
@@ -422,7 +462,7 @@ def bulk_route(
             results = service.bulk_end(db, ctx, ids, kind, value, when)
     except RegisterPersonError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, {"valid_from": "day", "valid_to": "day"})
     db.commit()
     done, skipped, reasons = summary(results)
     # Nobody done and some skipped: the warning below says it all, "0 erledigt" would only repeat it
@@ -438,6 +478,7 @@ def bulk_route(
             "num": skipped
         }
         flash(request, f"{text}: {reasons}", "warning")
+    tell_ended_fees(request, ctx, [each for item in results for each in item.ended_fees])
     for item in results:
         if item.warnings:
             flash(

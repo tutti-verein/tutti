@@ -2,7 +2,7 @@
 """Models for accounts: the customer above the groups, and its exports."""
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -45,6 +45,16 @@ class ExportState(StrEnum):
     FAILED = "failed"
 
 
+# States of an export that is waiting or at work
+UNFINISHED_EXPORTS = (ExportState.QUEUED, ExportState.RUNNING)
+# An export without a sign of life for this long was interrupted. Storing a large archive in S3 is
+# the longest step without one
+EXPORT_SILENCE = timedelta(minutes=15)
+EXPORT_INTERRUPTED = (
+    "Der Export wurde unterbrochen, etwa durch einen Neustart des Servers. Bitte starte ihn neu."
+)
+
+
 # People who run an account; the app admin stays the emergency exit and needs no entry
 account_owners = Table(
     "account_owners",
@@ -76,6 +86,20 @@ class Account(Base):
         BigInteger, default=0, server_default=text("0")
     )
 
+    # Last change number handed out for the books of the club (module "Buchhaltung", #692), for the
+    # same reason a counter of the account
+    accounting_change_seq: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default=text("0")
+    )
+    # As ``register_change_floor``, for the books (#706)
+    accounting_change_floor: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default=text("0")
+    )
+
+    # When the app admin allowed deleting data the law wants kept, e.g. the books of a club that
+    # was dissolved (#695, ``groups/retention.py``); empty while the retention holds
+    retention_lifted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Quota profile and single limits that replace the ones of the profile (metric key to value)
     quota_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("quota_profiles.id", ondelete="SET NULL")
@@ -83,6 +107,24 @@ class Account(Base):
     quota_overrides: Mapped[dict[str, int] | None] = mapped_column(JSONB)
 
     owners: Mapped[list[User]] = relationship(secondary=account_owners)
+
+
+class AccountModuleGroup(Base):
+    """The leading group of a module that runs in one group of an account only (#691).
+
+    Written by ``tutti.modules.leading``. The row stays while the module is off, so the group keeps
+    its claim; it goes with the group or the account.
+    """
+
+    __tablename__ = "account_module_groups"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    module_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
 
 
 class AccountExport(Base):
@@ -112,8 +154,25 @@ class AccountExport(Base):
     size_bytes: Mapped[int | None]
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Last sign of life of the job while it runs (#1044)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def current_state(self) -> ExportState:
+        """State to show: a job without a sign of life counts as failed before anybody notes it."""
+        silent = utc_now() - (self.heartbeat_at or self.created_at) > EXPORT_SILENCE
+        if self.state in UNFINISHED_EXPORTS and silent:
+            return ExportState.FAILED
+        return self.state
+
+    @property
+    def current_error(self) -> str | None:
+        """Why the export failed, matching ``current_state``."""
+        if self.state in UNFINISHED_EXPORTS and self.current_state == ExportState.FAILED:
+            return EXPORT_INTERRUPTED
+        return self.error
 
 
 class QuotaMetric(StrEnum):

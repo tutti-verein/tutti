@@ -13,11 +13,12 @@ make dev
 |---|---|
 | `make seed` | Demo-Daten anlegen (nur für Entwicklung und Demo): zwei erfundene Gruppen mit Mitgliedern und Instrumenten, Notensätzen mit Besetzung und synthetischen Stimmen, Setlists, Ausleihen, Kaufdaten mit Beleg, Inventar mit Fotos, Wartung, Inventur, Uniformsatz, Vereinskleidung und Freigabe, einem Import zur Prüfung und acht Wochen Statistik |
 | `make test` | Tests gegen eine eigene Test-Datenbank (`uv run pytest -n <cpus>` parallel) |
-| `make lint` | ruff und Lizenzprüfung aller Abhängigkeiten |
+| `make lint` | `uv.lock` aktuell, ruff, shellcheck (falls installiert) und Lizenzprüfung aller Abhängigkeiten |
 | `make format` | Code formatieren |
 | `sh scripts/verify.sh` | Vollständige Prüfung: Dienste starten, `make lint`, ganze Suite parallel |
 | `sh scripts/verify.sh --quick` | Schnelle Prüfung: ruff auf den geänderten Python-Dateien und nur die dazugehörigen Tests; bei Änderungen an Test-Helfern, Modellen, Konfiguration oder Abhängigkeiten zusätzlich ein kleiner fester Rauchtest (`tests/test_app.py`, bei einem Modell auch die Tests seines Moduls), nie die ganze Suite (`--list` zeigt nur die Auswahl). Dienste startet das Skript nur ohne `TEST_DATABASE_URL` und mit Docker, die Worker-Zahl setzt `VERIFY_WORKERS` (Standard: bis 8, im Container höchstens 2) |
 | `make api-schema` | OpenAPI-Schema der API neu erzeugen |
+| `make api-freeze` | Vor einem Release: das Schema als veröffentlichten Stand übernehmen (`docs/api/openapi-v1-released.json`). Bricht eine Änderung installierte Apps, nennt der Befehl sie und schreibt nichts |
 | `make down` / `make clean` | Postgres dieser Umgebung stoppen, Daten bleiben / dazu die Daten unter `.data/<umgebung>/` löschen (Dex läuft weiter) |
 
 Die Tests legen ihre Datenbank aus `template0` an. Sie laufen deshalb auch auf einem alten lokalen Datenverzeichnis, das noch mit dem Debian-Image angelegt wurde und jetzt im Alpine-Image läuft. Die Dev-Datenbank selbst sortiert Text danach unter Umständen anders, `ALTER DATABASE … REFRESH COLLATION VERSION` beseitigt die Warnung. Ein frisches Datenverzeichnis mit `make seed` ist der sichere Weg.
@@ -71,7 +72,7 @@ Texte markieren:
 - Templates: `{{ _("Speichern") }}`, mit Werten `{{ _("%(count)s Stimmen", count=n) }}`, Mehrzahl mit `{{ ngettext("%(num)s Stimme", "%(num)s Stimmen", n) }}`, längere Absätze mit `{% trans name=x %}…{{ name }}…{% endtrans %}`. Ein Prozentzeichen im Text steht als `%%`, weil Jinja jede Übersetzung mit `%` formatiert.
 - Python: `from tutti.i18n import _, ngettext` und `_("Text {name}").format(name=…)` zur Laufzeit, also in Funktionen, Routen und beim Auslösen von Fehlern. f-Strings lassen sich nicht übersetzen. Texte, die beim Import entstehen (Beschriftungen in Konstanten, Modulbeschreibungen), bekommen `_l("…")` (wird beim Anzeigen übersetzt) oder `N_("…")` und an der Stelle der Anzeige `_()`. Ein `_l`-Wert ist kein `str`: Als Schlüssel, zum Vergleichen, Sortieren, Speichern oder in JSON und Pydantic vorher `str()` nehmen.
 - Nicht übersetzt werden: gespeicherte Werte (Datenbank, Protokoll, Aufzählungswerte), Log-Meldungen, Spaltennamen von Import und Export (CSV, Excel, JSON), Namen, die Nutzer selbst vergeben, und Texte, die nur Entwickler sehen.
-- Gespeichert werden Schlüssel und Rohwerte, keine Anzeigetexte (#581): ein Status als `done`, ein Betrag als Dezimaltext (`180.00`), eine Rolle oder ein Bereich als Schlüssel. Die Anzeige übersetzt sie in die Sprache des Betrachters, im Verlauf über `HistoryKind.present`, Beträge über `tutti.stored_text.amount_text`. Muss ein Text mit festem Rahmen gespeichert werden (Hinweiszeilen in Setlists), steht er deutsch mit einer `N_`-Vorlage und die Anzeige erkennt die Vorlage wieder (`translated_template`). Das Änderungsprotokoll der Rollen speichert Rollennamen und Rechte-Schlüssel als Liste in `role_audit_log.detail_data` (#586), `log_detail` schreibt den Text in der Sprache des Betrachters, die API den deutschen Text; Einträge davor behalten ihren deutschen Text in `detail`. Weitere Schlüssel statt Texte (#586): die Stufe einer Inventar-Freigabe als `read`/`issue`/`write` und der ganze Bestand als fehlende Kategorie, ein anonymisierter Empfänger als `anonymised` (`tutti.history.anonymous`), der Grund einer Inventur als `inventory-count:<Tag als ISO-Datum>` (`inventar/retire_reason.py`), die Einheit „Stück“ in der Inventur weiter als „Stück“, die Anzeige übersetzt sie (`shown_unit`). Ältere Einträge mit deutschen Bezeichnungen werden nicht migriert, die Anzeige bildet bekannte deutsche Bezeichnungen auf ihren Schlüssel ab (`stored_label`) und zeigt Unbekanntes unverändert. Die API liefert in `data` des Verlaufs weiter wie bisher die deutschen Bezeichnungen; wo neue Ereignisse Rohwerte speichern, kommen diese als zusätzliche Felder hinzu (Inventur `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
+- Gespeichert werden Schlüssel und Rohwerte, keine Anzeigetexte (#581): ein Status als `done`, ein Betrag als Dezimaltext (`180.00`), eine Rolle oder ein Bereich als Schlüssel. Die Anzeige übersetzt sie in die Sprache des Betrachters, im Verlauf über `HistoryKind.present` und, wenn ein Ereignis Änderungen direkt als `{Feld: [alt, neu]}` statt unter `changes` speichert, über `HistoryKind.change_text` für die Ereignisse in `change_events` (#1258, gemeinsame Helfer in `tutti.history.change_text`), sonstige Einzelheiten eines Ereignisses über `HistoryKind.event_text` und Schlüssel, die in der API Schlüssel bleiben, über `HistoryKind.labels` (#1265); Namen von Personen zeigt die Seite nur nach `tutti.history.people`, Beträge über `tutti.stored_text.amount_text`. Muss ein Text mit festem Rahmen gespeichert werden (Hinweiszeilen in Setlists), steht er deutsch mit einer `N_`-Vorlage und die Anzeige erkennt die Vorlage wieder (`translated_template`). Das Änderungsprotokoll der Rollen speichert Rollennamen und Rechte-Schlüssel als Liste in `role_audit_log.detail_data` (#586), `log_detail` schreibt den Text in der Sprache des Betrachters, die API den deutschen Text; Einträge davor behalten ihren deutschen Text in `detail`. Weitere Schlüssel statt Texte (#586): die Stufe einer Inventar-Freigabe als `read`/`issue`/`write` und der ganze Bestand als fehlende Kategorie, ein anonymisierter Empfänger als `anonymised`, eine aus der Kartei gelöschte Person als `deleted_person` (`tutti.history.anonymous`), der Grund einer Inventur als `inventory-count:<Tag als ISO-Datum>` (`inventar/retire_reason.py`), die Einheit „Stück“ in der Inventur weiter als „Stück“, die Anzeige übersetzt sie (`shown_unit`). Ältere Einträge mit deutschen Bezeichnungen werden nicht migriert, die Anzeige bildet bekannte deutsche Bezeichnungen auf ihren Schlüssel ab (`stored_label`) und zeigt Unbekanntes unverändert. Die API liefert in `data` des Verlaufs weiter wie bisher die deutschen Bezeichnungen; wo neue Ereignisse Rohwerte speichern, kommen diese als zusätzliche Felder hinzu (Inventur `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
 - Texte im JavaScript kommen über `data-`-Attribute aus dem Template, das sie übersetzt.
 
 Englisch eintragen: `uv run python -m tutti.i18n_tools` gibt die fehlenden Texte als `.po`-Einträge aus (mit `--path src/tutti/<ordner>` nur einen Bereich), sie kommen mit Übersetzung in die Datei des Bereichs. `tests/test_i18n.py` schlägt fehl, solange ein markierter Text kein Englisch hat, eine Übersetzung keinen Text mehr im Code hat (`--unused`) oder zwei Dateien denselben Text verschieden übersetzen. Platzhalter (`%(name)s`, `{name}`) und Markup bleiben in der Übersetzung gleich.
@@ -137,26 +138,73 @@ Umgebung des Worktrees (`make test`, siehe [Mehrere Umgebungen](#mehrere-umgebun
 zurückgerollt wird. Tesseract fehlt im Sitzungs-Container, dort prüft ein Ersatz-Leser die Logik, die Tests mit
 dem echten Programm werden übersprungen.
 
-**Browser-Tests laufen nur lokal (#892).** Die Tests mit Playwright und Chromium (`tests/test_*_browser.py`,
-`tests/test_browser_memory.py`: Buttons auf dem Handy, Druckspalten, Protokoll, Modal-Wiederholung, Speicher eines
-Tabs) werden in der CI übersprungen, ihre Meldung lautet „Playwright is not installed (dependency group
-screenshots)“. Das ist bewusst so entschieden: Der Testjob installiert die Gruppe `screenshots` nicht, und das
-Job-Image hat kein Chromium. Ein eigener Job würde Image, Laufzeit und Last der Runner erhöhen. Wer die Oberfläche
-ändert, die diese Tests prüfen, lässt sie deshalb vor dem PR lokal laufen und nennt das Ergebnis im PR:
+**Browser-Tests laufen in einem eigenen CI-Job (#1106).** Die Tests mit Playwright und Chromium
+(`tests/test_*_browser.py`, `tests/test_browser_memory.py`: Buttons auf dem Handy, Druckspalten, Protokoll,
+Modal-Wiederholung, Fehler am Feld, Rückmeldungen, Speicher eines Tabs) laufen in der CI neben dem Testjob, damit er nicht länger dauert. Playwright
+kommt in der Version aus `uv.lock` und installiert das Chromium, das dazugehört. Ein neuer Browser-Test braucht
+`browser` im Dateinamen, der Testjob lässt genau diese Dateien aus. Wer die Oberfläche ändert, die diese Tests
+prüfen, lässt sie vor dem PR auch lokal laufen:
 
 ```sh
-uv run --group screenshots pytest -q tests/*_browser.py tests/test_browser_memory.py
+uv run --group screenshots pytest -q tests/*browser*.py
 ```
 
 Voraussetzung ist ein vorhandenes Chromium (Pfad in `CHROMIUM`, sonst auf dem `PATH` oder unter
-`PLAYWRIGHT_BROWSERS_PATH`, wie bei den [Screenshots](#screenshots)). Im Sitzungs-Container ist es vorhanden. Ohne
-Chromium bleiben die Tests übersprungen und melden keinen Fehler.
+`PLAYWRIGHT_BROWSERS_PATH`, wie bei den [Screenshots](#screenshots)). Ohne Chromium bleiben die Tests lokal
+übersprungen und melden keinen Fehler.
+
+**In der CI darf kein Test übersprungen werden (#1106).** Fehlt ein Programm (Chromium, git, jq, BusyBox, Tesseract),
+überspringen sich die Tests, die es brauchen. Lokal ist das richtig, in der CI liefen so 96 Tests nirgends. Beide
+Testjobs setzen deshalb `FAIL_ON_SKIP=1`: Ein übersprungener Test zählt dann als Fehler (`tests/skip_guard.py`). Wer
+einen Test mit neuer Voraussetzung schreibt, installiert sie im Job. Ausnahmen stehen mit Grund in `ALLOWED`, heute
+nur der HEIF-Test, weil `pi_heif` nicht kodieren kann.
+
+**Was wo läuft:**
+
+| Prüfung | lokal | CI |
+|---|---|---|
+| Lint (`uv.lock` passt zu `pyproject.toml`, ruff, shellcheck, Lizenzen) | `make lint`, ohne shellcheck mit Hinweis | jeder PR |
+| Tests ohne Browser | `make test` | jeder PR |
+| Browser-Tests | Befehl oben | jeder PR, eigener Job |
+| Gebautes Image starten: Migration, `/health`, Anmeldeseite, Demo-Daten | `docker build -t tutti:check . && sh scripts/check_image.sh tutti:check` | jeder PR, nach dem Image-Build |
+| Datenbank des letzten Releases mit Demo-Daten migrieren, Zeilen je Tabelle vergleichen | `scripts/check_migration.py`, siehe unten | jeder PR nach `main`, also vor jedem Release |
+| Bekannte Lücken in den Abhängigkeiten (pip-audit über `uv.lock`) | `uv run python scripts/audit_dependencies.py` | täglich und wenn sich `uv.lock` auf `develop` ändert, nicht im PR |
+
+Das Image-Skript startet das Image mit einem Postgres zum Wegwerfen in einem eigenen Docker-Netz und räumt danach auf,
+auch nach einem Fehlschlag. Eine gemeldete Lücke behebt `uv lock --upgrade-package <name>`. Gibt es noch
+keine Behebung und betrifft sie Tutti nicht, kommt sie mit Grund in `IGNORED` in `scripts/audit_dependencies.py`. Die
+Ausnahme gilt nur, bis eine behobene Version erscheint.
+
+**Migration mit Daten (#1215).** Die Tests migrieren nur eine leere Datenbank. `scripts/check_migration.py` legt mit dem
+Code des letzten Releases eine Datenbank mit Demo-Daten an und migriert sie mit dem Code des Worktrees. Danach darf keine
+Tabelle weniger Zeilen haben, `alembic check` keinen Unterschied melden, und die App muss auf `/health/ready` antworten.
+Wer eine Migration schreibt, die vorhandene Zeilen ändert, prüft das am besten schon vor dem PR:
+
+```sh
+old=$(git tag | uv run python scripts/check_migration.py --newest-release)
+dir=$(mktemp -d) && git archive "$old" | tar -x -C "$dir"
+(cd "$dir" && uv sync --frozen --no-dev)
+uv run python scripts/check_migration.py "$dir"
+```
+
+Die Datenbank entsteht auf dem Postgres aus `TEST_DATABASE_URL` (oder `--database-url`) und wird danach gelöscht, das
+Verzeichnis mit dem alten Stand nicht. Benennt eine Migration eine Tabelle absichtlich um, kommt sie in `RENAMED` im
+Skript, verliert sie absichtlich Zeilen oder fällt weg, mit Grund in `MAY_LOSE_ROWS`. Nach dem Release kommen die
+Einträge wieder heraus, daran erinnert die Ausgabe. Geänderte Werte und Tabellen, die der Demo-Seed des alten Releases
+leer lässt, prüft das Skript nicht, dafür braucht die Migration einen eigenen Test.
 
 Helfer für Tests: Fixtures `db_session`, `settings`, `app`, `client` in `tests/conftest.py`; Fabriken
 `make_user`, `make_group`, `add_member(…, Role.EDITOR)` (gibt standardmäßig alle Standardrollen, `extra_roles=()` nur Notenwart, `extra_roles=("board",)` Vorstand), `make_score_set`, `make_setlist`, `add_piece_entry`, `make_inventory_item(db, group, name, area=…, number=…, quantity=…, details=…)` in
 `tests/factories.py`; `log_in(client, user, settings)` und `sign_session` in `tests/helpers.py`; `FakeIdp`,
 `use_fake_idp`, `bearer`, `anonymous` für die API in `tests/api_helpers.py`. PDFs in Tests werden mit pypdf oder
 PyMuPDF erzeugt. Routen in einer Gruppe testen immer auch Nicht-Mitglied (404) und Mitglied ohne Berechtigung (403).
+
+Zwei Personen im selben Moment: `race(factory, erste, zweite)` in `tests/race_helpers.py` lässt die zweite Anfrage auf
+einer eigenen Verbindung in die offene Transaktion der ersten laufen und gibt zurück, was beide bekamen (#1107). Wartet
+die zweite nicht, schlägt der Test fehl: Dann fehlt eine Sperre. Vorbilder stehen in `tests/test_races.py`, dort auch die
+Fixture `factory` mit einer eigenen Datenbank je Test. Wer eine Regel mit einer Sperre schützt, ergänzt dort einen Test.
+In welcher Reihenfolge Zeilen gesperrt werden, steht im Kopf von `src/tutti/change_seq.py`; mit `then` prüft `race`,
+dass zwei Anfragen sich daran halten.
 
 Die Fixture `app` baut die App nicht neu, sondern setzt eine pro Worker gebaute App zurück (#348): Zustand
 (`app.state`), Routen und `dependency_overrides` wie nach `create_app`, dann die `settings` des Tests über
@@ -197,10 +245,11 @@ verkürzt den Schwanz am Ende. Regeln:
   `pytest_collection_modifyitems` in `tests/conftest.py` per Hash der Test-ID auf `SPLIT_MODULE_GROUPS` Gruppen
   (4): die Welt entsteht je Datei viermal statt achtmal, die Arbeit bleibt verteilt. Ein neues riesiges Modul kommt dort
   hinein, statt als Ganzes gruppiert zu werden.
+- Eine Zeitgrenze im Test misst die eigene Rechenzeit (`time.process_time()`), nicht die Uhr: Unter Last wartet der Prozess, und die Grenze reißt ohne Grund (#1121).
 - Gruppen brauchen pytest-xdist ab 3.9. Mit 3.8 hängte xdist die Gruppe an ein Attribut, das pytest 9 nicht mehr liest,
   und verteilte jede Gruppe wieder auf alle Worker.
 
-Jeder Test hat ein Zeitlimit von 120 Sekunden (`pytest-timeout`, `addopts` in `pyproject.toml`). Ein hängender
+Jeder Test hat ein Zeitlimit von 240 Sekunden (`pytest-timeout`, `addopts` in `pyproject.toml`). Ein hängender
 Test endet so als Fehlschlag mit seinem Namen und Stacktrace, statt dass die CI den ganzen Job abbricht (#564).
 Braucht ein Test zu Recht länger, bekommt er `@pytest.mark.timeout(<sekunden>)` mit dem Grund im Kommentar
 darüber; zuerst lohnt aber der Blick, warum er so lange braucht (so #567).
@@ -212,7 +261,7 @@ Die Suite wächst mit jedem Modul, und die CI wartet auf sie (der CI-Job `test`)
 **Auslöser.** Eine Analyse ist fällig, wenn eines von beidem eintritt, je nachdem, was zuerst kommt:
 
 - seit der letzten Analyse sind 250 oder mehr Testfunktionen dazugekommen, oder
-- der pytest-Schritt im Job `test` läuft länger als 15 Minuten (900 s). Das ist die eigene Grenze dieses Repos seit #891: Auch nach der Analyse liegt die Suite über den allgemeinen 10 Minuten. Die CI warnt noch ab 600 s mit `pytest took … s` (#1002), der Lauf bleibt grün.
+- der pytest-Schritt im Job `test` läuft länger als 15 Minuten (900 s). Das ist die eigene Grenze dieses Repos seit #891: Auch nach der Analyse liegt die Suite über den allgemeinen 10 Minuten. Die CI warnt ab dieser Grenze mit `pytest took … s`, der Lauf bleibt grün.
 
 **Zählen.** Die Zahl der Testfunktionen ermittelt dieser Befehl im Repo-Stamm, er zählt synchrone und asynchrone Funktionen:
 
@@ -224,11 +273,11 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 | Wert | Stand der letzten Analyse |
 |---|---|
-| Datum | 21.12.2026 (Analyse #891) |
-| Testfunktionen | 7.316 in 414 Dateien unter `tests/` |
-| Gesammelte Tests (mit Parametrisierung) | 21.160 (21.064 bestanden, 96 übersprungen) |
-| Laufzeit des Jobs `test` | pytest 699 s (11:39 Minuten) mit 8 Workern in der CI, Job 13:32 Minuten (Lauf auf PR #1000 ohne parallele Last); vor der Analyse 733 bis 843 s. Laufen zwei Jobs gleichzeitig, dauert es auch danach über 800 s |
-| Langsamste Tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` rund 44 s; Aufbau des Demo-Seeds in `test_seed.py` rund 34 s (einmal je Lauf); drei Tests in `test_factory_reset.py` je 10 bis 18 s (Neuaufbau des Schemas gehört zum Test); Aufbau der Welt der Routen-Sweeps rund 15 s je Gruppe; `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` 16 s, `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` 14 s; Aufbau in `test_loadtest_small_seed.py` 11 s (lokale Messung mit 2 Workern unter Last, Zeiten daher höher als in der CI) |
+| Datum | 25.12.2026 (Analyse #1017, Stand nach #1289) |
+| Testfunktionen | 9.438 in 569 Dateien unter `tests/` |
+| Gesammelte Tests (mit Parametrisierung) | 29.404 im Job `test` (29.403 bestanden, 1 übersprungen). Die Browser-Tests laufen seit #1106 im eigenen Job `browser` |
+| Laufzeit des Jobs `test` | pytest 363 s (6:03 Minuten) mit 12 Workern in der CI, Job 7:51 Minuten (Lauf auf PR #1289 ohne parallele Last); vor der Analyse 1.024 bis 1.133 s. Laufen zwei Jobs gleichzeitig, dauert der Job über 11 Minuten |
+| Langsamste Tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` 33 s; Aufbau des Demo-Seeds in `test_seed.py` 30 s (einmal je Lauf); `test_seed.py::test_the_demo_books_travel_with_the_account` 15 s; `test_register_import.py::test_a_club_of_350_people_is_imported_in_one_go` 14 s; `test_seed_runs.py::test_seed_leaves_the_books_of_a_real_club_alone`, `test_date_limits.py::test_every_day_of_the_api_is_limited` und der Aufbau in `test_loadtest_small_seed.py` je rund 11 s; Aufbau der Welt der Routen-Sweeps 8 bis 9 s je Gruppe |
 
 **Ergebnis der Analyse #781.** Die Laufzeit sank durch fünf Änderungen: Der Seed entsteht in den Tests nur noch einmal (#876), die Routen-Sweeps teilen sich eine App mit zwischengespeichertem Schlüssel statt je Test eine neue (#877), PDFs nutzen gemessene Schriftbreiten (#878), die Testdatenbanken laufen mit `synchronous_commit = off` (#879), und xdist-Gruppen verteilen die Arbeit mit `--dist loadgroup` (#880). Gruppen brauchen pytest-xdist ab 3.9: Mit 3.8 hängte xdist die Gruppe an ein Attribut, das pytest 9 nicht mehr liest, und verteilte jede Gruppe wieder auf alle Worker.
 
@@ -241,11 +290,20 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 Nicht geändert: Die langsamsten Einzeltests (`test_demo`, Aufbau des Seeds, Neuaufbau in `test_factory_reset`) prüfen genau den teuren Weg, ein Ersatz würde Abdeckung kosten. Die CI braucht außerdem rund zwei Minuten zwischen Lint und der ersten pytest-Ausgabe, die das Log nicht zuordnet (Forgejo markiert keine Schritte). Vermutlich sind es der Start der 8 Worker mit je eigener Sammlung der 21.000 Tests (lokal rund 11 s je Worker) und der Aufbau je einer Datenbank; ob das stimmt, lässt sich nur mit Zeitstempeln im Workflow prüfen. Der größere Hebel ist vermutlich die Zahl der Worker: Die 8 stammen aus einer Messung mit 1.433 Tests, der Runner hat 32 CPUs (beides #1002).
 
+**Ergebnis der Analyse #1017.** Die Suite war auf 26.080 Tests gewachsen, pytest brauchte 1.024 bis 1.133 s. Wieder gab es keinen einzelnen Bremser: Die 25 langsamsten Tests machten 7 % aus. Geholfen haben vier Änderungen an der Umgebung und am Aufbau, weggefallen ist kein Test:
+
+- **Mehr Worker.** 12 statt 8 (#1002). Die Repo-Variable `PYTEST_WORKERS` kann den Wert überschreiben, nötig ist sie nicht.
+- **Bytecode vorab.** Der Job übersetzt Abhängigkeiten, App und Migrationen einmal mit allen CPUs. Vorher tat das jeder Worker für sich, bis zum ersten Test vergingen rund zwei Minuten. Damit ist auch die Lücke im Log erklärt, die bei #891 offen blieb.
+- **Standardrollen in einer Anweisung.** Eine neue Gruppe legte jede Zeile ihrer Rechte einzeln an, je mit einem Trigger. Jetzt ist es eine Anweisung (#1115), 35 statt 83 ms je Gruppe. Das spüren rund 3.400 Tests und jede echte neue Gruppe.
+- **Eigene Runner.** Die Tests laufen auf Runnern mit dem Label `tutti-test` (#1162), andere Jobs nehmen ihnen seltener CPUs weg.
+
+Noch möglich, aber bei dieser Laufzeit nicht nötig: die Bücher der Buchhaltung je Modul statt je Test aufbauen (geschätzt 30 bis 35 s) und die Buchungen im Seed des Lasttests in Tests weglassen (rund 12 s). Die Schwelle bleibt bei 15 Minuten, weil zwei gleichzeitige Jobs über 10 Minuten kommen.
+
 **Inhalt der Analyse.**
 
 - `pytest --durations=50` auswerten (in der CI-Ausgabe oder mit einer eigenen Datenbank lokal für einzelne Dateien).
 - Fixtures mit großem Aufbau prüfen: Seeds, die Datenbank-Welt des Routen-Sweeps, Fabriken, die viele Objekte anlegen.
 - Doppelte Tests und teure Wege finden (PDF-Erzeugung, Seed, Passwort-Hashes, viele Anfragen pro Test).
-- Die Verteilung auf die Worker ansehen (`-n "${PYTEST_WORKERS:-8}"`): Ein sehr langes Modul bremst einen Worker, während die anderen warten.
+- Die Verteilung auf die Worker ansehen (`-n "${PYTEST_WORKERS:-12}"`): Ein sehr langes Modul bremst einen Worker, während die anderen warten.
 
 **Verbessern.** Fixture-Scope vergrößern (wie bei `module_data`), Tests mit gleichem Aufbau zusammenfassen, günstigere Wege nehmen (etwa direkt über die Datenbank statt über die Oberfläche aufbauen). Die Abdeckung bleibt gleich: Kein Test wird ohne gleichwertigen Ersatz gelöscht.

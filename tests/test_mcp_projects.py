@@ -359,7 +359,7 @@ def test_add_project_setlist_links_only_on_the_real_run(
     assert dry["written"] is False and before == 0
     assert written["written"] is True and written["created"]["label"] == "Sommerkonzert"
     assert listed["count"] == 1 and count(db_session, PlanningReference) == 1
-    assert "422" in error_text(again)
+    assert "409" in error_text(again)
 
 
 def test_add_project_requests_puts_people_on_the_list_only_on_the_real_run(
@@ -426,7 +426,7 @@ def test_reservation_and_material_checklist_write_only_on_the_real_run(
         plan_only = run("add_reservation_checklist", {})
         assert count(db_session, PlanningChecklist) == 0
         made = run("add_reservation_checklist", {"dry_run": False})
-    assert "422" in error_text(refused)
+    assert "409" in error_text(refused)
     assert written["written"] is True and count(db_session, PlanningReservation) == 1
     assert listed["count"] == 1
     assert plan_only["reservations"] == 1 and plan_only["written"] is False

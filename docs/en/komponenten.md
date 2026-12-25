@@ -19,7 +19,7 @@ This page shows at a glance what Tutti needs to run and what can be added when n
 | Metrics | Prometheus endpoint `/metrics` | `/metrics` responds `404` | `METRICS_ENABLED=true` |
 | AI image recognition during import | suggestions for pages the text recognition cannot assign | such pages stay "uncertain" and are assigned by hand | `IMPORT_VISION_ENDPOINT` and `IMPORT_VISION_MODEL` |
 | Gravatar fallback | profile picture when the provider supplies none | initials | `GRAVATAR_FALLBACK=true` |
-| Calendar subscription | tasks, shifts and event days in the calendar through a secret link | on by default, can be switched off | `CALENDAR_FEEDS_ENABLED=false` switches it off |
+| Calendar subscription | tasks, shifts, event days and meetings in the calendar through a secret link | on by default, can be switched off | `CALENDAR_FEEDS_ENABLED=false` switches it off |
 | Email delivery (SMTP relay) | email through a relay of your choice, basis for notifications | no email, *Administration → General* explains the variables | `SMTP_HOST` and `SMTP_FROM_ADDRESS` |
 
 ## Valkey
@@ -56,7 +56,7 @@ More: [Configuration](konfiguration.md), [Multiple instances](betrieb.md#multipl
 docker compose --profile mcp up -d
 ```
 
-Behind it belongs a reverse proxy with TLS that forwards `/mcp` and `/.well-known/oauth-protected-resource/mcp` to the container. More: [MCP server](mcp.md).
+Behind it belongs a reverse proxy with TLS that forwards `/mcp` and `/.well-known/oauth-protected-resource/mcp` to the container. In the [Helm chart](../../deploy/helm/README.md#mcp-server-für-ki-assistenten), `mcp.enabled` turns it on, including the paths in the Ingress. More: [MCP server](mcp.md).
 
 ## Multiple instances
 
@@ -64,7 +64,7 @@ Behind it belongs a reverse proxy with TLS that forwards `/mcp` and `/.well-know
 
 **Without:** One instance runs migrations and the import worker itself and stores files under `/data`.
 
-**Enable:** The files then live in an S3 bucket, the migrations run once before the rollout, and the import runs in workers of its own. A Valkey is recommended.
+**Enable:** The files then live in an S3 bucket, the migrations run once before the rollout, and the import, reminders, mails and the sync of the card index run in workers of their own. A Valkey is recommended.
 
 ```bash
 # .env
@@ -124,9 +124,9 @@ More: [Privacy with the image fallback](profilbilder.md#data-protection-for-the-
 
 ## Email delivery (SMTP relay)
 
-**When:** when Tutti should send email. Today only the test email goes through it; sending is the basis for later notifications.
+**When:** when Tutti should send email. The committee sends agendas, minutes and reminders with it, treasurer and member hear about expense claims (#699), and donors get their donation receipt (#700).
 
-**Without:** Tutti sends no email. The "Email" section under *Administration → General* then explains the variables. Tutti does not bring a mail server.
+**Without:** Tutti sends no email, the state of an expense claim is only on the pages, the treasurer downloads donation receipts. The "Email" section under *Administration → General* then explains the variables. Tutti does not bring a mail server.
 
 **Enable:** A relay of your choice (own mail server, mail provider, or delivery service):
 
@@ -139,7 +139,7 @@ SMTP_FROM_ADDRESS=tutti@example.org
 SMTP_PASSWORD=<passwort>
 ```
 
-Afterward, send a test email under *Administration → General* or call `docker compose exec app python -m tutti.mail test <adresse>`.
+Afterward, send a test email under *Administration → General* or call `docker compose exec tutti python -m tutti.mail test <adresse>`.
 
 More: [Email delivery](konfiguration.md#email-delivery).
 
@@ -162,7 +162,7 @@ More: [Profile pictures from Gravatar](profilbilder.md#profile-pictures-from-gra
 
 ## Calendar subscription
 
-**When:** when members want to see their tasks, shifts and event days in their phone's calendar.
+**When:** when members want to see their tasks, shifts, event days and committee meetings in their phone's calendar.
 
 **Without:** The menu entry and the page *For me → Calendar subscription* disappear, the feed `/calendar/<token>.ics` and the API `/api/v1/me/calendar` answer `404`. Saved links stay and work again once the feature is switched on.
 

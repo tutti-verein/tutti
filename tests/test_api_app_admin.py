@@ -3,7 +3,7 @@
 
 Accounts, creating a group, quota profiles and the shared catalog call the same functions as the
 pages below ``/admin``. The tests check the rights (only an app admin, everybody else 403, no
-token 401), the rules the shared functions pass on (400 with the German text) and the effect on
+token 401), the rules the shared functions pass on (409, 422 with the German text) and the effect on
 the database.
 """
 
@@ -120,11 +120,11 @@ def test_account_errors(client: TestClient, admin: dict[str, str], db_session: S
         f"{BASE}/accounts/{account['id']}/owners", headers=admin, json={"email": "no@example.org"}
     )
 
-    assert unknown.status_code == 400 and "keinen Benutzer" in unknown.json()["detail"]
-    assert blank.status_code == 400
+    assert unknown.status_code == 422 and "keinen Benutzer" in unknown.json()["detail"]["message"]
+    assert blank.status_code == 422
     assert empty.status_code == 422
     assert missing.status_code == 404
-    assert no_owner.status_code == 400
+    assert no_owner.status_code == 422
 
 
 def test_owners_are_removed_but_the_last_one_stays(
@@ -146,7 +146,9 @@ def test_owners_are_removed_but_the_last_one_stays(
     )
 
     assert removed.status_code == 204
-    assert last.status_code == 400 and "mindestens einen Besitzer" in last.json()["detail"]
+    assert (
+        last.status_code == 409 and "mindestens einen Besitzer" in last.json()["detail"]["message"]
+    )
     assert not_owner.status_code == 404
 
 
@@ -176,7 +178,7 @@ def test_a_group_moves_to_another_account(
 def test_import_of_an_export(
     client: TestClient, admin: dict[str, str], settings: Settings, db_session: Session
 ) -> None:
-    """The ZIP of an export becomes a new account; garbage is 400."""
+    """The ZIP of an export becomes a new account; garbage is 422."""
     source, _, _ = build_world(db_session, settings)
     archive = exported_archive(db_session, settings, source)
 
@@ -193,13 +195,13 @@ def test_import_of_an_export(
 
     assert imported.status_code == 201
     assert imported.json()["account"]["groups"]
-    assert broken.status_code == 400 and "kein ZIP" in broken.json()["detail"]
+    assert broken.status_code == 422 and "kein ZIP" in broken.json()["detail"]["message"]
 
 
 def test_group_is_created_for_an_account(
     client: TestClient, admin: dict[str, str], db_session: Session
 ) -> None:
-    """The creating admin becomes editor; a taken slug and an unknown account are 400."""
+    """The creating admin becomes editor; a taken slug is 409, an unknown account 422."""
     account = new_account(client, admin, db_session)
 
     created = client.post(
@@ -217,8 +219,8 @@ def test_group_is_created_for_an_account(
     assert created.status_code == 201
     assert created.json()["slug"] == "stadtkapelle-sued"
     assert created.json()["account_id"] == account["id"]
-    assert taken.status_code == 400 and "Kurzname" in taken.json()["detail"]
-    assert no_account.status_code == 400
+    assert taken.status_code == 409 and "Kurzname" in taken.json()["detail"]["message"]
+    assert no_account.status_code == 422
     group = db_session.scalar(select(Group).where(Group.slug == "stadtkapelle-sued"))
     membership = db_session.scalar(select(Membership).where(Membership.group_id == group.id))
     assert [role.key for role in membership.roles] == [Role.EDITOR.value]
@@ -286,12 +288,12 @@ def test_quota_profiles_and_the_quota_of_an_account(
     deleted = client.delete(f"{BASE}/quota-profiles/{profile_id}", headers=admin)
 
     assert created.status_code == 201 and created.json()["modules"] == ["noten"]
-    assert twin.status_code == 400 and "schon ein Profil" in twin.json()["detail"]
-    assert negative.status_code == 400
+    assert twin.status_code == 409 and "schon ein Profil" in twin.json()["detail"]["message"]
+    assert negative.status_code == 422
     assert saved.json()["name"] == "Mittel" and saved.json()["max_storage_bytes"] is None
     assert assigned.json()["quota_profile_id"] == profile_id
     assert assigned.json()["quota_overrides"] == {"members": 5}
-    assert bad_override.status_code == 400
+    assert bad_override.status_code == 422
     assert unknown_profile.status_code == 404
     assert [p["name"] for p in listed.json()] == ["Mittel"]
     assert deleted.status_code == 204
@@ -315,8 +317,8 @@ def test_catalog_pieces(client: TestClient, admin: dict[str, str], db_session: S
     )
 
     assert created.status_code == 201 and created.json()["title"] == "Böhmischer Traum"
-    assert blank.status_code == 400 and "Titel" in blank.json()["detail"]
-    assert [p["id"] for p in found.json()["pieces"]] == [piece_id]
+    assert blank.status_code == 422 and "Titel" in blank.json()["detail"]["message"]
+    assert [p["id"] for p in found.json()["items"]] == [piece_id]
     assert saved.json()["composer"] is None and saved.json()["genre"] == "Polka"
 
     piece = db_session.get(Piece, piece_id)
@@ -329,7 +331,7 @@ def test_catalog_pieces(client: TestClient, admin: dict[str, str], db_session: S
     db_session.commit()
     deleted = client.delete(f"{BASE}/catalog/{piece_id}", headers=admin)
 
-    assert in_use.status_code == 400 and "in Gebrauch" in in_use.json()["detail"]
+    assert in_use.status_code == 409 and "in Gebrauch" in in_use.json()["detail"]["message"]
     assert deleted.status_code == 204
     assert client.delete(f"{BASE}/catalog/{piece_id}", headers=admin).status_code == 404
 

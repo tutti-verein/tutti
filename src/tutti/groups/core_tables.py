@@ -336,14 +336,14 @@ def _history_rows(db: Session, group: Group) -> list[dict[str, Any]]:
             "event": event.event,
             "user_id": event.actor_id,
             "user_name": event.actor_name,
-            "data": _json(event.data),
+            "data": as_json(event.data),
             "note": event.note,
         }
         for event in events
     ]
 
 
-def _json(value: Any) -> str:
+def as_json(value: Any) -> str:
     """Writes structured data as one line of JSON for a cell.
 
     :param value: JSON-compatible data or ``None``.
@@ -511,7 +511,7 @@ def _small_tables(db: Session, group: Group) -> list[ExportTable]:
                     "action": entry.action,
                     "subject": entry.subject,
                     "detail": entry.detail,
-                    "detail_data": _json(entry.detail_data),
+                    "detail_data": as_json(entry.detail_data),
                 }
                 for entry in audit
             ],

@@ -6,19 +6,21 @@ import base64
 import io
 import json
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 
 import httpx2
 import pymupdf
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.factories import add_member, make_group, make_user
 from tests.test_import_recognition import text_pdf
 from tutti.config import Settings
 from tutti.models import ImportJob, ImportJobStatus, ImportPart, Instrument, Role
+from tutti.models.base import utc_now
 from tutti.modules.importer import service
 from tutti.modules.importer.assignment import Candidate, PageAssignment, load_candidates
 from tutti.modules.importer.service import create_job, run_one
@@ -285,6 +287,33 @@ def test_timeout_falls_back_to_uncertain(run) -> None:
 
     assert job.status is ImportJobStatus.DONE
     assert all(p.instrument_id is None and p.uncertain for p in parts)
+
+
+def test_each_slow_page_is_a_sign_of_life(run, db_session: Session) -> None:
+    """Many answers near the time limit never let the job look like one of a dead worker (#1085)."""
+    ages: list[timedelta] = []
+
+    class SlowEndpoint(FakeEndpoint):
+        """Lets ten minutes pass with every answer."""
+
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            """Notes the age of the last sign of life and makes it old.
+
+            :param request: The request.
+            :return: The answer.
+            """
+            ages.append(utc_now() - db_session.scalar(select(ImportJob.heartbeat_at)))
+            db_session.execute(
+                update(ImportJob)
+                .values(heartbeat_at=utc_now() - timedelta(minutes=10))
+                .execution_options(synchronize_session=False)
+            )
+            db_session.commit()
+            return super().__call__(request)
+
+    run(["Titel", "Unleserlich", "Auch nicht"], SlowEndpoint('{"instrument": "Posaune"}'))
+
+    assert len(ages) > 1 and max(ages) < timedelta(minutes=1)
 
 
 def test_a_failing_page_does_not_stop_the_next_one(run, db_session: Session) -> None:

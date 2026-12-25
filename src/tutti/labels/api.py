@@ -5,28 +5,31 @@ Modules have their own routes that produce the PDF (``POST /api/v1/g/{slug}/scor
 they all take a ``layout`` key from this list.
 """
 
+from decimal import Decimal
+
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiUser
+from tutti.api.models import ResponseModel
 from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
 from tutti.labels.render import MAX_LABELS
 
 router = APIRouter(prefix="/api/v1/labels", tags=["labels"])
 
 
-class LayoutOut(BaseModel):
+class LayoutOut(ResponseModel):
     """One label format."""
 
     key: str = Field(description="Value for layout, e.g. a4-3x8")
     label: str = Field(description="German name")
-    label_width_mm: float
-    label_height_mm: float
+    label_width_mm: Decimal = Field(description="Width of one label in millimetres")
+    label_height_mm: Decimal = Field(description="Height of one label in millimetres")
     per_page: int = Field(description="Labels per page; the start position lies from 1 to this")
     sheet: bool = Field(description="A sheet of several labels (true) or a label printer (false)")
 
 
-class LayoutsOut(BaseModel):
+class LayoutsOut(ResponseModel):
     """The label formats of the installation."""
 
     items: list[LayoutOut]
@@ -47,8 +50,8 @@ def list_layouts(user: ApiUser) -> LayoutsOut:
             LayoutOut(
                 key=layout.key,
                 label=str(layout.label),
-                label_width_mm=layout.label_width,
-                label_height_mm=layout.label_height,
+                label_width_mm=Decimal(str(layout.label_width)),
+                label_height_mm=Decimal(str(layout.label_height)),
                 per_page=layout.per_page,
                 sheet=layout.is_sheet,
             )

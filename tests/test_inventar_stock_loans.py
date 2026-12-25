@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import Connection, event, func, select, update
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
@@ -51,9 +51,22 @@ from tutti.models import (
     User,
 )
 from tutti.modules.inventar.batch import RETURN_MODE, SEVERAL_OUT, find_scanned
-from tutti.modules.inventar.counts import EntryValues, check_entry, finish_count, start_count
+from tutti.modules.inventar.counts import (
+    EntryValues,
+    check_entry,
+    count_figures,
+    deviation,
+    entry_state,
+    finish_count,
+    list_entries,
+    missing_entries,
+    start_count,
+    summary,
+    target,
+)
 from tutti.modules.inventar.export import build_export
-from tutti.modules.inventar.loans import LOAN_KIND
+from tutti.modules.inventar.history_text import present_item_event
+from tutti.modules.inventar.loans import LOAN_KIND, write_off_units
 from tutti.modules.inventar.service import InventoryError, ItemValues, update_item
 from tutti.modules.inventar.sharing import ItemFilters, grant_in_group, set_grant
 from tutti.modules.inventar.sizes import size_overview
@@ -612,7 +625,7 @@ def test_api_refuses_more_than_free_with_422(
     )
 
     assert response.status_code == 422
-    assert "nur noch 20" in response.json()["detail"]
+    assert "nur noch 20" in response.json()["detail"]["message"]
 
 
 # --- writing off the whole stock (quantity 0) ------------------------------------------------
@@ -685,7 +698,7 @@ def test_api_refuses_to_issue_from_an_empty_stock(
         headers=headers,
     )
 
-    assert response.status_code == 422, response.text
+    assert response.status_code == 409, response.text
     assert "Der Bestand ist leer" in response.text
     assert open_loans(db_session, three_ties) == []
 
@@ -888,7 +901,7 @@ def test_api_write_off_of_a_partner_at_level_issue_answers_403(
     )
 
     assert (core.status_code, inventory.status_code) == (403, 403)
-    assert "bearbeiten" in core.json()["detail"]
+    assert "bearbeiten" in core.json()["detail"]["message"]
     db_session.refresh(ties)
     assert ties.quantity == 20
     assert [entry.quantity for entry in open_loans(db_session, ties)] == [5]
@@ -1291,7 +1304,7 @@ def counted_entry_of(
     """
     count = start_count(db, group, keeper.id, None, None)
     entry = next(entry for entry in count.entries if entry.item_id == item.id)
-    check_entry(entry, EntryValues(counted_quantity=counted), keeper.id)
+    check_entry(db, entry, EntryValues(counted_quantity=counted), keeper.id)
     return count
 
 
@@ -1310,6 +1323,176 @@ def test_finish_count_adopting_quantities_adds_the_units_out_to_the_counted_ones
 
     assert count.finished_at is not None
     assert stock.quantity == 9
+
+
+@pytest.mark.parametrize(
+    ("move", "counted", "quantity"),
+    [
+        ("issue", 30, 40),
+        ("return", 30, 40),
+        ("lose", 30, 38),
+        ("nothing", 0, 10),
+        ("issue", 0, 15),
+        ("issue", 28, 38),
+    ],
+)
+def test_units_that_move_after_counting_leave_the_stock_right(
+    db_session: Session,
+    ctx: GroupContext,
+    group: Group,
+    keeper: User,
+    move: str,
+    counted: int,
+    quantity: int,
+) -> None:
+    """Of 40 units 10 are out, 30 should lie in the store; a count is open for days (#1075)."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=40)
+    loan = issue(db_session, ctx, stock, 10, "Frieda Muster")
+    count = counted_entry_of(db_session, group, keeper, stock, counted)
+    if move == "issue":
+        issue(db_session, ctx, stock, 5, "Max Muster")
+    elif move == "return":
+        return_loan(db_session, ctx, loan)
+    elif move == "lose":
+        write_off_loan(db_session, ctx, LOAN_KIND, loan, quantity=2, note="weg")
+
+    finish_count(db_session, count, keeper.id, adopt_quantities=True)
+    db_session.refresh(stock)
+
+    assert stock.quantity == quantity
+    assert deviation(count.entries[0]) == counted - 30
+
+
+def test_the_target_follows_what_was_issued_before_counting(
+    db_session: Session, ctx: GroupContext, group: Group, keeper: User
+) -> None:
+    """Units issued between the start and the counting are no deviation; a note counts nothing."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=40)
+    count = start_count(db_session, group, keeper.id, None, None)
+    entry = count.entries[0]
+    issue(db_session, ctx, stock, 5, "Max Muster")
+    check_entry(db_session, entry, EntryValues(35), keeper.id)
+    assert (entry.expected_quantity, target(entry), entry_state(entry)) == (40, 35, "found")
+
+    issue(db_session, ctx, stock, 5, "Frieda Muster")
+    check_entry(
+        db_session, entry, EntryValues(35, note="oben im Schrank", recounted=False), keeper.id
+    )
+    assert target(entry) == 35
+    check_entry(db_session, entry, EntryValues(35), keeper.id)
+    assert target(entry) == 30
+    check_entry(db_session, entry, EntryValues(None), keeper.id)
+    assert (entry.shelf_quantity, target(entry)) == (None, 40)
+
+
+def test_a_stock_that_was_out_completely_is_on_the_list(
+    db_session: Session,
+    ctx: GroupContext,
+    group: Group,
+    keeper: User,
+    client: TestClient,
+    idp: FakeIdp,
+    settings: Settings,
+) -> None:
+    """Every unit is out at the start and comes back before the counting: nothing is off (#1148)."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=10)
+    loan = issue(db_session, ctx, stock, 10, "Frieda Muster")
+    count = start_count(db_session, group, keeper.id, None, None)
+    entry = count.entries[0]
+    assert (entry.listed, entry.expected_quantity, summary(db_session, count).added) == (True, 0, 0)
+    return_loan(db_session, ctx, loan)
+    check_entry(db_session, entry, EntryValues(10), keeper.id)
+    db_session.commit()
+
+    assert (target(entry), deviation(entry), entry_state(entry)) == (10, 0, "found")
+    assert list_entries(db_session, count, "deviation") == ([], 0)
+    log_in(client, keeper, settings)
+    page = client.get(f"{WEB}/inventory/counts/{count.id}").text
+    assert "Soll: 10 Stück" in page
+    assert "nicht auf der Liste" not in page
+    answer = client.get(
+        f"{API}/inventory/counts/{count.id}/entries", headers=auth(idp, keeper)
+    ).json()
+    shown = answer["items"][0]
+    assert (shown["listed"], shown["expected_quantity"], shown["state"]) == (True, 10, "found")
+
+    finish_count(db_session, count, keeper.id)
+    db_session.commit()
+    told = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == stock.id, ObjectEvent.event == "counted")
+    ).one()
+    assert (told.data["counted"], told.data["expected"]) == (10, 10)
+
+
+def test_nothing_is_missing_of_a_stock_that_is_out(
+    db_session: Session, ctx: GroupContext, group: Group, keeper: User
+) -> None:
+    """An empty shelf is right when every unit is out, it is not offered for retiring."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=4)
+    count = start_count(db_session, group, keeper.id, None, None)
+    issue(db_session, ctx, stock, 4, "Max Muster")
+    check_entry(db_session, count.entries[0], EntryValues(0), keeper.id)
+    finish_count(db_session, count, keeper.id, adopt_quantities=True)
+    db_session.refresh(stock)
+
+    assert (stock.quantity, entry_state(count.entries[0])) == (4, "found")
+    assert missing_entries(db_session, count) == []
+    assert count_figures(db_session, group)["inventar.count_missing"] == 0
+    # The history says the same as the count, not that the stock is missing
+    told = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == stock.id, ObjectEvent.event == "counted")
+    ).one()
+    assert present_item_event("counted", told.data)["result"] == "0 von 0 Stück"
+
+
+def test_a_stock_that_came_back_and_is_not_found_is_missing_everywhere(
+    db_session: Session, ctx: GroupContext, group: Group, keeper: User
+) -> None:
+    """All out at the start, back before the counting, nothing there: list and figure agree."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=4)
+    loan = issue(db_session, ctx, stock, 4, "Frieda Muster")
+    count = start_count(db_session, group, keeper.id, None, None)
+    return_loan(db_session, ctx, loan)
+    check_entry(db_session, count.entries[0], EntryValues(0), keeper.id)
+    finish_count(db_session, count, keeper.id)
+
+    assert missing_entries(db_session, count) == [count.entries[0]]
+    assert count_figures(db_session, group)["inventar.count_missing"] == 1
+
+
+@pytest.mark.parametrize("counted", [6, 0])
+def test_a_result_from_before_the_update_is_adopted_as_before(
+    db_session: Session, ctx: GroupContext, group: Group, keeper: User, counted: int
+) -> None:
+    """Without the units of that moment the counted ones and those out now make the stock."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=10)
+    issue(db_session, ctx, stock, 3, "Frieda Muster")
+    count = counted_entry_of(db_session, group, keeper, stock, counted)
+    count.entries[0].shelf_quantity = None
+
+    finish_count(db_session, count, keeper.id, adopt_quantities=True)
+    db_session.refresh(stock)
+
+    assert stock.quantity == counted + 3
+
+
+def test_two_write_offs_of_one_stock_add_up(
+    db_session: Session, db_connection: Connection, ctx: GroupContext, group: Group
+) -> None:
+    """The session knows the item from before the other write-off and reads it again (#1075)."""
+    stock = make_inventory_item(db_session, group, "Notenmappe", area="clothing", quantity=40)
+    db_session.flush()
+    # The other request, past this session
+    db_connection.execute(
+        update(InventoryItem).where(InventoryItem.id == stock.id).values(quantity=38)
+    )
+    assert stock.quantity == 40
+
+    write_off_units(db_session, stock.id, 3)
+    db_session.flush()
+    db_session.refresh(stock)
+
+    assert stock.quantity == 35
 
 
 def test_finish_count_without_adopting_keeps_the_quantity(

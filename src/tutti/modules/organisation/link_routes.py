@@ -42,6 +42,7 @@ from tutti.modules.organisation.module_links import (
     update_reservation,
 )
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError, project_in_group
 from tutti.references.kinds import ReferenceKind
 from tutti.templating import templates
@@ -53,7 +54,7 @@ ITEM_KIND = "inventar.item"
 SETLIST_KIND = "noten.setlist"
 
 
-class ReservationForm(BaseModel):
+class ReservationForm(SeenForm):
     """Fields of the form of a reservation, as text."""
 
     object_id: str = ""
@@ -312,6 +313,21 @@ def _project_of(db: DbSession, ctx: GroupContext, project_id: uuid.UUID) -> Plan
     return project_in_group(db, ctx.group, project_id)
 
 
+def reservation_form_of(reservation: PlanningReservation) -> ReservationForm:
+    """Fills the form with the values of a reservation.
+
+    :param reservation: The object.
+    :return: The form.
+    """
+    return ReservationForm(
+        object_id=str(reservation.object_id),
+        starts_on=reservation.starts_on.isoformat(),
+        ends_on=reservation.ends_on.isoformat(),
+        quantity=str(reservation.quantity),
+        note=reservation.note or "",
+    )
+
+
 @router.get("/reservations/{reservation_id}/edit", response_class=HTMLResponse)
 def edit_reservation(
     request: Request,
@@ -331,13 +347,7 @@ def edit_reservation(
     kind = reservable_kind(ctx, reservation.kind)
     if kind is None:
         raise not_found()
-    form = ReservationForm(
-        object_id=str(reservation.object_id),
-        starts_on=reservation.starts_on.isoformat(),
-        ends_on=reservation.ends_on.isoformat(),
-        quantity=str(reservation.quantity),
-        note=reservation.note or "",
-    )
+    form = reservation_form_of(reservation).stamped()
     project = _project_of(db, ctx, reservation.project_id)
     return render_reservation_form(request, ctx, db, project, kind, form, reservation=reservation)
 
@@ -365,6 +375,7 @@ def update_reservation_route(
         raise not_found()
     project = _project_of(db, ctx, reservation.project_id)
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: reservation_form_of(reservation))
         update_reservation(db, ctx, reservation, _values(kind, form))
     except PlanningError as error:
         db.rollback()

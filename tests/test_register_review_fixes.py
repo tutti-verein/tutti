@@ -180,6 +180,8 @@ def test_linking_by_hand_and_claiming_report_the_member_limit(
     group = limited_club(db_session, 1)
     limited = settings.model_copy(update={"quotas_enabled": True})
     ctx = keeper_context(db_session, group)
+    # With several accounts only an app admin sees who waits without a group (#1125)
+    ctx.user.is_admin = True
     # The keeper is the one member the limit allows
     first = make_person(db_session, group.account, "1")
     give_area(db_session, first, group, day() - timedelta(days=1))

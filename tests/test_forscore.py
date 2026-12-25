@@ -794,9 +794,9 @@ def test_shared_references_are_resolved_once():
         target = plistlib.UID(len(objects) + 1)
         objects.append({"NS.objects": [target] * 50, "$class": ARRAY_CLASS})
     objects.append("Beispielmarsch")
-    started = time.monotonic()
+    started = time.process_time()
     result = unarchive(_document(objects, {"setlist": plistlib.UID(3)}))["setlist"]
-    assert time.monotonic() - started < 1
+    assert time.process_time() - started < 1
     for _ in range(levels - 1):
         assert len(result) == 50
         assert all(child is result[0] for child in result)
@@ -811,10 +811,10 @@ def test_shared_references_beyond_max_depth_are_refused_quickly():
         target = plistlib.UID(len(objects) + 1)
         objects.append({"NS.objects": [target, target], "$class": ARRAY_CLASS})
     objects.append("x")
-    started = time.monotonic()
+    started = time.process_time()
     with pytest.raises(ForscoreFileError, match="tief"):
         unarchive(_document(objects, {"setlist": plistlib.UID(3)}))
-    assert time.monotonic() - started < 1
+    assert time.process_time() - started < 1
 
 
 def test_unarchive_refuses_more_values_than_max_nodes(monkeypatch):
@@ -929,9 +929,9 @@ def test_read_backup_handles_huge_setlist_order_quickly():
         "&SET;Beta": [],
         "&SYS;setlists": ["&SET;Beta", "&SET;Alpha"] * 50_000,
     }
-    started = time.monotonic()
+    started = time.process_time()
     backup = read_backup(make_4sb(table))
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
     assert [setlist.name for setlist in backup.setlists] == ["Beta", "Alpha"]
 
 

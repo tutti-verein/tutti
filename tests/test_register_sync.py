@@ -7,26 +7,41 @@ are invented.
 """
 
 # ruff: noqa: F811
+import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import select
 
+from tests.factories import make_user
+from tests.helpers import count_queries
 from tests.test_register_people_api import Env, env  # noqa: F401
+from tutti.change_sync import ChangePage
+from tutti.groups.roles import COMMITTEE_KEY
 from tutti.models import (
     Account,
+    ConsentKind,
     ContactKind,
     FieldKind,
     FieldVisibility,
+    Instrument,
+    RegisterAreaPeriod,
+    RegisterConsent,
     RegisterContact,
     RegisterField,
     RegisterFieldValue,
+    RegisterFunctionPeriod,
+    RegisterInstrument,
     RegisterPerson,
+    RegisterRelation,
     RegisterStatusPeriod,
     RegisterSyncDeletion,
+    RegisterValue,
     ValueKind,
 )
 from tutti.models.base import utc_now
+from tutti.modules.mitglieder import sync_api
 
 pytestmark = pytest.mark.xdist_group("mitglieder")
 
@@ -84,7 +99,7 @@ def test_a_delta_lists_a_changed_person_a_new_one_and_a_deleted_one(env: Env) ->
     page = sync(env, cursor).json()
 
     assert numbers(page) == ["1", "3"]
-    assert page["deleted"] == [str(ben.id)]
+    assert page["deleted"] == [{"kind": "person", "id": str(ben.id)}]
     assert next(p for p in page["people"] if p["member_number"] == "1")["city"] == "Beispielstadt"
     assert sync(env, page["cursor"]).json()["people"] == []
 
@@ -202,8 +217,10 @@ def test_a_cursor_from_the_future_and_after_a_change_of_rights_expire(env: Env) 
     env.give("mitglieder")  # same roles again: no change of rights
     assert sync(env, cursor).status_code == 200
     env.give(None)
+    assert sync(env, cursor).status_code == 403
+    # The same rights again: the app threw data and cursor away at the 403, others may go on
     env.give("mitglieder")
-    assert sync(env, cursor).status_code == 410
+    assert sync(env, cursor).status_code == 200
 
     env.db.execute(Account.__table__.update().values(register_change_seq=0))
     env.db.commit()
@@ -232,3 +249,157 @@ def test_a_member_without_the_read_right_gets_403(env: Env) -> None:
     """The sync needs ``mitglieder.lesen``."""
     env.give(None)
     assert sync(env).status_code == 403
+
+
+def _full_person(env: Env, number: int, field: RegisterField) -> RegisterPerson:
+    """Stores a person with something in every part of the sheet.
+
+    :param env: The test world.
+    :param number: Member number, it also decides the age, the login and the values.
+    :param field: Own field that gets a value.
+    :return: The person.
+    """
+    person = env.person(
+        str(number),
+        f"Vorname{number}",
+        "Treu",
+        birth_date=date(2015 if number % 2 else 1980, 1, 1),
+        user_id=make_user(env.db, f"Login {number}").id if number % 3 else None,
+        photo_key=f"register/{number}/foto.jpg" if number % 4 else None,
+        memo="Nur für den Vorstand",
+    )
+    instrument = env.db.scalars(select(Instrument).order_by(Instrument.name)).first()
+    status, area, function = (
+        env.db.scalars(
+            select(RegisterValue)
+            .where(RegisterValue.account_id == env.group.account_id, RegisterValue.kind == kind)
+            .order_by(RegisterValue.position)
+        ).first()
+        for kind in (ValueKind.STATUS, ValueKind.AREA, ValueKind.FUNCTION)
+    )
+    start = date(2000 + number, 1, 1)
+    env.db.add_all(
+        [
+            RegisterContact(person_id=person.id, kind=ContactKind.PHONE, value=f"0{number}"),
+            RegisterStatusPeriod(person_id=person.id, value_id=status.id, valid_from=start),
+            RegisterStatusPeriod(
+                person_id=person.id,
+                value_id=status.id,
+                valid_from=date(1990, 1, 1),
+                valid_to=date(1990 + number, 1, 1),
+            ),
+            RegisterAreaPeriod(person_id=person.id, value_id=area.id, valid_from=start),
+            RegisterFunctionPeriod(person_id=person.id, value_id=function.id, valid_from=start),
+            RegisterInstrument(person_id=person.id, instrument_id=instrument.id),
+            RegisterConsent(
+                person_id=person.id,
+                kind=ConsentKind.PHOTO_WEB,
+                granted=True,
+                changed_by_id=person.user_id,
+            ),
+            RegisterConsent(
+                person_id=person.id, kind=ConsentKind.PHOTO_TUTTI, granted=number % 2 == 0
+            ),
+            RegisterFieldValue(person_id=person.id, field_id=field.id, value=str(number)),
+        ]
+    )
+    env.db.commit()
+    return person
+
+
+def test_the_sync_sends_a_fixed_number_of_queries(env: Env) -> None:
+    """More people do not mean more queries, and each sheet is the one of the single route (#1070).
+
+    Only the memo and the access link are missing in the sync.
+    """
+    field = RegisterField(
+        account_id=env.group.account_id,
+        name="Schuhgroesse",
+        kind=FieldKind.TEXT,
+        visibility=FieldVisibility.EDIT,
+    )
+    env.db.add(field)
+    env.db.commit()
+
+    def reads() -> int:
+        """Counts the reads of a full sync.
+
+        :return: Number of SELECT statements.
+        """
+        env.db.expire_all()
+        with count_queries(env.db.get_bind()) as seen:
+            assert sync(env).status_code == 200
+        return len(seen)
+
+    for number in range(1, 4):
+        _full_person(env, number, field)
+    reads()  # The first call fills the cache of the rights
+    few = reads()
+    for number in range(4, 13):
+        _full_person(env, number, field)
+    assert reads() == few
+
+    guardian = env.db.scalars(
+        select(RegisterPerson).where(RegisterPerson.member_number == "2")
+    ).one()
+    child = env.db.scalars(select(RegisterPerson).where(RegisterPerson.member_number == "5")).one()
+    guards = env.db.scalars(
+        select(RegisterValue).where(
+            RegisterValue.account_id == env.group.account_id, RegisterValue.guardian.is_(True)
+        )
+    ).first()
+    env.db.add(
+        RegisterRelation(
+            account_id=env.group.account_id,
+            person_a_id=guardian.id,
+            kind_value_id=guards.id,
+            person_b_id=child.id,
+        )
+    )
+    env.db.commit()
+
+    def compared() -> dict[str, dict]:
+        """Holds each person of the sync against the single route.
+
+        :return: The people of the sync by member number.
+        """
+        people = sync(env).json()["people"]
+        assert len(people) == 12
+        for person in people:
+            single = env.client.get(
+                f"/api/v1/g/beispiel/register/people/{person['id']}", headers=env.headers
+            ).json()
+            assert person == single | {"memo": None, "access_link": None}
+        return {person["member_number"]: person for person in people}
+
+    keeper = compared()
+    assert [len(keeper[n]["fields"]) for n in ("1", "2")] == [1, 1]
+    assert keeper["1"]["photo"] and keeper["2"]["photo"] and not keeper["4"]["photo"]
+    assert keeper["1"]["guardian_missing"] and not keeper["5"]["guardian_missing"]
+
+    env.give(COMMITTEE_KEY)
+    reader = compared()
+    assert not any(person["fields"] for person in reader.values())
+    assert not reader["1"]["photo"] and reader["2"]["photo"]
+
+
+def test_a_person_deleted_while_loading_is_gone(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Listed, then deleted by somebody else before the sheets are loaded."""
+    anna = env.person("1", "Anna", "Treu")
+    listed = sync_api.changes_since
+    vanished = uuid.uuid4()
+
+    def with_a_vanished_person(*args: object) -> ChangePage:
+        """Lists one person more than there is.
+
+        :param args: As for ``changes_since``.
+        :return: The page.
+        """
+        page = listed(*args)
+        return replace(page, changed={"person": [vanished, *page.ids("person")]})
+
+    monkeypatch.setattr(sync_api, "changes_since", with_a_vanished_person)
+    page = sync(env).json()
+
+    assert [person["id"] for person in page["people"]] == [str(anna.id)]
+    assert page["deleted"] == [{"kind": "person", "id": str(vanished)}]

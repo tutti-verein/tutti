@@ -18,17 +18,22 @@ project of another group answers 404, a value that breaks a rule 422 with a Germ
 """
 
 import uuid
-from datetime import date, datetime, time
-from typing import Annotated
+from datetime import date, datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import GroupContext
+from tutti.api.errors import refused_field
+from tutti.api.models import ClockTime, RequestModel, ResponseModel
+from tutti.api.versions import SEEN_VERSION, SeenText, lock_and_compare
 from tutti.db import DbSession
+from tutti.fingerprint import fingerprint
 from tutti.i18n import _
 from tutti.models import PlanningTemplate, ProjectKind
 from tutti.modules.organisation.access import (
+    CASH,
     HELPERS,
     WRITE,
     ApiOrganisationTemplatesAccess,
@@ -43,6 +48,7 @@ from tutti.modules.organisation.blueprint import (
     read_template,
 )
 from tutti.modules.organisation.blueprint_doc import TemplateDocument, to_blueprint, to_document
+from tutti.modules.organisation.drinks import keep_drinks, shown_plan
 from tutti.modules.organisation.helpers import copy_parts
 from tutti.modules.organisation.plan_templates import (
     TemplateRow,
@@ -56,6 +62,7 @@ from tutti.modules.organisation.plan_templates import (
     replace_template,
     save_as_template,
     shift_project,
+    shift_project_to,
     suggest_lead,
     suggest_people,
     template_in_group,
@@ -67,9 +74,11 @@ router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"]
 
 # Most functions one request assigns, far more than a template names
 MAX_ROLES = 200
+# Fields of an entry of the template document by their name in a blueprint
+DOCUMENT_FIELDS = {"starts": "starts_offset", "ends": "ends_offset", "due": "due_offset"}
 
 
-class TemplateSummaryOut(BaseModel):
+class TemplateSummaryOut(ResponseModel):
     """A template in the list, with the number of its entries."""
 
     id: uuid.UUID
@@ -89,7 +98,7 @@ class TemplateSummaryOut(BaseModel):
     updated_at: datetime
 
 
-class TemplateOut(BaseModel):
+class TemplateOut(ResponseModel):
     """A template with its whole content."""
 
     id: uuid.UUID
@@ -98,10 +107,21 @@ class TemplateOut(BaseModel):
     )
     created_at: datetime
     updated_at: datetime
-    document: TemplateDocument = Field(description="Content, the same as the file of the export")
+    document: TemplateDocument = Field(
+        description="Content, the same as the file of the export; its own `version` names the "
+        "format"
+    )
+    version: str = Field(description="Changes with the content, send it with the `PUT`; opaque")
 
 
-class PersonInput(BaseModel):
+class TemplateReplaceInput(RequestModel):
+    """The whole content a template shall have."""
+
+    document: TemplateDocument = Field(description="New content, as in the answer of `GET`")
+    version: SeenText = Field(description=SEEN_VERSION)
+
+
+class PersonInput(RequestModel):
     """A person: a member of the group or a name without an account."""
 
     membership_id: uuid.UUID | None = Field(None, description="Membership of the group")
@@ -114,7 +134,7 @@ class RolePersonInput(PersonInput):
     role: str = Field(min_length=1, max_length=MAX_NAME, description="Function of the template")
 
 
-class RolePersonOut(BaseModel):
+class RolePersonOut(ResponseModel):
     """A function of the template with the person suggested for it."""
 
     role: str = Field(description="Function of the template")
@@ -122,21 +142,23 @@ class RolePersonOut(BaseModel):
     name: str | None = Field(description="Suggested name without an account, `null` for a member")
 
 
-class PreviewRowOut(BaseModel):
+class PreviewRowOut(ResponseModel):
     """One entry as it would be created on the anchor day."""
 
-    kind: str = Field(description="`package`, `task`, `milestone` or `checklist`")
+    kind: Literal["package", "task", "milestone", "checklist"] = Field(
+        description="`package`, `task`, `milestone` or `checklist`"
+    )
     name: str
     package: str | None = Field(description="Name of its work package")
     starts_on: date | None
-    start_time: str | None = Field(description="`HH:MM`")
+    start_time: ClockTime | None = Field(description="`HH:MM`")
     due_on: date | None = Field(description="Due day, day of the milestone or last day")
-    due_time: str | None = Field(description="`HH:MM`")
+    due_time: ClockTime | None = Field(description="`HH:MM`")
     role: str | None = Field(description="Function of the responsible person")
     items: int = Field(description="Items of a checklist")
 
 
-class PreviewOut(BaseModel):
+class PreviewOut(ResponseModel):
     """A project from the template on an anchor day, before it is created."""
 
     anchor: date
@@ -152,7 +174,7 @@ class PreviewOut(BaseModel):
     rows: list[PreviewRowOut] = Field(description="Entries by day, without day last")
 
 
-class UseInput(BaseModel):
+class UseInput(RequestModel):
     """A project from a template."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -168,7 +190,7 @@ class UseInput(BaseModel):
     )
 
 
-class RoleOfPersonInput(BaseModel):
+class RoleOfPersonInput(RequestModel):
     """The function a person of the project stands for in the template."""
 
     person_key: str = Field(
@@ -179,7 +201,7 @@ class RoleOfPersonInput(BaseModel):
     role: str = Field(max_length=MAX_NAME, description="Function, empty for none")
 
 
-class SaveInput(BaseModel):
+class SaveInput(RequestModel):
     """A project saved as template."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -195,7 +217,7 @@ class SaveInput(BaseModel):
     )
 
 
-class CopyInput(BaseModel):
+class CopyInput(RequestModel):
     """The project planned once more on a new day."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -210,7 +232,7 @@ class CopyInput(BaseModel):
     )
 
 
-class ShiftInput(BaseModel):
+class ShiftInput(RequestModel):
     """Moves every day of a project; send `anchor` or `days`."""
 
     anchor: date | None = Field(None, description="New event day or first day")
@@ -219,21 +241,12 @@ class ShiftInput(BaseModel):
     )
 
 
-class PersonOfProjectOut(BaseModel):
+class PersonOfProjectOut(ResponseModel):
     """A person responsible for something in the project, for ``roles`` of the template."""
 
     person_key: str = Field(description="`m:<membership id>` or `n:<name>`")
     name: str | None = Field(description="Name as stored")
     role: str | None = Field(description="Function the entries have so far")
-
-
-def _clock(value: time | None) -> str | None:
-    """Writes a time of day as ``HH:MM``.
-
-    :param value: The time or ``None``.
-    :return: The text or ``None``.
-    """
-    return value.strftime("%H:%M") if value else None
 
 
 def summary_out(row: TemplateRow) -> TemplateSummaryOut:
@@ -260,19 +273,22 @@ def summary_out(row: TemplateRow) -> TemplateSummaryOut:
     )
 
 
-def template_out(db: DbSession, template: PlanningTemplate) -> TemplateOut:
+def template_out(db: DbSession, ctx: GroupContext, template: PlanningTemplate) -> TemplateOut:
     """Converts a template with its content.
 
     :param db: Database session.
+    :param ctx: Group context; prices of the drinks need ``organisation.kasse`` (#1005).
     :param template: The template.
     :return: The answer.
     """
+    document = to_document(shown_plan(ctx, read_template(db, template)))
     return TemplateOut(
         id=template.id,
         source_project_id=template.source_project_id,
         created_at=template.created_at,
         updated_at=template.updated_at,
-        document=to_document(read_template(db, template)),
+        document=document,
+        version=fingerprint(document.model_dump(mode="json")),
     )
 
 
@@ -296,19 +312,33 @@ def get_template(
 TemplateByPath = Annotated[PlanningTemplate, Depends(get_template)]
 
 
-def _member(value: uuid.UUID | None, members: set[uuid.UUID]) -> uuid.UUID | None:
+def _member(value: uuid.UUID | None, members: set[uuid.UUID], field: str) -> uuid.UUID | None:
     """Checks a chosen member against the group.
 
     :param value: Membership id sent.
     :param members: Memberships of the group.
+    :param field: Path of the field in the request.
     :return: The id, ``None`` for none.
     :raises HTTPException: 422 for a membership of another group.
     """
     if value is not None and value not in members:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diese Person ist kein Mitglied der Gruppe.")
-        )
+        raise refused_field(field, _("Diese Person ist kein Mitglied der Gruppe."))
     return value
+
+
+def _at_document(error: PlanningError, before: str = "") -> PlanningError:
+    """Names the field of a refused template as its document does.
+
+    :param error: Error of a blueprint, whose days have shorter names (``tasks.2.due``).
+    :param before: Path of the document in the request.
+    :return: The error; a circle of entries waiting for each other is about none of them.
+    """
+    if error.field is not None:
+        path, dot, name = error.field.rpartition(".")
+        if not path.startswith("extras"):
+            name = DOCUMENT_FIELDS.get(name, name)
+        error.field = f"{before}{path}{dot}{name}" if path or name != "depends_on" else None
+    return error
 
 
 def _role_person(role: str, person: Person) -> RolePersonOut:
@@ -345,44 +375,60 @@ def create_template_api(
     :raises HTTPException: 422 when a value breaks a rule (offsets, quarter hours, references).
     """
     try:
-        template = create_template(db, ctx.group, to_blueprint(body))
+        template = create_template(db, ctx.group, keep_drinks(ctx, to_blueprint(body)))
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(_at_document(error)) from None
     db.commit()
-    return template_out(db, template)
+    return template_out(db, ctx, template)
 
 
 @router.get("/templates/{template_id}")
-def get_template_api(template: TemplateByPath, db: DbSession) -> TemplateOut:
+def get_template_api(
+    ctx: ApiOrganisationTemplatesAccess, template: TemplateByPath, db: DbSession
+) -> TemplateOut:
     """Reads a template with its whole content.
 
+    The drinks and their prices are only part of it with ``organisation.kasse`` (#1005).
+
+    :param ctx: Group context with ``organisation.vorlagen``.
     :param template: Template from the path.
     :param db: Database session of the request.
     :return: The template.
     """
-    return template_out(db, template)
+    return template_out(db, ctx, template)
 
 
 @router.put("/templates/{template_id}")
 def replace_template_api(
-    body: TemplateDocument, template: TemplateByPath, db: DbSession
+    body: TemplateReplaceInput,
+    ctx: ApiOrganisationTemplatesAccess,
+    template: TemplateByPath,
+    db: DbSession,
 ) -> TemplateOut:
     """Replaces the whole content of a template.
 
-    :param body: The new content.
+    Without ``organisation.kasse`` its drinks stay as they are, whatever is sent (#1005).
+
+    :param body: The new content and the version it is based on.
+    :param ctx: Group context with ``organisation.vorlagen``.
     :param template: Template from the path.
     :param db: Database session of the request.
     :return: The template.
-    :raises HTTPException: 422 when a value breaks a rule.
+    :raises HTTPException: 422 when a value breaks a rule, 409 when the template no longer has the
+        `version` sent.
     """
+    lock_and_compare(
+        db, [ctx.group.id], body.version, lambda: template_out(db, ctx, template).version
+    )
     try:
-        replace_template(db, template, to_blueprint(body))
+        plan = keep_drinks(ctx, to_blueprint(body.document), lambda: read_template(db, template))
+        replace_template(db, template, plan)
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(_at_document(error, "document.")) from None
     db.commit()
-    return template_out(db, template)
+    return template_out(db, ctx, template)
 
 
 @router.delete("/templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -413,12 +459,16 @@ def preview_template_api(
     :param db: Database session of the request.
     :param anchor: The anchor day.
     :return: Days, entries and suggestions; nothing is written.
+    :raises HTTPException: 422 when no calendar has one of the days.
     """
     plan = read_template(db, template)
     previous = last_project_of(db, template)
     roles = plan.roles()
     suggested = suggest_people(db, previous, roles)
-    preview = plan_preview(plan, anchor)
+    try:
+        preview = plan_preview(plan, anchor)
+    except PlanningError as error:
+        raise unprocessable(error) from None
     return PreviewOut(
         anchor=preview.anchor,
         starts_on=preview.starts_on,
@@ -434,9 +484,9 @@ def preview_template_api(
                 name=row.name,
                 package=row.package or None,
                 starts_on=row.starts_on,
-                start_time=_clock(row.start_time),
+                start_time=row.start_time,
                 due_on=row.due_on,
-                due_time=_clock(row.due_time),
+                due_time=row.due_time,
                 role=row.role,
                 items=row.items,
             )
@@ -480,13 +530,17 @@ def create_from_template_api(
         people = suggest_people(db, previous, plan.roles())
     else:
         people = {
-            each.role: Person(membership_id=_member(each.membership_id, members), name=each.name)
-            for each in body.people
+            each.role: Person(
+                membership_id=_member(each.membership_id, members, f"people.{place}.membership_id"),
+                name=each.name,
+            )
+            for place, each in enumerate(body.people)
         }
     if body.lead is None:
         lead = suggest_lead(previous)
     else:
-        lead = Person(membership_id=_member(body.lead.membership_id, members), name=body.lead.name)
+        chosen = _member(body.lead.membership_id, members, "lead.membership_id")
+        lead = Person(membership_id=chosen, name=body.lead.name)
     try:
         project = project_from_template(
             db, ctx.group, template, body.name, body.anchor, Assignment(people=people, lead=lead)
@@ -553,12 +607,13 @@ def save_as_template_api(
             target,
             # Functions land in the project only for those who may change it
             write_back=ctx.can(WRITE),
+            keep_drinks=not ctx.can(CASH),
         )
     except PlanningError as error:
         db.rollback()
         raise unprocessable(error) from None
     db.commit()
-    return template_out(db, template)
+    return template_out(db, ctx, template)
 
 
 @router.post("/projects/{project_id}/copy", status_code=status.HTTP_201_CREATED)
@@ -610,22 +665,22 @@ def shift_project_api(
     :param project: Project from the path.
     :return: The project with its new days.
     :raises HTTPException: 422 for neither or both values, an anchor day for a project without
-        one, or zero days.
+        one, the day it has already, zero days or more than ten years.
     """
     del ctx
-    old = anchor_of(project)
     if (body.anchor is None) == (body.days is None):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte entweder anchor oder days angeben.")
         )
-    if body.anchor is not None and old is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Das Projekt hat keinen Tag, an dem es hängt; bitte days angeben."),
+    if body.anchor is not None and anchor_of(project) is None:
+        raise refused_field(
+            "anchor", _("Das Projekt hat keinen Tag, an dem es hängt; bitte days angeben.")
         )
-    days = (body.anchor - old).days if body.anchor is not None and old else body.days or 0
     try:
-        shift_project(db, project, days)
+        if body.anchor is not None:
+            shift_project_to(db, project, body.anchor)
+        else:
+            shift_project(db, project, body.days or 0)
     except PlanningError as error:
         db.rollback()
         raise unprocessable(error) from None

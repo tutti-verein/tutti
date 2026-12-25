@@ -50,9 +50,13 @@ from tutti.modules.ausschuss.rubrics import rubrics_of
 from tutti.modules.ausschuss.setup_forms import committee_path, parse_uuid, refuse
 from tutti.modules.ausschuss.task_routes import visible_item
 from tutti.modules.ausschuss.work_views import decision_book, earlier_decisions
+from tutti.parts import short_number
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/committee", tags=["committee"])
+
+# Fields of the dialog that are named otherwise than in the service
+FORM_FIELDS = {"bylaw_version_id": "bylaw_version", "replaced_by": "replaces"}
 
 
 class DecisionForm(BaseModel):
@@ -191,7 +195,8 @@ def decision_values(
     :param form: The sent form.
     :param meeting: The meeting of the decision; its rules give the default majority.
     :param current: The decision that is changed, ``None`` for a new one.
-    :return: The values; the item is checked for visibility.
+    :return: The values; the item of a new decision is checked for visibility, a changed one keeps
+        its item.
     :raises CommitteeError: for a value that cannot be read.
     """
     try:
@@ -212,7 +217,9 @@ def decision_values(
     return DecisionValues(
         text=form.text.replace("\r\n", "\n"),
         result=result,
-        item_id=visible_item(db, ctx, form.item),
+        # A decision never moves to another item, as in the API: away from a confidential one its
+        # text would be public without anybody noticing (#1087)
+        item_id=current.item_id if current is not None else visible_item(db, ctx, form.item),
         votes_yes=yes,
         votes_no=no,
         votes_abstain=abstain,
@@ -287,7 +294,9 @@ def _found(db, ctx: GroupContext, q: str, year: str, rubric: str, low: str, high
     :return: The rows found and the hint for a value that was not read, empty when all were.
     """
     problems = []
-    year_value = int(year) if year.strip().isdigit() and 1900 <= int(year) <= 9999 else None
+    year_value = short_number(year.strip())
+    if year_value is not None and not 1900 <= year_value <= 9999:
+        year_value = None
     rubric_value = None
     if rubric.strip():
         try:
@@ -431,7 +440,7 @@ def create_decision_route(
             set_replaced(db, decision, earlier, can_confidential=ctx.can(CONFIDENTIAL))
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, FORM_FIELDS)
     except LookupError:
         db.rollback()
         raise not_found() from None
@@ -471,7 +480,7 @@ def update_decision_route(
         )
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, FORM_FIELDS)
     db.commit()
     flash(request, _("Beschluss gespeichert."))
     return redirect_to(target)

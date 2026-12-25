@@ -20,8 +20,16 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, plan, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    plan,
+    refuse,
+)
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.modules.importer.api import ConfirmBody
 
 BASE = "/imports"
@@ -41,7 +49,7 @@ def register_import_tools(server: MCPServer, call: CallApi) -> None:
         """List the import jobs of the group, newest first, with status (queued, running, done,
         failed), progress, page count and queue position (needs import.verwenden). Jobs are
         created by uploading PDFs in the app."""
-        return listed("jobs", await call(ctx, group, "GET", BASE))
+        return listed("jobs", await read_all(lambda page: call(ctx, group, "GET", BASE, page)))
 
     @server.tool(annotations=READ)
     async def get_import(ctx: Context, job_id: JobArg, group: GroupArg = None) -> Any:
@@ -68,8 +76,9 @@ def register_import_tools(server: MCPServer, call: CallApi) -> None:
         the piece (title, or piece_id of an existing one), optionally target_score_set_id to add
         the parts to an existing score set, and the parts with instrument_id, part, tuning and
         pages (discard drops one). Take the values from review_import. Nothing is saved on an
-        error: 400 for invalid input or a taken archive number, 409 while the job is not
-        finished. Confirming also completes the lineup of the score set with the new parts."""
+        error: 422 for invalid input, 409 for a taken archive number or while the job is not
+        finished, 404 when it was confirmed or deleted meanwhile (look for the score set).
+        Confirming also completes the lineup of the score set with the new parts."""
         review = await call(ctx, group, "GET", f"{BASE}/{job_id}/review")
         body = dump(data)
         if dry_run:

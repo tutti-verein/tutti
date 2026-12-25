@@ -6,14 +6,13 @@ menu entry of its own, it is reached from the member list. The registry has chec
 switch and the read permission of the card index.
 """
 
-from datetime import date
-
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from tutti.access import GroupAccess
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.forms import day_or_none
 from tutti.modules.mitglieder.access import account_scope
 from tutti.modules.mitglieder.lineup import lineup
 from tutti.templating import templates
@@ -36,10 +35,7 @@ def lineup_page(
     :param on: Reference day (ISO); today when empty or invalid.
     :return: Rendered page.
     """
-    try:
-        day = date.fromisoformat(on) if on else today()
-    except ValueError:
-        day = today()
+    day = day_or_none(on) or today()
     rows = lineup(db, account_scope(ctx), day)
     return templates.TemplateResponse(
         request,

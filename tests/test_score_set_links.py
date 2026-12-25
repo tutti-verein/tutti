@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import (
     add_member,
     add_piece_entry,
@@ -234,14 +234,21 @@ def test_api_reads_and_changes_the_links_and_keeps_them_when_left_out(
     listed = client.get(API, headers=headers).json()["items"][0]
     assert listed["recording_url"] == RECORDING
 
-    kept = client.put(url, json={"title": "Marsch der Probe"}, headers=headers)
+    kept = client.put(
+        url, json={"title": "Marsch der Probe", "version": detail["version"]}, headers=headers
+    )
     assert kept.status_code == 200
     db_session.refresh(score_set)
     assert (score_set.publisher_url, score_set.recording_url) == (PUBLISHER, RECORDING)
 
     changed = client.put(
         url,
-        json={"title": "Marsch der Probe", "publisher_url": None, "recording_url": ""},
+        json={
+            "title": "Marsch der Probe",
+            "publisher_url": None,
+            "recording_url": "",
+            "version": kept.json()["version"],
+        },
         headers=headers,
     )
     assert changed.status_code == 200
@@ -253,10 +260,16 @@ def test_api_refuses_a_link_that_is_no_web_address(
     client: TestClient, idp: FakeIdp, db_session: Session, editor: User, score_set: ScoreSet
 ) -> None:
     """Anything but http and https is 422 and changes nothing."""
+    headers = auth(idp, editor)
+    url = f"{API}/{score_set.id}"
     response = client.put(
-        f"{API}/{score_set.id}",
-        json={"title": "Marsch der Probe", "recording_url": "javascript:alert(1)"},
-        headers=auth(idp, editor),
+        url,
+        json={
+            "title": "Marsch der Probe",
+            "recording_url": "javascript:alert(1)",
+            **seen(client, url, headers),
+        },
+        headers=headers,
     )
     assert response.status_code == 422
     db_session.refresh(score_set)
@@ -324,7 +337,10 @@ def test_folder_shows_recordings_after_the_user_switches_them_on(
     assert 'href="https://video.example/watch?v=probe&amp;t=12" target="_blank"' in after
     assert "Aufnahmen ausblenden" in after
 
-    client.post(f"{url}/recordings", data={"show": "", "since": "2026-01-02"})
+    kept = client.post(
+        f"{url}/recordings", data={"show": "", "since": "2026-01-02"}, follow_redirects=False
+    )
+    assert kept.headers["location"] == f"{url}?since=2026-01-02"
     db_session.refresh(member)
     assert member.show_recordings is False
 

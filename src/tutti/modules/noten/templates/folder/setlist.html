@@ -3,6 +3,7 @@
    Repertoire folders can be narrowed to the pieces added since a day (`since`, a date or None);
    the day and the chosen part are appended to every link and kept by both forms #}
 {% extends "group_base.html" %}
+{% set page_title = setlist.name %}
 {% from "_back.html" import back_link %}
 {% from "scores/_web_link.html" import web_link %}
 {% from "setlists/_recordings.html" import recording_links %}

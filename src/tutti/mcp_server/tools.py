@@ -22,20 +22,37 @@ from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 import anyio
+from mcp.server.context import ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
+from tutti.api.errors import code_of
 from tutti.api.schema import build_schema
+from tutti.input_limits import MAX_TOKEN_LENGTH
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
+from tutti.mcp_server.accounting_audit_tools import register_accounting_audit_tools
+from tutti.mcp_server.accounting_bank_tools import register_accounting_bank_tools
+from tutti.mcp_server.accounting_budget_tools import register_accounting_budget_tools
+from tutti.mcp_server.accounting_donation_tools import register_accounting_donation_tools
+from tutti.mcp_server.accounting_entry_tools import register_accounting_entry_tools
+from tutti.mcp_server.accounting_expense_tools import register_accounting_expense_tools
+from tutti.mcp_server.accounting_lock_tools import register_accounting_lock_tools
+from tutti.mcp_server.accounting_proposal_tools import register_accounting_proposal_tools
+from tutti.mcp_server.accounting_recurring_tools import register_accounting_recurring_tools
+from tutti.mcp_server.accounting_report_tools import register_accounting_report_tools
+from tutti.mcp_server.accounting_setup_tools import register_accounting_setup_tools
+from tutti.mcp_server.accounting_tools import register_accounting_tools
 from tutti.mcp_server.bring_tools import register_bring_tools
 from tutti.mcp_server.bylaw_tools import register_bylaw_tools
+from tutti.mcp_server.cash_tools import register_cash_tools
 from tutti.mcp_server.committee_meeting_tools import register_committee_meeting_tools
 from tutti.mcp_server.committee_record_tools import register_committee_record_tools
 from tutti.mcp_server.committee_setup_tools import register_committee_setup_tools
 from tutti.mcp_server.committee_tools import register_committee_tools
 from tutti.mcp_server.core_tools import register_core_tools
+from tutti.mcp_server.drink_tools import register_drink_tools
 from tutti.mcp_server.export_tools import register_export_tools
 from tutti.mcp_server.feedback_tools import register_feedback_tools
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
@@ -44,17 +61,24 @@ from tutti.mcp_server.history_tools import register_history_tools
 from tutti.mcp_server.import_tools import register_import_tools
 from tutti.mcp_server.instrument_tools import register_instrument_tools
 from tutti.mcp_server.inventory_admin_tools import register_inventory_admin_tools
-from tutti.mcp_server.inventory_common import compact_item, done, plan, refuse
+from tutti.mcp_server.inventory_common import (
+    compact_item,
+    done,
+    plan,
+    refuse,
+)
 from tutti.mcp_server.inventory_count_tools import register_inventory_count_tools
 from tutti.mcp_server.inventory_loan_tools import register_inventory_loan_tools
 from tutti.mcp_server.inventory_tools import register_inventory_tools
 from tutti.mcp_server.organisation_record_tools import register_organisation_record_tools
 from tutti.mcp_server.organisation_tools import DryRunArg, register_organisation_tools
 from tutti.mcp_server.organisation_work_tools import register_organisation_work_tools
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.print_template_tools import register_print_template_tools
 from tutti.mcp_server.profile_tools import register_profile_tools
 from tutti.mcp_server.project_tools import register_project_tools
+from tutti.mcp_server.register_fee_run_tools import register_register_fee_run_tools
 from tutti.mcp_server.register_fee_tools import register_register_fee_tools
 from tutti.mcp_server.register_field_tools import register_register_field_tools
 from tutti.mcp_server.register_honour_tools import register_register_honour_tools
@@ -69,9 +93,21 @@ from tutti.mcp_server.setlist_type_tools import register_setlist_type_tools
 from tutti.mcp_server.share_handover_tools import register_share_handover_tools
 from tutti.mcp_server.shift_edit_tools import register_shift_edit_tools
 from tutti.mcp_server.shift_tools import register_shift_tools
+from tutti.mcp_server.visibility import SHARED_TOOLS, ModuleTools, tool_visibility
+from tutti.models import SetlistKind
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
-from tutti.modules.noten.api import RecordingInput, ScoreSetInput
-from tutti.modules.noten.setlists.recordings import MAX_RECORDINGS
+from tutti.modules.noten.api import (
+    Duration,
+    KeyCode,
+    PieceText,
+    RecordingInput,
+    ScoreSetUpdate,
+    Tags,
+    TimeSignature,
+    WebAddress,
+)
+from tutti.modules.noten.catalog.saving import PIECE_FIELDS
+from tutti.modules.noten.setlists.recordings import MAX_RECORDINGS, NOT_FOR_FOLDERS
 
 # Key in the ASGI scope state where the auth middleware leaves the member of the request
 USER_STATE_KEY = "mcp_user"
@@ -88,22 +124,7 @@ GroupArg = Annotated[
 ]
 # A UUID, never free text: it goes into the path of the request
 IdArg = Annotated[uuid.UUID, Field(description="UUID of the object")]
-OptionalText = Annotated[str | None, Field(description="Empty text clears the field")]
-# Fields of ScoreSetInput that sit on the piece in the answer of GET /scores/{id}
-PIECE_FIELDS = (
-    "title",
-    "composer",
-    "arranger",
-    "publisher",
-    "genre",
-    "gema_work_number",
-    "duration_seconds",
-    "difficulty",
-    "tags",
-    "tempo_bpm",
-    "time_signature",
-    "musical_key",
-)
+OptionalText = Annotated[PieceText | None, Field(description="Empty text clears the field")]
 
 
 def user_of(ctx: Context) -> McpUser:
@@ -113,11 +134,41 @@ def user_of(ctx: Context) -> McpUser:
     :return: The member behind the access token.
     :raises ToolError: When the call came without a checked token (never through HTTP).
     """
-    request = ctx.request_context.request
-    user = getattr(getattr(request, "state", None), USER_STATE_KEY, None)
+    return user_of_request(ctx.request_context)
+
+
+def user_of_request(ctx: ServerRequestContext) -> McpUser:
+    """Reads the member of a request to the MCP server, set by the auth middleware.
+
+    :param ctx: Context of the request.
+    :return: The member behind the access token.
+    :raises ToolError: When the request came without a checked token (never through HTTP).
+    """
+    user = getattr(getattr(ctx.request, "state", None), USER_STATE_KEY, None)
     if not isinstance(user, McpUser):
         raise ToolError("Nicht angemeldet.")
     return user
+
+
+def _reason(answer: ApiAnswer) -> str:
+    """Says why the API refused a request, for the assistant.
+
+    :param answer: Answer with an error status.
+    :return: The message, then the refused fields and what else the refusal names (problems of
+        single items, the current version, the limit of a counter) as JSON.
+    """
+    detail = answer.data.get("detail") if isinstance(answer.data, dict) else None
+    if not isinstance(detail, dict):
+        return HTTPStatus(answer.status).phrase
+    more = {name: value for name, value in detail.items() if name != "message" and value}
+    # The code of the status alone says nothing the number does not
+    if more.get("code") == code_of(answer.status):
+        del more["code"]
+    if [entry["message"] for entry in more.get("errors", ())] == [detail["message"]]:
+        more["errors"] = [entry["field"] for entry in more["errors"]]
+    return " ".join(
+        filter(None, (detail["message"], more and json.dumps(more, ensure_ascii=False)))
+    )
 
 
 def unpack(answer: ApiAnswer) -> Any:
@@ -135,15 +186,12 @@ def unpack(answer: ApiAnswer) -> Any:
             "Gruppenliste neu laden (list_groups) und den neuen Kurznamen verwenden."
         )
     if not answer.ok:
-        detail = answer.data.get("detail") if isinstance(answer.data, dict) else None
-        message = (
-            json.dumps(detail, ensure_ascii=False)
-            if detail is not None
-            else HTTPStatus(answer.status).phrase
-        )
-        raise ToolError(f"Tutti antwortet {answer.status}: {message}")
+        raise ToolError(f"Tutti antwortet {answer.status}: {_reason(answer)}")
     if answer.data is not None:
         return answer.data
+    if answer.content_type == "application/json" and answer.size:
+        # The body is ``null``: there is nothing, e.g. no CSV columns for a money account
+        return None
     if answer.size == 0:
         return {"ok": True, "status": answer.status}
     return {
@@ -161,9 +209,9 @@ def merged_score_set(current: dict[str, Any], changes: dict[str, Any]) -> dict[s
     is (with a lineup the API calculates it anyway).
 
     :param current: Answer of ``GET /scores/{id}``.
-    :param changes: Fields to change, by the names of ``ScoreSetInput``.
-    :return: JSON body with every field of ``ScoreSetInput`` except ``piece_id`` and ``purchase``.
-    :raises ToolError: When the result does not fit ``ScoreSetInput`` (e.g. a negative duration);
+    :param changes: Fields to change, by the names of ``ScoreSetUpdate``.
+    :return: JSON body with every field of ``ScoreSetUpdate`` except ``piece_id`` and ``purchase``.
+    :raises ToolError: When the result does not fit ``ScoreSetUpdate`` (e.g. a negative duration);
         an empty title passes here and the API refuses it with 422.
     """
     piece = current["piece"]
@@ -173,33 +221,76 @@ def merged_score_set(current: dict[str, Any], changes: dict[str, Any]) -> dict[s
     data["publisher_url"] = current.get("publisher_url")
     data["recording_url"] = current.get("recording_url")
     data["status"] = current["status"]
+    data["version"] = current["version"]
     data.update(changes)
     try:
-        checked = ScoreSetInput.model_validate(data)
+        checked = ScoreSetUpdate.model_validate(data)
     except ValidationError as error:
         raise ToolError(f"Ungültige Angaben: {error}") from error
-    return checked.model_dump(mode="json", exclude={"piece_id", "purchase"})
+    return checked.model_dump(mode="json", by_alias=True, exclude={"piece_id", "purchase"})
+
+
+# Prefix of the routes ``call_api`` reaches
+GROUP_PATH = "/api/v1/g/{slug}"
+# Largest description with schemas in characters, about 15,000 tokens
+MAX_DESCRIPTION = 60_000
 
 
 def compact_schema(schema: dict[str, Any], text: str) -> dict[str, Any]:
     """Shortens the OpenAPI schema to the routes below a group that match a text.
 
+    Without a text every route is one line, otherwise the answer would not fit into the context of
+    an assistant (#1079). A text that matches too much gives the lines as well, with a hint, unless
+    it is the whole path of a route, with or without its method: then only that route.
+
     :param schema: Full schema of the API.
     :param text: Part of a path, method or summary; empty for all routes below a group.
     :return: ``operations`` (method, path, summary, query parameters, body model) and the
-        ``schemas`` of the bodies with the models they use.
+        ``schemas`` of the bodies with the models they use; or ``routes`` (one line each) and
+        ``hint``.
+    """
+    found = _described(schema, text)
+    if text.strip():
+        if len(json.dumps(found, ensure_ascii=False)) <= MAX_DESCRIPTION:
+            return found
+        # ``POST /setlists`` is the start of many paths, but names one route
+        exact = _described(schema, text, exact=True)
+        if exact["operations"]:
+            return exact
+    return {
+        "hint": "Call describe_api with a part of a path (such as '/setlists/{setlist_id}') for "
+        "the query parameters and the JSON schema of the body.",
+        "routes": [
+            f"{line['method']} {line['path'].removeprefix(GROUP_PATH)}: {line['summary']}"
+            for line in found["operations"]
+        ],
+    }
+
+
+def _described(schema: dict[str, Any], text: str, exact: bool = False) -> dict[str, Any]:
+    """Describes the routes below a group that match a text, with the models of their bodies.
+
+    :param schema: Full schema of the API.
+    :param text: Part of a path, method or summary, also as in ``routes`` (``GET /setlists``);
+        empty for all.
+    :param exact: Take only routes whose whole path is the text, with or without the method.
+    :return: ``operations`` and ``schemas``, see ``compact_schema``.
     """
     components = schema.get("components", {}).get("schemas", {})
     needle = text.strip().lower()
     operations: list[dict[str, Any]] = []
     wanted: list[str] = []
     for path, item in schema.get("paths", {}).items():
-        if not path.startswith("/api/v1/g/{slug}"):
+        if not path.startswith(GROUP_PATH):
             continue
         for method, operation in item.items():
             summary = (operation.get("summary") or "").strip()
-            haystack = f"{method} {path} {summary}".lower()
-            if needle and needle not in haystack:
+            short = path.removeprefix(GROUP_PATH)
+            names = [f"{method} {path}".lower(), f"{method} {short}".lower()]
+            if exact:
+                if needle not in (*names, path.lower(), short.lower()):
+                    continue
+            elif needle and not any(needle in f"{name} {summary.lower()}" for name in names):
                 continue
             body = (
                 operation.get("requestBody", {})
@@ -266,6 +357,20 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     :param gateway: Gateway to the API inside the process.
     """
     schema_cache: dict[str, Any] = {}
+    # Tools registered through one of these are only offered to members who use the module (#1079)
+    modules: dict[str, str] = {}
+    noten, importer, inventar, organisation, ausschuss, mitglieder, buchhaltung = (
+        ModuleTools(server, key, modules)
+        for key in (
+            "noten",
+            "import",
+            "inventar",
+            "organisation",
+            "ausschuss",
+            "mitglieder",
+            "buchhaltung",
+        )
+    )
 
     async def my_groups(user: McpUser) -> list[dict[str, Any]]:
         """Reads the groups of the member from ``/api/v1/me``.
@@ -279,6 +384,17 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         except GatewayError as error:
             raise ToolError(str(error)) from error
         return list(unpack(answer)["groups"])
+
+    async def groups_of(ctx: ServerRequestContext) -> list[dict[str, Any]]:
+        """Reads the groups of the member who asks for the tool list.
+
+        :param ctx: Context of the request.
+        :return: The groups, see ``my_groups``.
+        :raises ToolError: As ``my_groups``.
+        """
+        return await my_groups(user_of_request(ctx))
+
+    server.middleware.append(tool_visibility(modules, groups_of))
 
     async def resolve_group(user: McpUser, group: str | None) -> str:
         """Picks the group of a tool call.
@@ -322,18 +438,21 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             raise ToolError(str(error)) from error
         return unpack(answer)
 
-    async def call_user(ctx: Context, method: str, path: str, body: Any = None) -> Any:
+    async def call_user(
+        ctx: Context, method: str, path: str, body: Any = None, params: Any = None
+    ) -> Any:
         """Sends one request to a route of the member outside any group.
 
         :param ctx: Context of the tool call.
         :param method: HTTP method.
         :param path: Path below ``/api/v1``, starting with ``/`` (``/me/calendar``, ``/accounts``).
         :param body: JSON body.
+        :param params: Query parameters, ``None`` values are left out.
         :return: The result of the tool.
         :raises ToolError: For a refused path or an error of the API.
         """
         try:
-            answer = await gateway.call_user(user_of(ctx), method, f"/api/v1{path}", body)
+            answer = await gateway.call_user(user_of(ctx), method, f"/api/v1{path}", body, params)
         except GatewayError as error:
             raise ToolError(str(error)) from error
         return unpack(answer)
@@ -360,7 +479,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         ]
         return {"member": user.display_name, "groups": groups}
 
-    @server.tool(annotations=READ)
+    @noten.tool(annotations=READ)
     async def search_score_sets(
         ctx: Context,
         group: GroupArg = None,
@@ -388,48 +507,48 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         }
         return await call(ctx, group, "GET", "/scores", params)
 
-    @server.tool(annotations=READ)
+    @noten.tool(annotations=READ)
     async def get_score_set(ctx: Context, score_set_id: IdArg, group: GroupArg = None) -> Any:
         """Get one score set with its parts (which instruments and voices are there or
         missing), comments, lineup, loan and the links to the publisher's page and a
         recording."""
         return await call(ctx, group, "GET", f"/scores/{score_set_id}")
 
-    @server.tool(annotations=WRITE)
+    @noten.tool(annotations=WRITE)
     async def update_score_set(
         ctx: Context,
         score_set_id: IdArg,
         group: GroupArg = None,
-        title: Annotated[str | None, Field(description="Title of the piece")] = None,
+        title: Annotated[PieceText | None, Field(description="Title of the piece")] = None,
         composer: OptionalText = None,
         arranger: OptionalText = None,
         publisher: Annotated[
-            str | None, Field(description="Publisher of this edition; empty text clears it")
+            PieceText | None, Field(description="Publisher of this edition; empty text clears it")
         ] = None,
         genre: Annotated[
-            str | None, Field(description="Genre, e.g. Marsch, Polka, Konzertwerk")
+            PieceText | None, Field(description="Genre, e.g. Marsch, Polka, Konzertwerk")
         ] = None,
         gema_work_number: Annotated[
-            str | None,
+            PieceText | None,
             Field(
                 description="GEMA work number (Werknummer) exactly as in the GEMA repertoire "
                 "search, e.g. 1234567-001; empty text clears it"
             ),
         ] = None,
         duration_seconds: Annotated[
-            int | None,
+            Duration | None,
             Field(
                 ge=0,
-                description="Playing time in seconds, e.g. 4:30 is 270; this tool cannot "
-                "clear a stored duration",
+                description="Playing time in seconds, e.g. 4:30 is 270, at most 59999 (999:59 "
+                "minutes); this tool cannot clear a stored duration",
             ),
         ] = None,
         difficulty: Annotated[
-            str | None,
+            PieceText | None,
             Field(description="Grade as the publisher states it, e.g. 3 or Mittelstufe"),
         ] = None,
         tags: Annotated[
-            list[str] | None,
+            Tags | None,
             Field(description="Replaces all tags; an empty list removes them"),
         ] = None,
         tempo_bpm: Annotated[
@@ -442,11 +561,11 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             ),
         ] = None,
         time_signature: Annotated[
-            str | None,
+            TimeSignature | None,
             Field(description='Time signature such as "2/4" or "6/8"; empty text clears it'),
         ] = None,
         musical_key: Annotated[
-            str | None,
+            KeyCode | None,
             Field(
                 description='Sounding key of the piece as code: letter A-G, then "b" or "#", '
                 'then "m" for minor, e.g. "Eb" (E flat major), "F#m" (F sharp minor), "Bb" '
@@ -456,14 +575,14 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         archive_number: OptionalText = None,
         storage_location: OptionalText = None,
         publisher_url: Annotated[
-            str | None,
+            WebAddress | None,
             Field(
                 description="Web address (http or https) of the publisher's product page of this "
                 "edition; empty text clears it"
             ),
         ] = None,
         recording_url: Annotated[
-            str | None,
+            WebAddress | None,
             Field(
                 description="Web address (http or https) of one recording to listen to, e.g. on "
                 "YouTube or Spotify; empty text clears it"
@@ -507,12 +626,12 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         if not changes:
             raise ToolError("Keine Änderung angegeben.")
         # The API replaces every field with PUT, so the current values travel back unchanged.
-        # Two writers at the same moment: the later one wins, as in the web form.
+        # A save between reading and writing is refused with 409 (`version`).
         current = await call(ctx, group, "GET", f"/scores/{score_set_id}")
         body = merged_score_set(current, changes)
         return await call(ctx, group, "PUT", f"/scores/{score_set_id}", body=body)
 
-    @server.tool(annotations=READ)
+    @noten.tool(annotations=READ)
     async def list_setlists(
         ctx: Context,
         group: GroupArg = None,
@@ -528,13 +647,13 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         Repertoire folders (the pieces a group plays all season, in categories) are listed too,
         with kind 'repertoire' and no type.
         """
-        found = await call(ctx, group, "GET", "/setlists")
+        found = await read_all(lambda page: call(ctx, group, "GET", "/setlists", page))
         if type_name is None:
             return found
         wanted = fold(type_name)
         return [item for item in found if fold(item.get("type_name") or "") == wanted]
 
-    @server.tool(annotations=READ)
+    @noten.tool(annotations=READ)
     async def get_setlist(ctx: Context, setlist_id: IdArg, group: GroupArg = None) -> Any:
         """Get one setlist or repertoire folder with its pieces in order.
 
@@ -543,7 +662,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         """
         return await call(ctx, group, "GET", f"/setlists/{setlist_id}")
 
-    @server.tool(annotations=WRITE)
+    @noten.tool(annotations=WRITE)
     async def set_setlist_recordings(
         ctx: Context,
         setlist_id: IdArg,
@@ -557,17 +676,46 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             ),
         ],
         group: GroupArg = None,
+        dry_run: DryRunArg = True,
+        version: Annotated[
+            str | None,
+            Field(
+                max_length=MAX_TOKEN_LENGTH,
+                description="version of the setlist the list was made from (get_setlist or the "
+                "dry run); refused with 409 when somebody saved the setlist since",
+            ),
+        ] = None,
     ) -> Any:
         """Set the own recordings of a setlist, e.g. the concert video on YouTube, so the
         members find programme and recording in one place. Also works for a setlist that was
         already played (the recordings are the one thing that stays editable then); the
         pieces and details stay as they are. Only for events, not for repertoire folders. Read the
         current list with get_setlist first and send it back with your change, since the whole
-        list is replaced."""
+        list is replaced; pass its version along, so that nothing somebody else saved meanwhile
+        is replaced. With dry_run=true (default) it only shows the stored list, its version and
+        the new list."""
         # Own narrow endpoint: the details are not sent back, so a concurrent change of them
         # cannot be overwritten with a stale copy
-        body = [line.model_dump(mode="json") for line in recordings]
-        return await call(ctx, group, "PUT", f"/setlists/{setlist_id}/recordings", body=body)
+        body = [line.model_dump(mode="json", by_alias=True) for line in recordings]
+        if dry_run:
+            await require(ctx, group, "noten.schreiben")
+            current = await call(ctx, group, "GET", f"/setlists/{setlist_id}")
+            if body and current["kind"] == SetlistKind.REPERTOIRE:
+                raise refuse(422, NOT_FOR_FOLDERS)
+            if version is not None and version != current["version"]:
+                raise refuse(
+                    409,
+                    "Die Setlist hat sich inzwischen geändert. Bitte neu mit get_setlist lesen.",
+                )
+            return plan(
+                setlist=current["name"],
+                version=current["version"],
+                recordings=current["recordings"],
+                would_set=body,
+            )
+        path = f"/setlists/{setlist_id}/recordings"
+        saved = await call(ctx, group, "PUT", path, {"version": version}, body)
+        return done(setlist=saved)
 
     @server.tool(annotations=READ)
     async def list_loans(
@@ -580,8 +728,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         overdue: Annotated[bool, Field(description="Only overdue loans")] = False,
         returned: Annotated[bool, Field(description="Returned loans instead of open")] = False,
         recipient: Annotated[str | None, Field(description="Part of the recipient name")] = None,
-        limit: Annotated[int, Field(ge=1, le=200)] = 50,
-        offset: Annotated[int, Field(ge=0)] = 0,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: Annotated[int, Field(ge=1, le=200)] = 50,
     ) -> Any:
         """List open loans of a group (score sets lent, inventory items issued) with their due
         date, or returned ones. Each loan has an id for extend_loan and return_loan."""
@@ -590,8 +738,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             "overdue": overdue,
             "returned": returned,
             "recipient": recipient,
-            "limit": limit,
-            "offset": offset,
+            "page": page,
+            "per_page": per_page,
         }
         return await call(ctx, group, "GET", "/loans", params)
 
@@ -643,7 +791,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         """Lend a score set (kind noten.score_set) or issue an inventory item
         (kind inventar.item) to a member or a free-text recipient. With dry_run=true (default)
         it only names the object and what would be written."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             return plan(
                 object=await loaned_object(ctx, group, data.kind, data.object_id), would_lend=body
@@ -660,7 +808,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     ) -> Any:
         """Set a new planned return date of an open loan (null for open-ended). With
         dry_run=true (default) it only shows the loan and the new date."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             current = await open_loan(ctx, group, loan_id)
             return plan(loan=current, would_extend=body)
@@ -677,14 +825,14 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     ) -> Any:
         """Take back a lent score set or an issued inventory item. With dry_run=true (default)
         it only shows the loan and what would be written."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             current = await open_loan(ctx, group, loan_id)
             return plan(loan=current, would_return=body)
         loan = await call(ctx, group, "POST", f"/loans/{loan_id}/return", body=body)
         return done(loan=loan)
 
-    @server.tool(annotations=READ)
+    @inventar.tool(annotations=READ)
     async def search_inventory(
         ctx: Context,
         group: GroupArg = None,
@@ -720,18 +868,18 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         }
         return await call(ctx, group, "GET", "/inventory/items", params)
 
-    @server.tool(annotations=READ)
+    @inventar.tool(annotations=READ)
     async def get_inventory_item(ctx: Context, item_id: IdArg, group: GroupArg = None) -> Any:
         """Get one inventory item with its state, loan, next inspection and parts of a set."""
         return await call(ctx, group, "GET", f"/inventory/items/{item_id}")
 
-    @server.tool(annotations=READ)
+    @inventar.tool(annotations=READ)
     async def list_maintenance(ctx: Context, group: GroupArg = None) -> Any:
         """List maintenance of the inventory: inspections due or overdue, items in repair and
         the costs of the year."""
         return await call(ctx, group, "GET", "/inventory/maintenance")
 
-    @server.tool(annotations=WRITE)
+    @inventar.tool(annotations=WRITE)
     async def record_maintenance(
         ctx: Context,
         item_id: IdArg,
@@ -741,7 +889,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     ) -> Any:
         """Record maintenance, a repair or an inspection of an inventory item, with cost. With
         dry_run=true (default) it only names the item and what would be written."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             await require(ctx, group, "inventar.schreiben")
             item = await call(ctx, group, "GET", f"/inventory/items/{item_id}")
@@ -749,13 +897,13 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         path = f"/inventory/items/{item_id}/maintenance"
         return done(maintenance=await call(ctx, group, "POST", path, body=body))
 
-    @server.tool(annotations=WRITE)
+    @inventar.tool(annotations=WRITE)
     async def update_maintenance(
         ctx: Context, maintenance_id: IdArg, data: MaintenancePatch, group: GroupArg = None
     ) -> Any:
         """Change a maintenance record, e.g. mark a repair done with date and cost. Fields left
         out stay as they are."""
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         return await call(
             ctx, group, "PATCH", f"/inventory/maintenance/{maintenance_id}", body=body
         )
@@ -787,56 +935,75 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
                 raise ToolError(f"Tutti antwortet 403: Dafür fehlt das Recht {permission}.")
 
     # Projects, tasks and checklists of the organisation module (#455)
-    register_organisation_tools(server, call)
-    register_project_tools(server, call, require)
-    register_print_template_tools(server, call)
-    register_organisation_record_tools(server, call, require)
-    register_organisation_work_tools(server, call, require)
+    register_organisation_tools(organisation, call)
+    register_project_tools(organisation, call, require)
+    register_print_template_tools(organisation, call)
+    register_organisation_record_tools(organisation, call, require)
+    register_organisation_work_tools(organisation, call, require)
     # Shift plan and card index of helpers of the organisation module (#588)
-    register_shift_tools(server, call, require)
-    register_shift_edit_tools(server, call, require)
-    register_helper_tools(server, call, require)
-    register_bring_tools(server, call, require)
+    register_shift_tools(organisation, call, require)
+    register_shift_edit_tools(organisation, call, require)
+    register_helper_tools(organisation, call, require)
+    register_bring_tools(organisation, call, require)
     # Feedback of events: note, evaluate, carry into the template (#620)
-    register_feedback_tools(server, call, require, user_of)
+    register_feedback_tools(organisation, call, require, user_of)
+    # Cash registers of events: set up, count, spend, split (#698)
+    register_cash_tools(organisation, call, require)
+    register_drink_tools(organisation, call, require)
     # Meetings, minutes, tasks and decisions of the committee, reading and writing (#602)
-    register_committee_tools(server, call)
+    register_committee_tools(ausschuss, call)
     # Satzung and Ordnungen of the committee: versions, sections, comparison (#858)
-    register_bylaw_tools(server, call, require)
+    register_bylaw_tools(ausschuss, call, require)
     # Meetings of the committee beyond planning and minutes: status, attendance, elections (#864)
-    register_committee_meeting_tools(server, call)
+    register_committee_meeting_tools(ausschuss, call)
     # Committee setup (offices, line-up, rubrics, templates, settings) and records (#864)
-    register_committee_setup_tools(server, call, require)
-    register_committee_record_tools(server, call, require)
+    register_committee_setup_tools(ausschuss, call, require)
+    register_committee_record_tools(ausschuss, call, require)
     # Member records of the club (#708)
-    register_register_tools(server, call)
-    register_register_field_tools(server, call)
-    register_register_honour_tools(server, call, require)
-    register_register_qualification_tools(server, call)
-    register_register_fee_tools(server, call)
-    register_register_relation_tools(server, call)
-    register_register_overview_tools(server, call)
+    register_register_tools(mitglieder, call)
+    register_register_field_tools(mitglieder, call)
+    register_register_honour_tools(mitglieder, call, require)
+    register_register_qualification_tools(mitglieder, call)
+    register_register_fee_tools(mitglieder, call)
+    register_register_fee_run_tools(mitglieder, call)
+    register_register_relation_tools(mitglieder, call)
+    register_register_overview_tools(mitglieder, call)
+    # Bookkeeping of the club (#691) and its setup (#693)
+    register_accounting_tools(buchhaltung, call)
+    register_accounting_setup_tools(buchhaltung, call)
+    register_accounting_budget_tools(buchhaltung, call)
+    register_accounting_report_tools(buchhaltung, call)
+    register_accounting_entry_tools(buchhaltung, call)
+    register_accounting_recurring_tools(buchhaltung, call)
+    register_accounting_bank_tools(buchhaltung, call)
+    register_accounting_proposal_tools(buchhaltung, call)
+    register_accounting_expense_tools(buchhaltung, call)
+    register_accounting_donation_tools(buchhaltung, call)
+    register_accounting_lock_tools(buchhaltung, call)
+    register_accounting_audit_tools(buchhaltung, call)
     # Setlist types of a group: list, create, rename and move, delete (#853)
-    register_setlist_type_tools(server, call)
+    register_setlist_type_tools(noten, call)
     # Setlist templates and copies of setlists: list, save, rename, delete, copy (#854)
-    register_setlist_template_tools(server, call)
+    register_setlist_template_tools(noten, call)
     # Create, change, play and edit the entries of setlists and folders (#851)
-    register_setlist_tools(server, call, require)
+    register_setlist_tools(noten, call, require)
     # Inventory items, loans, stocktaking, categories, lists and lending settings (#862)
-    register_inventory_tools(server, call)
-    register_inventory_loan_tools(server, call)
-    register_inventory_count_tools(server, call)
-    register_inventory_admin_tools(server, call)
+    register_inventory_tools(inventar, call)
+    register_inventory_loan_tools(inventar, call)
+    register_inventory_count_tools(inventar, call)
+    register_inventory_admin_tools(inventar, call)
     # Accounts, roles and members (read only), overview, own tasks, calendar, modules, usage (#865)
     register_core_tools(server, call, call_user)
     # Score sets beyond the details (create, delete, comments, history, parts, lineup, receipt),
     # input help and label formats, and the import assistant (#861)
-    register_score_tools(server, call, call_user)
-    register_import_tools(server, call)
+    register_score_tools(noten, call, call_user)
+    register_import_tools(importer, call)
     # The shared instrument list and its synonyms for a group (#920)
     register_instrument_tools(server, call)
     # The public link of a setlist and the return of a handover (#925)
     register_share_handover_tools(server, call)
+    for shared in SHARED_TOOLS:
+        del modules[shared]
     # Export of a single module of a group (#924)
     register_export_tools(server, call)
     # History and corrections of setlists, projects, tasks and committee objects (#923)
@@ -855,11 +1022,14 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     async def describe_api(
         ctx: Context,
         text: Annotated[
-            str, Field(description="Part of a path or summary, e.g. 'setlists' or 'categories'")
+            str,
+            Field(description="Part of a path or summary, e.g. 'categories' or 'POST /setlists'"),
         ] = "",
     ) -> dict[str, Any]:
-        """Describe the routes of the Tutti API below a group that call_api can reach: method,
-        path, query parameters and the JSON schema of the body."""
+        """Describe the routes of the Tutti API below a group that call_api can reach. With a text
+        it gives method, path, query parameters and the JSON schema of the body; without one, or
+        when the text matches too much, only one line per route: search again with a longer part
+        of the path you need."""
         user_of(ctx)
         if "schema" not in schema_cache:
             schema_cache["schema"] = await anyio.to_thread.run_sync(build_schema, gateway.app)

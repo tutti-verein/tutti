@@ -470,7 +470,8 @@ def test_refusals_come_through(
         )
     assert all("403" in error_text(result) for result in refused)
     assert all("404" in error_text(result) for result in unknown)
-    assert "422" in error_text(emptied) and "Keine Änderung" in error_text(nothing)
+    assert "Das Feld braucht einen Wert." in error_text(emptied)
+    assert "Keine Änderung" in error_text(nothing)
     assert count(db_session, PlanningNote) == 1 and count(db_session, PlanningContact) == 1
 
 
@@ -501,7 +502,7 @@ def test_own_tasks_reach_old_and_dropped_tasks_through_the_api(
     assert old.title not in [entry["title"] for entry in overview["recently_done"]]
     assert dry["written"] is False and "hint" in dry
     assert reopened["task"]["status"] == "open"
-    assert "422" in error_text(refused) and "entfällt" in error_text(refused)
+    assert "409" in error_text(refused) and "entfällt" in error_text(refused)
 
 
 def test_update_task_done_alone_uses_the_done_route(
@@ -574,4 +575,5 @@ def test_update_reservation_refuses_emptied_required_fields(
             "update_reservation",
             {"reservation_id": str(reservation.id), "data": {"quantity": None}},
         )
-    assert "422" in error_text(result) and "quantity" in error_text(result)
+    assert "Das Feld braucht einen Wert." in error_text(result)
+    assert "quantity" in error_text(result)

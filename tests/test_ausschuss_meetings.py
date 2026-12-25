@@ -194,7 +194,7 @@ def test_chair_must_be_a_member_of_the_group(
             MeetingValues(day=DAY, title="Sitzung", chair=Person(membership_id=stranger.id)),
         )
 
-    assert raised.value.field == "chair"
+    assert raised.value.field == "chair_membership_id"
 
 
 def test_update_records_changes_and_names_chair(db_session: Session, group: Group) -> None:

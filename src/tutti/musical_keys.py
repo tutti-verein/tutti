@@ -22,6 +22,8 @@ LETTERS = "CDEFGAB"
 FLAT, NATURAL, SHARP = -1, 0, 1
 _ACCIDENTAL_SIGNS = {FLAT: "b", NATURAL: "", SHARP: "#"}
 _CODE = re.compile(r"^(?P<letter>[A-G])(?P<accidental>[b#]?)(?P<minor>m?)$")
+# Longest key code (F#m)
+MAX_KEY_LENGTH = 3
 # German names of the flat notes that do not simply add "es"
 _GERMAN_FLATS = {"E": "Es", "A": "As", "B": "B"}
 

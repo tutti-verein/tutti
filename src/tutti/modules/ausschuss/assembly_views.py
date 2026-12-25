@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
-from tutti.i18n import SUPPORTED, _, translations
+from tutti.i18n import SUPPORTED, _, format_day, translations
 from tutti.models import (
     BylawStatus,
     CommitteeBylaw,
@@ -214,7 +214,7 @@ def _steps(meeting: CommitteeMeeting, line: Timeline) -> list[TimelineStep]:
         notice = TimelineStep(
             _("Bekanntmachung spätestens"),
             line.notice_deadline,
-            _("bekannt gemacht am {day}").format(day=line.published_on.strftime("%d.%m.%Y")),
+            _("bekannt gemacht am {day}").format(day=format_day(line.published_on)),
             "danger" if late else "ok",
         )
     elif now > line.notice_deadline:

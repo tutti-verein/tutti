@@ -13,7 +13,6 @@ from tutti.parts import (
     describe,
     is_number,
     known_tuning,
-    part_as_number,
     part_sort_key,
     parts_text,
     same_tuning,
@@ -88,16 +87,6 @@ def test_is_number_takes_ascii_digits_only() -> None:
     """Superscript digits are no numbers."""
     assert is_number("12") and is_number("007")
     assert not is_number("²") and not is_number("") and not is_number("1a")
-
-
-def test_part_as_number() -> None:
-    """Only plain one or two digit parts have a number for API v1."""
-    assert part_as_number("2") == 2 and part_as_number("12") == 12
-    assert part_as_number("Solo") is None
-    assert part_as_number("1+2") is None
-    assert part_as_number("123") is None
-    assert part_as_number("²") is None
-    assert part_as_number(None) is None
 
 
 def test_covered_parts() -> None:

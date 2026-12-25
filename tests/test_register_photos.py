@@ -165,17 +165,17 @@ def test_others_see_the_photo_only_with_the_consent(env: Env) -> None:
     upload(env, f"{PEOPLE}/{anna.id}/photo", png())
 
     keeper = env.client.get(PEOPLE, headers=env.headers).json()
-    assert keeper["people"][0]["has_photo"] is True
+    assert keeper["items"][0]["has_photo"] is True
     env.give(COMMITTEE_KEY)
     reader_list = env.client.get(PEOPLE, headers=env.headers).json()
-    assert reader_list["people"][0]["has_photo"] is False
+    assert reader_list["items"][0]["has_photo"] is False
     assert env.client.get(f"{PEOPLE}/{anna.id}/photo", headers=env.headers).status_code == 404
     assert env.client.get(f"{PEOPLE}/{anna.id}", headers=env.headers).json()["photo"] is None
 
     consent(env, anna)
 
     assert env.client.get(f"{PEOPLE}/{anna.id}/photo", headers=env.headers).status_code == 200
-    assert env.client.get(PEOPLE, headers=env.headers).json()["people"][0]["has_photo"] is True
+    assert env.client.get(PEOPLE, headers=env.headers).json()["items"][0]["has_photo"] is True
     sheet = env.client.get(f"{PEOPLE}/{anna.id}", headers=env.headers).json()
     assert sheet["photo"]["consent"] is True
     # A reader cannot upload or delete
@@ -215,7 +215,7 @@ def test_without_a_photo_the_profile_picture_of_the_login_shows(
         "consent": True,
         "version": user.picture_sha256[:12],
     }
-    assert env.client.get(PEOPLE, headers=env.headers).json()["people"][0]["has_photo"] is True
+    assert env.client.get(PEOPLE, headers=env.headers).json()["items"][0]["has_photo"] is True
 
 
 def test_the_list_needs_a_fixed_number_of_queries_for_photos(
@@ -325,7 +325,7 @@ def test_a_member_keeps_their_own_photo_and_the_keeper_gets_a_notice(env: Env) -
     assert env.client.delete(f"{ME}/photo", headers=env.headers).status_code == 404
     keeper = env.client
     env.give("mitglieder")
-    changes = keeper.get("/api/v1/g/beispiel/register/changes", headers=env.headers).json()
+    changes = keeper.get("/api/v1/g/beispiel/register/changes", headers=env.headers).json()["items"]
     assert [row["part"] for row in changes] == ["photo"]
 
 
@@ -522,4 +522,4 @@ def test_a_photo_without_consent_does_not_give_way_to_the_profile_picture(
 
     assert env.client.get(f"{PEOPLE}/{anna.id}/photo", headers=env.headers).status_code == 404
     assert env.client.get(f"{PEOPLE}/{anna.id}", headers=env.headers).json()["photo"] is None
-    assert env.client.get(PEOPLE, headers=env.headers).json()["people"][0]["has_photo"] is False
+    assert env.client.get(PEOPLE, headers=env.headers).json()["items"][0]["has_photo"] is False

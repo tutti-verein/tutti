@@ -4,18 +4,24 @@
 ``ausschuss.vorlagen`` opens them (403 for ``ausschuss.satzung`` and ``ausschuss.lesen``, 404 for
 another group and a module switched off), pasted text is shown as a preview without storing and
 replaces the outline only when taken over, a version in force cannot be edited and the steps
-adopted and in force work on the pages. Groups, names and texts are invented.
+adopted and in force work on the pages. A refused form brings back what was typed (#1314).
+Groups, names and texts are invented.
 """
 
+import re
 from datetime import date
+from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from markupsafe import escape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_committee_meeting, make_group, make_user
 from tests.helpers import log_in
+from tests.markup import refused_fields
 from tutti.config import Settings
 from tutti.models import (
     BylawKind,
@@ -349,8 +355,309 @@ def test_a_change_from_an_old_state_is_refused(
         answer = maintainer.post(
             f"{page}/{path}", data={**data, "stamp": old_stamp}, follow_redirects=True
         )
-        assert "Der Entwurf wurde inzwischen geändert. Bitte neu laden." in answer.text, path
+        assert "Der Entwurf wurde inzwischen geändert." in answer.text, path
+        assert "Bitte neu laden" not in answer.text, path
     assert outline_numbers(db_session, draft) == after_first
+
+
+# --- Typed text after a refusal (#1314) ---------------------------------------------------------
+
+
+def refusal_card(answer: Response) -> str:
+    """Cuts the part of the page out that brings back what was typed.
+
+    :param answer: Answer to the refused form.
+    :return: HTML of the section, without the outline around it.
+    """
+    found = re.search(r'<section[^>]*id="refused".*?</section>', answer.text, re.DOTALL)
+    assert found, "the page does not bring the typed text back"
+    return found.group(0)
+
+
+@pytest.mark.parametrize(
+    ("path", "typed"),
+    [
+        ("sections", {"number": "4", "heading": "Getippte <Überschrift>"}),
+        ("sections/1", {"number": "2a", "heading": "Getippte <Überschrift>"}),
+        ("sections/1/paragraphs", {"number": "3", "text": "Getippt <b>neu</b>.\n- Punkt"}),
+        ("sections/1/paragraphs/0", {"number": "1", "text": "Getippt <b>neu</b>.\n- Punkt"}),
+        ("paste", {"text": "§ 1 Getippt\n(1) Ein <i>eingefügter</i> Text."}),
+    ],
+)
+def test_typed_text_survives_a_change_in_between(
+    maintainer: TestClient, db_session: Session, group: Group, path: str, typed: dict[str, str]
+) -> None:
+    """The page of now shows what was typed to copy it, stores nothing and offers no second save."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+    old_stamp = stamp_of(db_session, draft)
+    maintainer.post(
+        f"{page}/sections/1/paragraphs/0",
+        data={"number": "1", "text": "Von jemand anderem.", "stamp": old_stamp},
+    )
+    stored = outline_numbers(db_session, draft)
+
+    answer = maintainer.post(f"{page}/{path}", data={**typed, "stamp": old_stamp})
+
+    assert answer.status_code == 409
+    card = refusal_card(answer)
+    assert "Der Entwurf wurde inzwischen geändert." in card
+    for value in typed.values():
+        assert str(escape(value)) in card
+    # Places of the outline may have moved, so the old form is not offered again
+    assert "<form" not in card and card.count("readonly") == len(typed)
+    assert "Von jemand anderem." in answer.text
+    assert f'name="stamp" value="{old_stamp}"' not in answer.text
+    assert outline_numbers(db_session, draft) == stored
+
+
+@pytest.mark.parametrize(
+    ("path", "typed", "changed", "reason"),
+    [
+        (
+            "sections",
+            {"number": "2", "heading": "Getippt"},
+            {"number": "3"},
+            "Die Paragraphennummer 2 kommt doppelt vor.",
+        ),
+        (
+            "sections/1/paragraphs/0",
+            {"number": "2", "text": "Getippter Text."},
+            {"number": "3"},
+            "Die Absatznummer 2 kommt in § 2 doppelt vor.",
+        ),
+        (
+            "paste",
+            {"text": "§ 1 Eins\n(1) Getippt.\n§ 1 Doppelt\n(1) Auch."},
+            {"text": "§ 1 Eins\n(1) Getippt.\n§ 2 Zwei\n(1) Auch."},
+            "Die Paragraphennummer 1 kommt doppelt vor.",
+        ),
+        (
+            "paste",
+            {"text": "Ganz ohne Zeichen."},
+            {"text": "§ 1 Eins\n(1) Mit Zeichen."},
+            "Es wurde kein Paragraph (§) erkannt.",
+        ),
+    ],
+)
+def test_a_refused_entry_can_be_corrected(
+    maintainer: TestClient,
+    db_session: Session,
+    group: Group,
+    path: str,
+    typed: dict[str, str],
+    changed: dict[str, str],
+    reason: str,
+) -> None:
+    """After any other refusal the form comes back filled and works once the mistake is gone."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+    stamp = stamp_of(db_session, draft)
+    stored = outline_numbers(db_session, draft)
+
+    answer = maintainer.post(f"{page}/{path}", data={**typed, "stamp": stamp})
+
+    assert answer.status_code == 422
+    card = refusal_card(answer)
+    assert reason in card
+    assert refused_fields(card) == {"text" if path == "paste" else "number": reason}
+    assert f'action="{page}/{path}"' in card
+    assert f'name="stamp" value="{stamp}"' in card
+    for name, value in typed.items():
+        assert f'name="{name}"' in card and str(escape(value)) in card
+    assert outline_numbers(db_session, draft) == stored
+
+    again = maintainer.post(
+        f"{page}/{path}", data={**typed, **changed, "stamp": stamp}, follow_redirects=False
+    )
+    assert again.status_code == 303
+    assert outline_numbers(db_session, draft) != stored
+
+
+def test_correcting_a_refused_entry_checks_the_state_again(
+    maintainer: TestClient, db_session: Session, group: Group
+) -> None:
+    """The form that came back keeps the state it was typed on, so a later change is noticed."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+    stamp = stamp_of(db_session, draft)
+    typed = {"number": "2", "heading": "Getippt", "stamp": stamp}
+    maintainer.post(f"{page}/sections", data=typed)
+    maintainer.post(f"{page}/sections/0/delete", data={"stamp": stamp})
+    stored = outline_numbers(db_session, draft)
+
+    answer = maintainer.post(f"{page}/sections", data={**typed, "number": "3"})
+
+    assert answer.status_code == 409
+    assert "Der Entwurf wurde inzwischen geändert." in refusal_card(answer)
+    assert outline_numbers(db_session, draft) == stored
+
+
+@pytest.mark.parametrize(
+    ("path", "typed"),
+    [
+        ("sections/0/paragraphs/0", {"number": "1", "text": "Getippter Text."}),
+        ("paste", {"text": "§ 1 Name\n(1) Getippter Text."}),
+        ("label", {"label": "Getippter Name"}),
+    ],
+)
+def test_typed_text_survives_when_the_draft_was_adopted(
+    maintainer: TestClient, db_session: Session, group: Group, path: str, typed: dict[str, str]
+) -> None:
+    """A version adopted in the meantime shows the text to copy, without a form to send it."""
+    bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{bylaw.id}/versions/{draft.id}"
+    stamp = stamp_of(db_session, draft)
+    bylaws.adopt_version(db_session, draft, adopted_on=date(2026, 1, 1), adopted_by="MV")
+    db_session.commit()
+
+    answer = maintainer.post(f"{page}/{path}", data={**typed, "stamp": stamp})
+
+    assert answer.status_code == 409
+    card = refusal_card(answer)
+    assert "Nur ein Entwurf kann bearbeitet werden." in card
+    assert all(value in card for value in typed.values())
+    assert "<form" not in card
+
+
+def hidden_fields(html: str) -> dict[str, str]:
+    """Reads the hidden fields of a form, as the browser sends them back.
+
+    :param html: HTML of the form.
+    :return: Value by name.
+    """
+    return {
+        name: unescape(value)
+        for name, value in re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', html)
+    }
+
+
+@pytest.mark.parametrize(
+    ("query", "path", "typed", "place"),
+    [
+        ("paragraph?pos=1", "sections/1/paragraphs", {"text": "Neu."}, "Neuer Absatz in § 2 Zweck"),
+        (
+            "paragraph?pos=1&index=1",
+            "sections/1/paragraphs/1",
+            {"number": "2", "text": "Anders."},
+            "Geänderter Absatz (2) in § 2 Zweck",
+        ),
+        ("section", "sections", {"number": "3"}, "Neuer Paragraph"),
+        (
+            "section?pos=1",
+            "sections/1",
+            {"number": "5", "heading": "Anders"},
+            "Geänderter Paragraph, vorher § 2 Zweck",
+        ),
+    ],
+)
+def test_a_typed_text_names_the_place_it_was_written_for(
+    maintainer: TestClient,
+    db_session: Session,
+    group: Group,
+    query: str,
+    path: str,
+    typed: dict[str, str],
+    place: str,
+) -> None:
+    """The place is the one of the opened form, also when another section stands there now."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+    db_session.expire_all()  # the form carries the stored stamp, as with a session of its own
+    # Refused for its number first, then sent from an older state
+    sent = hidden_fields(maintainer.get(f"{page}/form/{query}").text)
+    refused = maintainer.post(f"{page}/{path}", data={**sent, **typed, "number": "x" * 30})
+    assert refused.status_code == 422 and place in refusal_card(refused)
+    assert hidden_fields(refusal_card(refused))["place"] == sent["place"]
+    maintainer.post(f"{page}/sections/1/move", data={**sent, "direction": "up"})
+
+    answer = maintainer.post(f"{page}/{path}", data={**sent, **typed})
+
+    assert answer.status_code == 409
+    assert place in refusal_card(answer)
+    # A form that does not say where it belongs gets no place instead of a wrong one
+    unknown = maintainer.post(f"{page}/{path}", data={"stamp": sent["stamp"], **typed})
+    assert unknown.status_code == 409
+    assert "Absatz (" not in refusal_card(unknown) and "§" not in refusal_card(unknown)
+
+
+def test_the_place_of_a_typed_text_is_escaped(
+    maintainer: TestClient, db_session: Session, group: Group
+) -> None:
+    """The place comes back from the browser, so it is shown as text only and not longer."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+
+    answer = maintainer.post(
+        f"{page}/sections/0/paragraphs",
+        data={"text": "Neu.", "stamp": "alt", "place": "<b>Ort</b>" + "y" * 5000},
+    )
+
+    card = refusal_card(answer)
+    assert "&lt;b&gt;Ort&lt;/b&gt;" in card and "<b>" not in card
+    assert "y" * 1000 not in card
+
+
+def test_pasted_text_without_sections_names_the_reason_that_counts(
+    maintainer: TestClient, db_session: Session, group: Group
+) -> None:
+    """An old state and a version that is no draft come before what is wrong with the text."""
+    bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{bylaw.id}/versions/{draft.id}"
+    text = "Ganz ohne Zeichen."
+
+    outdated = maintainer.post(f"{page}/paste", data={"text": text, "stamp": "alt"})
+    assert outdated.status_code == 409
+    assert "Der Entwurf wurde inzwischen geändert." in refusal_card(outdated)
+    assert "Es wurde kein Paragraph" not in outdated.text
+
+    bylaws.adopt_version(db_session, draft, adopted_on=date(2026, 1, 1), adopted_by="MV")
+    db_session.commit()
+    adopted = maintainer.post(
+        f"{page}/paste", data={"text": text, "stamp": stamp_of(db_session, draft)}
+    )
+    assert adopted.status_code == 409
+    assert "Nur ein Entwurf kann bearbeitet werden." in refusal_card(adopted)
+    assert text in refusal_card(adopted)
+
+
+def test_a_refused_name_of_a_version_comes_back(
+    maintainer: TestClient, db_session: Session, group: Group
+) -> None:
+    """A name that is too long can be shortened instead of typed again."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+    name = "Fassung " + "x" * 300
+
+    answer = maintainer.post(f"{page}/label", data={"label": name})
+
+    assert answer.status_code == 422
+    card = refusal_card(answer)
+    assert f'action="{page}/label"' in card and name in card
+
+
+@pytest.mark.parametrize(
+    ("path", "data"),
+    [
+        ("sections/0/delete", {}),
+        ("sections/0/move", {"direction": "down"}),
+        ("sections/1/paragraphs/0/delete", {}),
+        ("sections/1/paragraphs/0/move", {"direction": "down"}),
+    ],
+)
+def test_buttons_of_an_old_state_only_tell_why(
+    maintainer: TestClient, db_session: Session, group: Group, path: str, data: dict[str, str]
+) -> None:
+    """Without typed text the page of now with a message is enough; no dialog opens for it."""
+    _bylaw, draft = make_draft(db_session, group)
+    page = f"{BASE}/{draft.bylaw_id}/versions/{draft.id}"
+
+    answer = maintainer.post(f"{page}/{path}", data={**data, "stamp": "alt"}, follow_redirects=True)
+
+    assert answer.status_code == 200
+    assert "Der Entwurf wurde inzwischen geändert." in answer.text
+    assert "data-nw-refused" not in answer.text
+    assert 'id="refused"' not in answer.text
 
 
 # --- Pasted text ------------------------------------------------------------------------------

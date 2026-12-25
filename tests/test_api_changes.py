@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for GET /api/v1/g/{slug}/changes, the delta sync of the offline folder of the app."""
+"""Tests for GET /api/v1/g/{slug}/sync, the delta sync of the offline folder of the app."""
 
 import dataclasses
 import uuid
@@ -12,16 +12,24 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
-from tests.factories import add_piece_entry, make_group, make_score_set, make_setlist
+from tests.factories import (
+    add_member,
+    add_piece_entry,
+    make_group,
+    make_score_set,
+    make_setlist,
+    make_user,
+)
 from tests.test_my_folder import add_part
+from tutti.change_sync import CHANGES_RETENTION
 from tutti.config import Settings
-from tutti.models import Group, Role, ScoreSet, SyncDeletion
+from tutti.groups.roles import set_standard_role
+from tutti.models import Group, Instrument, Role, ScoreSet, SyncDeletion
 from tutti.models.base import utc_now
 from tutti.modules.noten.setlists.types import rename_type, setlist_types
 from tutti.modules.noten.sync import api as sync_api
-from tutti.modules.noten.sync.service import CHANGES_RETENTION
 
-URL = "/api/v1/g/beispiel/changes"
+URL = "/api/v1/g/beispiel/sync"
 
 
 @pytest.fixture
@@ -94,6 +102,9 @@ def test_full_sync_lists_everything_with_checksums(
     file = body["score_sets"][0]["files"][0]
     assert file["sha256"] == part.sha256 and file["size_bytes"] == part.size_bytes
     assert file["download_path"].endswith(f"/scores/{score_set.id}/files/{part.id}")
+    # The score set and the folder name the same checksum, so no file is loaded twice (#1064)
+    detail = client.get(URL.replace("/sync", f"/scores/{score_set.id}"), headers=headers).json()
+    assert detail["files"][0]["sha256"] == part.sha256
     assert [s["id"] for s in body["setlists"]] == [str(setlist.id)]
     assert body["setlists"][0]["rows"][0]["title"] == "Marsch"
     assert body["deleted"] == []
@@ -146,6 +157,26 @@ def test_piece_change_reaches_score_set_and_setlist(
     assert body["setlists"][0]["rows"][0]["title"] == "Neuer Marsch"
 
 
+def test_a_new_archive_number_reaches_the_setlists(
+    client: TestClient, headers: dict[str, str], db_session: Session, group: Group
+) -> None:
+    """The lines of a setlist show the number, but not the place of the sheets (#1084)."""
+    score_set = make_score_set(db_session, group, "Marsch", archive_number="A-1")
+    setlist = make_setlist(db_session, group)
+    add_piece_entry(db_session, setlist, score_set)
+    cursor = sync(client, headers)["cursor"]
+
+    score_set.storage_location = "Schrank 2"
+    db_session.commit()
+    moved = sync(client, headers, cursor)
+    score_set.archive_number = "B-7"
+    db_session.commit()
+    renumbered = sync(client, headers, moved["cursor"])
+
+    assert (len(moved["score_sets"]), moved["setlists"]) == (1, [])
+    assert renumbered["setlists"][0]["rows"][0]["archive_number"] == "B-7"
+
+
 def test_pages_follow_each_other_without_gaps(
     client: TestClient, headers: dict[str, str], db_session: Session, group: Group
 ) -> None:
@@ -176,6 +207,26 @@ def test_change_during_full_sync_arrives_with_the_next_delta(
 
     assert rest["full"] is True
     assert ("score_set", str(first.id)) in {(d["kind"], d["id"]) for d in delta["deleted"]}
+
+
+def test_expired_deletion_during_full_sync_starts_it_again(
+    client: TestClient, headers: dict[str, str], db_session: Session, group: Group
+) -> None:
+    """The deletion happened after the start and its record is gone: the pages would miss it."""
+    first = make_score_set(db_session, group, "A")
+    make_score_set(db_session, group, "B")
+    page = sync(client, headers, limit=1)
+    db_session.delete(first)
+    db_session.commit()
+    db_session.execute(
+        update(SyncDeletion).values(deleted_at=utc_now() - CHANGES_RETENTION - timedelta(days=1))
+    )
+    db_session.commit()
+
+    response = client.get(URL, headers=headers, params={"since": page["cursor"]})
+
+    assert response.status_code == 410
+    assert response.json()["detail"]["code"] == "cursor_expired"
 
 
 def test_old_or_unknown_cursor_asks_for_a_full_sync(
@@ -270,8 +321,7 @@ def test_object_deleted_while_loading_is_skipped(
         page = original(*args, **kwargs)
         return dataclasses.replace(
             page,
-            score_set_ids=[gone, *page.score_set_ids],
-            setlist_ids=[gone, *page.setlist_ids],
+            changed={kind: [gone, *page.ids(kind)] for kind in ("score_set", "setlist")},
         )
 
     monkeypatch.setattr(sync_api, "changes_since", with_a_vanished_object)
@@ -296,3 +346,104 @@ def test_renaming_a_setlist_type_reaches_its_setlists(
     assert [s["id"] for s in body["setlists"]] == [str(setlist.id)]
     assert str(other.id) not in str(body)
     assert body["setlists"][0]["type_name"] == "Galakonzert"
+
+
+def test_new_own_instrument_asks_for_a_full_sync(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    headers: dict[str, str],
+) -> None:
+    """An instrument added to the profile makes its parts ``own`` on the device (#1062)."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    add_part(db_session, settings, score_set, "Tenorhorn", None, 1)
+    full = sync(client, headers)
+    assert full["score_sets"][0]["files"][0]["own"] is False
+
+    instrument = db_session.scalars(select(Instrument).where(Instrument.name == "Tenorhorn")).one()
+    added = client.post(
+        "/api/v1/g/beispiel/profile/instruments",
+        headers=headers,
+        json={"instrument_id": str(instrument.id)},
+    )
+    assert added.status_code == 201, added.text
+
+    assert client.get(URL, headers=headers, params={"since": full["cursor"]}).status_code == 410
+    again = sync(client, headers)
+    assert again["score_sets"][0]["files"][0]["own"] is True
+    assert sync(client, headers, again["cursor"])["score_sets"] == []
+
+
+def test_changed_rights_ask_for_a_full_sync(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp
+) -> None:
+    """Without ``noten.ausleihen`` the recipient of a loan goes from the device (#1062)."""
+    membership = api_member(db_session, group, Role.EDITOR)
+    headers = bearer(idp.token())
+    score_set = make_score_set(db_session, group, "Marsch")
+    lent = client.post(
+        "/api/v1/g/beispiel/loans",
+        headers=headers,
+        json={
+            "kind": "noten.score_set",
+            "object_id": str(score_set.id),
+            "recipient": "Erika Muster",
+        },
+    )
+    assert lent.status_code == 201, lent.text
+    full = sync(client, headers)
+    assert full["score_sets"][0]["loan"]["recipient_name"] == "Erika Muster"
+
+    set_standard_role(db_session, membership, Role.MEMBER)
+    membership.roles = [each for each in membership.roles if each.key == "member"]
+    db_session.commit()
+
+    assert client.get(URL, headers=headers, params={"since": full["cursor"]}).status_code == 410
+    assert sync(client, headers)["score_sets"][0]["loan"]["recipient_name"] is None
+
+
+def test_cursor_of_another_group_is_refused(
+    client: TestClient, db_session: Session, headers: dict[str, str]
+) -> None:
+    """A cursor only fits the group it was made for (#1062)."""
+    other = make_group(db_session, "andere")
+    api_member(db_session, other)
+    foreign = client.get("/api/v1/g/andere/sync", headers=headers).json()["cursor"]
+    assert client.get(URL, headers=headers, params={"since": foreign}).status_code == 410
+
+
+def test_lost_app_admin_asks_for_a_full_sync(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp
+) -> None:
+    """The rights of an app admin come from the token, losing them counts as well (#1062)."""
+    api_member(db_session, group)
+    admin = bearer(idp.token(groups=["tutti-admins"]))
+    score_set = make_score_set(db_session, group, "Marsch")
+    lent = client.post(
+        "/api/v1/g/beispiel/loans",
+        headers=admin,
+        json={
+            "kind": "noten.score_set",
+            "object_id": str(score_set.id),
+            "recipient": "Erika Muster",
+        },
+    )
+    assert lent.status_code == 201, lent.text
+    full = sync(client, admin)
+    assert full["score_sets"][0]["loan"]["recipient_name"] == "Erika Muster"
+
+    member = bearer(idp.token())
+    assert client.get(URL, headers=member, params={"since": full["cursor"]}).status_code == 410
+    assert sync(client, member)["score_sets"][0]["loan"]["recipient_name"] is None
+
+
+def test_rights_of_others_keep_the_cursor(
+    client: TestClient, db_session: Session, group: Group, headers: dict[str, str]
+) -> None:
+    """A role given to somebody else starts no full sync on this device (#1062)."""
+    cursor = sync(client, headers)["cursor"]
+    other = add_member(db_session, group, make_user(db_session, "Andere Person"))
+    set_standard_role(db_session, other, Role.EDITOR)
+    db_session.commit()
+    assert client.get(URL, headers=headers, params={"since": cursor}).status_code == 200

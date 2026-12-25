@@ -3,6 +3,7 @@
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_purchase.html" import purchase_fields with context %}
 {# Fields that suggest existing values while typing (ModuleSpec.suggest_fields of "noten") #}
 {% set suggested = ["composer", "arranger", "publisher", "genre"] %}
@@ -14,11 +15,14 @@
     {% if score_set %}<p>{{ score_set.piece.title }}</p>{% endif %}
   </div>
 </div>
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{% if conflict %}<p class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Jemand hat inzwischen gespeichert. Deine Änderungen stehen noch hier, sind aber nicht gespeichert. „Speichern“ ersetzt den anderen Stand.") }} <a class="alert-link" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}" target="_blank" rel="noopener">{{ _("Anderen Stand ansehen") }}</a></p>{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" class="nw-form" data-warn-unsaved
-      action="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}/edit{% endif %}">
+<form method="post" class="nw-form" data-warn-unsaved{% if conflict or errors %} data-unsaved{% endif %}
+      action="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}/edit{% endif %}" data-nw-no-retry>
   {% include "_csrf.html" %}
+  {# Tells the server which save this form was filled from, so it notices one in between (#1297) #}
+  {% if score_set %}<input type="hidden" name="version" value="{{ values.version }}">{% endif %}
 
   <fieldset class="nw-card">
     <legend>{{ pgettext("Noten", "Stück") }}</legend>
@@ -36,30 +40,32 @@
     <div class="row g-3">
       <div class="col-12">
         <label class="form-label" for="title">{{ _("Titel") }}</label>
-        <input class="form-control" id="title" name="title" value="{{ values.title }}" required autocomplete="off"
+        <input {{ field_attrs(errors, "title") }} id="title" name="title" value="{{ values.title }}" required autocomplete="off"
                {% if not score_set %}
                hx-get="/g/{{ ctx.group.slug }}/pieces/suggest"
                hx-trigger="input changed delay:300ms"
                hx-target="#piece-suggestions"
                {% endif %}>
+        {{ field_error(errors, "title") }}
         <div id="piece-suggestions" class="mt-2" aria-live="polite"></div>
       </div>
       {% for name, label in [("composer", _("Komponist")), ("arranger", _("Arrangeur")), ("publisher", _("Verlag")), ("genre", _("Genre")), ("gema_work_number", _("GEMA-Werknummer"))] %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="{{ name }}">{{ label }}</label>
         {% if name in suggested %}
-        <input class="form-control" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" {{ suggest_attrs(ctx, "noten." ~ name, name) }}>
+        <input {{ field_attrs(errors, name) }} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" {{ suggest_attrs(ctx, "noten." ~ name, name) }}>
         {{ suggest_list(name) }}
         {% else %}
-        <input class="form-control" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
+        <input {{ field_attrs(errors, name) }} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
         {% endif %}
+        {{ field_error(errors, name) }}
       </div>
       {% endfor %}
       {# Row break: Tonart, Taktart and Tempo always share one row from md, after the odd count of half-width fields #}
       <div class="w-100 d-none d-md-block"></div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="musical_key">{{ _("Tonart") }}</label>
-        <select class="form-select" id="musical_key" name="musical_key">
+        <select {{ field_attrs(errors, "musical_key", "form-select") }} id="musical_key" name="musical_key">
           <option value="">—</option>
           {% if unlisted_key %}
           <option value="{{ unlisted_key.code }}" selected>{{ unlisted_key.german }}</option>
@@ -75,29 +81,35 @@
             {% endfor %}
           </optgroup>
         </select>
+        {{ field_error(errors, "musical_key") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="time_signature">{{ _("Taktart") }}</label>
-        <input class="form-control" id="time_signature" name="time_signature" value="{{ values.time_signature }}" placeholder="{{ _("z. B. 2/4") }}" pattern="\s*[1-9][0-9]?\s*/\s*[1-9][0-9]?\s*" maxlength="7" autocomplete="off">
+        <input {{ field_attrs(errors, "time_signature") }} id="time_signature" name="time_signature" value="{{ values.time_signature }}" placeholder="{{ _("z. B. 2/4") }}" pattern="\s*[1-9][0-9]?\s*/\s*[1-9][0-9]?\s*" maxlength="7" autocomplete="off">
+        {{ field_error(errors, "time_signature") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="tempo">{{ _("Tempo") }}</label>
         <div class="input-group">
-          <input class="form-control" type="number" id="tempo" name="tempo" value="{{ values.tempo }}" min="1" max="400" step="1" inputmode="numeric">
+          <input {{ field_attrs(errors, "tempo") }} type="number" id="tempo" name="tempo" value="{{ values.tempo }}" min="1" max="400" step="1" inputmode="numeric">
           <span class="input-group-text" title="{{ _("Schläge pro Minute") }}">BPM</span>
         </div>
+        {{ field_error(errors, "tempo") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="duration">{{ _("Dauer (Minuten:Sekunden)") }}</label>
-        <input class="form-control" id="duration" name="duration" value="{{ values.duration }}" placeholder="3:30">
+        <input {{ field_attrs(errors, "duration") }} id="duration" name="duration" value="{{ values.duration }}" placeholder="3:30">
+        {{ field_error(errors, "duration") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="difficulty">{{ _("Schwierigkeit") }}</label>
-        <input class="form-control" id="difficulty" name="difficulty" value="{{ values.difficulty }}">
+        <input {{ field_attrs(errors, "difficulty") }} id="difficulty" name="difficulty" value="{{ values.difficulty }}">
+        {{ field_error(errors, "difficulty") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="tags">{{ _("Schlagwörter (mit Komma getrennt)") }}</label>
-        <input class="form-control" id="tags" name="tags" value="{{ values.tags }}">
+        <input {{ field_attrs(errors, "tags") }} id="tags" name="tags" value="{{ values.tags }}">
+        {{ field_error(errors, "tags") }}
       </div>
     </div>
     {% endif %}
@@ -108,12 +120,14 @@
     <div class="row g-3">
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="archive_number">{{ _("Archivnummer") }}</label>
-        <input class="form-control" id="archive_number" name="archive_number" value="{{ values.archive_number }}">
+        <input {{ field_attrs(errors, "archive_number") }} id="archive_number" name="archive_number" value="{{ values.archive_number }}">
+        {{ field_error(errors, "archive_number") }}
       </div>
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="storage_location">{{ _("Lagerort") }}</label>
-        <input class="form-control" id="storage_location" name="storage_location" value="{{ values.storage_location }}" {{ suggest_attrs(ctx, "noten.storage_location", "storage_location") }}>
+        <input {{ field_attrs(errors, "storage_location") }} id="storage_location" name="storage_location" value="{{ values.storage_location }}" {{ suggest_attrs(ctx, "noten.storage_location", "storage_location") }}>
         {{ suggest_list("storage_location") }}
+        {{ field_error(errors, "storage_location") }}
       </div>
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="status">{{ _("Status") }}</label>
@@ -131,18 +145,20 @@
          setlist print view and "Meine Mappe" #}
       <div class="col-12 col-lg-6">
         <label class="form-label" for="publisher_url">{{ _("Verlagsseite") }}</label>
-        <input class="form-control" type="url" id="publisher_url" name="publisher_url" value="{{ values.publisher_url }}" placeholder="https://" maxlength="2000" aria-describedby="publisher_url-hint">
+        <input {{ field_attrs(errors, "publisher_url", help="publisher_url-hint") }} type="url" id="publisher_url" name="publisher_url" value="{{ values.publisher_url }}" placeholder="https://" maxlength="2000">
+        {{ field_error(errors, "publisher_url") }}
         <small class="form-text" id="publisher_url-hint">{{ _("Link zur Produktseite der Ausgabe beim Verlag.") }}</small>
       </div>
       <div class="col-12 col-lg-6">
         <label class="form-label" for="recording_url">{{ _("Aufnahme") }}</label>
-        <input class="form-control" type="url" id="recording_url" name="recording_url" value="{{ values.recording_url }}" placeholder="https://" maxlength="2000" aria-describedby="recording_url-hint">
+        <input {{ field_attrs(errors, "recording_url", help="recording_url-hint") }} type="url" id="recording_url" name="recording_url" value="{{ values.recording_url }}" placeholder="https://" maxlength="2000">
+        {{ field_error(errors, "recording_url") }}
         <small class="form-text" id="recording_url-hint">{{ _("Link zu einer Aufnahme zum Anhören, etwa auf YouTube oder Spotify.") }}</small>
       </div>
     </div>
   </fieldset>
 
-  {{ purchase_fields(ctx, values, shop) }}
+  {{ purchase_fields(ctx, values, shop, error=errors.get("purchase_shop") if errors, errors=errors) }}
 
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}{% endif %}">{{ _("Abbrechen") }}</a>

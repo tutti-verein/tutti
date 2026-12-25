@@ -39,7 +39,7 @@ from tutti.groups.account_deletion import (
     account_directory_key,
     delete_account,
 )
-from tutti.groups.account_export import export_directory_key
+from tutti.groups.account_export import archive_key, export_directory_key
 from tutti.groups.accounts import AccountError, create_account
 from tutti.history.service import record_event
 from tutti.models import (
@@ -310,6 +310,27 @@ def test_delete_removes_all_rows_and_files_of_the_account_only(
         assert stored(settings, f"{group_id}/logo.png")
         assert (settings.data_dir / str(group_id) / "cache" / "ordner.zip").exists()
     assert stored(settings, f"{export_directory_key(keep.id)}/x.zip")
+
+
+def test_the_archive_a_moved_group_left_behind_goes_too(
+    db_session: Session, settings: Settings, two_accounts: tuple[Account, Account]
+) -> None:
+    """Its row goes with the group, so nobody would ever remove the file of the other account."""
+    keep, doomed = two_accounts
+    group = make_group(db_session, "umgezogen", account=doomed)
+    left, other = (
+        add_export(db_session, keep, ExportState.DONE),
+        add_export(db_session, keep, ExportState.DONE),
+    )
+    left.group_id, left.module_key, left.file_name = group.id, "noten", f"export-{left.id}.zip"
+    db_session.commit()
+    keys = [archive_key(export) for export in (left, other)]
+    for key in keys:
+        file_store(settings).write_bytes(key, b"zip")
+
+    delete_account(db_session, settings, doomed, NAME)
+
+    assert [stored(settings, key) for key in keys] == [False, True]
 
 
 def test_name_with_surrounding_spaces_is_accepted(

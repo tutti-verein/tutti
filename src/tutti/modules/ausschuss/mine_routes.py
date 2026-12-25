@@ -93,7 +93,7 @@ def change_my_committee_task(
         raise not_found()
     wanted = {value.value: value for value in OWN_STATUSES}
     if status and status not in wanted:
-        flash(request, _("Diesen Status setzt der Ausschuss."), "danger")
+        flash(request, _("Diesen Status setzt der Ausschuss."), "danger", field="status")
         return redirect_to(f"/g/{ctx.group.slug}{MINE_PATH}")
     try:
         update_own_task(
@@ -110,7 +110,7 @@ def change_my_committee_task(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
     else:
         db.commit()
         flash(request, _("Gespeichert."))

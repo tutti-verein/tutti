@@ -1,0 +1,91 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A donation (#700; donation_page in donation_routes.py): what to do next, facts, receipts and history. Receives ``row``
+   (donations.DonationRow), ``donation``, ``blocked`` (why it cannot be confirmed), ``address_missing``, ``problems`` (why
+   the club may not issue receipts), ``by_hand`` (its receipt needs a signature by hand), ``limit`` (up to
+   which a bank statement is enough), ``entries`` (income it can belong to), ``path``, ``base``, ``can_write`` and
+   ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_donation_macros.html" import setup_problems, gift_name, gift_state, receipt_list with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% macro version() %}<input type="hidden" name="version" value="{{ donation.change_seq }}">{% endmacro %}
+{% block content %}
+{% set own = path ~ "/" ~ donation.id %}
+{% set money = donation.kind.value == "money" %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Spenden") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ donation.donor.name }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ gift_name(donation) }}</h1>
+    <p>{{ donation.donor.name }} · {{ donation.donated_on|date_de }} · {{ donation.amount|money_grouped }}</p>
+    <span class="nw-list-badges nw-list-badges-below">{{ gift_state(row) }}</span>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    {% if not row.receipts %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#donation-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    {% if not row.receipt %}<a class="btn btn-outline-secondary" href="{{ own }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>{% endif %}
+    {% if money %}<button type="button" class="btn {{ 'btn-outline-secondary' if row.booked else 'btn-primary' }}" data-bs-toggle="modal" data-bs-target="#donation-link"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Buchung ändern") if donation.entry_id else _("Buchung zuordnen") }}</button>{% endif %}
+    {% if not blocked and not problems %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#donation-issue"><i class="bi bi-file-earmark-check" aria-hidden="true"></i> {{ _("Bestätigung ausstellen") }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if row.state.value == "reversed" %}<div class="alert alert-danger" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Spende ist bestätigt, aber ihre Buchung wurde storniert oder fehlt. Ordne die richtige Buchung zu, oder storniere die Bestätigung, wenn das Geld nicht beim Verein geblieben ist.") }}</div>
+{% elif row.state.value == "unbooked" %}<div class="alert alert-info" role="status"><i class="bi bi-journal" aria-hidden="true"></i> {{ _("Bestätigen lässt sie sich, sobald der Geldeingang gebucht und hier zugeordnet ist.") }}</div>{% endif %}
+{% if not row.receipt %}
+{% if address_missing %}<div class="alert alert-warning" role="status"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ _("Für eine Bestätigung fehlt die vollständige Anschrift.") }} <a class="alert-link" href="{{ base }}/donors/{{ donation.donor_id }}">{{ _("Zum Spender") }}</a></div>{% endif %}
+{% if row.simplified %}<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Bis %(limit)s reicht dem Finanzamt der Kontoauszug des Spenders. Eine Bestätigung kannst du trotzdem ausstellen.", limit=limit|money_grouped) }}</div>{% endif %}
+{{ setup_problems(problems) }}
+{% endif %}
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Spender") }}</dt><dd><a href="{{ base }}/donors/{{ donation.donor_id }}">{{ donation.donor.name }}</a></dd></div>
+  <div><dt>{{ _("Art") }}</dt><dd>{{ labels.DONATION_KINDS[donation.kind] }}</dd></div>
+  <div><dt>{{ _("Wert") if donation.kind.value == "in_kind" else _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ donation.amount|money_grouped }}</dd></div>
+  <div><dt>{{ _("Gespendet am") }}</dt><dd>{{ donation.donated_on|date_de }}</dd></div>
+  {% if donation.purpose %}<div><dt>{{ _("Wofür") }}</dt><dd>{{ donation.purpose }}</dd></div>{% endif %}
+  {% if donation.entry %}<div><dt>{{ _("Buchung") }}</dt><dd><a href="{{ base }}/entries/{{ donation.entry_id }}">{{ donation.entry.display_number or _("Entwurf") }}</a>, {{ donation.entry.booked_on|date_de }}</dd></div>{% endif %}
+  {% if donation.claim %}<div><dt>{{ _("Auslage") }}</dt><dd><a href="{{ base }}/expenses/{{ donation.claim_id }}">{{ donation.claim.label }}</a></dd></div>{% endif %}
+  {% if donation.kind.value == "in_kind" %}
+  <div class="nw-facts-wide"><dt>{{ _("Genaue Bezeichnung") }}</dt><dd>{{ donation.description }}</dd></div>
+  <div><dt>{{ _("Alter") }}</dt><dd>{{ donation.age or "–" }}</dd></div>
+  <div><dt>{{ _("Zustand") }}</dt><dd>{{ donation.condition }}</dd></div>
+  <div><dt>{{ _("Damaliger Kaufpreis") }}</dt><dd>{{ donation.purchase_price|money_grouped if donation.purchase_price is not none else "–" }}</dd></div>
+  <div><dt>{{ _("Herkunft") }}</dt><dd>{{ labels.DONATION_ORIGINS[donation.origin] }}</dd></div>
+  <div class="nw-facts-wide"><dt>{{ _("Ermittlung des Werts") }}</dt><dd>{{ donation.valuation or "–" }}</dd></div>
+  <div><dt>{{ _("Rechnung oder Gutachten") }}</dt><dd>{% if donation.document %}<a href="{{ base }}/documents/{{ donation.document_id }}">{{ donation.document.filename }}</a>{% else %}–{% endif %}</dd></div>
+  {% endif %}
+</dl>
+{% if row.receipts %}
+<section class="nw-section" aria-labelledby="receipts-heading">
+  <h2 id="receipts-heading">{{ _("Bestätigungen") }}</h2>
+  {{ receipt_list(row.receipts) }}
+</section>
+{% endif %}
+<div id="verlauf" hx-get="{{ own }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
+
+{% if can_write %}
+{% if not blocked and not problems %}
+{% call dialog("donation-issue", _("Bestätigung ausstellen"), _("Ausstellen"), action=own ~ "/receipt") %}
+{{ version() }}
+<p>{{ _("Die Zuwendungsbestätigung über %(amount)s geht an:", amount=donation.amount|money_grouped) }}</p>
+<p>{{ donation.donor.name }}<br>{{ donation.donor.street }}<br>{{ donation.donor.postal_code }} {{ donation.donor.city }}</p>
+<p class="mb-0">{{ _("Danach lässt sie sich nicht mehr ändern, nur stornieren.") }}{% if by_hand %} {{ _("Drucke sie aus und unterschreibe sie.") }}{% endif %}</p>
+{% endcall %}
+{% endif %}
+{% if money %}
+{% call dialog("donation-link", _("Buchung zuordnen"), _("Speichern"), action=own ~ "/entry") %}
+{{ version() }}
+<label class="form-label" for="link-entry">{{ _("Mit welcher Buchung kam das Geld?") }}</label>
+<select class="form-select" id="link-entry" name="entry_id" aria-describedby="link-entry-help">
+  <option value="">{{ _("Noch keine") }}</option>
+  {% for each in entries %}<option value="{{ each.id }}"{% if each.id == donation.entry_id %} selected{% endif %}>{{ each.booked_on|date_de }} · {{ each.amount|money_grouped }} · {{ each.counterparty or each.text or each.display_number or _("Entwurf") }}</option>{% endfor %}
+</select>
+<div class="form-text" id="link-entry-help">{{ _("Zur Auswahl stehen Einnahmen auf einem Sachkonto für Spenden, von denen noch mindestens %(amount)s frei sind.", amount=donation.amount|money_grouped) }}</div>
+{% endcall %}
+{% endif %}
+{% if not row.receipts %}
+{% call dialog("donation-delete", _("Spende löschen"), _("Löschen"), action=own ~ "/delete", danger=true) %}
+{{ version() }}
+<p class="mb-0">{{ _("Die Spende wird gelöscht. Eine Buchung dazu bleibt bestehen.") }}</p>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

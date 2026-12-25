@@ -8,12 +8,16 @@ error.
 """
 
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from tutti.access import GroupContext
-from tutti.modules import enabled_modules
+from tutti.access import GroupContext, may_in_group
+from tutti.models import Group
+from tutti.modules import MODULES, enabled_modules, module_enabled
+from tutti.modules.leading import leading_group
 from tutti.project_links.kinds import (
+    ProjectCosts,
     ProjectDiscussion,
     ProjectLinkProvider,
 )
@@ -71,3 +75,75 @@ def discussions_visible(ctx: GroupContext) -> bool:
         module.project_discussions is not None and ctx.can(module.project_discussions.permission)
         for module in enabled_modules(ctx.group)
     )
+
+
+def _books(db: Session, group: Group) -> tuple[ProjectCosts, Group] | None:
+    """Finds the bookkeeping of the club of a group and who leads it.
+
+    :param db: Database session.
+    :param group: Any group of the club.
+    :return: Interface of the module and the leading group, ``None`` while no group of the club
+        has it on.
+    """
+    for module in MODULES:
+        if module.project_costs is None:
+            continue
+        # A group stays the leading one while it has the module off
+        leader = leading_group(db, group, module.key)
+        if leader is not None and module_enabled(leader, module.key):
+            return module.project_costs, leader
+    return None
+
+
+def project_costs(db: Session, group: Group) -> ProjectCosts | None:
+    """Finds the bookkeeping the projects of a group can be a cost center of.
+
+    :param db: Database session.
+    :param group: Group of the project.
+    :return: The interface of the module, ``None`` while no group of the club has it on.
+    """
+    books = _books(db, group)
+    return books[0] if books is not None else None
+
+
+@dataclass(frozen=True)
+class BudgetAccess:
+    """What a member may do with the budgets of the projects of their group (#701).
+
+    :param costs: The interface of the bookkeeping.
+    :param plan_url: Page to plan them on, empty for who may only look.
+    """
+
+    costs: ProjectCosts
+    plan_url: str
+
+
+def budget_access(db: Session, ctx: GroupContext) -> BudgetAccess | None:
+    """Tells whether a member may see what the projects of the group were planned to cost.
+
+    The right is asked in the group that leads the books, which may be another one.
+
+    :param db: Database session.
+    :param ctx: Group, user and permissions of the request.
+    :return: The access, ``None`` without the right or while no group of the club has the
+        bookkeeping on.
+    """
+    books = _books(db, ctx.group)
+    if books is None:
+        return None
+    costs, leader = books
+
+    def may(permission: str) -> bool:
+        """Asks for a permission in the leading group.
+
+        :param permission: Its key.
+        :return: Whether the member holds it; ``False`` for somebody who is no member there.
+        """
+        if leader.id == ctx.group.id:
+            return ctx.can(permission)
+        return may_in_group(db, ctx.user, leader, permission, assistant=ctx.assistant)
+
+    if not any(may(permission) for permission in costs.budget_permissions):
+        return None
+    plan = may(costs.plan_permission)
+    return BudgetAccess(costs, f"/g/{leader.slug}{costs.plan_path}" if plan else "")

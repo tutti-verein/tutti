@@ -6,6 +6,7 @@
    disabled. Tiles without a key cannot be named in a layout and get no controls. `overview-edit.js` puts the
    focus back on a working button after a swap. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Startseite anpassen") %}
 {% block scripts %}<script src="{{ url_for('static', path='js/overview-edit.js') }}" defer></script>{% endblock %}
 {% block content %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/overview/edit" %}

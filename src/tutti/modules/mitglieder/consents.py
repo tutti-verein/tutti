@@ -15,7 +15,7 @@ passes a person on. Nothing here commits; the caller owns the transaction.
 """
 
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -65,9 +65,23 @@ def consent_rows(db: Session, person: RegisterPerson) -> list[ConsentRow]:
     :param person: The person.
     :return: One row per ``ConsentKind`` in display order.
     """
+    return consent_rows_of(db, [person.id])[person.id]
+
+
+def consent_rows_of(
+    db: Session, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[ConsentRow]]:
+    """Lists the consents of several people like ``consent_rows``, with two queries.
+
+    :param db: Database session.
+    :param person_ids: The people.
+    :return: Per person one row per ``ConsentKind`` in display order.
+    """
     stored = {
-        row.kind: row
-        for row in db.scalars(select(RegisterConsent).where(RegisterConsent.person_id == person.id))
+        (row.person_id, row.kind): row
+        for row in db.scalars(
+            select(RegisterConsent).where(RegisterConsent.person_id.in_(person_ids))
+        )
     }
     ids = {row.changed_by_id for row in stored.values() if row.changed_by_id}
     names = (
@@ -75,19 +89,23 @@ def consent_rows(db: Session, person: RegisterPerson) -> list[ConsentRow]:
         if ids
         else {}
     )
-    rows = []
-    for kind in CONSENT_LABELS:
-        row = stored.get(kind)
-        rows.append(
-            ConsentRow(
-                kind,
-                bool(row and row.granted),
-                row.changed_at if row else None,
-                row.changed_by_id if row else None,
-                names.get(row.changed_by_id, "") if row else "",
-            )
-        )
-    return rows
+
+    def shown(kind: ConsentKind, row: RegisterConsent | None) -> ConsentRow:
+        """Describes one consent.
+
+        :param kind: What is consented to.
+        :param row: The stored answer, ``None`` when nobody has set one.
+        :return: The row.
+        """
+        if row is None:
+            return ConsentRow(kind, False, None, None, "")
+        name = names.get(row.changed_by_id, "")
+        return ConsentRow(kind, bool(row.granted), row.changed_at, row.changed_by_id, name)
+
+    return {
+        person_id: [shown(kind, stored.get((person_id, kind))) for kind in CONSENT_LABELS]
+        for person_id in person_ids
+    }
 
 
 def allows(db: Session, person: RegisterPerson, kind: ConsentKind) -> bool:

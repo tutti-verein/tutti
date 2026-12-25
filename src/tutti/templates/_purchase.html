@@ -3,38 +3,45 @@
    look and check the same.
    purchase_fields: fieldset for a form; values carries purchase_date, invoice_number and
      purchase_cost as text, shop is the select of the shop list of the group (value_lists.ValueChoice
-     from shop_choice, #490), error the message of the shop, receipt_hint=false leaves out the hint
+     from shop_choice, #490), error the message of the shop, errors the messages of the
+     other fields by name, receipt_hint=false leaves out the hint
      on uploading the receipt.
-   purchase_section: block on the page of an object with the data and the receipt.
+   purchase_section: block on the page of an object with the data and the receipt; accounting is what
+     became of it in the books (accounting_sources.service.ShownState or none, #697).
    Import with context ({% from "_purchase.html" import ... with context %}), the forms need the
    request for their CSRF field. #}
+{% from "_field_error.html" import field_attrs, field_error %}
 {% from "_value_select.html" import value_select %}
+{% from "_accounting_state.html" import accounting_fact with context %}
 
-{% macro purchase_fields(ctx, values, shop, receipt_hint=true, error=none) -%}
+{% macro purchase_fields(ctx, values, shop, receipt_hint=true, error=none, errors=none) -%}
 <fieldset class="nw-card">
   <legend>{{ _("Kauf") }}</legend>
   <div class="row g-3">
     <div class="col-sm-6">
       <label class="form-label" for="purchase_date">{{ _("Kaufdatum") }}</label>
-      <input class="form-control" type="date" id="purchase_date" name="purchase_date" value="{{ values.purchase_date }}">
+      <input {{ field_attrs(errors, "purchase_date") }} type="date" id="purchase_date" name="purchase_date" value="{{ values.purchase_date }}">
+      {{ field_error(errors, "purchase_date") }}
     </div>
     <div class="col-sm-6">
       <label class="form-label" for="purchase_cost">{{ _("Kosten (Euro)") }}</label>
-      <input class="form-control" id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 49,90") }}" value="{{ values.purchase_cost }}">
+      <input {{ field_attrs(errors, "purchase_cost") }} id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 49,90") }}" value="{{ values.purchase_cost }}">
+      {{ field_error(errors, "purchase_cost") }}
     </div>
     <div class="col-sm-6">
       {{ value_select("purchase_shop", shop.label, shop.options, shop.selected, error, shop.hint, shop.manage_url, shop.manage_label) }}
     </div>
     <div class="col-sm-6">
       <label class="form-label" for="invoice_number">{{ _("Rechnungsnummer") }}</label>
-      <input class="form-control" id="invoice_number" name="invoice_number" maxlength="200" value="{{ values.invoice_number }}">
+      <input {{ field_attrs(errors, "invoice_number") }} id="invoice_number" name="invoice_number" maxlength="200" value="{{ values.invoice_number }}">
+      {{ field_error(errors, "invoice_number") }}
     </div>
   </div>
   {% if receipt_hint %}<p class="form-text">{{ _("Den Beleg lädst du auf der Seite des Eintrags hoch.") }}</p>{% endif %}
 </fieldset>
 {%- endmacro %}
 
-{% macro purchase_section(ctx, item, receipt_url) -%}
+{% macro purchase_section(ctx, item, receipt_url, accounting=none) -%}
 <section class="nw-section" id="kauf" aria-labelledby="purchase-heading">
   <div class="nw-section-head">
     <h2 id="purchase-heading">{{ _("Kauf") }}</h2>
@@ -45,6 +52,7 @@
     {% if item.purchase_cost is not none %}<div><dt>{{ _("Kosten") }}</dt><dd>{{ item.purchase_cost|money }}</dd></div>{% endif %}
     {% if item.purchase_shop %}<div><dt>{{ _("Shop") }}</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
     {% if item.invoice_number %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+    {{ accounting_fact(accounting) }}
   </dl>
   {% else %}
   <p class="nw-muted">{{ _("Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.") }}</p>

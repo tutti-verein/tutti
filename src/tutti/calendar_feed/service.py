@@ -6,7 +6,7 @@ is shown once, right after it was made, and never again. Making it anew replaces
 link answers 404 from that moment on. Deleting the feed removes link and choice.
 
 Rights are checked on every fetch, nothing is cached: the feed walks the current memberships of
-the user, builds the permissions of each one like a page request would, and asks only modules the
+the user, takes the permissions of their roles in each one, and asks only modules the
 group has on, only for kinds the user chose and holds the permission for. Leaving a group, losing
 a right or a module switched off therefore empties the feed at the next fetch. A link answers 404
 for a user without any membership, for the former service users of the MCP server and after the
@@ -23,10 +23,11 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from tutti.access import GroupContext, all_permission_keys, permissions_of
+from tutti.access import GroupContext, permissions_of
 from tutti.calendar_feed.ical import IcalEvent, calendar_text
 from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
 from tutti.config import Settings
+from tutti.input_limits import check_count
 from tutti.models import Account, AccountState, CalendarFeed, Group, Membership, User
 from tutti.models.base import utc_now
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
@@ -43,6 +44,15 @@ FETCH_WRITE_INTERVAL = timedelta(minutes=15)
 
 class CalendarKindError(ValueError):
     """A chosen kind of entries is unknown or not offered to the user."""
+
+    def __init__(self, unknown: str, field: str) -> None:
+        """Stores the refused keys and the place of the first one.
+
+        :param unknown: The keys that are not offered.
+        :param field: Path of the first one in the request.
+        """
+        super().__init__(unknown)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -94,10 +104,11 @@ def all_kinds() -> list[CalendarKind]:
 
 
 def _membership_contexts(db: Session, user: User, shared: SharedState | None) -> list[GroupContext]:
-    """Builds the context of every current membership, as a page request would.
+    """Builds the context of every current membership with the permissions of its roles.
 
-    Groups of an account marked for deletion are left out. The app admin holds every permission
-    in the groups they are a member of, but gets nothing from groups they only administer.
+    Groups of an account marked for deletion are left out. An app admin counts only by their roles,
+    unlike on the pages: the group at the provider that makes them one is read when they sign in,
+    and a link works on without that, so it could outlive the right (#1046).
 
     :param db: Database session.
     :param user: The user.
@@ -116,17 +127,13 @@ def _membership_contexts(db: Session, user: User, shared: SharedState | None) ->
     ).all()
     contexts = []
     for membership, group in rows:
-        permissions = (
-            all_permission_keys()
-            if user.is_admin
-            else permissions_of(db, group, membership, shared)
-        )
+        permissions = permissions_of(db, group, membership, shared)
         contexts.append(GroupContext(group, user, membership, permissions))
     return contexts
 
 
 def offered_kinds(db: Session, user: User, shared: SharedState | None = None) -> list[CalendarKind]:
-    """Lists the kinds the user can choose: those of a group's module whose permission they hold.
+    """Lists the kinds the user can choose: those of a group's module open to them.
 
     :param db: Database session.
     :param user: The user.
@@ -136,7 +143,7 @@ def offered_kinds(db: Session, user: User, shared: SharedState | None = None) ->
     keys: set[str] = set()
     for ctx in _membership_contexts(db, user, shared):
         for module in enabled_modules(ctx.group):
-            keys.update(kind.key for kind in module.calendar_kinds if ctx.can(kind.permission))
+            keys.update(kind.key for kind in module.calendar_kinds if kind.open_to(ctx))
     return [kind for kind in all_kinds() if kind.key in keys]
 
 
@@ -157,11 +164,15 @@ def check_kinds(keys: Sequence[str], offered: Sequence[CalendarKind]) -> list[st
     :param offered: Kinds offered to the user (``offered_kinds``).
     :return: The keys in registry order, each once.
     :raises CalendarKindError: for a key that is not offered.
+    :raises InputLimitError: for too many keys.
     """
+    check_count("kinds", len(keys))
     known = [kind.key for kind in offered]
-    unknown = sorted(set(keys) - set(known))
+    unknown = [(place, key) for place, key in enumerate(keys) if key not in known]
     if unknown:
-        raise CalendarKindError(", ".join(unknown))
+        raise CalendarKindError(
+            ", ".join(sorted({key for _place, key in unknown})), f"kinds.{unknown[0][0]}"
+        )
     return [key for key in known if key in set(keys)]
 
 
@@ -174,7 +185,7 @@ def make_feed(
     :param user: The user.
     :param offered: Kinds offered to the user.
     :param kinds: Chosen kinds; ``None`` keeps the choice of an existing feed, a new feed starts
-        with the default kinds (tasks only).
+        with the default kinds.
     :return: The feed and the token, which is shown once and then forgotten.
     :raises CalendarKindError: for a chosen kind that is not offered.
     """
@@ -276,7 +287,7 @@ def feed_entries(
             allowed = frozenset(
                 kind.key
                 for kind in module.calendar_kinds
-                if kind.key in chosen and ctx.can(kind.permission)
+                if kind.key in chosen and kind.open_to(ctx)
             )
             if not allowed:
                 continue
@@ -312,6 +323,9 @@ def _event(item: FeedEntry, settings: Settings) -> IcalEvent:
         starts = starts.astimezone()
     if ends is not None and ends.tzinfo is None:
         ends = ends.astimezone()
+    url = None
+    if entry.path is not None:
+        url = f"{settings.base_url.rstrip('/')}/g/{item.group.slug}{entry.path}"
     return IcalEvent(
         uid=f"{entry.uid}@{_uid_domain(settings)}",
         summary=entry.title,
@@ -320,7 +334,7 @@ def _event(item: FeedEntry, settings: Settings) -> IcalEvent:
         starts=starts,
         ends=ends,
         location=entry.location,
-        url=f"{settings.base_url.rstrip('/')}/g/{item.group.slug}{entry.path}",
+        url=url,
         categories=item.group.name,
         changed=entry.changed,
     )

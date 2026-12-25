@@ -537,11 +537,11 @@ def test_confirm_with_an_invalid_date_answers_422_and_writes_nothing(
     items: list[InventoryItem],
     bad_date: str,
 ) -> None:
-    """An unreadable issue date answers 422 "Bitte ein gültiges Datum angeben.", the list stays."""
+    """An unreadable issue date answers 422 "Bitte ein gültiges Datum eingeben.", the list stays."""
     response = client.post(SCAN, data=confirm_data(items, issued_on=bad_date))
 
     assert response.status_code == 422
-    assert "Bitte ein gültiges Datum angeben." in response.text
+    assert "Bitte ein gültiges Datum eingeben." in response.text
     assert listed(response.text) == [str(item.id) for item in items]
     assert loans(db_session) == []
 

@@ -35,7 +35,7 @@
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Mitglieder") }}</h1>
-    <p>{{ _("Die Kartei des Vereins am Stichtag %(day)s", day=on.strftime("%d.%m.%Y")) }}</p>
+    <p>{{ _("Die Kartei des Vereins am Stichtag %(day)s", day=on|date_de) }}</p>
   </div>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/lists"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Listen") }}</a>
@@ -88,6 +88,15 @@
       {% endfor %}
     </div>
     {% endif %}
+    <div class="col-6 col-md-4 col-lg-3">
+      <label class="form-label" for="people-incomplete">{{ _("Unvollständig") }}</label>
+      <select class="form-select" id="people-incomplete" name="incomplete">
+        <option value="">{{ _("Kein Filter") }}</option>
+        {% if can_fees %}<option value="any"{% if incomplete == "any" %} selected{% endif %}>{{ _("Kontakt oder Mandat fehlt") }}</option>{% endif %}
+        <option value="contacts"{% if incomplete == "contacts" %} selected{% endif %}>{{ _("Ohne Kontaktdaten") }}</option>
+        {% if can_fees %}<option value="mandate"{% if incomplete == "mandate" %} selected{% endif %}>{{ _("Lastschrift ohne Mandat") }}</option>{% endif %}
+      </select>
+    </div>
     <div class="col-6 col-md-3 col-lg-2">
       <label class="form-label" for="people-on">{{ _("Stichtag") }}</label>
       <input class="form-control" type="date" id="people-on" name="on" value="{{ on.isoformat() }}">
@@ -181,7 +190,7 @@
         {% if "city" in shown %}<td>{{ person.city }}</td>{% endif %}
         {% if "age" in shown %}<td class="text-nowrap">{{ row.age if row.age is not none }}</td>{% endif %}
         {# Only with the consent "Geburtstag in Listen" (#715): row.birthday is empty without it #}
-        {% if "birthday" in shown %}<td class="text-nowrap">{{ row.birthday.strftime("%d.%m.") if row.birthday }}</td>{% endif %}
+        {% if "birthday" in shown %}<td class="text-nowrap">{{ row.birthday|day_month if row.birthday }}</td>{% endif %}
       </tr>
       {% endfor %}
     </tbody>
@@ -200,7 +209,7 @@
         {% if "city" in shown and person.city %}{% set _unused = details.append(person.city) %}{% endif %}
         {% if "age" in shown and row.age is not none %}{% set _unused = details.append(_("%(age)s Jahre", age=row.age)) %}{% endif %}
         {% if "areas" in shown and row.areas %}{% set _unused = details.append(row.areas | map(attribute="name") | join(", ")) %}{% endif %}
-        {% if "birthday" in shown and row.birthday %}{% set _unused = details.append(_("Geburtstag %(date)s", date=row.birthday.strftime("%d.%m."))) %}{% endif %}
+        {% if "birthday" in shown and row.birthday %}{% set _unused = details.append(_("Geburtstag %(date)s", date=row.birthday|day_month)) %}{% endif %}
         <small>{{ details | join(" · ") }}</small>
         {# Badges in their own line below the name, wrapping, so they never cover the name #}
         {% if ("status" in shown and row.main_status) or row.guardian_missing %}<span class="nw-list-badges nw-list-badges-below">{% if "status" in shown and row.main_status %}<span class="nw-badge nw-badge-accent">{{ row.main_status.name }}</span>{% endif %}{% if row.guardian_missing %}<span class="nw-badge nw-badge-warn" title="{{ _('Minderjährig, ohne Erziehungsberechtigte') }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("ohne Erziehungsberechtigte") }}</span>{% endif %}</span>{% endif %}
@@ -348,7 +357,7 @@
             <label class="form-label" for="bulk-status_value">{{ _("Status") }}</label>
             <select class="form-select" id="bulk-status_value" name="status_value" required>
               <option value="">{{ _("Bitte wählen") }}</option>
-              {% for option in bulk_statuses %}<option value="{{ option.id }}"{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
+              {% for option in bulk_statuses %}<option value="{{ option.id }}"{% if option.meaning in leaving %} data-leaves{% endif %}{% if option.archived %} data-archived disabled{% endif %}>{{ option.name }}{% if option.archived %} ({{ _("archiviert") }}){% endif %}</option>{% endfor %}
             </select>
           </div>
           <div class="col-12" data-bulk-value="areas" hidden>
@@ -361,6 +370,10 @@
           <div class="col-12 col-sm-6">
             <label class="form-label" for="bulk-day"><span data-bulk-day-assign>{{ _("Gilt ab") }}</span><span data-bulk-day-end hidden>{{ _("Letzter Tag") }}</span></label>
             <input class="form-control" type="date" id="bulk-day" name="day" value="{{ today.isoformat() }}">
+          </div>
+          {# Only while a status is assigned that means a leaving or a death (register-bulk.js, #1224) #}
+          <div class="col-12" data-leave-hint hidden>
+            <div class="alert alert-warning mb-0">{{ _("Damit enden am Vortag, frühestens gestern, auch die laufenden Beiträge dieser Personen und die Beiträge, die sie für andere zahlen.") }} {{ _("Offene und schon eingezogene Beiträge bleiben, wie sie sind.") }}</div>
           </div>
         </div>
       </div>

@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the services of the module "Buchhaltung": bookings, receipts, tax keys (#692).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Die Datei des Belegs gibt es nicht mehr."
+msgstr "The file of the receipt no longer exists."
+
+msgid "Diesen Beleg gibt es nicht."
+msgstr "This receipt does not exist."
+
+msgid "Diese Buchung ist festgeschrieben."
+msgstr "This booking is locked."
+
+msgid "Dieser Beleg gehört zu einer gebuchten Buchung und bleibt erhalten."
+msgstr "This receipt belongs to a posted booking and is kept."
+
+msgid "Dieses Geldkonto gibt es nicht."
+msgstr "This money account does not exist."
+
+msgid "Das Geldkonto „%(name)s“ ist archiviert."
+msgstr "The money account “%(name)s” is archived."
+
+msgid "Bitte gib einen Betrag in Euro und Cent ein."
+msgstr "Please enter an amount in euros and cents."
+
+msgid "Der Betrag darf nicht 0 sein."
+msgstr "The amount must not be 0."
+
+msgid "Der Betrag ist immer positiv. Ob Geld kommt oder geht, sagt die Richtung."
+msgstr "The amount is always positive. The direction says whether money comes in or goes out."
+
+msgid "Dieses Sachkonto gibt es nicht."
+msgstr "This ledger account does not exist."
+
+msgid "„%(name)s“ ist ein Finanzkonto. Nutze dafür das Geldkonto der Buchung."
+msgstr "“%(name)s” is a ledger account for money. Use the money account of the booking instead."
+
+msgid "Das Sachkonto „%(name)s“ ist archiviert."
+msgstr "The ledger account “%(name)s” is archived."
+
+msgid "Diese Kostenstelle gibt es nicht."
+msgstr "This cost center does not exist."
+
+msgid "Die Kostenstelle „%(name)s“ ist archiviert."
+msgstr "The cost center “%(name)s” is archived."
+
+msgid "Der Steuerschlüssel passt nicht zu „%(name)s“ oder zum Umsatzsteuerstatus."
+msgstr "The tax key does not fit “%(name)s” or the VAT status."
+
+msgid "Eine Umbuchung braucht genau ein zweites Geldkonto."
+msgstr "A transfer needs exactly one second money account."
+
+msgid "Eine Umbuchung braucht zwei verschiedene Geldkonten."
+msgstr "A transfer needs two different money accounts."
+
+msgid "Eine Umbuchung zwischen Geldkonten hat keine Aufteilung."
+msgstr "A transfer between money accounts is not split."
+
+msgid "Eine Buchung hat höchstens %(max)s Zeilen."
+msgstr "A booking has at most %(max)s lines."
+
+msgid "Bitte wähle, wofür das Geld war (mindestens ein Sachkonto)."
+msgstr "Please choose what the money was for (at least one ledger account)."
+
+msgid "Die Aufteilung ergibt %(total)s, die Buchung %(amount)s."
+msgstr "The lines add up to %(total)s, the booking is %(amount)s."
+
+msgid "Bitte wähle den Bereich für „%(name)s“."
+msgstr "Please choose the area for “%(name)s”."
+
+msgid "Eine Stornobuchung lässt sich nicht ändern."
+msgstr "A reversal cannot be changed."
+
+msgid "Das neue Datum liegt in einem anderen Geschäftsjahr, die Nummer gehört aber zu diesem. Storniere die Buchung und lege sie neu an."
+msgstr "The new date lies in another fiscal year, but the number belongs to this one. Reverse the booking and create it again."
+
+msgid "Diese Buchung ist schon gebucht."
+msgstr "This booking has already been posted."
+
+msgid "Eine gebuchte Buchung lässt sich nicht löschen, nur stornieren."
+msgstr "A posted booking cannot be deleted, only reversed."
+
+#: templates/buchhaltung/_outdated.html
+msgid "Dieses Formular lässt sich nicht mehr speichern. Übertrage deine Eingaben in den gespeicherten Stand."
+msgstr "This form can no longer be saved. Transfer your entries to the stored version."
+
+msgid "Gespeicherten Stand öffnen"
+msgstr "Open the stored version"
+
+msgid "Belegnummer"
+msgstr "Receipt number"
+
+msgid "Buchungsdatum"
+msgstr "Booking date"
+
+msgid "Belegdatum"
+msgstr "Receipt date"
+
+msgid "Leistungsdatum"
+msgstr "Date of service"
+
+msgid "Eigene Nummer"
+msgstr "Own number"
+
+msgid "Zahlungspartner"
+msgstr "Payer or payee"
+
+msgid "Buchungstext"
+msgstr "Booking text"
+
+msgid "Geldkonto"
+msgstr "Money account"
+
+msgid "Ziel der Umbuchung"
+msgstr "Target of the transfer"
+
+msgid "Richtung"
+msgstr "Direction"
+
+msgid "Aufteilung"
+msgstr "Split"
+
+msgid "Belege"
+msgstr "Receipts"
+
+msgid "Aussteller"
+msgstr "Issuer"
+
+msgid "Buchung"
+msgstr "Booking"
+
+msgid "Gebucht"
+msgstr "Posted"
+
+msgid "Die Aufteilung ergibt nicht den Betrag."
+msgstr "The lines do not add up to the amount."
+
+msgid "Dafür gibt es schon eine Kostenstelle."
+msgstr "There is a cost center for this already."
+
+msgid "Die Kontonummer muss aus %(length)s Ziffern bestehen."
+msgstr "The account number must have %(length)s digits."
+
+msgid "Das Konto %(number)s gibt es schon."
+msgstr "Account %(number)s already exists."
+
+msgid "Bitte gib einen Namen ein."
+msgstr "Please enter a name."
+
+msgid "Dieser Steuerschlüssel passt nicht zur Art des Kontos."
+msgstr "This tax key does not fit the kind of the account."
+
+msgid "Dieser Kontenrahmen hat Kontonummern mit %(length)s Stellen."
+msgstr "The account numbers of this chart have %(length)s digits."
+
+msgid "Bitte wähle ein Finanzkonto aus dem Kontenplan."
+msgstr "Please choose a ledger account for money from the chart of accounts."
+
+msgid "Eine IBAN gehört nur zu einem Bankkonto."
+msgstr "Only a bank account has an IBAN."
+
+msgid "Die IBAN ist ungültig. Bitte prüfe sie."
+msgstr "The IBAN is not valid. Please check it."
+
+msgid "Das Kürzel darf nur Buchstaben ohne Umlaute, Ziffern und $ & % * + - / enthalten."
+msgstr "The code may only contain letters without umlauts, digits and $ & % * + - /."
+
+msgid "Das Kürzel %(code)s gibt es schon."
+msgstr "The code %(code)s already exists."
+
+msgid "Der Zeitraum überschneidet sich mit dem Geschäftsjahr %(name)s."
+msgstr "The period overlaps with the fiscal year %(name)s."
+
+msgid "Für dieses Datum gibt es noch kein Geschäftsjahr."
+msgstr "There is no fiscal year for this date yet."
+
+msgid "Das Geschäftsjahr %(name)s ist abgeschlossen."
+msgstr "The fiscal year %(name)s is closed."
+
+msgid "Nicht steuerbar"
+msgstr "Outside the scope of VAT"
+
+msgid "Steuerfrei (§ 4 UStG)"
+msgstr "Exempt from VAT (§ 4 UStG)"
+
+msgid "Steuerfrei (§ 4 UStG), zählt zum Gesamtumsatz"
+msgstr "Exempt from VAT (§ 4 UStG), counts to the total turnover"
+
+msgid "Umsatz als Kleinunternehmer (§ 19 UStG)"
+msgstr "Turnover of a small business (§ 19 UStG)"
+
+msgid "Umsatzsteuer ermäßigt"
+msgstr "VAT, reduced rate"
+
+msgid "Umsatzsteuer"
+msgstr "VAT"
+
+msgid "Vorsteuer ermäßigt"
+msgstr "Input tax, reduced rate"
+
+msgid "Vorsteuer"
+msgstr "Input tax"
+
+msgid "Reverse-Charge (§ 13b UStG)"
+msgstr "Reverse charge (§ 13b UStG)"
+
+msgid "Ausgabe ohne Vorsteuerabzug"
+msgstr "Expense without input tax deduction"
+
+msgid "Aus einem Kontoexport übernommen"
+msgstr "Taken over from an account export"
+
+msgid "Die Buchhaltung gibt es auf dieser Installation schon, sie wurde nicht noch einmal übernommen."
+msgstr "The books are on this installation already, they were not taken over again."
+
+msgid "Die Buchhaltung stammt aus einer neueren Version von Tutti und wurde nicht übernommen. Bitte aktualisiere Tutti und importiere den Export noch einmal."
+msgstr "The books come from a newer version of Tutti and were not taken over. Please update Tutti and import the export again."
+
+msgid "Die Buchhaltung im Export ist beschädigt und wurde nicht übernommen."
+msgstr "The books in the export are damaged and were not taken over."
+
+msgid "Die Bankverbindungen der Buchhaltung wurden nicht übernommen, weil auf dieser Installation DATA_ENCRYPTION_KEY fehlt."
+msgstr "The bank details of the books were not taken over, because DATA_ENCRYPTION_KEY is missing on this installation."
+
+msgid "Die Prüfung der Buchhaltung hat etwas gefunden: Das Protokoll oder festgeschriebene Buchungen passen nicht zu ihren Prüfsummen. Einzelheiten stehen in der Buchhaltung unter „Festschreiben“."
+msgstr "The check of the books found something: the audit log or locked bookings do not fit their checksums. The details are in the accounting under \"Lock\"."
+
+msgid "Käufe aus dem Export stehen noch nicht als Vorschlag in der Buchhaltung. Der Kassier holt sie dort mit „Käufe nachholen“ dazu."
+msgstr "Purchases of the export are not in the bookkeeping as proposals yet. The treasurer adds them there with “Catch up on purchases”."
+
+msgid "Die Unterschrift für Zuwendungsbestätigungen ist kein Bild."
+msgstr "The signature for donation receipts is no picture."
+
+msgid "Eine Datei der Buchhaltung fehlte schon beim Export: {name}"
+msgstr "A file of the bookkeeping was missing at the time of the export already: {name}"

@@ -221,6 +221,28 @@ def test_pagination_shows_next_page(
 
 
 @pytest.mark.parametrize(
+    ("params", "answer"),
+    [
+        ({"per_page": "²"}, 200),
+        ({"per_page": "9" * 5000}, 200),
+        ({"page": "99999999999999999999"}, 422),
+    ],
+)
+def test_score_list_with_odd_numbers(
+    client: TestClient,
+    settings: Settings,
+    group: Group,
+    member: User,
+    params: dict[str, str],
+    answer: int,
+) -> None:
+    """Numbers nobody chose give the default size or are refused, never an error page (#1085)."""
+    log_in(client, member, settings)
+
+    assert client.get("/g/beispiel/scores", params=params).status_code == answer
+
+
+@pytest.mark.parametrize(
     ("per_page", "rows", "pages"), [("10", 10, 3), ("25", 25, 2), ("100", 26, 1)]
 )
 def test_entries_per_page_can_be_chosen(
@@ -323,6 +345,26 @@ def test_invalid_duration_keeps_form_input(
     assert db_session.scalar(select(func.count()).select_from(Piece)) == 0
 
 
+def test_form_keeps_a_stored_duration_it_does_not_take(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, editor: User
+) -> None:
+    """A longer duration from before the limit stays while another field changes (#1222)."""
+    score_set = make_score_set(db_session, group, "Alter Titel")
+    score_set.piece.duration_seconds = 60_000
+    db_session.commit()
+    log_in(client, editor, settings)
+    path = f"/g/beispiel/scores/{score_set.id}/edit"
+    form = {"title": "Neuer Titel", "duration": "1000:00"}
+
+    assert client.post(path, data=form, follow_redirects=False).status_code == 303
+    longer = client.post(path, data=form | {"duration": "1000:01"})
+
+    assert longer.status_code == 400
+    assert "Minuten:Sekunden" in longer.text
+    db_session.refresh(score_set.piece)
+    assert (score_set.piece.title, score_set.piece.duration_seconds) == ("Neuer Titel", 60_000)
+
+
 def test_archive_number_is_unique_within_group_only(
     client: TestClient, settings: Settings, db_session: Session, group: Group, editor: User
 ) -> None:
@@ -339,6 +381,26 @@ def test_archive_number_is_unique_within_group_only(
     assert taken.status_code == 400
     assert "schon vergeben" in taken.text
     assert free.status_code == 303
+
+
+def test_a_change_to_a_taken_archive_number_keeps_the_input(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, editor: User
+) -> None:
+    """The form comes back with the message, nothing of the change is stored (#1296)."""
+    make_score_set(db_session, group, "Erstes", archive_number="A-1")
+    score_set = make_score_set(db_session, group, "Zweites", archive_number="A-2")
+    log_in(client, editor, settings)
+
+    response = client.post(
+        f"/g/beispiel/scores/{score_set.id}/edit",
+        data={"title": "Neuer Titel", "archive_number": "A-1"},
+    )
+
+    assert response.status_code == 400
+    assert "schon vergeben" in response.text
+    assert 'value="Neuer Titel"' in response.text
+    db_session.refresh(score_set)
+    assert (score_set.piece.title, score_set.archive_number) == ("Zweites", "A-2")
 
 
 def test_several_score_sets_may_lack_an_archive_number(db_session: Session, group: Group) -> None:

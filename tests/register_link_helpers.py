@@ -12,11 +12,13 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_user
+from tests.factories import add_member, make_group, make_score_set, make_user
 from tutti.access import GroupContext
+from tutti.loans.service import record_loan
 from tutti.models import (
     Account,
     Group,
+    Loan,
     Membership,
     RegisterAreaPeriod,
     RegisterPerson,
@@ -103,6 +105,28 @@ def make_person(
     db.add(person)
     db.flush()
     return person
+
+
+def lend_to(db: Session, group: Group, person: RegisterPerson) -> Loan:
+    """Lends a score set to a person of the card index.
+
+    :param db: Database session of the test.
+    :param group: The lending group.
+    :param person: The person.
+    :return: The open loan.
+    """
+    loan = record_loan(
+        db,
+        group_id=group.id,
+        kind="noten.score_set",
+        object_id=make_score_set(db, group).id,
+        recipient=f"{person.first_name} {person.last_name}",
+        membership_id=None,
+        register_person_id=person.id,
+        issued_on=date(2025, 1, 5),
+    )
+    db.commit()
+    return loan
 
 
 def give_area(

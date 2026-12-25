@@ -19,7 +19,7 @@ from tutti.filestore import content_disposition, file_store
 from tutti.groups.routes import not_found
 from tutti.i18n import _, format_day
 from tutti.modules.mitglieder import bank_log, disclosure
-from tutti.modules.mitglieder.access import FEES, RegisterWriteAccess, account_scope
+from tutti.modules.mitglieder.access import RegisterWriteAccess
 from tutti.modules.mitglieder.people import RegisterPersonError
 from tutti.modules.mitglieder.person_pdf import SheetCollection, SheetPage, render_collection
 from tutti.print_design import heading_font_ttf, hex_to_rgb, logo_png
@@ -49,7 +49,7 @@ def _load(db: DbSession, ctx: RegisterWriteAccess, person_id: uuid.UUID):
     :raises HTTPException: 404 for a person of another club.
     """
     try:
-        return disclosure.collect(db, account_scope(ctx), person_id, with_fees=ctx.can(FEES))
+        return disclosure.collect(db, ctx.group, person_id, ctx.can)
     except RegisterPersonError as error:
         raise not_found() from error
 

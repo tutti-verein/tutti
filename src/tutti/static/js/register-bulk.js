@@ -77,6 +77,11 @@
     });
     modal.querySelector("[data-bulk-day-assign]").hidden = ending;
     modal.querySelector("[data-bulk-day-end]").hidden = !ending;
+    // A leaving also ends the fees (#1224)
+    const status = modal.querySelector('[data-bulk-value="status"] select');
+    const option = status.selectedOptions[0];
+    modal.querySelector("[data-leave-hint]").hidden =
+      ending || kind !== "status" || !(option && "leaves" in option.dataset);
   }
 
   modal.addEventListener("change", syncDialog);

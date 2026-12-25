@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import N_, _
 from tutti.models import (
@@ -301,10 +302,15 @@ def link_item(
     item, meeting = lock_writable_item(db, item)
     existing = item_links(db, [item]).get(item.id, [])
     if any(link.ref_id == project.id for link in existing):
-        raise CommitteeError(_("Das Projekt ist an diesem Punkt schon verknüpft."))
+        raise coded(
+            CommitteeError(_("Das Projekt ist an diesem Punkt schon verknüpft.")), "already_exists"
+        )
     if len(existing) >= MAX_LINKS:
-        raise CommitteeError(
-            _("Ein Punkt kann höchstens {count} Projekte verknüpfen.").format(count=MAX_LINKS)
+        raise coded(
+            CommitteeError(
+                _("Ein Punkt kann höchstens {count} Projekte verknüpfen.").format(count=MAX_LINKS)
+            ),
+            "limit_reached",
         )
     link = CommitteeItemLink(
         group_id=ctx.group.id,
@@ -319,7 +325,9 @@ def link_item(
         with db.begin_nested():
             db.flush()
     except IntegrityError:
-        raise CommitteeError(_("Das Projekt ist an diesem Punkt schon verknüpft.")) from None
+        raise coded(
+            CommitteeError(_("Das Projekt ist an diesem Punkt schon verknüpft.")), "already_exists"
+        ) from None
     record_event(
         db,
         group_id=ctx.group.id,
@@ -463,7 +471,7 @@ def check_parts(parts: Collection[str] | None) -> tuple[str, ...]:
     if parts is None:
         return PARTS
     unknown = [name for name in parts if name not in PARTS]
-    if unknown or not parts:
+    if unknown or not 0 < len(parts) <= len(PARTS):
         raise CommitteeError(
             _("Unbekannter Teil des Projektstands. Möglich: {parts}.").format(
                 parts=", ".join(PARTS)
@@ -508,12 +516,18 @@ def adopt_stand(
     status = meeting.status
     # Closed minutes answer "locked" below, like every other change
     if status not in ADOPT_STATUSES and status not in LOCKED_STATUSES:
-        raise CommitteeError(
-            _("Der Stand lässt sich nur übernehmen, solange die Sitzung läuft oder geprüft wird.")
+        raise coded(
+            CommitteeError(
+                _(
+                    "Der Stand lässt sich nur übernehmen, solange die Sitzung läuft "
+                    "oder geprüft wird."
+                )
+            ),
+            "conflict",
         )
     viewed = item_stand(db, ctx, item, link, meeting)
     if viewed.stand is None:
-        raise CommitteeError(_("Das Projekt gibt es nicht mehr."))
+        raise coded(CommitteeError(_("Das Projekt gibt es nicht mehr.")), "conflict")
     stand = viewed.stand.only(chosen)
     if stand.empty:
         raise CommitteeError(_("Es gibt nichts zu übernehmen."), "parts")
@@ -558,10 +572,18 @@ def link_decision(
     meeting = writable_meeting(db, decision.meeting_id)
     existing = decision_links(db, [decision]).get(decision.id, [])
     if any(link.ref_id == project.id for link in existing):
-        raise CommitteeError(_("Das Projekt ist an diesem Beschluss schon verknüpft."))
+        raise coded(
+            CommitteeError(_("Das Projekt ist an diesem Beschluss schon verknüpft.")),
+            "already_exists",
+        )
     if len(existing) >= MAX_LINKS:
-        raise CommitteeError(
-            _("Ein Beschluss kann höchstens {count} Projekte verknüpfen.").format(count=MAX_LINKS)
+        raise coded(
+            CommitteeError(
+                _("Ein Beschluss kann höchstens {count} Projekte verknüpfen.").format(
+                    count=MAX_LINKS
+                )
+            ),
+            "limit_reached",
         )
     link = CommitteeDecisionLink(
         group_id=ctx.group.id,
@@ -576,7 +598,10 @@ def link_decision(
         with db.begin_nested():
             db.flush()
     except IntegrityError:
-        raise CommitteeError(_("Das Projekt ist an diesem Beschluss schon verknüpft.")) from None
+        raise coded(
+            CommitteeError(_("Das Projekt ist an diesem Beschluss schon verknüpft.")),
+            "already_exists",
+        ) from None
     record_event(
         db,
         group_id=ctx.group.id,

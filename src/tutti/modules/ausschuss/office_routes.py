@@ -14,7 +14,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from tutti.db import DbSession
@@ -29,9 +29,9 @@ from tutti.modules.ausschuss.access import CommitteeTemplatesAccess
 from tutti.modules.ausschuss.bylaw_refs import BylawLinks
 from tutti.modules.ausschuss.common import CommitteeError
 from tutti.modules.ausschuss.history import OFFICE_KIND
+from tutti.modules.ausschuss.history_text import APPOINTMENT_LABELS
 from tutti.modules.ausschuss.loading import office_in_group
 from tutti.modules.ausschuss.office_views import (
-    APPOINTMENT_LABELS,
     parse_appointment,
     parse_int,
     reference_pieces,
@@ -243,20 +243,19 @@ def store_settings_route(
     :return: Redirect to the page, with a toast.
     """
     try:
-        assembly = parse_date(form.next_assembly_on, "next_assembly_on")
+        store_office_settings(
+            db,
+            ctx.group,
+            OfficeSettings(
+                parse_date(form.next_assembly_on, "next_assembly_on"),
+                form.hint_many_offices,
+                form.hint_chair_staffing,
+                form.hint_auditor_in_committee,
+            ),
+        )
     except CommitteeError as error:
         db.rollback()
         return refuse(request, error, offices_page(ctx))
-    store_office_settings(
-        db,
-        ctx.group,
-        OfficeSettings(
-            assembly,
-            form.hint_many_offices,
-            form.hint_chair_staffing,
-            form.hint_auditor_in_committee,
-        ),
-    )
     db.commit()
     flash(request, _("Einstellungen gespeichert."))
     return redirect_to(f"{offices_page(ctx)}#settings-heading")
@@ -338,7 +337,7 @@ def office_history_part(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of an office, newest first.
 
     :param request: Current request.
@@ -357,6 +356,7 @@ def office_history_part(
         history_kind_for(ctx, OFFICE_KIND),
         office.id,
         url=f"{offices_page(ctx)}/{office.id}/history",
+        page_url=f"{offices_page(ctx)}?history={office.id}",
         event=event,
         page=page,
         per_page=per_page,

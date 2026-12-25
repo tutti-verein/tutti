@@ -61,6 +61,7 @@ def day() -> date:
 
 def test_candidates_are_signed_in_users_without_a_record_of_the_club(db_session: Session) -> None:
     (kapelle,) = make_club(db_session, "kapelle")
+    ctx = keeper_context(db_session, kapelle)
     waiting = make_user(db_session, "Berta Wartend")
     member = make_user(db_session, "Anton Mitglied")
     add_member(db_session, kapelle, member)
@@ -68,6 +69,30 @@ def test_candidates_are_signed_in_users_without_a_record_of_the_club(db_session:
     make_person(db_session, kapelle.account, "1", user=linked)
     service = make_user(db_session, "Dienst")
     service.oidc_subject = f"{SERVICE_SUBJECT_PREFIX}client"
+    db_session.commit()
+
+    created = {"Anton Mitglied", "Berta Wartend", "Clara Verknuepft", "Dienst", "Chef"}
+    created.add("Dora Fremd")
+
+    def candidates(query: str = "") -> list[str]:
+        """Names of the candidates made here: users of other tests that wait without a group may
+        share the database (xdist worker), so they are left out."""
+        found = candidate_users(db_session, ctx, query)
+        return [user.display_name for user in found if user.display_name in created]
+
+    names = candidates()
+
+    assert names == ["Anton Mitglied", "Berta Wartend"]
+    assert waiting.display_name in names
+    # A name fragment narrows the list, a wildcard character is just a character
+    assert candidates("wart") == ["Berta Wartend"]
+    assert candidate_users(db_session, ctx, "%") == []
+    # The e-mail address is never searched, a search must not confirm one
+    address = db_session.scalar(select(User.email).where(User.display_name == "Berta Wartend"))
+    assert candidate_users(db_session, ctx, address) == []
+    assert candidate_users(db_session, ctx, "example.org") == []
+    assert len(candidate_users(db_session, ctx, limit=1)) == 1
+
     # A member of another club stays hidden
     stranger_group = make_group(db_session, "fremd", account=None)
     from tutti.groups.accounts import create_account
@@ -80,27 +105,16 @@ def test_candidates_are_signed_in_users_without_a_record_of_the_club(db_session:
     add_member(db_session, stranger_group, chef)
     db_session.commit()
 
-    created = {"Anton Mitglied", "Berta Wartend", "Clara Verknuepft", "Dienst", "Chef"}
-    created.add("Dora Fremd")
-
-    def candidates(query: str = "") -> list[str]:
-        """Names of the candidates made here: users of other tests that wait without a group may
-        share the database (xdist worker), so they are left out."""
-        found = candidate_users(db_session, kapelle.account_id, query)
-        return [user.display_name for user in found if user.display_name in created]
-
-    names = candidates()
-
-    assert names == ["Anton Mitglied", "Berta Wartend"]
-    assert waiting.display_name in names
-    # A name fragment narrows the list, a wildcard character is just a character
-    assert candidates("wart") == ["Berta Wartend"]
-    assert candidate_users(db_session, kapelle.account_id, "%") == []
-    # The e-mail address is never searched, a search must not confirm one
-    address = db_session.scalar(select(User.email).where(User.display_name == "Berta Wartend"))
-    assert candidate_users(db_session, kapelle.account_id, address) == []
-    assert candidate_users(db_session, kapelle.account_id, "example.org") == []
-    assert len(candidate_users(db_session, kapelle.account_id, limit=1)) == 1
+    # With a second club nobody knows which one a user without a group waits for (#1125)
+    assert candidates() == ["Anton Mitglied"]
+    with pytest.raises(UserLinkError) as error:
+        link_user(db_session, ctx, make_person(db_session, kapelle.account, "2"), waiting.id)
+    assert error.value.status == 404
+    # The login a record already has is known, whether it belongs to a group or not
+    own = db_session.scalars(select(RegisterPerson).where(RegisterPerson.user_id == linked.id))
+    assert not link_user(db_session, ctx, own.one(), linked.id).changed
+    ctx.user.is_admin = True
+    assert candidates() == ["Anton Mitglied", "Berta Wartend"]
 
 
 # --- linking by hand ----------------------------------------------------------------------------
@@ -167,6 +181,7 @@ def test_linking_refuses_other_clubs_unknown_users_and_service_users(db_session:
     add_member(db_session, other_group, stranger)
     service = make_user(db_session, "Dienst")
     service.oidc_subject = f"{SERVICE_SUBJECT_PREFIX}client"
+    add_member(db_session, kapelle, service)
     db_session.commit()
 
     import uuid

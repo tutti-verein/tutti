@@ -3,7 +3,9 @@
    the entries, added and removed lines. Nothing is saved before "Speichern"; leaving the page
    with unsaved changes asks first (static/js/setlist-edit.js). #}
 {% extends "group_base.html" %}
+{% set page_title = setlist.name %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block scripts %}
 <script src="{{ url_for('static', path='vendor/Sortable.min.js') }}" defer></script>
 <script src="{{ url_for('static', path='js/setlist-edit.js') }}" defer></script>
@@ -13,9 +15,11 @@
 {% set is_repertoire = setlist.kind.value == "repertoire" %}
 {{ back_link("/g/" ~ ctx.group.slug ~ "/setlists/" ~ setlist.id, setlist.name) }}
 {% set base_url = "/g/" ~ ctx.group.slug ~ "/setlists/" ~ setlist.id %}
-<form method="post" action="{{ base_url }}/edit" id="setlist-form" data-setlist-edit{% if is_repertoire %} data-unique-pieces{% endif %}>
+<form method="post" action="{{ base_url }}/edit" id="setlist-form" data-nw-no-retry data-setlist-edit{% if is_repertoire %} data-unique-pieces{% endif %}{% if unsaved %} data-unsaved{% endif %}>
   {% include "_csrf.html" %}
   <input type="hidden" name="entries" value="1">
+  {# Tells the server which save this page was made from, so it notices one in between (#1083) #}
+  <input type="hidden" name="version" value="{{ version }}">
   {% if is_repertoire %}<input type="hidden" name="kind" value="repertoire">{% endif %}
 
   <div class="nw-page-head nw-edit-head">
@@ -29,41 +33,47 @@
     </div>
   </div>
   <p class="nw-unsaved" data-unsaved-hint hidden role="status"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("Ungespeicherte Änderungen") }}</p>
-  {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }} {{ _("Nichts wurde gespeichert.") }}</p>{% endif %}
+  {% if conflict %}<p class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Jemand hat inzwischen gespeichert. Deine Änderungen stehen noch hier, sind aber nicht gespeichert. „Speichern“ ersetzt den anderen Stand.") }} <a class="alert-link" href="{{ base_url }}" target="_blank" rel="noopener">{{ _("Anderen Stand ansehen") }}</a></p>
+  {% else %}{% for field, message in errors.items() %}{{ refusals({field: message ~ " " ~ _("Nichts wurde gespeichert.")}) }}{% endfor %}{% endif %}
 
   <fieldset class="nw-card">
     <legend>{{ _("Mappe") if is_repertoire else _("Auftritt") }}</legend>
     <div class="row g-3">
       <div class="col-12">
         <label class="form-label" for="name">{{ _("Name") }}</label>
-        <input class="form-control" id="name" name="name" value="{{ setlist.name }}" required>
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ values.name }}" required>
+        {{ field_error(errors, "name") }}
       </div>
       {% if is_repertoire %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="sort_mode">{{ _("Sortierung") }}</label>
-        <select class="form-select" id="sort_mode" name="sort_mode" aria-describedby="sort-mode-hint">
+        <select {{ field_attrs(errors, "sort_mode", "form-select", help="sort-mode-hint") }} id="sort_mode" name="sort_mode">
           {% for mode, label in SETLIST_SORT_LABELS.items() %}
-          <option value="{{ mode.value }}" {{ "selected" if setlist.sort_mode == mode }}>{{ label }}</option>
+          <option value="{{ mode.value }}" {{ "selected" if values.sort_mode == mode }}>{{ label }}</option>
           {% endfor %}
         </select>
+        {{ field_error(errors, "sort_mode") }}
         <div class="form-text" id="sort-mode-hint">{{ _("Bei „Alphabetisch“ werden die Stücke beim Speichern je Kategorie nach Titel sortiert. Die Kategorien selbst lassen sich verschieben.") }}</div>
       </div>
       {% else %}
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="event_date">{{ _("Datum") }}</label>
-        <input class="form-control" id="event_date" name="event_date" type="date" value="{{ setlist.event_date or '' }}">
+        <input {{ field_attrs(errors, "event_date") }} id="event_date" name="event_date" type="date" value="{{ values.event_date or '' }}">
+        {{ field_error(errors, "event_date") }}
       </div>
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="location">{{ _("Ort") }}</label>
-        <input class="form-control" id="location" name="location" value="{{ setlist.location or '' }}">
+        <input {{ field_attrs(errors, "location") }} id="location" name="location" value="{{ values.location or '' }}">
+        {{ field_error(errors, "location") }}
       </div>
       <div class="col-12 col-md-6 col-lg-4">
         <label class="form-label" for="type_id">{{ _("Typ") }}</label>
-        <select class="form-select" id="type_id" name="type_id">
+        <select {{ field_attrs(errors, "type_id", "form-select") }} id="type_id" name="type_id">
           {% for type in types %}
-          <option value="{{ type.id }}" {{ "selected" if setlist.type_id == type.id }}>{{ type.name }}</option>
+          <option value="{{ type.id }}" {{ "selected" if values.type and values.type.id == type.id }}>{{ type.name }}</option>
           {% endfor %}
         </select>
+        {{ field_error(errors, "type_id") }}
       </div>
       {% endif %}
     </div>
@@ -78,7 +88,7 @@
     <ul class="nw-list nw-entries" data-edit-entries>
       {% for row in rows %}
       {% if row.kind.value == "heading" %}
-      {% set text = row.text %}{% include "setlists/_edit_heading.html" %}
+      {% set text = row.text %}{% set place = loop.index0 %}{% include "setlists/_edit_heading.html" %}
       {% else %}
       {% set score_set_id = row.score_set_id %}{% set title = row.title %}{% set subtitle = (row.composer or "") ~ ((" · " ~ row.duration_seconds|duration) if row.duration_seconds else "") %}
       {% include "setlists/_edit_piece.html" %}

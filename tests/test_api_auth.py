@@ -2,6 +2,7 @@
 """Tests for the Bearer token login of the API: token checks, admin flag and admission."""
 
 import logging
+import threading
 import uuid
 from collections.abc import Iterator
 
@@ -9,12 +10,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from joserfc.jwk import RSAKey
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from tests.api_helpers import FakeIdp, anonymous, api_member, bearer, use_fake_idp
 from tests.factories import make_group
 from tests.helpers import log_in
+from tests.race_helpers import wait_for_locks
+from tutti.auth.oidc import apply_claims
 from tutti.config import Settings
 from tutti.db import get_db
 from tutti.main import create_app
@@ -161,6 +164,59 @@ def test_app_admin_reaches_a_group_without_membership(
     token = idp.token(groups=["tutti-admins"])
 
     assert client.get("/api/v1/g/fremd/ping", headers=bearer(token)).status_code == 200
+
+
+def test_a_token_without_the_groups_decides_for_its_request_only(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """The client of an assistant without the groups takes the right away nowhere else (#1081)."""
+    make_group(db_session, "fremd")
+    user = User(oidc_subject="sub-api-user", display_name="Api User", is_admin=True)
+    db_session.add(user)
+    db_session.commit()
+
+    refused = client.get("/api/v1/g/fremd/ping", headers=bearer(idp.token(groups=None)))
+    # A rollback in the middle of a request must not bring the stored flag back
+    db_session.rollback()
+    db_session.expire_all()
+    still = user.is_admin
+    opened = client.get("/api/v1/g/fremd/ping", headers=bearer(idp.token(groups=["tutti-admins"])))
+
+    assert (refused.status_code, still, opened.status_code) == (404, False, 200)
+    stored = select(User.id).where(User.is_admin.is_(True))
+    assert db_session.scalars(stored).all() == [user.id]
+
+
+@pytest.mark.parametrize("groups", [[], ["tutti-beispielstadt"], "tutti-beispielstadt"])
+@pytest.mark.parametrize("source", ["token", "userinfo"])
+def test_a_token_that_names_other_groups_ends_the_stored_right(
+    client: TestClient, idp: FakeIdp, db_session: Session, groups: object, source: str
+) -> None:
+    """Whoever left the admin group and only uses the app loses the right everywhere."""
+    user = User(oidc_subject="sub-api-user", display_name="Api User", is_admin=True)
+    db_session.add(user)
+    db_session.commit()
+    token = idp.token(groups=groups if source == "token" else None)
+    if source == "userinfo":
+        idp.userinfo[token] = {"sub": "sub-api-user", "groups": groups}
+
+    assert client.get("/api/v1/ping", headers=bearer(token)).status_code == 200
+
+    db_session.expire_all()
+    assert db_session.scalar(select(User.stored_admin)) is False
+
+
+def test_a_token_never_stores_the_right(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """It opens every group for its own request, the browser waits for the next login."""
+    make_group(db_session, "fremd")
+    token = idp.token(groups=["tutti-admins"])
+
+    assert client.get("/api/v1/g/fremd/ping", headers=bearer(token)).status_code == 200
+
+    db_session.expire_all()
+    assert db_session.scalar(select(User.stored_admin)) is False
 
 
 def test_user_without_admin_group_is_no_member_of_a_foreign_group(
@@ -483,3 +539,128 @@ def test_api_accepts_tokens_of_the_separate_api_issuer(
     assert described["discovery_url"] == (
         "https://auth.example.org/application/o/tutti-app/.well-known/openid-configuration"
     )
+
+
+# --- missing claims and parallel first requests (#1043)
+
+
+def _known_user(db: Session, subject: str = "sub-api-user") -> User:
+    """Stores a user with address and name from an earlier login.
+
+    :param db: Database session.
+    :param subject: Subject of the identity.
+    :return: The user, committed.
+    """
+    user = User(
+        oidc_subject=subject, email="ada@example.org", email_claim="email", display_name="Ada"
+    )
+    db.add(user)
+    db.commit()
+    return user
+
+
+@pytest.mark.parametrize("outage", ["down", "refused", "foreign"])
+def test_a_token_without_email_and_name_keeps_the_stored_ones(
+    client: TestClient, idp: FakeIdp, db_session: Session, outage: str
+) -> None:
+    """Without a userinfo answer nobody said that address and name are gone.
+
+    :param outage: Why userinfo says nothing about this person.
+    """
+    user = _known_user(db_session)
+    client.get("/api/v1/ping", headers=bearer(idp.token(sub="warm-up")))  # loads the keys
+    token = idp.token(email=None, name=None)
+    if outage == "down":
+        idp.down = True
+    elif outage == "foreign":
+        idp.userinfo[token] = {"sub": "someone-else", "email": "eve@example.org", "name": "Eve"}
+
+    response = client.get("/api/v1/ping", headers=bearer(token))
+
+    assert response.status_code == 200
+    db_session.refresh(user)
+    assert (user.email, user.email_claim, user.display_name) == ("ada@example.org", "email", "Ada")
+
+
+def test_entra_token_without_email_and_name_keeps_the_stored_ones(
+    entra_client: TestClient, entra_idp: FakeIdp, db_session: Session
+) -> None:
+    """Entra is never asked for more, a lean token must not empty the profile on every call."""
+    user = _known_user(db_session, ENTRA_OID)
+    token = entra_idp.token(oid=ENTRA_OID, roles=[], email=None, name=None)
+
+    assert entra_client.get("/api/v1/ping", headers=bearer(token)).status_code == 200
+
+    db_session.refresh(user)
+    assert (user.email, user.display_name) == ("ada@example.org", "Ada")
+
+
+def test_a_token_with_email_but_no_name_keeps_the_name(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """The new address counts, the name does not become the address."""
+    user = _known_user(db_session)
+
+    client.get("/api/v1/ping", headers=bearer(idp.token(email="neu@example.org", name=None)))
+
+    db_session.refresh(user)
+    assert (user.email, user.display_name) == ("neu@example.org", "Ada")
+
+
+def test_a_name_that_was_only_the_address_follows_the_new_address(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """A provider that never sends a name: the stand-in changes with the address."""
+    user = _known_user(db_session)
+    user.display_name = "ada@example.org"
+    db_session.commit()
+
+    client.get("/api/v1/ping", headers=bearer(idp.token(email="neu@example.org", name=None)))
+
+    db_session.refresh(user)
+    assert user.display_name == "neu@example.org"
+
+
+def test_userinfo_without_an_address_clears_the_stored_one(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """The provider was asked and knows no address: then it is gone."""
+    user = _known_user(db_session)
+    token = idp.token(email=None, name=None)
+    idp.userinfo[token] = {"sub": "sub-api-user", "name": "Ada Neu"}
+
+    client.get("/api/v1/ping", headers=bearer(token))
+
+    db_session.refresh(user)
+    assert (user.email, user.email_claim, user.display_name) == (None, None, "Ada Neu")
+
+
+def test_parallel_first_requests_create_one_user(
+    migrated_engine: Engine, settings: Settings
+) -> None:
+    """The second request waits for the first one and then uses its user."""
+    factory = sessionmaker(bind=migrated_engine, expire_on_commit=False)
+    claims = {"sub": "wettlauf-anmeldung", "name": "Ada", "email": "ada@example.org", "groups": []}
+    ids: list[uuid.UUID] = []
+
+    def second_request() -> None:
+        """Signs the same person in while the first request has not committed yet."""
+        with factory() as late:
+            user = apply_claims(late, claims, settings)
+            late.commit()
+            ids.append(user.id)
+
+    try:
+        with factory() as first:
+            ids.append(apply_claims(first, claims, settings).id)
+            thread = threading.Thread(target=second_request)
+            thread.start()
+            wait_for_locks(factory, thread)  # waits for the unique subject
+            first.commit()
+        thread.join(timeout=15)
+        assert len(ids) == 2 and ids[0] == ids[1]
+    finally:
+        with factory() as cleanup:
+            for user in cleanup.scalars(select(User).where(User.oidc_subject == claims["sub"])):
+                cleanup.delete(user)
+            cleanup.commit()

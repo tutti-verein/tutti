@@ -15,6 +15,7 @@
 <ul class="nw-list">
   {% for group in groups %}<li class="nw-row"><a class="nw-grow" href="/g/{{ group.slug }}"><strong>{{ group.name }}</strong></a></li>{% else %}<li class="nw-row">{{ _("Keine Gruppen.") }}</li>{% endfor %}
 </ul>
+{% include "_leading_groups.html" %}
 <h2 class="nw-section">{{ _("Verbrauch") }}</h2>
 {% include "_usage.html" %}
 <h2 class="nw-section">{{ _("Statistik") }}</h2>
@@ -26,7 +27,7 @@
   <thead><tr><th scope="col">{{ _("Tag") }}</th><th scope="col">{{ _("Speicher (GB)") }}</th><th scope="col">{{ _("Mitglieder") }}</th><th scope="col">{{ _("Gruppen") }}</th><th scope="col">{{ _("Importseiten") }}</th></tr></thead>
   <tbody>
     {% for day, storage in history.get("quota_storage", [])[-14:] %}
-    <tr><td>{{ day.strftime("%d.%m.") }}</td><td>{{ (storage / 1073741824) | round(2) }}</td>
+    <tr><td>{{ day|day_month }}</td><td>{{ format_number(storage / 1073741824, 2) }}</td>
       <td>{{ (history.get("quota_members", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td>
       <td>{{ (history.get("quota_groups", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td>
       <td>{{ (history.get("quota_import_pages", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td></tr>

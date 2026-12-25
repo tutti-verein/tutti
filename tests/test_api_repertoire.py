@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_setlist, make_user
 from tutti.config import Settings
 from tutti.models import Group, Role, ScoreSet, User
@@ -170,13 +170,12 @@ def test_update_without_sort_mode_keeps_alphabetical(
 ) -> None:
     """A PUT that leaves out the sort mode keeps `alphabetical` and sorts the new entries."""
     headers = auth(idp, editor)
-    folder_id = client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=headers).json()[
-        "id"
-    ]
+    folder = client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=headers).json()
     body = folder_body(pieces, entries=[piece(pieces["Zephyr-Marsch"]), piece(pieces["Menuett"])])
     del body["sort_mode"]
+    body["version"] = folder["version"]
 
-    response = client.put(f"{BASE}/setlists/{folder_id}", json=body, headers=headers)
+    response = client.put(f"{BASE}/setlists/{folder['id']}", json=body, headers=headers)
 
     assert response.status_code == 200
     assert response.json()["sort_mode"] == "alphabetical"
@@ -188,14 +187,14 @@ def test_update_to_manual_keeps_the_sent_order(
 ) -> None:
     """Switching a folder to `manual` stores the entries in the order sent."""
     headers = auth(idp, editor)
-    folder_id = client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=headers).json()[
-        "id"
-    ]
+    folder = client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=headers).json()
     entries = [piece(pieces["Zephyr-Marsch"]), piece(pieces["Menuett"]), heading("Ende")]
 
+    body = folder_body(pieces, sort_mode="manual", entries=entries)
+
     response = client.put(
-        f"{BASE}/setlists/{folder_id}",
-        json=folder_body(pieces, sort_mode="manual", entries=entries),
+        f"{BASE}/setlists/{folder['id']}",
+        json={**body, "version": folder["version"]},
         headers=headers,
     )
 
@@ -226,7 +225,12 @@ def test_folder_cannot_become_a_concert(
 
     response = client.put(
         f"{BASE}/setlists/{created['id']}",
-        json={"name": "Umbenannt", "kind": "event", "entries": []},
+        json={
+            "name": "Umbenannt",
+            "kind": "event",
+            "entries": [],
+            "version": created["version"],
+        },
         headers=headers,
     )
 
@@ -246,7 +250,11 @@ def test_concert_cannot_become_a_folder(
 
     response = client.put(
         f"{BASE}/setlists/{concert.id}",
-        json={"name": "Mappe", "kind": "repertoire"},
+        json={
+            "name": "Mappe",
+            "kind": "repertoire",
+            **seen(client, f"{BASE}/setlists/{concert.id}", headers),
+        },
         headers=headers,
     )
 
@@ -259,14 +267,14 @@ def test_concert_cannot_become_a_folder(
 def test_score_set_twice_in_a_folder_is_refused(
     client: TestClient, idp: FakeIdp, pieces: dict[str, ScoreSet], editor: User
 ) -> None:
-    """The same score set twice in one folder gives 400 and leaves no folder behind."""
+    """The same score set twice in one folder gives 422 and leaves no folder behind."""
     headers = auth(idp, editor)
     body = folder_body(pieces, entries=[piece(pieces["Menuett"]), piece(pieces["Menuett"])])
 
     response = client.post(f"{BASE}/setlists", json=body, headers=headers)
 
-    assert response.status_code == 400
-    assert client.get(f"{BASE}/setlists", headers=headers).json() == []
+    assert response.status_code == 422
+    assert client.get(f"{BASE}/setlists", headers=headers).json()["items"] == []
 
 
 def test_folder_cannot_be_marked_as_played(
@@ -299,8 +307,10 @@ def test_list_filters_by_kind_and_shows_the_sort_mode(
     make_setlist(db_session, group, "Frühjahrskonzert")
     client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=headers)
 
-    folders = client.get(f"{BASE}/setlists", params={"kind": "repertoire"}, headers=headers).json()
-    everything = client.get(f"{BASE}/setlists", headers=headers).json()
+    folders = client.get(f"{BASE}/setlists", params={"kind": "repertoire"}, headers=headers).json()[
+        "items"
+    ]
+    everything = client.get(f"{BASE}/setlists", headers=headers).json()["items"]
 
     assert [s["name"] for s in folders] == ["Sommermappe"]
     assert sorted(s["name"] for s in everything) == ["Frühjahrskonzert", "Sommermappe"]
@@ -322,5 +332,5 @@ def test_member_reads_folders_but_cannot_create_one(
     created = client.post(f"{BASE}/setlists", json=folder_body(pieces), headers=auth(idp, member))
 
     assert listing.status_code == 200
-    assert len(listing.json()) == 1
+    assert len(listing.json()["items"]) == 1
     assert created.status_code == 403

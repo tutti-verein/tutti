@@ -13,13 +13,12 @@ database does), as for the migrations.
 """
 
 import logging
-import threading
-from collections.abc import Callable
 from datetime import date
 
 from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.orm import Session
 
+from tutti.background import BackgroundWorker
 from tutti.clock import now as local_now
 from tutti.clock import today
 from tutti.config import Settings
@@ -177,31 +176,34 @@ def prepare_demo(engine: Engine, settings: Settings) -> None:
             connection.commit()
 
 
-def start_reset_worker(engine: Engine, settings: Settings) -> Callable[[], None]:
-    """Starts a thread that resets the demo once a day in the reset hour.
+class ResetWorker(BackgroundWorker):
+    """Resets the demo once a day in the reset hour."""
 
-    :param engine: Engine of the database.
-    :param settings: Settings with ``DEMO_RESET_HOUR``.
-    :return: Function that stops the thread.
-    """
-    stop = threading.Event()
+    name = "demo-reset"
 
-    def run() -> None:
-        """Checks the clock until stopped; a failed reset is logged and tried again."""
-        while not stop.is_set():
-            now = local_now()
-            if now.hour == settings.demo_reset_hour:
-                try:
-                    reset_demo(engine, settings, now.date())
-                except Exception:
-                    logger.exception("Demo reset failed")
-            stop.wait(CHECK_INTERVAL_SECONDS)
+    def __init__(self, engine: Engine, settings: Settings) -> None:
+        """Prepares the worker; ``start`` begins the loop.
 
-    thread = threading.Thread(target=run, name="demo-reset", daemon=True)
-    thread.start()
+        :param engine: Engine of the database.
+        :param settings: Settings with ``DEMO_RESET_HOUR``.
+        """
+        super().__init__()
+        self.engine = engine
+        self.settings = settings
 
-    def stop_worker() -> None:
-        """Stops the thread."""
-        stop.set()
+    def pause_seconds(self) -> float:
+        """Waits ``CHECK_INTERVAL_SECONDS`` before looking at the clock again.
 
-    return stop_worker
+        :return: Seconds.
+        """
+        return CHECK_INTERVAL_SECONDS
+
+    def run_round(self) -> bool:
+        """Resets the demo when it is time; a failed reset is tried again after the pause.
+
+        :return: ``False``, the next look at the clock comes after the pause.
+        """
+        now = local_now()
+        if now.hour == self.settings.demo_reset_hour:
+            reset_demo(self.engine, self.settings, now.date())
+        return False

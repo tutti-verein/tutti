@@ -13,10 +13,12 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
+from tutti.models import CommitteeTaskStatus, ItemOutcome
 from tutti.modules.ausschuss.access import CONFIDENTIAL
 from tutti.modules.ausschuss.appointments_api import (
     BlockAppointmentOut,
@@ -40,17 +42,17 @@ from tutti.modules.ausschuss.visibility import item_counts
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-class CommitteeOverviewItemOut(BaseModel):
+class CommitteeOverviewItemOut(ResponseModel):
     """An item of the agenda of the next meeting."""
 
     id: uuid.UUID
     number: int = Field(description="Number among the items the caller sees, from 1")
     title: str
     confidential: bool
-    outcome: str = Field(description="`open`, `done` or `deferred`")
+    outcome: ItemOutcome = Field(description="`open`, `done` or `deferred`")
 
 
-class CommitteeOverviewSectionOut(BaseModel):
+class CommitteeOverviewSectionOut(ResponseModel):
     """A rubric of the next meeting with the items the caller sees."""
 
     id: uuid.UUID
@@ -59,7 +61,7 @@ class CommitteeOverviewSectionOut(BaseModel):
     items: list[CommitteeOverviewItemOut]
 
 
-class CommitteeNextMeetingOut(BaseModel):
+class CommitteeNextMeetingOut(ResponseModel):
     """The next meeting with its agenda."""
 
     meeting: CommitteeMeetingSummaryOut
@@ -68,7 +70,7 @@ class CommitteeNextMeetingOut(BaseModel):
     )
 
 
-class CommitteeOverdueTaskOut(BaseModel):
+class CommitteeOverdueTaskOut(ResponseModel):
     """A task of the committee past its due day."""
 
     id: uuid.UUID
@@ -76,11 +78,11 @@ class CommitteeOverdueTaskOut(BaseModel):
     due_on: date
     meeting_id: uuid.UUID
     meeting_day: date = Field(description="Day of the meeting it came out of")
-    status: str = Field(description="`open` or `in_progress`")
+    status: CommitteeTaskStatus = Field(description="`open` or `in_progress`")
     assignees: list[str] = Field(description="Names of the people responsible")
 
 
-class CommitteeClosedMinutesOut(BaseModel):
+class CommitteeClosedMinutesOut(ResponseModel):
     """The latest closed minutes."""
 
     meeting: CommitteeMeetingSummaryOut
@@ -88,7 +90,7 @@ class CommitteeClosedMinutesOut(BaseModel):
     tasks: int = Field(description="Tasks the caller sees")
 
 
-class CommitteeOverviewOut(BaseModel):
+class CommitteeOverviewOut(ResponseModel):
     """The start page of the committee."""
 
     next_meeting: CommitteeNextMeetingOut | None = Field(

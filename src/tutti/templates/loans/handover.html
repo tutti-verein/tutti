@@ -5,8 +5,10 @@
    row, in order; ``quantity`` is a field for a loan of several units of a stock (#483), hidden and empty (all)
    otherwise. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% from "_condition.html" import condition_select %}
+{% from "_day_field.html" import day_field %}
 {% block content %}
 {% set slug = ctx.group.slug %}
 {{ back_link("/g/" ~ slug ~ "/loans", _("Ausleihe")) }}
@@ -16,9 +18,9 @@
     <p>{{ _("%(slip)s vom %(date)s", slip=kind.slip_title, date=loan.issued_on|date_de) }} · {{ loan.recipient_name|recipient }}</p>
   </div>
 </div>
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{{ refusals(field_errors) }}
 
-<form method="post" class="nw-form" action="/g/{{ slug }}/loans/{{ loan.id }}/handover">
+<form method="post" class="nw-form" action="/g/{{ slug }}/loans/{{ loan.id }}/handover" data-nw-no-retry>
   {% include "_csrf.html" %}
 
   {% if rows %}
@@ -61,12 +63,12 @@
   <div class="nw-card">
     <div class="row g-3">
       <div class="col-12 col-md-6">
-        <label class="form-label" for="returned_on">{{ _("Zurück am") }}</label>
-        <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
+        {{ day_field("returned_on", _("Zurück am"), values.get("returned_on", ""), field_errors) }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
-        <textarea class="form-control" id="note" name="note" rows="3" maxlength="2000">{{ values.get('note', '') }}</textarea>
+        <textarea {{ field_attrs(field_errors, "note") }} id="note" name="note" rows="3" maxlength="2000">{{ values.get('note', '') }}</textarea>
+        {{ field_error(field_errors, "note") }}
       </div>
     </div>
   </div>

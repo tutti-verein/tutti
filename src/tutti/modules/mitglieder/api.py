@@ -8,18 +8,18 @@ registry), a group with the module off answers 404.
 """
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
 
 router = APIRouter(prefix="/api/v1/g/{slug}/register", tags=["register"])
 
 
-class RegisterInfoOut(BaseModel):
+class RegisterInfoOut(ResponseModel):
     """What a client learns about the member records of a group."""
 
     module: str = Field(description="Key of the module, always `mitglieder`")
-    enabled: bool = Field(description="Always `true`: a group with the module off answers 404")
     scope: str = Field(
         description="Whose records these are: always `account`, every group of the club with "
         "the module on shows the same card index"
@@ -33,4 +33,4 @@ def register_info(ctx: ApiGroupAccess) -> RegisterInfoOut:
     :param ctx: Group context from the token; the registry has checked switch and permission.
     :return: The module key and the scope of the card index.
     """
-    return RegisterInfoOut(module="mitglieder", enabled=True, scope="account")
+    return RegisterInfoOut(module="mitglieder", scope="account")

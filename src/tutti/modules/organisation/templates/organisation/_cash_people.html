@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Who is responsible for a cash register or counted it (#698): selections of members and further names in free text.
+   ``chosen`` are memberships, ``members`` the choices of ``cash.people_choices``,
+   ``errors`` the refused fields of the page (``people`` is the message for these). #}
+{% from "_field_error.html" import field_attrs, field_error %}
+{% macro people_fields(chosen, names, members, errors, legend, hint) %}
+<fieldset class="nw-card">
+  <legend>{{ legend }}</legend>
+  <div class="row g-3">
+    {% for member in chosen %}
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="person-{{ loop.index }}">{{ _("%(number)s. Person", number=loop.index) }}</label>
+      <select {{ field_attrs(errors, "people", "form-select") }} id="person-{{ loop.index }}" name="person">
+        <option value="">{{ _("– niemand –") }}</option>
+        {% for id, name in members %}<option value="{{ id }}"{% if id|string == member %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div class="col-12">
+      <label class="form-label" for="names">{{ _("Weitere Namen") }}</label>
+      <input {{ field_attrs(errors, "people", help="names-hint") }} id="names" name="names" value="{{ names }}" maxlength="1000">
+      {{ field_error(errors, "people") }}
+      <small class="form-text" id="names-hint">{{ hint }}</small>
+    </div>
+  </div>
+</fieldset>
+{% endmacro %}

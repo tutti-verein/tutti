@@ -6,6 +6,7 @@
    meeting is read from its snapshot (``view.document``). Items flagged confidential are not in ``view`` for a reader
    without the right. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Protokoll") ~ ": " ~ meeting.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_meeting_badge.html" import badge, imported_badge %}
 {% from "ausschuss/_appointments.html" import section_blocks with context %}
@@ -101,7 +102,8 @@
 <section class="nw-section">
   <h2>{{ _("Tagesordnung") }}</h2>
   {% for section in doc.sections %}
-  {% if section["items"] or section["blocks"] %}
+  {# Closed minutes hold no birthdays (#1112): a section with nothing else is left out #}
+  {% if section["items"] or section["blocks"] and (section["blocks"] != ["birthdays"] or view.blocks.birthdays) %}
   <h3 class="fs-5 mt-3">{{ section.name }}</h3>
   {% if section["blocks"] %}{{ section_blocks(section["blocks"], view.blocks, minutes_url) }}{% endif %}
   {% for item in section["items"] %}

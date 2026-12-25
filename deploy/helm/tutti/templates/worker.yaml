@@ -1,8 +1,8 @@
 {{- /*
 SPDX-License-Identifier: AGPL-3.0-or-later
-Import worker: processes the queue of the import assistant (python -m tutti.worker). Several pods
-share the queue safely (FOR UPDATE SKIP LOCKED). It serves no HTTP; the liveness check reads the
-heartbeat file the loop touches after every round.
+Worker: processes imports and large folders, sends reminders and mails and follows the card index
+(python -m tutti.worker). Several pods share the queues safely (FOR UPDATE SKIP LOCKED). It serves
+no HTTP; the liveness check reads the heartbeat file the loop touches after every round.
 */ -}}
 {{- if .Values.worker.enabled }}
 {{- include "tutti.validate" . }}
@@ -33,7 +33,7 @@ spec:
       serviceAccountName: {{ include "tutti.serviceAccountName" . }}
       # The app never calls the Kubernetes API, so the pod gets no token
       automountServiceAccountToken: false
-      # Time between SIGTERM and SIGKILL; the worker itself waits about 10 s for a running job
+      # Time between SIGTERM and SIGKILL; the worker itself waits up to 25 s for a running job
       terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -52,7 +52,8 @@ spec:
             {{- include "tutti.env" (dict "root" . "importWorker" true) | nindent 12 }}
           envFrom:
             {{- include "tutti.envFrom" . | nindent 12 }}
-          # The heartbeat counts as stale after ten minutes (tutti.worker.HEARTBEAT_MAX_AGE_SECONDS)
+          # The heartbeat stops when a thread is stuck and counts as stale after three minutes
+          # (tutti.worker.HEARTBEAT_MAX_AGE_SECONDS)
           livenessProbe:
             exec:
               command: ["python", "-m", "tutti.worker", "--check"]

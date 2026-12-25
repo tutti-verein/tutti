@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from markupsafe import Markup, escape
 
+from tutti import i18n
 from tutti.clock import today
 from tutti.i18n import N_, _
 
@@ -386,18 +387,20 @@ def combine_charts(
 
 
 def format_number(value: Decimal | int | float, unit: str = "", cents: bool = False) -> str:
-    """Writes a value the German way.
+    """Writes a figure of the statistics the way the language of the page does.
 
     :param value: The value.
-    :param unit: ``"€"`` adds the unit after a space.
+    :param unit: ``"€"`` writes an amount, another unit follows after a space.
     :param cents: ``True`` writes two decimals (amounts in tables).
-    :return: ``1.234,50 €``, ``1.235 €`` or ``12``.
+    :return: ``1.234,50 €``, ``1.235 €`` or ``12``, in English ``€1,234.50`` and ``€1,235``.
     """
     # Half up like the figures (inventar.stats._euros), not to the even number like round()
     exact = Decimal(str(value)) if isinstance(value, float) else Decimal(value)
+    digits = 2 if cents else 0
     rounded = exact.quantize(Decimal("0.01") if cents else Decimal(1), rounding=ROUND_HALF_UP)
-    text = f"{rounded:,.2f}" if cents else f"{int(rounded):,}"
-    text = text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    if unit == "€":
+        return i18n.format_money_grouped(rounded, digits)
+    text = i18n.format_number(rounded, digits)
     return f"{text} {unit}" if unit else text
 
 
@@ -405,11 +408,11 @@ def tick_label(value: float) -> str:
     """Writes a value on the axis, short enough for the left margin.
 
     :param value: The value of a grid line.
-    :return: ``1.500``, ``250.000`` or from a million on ``1,5 Mio.``.
+    :return: ``1.500``, ``250.000`` or from a million on ``1,5 Mio.`` (``1.5 M`` in English).
     """
     if value >= 1_000_000:
-        millions = f"{value / 1_000_000:.1f}".rstrip("0").rstrip(".").replace(".", ",")
-        return f"{millions} Mio."
+        millions = i18n.format_number(Decimal(f"{value / 1_000_000:.1f}").normalize())
+        return _("%(number)s Mio.") % {"number": millions}
     return format_number(value)
 
 

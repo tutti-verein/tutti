@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import N_, SUPPORTED, _, gettext, translations
 from tutti.models import (
@@ -160,7 +161,10 @@ def _checked_name(db: Session, group: Group, name: str | None, own_id: uuid.UUID
         statement = statement.where(CommitteeRubric.id != own_id)
     taken = db.scalar(statement)
     if taken:
-        raise CommitteeError(_("Es gibt schon eine Rubrik mit diesem Namen."), "name")
+        raise coded(
+            CommitteeError(_("Es gibt schon eine Rubrik mit diesem Namen."), "name"),
+            "already_exists",
+        )
     return clean
 
 
@@ -286,11 +290,14 @@ def delete_rubric(db: Session, rubric: CommitteeRubric) -> None:
     :raises CommitteeError: when a meeting section or a template still uses it; archive it then.
     """
     if rubric_row(db, rubric).in_use:
-        raise CommitteeError(
-            _(
-                "Die Rubrik wird in Sitzungen oder Vorlagen verwendet und kann nur "
-                "archiviert werden."
-            )
+        raise coded(
+            CommitteeError(
+                _(
+                    "Die Rubrik wird in Sitzungen oder Vorlagen verwendet und kann nur "
+                    "archiviert werden."
+                )
+            ),
+            "in_use",
         )
     record_event(
         db,

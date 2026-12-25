@@ -8,13 +8,14 @@ copy a meeting made from it, ``quorum`` is the live count of members and people 
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.models import CommitteeMeeting, Majority, QuorumMode, SignatureRole
 from tutti.modules.ausschuss.quorum import MAX_DENOMINATOR, MAX_SIGNATURE_LINES, Quorum, Rules
 
 
-class CommitteeQuorumOut(BaseModel):
+class CommitteeQuorumOut(ResponseModel):
     """Whether the committee is quorate in a meeting."""
 
     mode: QuorumMode = Field(
@@ -33,7 +34,7 @@ class CommitteeQuorumOut(BaseModel):
     met: bool = Field(description="`true` when `present` reaches `required`")
 
 
-class CommitteeRulesOut(BaseModel):
+class CommitteeRulesOut(ResponseModel):
     """The rules of procedure of a template or a meeting."""
 
     quorum_mode: QuorumMode = Field(description="`share` or `any` (every meeting is quorate)")
@@ -53,25 +54,31 @@ class CommitteeRulesOut(BaseModel):
     )
 
 
-class CommitteeRulesInput(BaseModel):
+class CommitteeRulesInput(RequestModel):
     """Rules of procedure; what is left out stays as it is (a new template: the default)."""
 
-    quorum_mode: QuorumMode | None = Field(
+    quorum_mode: Omittable[QuorumMode] = Field(
         None, description="Default `share`, for a general meeting `any`"
     )
-    quorum_numerator: int | None = Field(None, ge=1, le=MAX_DENOMINATOR, description="Default 1")
-    quorum_denominator: int | None = Field(
+    quorum_numerator: Omittable[int] = Field(
+        None, ge=1, le=MAX_DENOMINATOR, description="Default 1"
+    )
+    quorum_denominator: Omittable[int] = Field(
         None, ge=1, le=MAX_DENOMINATOR, description="Default 2; the share may not exceed 1"
     )
-    online_counts: bool | None = Field(None, description="Default `true`")
-    default_majority: Majority | None = Field(None, description="Default `simple`")
-    casting_vote: bool | None = Field(None, description="Default `false`")
-    chair_from_offices: bool | None = Field(None, description="Default `false`")
-    signature_lines: list[SignatureRole] | None = Field(
+    online_counts: Omittable[bool] = Field(None, description="Default `true`")
+    default_majority: Omittable[Majority] = Field(None, description="Default `simple`")
+    casting_vote: Omittable[bool] = Field(None, description="Default `false`")
+    chair_from_offices: Omittable[bool] = Field(None, description="Default `false`")
+    signature_lines: Omittable[list[SignatureRole]] = Field(
         None,
         max_length=MAX_SIGNATURE_LINES,
         description="Default `[chair, minutes]`; each role counts once",
     )
+
+
+# Where a request that carries the rules in ``rules`` has the fields the services refuse
+RULES_NAMES = {name: f"rules.{name}" for name in CommitteeRulesInput.model_fields}
 
 
 def quorum_out(quorum: Quorum) -> CommitteeQuorumOut:
@@ -121,13 +128,13 @@ def merged_rules(base: Rules, entered: CommitteeRulesInput | None) -> Rules:
 
     :param base: Rules to start from.
     :param entered: What the request sent, ``None`` when it sent none.
-    :return: The rules to write; ``null`` for a field counts as not sent.
+    :return: The rules to write; a field left out keeps its value.
     """
     if entered is None:
         return base
     sent = {
         name: (tuple(role.value for role in value) if name == "signature_lines" else value)
-        for name, value in entered.model_dump(exclude_none=True).items()
+        for name, value in entered.model_dump(exclude_unset=True).items()
     }
     return Rules(**{**vars(base), **sent})
 

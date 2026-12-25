@@ -31,6 +31,8 @@ from tests.test_mcp_committee_tools import api
 from tests.test_mcp_committee_write import september
 from tests.test_mcp_server import SUBJECT, error_text, mcp_client
 from tutti.config import Settings
+from tutti.groups.membership import remove_member
+from tutti.groups.role_admin import Actor
 from tutti.models import (
     CommitteeMeeting,
     CommitteeMeetingVersion,
@@ -384,7 +386,7 @@ def test_nobody_signs_for_another_person_with_an_account(
     # The keeper (with every right) cannot sign the line of the chair, who has an account
     refused = sign(client, maintainer, meeting, "chair", sha)
     assert refused.status_code == 403
-    assert "für dich selbst" in refused.json()["detail"]
+    assert "für dich selbst" in refused.json()["detail"]["message"]
     shown = state(client, maintainer, meeting)
     assert [(each["role"], each["can_sign"]) for each in shown["required"]] == [
         ("chair", False),
@@ -503,7 +505,7 @@ def test_a_stale_checksum_is_a_conflict_and_so_is_a_second_signature(
 
     stale = sign(client, maintainer, meeting, "minutes", "0" * 64)
     assert stale.status_code == 409
-    assert "geändert" in stale.json()["detail"]
+    assert "geändert" in stale.json()["detail"]["message"]
     assert sign(client, maintainer, meeting, "minutes", sha).status_code == 201
     # The meeting is final now: nothing waits any more
     assert sign(client, maintainer, meeting, "minutes", sha).status_code == 409
@@ -522,7 +524,7 @@ def test_a_second_signature_of_a_line_in_signing_is_a_conflict(
     again = sign(client, maintainer, meeting, "minutes", sha)
 
     assert again.status_code == 409
-    assert "schon unterschrieben" in again.json()["detail"]
+    assert "schon unterschrieben" in again.json()["detail"]["message"]
 
 
 def test_nothing_to_sign_before_closing_and_for_other_roles(
@@ -963,6 +965,67 @@ def test_a_changed_signature_shows_in_verify(
     assert (check.snapshot_matches, check.fields_match) == (True, False)
 
 
+def test_signatures_stay_valid_when_the_people_leave(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """After a change of the board the minutes of the old one must not count as changed (#1086)."""
+    keeper = membership_of(db_session, API_SUBJECT)
+    headers, chair = _limited(
+        db_session, group, idp, "sub-chair", "ausschuss.lesen", "ausschuss.eigene"
+    )
+    meeting = reviewed(db_session, group, chair=chair, keeper=keeper)
+    close(client, maintainer, meeting)
+    sha = state(client, maintainer, meeting)["snapshot_sha256"]
+    assert sign(client, headers, meeting, "chair", sha).status_code == 201
+    assert sign(client, maintainer, meeting, "minutes", sha).status_code == 201
+    name, user = chair.user.display_name, chair.user
+    user.display_name = "Heißt jetzt anders"
+    db_session.commit()
+
+    remove_member(db_session, group, chair, Actor.of(keeper.user))
+    db_session.flush()
+    db_session.delete(user)
+    db_session.commit()
+
+    path = f"{BASE}/meetings/{meeting.id}/verify"
+    shown = client.get(path, headers=maintainer).json()
+    assert shown["ok"] is True
+    # The name under the minutes is the one it was signed with
+    assert {each["role"]: each["person"] for each in shown["signatures"]}["chair"] == name
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "name = 'Jemand Anderes', membership_id = NULL",
+        "signer_name = 'Jemand Anderes'",
+        "signer_account_ref = NULL",
+        "membership_id = (SELECT id FROM memberships WHERE id <> membership_id LIMIT 1)",
+        "signed_by_id = (SELECT id FROM users WHERE id <> signed_by_id LIMIT 1)",
+    ],
+)
+def test_a_signature_of_somebody_else_shows_in_verify(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    maintainer: dict[str, str],
+    idp: FakeIdp,
+    change: str,
+) -> None:
+    keeper = membership_of(db_session, API_SUBJECT)
+    _limited(db_session, group, idp, "sub-other", "ausschuss.lesen")
+    meeting = reviewed(db_session, group, keeper=keeper, lines=["minutes"])
+    close(client, maintainer, meeting)
+    sha = state(client, maintainer, meeting)["snapshot_sha256"]
+    assert sign(client, maintainer, meeting, "minutes", sha).status_code == 201
+
+    db_session.execute(text(f"UPDATE committee_signatures SET {change}"))
+    db_session.commit()
+
+    path = f"{BASE}/meetings/{meeting.id}/verify"
+    assert client.get(path, headers=maintainer).json()["ok"] is False
+
+
 def test_the_keeper_counts_as_involved_only_while_a_device_signature_is_open(
     client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
 ) -> None:
@@ -983,3 +1046,17 @@ def test_the_keeper_counts_as_involved_only_while_a_device_signature_is_open(
     assert sign(client, maintainer, meeting, "chair", sha).status_code == 201
     db_session.expire_all()
     assert involved_user_ids(db_session, meeting) == set()
+
+
+def test_a_missing_signature_is_one_of_the_own_tasks_in_the_api(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """The shared list names it with the status ``signing`` (#1063)."""
+    chair = membership_of(db_session, API_SUBJECT)
+    meeting = reviewed(db_session, group, chair=chair, keeper="Frau Schrift")
+    assert close(client, maintainer, meeting)["status"] == "signing"
+
+    answer = client.get(f"/api/v1/g/{group.slug}/mine/tasks", headers=maintainer)
+
+    assert answer.status_code == 200, answer.text
+    assert [task["status"] for task in answer.json()["tasks"]] == ["signing"]

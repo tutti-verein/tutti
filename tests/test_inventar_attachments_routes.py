@@ -190,8 +190,8 @@ def test_api_photo_upload_returns_201_with_cover_preview_and_checksum(
     assert response.status_code == 201, response.text
     assert body["kind"] == "photo" and body["title"] == "Seitenansicht"
     assert body["is_cover"] is True
-    assert body["preview_url"] and len(body["sha256"]) == 64
-    assert body["file_url"].endswith(f"/attachments/{body['id']}/file")
+    assert body["preview_path"] and len(body["sha256"]) == 64
+    assert body["file_path"].endswith(f"/attachments/{body['id']}/file")
     stored = db_session.get(InventoryAttachment, uuid.UUID(body["id"]))
     assert stored is not None and stored.item_id == item.id
 
@@ -424,7 +424,7 @@ def test_api_preview_is_a_jpeg(client, item, keeper, api):
     """The preview of a photo is served as JPEG."""
     photo = upload(client, api, item).json()
 
-    response = client.get(photo["preview_url"], headers=api)
+    response = client.get(photo["preview_path"], headers=api)
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/jpeg")
@@ -461,7 +461,7 @@ def test_api_upload_brings_the_item_again_in_the_next_delta(client, db_session, 
     cursor = settle(client, api)
 
     photo = upload(client, api, item).json()
-    body = pull(client, api, cursor, url=f"{API}/changes")
+    body = pull(client, api, cursor, url=f"{API}/sync")
 
     assert item_ids(body) == {str(item.id)}
     assert str(quiet.id) not in item_ids(body)
@@ -576,7 +576,7 @@ def test_web_broken_file_answers_422_with_message_and_stores_nothing(client, db_
     )
 
     assert response.status_code == 422
-    assert 'id="attachment_error"' in response.text
+    assert 'id="photo_files-error"' in response.text
     assert "kaputt.jpg" in response.text
     assert stored(db_session, item) == []
 

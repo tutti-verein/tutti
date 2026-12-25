@@ -8,11 +8,13 @@ area through the API, and the rights: ``organisation.schichten`` sets up and pri
 does not, another group sees nothing. The festival comes from ``test_info_sheets``.
 """
 
+import io
 import uuid
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
@@ -31,6 +33,7 @@ from tests.test_info_sheets import (  # noqa: F401 (fixtures)
 )
 from tutti.config import Settings
 from tutti.models import (
+    AttachmentKind,
     Group,
     GroupRole,
     Membership,
@@ -38,6 +41,8 @@ from tutti.models import (
     Role,
     RolePermission,
 )
+from tutti.modules.organisation import feedback
+from tutti.modules.organisation.documents import add_document
 from tutti.modules.organisation.info_sheets import sheet_row
 from tutti.modules.organisation.print_templates import (
     INFO_SHEET,
@@ -237,6 +242,64 @@ def test_reading_alone_does_not_print_and_other_groups_see_nothing(
         client.get(f"/g/musterhausen/organisation{path}").status_code == 404
         for path in project_paths
     )
+
+
+def test_a_private_feedback_photo_never_gets_on_the_sheet(
+    db_session: Session,
+    group: Group,  # noqa: F811
+    project: PlanningProject,  # noqa: F811
+    festival: Festival,  # noqa: F811
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+) -> None:
+    """Whoever only plans shifts neither finds the photo nor prints it, not even one saved before.
+
+    A photo of the project's documents still works.
+    """
+    planner = api_member(db_session, group, Role.MEMBER)
+    only(db_session, group, planner, "organisation.lesen", "organisation.schichten")
+    author = join(db_session, group, "Autorin")
+    entry, _new = feedback.create_feedback(db_session, group, project, "Vertraulich", author.user)
+    buffer = io.BytesIO()
+    Image.new("RGB", (400, 300), (255, 0, 255)).save(buffer, "PNG")
+    private = feedback.add_feedback_photo(
+        db_session, settings, project, entry, buffer.getvalue(), "privat.png", author.user
+    )
+    public = add_document(
+        db_session, settings, project, AttachmentKind.PHOTO, buffer.getvalue(), "fest.png"
+    )
+    db_session.commit()
+    page, sheet = f"{ORG}/projects/{project.id}/info-sheet", f"{API}/projects/{project.id}"
+    headers = bearer(idp.token())
+    log_in(client, planner.user, settings)
+
+    def magenta() -> bool:
+        """Looks for the color of the test photo on the preview.
+
+        :return: ``True`` when the photo is on the front.
+        """
+        front = Image.open(io.BytesIO(client.get(f"{page}/front.png").content)).convert("RGB")
+        colors = front.getcolors(front.width * front.height) or []
+        return any(r > 240 and g < 20 and b > 240 for _count, (r, g, b) in colors)
+
+    choice = client.get(page).text
+    assert (str(public.id) in choice, str(private.id) in choice) == (True, False)
+    refused = client.put(f"{sheet}/info-sheet", json={"image_id": str(private.id)}, headers=headers)
+    assert refused.status_code == 422
+    assert not magenta()
+
+    stored = client.put(f"{sheet}/info-sheet", json={"image_id": str(public.id)}, headers=headers)
+    assert stored.json()["image_id"] == str(public.id)
+    assert magenta()
+
+    # Saved before the check existed
+    row = sheet_row(db_session, project)
+    assert row is not None
+    row.image_id = private.id
+    db_session.commit()
+    assert not magenta()
+    assert client.get(f"{sheet}/info-sheet", headers=headers).json()["image_id"] is None
 
 
 def test_own_sheet_under_my_tasks(

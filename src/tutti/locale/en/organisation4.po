@@ -403,3 +403,12 @@ msgstr "Its tasks stay in the project."
 
 msgid "Die Schicht konnte nicht geladen werden. Bitte schließe das Fenster und versuche es erneut."
 msgstr "The shift could not be loaded. Please close the window and try again."
+
+msgid "Der Termin am {day} lässt sich nicht so weit verschieben. Bitte zuerst das Jahr prüfen."
+msgstr "The date {day} cannot be moved that far. Please check the year first."
+
+msgid "„{name}“ liegt vom {day} aus gerechnet außerhalb des Kalenders. Bitte bei beiden das Jahr prüfen."
+msgstr "Counted from {day}, “{name}” is outside the calendar. Please check the year of both."
+
+msgid "„{name}“ läge dann am {day}. Bitte prüfe im bisherigen Projekt das Jahr von „{name}“ und vom Veranstaltungstag oder ersten Tag."
+msgstr "“{name}” would then be on {day}. In the previous project, please check the year of “{name}” and of the event day or first day."

@@ -1,0 +1,51 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Recurring entries (#1004; recurring_page in recurring_routes.py). Receives ``rows`` (templates by their next date),
+   ``blocked`` (why a date waits, by id), ``only_blocked`` (the others are left out), ``path`` of the page, ``base``, ``can_write`` and ``labels``. One dialog serves
+   every row (dialog-fill.js). #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_entry_macros.html" import signed, ledgers with context %}
+{% block admin_title %}{{ _("Wiederkehrende Buchungen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Wiederkehrende Buchungen") }}</h1>
+    <p>{{ _("Miete, Versicherung, Lizenzen: Am Termin entsteht ein Entwurf, den du prüfst und buchst. Von selbst wird nie gebucht.") }}</p>
+  </div>
+  {% if can_write %}<div class="nw-actions"><a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Wiederkehrende Buchung anlegen") }}</a></div>{% endif %}
+</div>
+{% if only_blocked %}<p>{{ _("Hier stehen nur die, für deren Termin kein Entwurf entstehen konnte.") }} <a href="{{ path }}">{{ _("Alle anzeigen") }}</a></p>{% endif %}
+<ul class="nw-list">
+  {% for row in rows %}
+  <li class="nw-row nw-setup-row">
+    <div class="nw-grow">
+      {% if can_write %}<a class="fw-semibold" href="{{ path }}/{{ row.id }}">{{ row.name }}</a>{% else %}<span class="nw-inline-strong">{{ row.name }}</span>{% endif %}
+      {% if row.ended %}<span class="nw-badge nw-badge-muted ms-1">{{ _("beendet") }}</span>{% elif row.paused %}<span class="nw-badge nw-badge-muted ms-1">{{ _("pausiert") }}</span>{% endif %}
+      <small class="d-block nw-muted">{{ labels.RHYTHMS[row.rhythm] }}{% if not row.ended and not row.paused %} · {{ _("nächster Termin %(day)s", day=row.next_on|date_de) }}{% endif %}{% if row.ends_on %} · {{ _("bis %(day)s", day=row.ends_on|date_de) }}{% endif %}</small>
+      <small class="d-block nw-muted">{% if not row.transfer_money_account %}{{ row.money_account.name }} · {% endif %}{{ ledgers(row) }}</small>
+      {% if row.id in blocked %}<small class="d-block"><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> {{ _("Für den %(day)s konnte kein Entwurf entstehen.", day=row.next_on|date_de) }} {{ blocked[row.id] }}</small>{% endif %}
+    </div>
+    <span class="nw-num nw-amount">{{ signed(row) }}</span>
+    {% if can_write %}
+    <div class="nw-setup-row-actions">
+      {% if not row.ended %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#recurring-skip-modal" data-action="{{ path }}/{{ row.id }}/skip" data-values="{{ {'next_on': row.next_on.isoformat()}|tojson|forceescape }}" data-texts="{{ {'name': row.name, 'day': row.next_on|date_de}|tojson|forceescape }}" aria-label="{{ _("Nächsten Termin von %(name)s auslassen", name=row.name) }}" title="{{ _("Nächsten Termin auslassen") }}"><i class="bi bi-skip-forward" aria-hidden="true"></i></button>{% endif %}
+      <a class="btn btn-outline-secondary nw-icon-btn" href="{{ path }}/{{ row.id }}" aria-label="{{ _("%(name)s bearbeiten", name=row.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#recurring-delete-modal" data-action="{{ path }}/{{ row.id }}/delete" data-texts="{{ {'name': row.name}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=row.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+    {% endif %}
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{% if only_blocked %}{{ _("Nichts wartet.") }}{% else %}{{ _("Noch keine.") }}{% endif %}{% if can_write and not only_blocked %} {{ _("Du kannst auch eine vorhandene Buchung öffnen und „Regelmäßig wiederholen“ wählen.") }}{% endif %}</span></li>
+  {% endfor %}
+</ul>
+{% if can_write and rows %}
+{% call dialog("recurring-skip-modal", _("Termin auslassen"), _("Auslassen"), fill=true) %}
+<input type="hidden" name="next_on">
+<p class="mb-0">{{ _("Für diesen Termin entsteht kein Entwurf, danach geht es wie gewohnt weiter.") }}<br><strong data-text="name"></strong>, <span data-text="day"></span></p>
+{% endcall %}
+{% call dialog("recurring-delete-modal", _("Wiederkehrende Buchung löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diese wiederkehrende Buchung wirklich löschen? Entwürfe und Buchungen, die daraus entstanden sind, bleiben.") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -3,8 +3,10 @@
    the form, htmx swaps only #scan-form after every scan (static/js/inventory-scan.js). The add button is the
    first submit button so Enter in the scan field adds; no field is HTML-required so Enter never gets blocked. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_condition.html" import condition_select %}
+{% from "_day_field.html" import day_field %}
 {% block scripts %}
 <script src="{{ url_for('static', path='js/inventory-scan.js') }}" defer></script>
 {% endblock %}
@@ -50,12 +52,13 @@
   <div class="form-text">{{ _("Ein Handscanner oder das Eintippen der Inventarnummer geht auch.") }}</div>
 </div>
 
-<form id="scan-form" class="nw-form" method="post" action="{{ base }}" hx-post="{{ base }}" hx-target="this" hx-select="#scan-form" hx-swap="outerHTML">
+<form id="scan-form" data-nw-own-error class="nw-form" method="post" action="{{ base }}" hx-post="{{ base }}" hx-target="this" hx-select="#scan-form" hx-swap="outerHTML" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="mode" value="{{ scan_mode }}">
 
   {% if message %}<div class="alert alert-success py-2 mb-0" data-scan-message><i class="bi bi-check-circle" aria-hidden="true"></i> {{ message }}</div>{% endif %}
-  {% if error %}<div class="alert alert-danger mb-0" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+  {{ refusals({"form": error}) }}
+  {{ refusals(field_errors) }}
 
   <div class="nw-card">
     <label class="form-label" for="scan-code">{{ _("Inventarnummer oder QR-Code") }}</label>
@@ -128,35 +131,36 @@
       {% if is_issue %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="recipient">{{ _("Empfänger") }}</label>
-        <input class="form-control" id="recipient" name="recipient" value="{{ form.recipient }}" maxlength="200" aria-describedby="recipient-help"
+        <input {{ field_attrs(field_errors, "recipient", help="recipient-help") }} id="recipient" name="recipient" value="{{ form.recipient }}" maxlength="200"
                {{ suggest_attrs(ctx, "inventar.loan_recipient", "recipient") }}>
         {{ suggest_list("recipient") }}
+        {{ field_error(field_errors, "recipient") }}
         <div class="form-text" id="recipient-help">{{ _("Mitglied der Gruppe oder Name einer Person ohne Konto.") }}</div>
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="contact">{{ _("Kontakt (optional)") }}</label>
-        <input class="form-control" id="contact" name="contact" value="{{ form.contact }}" maxlength="200">
+        <input {{ field_attrs(field_errors, "contact") }} id="contact" name="contact" value="{{ form.contact }}" maxlength="200">
+        {{ field_error(field_errors, "contact") }}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="issued_on">{{ _("Ausgegeben am") }}</label>
-        <input class="form-control" type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}">
+        {{ day_field("issued_on", _("Ausgegeben am"), form.issued_on, field_errors) }}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="due_on">{{ _("Zurück bis (optional)") }}</label>
-        <input class="form-control" type="date" id="due_on" name="due_on" value="{{ form.due_on }}">
+        {{ day_field("due_on", _("Zurück bis (optional)"), form.due_on, field_errors) }}
       </div>
       <div class="col-12">
         <label class="form-label" for="issue_condition">{{ _("Zustand bei Ausgabe (optional)") }}</label>
-        {{ condition_select("issue_condition", "issue_condition", form.issue_condition) }}
+        {{ condition_select("issue_condition", "issue_condition", form.issue_condition, errors=field_errors) }}
+        {{ field_error(field_errors, "issue_condition") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
-        <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000">{{ form.note }}</textarea>
+        <textarea {{ field_attrs(field_errors, "note") }} id="note" name="note" rows="2" maxlength="2000">{{ form.note }}</textarea>
+        {{ field_error(field_errors, "note") }}
       </div>
       {% else %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="returned_on">{{ _("Zurück am") }}</label>
-        <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ form.returned_on }}">
+        {{ day_field("returned_on", _("Zurück am"), form.returned_on, field_errors) }}
       </div>
       {% endif %}
       <div class="col-12">

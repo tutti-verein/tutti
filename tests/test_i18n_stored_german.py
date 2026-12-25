@@ -25,7 +25,7 @@ from tests.factories import (
     make_setlist,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tests.test_inventar_export import fill_inventory, import_actions
 from tutti.clock import today
 from tutti.config import Settings
@@ -108,19 +108,19 @@ def test_maintenance_event_stores_keys_and_each_reader_sees_their_language(
 
     assert response.status_code == 303
     events = db_session.scalars(
-        select(ObjectEvent).where(
-            ObjectEvent.object_id == item.id, ObjectEvent.event == "maintenance_added"
-        )
+        select(ObjectEvent)
+        .where(ObjectEvent.object_id == item.id, ObjectEvent.event == "maintenance_added")
+        .order_by(ObjectEvent.seq)
     ).all()
     assert len(events) == 1
     assert events[0].data["kind"] == "repair"
     assert events[0].data["status"] == "open"
     assert events[0].data["cost"] == "180.00"
     assert events[0].data["description"] == "Zug verbogen"
-    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH).text
+    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH | HTMX).text
     assert "Repair: Zug verbogen · Open" in english
     assert "€180.00" in english
-    german = client.get(f"{MAINTENANCE}/{item.id}/history", headers=GERMAN).text
+    german = client.get(f"{MAINTENANCE}/{item.id}/history", headers=GERMAN | HTMX).text
     assert "Reparatur: Zug verbogen · Offen" in german
     assert "180,00 €" in german
 
@@ -145,7 +145,7 @@ def test_old_history_event_with_german_texts_reads_in_english(
     )
     db_session.commit()
 
-    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH).text
+    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH | HTMX).text
 
     assert "Inspection: TÜV-Plakette · Done" in english
     assert "€45.50" in english
@@ -264,8 +264,8 @@ def test_anonymised_recipient_is_stored_as_key_and_shown_in_the_language(
     event = db_session.scalars(
         select(ObjectEvent).where(ObjectEvent.object_id == item.id, ObjectEvent.event == "loaned")
     ).one()
-    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH).text
-    german = client.get(f"{MAINTENANCE}/{item.id}/history", headers=GERMAN).text
+    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH | HTMX).text
+    german = client.get(f"{MAINTENANCE}/{item.id}/history", headers=GERMAN | HTMX).text
 
     assert event.data["recipient_name"] == ANONYMOUS == "anonymised"
     assert "Erika Muster" not in english
@@ -282,7 +282,7 @@ def test_stocktaking_unit_and_missing_reason_follow_the_language_of_the_reader(
     count = start_count(db_session, group, None, None, None)
     for entry in count.entries:
         values = EntryValues(3 if entry.item_id == stock.id else 0)
-        check_entry(entry, values, None)
+        check_entry(db_session, entry, values, None)
     db_session.flush()
     finish_count(db_session, count, None)
     retire_missing(db_session, count)
@@ -292,10 +292,10 @@ def test_stocktaking_unit_and_missing_reason_follow_the_language_of_the_reader(
         select(ObjectEvent).where(ObjectEvent.object_id == stock.id, ObjectEvent.event == "counted")
     ).one()
     english = client.get(
-        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=ENGLISH
+        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=ENGLISH | HTMX
     ).text
     german = client.get(
-        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=GERMAN
+        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=GERMAN | HTMX
     ).text
     detail_en = client.get(f"{MAINTENANCE}/{lost.id}", headers=ENGLISH).text
     detail_de = client.get(f"{MAINTENANCE}/{lost.id}", headers=GERMAN).text

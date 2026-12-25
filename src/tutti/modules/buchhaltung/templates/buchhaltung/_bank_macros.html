@@ -1,0 +1,41 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the bank statements share (#696). #}
+
+{# What a transaction is called: who it was, else what the bank wrote #}
+{% macro who(row) %}{{ row.counterparty or row.booking_text or row.purpose or _("Ohne Namen") }}{% endmacro %}
+
+{# An entry or a proposal beside a transaction, in one line #}
+{% macro suggested_line(suggestion) %}
+{%- set found = suggestion.entry or suggestion.proposal -%}
+{{ found.text or found.counterparty or _("Buchung") }}
+{%- if suggestion.entry %} · {{ suggestion.entry.display_number or _("Entwurf") }} · {{ suggestion.entry.booked_on|date_de }}{% else %} · {{ _("Vorschlag") }}{% if suggestion.proposal.occurred_on %} · {{ suggestion.proposal.occurred_on|date_de }}{% endif %}{% endif -%}
+{% endmacro %}
+
+{# Dialog to upload a statement; ``money_rows`` are the money accounts it can be for #}
+{% macro import_dialog(money_rows) %}
+<div class="modal fade" id="bank-import" tabindex="-1" aria-labelledby="bank-import-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/bank/imports" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="bank-import-title">{{ _("Kontoauszug einlesen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="bank-import-money">{{ _("Geldkonto") }}</label>
+        <select class="form-select" id="bank-import-money" name="money_account_id" required>
+          {% if money_rows|length != 1 %}<option value="">{{ _("Bitte wählen") }}</option>{% endif %}
+          {% for row in money_rows %}<option value="{{ row.id }}">{{ row.name }}</option>{% endfor %}
+        </select>
+        <label class="form-label mt-3" for="bank-import-file">{{ _("Datei") }}</label>
+        <input class="form-control" type="file" id="bank-import-file" name="file" accept=".xml,.zip,.csv,.txt" required aria-describedby="bank-import-help">
+        <div class="form-text" id="bank-import-help">{{ _("CAMT.053 (XML oder ZIP) oder CSV aus dem Onlinebanking, bei PayPal der Bericht über alle Aktivitäten als CSV. Höchstens 10 MB. Umsätze, die schon da sind, werden übersprungen.") }}</div>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Einlesen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}

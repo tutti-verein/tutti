@@ -24,15 +24,18 @@ mandates, direct debits), ``.einrichten`` (value lists, catalogue, custom fields
 import uuid
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from tutti.access import (
+    ApiGroupAccess,
+    GroupAccess,
     GroupContext,
+    RequireAnyApiPermission,
     RequireApiPermission,
     RequirePermission,
-    permissions_of,
+    may_in_group,
 )
 from tutti.clock import today
 from tutti.models import (
@@ -75,11 +78,60 @@ ApiRegisterWriteAccess = Annotated[GroupContext, Depends(RequireApiPermission(WR
 RegisterSetupAccess = Annotated[GroupContext, Depends(RequirePermission(SETUP))]
 # Setting up the module (value lists, ...): the registry has checked the read permission already
 ApiRegisterSetupAccess = Annotated[GroupContext, Depends(RequireApiPermission(SETUP))]
+# What erasing a person would touch elsewhere (#1152): whoever may delete people or erase the due
+ApiRegisterErasureAccess = Annotated[GroupContext, Depends(RequireAnyApiPermission(WRITE, SETUP))]
 # Who looked at bank data (the log of the access, #724) through the API
 ApiRegisterProtocolAccess = Annotated[GroupContext, Depends(RequireApiPermission(PROTOCOL))]
 # Fees and bank data in the web and through the API (#719): only with the fees right
 RegisterFeesAccess = Annotated[GroupContext, Depends(RequirePermission(FEES))]
 ApiRegisterFeesAccess = Annotated[GroupContext, Depends(RequireApiPermission(FEES))]
+
+
+class RequireImport(RequirePermission):
+    """Lets the import of members through (#722): setting up the module and changing people.
+
+    The import belongs to the administration, but it also creates and changes people, so whoever
+    may only maintain the value lists does not get around the right to edit with a list.
+    """
+
+    def __init__(self) -> None:
+        """Names the first permission, the sweep of the tests reads it."""
+        super().__init__(SETUP)
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Checks both permissions.
+
+        :param context: Group context of the request.
+        :return: The same context when both are granted.
+        :raises HTTPException: 403 when one is missing.
+        """
+        if not (context.can(SETUP) and context.can(WRITE)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+class RequireApiImport(RequireApiPermission):
+    """Like ``RequireImport`` for API routes, the group context comes from the token."""
+
+    def __init__(self) -> None:
+        """Names the first permission, the sweep of the tests reads it."""
+        super().__init__(SETUP)
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Checks both permissions.
+
+        :param context: Group context of the request.
+        :return: The same context when both are granted.
+        :raises HTTPException: 403 when one is missing.
+        """
+        if not (context.can(SETUP) and context.can(WRITE)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+# Importing members from lists of another program (#722)
+RegisterImportAccess = Annotated[GroupContext, Depends(RequireImport())]
+ApiRegisterImportAccess = Annotated[GroupContext, Depends(RequireApiImport())]
 
 
 def account_scope(ctx: GroupContext) -> uuid.UUID:
@@ -208,6 +260,18 @@ def maintainable_people(db: Session, user: User, account_id: uuid.UUID) -> list[
     return [*own, *children]
 
 
+def may_manage_fees(db: Session, user: User, account_id: uuid.UUID) -> bool:
+    """Tells whether a user sees the fees and bank data of a club, asked without a group (#1240).
+
+    :param db: Database session.
+    :param user: The user.
+    :param account_id: The club.
+    :return: ``True`` when they hold ``mitglieder.beitraege`` in any group of the club that has the
+        module on, because all of them show the same card index.
+    """
+    return any(may_in_group(db, user, group, FEES) for group in register_groups(db, account_id))
+
+
 def can_link_role(db: Session, ctx: GroupContext, role: GroupRole) -> bool:
     """Tells whether the user may let a function point at a role (decision of #710).
 
@@ -224,14 +288,17 @@ def can_link_role(db: Session, ctx: GroupContext, role: GroupRole) -> bool:
     """
     if role.group_id == ctx.group.id:
         return ctx.can(ROLES_ADMIN)
+    return may_give_role(db, ctx.user, role)
+
+
+def may_give_role(db: Session, user: User, role: GroupRole, *, later: bool = False) -> bool:
+    """Tells whether a user may hand out a role, asked without a request of theirs (#1047).
+
+    :param db: Database session.
+    :param user: The user, for example whoever made an access link.
+    :param role: The role.
+    :param later: The right is needed again after this request, see ``may_in_group``.
+    :return: ``True`` when they hold ``gruppe.rollen`` in the group of the role.
+    """
     group = db.get(Group, role.group_id)
-    if group is None:
-        return False
-    if ctx.user.is_admin:
-        return True
-    membership = db.scalar(
-        select(Membership).where(Membership.user_id == ctx.user.id, Membership.group_id == group.id)
-    )
-    if membership is None:
-        return False
-    return ROLES_ADMIN in permissions_of(db, group, membership, None)
+    return group is not None and may_in_group(db, user, group, ROLES_ADMIN, later=later)

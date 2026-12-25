@@ -25,7 +25,7 @@ from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
-from tutti.i18n import _
+from tutti.i18n import _, format_day
 from tutti.models import CommitteeElection, CommitteeMeeting
 from tutti.modules.ausschuss import assembly
 from tutti.modules.ausschuss.access import (
@@ -87,7 +87,7 @@ def candidates_from(form: ElectionForm) -> list[CandidateValues]:
     for index in range(max(len(form.cand_member), len(form.cand_name), len(form.cand_votes))):
         member = parse_uuid(
             _entry(form.cand_member, index),
-            "candidates",
+            f"cand_member#{index}",
             _("Dieses Mitglied wurde nicht gefunden."),
         )
         name = _entry(form.cand_name, index).strip()
@@ -95,22 +95,44 @@ def candidates_from(form: ElectionForm) -> list[CandidateValues]:
         if member is None and not name:
             if elected:
                 raise CommitteeError(
-                    _("Die gewählte Person steht nicht in der Liste der Kandidaten."), "candidates"
+                    _("Die gewählte Person steht nicht in der Liste der Kandidaten."),
+                    f"cand_name#{index}",
                 )
             continue
         if member is not None and name:
             raise CommitteeError(
                 _("Pro Kandidat entweder ein Mitglied wählen oder einen Namen eintragen."),
-                "candidates",
+                f"cand_name#{index}",
             )
         found.append(
             CandidateValues(
                 Person(member, name or None),
-                whole_or_none(_entry(form.cand_votes, index), "candidates"),
+                whole_or_none(_entry(form.cand_votes, index), f"cand_votes#{index}"),
                 elected,
             )
         )
     return found
+
+
+def candidate_fields(form: ElectionForm) -> dict[str, str]:
+    """Names the fields of the dialog by the names the service gives the candidates.
+
+    :param form: The sent dialog; its empty rows did not reach the service.
+    :return: Name in the form by the name in the service, ``cand_name#2`` for the third row.
+    """
+    rows = range(max(len(form.cand_member), len(form.cand_name)))
+    filled = [
+        row for row in rows if _entry(form.cand_member, row) or _entry(form.cand_name, row).strip()
+    ]
+    return {
+        f"candidates.{place}.{value}": f"{field}#{row}"
+        for place, row in enumerate(filled)
+        for value, field in (
+            ("membership_id", "cand_member"),
+            ("name", "cand_name"),
+            ("votes", "cand_votes"),
+        )
+    }
 
 
 def accepted_from(value: str) -> bool | None:
@@ -171,7 +193,7 @@ def create_election_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, candidate_fields(form))
     db.commit()
     flash(request, _("Wahlergebnis gespeichert."))
     return redirect_to(target)
@@ -223,7 +245,7 @@ def save_election_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, candidate_fields(form))
     db.commit()
     flash(request, _("Wahlergebnis gespeichert."))
     return redirect_to(target)
@@ -291,7 +313,7 @@ def adopt_election_route(
         request,
         _("„{office}“ ist im Ämterverzeichnis eingetragen, Amtszeit bis {until}.").format(
             office=election.office_name,
-            until=seat.elected_until.strftime("%d.%m.%Y") if seat.elected_until else "–",
+            until=format_day(seat.elected_until) if seat.elected_until else "–",
         ),
     )
     return redirect_to(target)
@@ -327,6 +349,9 @@ def adopt_bylaw_route(
     target = back_to(ctx, form.return_to, fallback)
     try:
         version = assembly.adopt_bylaw_change(db, ctx.group, decision)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         return refuse(request, error, target)

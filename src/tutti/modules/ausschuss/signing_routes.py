@@ -39,10 +39,10 @@ from tutti.modules.ausschuss.access import (
     refuse_assistant,
 )
 from tutti.modules.ausschuss.common import CommitteeError
-from tutti.modules.ausschuss.items import ITEM_OUTCOME_LABELS
+from tutti.modules.ausschuss.history_text import ATTENDANCE_STATUS_LABELS, ITEM_OUTCOME_LABELS
 from tutti.modules.ausschuss.loading import meeting_in_group
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path
-from tutti.modules.ausschuss.meetings import ATTENDANCE_STATUS_LABELS, MEETING_STATUS_LABELS
+from tutti.modules.ausschuss.meetings import MEETING_STATUS_LABELS
 from tutti.modules.ausschuss.setup_forms import committee_path, refuse
 from tutti.modules.ausschuss.signing import (
     SignatureConflict,

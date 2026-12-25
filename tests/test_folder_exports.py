@@ -40,6 +40,7 @@ from tests.test_my_folder import (  # noqa: F401 - pytest fixtures shared with t
     trumpeter,
 )
 from tests.test_score_files import instrument_named
+from tutti.background import stop_workers
 from tutti.config import Settings
 from tutti.filestore import file_store, forget_stores, staging_path
 from tutti.forscore import read_setlist_export
@@ -57,7 +58,6 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
-from tutti.modules.importer.service import stop_workers
 from tutti.modules.noten.folder import jobs
 from tutti.modules.noten.folder.forscore import _build_lock, part_choices
 from tutti.storage import score_file_key

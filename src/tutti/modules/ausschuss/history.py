@@ -9,10 +9,28 @@ that: their history needs the right for confidential items until a filter by
 ``visibility.confidential_object_ids`` lets everybody see the rest.
 """
 
+from dataclasses import replace
+from functools import partial
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tutti.access import GroupContext
 from tutti.history.kinds import HistoryKind
+from tutti.history.people import known_people
+from tutti.history.service import history_kind_for
 from tutti.i18n import _l
+from tutti.models import CommitteeAttendance, CommitteeMeeting, MeetingKind
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, RELEASE, TEMPLATES, WRITE
-from tutti.modules.ausschuss.history_text import present_committee_event
+from tutti.modules.ausschuss.history_text import (
+    APPOINTMENT_LABELS,
+    SEAT_KIND_LABELS,
+    item_change,
+    meeting_change,
+    meeting_event,
+    present_committee_event,
+    rubric_event,
+)
 
 MEETING_KIND = "ausschuss.meeting"
 ITEM_KIND = "ausschuss.item"
@@ -243,6 +261,11 @@ MEETING_HISTORY_KIND = HistoryKind(
     events=MEETING_EVENTS,
     fields=MEETING_FIELDS,
     present=present_committee_event,
+    # ``reopened`` also holds a status, but the page lists its lapsed signatures instead
+    change_text=meeting_change,
+    change_events=frozenset({"status"}),
+    # Names nobody until ``meeting_history_kind`` gives the names the reader may see
+    event_text=partial(meeting_event, None),
 )
 ITEM_HISTORY_KIND = HistoryKind(
     ITEM_KIND,
@@ -251,6 +274,9 @@ ITEM_HISTORY_KIND = HistoryKind(
     write_permission=RELEASE,
     events=ITEM_EVENTS,
     fields=ITEM_FIELDS,
+    # Only the outcome is stored directly as ``[old, new]``
+    change_text=item_change,
+    change_events=frozenset({"updated", "deferred"}),
 )
 TOPIC_HISTORY_KIND = HistoryKind(
     TOPIC_KIND,
@@ -286,6 +312,7 @@ RUBRIC_HISTORY_KIND = HistoryKind(
     write_permission=TEMPLATES,
     events=RUBRIC_EVENTS,
     fields=RUBRIC_FIELDS,
+    event_text=partial(rubric_event, ()),
 )
 TEMPLATE_HISTORY_KIND = HistoryKind(
     TEMPLATE_KIND,
@@ -303,6 +330,7 @@ OFFICE_HISTORY_KIND = HistoryKind(
     write_permission=TEMPLATES,
     events={},
     fields=OFFICE_FIELDS,
+    labels={"appointment": APPOINTMENT_LABELS},
 )
 SEAT_HISTORY_KIND = HistoryKind(
     SEAT_KIND,
@@ -311,6 +339,7 @@ SEAT_HISTORY_KIND = HistoryKind(
     write_permission=TEMPLATES,
     events=SEAT_EVENTS,
     fields=SEAT_FIELDS,
+    labels={"kind": SEAT_KIND_LABELS},
 )
 APPOINTMENT_HISTORY_KIND = HistoryKind(
     APPOINTMENT_KIND,
@@ -361,3 +390,36 @@ HISTORY_KINDS = (
     BYLAW_HISTORY_KIND,
     BYLAW_VERSION_HISTORY_KIND,
 )
+
+
+def meeting_history_kind(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> HistoryKind:
+    """Gives the kind for the history page of a meeting, with the names it may show (#1265).
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param meeting: The meeting.
+    :return: The kind; for a general meeting without names, its page counts heads only.
+    :raises HTTPException: 404 when the group has no such history, 403 without the permission.
+    """
+    kind = history_kind_for(ctx, MEETING_KIND)
+    if meeting.kind == MeetingKind.GENERAL_ASSEMBLY:
+        return kind
+    entered = [
+        select(CommitteeAttendance.name).where(CommitteeAttendance.meeting_id == meeting.id),
+        select(CommitteeMeeting.chair_name).where(CommitteeMeeting.id == meeting.id),
+        select(CommitteeMeeting.minutes_by_name).where(CommitteeMeeting.id == meeting.id),
+    ]
+    people = known_people(db, meeting.group_id, *entered)
+    return replace(kind, event_text=partial(meeting_event, people))
+
+
+def rubric_history_kind(db: Session, ctx: GroupContext) -> HistoryKind:
+    """Gives the kind for the history page of a rubric, with the names it may show (#1265).
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :return: The kind; only members are responsible, so only their names show.
+    :raises HTTPException: 404 when the group has no such history, 403 without the permission.
+    """
+    kind = history_kind_for(ctx, RUBRIC_KIND)
+    return replace(kind, event_text=partial(rubric_event, known_people(db, ctx.group.id)))

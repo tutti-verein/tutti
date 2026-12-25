@@ -10,7 +10,8 @@ postponing the item (``defer_item``) sets the item ``deferred`` and the topic ``
 
 ``confidential`` holds for the item with its decisions, tasks, documents and history
 (``visibility.py``). A confidential item with decisions, tasks or documents cannot be deleted:
-the database would empty their item and with it their confidentiality.
+the database would empty their item and with it their confidentiality. Setting it goes on to the
+topic of the item and back (``confidentiality.py``).
 """
 
 import uuid
@@ -19,8 +20,9 @@ from dataclasses import dataclass
 from sqlalchemy import and_, not_, select
 from sqlalchemy.orm import Session
 
+from tutti.error_codes import coded
 from tutti.history.service import record_event
-from tutti.i18n import _, _l
+from tutti.i18n import _
 from tutti.models import (
     CommitteeDecision,
     CommitteeDocument,
@@ -40,23 +42,19 @@ from tutti.modules.ausschuss.common import (
     CommitteeError,
     ItemConflict,
     changes_of,
+    lock_by_id,
     required_text,
     text_or_none,
     values_of,
     writable_meeting,
 )
+from tutti.modules.ausschuss.confidentiality import lock_affected, make_topic_confidential
 from tutti.modules.ausschuss.history import ITEM_FIELDS, ITEM_KIND, TOPIC_KIND
 from tutti.modules.ausschuss.topics import (
     change_topic_status,
     release_topic_if_unused,
 )
 from tutti.modules.ausschuss.visibility import may_see
-
-ITEM_OUTCOME_LABELS = {
-    ItemOutcome.OPEN: _l("Offen"),
-    ItemOutcome.DONE: _l("Erledigt"),
-    ItemOutcome.DEFERRED: _l("Zurückgestellt"),
-}
 
 
 @dataclass(frozen=True)
@@ -84,13 +82,9 @@ def _lock_item(db: Session, item: CommitteeItem, version: int | None) -> Committ
     :param version: Version the caller saw, ``None`` skips the check (e.g. the API without one).
     :return: The item, freshly read and locked until the commit.
     :raises ItemConflict: when the version differs.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
-    locked = db.execute(
-        select(CommitteeItem)
-        .where(CommitteeItem.id == item.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    locked = lock_by_id(db, CommitteeItem, item.id)
     if version is not None and locked.version != version:
         raise ItemConflict(locked)
     return locked
@@ -253,8 +247,14 @@ def update_item(
     :raises ItemConflict: when somebody else changed the item meanwhile.
     :raises CommitteeError: when a value breaks a rule.
     """
+    if values.confidential != item.confidential:
+        lock_affected(db, group.id, topic_id=item.topic_id, item_id=item.id)
     item, section, meeting = _writable_item(db, item, version)
-    return _update_locked(db, group, item, section, meeting, values, outcome)
+    was_confidential = item.confidential
+    item = _update_locked(db, group, item, section, meeting, values, outcome)
+    if item.confidential and not was_confidential and item.topic_id:
+        make_topic_confidential(db, item.topic_id)
+    return item
 
 
 def save_result(
@@ -679,11 +679,14 @@ def delete_item(db: Session, item: CommitteeItem, version: int | None = None) ->
         db.scalar(select(table.id).where(table.item_id == item.id).limit(1))
         for table in (CommitteeDecision, CommitteeTask, CommitteeDocument)
     ):
-        raise CommitteeError(
-            _(
-                "Ein vertraulicher Punkt mit Beschlüssen, Aufgaben oder Dokumenten kann nicht "
-                "gelöscht werden. Sie müssen zuerst entfernt werden."
-            )
+        raise coded(
+            CommitteeError(
+                _(
+                    "Ein vertraulicher Punkt mit Beschlüssen, Aufgaben oder Dokumenten kann nicht "
+                    "gelöscht werden. Sie müssen zuerst entfernt werden."
+                )
+            ),
+            "in_use",
         )
     topic = db.get(CommitteeTopic, item.topic_id) if item.topic_id else None
     record_event(
@@ -722,8 +725,9 @@ def schedule_topic(
     if topic.group_id != group.id or section.group_id != group.id:
         raise LookupError(topic.id)
     if topic.status not in (TopicStatus.REQUESTED, TopicStatus.DEFERRED):
-        raise CommitteeError(
-            _("Dieses Thema steht schon auf einer Tagesordnung oder ist erledigt.")
+        raise coded(
+            CommitteeError(_("Dieses Thema steht schon auf einer Tagesordnung oder ist erledigt.")),
+            "already_done",
         )
     item = create_item(
         db,

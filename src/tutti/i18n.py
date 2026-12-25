@@ -38,6 +38,7 @@ from typing import Literal
 
 from babel import Locale
 from babel.dates import format_date as babel_format_date
+from babel.dates import format_skeleton as babel_format_skeleton
 from babel.dates import format_time as babel_format_time
 from babel.messages.catalog import Catalog
 from babel.messages.mofile import write_mo
@@ -334,6 +335,17 @@ def format_day(value: date) -> str:
     return babel_format_date(value, format="medium", locale=babel_locale())
 
 
+def format_day_month(value: date) -> str:
+    """Formats a day without its year, like a birthday: ``24.12.`` or ``Dec 24``.
+
+    :param value: The day.
+    :return: Day and month.
+    """
+    if current_language() == "de":
+        return value.strftime("%d.%m.")
+    return babel_format_skeleton("MMMd", value, locale=babel_locale())
+
+
 def format_day_long(value: date) -> str:
     """Formats a day in words: ``7. Dezember 2026`` or ``December 7, 2026``.
 
@@ -382,19 +394,23 @@ def format_money(amount: Decimal) -> str:
     return babel_format_currency(amount, "EUR", locale=babel_locale())
 
 
-def format_money_grouped(amount: Decimal) -> str:
+def format_money_grouped(amount: Decimal, digits: int = 2) -> str:
     """Formats euros for reading with a thousands separator: ``1.250,50 €`` or ``€1,250.50``.
 
     ``format_money`` keeps the plain notation of the forms; this one is for amounts that are only
     read, like the amount of a decision, where a long number is hard to take in without it.
 
     :param amount: Finite amount in euros.
-    :return: Amount with two decimals, the thousands separator of the language and the currency.
+    :param digits: Decimals, 0 for whole euros.
+    :return: Amount with the thousands separator of the language and the currency.
     """
     if current_language() == "de":
-        plain = f"{amount:,.2f}"
+        plain = f"{amount:,.{digits}f}"
         return plain.translate(str.maketrans(",.", ".,")) + " €"
-    return babel_format_currency(amount, "EUR", locale=babel_locale())
+    pattern = "¤#,##0" + ("." + "0" * digits if digits else "")
+    return babel_format_currency(
+        amount, "EUR", format=pattern, locale=babel_locale(), currency_digits=False
+    )
 
 
 def language_choices() -> Iterable[tuple[str, str]]:

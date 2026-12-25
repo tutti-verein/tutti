@@ -15,15 +15,17 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BeforeValidator, Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
+from tutti.models import MeetingStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, can_read_bylaws
 from tutti.modules.ausschuss.search import (
-    DEFAULT_LIMIT,
-    MAX_LIMIT,
     MAX_QUERY,
+    HitKind,
     SearchHit,
     search,
 )
@@ -31,17 +33,17 @@ from tutti.modules.ausschuss.search import (
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-class CommitteeExcerptPartOut(BaseModel):
+class CommitteeExcerptPartOut(ResponseModel):
     """A piece of the excerpt of a hit."""
 
     text: str = Field(description="Plain text, no HTML and no Markdown signs")
     marked: bool = Field(description="Whether it is a word the search found")
 
 
-class CommitteeSearchHitOut(BaseModel):
+class CommitteeSearchHitOut(ResponseModel):
     """A hit of the search."""
 
-    kind: str = Field(description="`item`, `decision`, `task`, `topic` or `bylaw`")
+    kind: HitKind = Field(description="`item`, `decision`, `task`, `topic` or `bylaw`")
     id: uuid.UUID = Field(description="Id of the item, decision, task, topic or paragraph")
     title: str = Field(description="Title; the beginning of the text for a decision")
     title_parts: list[CommitteeExcerptPartOut] = Field(
@@ -54,7 +56,7 @@ class CommitteeSearchHitOut(BaseModel):
     meeting_id: uuid.UUID | None = Field(description="`null` for a topic")
     meeting_title: str | None
     meeting_day: date | None
-    meeting_status: str | None = Field(
+    meeting_status: MeetingStatus | None = Field(
         description="`planned`, `running`, `review`, `signing` or `final`; `null` for a topic"
     )
     item_id: uuid.UUID | None = Field(description="The agenda item it is or hangs at")
@@ -69,14 +71,10 @@ class CommitteeSearchHitOut(BaseModel):
     )
 
 
-class CommitteeSearchOut(BaseModel):
-    """One page of hits."""
+class CommitteeSearchOut(PageOut[CommitteeSearchHitOut]):
+    """One page of the hits the caller may see, the best first."""
 
-    query: str = Field(description="The text searched, blanks collapsed")
-    total: int = Field(description="Number of hits the caller may see, over all pages")
-    limit: int
-    offset: int
-    hits: list[CommitteeSearchHitOut] = Field(description="The best hits first")
+    q: str = Field(description="The text searched, blanks collapsed")
 
 
 def hit_out(hit: SearchHit) -> CommitteeSearchHitOut:
@@ -121,6 +119,7 @@ def _stripped(value: object) -> object:
 def committee_search(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[
         str,
         BeforeValidator(_stripped),
@@ -137,18 +136,15 @@ def committee_search(
     rubric_id: Annotated[
         uuid.UUID | None, Query(description="Only this rubric (items, decisions, tasks, topics)")
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Hits per page")] = DEFAULT_LIMIT,
-    offset: Annotated[int, Query(ge=0, description="Hits to skip")] = 0,
 ) -> CommitteeSearchOut:
     """Searches everything the committee discussed.
 
     :param ctx: Group context of the request; the registry has checked module and permission.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: The text to find.
     :param year: Only meetings of this year.
     :param rubric_id: Only this rubric.
-    :param limit: Hits per page.
-    :param offset: Hits to skip.
     :return: The page. Confidential objects are neither found nor counted without
         ``ausschuss.vertraulich``.
     """
@@ -159,14 +155,8 @@ def committee_search(
         q,
         year=year,
         rubric_id=rubric_id,
-        limit=limit,
-        offset=offset,
+        limit=paging.per_page,
+        offset=paging.offset,
         can_read_bylaws=can_read_bylaws(ctx),
     )
-    return CommitteeSearchOut(
-        query=page.query,
-        total=page.total,
-        limit=page.limit,
-        offset=page.offset,
-        hits=[hit_out(hit) for hit in page.hits],
-    )
+    return CommitteeSearchOut(**paging.of(page.hits, page.total, hit_out), q=page.query)

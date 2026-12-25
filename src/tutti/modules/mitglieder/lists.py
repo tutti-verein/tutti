@@ -20,15 +20,17 @@ import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.groups.table_export import safe_cell
 from tutti.i18n import _, _l, format_day
-from tutti.models import ContactKind, RegisterContact, RegisterStatusPeriod, Sharing
+from tutti.models import ContactKind, RegisterContact, Sharing
 from tutti.modules.mitglieder import people as people_service
+from tutti.modules.mitglieder.active_years import anniversaries, anniversary_spans, yearly_days
 from tutti.modules.mitglieder.people import PeopleFilter, PersonRow, display_name
 
 ADDRESS = "address"
@@ -63,6 +65,9 @@ WEDDING_YEARS = (25, 40, 50, 60)
 MEMBER_STEP = 10
 ROUND_FROM = 50
 BIRTHDAY_AHEAD_DAYS = 90
+# Years a period may begin in, the days after it stay far from the end of the calendar
+MIN_YEAR = 1900
+MAX_YEAR = 2200
 # Contacts that may be passed on beyond the board
 PASSED_ON = (Sharing.CLUB, Sharing.ASSOCIATION)
 # Age groups of the association report: label and the first age that no longer belongs to it
@@ -117,26 +122,6 @@ def collect_people(
             break
         flt = replace(flt, page=page.page + 1)
     return rows[:limit], total > limit
-
-
-def _days_in(born: date, first: date, last: date) -> list[date]:
-    """Finds the days of a yearly date inside a period.
-
-    :param born: The original date (birth, wedding or entry).
-    :param first: First day of the period, included.
-    :param last: Last day, included.
-    :return: One day per year of the period in which it falls inside; 29 February falls on
-        28 February in other years.
-    """
-    days = []
-    for year in range(first.year, last.year + 1):
-        try:
-            day = born.replace(year=year)
-        except ValueError:
-            day = date(year, 2, 28)
-        if first <= day <= last:
-            days.append(day)
-    return days
 
 
 def _address(rows: list[PersonRow]) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
@@ -211,35 +196,10 @@ def _birthdays(
     for row in rows:
         if row.birthday is None:
             continue
-        for day in _days_in(row.birthday, first, last):
+        for day in yearly_days(row.birthday, first, last):
             found.append((day, display_name(row.person), str(day.year - row.birthday.year)))
     found.sort()
     return columns, [(format_day(day), name, age) for day, name, age in found]
-
-
-def _counting_spans(
-    db: Session, person_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, list[tuple[date, date | None]]]:
-    """Loads the periods that count for the honours of some people with one query.
-
-    :param db: Database session.
-    :param person_ids: The people.
-    :return: ``(valid_from, valid_to)`` of their counting status periods by person.
-    """
-    spans: dict[uuid.UUID, list[tuple[date, date | None]]] = defaultdict(list)
-    if person_ids:
-        for person_id, start, end in db.execute(
-            select(
-                RegisterStatusPeriod.person_id,
-                RegisterStatusPeriod.valid_from,
-                RegisterStatusPeriod.valid_to,
-            ).where(
-                RegisterStatusPeriod.person_id.in_(person_ids),
-                RegisterStatusPeriod.counts_for_honours.is_(True),
-            )
-        ):
-            spans[person_id].append((start, end))
-    return spans
 
 
 def _anniversaries(
@@ -256,28 +216,23 @@ def _anniversaries(
     """
     columns = (_("Tag"), _("Name"), _("Anlass"))
     found: list[tuple[date, str, str]] = []
-    spans = _counting_spans(db, [row.person.id for row in rows])
+    spans = anniversary_spans(db, [row.person.id for row in rows])
     for row in rows:
         if row.birthday is None:
             continue
         name = display_name(row.person)
-        for day in _days_in(row.birthday, first, last):
+        for day in yearly_days(row.birthday, first, last):
             age = day.year - row.birthday.year
             if age >= ROUND_FROM and age % 10 == 0:
                 found.append((day, name, _("{age}. Geburtstag").format(age=age)))
         wedding = row.person.wedding_date
         if wedding is not None:
-            for day in _days_in(wedding, first, last):
+            for day in yearly_days(wedding, first, last):
                 if day.year - wedding.year in WEDDING_YEARS:
                     years = day.year - wedding.year
                     found.append((day, name, _("Hochzeitstag, {years} Jahre").format(years=years)))
-        mine = spans.get(row.person.id, [])
-        if mine:
-            for day in _days_in(min(start for start, _end in mine), first, last):
-                years = day.year - min(start for start, _end in mine).year
-                running = any(start <= day and (end is None or end >= day) for start, end in mine)
-                if years > 0 and years % MEMBER_STEP == 0 and running:
-                    found.append((day, name, _("{years} Jahre Mitglied").format(years=years)))
+        for day, years in anniversaries(spans.get(row.person.id, []), first, last, MEMBER_STEP):
+            found.append((day, name, _("{years} Jahre Mitglied").format(years=years)))
     found.sort()
     return columns, [(format_day(day), name, text) for day, name, text in found]
 
@@ -351,6 +306,33 @@ def _report(rows: list[PersonRow]) -> tuple[tuple[str, ...], list[tuple[str, ...
     return columns, body
 
 
+def _period(kind: str, day: date, first: date | None, last: date | None) -> tuple[date, date]:
+    """Fills in the period of a list and keeps it within reach.
+
+    :param kind: ``BIRTHDAYS`` or ``ANNIVERSARIES``.
+    :param day: The reference day.
+    :param first: Wanted first day.
+    :param last: Wanted last day.
+    :return: First and last day, at most until the end of the second year after the first.
+    :raises RegisterPersonError: 422 when the period does not begin in ``MIN_YEAR`` to ``MAX_YEAR``.
+    """
+    # Without a first day the year is the one of the reference day
+    named = "starts_on" if first else "on"
+    first = first or (date(day.year, 1, 1) if kind == ANNIVERSARIES else day)
+    if not MIN_YEAR <= first.year <= MAX_YEAR:
+        raise people_service.RegisterPersonError(
+            _("Das Jahr muss zwischen {first} und {last} liegen.").format(
+                first=MIN_YEAR, last=MAX_YEAR
+            ),
+            422,
+            field=named,
+        )
+    if last is None:
+        ahead = first + timedelta(days=BIRTHDAY_AHEAD_DAYS)
+        last = date(first.year, 12, 31) if kind == ANNIVERSARIES else ahead
+    return first, max(first, min(last, date(first.year + 2, 12, 31)))
+
+
 def build_list(
     db: Session,
     account_id: uuid.UUID,
@@ -368,21 +350,16 @@ def build_list(
     :param first: First day of a period, for birthdays (today) and anniversaries (1 January).
     :param last: Last day of a period (90 days after ``first``, or 31 December).
     :return: The table.
-    :raises RegisterPersonError: 404 for an unknown kind, 422 for an unknown sort key.
+    :raises RegisterPersonError: 404 for an unknown kind, 422 for an unknown sort key or a period
+        that begins in a year out of reach.
     """
     if kind not in KINDS:
         raise people_service.RegisterPersonError("", 404)
     day = flt.on or today()
-    if kind == ANNIVERSARIES:
-        first = first or date(day.year, 1, 1)
-        last = last or date(first.year, 12, 31)
-    else:
-        first = first or day
-        last = last or date.fromordinal(first.toordinal() + BIRTHDAY_AHEAD_DAYS)
-    last = max(first, min(last, date(first.year + 2, 12, 31)))
+    period = kind in (BIRTHDAYS, ANNIVERSARIES)
+    first, last = _period(kind, day, first, last) if period else (day, day)
     rows, cut = collect_people(db, account_id, flt, REPORT_LIMIT if kind == REPORT else MAX_PEOPLE)
     note = ""
-    period = kind in (BIRTHDAYS, ANNIVERSARIES)
     if kind == ADDRESS:
         columns, body = _address(rows)
     elif kind == PHONE:
@@ -425,14 +402,10 @@ def _cell(value: str) -> str:
     """Defuses a cell that a spreadsheet would run as a formula.
 
     :param value: The text.
-    :return: The text, with a quote in front when it starts with ``=``, ``@`` or a sign and is not
-        a plain number (a phone number like ``+49 123`` stays as it is).
+    :return: The text as ``safe_cell`` writes it, but a phone number like ``+49 123`` stays.
     """
-    if value.startswith(("=", "@", "\t", "\r")) or (
-        value.startswith(("+", "-")) and not _NUMBER.fullmatch(value)
-    ):
-        return "'" + value
-    return value
+    number = value.startswith(("+", "-")) and _NUMBER.fullmatch(value)
+    return value if number else safe_cell(value)
 
 
 def to_csv(table: ListTable) -> str:

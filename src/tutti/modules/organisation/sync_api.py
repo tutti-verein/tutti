@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""API of the offline sync of the planning below ``/api/v1/g/{slug}/organisation/changes`` (#451).
+"""API of the offline sync of the planning below ``/api/v1/g/{slug}/organisation/sync`` (#451).
 
 The app keeps projects, work packages, tasks, milestones, checklists with their items, notes, the
 list of documents and the shift plan (days, areas, shifts, places, duties) of a group offline, for
 the day of the event, and asks only for what changed since its cursor (``sync.py``). Feedback
 entries (#620) come along so the app keeps what it captured: each account gets only the entries it
 wrote, the evaluation of all entries stays online; their photos come as ``documents`` naming the
-entry in ``feedback_id``, entries merged into another name it in ``merged_into_id``. The shift
+entry in ``feedback_id``, entries merged into another name it in ``merged_into_id``. Cash registers
+(#706) come as ``GET /organisation/cash-registers/{id}`` answers them, to whoever may see them, so
+the app counts at an event without a network. The shift
 plan comes as every reader of the plan sees it: names of people and placeholders, never phone,
 email or notes of the card index (#541, #542); figures and overlaps the app counts itself.
 Objects come as plain rows: figures the pages compute (progress,
@@ -18,15 +20,18 @@ sent through them later, the last one wins (``docs/api/ablaeufe.md``).
 """
 
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ClockTime, ResponseModel
+from tutti.api.sync import DeletedOut, Since, SyncPageOut, cursor_expired
+from tutti.change_sync import DEFAULT_LIMIT, MAX_LIMIT, CursorExpiredError
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
@@ -36,6 +41,7 @@ from tutti.models import (
     FeedbackStatus,
     Group,
     PlanningAttachment,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningDependency,
@@ -57,10 +63,13 @@ from tutti.models import (
     TaskPriority,
     TaskStatus,
 )
+from tutti.modules.organisation.cash import REGISTER_PARTS, visible_to
+from tutti.modules.organisation.cash_api import CashRegisterOut, register_out
 from tutti.modules.organisation.checklist_api import ChecklistItemOut, item_out
 from tutti.modules.organisation.checklists import checker_names
 from tutti.modules.organisation.document_api import DocumentOut, document_out
 from tutti.modules.organisation.events import (
+    CASH_REGISTER,
     CHECKLIST,
     CHECKLIST_ITEM,
     DOCUMENT,
@@ -81,38 +90,13 @@ from tutti.modules.organisation.feedback import change_summary
 from tutti.modules.organisation.note_api import ProjectNoteOut, project_note_out
 from tutti.modules.organisation.service import DependencyKind
 from tutti.modules.organisation.shifts import DELETED, RoleEntry, person_names, role_entries
-from tutti.modules.organisation.sync import (
-    DEFAULT_LIMIT,
-    MAX_LIMIT,
-    CursorExpiredError,
-    changes_since,
-    purge_deleted,
-)
+from tutti.modules.organisation.sync import changes_since, purge_deleted
 from tutti.modules.organisation.task_api import task_fields
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
-# Code in the error body that tells the app to start a full sync, as for scores and inventory
-CURSOR_EXPIRED = "cursor_expired"
-SyncKind = Literal[
-    "project",
-    "package",
-    "task",
-    "milestone",
-    "checklist",
-    "checklist_item",
-    "note",
-    "document",
-    "shift_day",
-    "shift_area",
-    "shift",
-    "shift_assignment",
-    "shift_role",
-    "feedback",
-]
 
-
-class SyncProjectOut(BaseModel):
+class SyncProjectOut(ResponseModel):
     """A project as the app keeps it offline, without the figures the pages compute."""
 
     id: uuid.UUID
@@ -131,7 +115,7 @@ class SyncProjectOut(BaseModel):
     updated_at: datetime
 
 
-class SyncPackageOut(BaseModel):
+class SyncPackageOut(ResponseModel):
     """A work package as the app keeps it offline, without its progress."""
 
     id: uuid.UUID
@@ -145,14 +129,14 @@ class SyncPackageOut(BaseModel):
     ends_on: date | None = Field(description="Last day set by hand")
 
 
-class SyncDependencyOut(BaseModel):
+class SyncDependencyOut(ResponseModel):
     """A task or milestone of the same project that a task or milestone waits for."""
 
     kind: DependencyKind = Field(description="`task` or `milestone`")
     id: uuid.UUID = Field(description="Id of the task or milestone waited for")
 
 
-class SyncTaskOut(BaseModel):
+class SyncTaskOut(ResponseModel):
     """A task as the app keeps it offline, with what it waits for.
 
     Without ``overdue``: it depends on the day and would go stale offline, the app derives it
@@ -168,16 +152,16 @@ class SyncTaskOut(BaseModel):
     assignee_membership_id: uuid.UUID | None = Field(description="Responsible member")
     assignee_name: str | None = Field(description="Name of the responsible person, member or text")
     starts_on: date | None
-    start_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    start_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     due_on: date | None
-    due_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    due_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     status: TaskStatus
     priority: TaskPriority
     completed_at: datetime | None = Field(description="When it was done, `null` unless `done`")
     depends_on: list[SyncDependencyOut] = Field(description="Tasks and milestones it waits for")
 
 
-class SyncMilestoneOut(BaseModel):
+class SyncMilestoneOut(ResponseModel):
     """A stored milestone as the app keeps it offline, with what it waits for."""
 
     id: uuid.UUID
@@ -185,12 +169,12 @@ class SyncMilestoneOut(BaseModel):
     package_id: uuid.UUID | None = Field(description="Work package, `null` for none")
     name: str
     due_on: date
-    due_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    due_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     reached_on: date | None = Field(description="Day it was reached, `null` while open")
     depends_on: list[SyncDependencyOut] = Field(description="Tasks and milestones it waits for")
 
 
-class SyncChecklistOut(BaseModel):
+class SyncChecklistOut(ResponseModel):
     """A checklist as the app keeps it offline; its items come as entries of their own."""
 
     id: uuid.UUID
@@ -200,7 +184,7 @@ class SyncChecklistOut(BaseModel):
     position: int = Field(description="Place among the lists of the project from 0")
 
 
-class SyncShiftDayOut(BaseModel):
+class SyncShiftDayOut(ResponseModel):
     """A day of the shift plan of a project (#541)."""
 
     id: uuid.UUID
@@ -210,7 +194,7 @@ class SyncShiftDayOut(BaseModel):
     title: str | None
 
 
-class SyncShiftAreaOut(BaseModel):
+class SyncShiftAreaOut(ResponseModel):
     """An area of the shift plan, e.g. Kasse or Spülen."""
 
     id: uuid.UUID
@@ -224,16 +208,17 @@ class SyncShiftAreaOut(BaseModel):
     hint: str | None = Field(None, description="Hint for the info sheets (#607)")
 
 
-class SyncShiftOut(BaseModel):
+class SyncShiftOut(ResponseModel):
     """A shift of an area on a day; its places come as entries of their own."""
 
     id: uuid.UUID
     project_id: uuid.UUID
     day_id: uuid.UUID
     area_id: uuid.UUID
-    starts_at: time
-    ends_at: time | None = Field(
-        description="End; earlier than the start means the next day, `null` with `until_close`"
+    starts_at: ClockTime = Field(serialization_alias="start_time")
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time",
+        description="End; earlier than the start means the next day, `null` with `until_close`",
     )
     until_close: bool = Field(description="Lasts „bis Schluss“")
     needed: int = Field(description="Helpers needed")
@@ -241,7 +226,7 @@ class SyncShiftOut(BaseModel):
     version: int = Field(description="Version of the shift; send it back on changes, 409 if stale")
 
 
-class SyncShiftAssignmentOut(BaseModel):
+class SyncShiftAssignmentOut(ResponseModel):
     """A filled place of a shift: a person by name or a placeholder of a group, no contact data."""
 
     id: uuid.UUID
@@ -254,12 +239,17 @@ class SyncShiftAssignmentOut(BaseModel):
     membership_id: uuid.UUID | None = Field(description="Member the person is linked to")
     placeholder: str | None = Field(description="Name of the group a placeholder stands for")
     places: int = Field(description="Places held, more than 1 only for a placeholder")
-    starts_at: time | None = Field(description="Own start inside the shift, `null` for all of it")
-    ends_at: time | None = Field(description="Own end inside the shift, `null` for all of it")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time",
+        description="Own start inside the shift, `null` for all of it",
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Own end inside the shift, `null` for all of it"
+    )
     tentative: bool = Field(description="Assigned as „vorläufig“ (shown with a „?“)")
 
 
-class SyncShiftRoleOut(BaseModel):
+class SyncShiftRoleOut(ResponseModel):
     """A duty of a day: responsible for an area, first or last, by name only."""
 
     id: uuid.UUID
@@ -277,7 +267,7 @@ class SyncShiftRoleOut(BaseModel):
     role: str | None = Field(description="Function, e.g. `Thekenchef`")
 
 
-class SyncFeedbackOut(BaseModel):
+class SyncFeedbackOut(ResponseModel):
     """A feedback entry of the account syncing (#620), as the app keeps it offline.
 
     Without photos and merged entries: photos come as ``documents`` with ``feedback_id``, merged
@@ -306,22 +296,9 @@ class SyncFeedbackOut(BaseModel):
     updated_at: datetime
 
 
-class OrganisationDeletedOut(BaseModel):
-    """An object of the planning that was deleted, or that the group no longer has."""
-
-    kind: SyncKind
-    id: uuid.UUID
-
-
-class OrganisationChangesOut(BaseModel):
+class OrganisationSyncOut(SyncPageOut):
     """One page of changes of the planning since a cursor."""
 
-    cursor: str = Field(description="Opaque cursor for the next call, store it after applying")
-    has_more: bool = Field(description="Another page follows, call again with `cursor` at once")
-    full: bool = Field(
-        description="This answer belongs to a full sync: after the last page drop every object "
-        "the full sync did not list"
-    )
     projects: list[SyncProjectOut]
     packages: list[SyncPackageOut]
     tasks: list[SyncTaskOut]
@@ -340,9 +317,13 @@ class OrganisationChangesOut(BaseModel):
     feedback: list[SyncFeedbackOut] = Field(
         description="Feedback entries the caller wrote (#620), never those of other members"
     )
-    deleted: list[OrganisationDeletedOut] = Field(
+    cash_registers: list[CashRegisterOut] = Field(
+        description="Cash registers the caller sets up, is responsible for or counted (#706)"
+    )
+    deleted: list[DeletedOut] = Field(
         description="Gone since the cursor; a deleted project takes everything in it along, a "
-        "deleted checklist its items; rows of the shift plan are always listed one by one"
+        "deleted checklist its items; rows of the shift plan are always listed one by one. A cash "
+        "register the caller may no longer see is listed here as well"
     )
 
 
@@ -480,13 +461,13 @@ def _feedback_out(entry: PlanningFeedback) -> SyncFeedbackOut:
     )
 
 
-@router.get("/changes")
+@router.get("/sync")
 def list_organisation_changes(
     ctx: ApiGroupAccess,
     db: DbSession,
-    since: Annotated[str | None, Query(description="Cursor of the previous answer")] = None,
+    since: Since = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> OrganisationChangesOut:
+) -> OrganisationSyncOut:
     """Lists objects of the planning changed, new or gone since the cursor, oldest change first.
 
     :param ctx: Group context with ``organisation.lesen``.
@@ -502,16 +483,24 @@ def list_organisation_changes(
     try:
         page = changes_since(db, ctx.group, since, limit, ctx)
     except CursorExpiredError as error:
-        raise HTTPException(
-            status.HTTP_410_GONE,
-            {
-                "code": CURSOR_EXPIRED,
-                "message": "Der Stand ist zu alt. Bitte alles neu abgleichen.",
-            },
-        ) from error
+        raise cursor_expired() from error
     loaded = {
-        kind: _rows(db, ctx.group, table, page.changed.get(kind, []))
+        kind: _rows(db, ctx.group, table, page.ids(kind))
         for kind, table in SYNC_KINDS.items()
+        if kind != CASH_REGISTER
+    }
+    # With everything in them, and asked again who may see them
+    loaded[CASH_REGISTER] = {
+        register.id: register
+        for register in db.scalars(
+            select(PlanningCashRegister)
+            .where(
+                PlanningCashRegister.id.in_(page.ids(CASH_REGISTER)),
+                PlanningCashRegister.group_id == ctx.group.id,
+                visible_to(ctx),
+            )
+            .options(*REGISTER_PARTS)
+        )
     }
     # A row listed but gone meanwhile (deleted between listing and loading) is gone for the app
     gone = [
@@ -527,7 +516,7 @@ def list_organisation_changes(
         :param kind: Kind of the rows.
         :return: The rows.
         """
-        return [loaded[kind][i] for i in page.changed.get(kind, []) if i in loaded[kind]]
+        return [loaded[kind][i] for i in page.ids(kind) if i in loaded[kind]]
 
     tasks: list[PlanningTask] = ordered(TASK)
     milestones: list[PlanningMilestone] = ordered(MILESTONE)
@@ -546,7 +535,7 @@ def list_organisation_changes(
     role_rows: list[PlanningShiftRole] = ordered(SHIFT_ROLE)
     feedback_rows: list[PlanningFeedback] = ordered(FEEDBACK)
     shown = person_names(db, ctx.group, (r.person_id for r in assignment_rows if r.person_id))
-    return OrganisationChangesOut(
+    return OrganisationSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,
         full=page.full,
@@ -566,7 +555,7 @@ def list_organisation_changes(
                 package_id=m.package_id,
                 name=m.name,
                 due_on=m.due_on,
-                due_time=m.due_time.strftime("%H:%M") if m.due_time else None,
+                due_time=m.due_time,
                 reached_on=m.reached_on,
                 depends_on=waits.get(m.id, []),
             )
@@ -585,8 +574,6 @@ def list_organisation_changes(
         ],
         shift_roles=[_role_out(entry) for entry in role_entries(db, ctx.group, role_rows)],
         feedback=[_feedback_out(entry) for entry in feedback_rows],
-        deleted=[
-            OrganisationDeletedOut(kind=kind, id=object_id)
-            for kind, object_id in [*page.deleted, *gone]
-        ],
+        cash_registers=register_out(db, ctx, ordered(CASH_REGISTER)),
+        deleted=[DeletedOut(kind=kind, id=object_id) for kind, object_id in [*page.deleted, *gone]],
     )

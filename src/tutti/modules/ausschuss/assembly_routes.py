@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, ngettext
 from tutti.models import CommitteeMeeting, MeetingKind
@@ -239,17 +240,22 @@ def publish_route(
     except CommitteeError as error:
         db.rollback()
         if request.headers.get("HX-Request") == "true":
-            return _fragment(request, ctx, db, meeting, str(error))
+            return _fragment(request, ctx, db, meeting, error, form.published_on)
         return refuse(request, error, target)
     db.commit()
     if request.headers.get("HX-Request") == "true":
-        return _fragment(request, ctx, db, meeting, None)
+        return _fragment(request, ctx, db, meeting)
     flash(request, _("Veröffentlichung gespeichert."))
     return redirect_to(target)
 
 
 def _fragment(
-    request: Request, ctx: GroupContext, db: Session, meeting: CommitteeMeeting, problem: str | None
+    request: Request,
+    ctx: GroupContext,
+    db: Session,
+    meeting: CommitteeMeeting,
+    error: CommitteeError | None = None,
+    typed: str = "",
 ) -> HTMLResponse:
     """Renders the timeline card as the answer to an htmx request.
 
@@ -257,14 +263,15 @@ def _fragment(
     :param ctx: Group context.
     :param db: Database session.
     :param meeting: The general meeting, loaded again.
-    :param problem: Message of a refused entry, ``None`` after success.
+    :param error: Why the entry was refused, ``None`` after success.
+    :param typed: The refused day, it stays in the field with its message.
     :return: The card.
     """
     db.refresh(meeting)
     return templates.TemplateResponse(
         request,
         "ausschuss/_assembly_timeline.html",
-        {**assembly_context(ctx, db, meeting), "problem": problem},
+        {**assembly_context(ctx, db, meeting), "errors": errors_at(error), "typed": typed},
     )
 
 

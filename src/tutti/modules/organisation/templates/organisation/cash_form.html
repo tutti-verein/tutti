@@ -1,0 +1,97 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a cash register (#698, cash_routes._render_form), with organisation.kasse: name, area of the shift plan, who is
+   responsible and the kinds of income. ``choices`` are the ledger accounts, tax areas and tax keys the club's books
+   offer, none without books; then only the names of the kinds of income are asked. Two empty lines follow the entered
+   ones, a line left empty is dropped on saving. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Kasse bearbeiten") if register else _("Neue Kasse") %}
+{% from "_back.html" import back_link %}
+{% from "organisation/_cash_people.html" import people_fields %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block content %}
+{% macro choice(name, id, label, options, value, field) %}
+<label class="form-label" for="{{ id }}">{{ label }}</label>
+<select {{ field_attrs(errors, field, "form-select") }} id="{{ id }}" name="{{ name }}">
+  <option value="">{{ _("– offen –") }}</option>
+  {% set found = namespace(yes=not value) %}
+  {% for each in options %}
+  {% set key = each.key if each.key is defined else each.id|string %}
+  {% if key == value %}{% set found.yes = true %}{% endif %}
+  <option value="{{ key }}"{% if key == value %} selected{% endif %}>{{ _(each.label) if each.key is defined else each.label }}</option>
+  {% endfor %}
+  {% if not found.yes %}<option value="{{ value }}" selected>{{ _("bisheriges Konto (archiviert)") }}</option>{% endif %}
+</select>
+{{ field_error(errors, field) }}
+{% endmacro %}
+{{ back_link(back, register.name if register else _("Kassen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kasse bearbeiten") if register else _("Neue Kasse") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{{ refusals(errors, besides=("outdated",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="version" value="{{ values.version }}">
+  {% include "organisation/_outdated.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Kasse") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ values.name }}" required maxlength="{{ max_name }}" placeholder="{{ _("z. B. Kasse Eingang") }}">
+        {{ field_error(errors, "name") }}
+      </div>
+      {% if areas %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="area_id">{{ _("Bereich im Schichtplan") }}</label>
+        <select {{ field_attrs(errors, "area_id", "form-select") }} id="area_id" name="area_id">
+          <option value="">{{ _("– kein Bereich –") }}</option>
+          {% for area in areas %}<option value="{{ area.id }}"{% if area.id|string == values.area_id %} selected{% endif %}>{{ area.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "area_id") }}
+      </div>
+      {% endif %}
+      {% if choices %}
+      <div class="col-12 col-md-6">
+        {{ choice("money_account_id", "money_account_id", _("Geldkonto"), choices.money_accounts, values.money_account_id, "money_account_id") }}
+        <small class="form-text">{{ _("Wohin das Geld kommt, meist die Barkasse des Vereins.") }}</small>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+
+  {{ people_fields(chosen, values.names, members, errors, _("Verantwortlich"), _("Mehrere Namen mit Komma trennen. Nur wer als Mitglied ausgewählt ist, sieht die Kasse und kann sie am Handy zählen.")) }}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Einnahmen") }}</legend>
+    <p class="nw-muted">{{ _("Verkauft die Kasse Verschiedenes, zum Beispiel Speisen und Getränke, bekommt jedes eine eigene Zeile. Gezählt wird trotzdem nur eine Summe, aufgeteilt wird sie beim Abschluss. Leere Zeilen fallen weg.") }}</p>
+    {% for row in rows %}
+    {% set field = "line_" ~ loop.index0 %}
+    <div class="nw-entry-line">
+      <input type="hidden" name="line_id" value="{{ row.id }}">
+      <div class="row g-2">
+        <div class="col-12{% if choices %} col-lg-3{% endif %}">
+          <label class="form-label" for="line-text-{{ loop.index }}">{{ _("Bezeichnung") }}</label>
+          <input {{ field_attrs(errors, field) }} id="line-text-{{ loop.index }}" name="line_text" value="{{ row.text }}" maxlength="{{ max_name }}"{% if loop.first %} placeholder="{{ _("z. B. Speisen") }}"{% endif %}>
+          {{ field_error(errors, field) }}
+        </div>
+        {% if choices %}
+        <div class="col-12 col-md-4 col-lg-3">{{ choice("line_ledger", "line-ledger-" ~ loop.index, _("Sachkonto"), choices.ledgers, row.ledger, "line_ledger_" ~ loop.index0) }}</div>
+        <div class="col-12 col-md-4 col-lg-3">{{ choice("line_sphere", "line-sphere-" ~ loop.index, _("Bereich"), choices.spheres, row.sphere, "line_sphere_" ~ loop.index0) }}</div>
+        <div class="col-12 col-md-4 col-lg-3">{{ choice("line_tax", "line-tax-" ~ loop.index, _("Steuer"), choices.tax_keys, row.tax, "line_tax_" ~ loop.index0) }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    <p class="form-text mb-0">{% if choices %}{{ _("Konto, Bereich und Steuer sind ein Vorschlag für die Buchhaltung, offen darf bleiben, was noch nicht feststeht.") }} {% endif %}{{ _("Ohne eigene Zeile heißt die Einnahme wie die Kasse.") }}</p>
+  </fieldset>
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

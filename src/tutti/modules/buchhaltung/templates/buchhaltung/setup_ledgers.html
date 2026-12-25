@@ -1,0 +1,110 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Chart of accounts (#693; ledgers_page in setup_routes.py). Receives ``sections`` (kind and its rows, a row has the
+   ledger account and its use), ``settings``, ``groups`` (of ledger accounts, #701), ``group_names`` (by id) and ``tax_keys`` (tax keys by kind). One dialog serves every row
+   (dialog-fill.js), because a chart has 70 accounts and more. #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog, options with context %}
+{% block admin_title %}{{ _("Kontenplan") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kontenplan") }}</h1>
+    <p>{{ _("Die Sachkonten sagen, wofür Geld ein- oder ausgeht. Bereich und Steuer sind Vorschläge, eine Buchung darf davon abweichen.") }}</p>
+  </div>
+  {% if can_edit or sections %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/ledger-groups"><i class="bi bi-collection" aria-hidden="true"></i> {{ _("Kontengruppen") }}</a>
+    {% if can_edit %}
+    {% if sections %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#chart-modal"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Aus dem SKR 42 ergänzen") }}</button>{% endif %}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#ledger-modal" data-action="{{ base }}/ledger-accounts" data-heading="{{ _("Konto anlegen") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Konto anlegen") }}</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if not sections %}
+<div class="nw-empty">
+  <i class="bi bi-list-columns-reverse" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Sachkonten.") }}</strong>
+  <p>{{ _("Der Verein kann mit einem Auszug aus dem DATEV-Kontenrahmen SKR 42 für Vereine beginnen und ihn danach frei ändern, oder jedes Konto selbst anlegen.") }}</p>
+  {% if can_edit %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#chart-modal"><i class="bi bi-download" aria-hidden="true"></i> {{ _("SKR 42 übernehmen") }}</button>{% endif %}
+</div>
+{% endif %}
+
+{% for kind, rows in sections %}
+<section class="nw-section" aria-labelledby="kind-{{ kind.value }}">
+  <h2 id="kind-{{ kind.value }}">{{ labels.LEDGER_KINDS[kind] }}</h2>
+  <ul class="nw-list">
+    {% for row in rows %}
+    {% set item = row.ledger %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <span class="nw-num">{{ item.number }}</span> <span class="nw-inline-strong">{{ item.name }}</span>
+        {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
+        {% if item.ledger_group_id or item.sphere or item.default_tax_key or row.entries %}<small class="d-block nw-muted">
+          {%- set facts = [] -%}
+          {%- if item.ledger_group_id %}{% set _x = facts.append(group_names[item.ledger_group_id]) %}{% endif -%}
+          {%- if item.sphere %}{% set _x = facts.append(labels.SPHERES[item.sphere]|string) %}{% endif -%}
+          {%- if item.default_tax_key %}{% set _x = facts.append(_(tax_labels[item.default_tax_key])) %}{% endif -%}
+          {%- if row.entries %}{% set _x = facts.append(ngettext("%(num)s Buchungszeile", "%(num)s Buchungszeilen", row.entries)) %}{% endif -%}
+          {{ facts|join(" · ") }}</small>{% endif %}
+      </div>
+      {% if can_edit %}
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#ledger-modal" data-action="{{ base }}/ledger-accounts/{{ item.id }}" data-heading="{{ _("Konto bearbeiten") }}" data-parts="edit" data-locked="{{ 'number kind' if row.entries else 'kind' if row.in_use else '' }}" data-values="{{ {'number': item.number, 'name': item.name, 'kind': item.kind.value, 'sphere': item.sphere.value if item.sphere else '', 'default_tax_key': item.default_tax_key.value if item.default_tax_key else '', 'ledger_group_id': item.ledger_group_id|string if item.ledger_group_id else '', 'archived': item.archived}|tojson|forceescape }}" aria-label="{{ _("%(name)s bearbeiten", name=item.number ~ " " ~ item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        {% if not row.in_use %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#ledger-delete-modal" data-action="{{ base }}/ledger-accounts/{{ item.id }}/delete" data-texts="{{ {'name': item.number ~ ' ' ~ item.name}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=item.number ~ " " ~ item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+
+{% if can_edit %}
+{% call dialog("ledger-modal", _("Konto anlegen"), _("Speichern"), fill=true) %}
+<div class="row g-3">
+  <div class="col-5">
+    <label class="form-label" for="ledger-number">{{ _("Nummer") }}</label>
+    <input class="form-control" id="ledger-number" name="number" inputmode="numeric" minlength="{{ settings.account_number_length }}" maxlength="{{ settings.account_number_length }}" pattern="[0-9]*" autocomplete="off" required autofocus>
+  </div>
+  <div class="col-7">
+    <label class="form-label" for="ledger-kind">{{ _("Art") }}</label>
+    <select class="form-select" id="ledger-kind" name="kind">{{ options(labels.LEDGER_KINDS) }}</select>
+  </div>
+</div>
+<label class="form-label mt-3" for="ledger-name">{{ _("Name") }}</label>
+<input class="form-control" id="ledger-name" name="name" maxlength="100" autocomplete="off" required>
+<label class="form-label mt-3" for="ledger-sphere">{{ _("Bereich (optional)") }}</label>
+<select class="form-select" id="ledger-sphere" name="sphere"><option value="">{{ _("Bei der Buchung wählen") }}</option>{{ options(labels.SPHERES) }}</select>
+<label class="form-label mt-3" for="ledger-tax">{{ _("Steuer (optional)") }}</label>
+<select class="form-select" id="ledger-tax" name="default_tax_key" aria-describedby="ledger-tax-help">
+  <option value="">{{ _("Bei der Buchung wählen") }}</option>
+  <optgroup label="{{ _("Einnahmen") }}">{% for key in tax_keys["income"] %}<option value="{{ key }}">{{ _(tax_labels[key]) }}</option>{% endfor %}</optgroup>
+  <optgroup label="{{ _("Ausgaben und Anschaffungen") }}">{% for key in tax_keys["expense"] %}<option value="{{ key }}">{{ _(tax_labels[key]) }}</option>{% endfor %}</optgroup>
+</select>
+<div class="form-text" id="ledger-tax-help">{{ _("So, wie es bei Regelbesteuerung wäre. Als Kleinunternehmer bucht der Verein von selbst ohne Umsatzsteuer.") }}</div>
+<label class="form-label mt-3" for="ledger-group">{{ _("Kontengruppe (optional)") }}</label>
+<select class="form-select" id="ledger-group" name="ledger_group_id" aria-describedby="ledger-group-help">
+  <option value="">{{ _("Keine") }}</option>
+  {% for side, label in labels.SIDES.items() %}<optgroup label="{{ label }}">{% for group in groups if group.direction == side %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}</optgroup>{% endfor %}
+</select>
+<div class="form-text" id="ledger-group-help">{{ _("Fasst Konten für Budget und Bericht zusammen, z. B. alle Kosten eines Festes.") }}</div>
+<div data-part="edit" hidden>
+  <div class="form-check mt-3">
+    <input class="form-check-input" type="checkbox" id="ledger-archived" name="archived" value="1" disabled>
+    <label class="form-check-label" for="ledger-archived">{{ _("Archiviert (wird nicht mehr angeboten)") }}</label>
+  </div>
+  <p class="form-text mb-0">{{ _("Nummer und Art stehen fest, sobald auf das Konto gebucht ist.") }}</p>
+</div>
+{% endcall %}
+{% call dialog("ledger-delete-modal", _("Konto löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Dieses Konto wirklich löschen?") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% call dialog("chart-modal", _("SKR 42 übernehmen"), _("Übernehmen"), action=base ~ "/ledger-accounts/load-chart") %}
+<p>{{ _("Übernimmt einen Auszug aus dem Kontenrahmen SKR 42 mit den Konten, die ein Musikverein üblicherweise braucht. Nummern, die es schon gibt, bleiben unverändert.") }}</p>
+<p class="mb-0">{{ _("Lass die Auswahl der Konten und die Steuer einmal vom Steuerberater prüfen, bevor ihr das erste Jahr damit abschließt.") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

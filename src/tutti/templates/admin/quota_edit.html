@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One quota profile: name, limits and included modules; accounts that use it follow at once. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ profile.name }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,10 +10,10 @@
     <p><a href="/admin/quotas"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Profile") }}</a></p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
-<form method="post" action="/admin/quotas/{{ profile.id }}" class="nw-card nw-form">
+{{ refusals(errors) }}
+<form method="post" action="/admin/quotas/{{ profile.id }}" class="nw-card nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
-  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input class="form-control" id="profile-name" name="name" value="{{ profile.name }}" required></div>
+  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input {{ field_attrs(errors, "name") }} id="profile-name" name="name" value="{{ typed.get("name", "") if typed else profile.name }}" required>{{ field_error(errors, "name") }}</div>
   {% include "admin/_quota_fields.html" %}
   <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
 </form>

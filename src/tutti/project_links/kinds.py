@@ -8,7 +8,8 @@ now (``stand``). The ``ProjectStand`` holds checklists, tasks, milestones and no
 that belongs to a third person: no helpers, no shift plan, no contacts, no names of people in
 charge. It is built to be stored as JSON in the minutes (``to_json``, ``from_json``), so a closed
 meeting keeps the state it took over whatever happens to the project later. The committee answers
-"where was this project discussed" through ``ProjectDiscussionSource``. This file imports nothing
+"where was this project discussed" through ``ProjectDiscussionSource``, the bookkeeping says
+whether a project has a cost center through ``ProjectCosts`` (#693). This file imports nothing
 of the modules, so the module registry can use it.
 """
 
@@ -16,11 +17,13 @@ import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.models import PlanningProject
 
 # Kind of a project of the organisation, as links of other modules store it
 PROJECT_KIND = "organisation.project"
@@ -392,3 +395,68 @@ class ProjectDiscussionSource:
 
     permission: str
     discussed: Callable[[Session, GroupContext, uuid.UUID], list[ProjectDiscussion]]
+
+
+@dataclass(frozen=True)
+class ProjectBudget:
+    """What a project was planned to bring and to cost and what it did so far (#701).
+
+    Sums only, never an entry of the books, over all fiscal years.
+
+    :param planned_income: Planned income, ``None`` when nothing is planned.
+    :param planned_expenses: Planned expenses, ``None`` when nothing is planned.
+    :param income: Booked income.
+    :param expenses: Booked expenses.
+    :param open_income: Income known but not booked yet, e.g. of a cash register just closed.
+    :param open_expenses: Expenses known but not booked yet.
+    """
+
+    planned_income: Decimal | None
+    planned_expenses: Decimal | None
+    income: Decimal
+    expenses: Decimal
+    open_income: Decimal
+    open_expenses: Decimal
+
+    @property
+    def planned_result(self) -> Decimal | None:
+        """Computes what is planned to be left.
+
+        :return: Planned income minus planned expenses, ``None`` when nothing is planned.
+        """
+        if self.planned_income is None and self.planned_expenses is None:
+            return None
+        return (self.planned_income or Decimal(0)) - (self.planned_expenses or Decimal(0))
+
+    @property
+    def result(self) -> Decimal:
+        """Computes what is left so far.
+
+        :return: Booked income minus booked expenses.
+        """
+        return self.income - self.expenses
+
+
+@dataclass(frozen=True)
+class ProjectCosts:
+    """The bookkeeping of the club as a project sees it: whether the project is a cost center.
+
+    The books may be led by another group of the club than the one the project belongs to, so
+    no function asks for the rights there; the page of the project checks its own, and
+    ``service.project_budget`` those for the budget.
+
+    :param code: Reads the code of the cost center of a project, ``None`` when it has none or it is
+        archived.
+    :param switch: Switches the cost center of a project on or off. The caller commits.
+    :param budget: Adds up plan and actual of a project, ``None`` when it is no cost center.
+    :param budget_permissions: Any of them in the leading group lets a member see the budget.
+    :param plan_permission: Permission in the leading group to plan the budget.
+    :param plan_path: Page to plan it on, below ``/g/{slug}`` of the leading group.
+    """
+
+    code: Callable[[Session, PlanningProject], str | None]
+    switch: Callable[[Session, PlanningProject, bool], None]
+    budget: Callable[[Session, PlanningProject], ProjectBudget | None]
+    budget_permissions: tuple[str, ...]
+    plan_permission: str
+    plan_path: str

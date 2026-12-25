@@ -11,6 +11,15 @@ Zustand:
 
 Beim OIDC-Anbieter eintragen: Redirect-URI {{ trimSuffix "/" .Values.baseUrl }}/auth/callback,
 Abmelde-URL {{ trimSuffix "/" .Values.baseUrl }}/auth/logged-out.
+{{- if .Values.mcp.enabled }}
+
+MCP-Server: {{ include "tutti.mcpPublicUrl" . | default (printf "%s/mcp" (trimSuffix "/" .Values.baseUrl)) }}
+Im Cluster: http://{{ include "tutti.mcpServiceName" . }}.{{ .Release.Namespace }}:8000/mcp
+Er braucht beim OIDC-Anbieter einen eigenen Client, siehe docs/mcp.md.
+{{- if not (and .Values.mcp.ingress.enabled (or .Values.mcp.ingress.host .Values.ingress.enabled)) }}
+Das Chart legt keinen Ingress für ihn an. Von außen braucht er /mcp und /.well-known/oauth-protected-resource.
+{{- end }}
+{{- end }}
 {{- if eq .Values.image.tag "latest" }}
 
 Hinweis: image.tag ist "latest". Für den Betrieb ein Release festlegen (YYYY.MM.N).

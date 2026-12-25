@@ -15,15 +15,21 @@ confidential ones too, with nothing of the item (decision of 12.12.2026).
 """
 
 import uuid
+from bisect import bisect_right
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
 from tutti.clock import today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _, _l
+from tutti.input_limits import check_count
 from tutti.models import (
     CommitteeItem,
     CommitteeMeeting,
@@ -45,7 +51,10 @@ from tutti.modules.ausschuss.common import (
     Person,
     assignee_label,
     changes_of,
+    deleted_flag,
+    lock_and_reread,
     lock_meeting,
+    on_confidential_item,
     required_text,
     resolve_person,
     text_or_none,
@@ -53,6 +62,7 @@ from tutti.modules.ausschuss.common import (
     writable_meeting,
 )
 from tutti.modules.ausschuss.history import TASK_FIELDS, TASK_KIND
+from tutti.modules.ausschuss.responsibles import MAX_RESPONSIBLES
 from tutti.modules.ausschuss.visibility import item_visible, not_open_import, task_query
 
 # Statuses of a task somebody still has to look after
@@ -132,19 +142,22 @@ def _set_assignees(
     :param assignees: Entered people; a person named twice counts once, the first mark wins.
     :return: Whether anything changed.
     :raises CommitteeError: when a person is empty or not a member of the group, or a seat is
-        not one of the group.
+        not one of the group, or there are too many people.
     """
     wanted: dict[tuple[str, str], tuple[uuid.UUID | None, str | None, uuid.UUID | None, bool]] = {}
-    for entry in assignees:
+    for place, entry in enumerate(assignees):
+        row_name = f"assignees.{place}."
         if entry.seat_id is not None:
             seat = db.get(CommitteeSeat, entry.seat_id)
             if seat is None or seat.group_id != group.id:
-                raise CommitteeError(_("Dieser Platz gehört nicht zur Besetzung."), "assignees")
+                raise CommitteeError(
+                    _("Dieser Platz gehört nicht zur Besetzung."), f"{row_name}seat_id"
+                )
             wanted.setdefault(("seat", str(seat.id)), (None, None, seat.id, entry.tentative))
             continue
-        membership_id, name = resolve_person(db, group, entry.person, "assignees")
+        membership_id, name = resolve_person(db, group, entry.person, row_name)
         if membership_id is None and name is None:
-            raise CommitteeError(_("Die Person fehlt."), "assignees")
+            raise CommitteeError(_("Die Person fehlt."), f"{row_name}membership_id")
         key = (
             ("member", str(membership_id))
             if membership_id is not None
@@ -152,9 +165,11 @@ def _set_assignees(
         )
         wanted.setdefault(key, (membership_id, name, None, entry.tentative))
     changed = False
-    for row in list(
+    rows = list(
         db.scalars(select(CommitteeTaskAssignee).where(CommitteeTaskAssignee.task_id == task.id))
-    ):
+    )
+    check_count("assignees", len(wanted), MAX_RESPONSIBLES, stored=len(rows), refuse=CommitteeError)
+    for row in rows:
         if row.seat_id is not None:
             key = ("seat", str(row.seat_id))
         elif row.membership_id is not None:
@@ -248,6 +263,7 @@ def _apply_task(
     :param values: Entered values.
     :raises CommitteeError: when a value breaks a rule.
     """
+    check_days(CommitteeError, task, due_on=values.due_on)
     task.title = required_text(values.title, "title", _("Der Titel"))
     task.note = text_or_none(values.note, "note", _("Die Notiz"), MAX_TEXT)
     task.due_on = values.due_on
@@ -358,14 +374,20 @@ def update_task(
     meeting = lock_meeting(db, task.meeting_id)
     if meeting.status in LOCKED_STATUSES:
         if (values.title or "").strip() != task.title:
-            raise CommitteeError(
-                _("Der Titel lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."),
-                "title",
+            raise coded(
+                CommitteeError(
+                    _("Der Titel lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."),
+                    "title",
+                ),
+                "closed",
             )
         if values.item_id != task.item_id:
-            raise CommitteeError(
-                _("Der Punkt lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."),
-                "item",
+            raise coded(
+                CommitteeError(
+                    _("Der Punkt lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."),
+                    "item",
+                ),
+                "closed",
             )
     before = values_of(task, TASK_FIELDS)
     before_people = _assignee_labels(db, task)
@@ -409,22 +431,31 @@ def set_task_status(
     :param status: The new status.
     :param user: The user who ticks it off.
     :return: The task, flushed.
+    :raises LookupError: when the task was deleted in the meantime.
     :raises CommitteeError: when the task was handed over to a project and is reopened or
         dropped: the work goes on there, so a second open entry would show up twice; or when a
         task of taken-over minutes (#603) is set to anything but ``done`` or ``dropped``.
     """
+    lock_and_reread(db, task)
     if task.status == status:
         return task
     if status not in (CommitteeTaskStatus.DONE, CommitteeTaskStatus.DROPPED) and db.scalar(
         select(CommitteeMeeting.imported).where(CommitteeMeeting.id == task.meeting_id)
     ):
-        raise CommitteeError(
-            _("Eine Aufgabe aus einer übernommenen Sitzung ist erledigt oder entfällt."), "status"
+        raise coded(
+            CommitteeError(
+                _("Eine Aufgabe aus einer übernommenen Sitzung ist erledigt oder entfällt."),
+                "status",
+            ),
+            "closed",
         )
     if status != CommitteeTaskStatus.DONE and task.handover_id is not None:
-        raise CommitteeError(
-            _("Die Aufgabe ist an ein Projekt übergeben, dort wird sie weiterbearbeitet."),
-            "status",
+        raise coded(
+            CommitteeError(
+                _("Die Aufgabe ist an ein Projekt übergeben, dort wird sie weiterbearbeitet."),
+                "status",
+            ),
+            "closed",
         )
     old = task.status
     task.status = status
@@ -451,8 +482,10 @@ def delete_task(db: Session, task: CommitteeTask) -> None:
 
     :param db: Database session, the caller commits.
     :param task: The task.
+    :raises LookupError: when the task was deleted in the meantime.
     :raises MeetingLocked: when the minutes are closed.
     """
+    lock_and_reread(db, task)
     meeting = writable_meeting(db, task.meeting_id)
     record_event(
         db,
@@ -460,7 +493,11 @@ def delete_task(db: Session, task: CommitteeTask) -> None:
         kind=TASK_KIND,
         object_id=task.id,
         event="deleted",
-        data={"title": task.title, "meeting": str(meeting.id)},
+        data={
+            "title": task.title,
+            "meeting": str(meeting.id),
+            **deleted_flag(on_confidential_item(db, task.item_id)),
+        },
     )
     db.delete(task)
     db.flush()
@@ -473,8 +510,10 @@ def set_task_note(db: Session, task: CommitteeTask, note: str | None) -> Committ
     :param task: The task.
     :param note: The new Markdown note, empty for none.
     :return: The task, flushed.
+    :raises LookupError: when the task was deleted in the meantime.
     :raises CommitteeError: when the note is too long.
     """
+    lock_and_reread(db, task)
     before = values_of(task, TASK_FIELDS)
     task.note = text_or_none(note, "note", _("Die Notiz"), MAX_TEXT)
     db.flush()
@@ -554,6 +593,38 @@ def assignees_of(db: Session, tasks: list[CommitteeTask]) -> dict[uuid.UUID, lis
     return found
 
 
+def suggested_due_days(
+    db: Session, meetings: Collection[CommitteeMeeting]
+) -> dict[uuid.UUID, date | None]:
+    """Suggests the due day for the tasks of several meetings with one query (#1090).
+
+    :param db: Database session.
+    :param meetings: Meetings of one group the tasks came out of.
+    :return: By id of the meeting what ``suggested_due`` says for it.
+    """
+    if not meetings:
+        return {}
+    first = min(meetings, key=lambda meeting: meeting.day)
+    days = list(
+        db.scalars(
+            select(CommitteeMeeting.day)
+            .where(
+                CommitteeMeeting.group_id == first.group_id,
+                CommitteeMeeting.day > first.day,
+                CommitteeMeeting.status != MeetingStatus.CANCELLED,
+                CommitteeMeeting.imported.is_(False),
+            )
+            .order_by(CommitteeMeeting.day)
+        )
+    )
+    # The days are in order, so the first one after the day of the meeting is the next meeting
+    following = {meeting.id: bisect_right(days, meeting.day) for meeting in meetings}
+    return {
+        meeting_id: days[position] if position < len(days) else None
+        for meeting_id, position in following.items()
+    }
+
+
 def suggested_due(db: Session, meeting: CommitteeMeeting) -> date | None:
     """Suggests the due day of a task without one: the day of the next meeting.
 
@@ -564,14 +635,7 @@ def suggested_due(db: Session, meeting: CommitteeMeeting) -> date | None:
     :return: The day of the next meeting of the group after this one (not cancelled), ``None``
         when none is planned.
     """
-    return db.scalar(
-        select(func.min(CommitteeMeeting.day)).where(
-            CommitteeMeeting.group_id == meeting.group_id,
-            CommitteeMeeting.day > meeting.day,
-            CommitteeMeeting.status != MeetingStatus.CANCELLED,
-            CommitteeMeeting.imported.is_(False),
-        )
-    )
+    return suggested_due_days(db, [meeting])[meeting.id]
 
 
 def held_seat_ids(db: Session, membership_id: uuid.UUID, day: date) -> list[uuid.UUID]:
@@ -732,6 +796,7 @@ class OwnTask:
     :param note: Markdown note.
     :param completed_at: When it was done, if it is.
     :param overdue: Whether it is not done and the due day has passed.
+    :param updated_at: Last change of the task.
     """
 
     id: uuid.UUID
@@ -743,6 +808,7 @@ class OwnTask:
     note: str | None
     completed_at: datetime | None
     overdue: bool
+    updated_at: datetime
 
 
 def _own_tasks_query(db: Session, membership: Membership, *, with_confidential: bool = True):  # noqa: ANN202
@@ -815,6 +881,7 @@ def tasks_of(
             overdue=(
                 task.status in ACTIVE_STATUSES and task.due_on is not None and task.due_on < today()
             ),
+            updated_at=task.updated_at,
         )
         for task, day in rows
     ]
@@ -873,10 +940,15 @@ def update_own_task(
         last word), the status is not one a member sets (``OWN_STATUSES``) or the task was handed
         over to a project and is reopened.
     """
+    lock_groups(db, [membership.group_id])  # Whose task it is counts as it is by then, too
     task = own_task(db, membership, task_id, with_confidential=with_confidential)
+    lock_and_reread(db, task)
     if task.status == CommitteeTaskStatus.DROPPED:
-        raise CommitteeError(
-            _("Diese Aufgabe entfällt, das ändern nur die Zuständigen im Ausschuss.")
+        raise coded(
+            CommitteeError(
+                _("Diese Aufgabe entfällt, das ändern nur die Zuständigen im Ausschuss.")
+            ),
+            "closed",
         )
     if status is not None and status not in OWN_STATUSES:
         raise CommitteeError(_("Diesen Status setzt der Ausschuss."), "status")

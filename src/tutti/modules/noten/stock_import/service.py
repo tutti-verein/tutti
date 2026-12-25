@@ -21,12 +21,12 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.date_limits import any_day
 from tutti.i18n import N_, _, _l
 from tutti.models import Piece, ScoreSet, ScoreSetStatus
 from tutti.modules.noten.catalog.service import (
     InvalidDurationError,
     InvalidMusicalFieldError,
-    normalized_search,
     parse_duration,
     parse_musical_key,
     parse_tags,
@@ -34,6 +34,7 @@ from tutti.modules.noten.catalog.service import (
     parse_time_signature,
     visible_to,
 )
+from tutti.pieces import normalized_search
 from tutti.purchase import PurchaseError, PurchaseValues, apply_purchase, parse_purchase
 from tutti.table_import import (  # noqa: F401  (re-exported for the routes, the API and tests)
     MAX_ROWS,
@@ -95,6 +96,12 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
 Mapping = dict[str, int]
 
 
+class ColumnMappingError(ImportFileError):
+    """The columns of a readable file do not fit the fields; the message is German."""
+
+    field = "mapping"
+
+
 def suggest_mapping(headers: Sequence[str]) -> Mapping:
     """Guesses which column fills which field from the header names.
 
@@ -123,27 +130,27 @@ def resolve_mapping(headers: Sequence[str], raw: dict[str, object]) -> Mapping:
     :param headers: Headers of the table.
     :param raw: Field key mapped to an index or a header name; unknown fields are an error.
     :return: Field key mapped to the column index.
-    :raises ImportFileError: For unknown fields or columns.
+    :raises ColumnMappingError: For unknown fields or columns.
     """
     mapping: Mapping = {}
     for key, column in raw.items():
         if key not in FIELDS:
-            raise ImportFileError(_("Unbekanntes Feld „{key}“.").format(key=key))
+            raise ColumnMappingError(_("Unbekanntes Feld „{key}“.").format(key=key))
         if column in (None, ""):
             continue
         if isinstance(column, bool) or not isinstance(column, int | str):
-            raise ImportFileError(_("Ungültige Spalte für „{key}“.").format(key=key))
+            raise ColumnMappingError(_("Ungültige Spalte für „{key}“.").format(key=key))
         if isinstance(column, int):
             index = column
         else:
             matches = [i for i, h in enumerate(headers) if h == column]
             if not matches:
-                raise ImportFileError(
+                raise ColumnMappingError(
                     _("Die Spalte „{column}“ gibt es nicht.").format(column=column)
                 )
             index = matches[0]
         if not 0 <= index < len(headers):
-            raise ImportFileError(_("Die Spalte für „{key}“ gibt es nicht.").format(key=key))
+            raise ColumnMappingError(_("Die Spalte für „{key}“ gibt es nicht.").format(key=key))
         mapping[key] = index
     return mapping
 
@@ -227,7 +234,7 @@ def musical_values(values: dict[str, str]) -> dict[str, int | str | None]:
     :raises InvalidMusicalFieldError: When one of them cannot be read.
     """
     if _DATE_TEXT.fullmatch(values.get("time_signature", "").strip()):
-        raise InvalidMusicalFieldError(_(TIME_SIGNATURE_AS_DATE))
+        raise InvalidMusicalFieldError(_(TIME_SIGNATURE_AS_DATE), "time_signature")
     return {
         "tempo_bpm": parse_tempo(values.get("tempo", "")),
         "time_signature": parse_time_signature(values.get("time_signature", "")),
@@ -257,11 +264,11 @@ def analyze(
     :param table: The parsed table.
     :param mapping: Field key mapped to the column index.
     :return: The report with one result per row.
-    :raises ImportFileError: When a required field is not mapped.
+    :raises ColumnMappingError: When a required field is not mapped.
     """
     for key in REQUIRED_FIELDS:
         if key not in mapping:
-            raise ImportFileError(
+            raise ColumnMappingError(
                 _("Bitte ordne die Spalte „{field}“ zu.").format(field=FIELDS[key])
             )
 
@@ -364,7 +371,10 @@ def purchase_of(
 class ImportConflictError(Exception):
     """The import clashed with a change made in the meantime; nothing was created."""
 
+    api_code = "version_conflict"
 
+
+@any_day()
 def apply_import(
     db: Session, group_id: uuid.UUID, account_id: uuid.UUID, report: ImportReport
 ) -> int:

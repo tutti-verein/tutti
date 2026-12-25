@@ -6,6 +6,7 @@ sets their state. Every route depends on ``AdminUser`` and never carries a group
 """
 
 import uuid
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -15,7 +16,9 @@ from sqlalchemy import func, select
 from tutti.access import AdminUser
 from tutti.admin.quota_routes import METRIC_LABELS, display_limit
 from tutti.db import DbSession
+from tutti.display_text import shown
 from tutti.flash import flash
+from tutti.forms import SubmittedForm, errors_at
 from tutti.groups.account_deletion import AccountGoneError, delete_account
 from tutti.groups.account_export import list_exports
 from tutti.groups.account_import import AccountImportError, import_upload
@@ -31,10 +34,16 @@ from tutti.groups.accounts import (
     set_state,
     user_by_email,
 )
+from tutti.groups.retention import retentions, set_lifted
 from tutti.groups.routes import not_found, redirect_to
+from tutti.history.actor import set_actor
 from tutti.i18n import N_, _, _l, ngettext
-from tutti.models import Account, AccountState, Group, QuotaProfile
+from tutti.models import Account, AccountState, Group, QuotaMetric, QuotaProfile
+from tutti.modules import MODULES
+from tutti.modules.leading import leading_groups
+from tutti.quotas import profiles
 from tutti.quotas.entitlements import PROFILE_FIELDS
+from tutti.quotas.profiles import InvalidLimitError, parse_limit
 from tutti.quotas.usage import usage_of
 from tutti.stats.page import build_account_views
 from tutti.stats.read import overview
@@ -74,26 +83,42 @@ AccountByPath = Annotated[Account, Depends(get_account)]
 
 
 def render_list(
-    request: Request, user: AdminUser, db: DbSession, error: str | None = None
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    errors: dict[str, str] | None = None,
+    typed: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the account list with the form for a new account.
 
     :param request: Current request.
     :param user: Logged-in app admin.
     :param db: Database session of the request.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: What a refused form had in its fields by name; it stays there.
     :return: Rendered page.
     """
     return templates.TemplateResponse(
         request,
         "admin/accounts.html",
-        {"user": user, "accounts": list_accounts(db), "STATE_LABELS": STATE_LABELS, "error": error},
-        status_code=400 if error else 200,
+        {
+            "user": user,
+            "accounts": list_accounts(db),
+            "STATE_LABELS": STATE_LABELS,
+            "errors": errors,
+            "typed": typed or {},
+        },
+        status_code=400 if errors else 200,
     )
 
 
 def render_account(
-    request: Request, user: AdminUser, db: DbSession, account: Account, error: str | None = None
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    account: Account,
+    errors: dict[str, str] | None = None,
+    typed: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the page of one account.
 
@@ -101,7 +126,8 @@ def render_account(
     :param user: Logged-in app admin.
     :param db: Database session of the request.
     :param account: Account to show.
-    :param error: Message shown above the forms, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: What a refused form had in its fields by name; it stays there.
     :return: Rendered page.
     """
     other_groups = db.scalars(
@@ -116,6 +142,7 @@ def render_account(
             "groups": groups_of(db, account),
             "other_groups": other_groups,
             "exports": list_exports(db, account),
+            "leading": leading_groups(db, account),
             "STATES": list(AccountState),
             "STATE_LABELS": STATE_LABELS,
             "export_base": f"/accounts/{account.id}",
@@ -124,12 +151,14 @@ def render_account(
             "METRIC_LABELS": METRIC_LABELS,
             "PROFILE_FIELDS": PROFILE_FIELDS,
             "display_limit": display_limit,
+            "retentions": retentions(db, account),
             # The form to delete for good only shows where the deletion would be allowed (#356)
             "deletable": account.state == AccountState.DELETION
             and db.scalar(select(func.count()).select_from(Account)) > 1,
-            "error": error,
+            "errors": errors,
+            "typed": typed or {},
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -162,13 +191,14 @@ def add_account(
     :param owner_email: Email address of the first owner, who must have logged in before.
     :return: Redirect to the new account, or the list with an error.
     """
+    typed = {"name": name, "owner_email": owner_email}
     owner = user_by_email(db, owner_email)
     if owner is None:
-        return render_list(request, user, db, _(NO_SUCH_USER))
+        return render_list(request, user, db, {"owner_email": _(NO_SUCH_USER)}, typed)
     try:
         account = create_account(db, name, [owner])
     except AccountError as error:
-        return render_list(request, user, db, str(error))
+        return render_list(request, user, db, errors_at(error), typed)
     db.commit()
     flash(request, _("Konto angelegt."))
     return redirect_to(f"/admin/accounts/{account.id}")
@@ -177,22 +207,24 @@ def add_account(
 def render_import(
     request: Request,
     user: AdminUser,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     notes: list[str] | None = None,
+    typed: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the import form.
 
     :param request: Current request.
     :param user: Logged-in app admin.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
     :param notes: What an earlier import could not take over.
+    :param typed: What a refused form had in its fields by name; it stays there.
     :return: Rendered page.
     """
     return templates.TemplateResponse(
         request,
         "admin/account_import.html",
-        {"user": user, "error": error, "notes": notes or []},
-        status_code=400 if error else 200,
+        {"user": user, "errors": errors, "notes": notes or [], "typed": typed or {}},
+        status_code=400 if errors else 200,
     )
 
 
@@ -240,13 +272,14 @@ def import_account(
     :param owner_email: Address of the owner, empty for the admin themself.
     :return: Redirect to the new account, or the form with the reason.
     """
+    typed = {"owner_email": owner_email}
     owner = user_by_email(db, owner_email) if owner_email.strip() else user
     if owner is None:
-        return render_import(request, user, _(NO_SUCH_USER))
+        return render_import(request, user, {"owner_email": _(NO_SUCH_USER)}, typed=typed)
     try:
         account, notes = import_upload(db, request.app.state.settings, file.file, [owner])
     except AccountImportError as error:
-        return render_import(request, user, str(error))
+        return render_import(request, user, errors_at(error), typed=typed)
     db.commit()
     if notes:
         return render_import(request, user, None, notes)
@@ -289,7 +322,7 @@ def rename(
     try:
         rename_account(db, account, name)
     except AccountError as error:
-        return render_account(request, user, db, account, str(error))
+        return render_account(request, user, db, account, errors_at(error), {"name": name})
     db.commit()
     flash(request, _("Konto umbenannt."))
     return redirect_to(f"/admin/accounts/{account.id}")
@@ -344,7 +377,7 @@ def delete_for_good(
         return redirect_to("/admin/accounts")
     except AccountError as error:
         db.rollback()
-        return render_account(request, user, db, account, str(error))
+        return render_account(request, user, db, account, errors_at(error))
     groups = ngettext("einer Gruppe", "{num} Gruppen", deleted.groups).format(num=deleted.groups)
     flash(
         request,
@@ -353,6 +386,42 @@ def delete_for_good(
         ),
     )
     return redirect_to("/admin/accounts")
+
+
+@router.post("/{account_id}/retention")
+def change_retention(
+    request: Request,
+    user: AdminUser,
+    account: AccountByPath,
+    db: DbSession,
+    lifted: Annotated[bool, Form()],
+    confirm_name: Annotated[str, Form()] = "",
+) -> Response:
+    """Lifts the lock on data the law wants kept, or puts it back (#695).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param account: Account from the path.
+    :param db: Database session of the request.
+    :param lifted: Whether deleting the account is allowed from now on.
+    :param confirm_name: Name of the account typed by the admin, only for lifting.
+    :return: Redirect to the account, or its page with the reason (400).
+    """
+    # The log of the books names who did it; a page of the administration has no group context
+    set_actor(db, user)
+    try:
+        set_lifted(db, account, lifted, confirm_name)
+    except AccountError as error:
+        db.rollback()
+        # The page asks for the name in two forms
+        errors = errors_at(error, {"confirm_name": "retention_confirm"})
+        return render_account(request, user, db, account, errors)
+    db.commit()
+    flash(
+        request,
+        _("Löschsperre aufgehoben.") if lifted else _("Löschsperre wieder eingesetzt."),
+    )
+    return redirect_to(f"/admin/accounts/{account.id}")
 
 
 @router.post("/{account_id}/groups")
@@ -370,15 +439,31 @@ def add_group(
     :param account: Target account from the path.
     :param db: Database session of the request.
     :param group_id: Group to move.
-    :return: Redirect to the account.
+    :return: Redirect to the account, the page with the reason when the group cannot leave.
     :raises HTTPException: 404 for an unknown group.
     """
     group = db.get(Group, group_id)
     if group is None:
         raise not_found()
-    move_group(db, group, account)
+    before = list(group.enabled_modules)
+    try:
+        move_group(db, group, account)
+    except AccountError as error:
+        db.rollback()
+        typed = {"group_id": str(group_id)}
+        return render_account(request, user, db, account, errors_at(error), typed)
     db.commit()
     flash(request, _("Gruppe zugeordnet."))
+    if dropped := [
+        shown(module.label)
+        for module in MODULES
+        if module.key in before and module.key not in group.enabled_modules
+    ]:
+        flash(
+            request,
+            _("In der Gruppe ausgeschaltet, die Daten bleiben beim alten Konto: %(modules)s")
+            % {"modules": ", ".join(dropped)},
+        )
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -401,7 +486,8 @@ def add_account_owner(
     """
     owner = user_by_email(db, email)
     if owner is None:
-        return render_account(request, user, db, account, _(NO_SUCH_USER))
+        errors = {"email": _(NO_SUCH_USER)}
+        return render_account(request, user, db, account, errors, {"email": email})
     add_owner(db, account, owner)
     db.commit()
     flash(request, _("Besitzer hinzugefügt."))
@@ -432,7 +518,51 @@ def remove_account_owner(
     try:
         remove_owner(db, account, owner)
     except AccountError as error:
-        return render_account(request, user, db, account, str(error))
+        return render_account(request, user, db, account, errors_at(error))
     db.commit()
     flash(request, _("Besitzer entfernt."))
+    return redirect_to(f"/admin/accounts/{account.id}")
+
+
+@router.post("/{account_id}/quota")
+def set_account_quota(
+    request: Request,
+    user: AdminUser,
+    account: AccountByPath,
+    db: DbSession,
+    form: SubmittedForm,
+) -> Response:
+    """Assigns a profile to an account and sets its own limits.
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param account: Account from the path.
+    :param db: Database session of the request.
+    :param form: The form.
+    :return: Redirect to the account, or its page with the reason and the limits as typed (400).
+    :raises HTTPException: 404 for an unknown profile.
+    """
+    profile_id = str(form.get("profile", ""))
+    profile = None
+    if profile_id:
+        try:
+            profile = db.get(QuotaProfile, uuid.UUID(profile_id))
+        except ValueError:
+            profile = None
+        if profile is None:
+            raise not_found()
+    overrides: dict[QuotaMetric, int] = {}
+    try:
+        for metric in QuotaMetric:
+            field = f"override_{metric.value}"
+            value = parse_limit(str(form.get(field, "")), metric, field)
+            if value is not None:
+                overrides[metric] = value
+        profiles.set_account_quota(db, account, profile, overrides)
+    except InvalidLimitError as error:
+        db.rollback()
+        typed = {name: str(value) for name, value in form.items()}
+        return render_account(request, user, db, account, errors_at(error), typed)
+    db.commit()
+    flash(request, _("Kontingent gespeichert."))
     return redirect_to(f"/admin/accounts/{account.id}")

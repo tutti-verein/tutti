@@ -13,7 +13,7 @@ from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -198,7 +198,10 @@ def save_sections(
         update_template(db, ctx.group, template, current_values(db, template, sections))
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, template_page(ctx, template))
+        # The dialogs are about one rubric, so the place in the list does not matter there
+        if error.field is not None:
+            error.field = error.field.rpartition(".")[2]
+        return refuse(request, error, template_page(ctx, template), {"rubric_id": "rubric"})
     db.commit()
     flash(request, message)
     return redirect_to(template_page(ctx, template))
@@ -296,7 +299,7 @@ def template_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a template, newest first.
 
     :param request: Current request.

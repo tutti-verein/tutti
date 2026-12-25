@@ -29,6 +29,7 @@ MEMBER_ORGANISATION = {
     "organisation.eigene",
     "ausschuss.eigene",
     "ausschuss.satzung",
+    "buchhaltung.auslagen",
     "mitglieder.selbst",
 }
 
@@ -60,6 +61,8 @@ def test_new_groups_have_every_standard_role(db_session: Session) -> None:
         ("inventar", "Inventarwart"),
         ("organisation", "Organisation"),
         ("mitglieder", "Mitgliederwart"),
+        ("kassier", "Kassier"),
+        ("kassenpruefer", "Kassenprüfer"),
     }
 
 
@@ -90,14 +93,13 @@ def test_tutti_holds_every_right_of_the_score_archive_and_nothing_else(
 
 
 def test_every_module_role_holds_all_permissions_of_its_modules() -> None:
-    """A module with a role gives that role every permission it declares, nothing of others.
+    """A module gives its roles the permissions it declares for them, nothing of others.
 
     Except the rights every standard role holds (``for_every_role``, ``mitglieder.selbst``).
     """
     for module in MODULES:
-        if module.role is not None:
-            held = {p.key for p in module.permissions} - module.role.without
-            assert held <= standard_permissions(module.role.key)
+        for role in module.roles:
+            assert role.granted(module.permissions) <= standard_permissions(role.key)
     everyone = {p.key for module in MODULES for p in module.permissions if p.for_every_role}
     assert standard_permissions("inventar") - everyone == {
         p.key for module in MODULES if module.key == "inventar" for p in module.permissions
@@ -307,6 +309,8 @@ def test_create_standard_roles_gives_the_derived_permissions(db_session: Session
         "inventar",
         "organisation",
         "mitglieder",
+        "kassier",
+        "kassenpruefer",
     }
     for key, role in roles.items():
         assert role.permission_keys == standard_permissions(key)

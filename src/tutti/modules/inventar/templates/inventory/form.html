@@ -4,6 +4,7 @@
    empty means the default of the category) and the last check come from the lists of the category and show only while it
    inspects (#488, inventory/_check_fields.html). #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_value_select.html" import value_select %}
@@ -12,14 +13,6 @@
 {# A new item locks the sections after the first block until name and category are set (#514) #}
 <script src="{{ url_for('static', path='js/inventory-form-lock.js') }}" defer></script>{% endblock %}
 {% block content %}
-{# Message of a field: shown below the input, linked through aria-describedby #}
-{% macro field_error(errors, name) -%}
-{% if errors and errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}
-{%- endmacro %}
-{% macro invalid(errors, name) -%}
-{% if errors and errors.get(name) %}is-invalid" aria-describedby="{{ name }}-error{% endif %}
-{%- endmacro %}
-
 {% set editing = visible is not none %}
 {% set action = list_path ~ ("/" ~ visible.item.id ~ "/edit" if editing else "") %}
 {% if editing %}{{ back_link(list_path ~ "/" ~ visible.item.id, visible.item.name) }}{% else %}{{ back_link(list_path, area.label) }}{% endif %}
@@ -32,9 +25,9 @@
 {% if editing and visible.shared %}
 <p class="alert alert-info" role="status"><i class="bi bi-share" aria-hidden="true"></i> {{ _("Dieser Gegenstand gehört %(name)s.", name=visible.owner_name) }}</p>
 {% endif %}
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" class="nw-form" data-warn-unsaved action="{{ action }}"{% if not editing and not errors %} data-lock-until-category{% endif %}>
+<form method="post" class="nw-form" data-warn-unsaved action="{{ action }}"{% if not editing and not errors %} data-lock-until-category{% endif %} data-nw-no-retry>
   {% include "_csrf.html" %}
   {% if not editing and values.parent %}<input type="hidden" name="parent" value="{{ values.parent }}">{% endif %}
 
@@ -43,12 +36,12 @@
     <div class="row g-3">
       <div class="col-12 col-md-8">
         <label class="form-label" for="name">{{ _("Bezeichnung") }}</label>
-        <input class="form-control {{ invalid(errors, 'name') }}" id="name" name="name" value="{{ values.name }}" maxlength="200" required>
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ values.name }}" maxlength="200" required>
         {{ field_error(errors, "name") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="number">{{ _("Inventarnummer") }}</label>
-        <input class="form-control {{ invalid(errors, 'number') }}" id="number" name="number" value="{{ values.number }}" maxlength="32" autocomplete="off">
+        <input {{ field_attrs(errors, "number") }} id="number" name="number" value="{{ values.number }}" maxlength="32" autocomplete="off">
         {{ field_error(errors, "number") }}
         {% if not editing %}
         <p class="form-text">{{ _("Leer lassen für die nächste freie Nummer der Kategorie (z. B. %(example)s).", example=area.prefix ~ "-0001") }}</p>
@@ -57,7 +50,7 @@
       <div class="col-12 col-md-6">
         <label class="form-label" for="category_id">{{ _("Kategorie") }}</label>
         {# The listed fields (size, colour, #485), the unit (#527) and the inspection fields (#488) follow the category: htmx asks for them again on a change #}
-        <select class="form-select {{ invalid(errors, 'category_id') }}" id="category_id" name="category_id"
+        <select {{ field_attrs(errors, "category_id", "form-select") }} id="category_id" name="category_id"
                 hx-get="{{ fields_url }}" hx-trigger="change" hx-target="#check-fields" hx-swap="outerHTML" hx-include="#listed-fields, #unit-field, #check-fields">
           {% if uncategorised %}<option value="">{{ _("– ohne –") }}</option>{% endif %}
           {% for category in categories %}
@@ -69,7 +62,7 @@
       {% if area.key == "instrument" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="instrument_id">{{ _("Instrument (Liste der Noten)") }}</label>
-        <select class="form-select {{ invalid(errors, 'instrument_id') }}" id="instrument_id" name="instrument_id">
+        <select {{ field_attrs(errors, "instrument_id", "form-select") }} id="instrument_id" name="instrument_id">
           <option value="">{{ _("– ohne –") }}</option>
           {% for instrument in instruments %}
           <option value="{{ instrument.id }}" {{ "selected" if instrument.id|string == values.instrument_id }}>{{ instrument.name }}</option>
@@ -88,14 +81,14 @@
       {% include "inventory/_maker_fields.html" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="serial_number">{{ _("Seriennummer") }}</label>
-        <input class="form-control {{ invalid(errors, 'serial_number') }}" id="serial_number" name="serial_number" value="{{ values.serial_number }}" maxlength="200" autocomplete="off">
+        <input {{ field_attrs(errors, "serial_number") }} id="serial_number" name="serial_number" value="{{ values.serial_number }}" maxlength="200" autocomplete="off">
         {{ field_error(errors, "serial_number") }}
       </div>
       {% for f in area.fields if not f.listed %}
       {% set fname = "detail_" ~ f.key %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="{{ fname }}">{{ f.label }}</label>
-        <input class="form-control {{ invalid(errors, fname) }}" id="{{ fname }}" name="{{ fname }}" value="{{ values[fname] }}" maxlength="{{ f.max_length }}"
+        <input {{ field_attrs(errors, fname) }} id="{{ fname }}" name="{{ fname }}" value="{{ values[fname] }}" maxlength="{{ f.max_length }}"
                {% if f.suggest %}{{ suggest_attrs(ctx, "inventar." ~ f.key, fname) }}{% endif %}>
         {% if f.suggest %}{{ suggest_list(fname) }}{% endif %}
         {{ field_error(errors, fname) }}
@@ -110,14 +103,14 @@
     <div class="row g-3">
       <div class="col-6 col-md-3">
         <label class="form-label" for="quantity">{{ _("Menge") }}</label>
-        <input class="form-control {{ invalid(errors, 'quantity') }}" type="number" min="0" id="quantity" name="quantity" value="{{ values.quantity }}" inputmode="numeric">
+        <input {{ field_attrs(errors, "quantity") }} type="number" min="0" id="quantity" name="quantity" value="{{ values.quantity }}" inputmode="numeric">
         {{ field_error(errors, "quantity") }}
       </div>
       {# The units of the chosen category (#527); follows the category like the listed fields #}
       {% include "inventory/_unit_field.html" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="condition">{{ _("Zustand") }}</label>
-        <select class="form-select {{ invalid(errors, 'condition') }}" id="condition" name="condition">
+        <select {{ field_attrs(errors, "condition", "form-select") }} id="condition" name="condition">
           <option value="">{{ _("– unbekannt –") }}</option>
           {% for c, label in condition_labels.items() %}
           <option value="{{ c.value }}" {{ "selected" if c.value == values.condition }}>{{ label }}</option>
@@ -130,7 +123,7 @@
       </div>
       <div class="col-sm-12 col-md-6">
         <label class="form-label" for="replacement_value">{% trans %}Wiederbeschaffungs&shy;wert (Euro){% endtrans %}</label>
-        <input class="form-control {{ invalid(errors, 'replacement_value') }}" id="replacement_value" name="replacement_value" value="{{ values.replacement_value }}" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 1.200,00") }}">
+        <input {{ field_attrs(errors, "replacement_value") }} id="replacement_value" name="replacement_value" value="{{ values.replacement_value }}" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 1.200,00") }}">
         {{ field_error(errors, "replacement_value") }}
       </div>
       {% include "inventory/_check_fields.html" %}
@@ -140,16 +133,13 @@
   {# Receipts of items come with #203 #}
   {# Wrapper only so the purchase section locks with the others (#514) #}
   <fieldset class="nw-lock-wrap" data-locked-section>
-  {{ purchase_fields(ctx, values, shop, receipt_hint=false, error=errors.get("purchase_shop") if errors) }}
+  {{ purchase_fields(ctx, values, shop, receipt_hint=false, error=errors.get("purchase_shop") if errors, errors=errors) }}
   </fieldset>
-  {% if errors and errors.get("purchase") %}
-  <p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ errors["purchase"] }}</p>
-  {% endif %}
 
   <fieldset class="nw-card" data-locked-section>
     <legend>{{ _("Bemerkung") }}</legend>
     <label class="form-label visually-hidden" for="note">{{ _("Bemerkung") }}</label>
-    <textarea class="form-control {{ invalid(errors, 'note') }}" id="note" name="note" rows="4" maxlength="5000">{{ values.note }}</textarea>
+    <textarea {{ field_attrs(errors, "note") }} id="note" name="note" rows="4" maxlength="5000">{{ values.note }}</textarea>
     {{ field_error(errors, "note") }}
   </fieldset>
 

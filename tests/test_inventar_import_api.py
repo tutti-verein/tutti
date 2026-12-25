@@ -2,7 +2,7 @@
 """Tests for the API of the inventory import below ``/api/v1/g/{slug}/inventory/import`` (#204).
 
 Rights (401, 404, 403), that ``analyze`` writes nothing and ``apply`` does, bad files and plans
-(400), a plan with columns by header and by index, and loans only with ``inventar.ausgeben``.
+(422), a plan with columns by header and by index, and loans only with ``inventar.ausgeben``.
 """
 
 import io
@@ -211,18 +211,18 @@ def test_create_categories_false_leaves_new_categories_out(client, db_session, g
     assert [(c["name"], c["prefix"]) for c in created["new_categories"]] == [("Biertisch", "MO")]
 
 
-def test_an_unreadable_file_answers_400(client, group, keeper, api):
-    """Bytes that are no workbook give 400."""
+def test_an_unreadable_file_answers_422(client, group, keeper, api):
+    """Bytes that are no workbook give 422."""
     response = client.post(ANALYZE, files=upload(b"kein excel"), headers=api)
 
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
-def test_an_xls_file_answers_400(client, group, keeper, api):
+def test_an_xls_file_answers_422(client, group, keeper, api):
     """The old ``.xls`` format is refused."""
     response = client.post(ANALYZE, files=upload(b"x", "alt.xls"), headers=api)
 
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 # --- plan ---------------------------------------------------------------------------------------
@@ -237,14 +237,15 @@ def test_an_xls_file_answers_400(client, group, keeper, api):
         json.dumps({"Gesamtinventar": {"role": "unbekannt"}}),
         json.dumps({"Gesamtinventar": {"columns": {"Unbekannte Spalte": "name"}}}),
         json.dumps({"Gesamtinventar": {"columns": {"99": "name"}}}),
+        json.dumps({"Gesamtinventar": {"columns": {"²": "name"}}}),
         json.dumps({"Gesamtinventar": "skip"}),
     ],
 )
-def test_a_bad_plan_answers_400_and_writes_nothing(client, db_session, group, keeper, api, plan):
-    """A plan that is no JSON object or names unknown sheets, roles or columns gives 400."""
+def test_a_bad_plan_answers_422_and_writes_nothing(client, db_session, group, keeper, api, plan):
+    """A plan that is no JSON object or names unknown sheets, roles or columns gives 422."""
     response = client.post(APPLY, files=upload(), data={"plan": plan}, headers=api)
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert stored_items(db_session) == []
 
 

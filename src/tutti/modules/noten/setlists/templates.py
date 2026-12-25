@@ -5,8 +5,8 @@ A template keeps the entries (pieces and headings, in order) of a setlist or a f
 name of the group. A setlist template (``kind`` ``event``) comes only from a setlist and starts
 only setlists, a folder template (``kind`` ``repertoire``) only from folders. Type, date, place
 and sort order are not part of it. A copy takes the whole setlist, planned and without date,
-recordings or share link. Functions flush or commit like ``replace_entries``; the API builds on
-them. A new setlist notes its origin for the history (``note_origin``).
+recordings or share link. The functions flush and the caller commits, only ``copy_setlist`` commits
+itself. A new setlist notes its origin for the history (``note_origin``).
 """
 
 import uuid
@@ -37,11 +37,21 @@ from tutti.modules.noten.setlists.types import MAX_NAME_LENGTH, SetlistTypeError
 
 
 class TemplateError(ValueError):
-    """A template cannot be saved, renamed or used; the message is meant for the user."""
+    """A template cannot be saved, renamed or used; the message is meant for the user.
+
+    :param message: Translated text.
+    :param field: Name of the field of the request.
+    """
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class TemplateNameTakenError(TemplateError):
     """Another template of the group and kind has the name."""
+
+    api_code = "already_exists"
 
 
 @dataclass
@@ -64,7 +74,7 @@ def _clean(name: str) -> str:
     try:
         return clean_name(name)
     except SetlistTypeError as error:
-        raise TemplateError(str(error)) from error
+        raise TemplateError(str(error), "name") from error
 
 
 def _check_free(
@@ -87,7 +97,7 @@ def _check_free(
     if own is not None:
         query = query.where(SetlistTemplate.id != own.id)
     if db.scalar(query) is not None:
-        raise TemplateNameTakenError(_("Es gibt schon eine Vorlage mit diesem Namen."))
+        raise TemplateNameTakenError(_("Es gibt schon eine Vorlage mit diesem Namen."), "name")
 
 
 def list_templates(
@@ -224,7 +234,8 @@ def check_fits(template: SetlistTemplate, kind: SetlistKind) -> None:
     """
     if template.kind != kind:
         raise TemplateError(
-            _("Eine Vorlage für Mappen passt nicht zu einer Setlist und umgekehrt.")
+            _("Eine Vorlage für Mappen passt nicht zu einer Setlist und umgekehrt."),
+            "template_id",
         )
 
 
@@ -239,13 +250,14 @@ def note_template_origin(db: Session, setlist: Setlist, template: SetlistTemplat
 
 
 def apply_template(db: Session, setlist: Setlist, template: SetlistTemplate) -> TemplateUse:
-    """Copies the entries of a template into a setlist, replacing its entries; commits.
+    """Copies the entries of a template into a setlist, replacing its entries.
 
-    :param db: Database session.
+    :param db: Database session; flushed, the caller commits.
     :param setlist: Planned setlist of the same kind as the template, entries loaded.
     :param template: The template.
     :return: What was left out.
     :raises TemplateError: When the kinds do not fit.
+    :raises InvalidEntryError: When a piece is being deleted at this moment; the caller rolls back.
     """
     check_fits(template, setlist.kind)
     drafts, dropped = template_drafts(template)
@@ -282,6 +294,7 @@ def copy_setlist(
     :param location: Place of the copy, ignored for a folder.
     :return: The new setlist.
     :raises TemplateError: When the chosen name is longer than a setlist name; nothing is added.
+    :raises InvalidEntryError: When a piece is being deleted at this moment; the caller rolls back.
     """
     chosen = _clean(name) if (name or "").strip() else default_copy_name(original)
     copy = Setlist(group_id=original.group_id, id=uuid.uuid4())
@@ -305,4 +318,5 @@ def copy_setlist(
     note_origin(db, copy, ORIGIN_COPY, original.name)
     db.add(copy)
     replace_entries(db, copy, drafts)
+    db.commit()
     return copy

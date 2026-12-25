@@ -13,10 +13,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.datastructures import FormData
 
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import SubmittedForm, errors_at, text_fields
 from tutti.i18n import N_, _
 from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
 from tutti.modules.inventar.excel_import.service import (
@@ -127,7 +129,7 @@ def render_review(
             "may_issue": ctx.can(ISSUE),
             "kind_labels": KIND_LABELS,
             "status_labels": STATUS_LABELS,
-            "error": error,
+            "errors": errors_at(error),
             "base": import_path(ctx),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
@@ -204,14 +206,14 @@ def upload_workbook(
     return render_review(request, ctx, db, sheets, suggest_plan(sheets), create_categories=True)
 
 
-async def read_step(request: Request) -> tuple[tuple[Sheet, ...], list[SheetPlan], bool]:
+def read_step(submitted: FormData) -> tuple[tuple[Sheet, ...], list[SheetPlan], bool]:
     """Reads sheets and plan that the review page sends on to the next step.
 
-    :param request: Current request with the form of the review page.
+    :param submitted: The form of the review page.
     :return: Sheets, plan and whether unknown categories are created.
     :raises ImportFileError: When the sheets field is missing or broken.
     """
-    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    form = text_fields(submitted)
     try:
         sheets = sheets_from_json(json.loads(form.get("sheets", "")))
     except (ValueError, TypeError) as error:
@@ -222,32 +224,38 @@ async def read_step(request: Request) -> tuple[tuple[Sheet, ...], list[SheetPlan
 
 
 @router.post("/check", response_class=HTMLResponse)
-async def check_plan(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> HTMLResponse:
+def check_plan(
+    request: Request, ctx: InventoryWriteAccess, db: DbSession, form: SubmittedForm
+) -> HTMLResponse:
     """Checks the workbook again with the plan chosen on the review page.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context with ``inventar.schreiben``.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: The review page with the new report.
     """
     try:
-        sheets, plans, create_categories = await read_step(request)
+        sheets, plans, create_categories = read_step(form)
     except ImportFileError as error:
         return render_upload(request, ctx, str(error))
     return render_review(request, ctx, db, sheets, plans, create_categories)
 
 
 @router.post("/confirm", response_model=None)
-async def confirm_import(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> Response:
+def confirm_import(
+    request: Request, ctx: InventoryWriteAccess, db: DbSession, form: SubmittedForm
+) -> Response:
     """Writes items, categories, loans and maintenance records without errors, in one transaction.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context with ``inventar.schreiben``.
     :param db: Database session of the request.
+    :param form: The review form.
     :return: Redirect to the start page of the inventory, or the review page with an error.
     """
     try:
-        sheets, plans, create_categories = await read_step(request)
+        sheets, plans, create_categories = read_step(form)
     except ImportFileError as error:
         return render_upload(request, ctx, str(error))
     _prepare(db, ctx)

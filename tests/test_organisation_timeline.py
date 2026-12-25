@@ -26,6 +26,7 @@ from tests.factories import add_member, make_group, make_project, make_task, mak
 from tests.helpers import log_in
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import any_day
 from tutti.models import Group, Membership, PlanningProject, PlanningTask, Role, TaskStatus
 from tutti.modules.organisation import gantt as gantt_module
 from tutti.modules.organisation.gantt import HEAD, ROW, axis_for, gantt, legend
@@ -515,16 +516,17 @@ def test_month_axis_crosses_the_year() -> None:
 def test_mistyped_years_keep_the_chart_drawable(
     db_session: Session, group: Group, project: PlanningProject, scale: TimelineScale | None
 ) -> None:
-    """A year 26 or 9999 typed by mistake neither stretches the axis nor breaks page or PDF."""
+    """A year 26 or 9999 from before #1183 neither stretches the axis nor breaks page or PDF."""
     task(db_session, project, "Normal", 2, 5)
     for title, first, last in (
         ("Tippfehler", date(26, 3, 1), date(26, 3, 2)),
         ("Ganz spät", date(9999, 12, 30), date(9999, 12, 31)),
         ("Ganz früh", date.min, date.min),
     ):
-        create_task(
-            db_session, group, project, TaskValues(title=title, starts_on=first, due_on=last)
-        )
+        with any_day():
+            create_task(
+                db_session, group, project, TaskValues(title=title, starts_on=first, due_on=last)
+            )
     db_session.commit()
 
     timeline = project_timeline(db_session, project)
@@ -829,7 +831,7 @@ def test_api_timeline_gives_rows_with_periods(
     assert answer.status_code == 200
     assert body["project_id"] == str(project.id)
     assert body["scale"] == "week" and body["today"] == today().isoformat()
-    assert body["first_day"] == day(-20).isoformat() and body["last_day"] == day(30).isoformat()
+    assert body["starts_on"] == day(-20).isoformat() and body["ends_on"] == day(30).isoformat()
     assert body["event_starts_on"] == day(30).isoformat()
     package = body["rows"][0]
     assert package["kind"] == "package" and package["level"] == 0
@@ -852,7 +854,7 @@ def test_api_timeline_of_an_empty_project(
 
     body = client.get(f"{API}/projects/{empty.id}/timeline", headers=bearer(idp.token())).json()
 
-    assert body["rows"] == [] and body["scale"] is None and body["first_day"] is None
+    assert body["rows"] == [] and body["scale"] is None and body["starts_on"] is None
 
 
 def test_api_timeline_of_another_group_is_404(

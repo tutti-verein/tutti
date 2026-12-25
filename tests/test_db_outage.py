@@ -2,21 +2,25 @@
 """Tests for the handling of short database outages (#142).
 
 Covers the classification of database errors (``is_database_outage``), the 503 answer and the one
-repeat of reading requests through the app, and the connection options of ``tutti.db``.
+repeat of reading requests through the app, the 404 for a row deleted while a request ran, and the
+connection options of ``tutti.db``.
 """
 
 import contextlib
 import logging
+import uuid
 from collections.abc import Iterator
 
 import psycopg
 import psycopg.errors
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
+from sqlalchemy import insert, inspect
 from sqlalchemy.exc import DBAPIError, IntegrityError, InternalError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from tests.factories import make_user
 from tests.helpers import log_in
@@ -24,7 +28,8 @@ from tutti import db_outage
 from tutti.auth.session import CurrentUser
 from tutti.config import Settings
 from tutti.db import CONNECTION_DEFAULTS, DbSession, connect_args, engine_url, get_db, make_engine
-from tutti.db_outage import MESSAGE, NO_RETRY_PREFIXES, is_database_outage
+from tutti.db_outage import MESSAGE, NO_RETRY_PREFIXES, is_database_outage, is_deleted_meanwhile
+from tutti.models import Membership, User
 
 MARKER = "x-tutti-database-unavailable"
 
@@ -110,6 +115,86 @@ def test_other_errors_are_no_outage() -> None:
     assert is_database_outage(ValueError("boom")) is False
 
 
+def foreign_key_error(statement: str) -> IntegrityError:
+    """Builds the error of a broken foreign key.
+
+    :param statement: The statement Postgres refused.
+    :return: The error.
+    """
+    return IntegrityError(statement, {}, psycopg.errors.ForeignKeyViolation("not present"))
+
+
+def test_a_row_deleted_meanwhile_is_recognised() -> None:
+    """A written row that needs a deleted one; not a row that others still name (#1181)."""
+    unique = IntegrityError("INSERT", {}, psycopg.errors.UniqueViolation("duplicate"))
+
+    assert is_deleted_meanwhile(foreign_key_error("INSERT INTO planning_notes"))
+    assert is_deleted_meanwhile(foreign_key_error("UPDATE planning_tasks"))
+    assert is_deleted_meanwhile(StaleDataError("0 were matched"))
+    assert is_deleted_meanwhile(ObjectDeletedError(inspect(User())))
+    assert not is_deleted_meanwhile(foreign_key_error("DELETE FROM planning_projects"))
+    assert not is_deleted_meanwhile(unique)
+    assert not is_deleted_meanwhile(ValueError("boom"))
+
+
+@pytest.mark.parametrize("path", ["/_test/deleted", "/api/v1/_test/deleted"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        foreign_key_error("INSERT"),
+        StaleDataError("0 were matched"),
+        ObjectDeletedError(inspect(User())),
+    ],
+    ids=["parent", "row", "read again"],
+)
+def test_a_row_deleted_meanwhile_answers_404(
+    app: FastAPI,
+    client: TestClient,
+    db_session: Session,
+    settings: Settings,
+    path: str,
+    error: Exception,
+) -> None:
+    """The answer is that of a row that was gone before, as a page or as JSON (#1181)."""
+    log_in(client, make_user(db_session, "Max"), settings)
+    add_route(app, "POST", path, FlakyRoute(error, failures=99))
+
+    response = client.post(path)
+
+    assert response.status_code == 404
+    if path.startswith("/api/"):
+        assert response.json()["detail"]["code"] == "not_found"
+    else:
+        assert "Diese Seite gibt es nicht." in response.text
+
+
+def test_the_log_names_what_was_missing_without_values(
+    app: FastAPI,
+    client: TestClient,
+    db_session: Session,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A wrong id looks like a deleted row: the log names the constraint, never a value (#1181)."""
+    user, missing = make_user(db_session, "Max"), uuid.uuid4()
+    with pytest.raises(IntegrityError) as refused, db_session.begin_nested():
+        db_session.execute(insert(Membership).values(user_id=user.id, group_id=missing))
+    error = refused.value
+    assert str(missing) in error.orig.diag.message_detail
+    add_route(app, "POST", "/api/v1/_test/deleted", FlakyRoute(error, failures=99))
+
+    with caplog.at_level(logging.DEBUG):
+        response = client.post("/api/v1/_test/deleted")
+
+    assert response.status_code == 404
+    assert (
+        "IntegrityError (SQLSTATE 23503, table memberships, "
+        "constraint fk_memberships_group_id_groups)" in caplog.text
+    )
+    assert str(missing) not in caplog.text
+    assert str(user.id) not in caplog.text
+
+
 def test_get_is_repeated_once_and_then_succeeds(app: FastAPI, client: TestClient) -> None:
     """A reading request that hits an outage once is answered 200 after the repeat."""
     route = FlakyRoute(outage_error(), failures=1)
@@ -148,7 +233,7 @@ def test_get_api_answers_503_json_after_two_failures(app: FastAPI, client: TestC
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
     assert MARKER not in response.headers
-    assert response.json()["detail"] == MESSAGE
+    assert response.json()["detail"]["message"] == MESSAGE
     assert route.calls == 2
 
 
@@ -162,7 +247,7 @@ def test_post_is_never_repeated(app: FastAPI, client: TestClient) -> None:
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
     assert MARKER not in response.headers
-    assert response.json()["detail"] == MESSAGE
+    assert response.json()["detail"]["message"] == MESSAGE
     assert route.calls == 1
 
 
@@ -274,7 +359,7 @@ def test_health_path_is_never_repeated_and_answers_json(app: FastAPI, client: Te
     response = client.get("/health/test-outage")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == MESSAGE
+    assert response.json()["detail"]["message"] == MESSAGE
     assert response.headers["retry-after"] == "5"
     assert MARKER not in response.headers
     assert route.calls == 1
@@ -387,6 +472,32 @@ def test_signed_in_post_with_detached_session_answers_503_page(
     assert "text/html" in response.headers["content-type"]
     assert MESSAGE in response.text
     assert len(calls) == 1
+
+
+@pytest.mark.usefixtures("detaching_db")
+def test_signed_in_post_not_found_after_a_rollback_answers_404_page(
+    app: FastAPI, client: TestClient, db_session: Session, settings: Settings
+) -> None:
+    """A page that rolls back and then answers 404 shows it, not an error (#1200)."""
+    user = make_user(db_session, "Max", is_admin=True)
+    log_in(client, user, settings)
+
+    def route(user: CurrentUser, db: DbSession) -> None:
+        """Finds nothing to change.
+
+        :param user: The signed-in user.
+        :param db: Database session of the request.
+        :raises HTTPException: Always 404.
+        """
+        db.rollback()
+        raise HTTPException(404)
+
+    app.add_api_route("/_test/gone-post", route, methods=["POST"])
+
+    response = client.post("/_test/gone-post")
+
+    assert response.status_code == 404
+    assert "text/html" in response.headers["content-type"]
 
 
 def test_warning_log_has_no_statement_parameters(

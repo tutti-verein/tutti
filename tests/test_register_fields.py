@@ -20,6 +20,7 @@ from tests.factories import add_member, make_user
 from tests.helpers import log_in
 from tests.test_register_people_api import PEOPLE, Env, env  # noqa: F401
 from tutti.config import Settings
+from tutti.date_limits import any_day
 from tutti.groups.roles import COMMITTEE_KEY
 from tutti.groups.table_export import restrict
 from tutti.models import (
@@ -210,6 +211,47 @@ def test_values_are_checked_and_stored_in_a_fixed_notation(env: Env) -> None:
         assert env.client.put(path, json={"values": bad}, headers=env.headers).status_code == 422
 
 
+def test_a_wrong_year_is_refused_at_its_field(
+    env: Env, client: TestClient, settings: Settings
+) -> None:
+    """API and dialog name the field; an old slip comes back unchanged and holds up nobody."""
+    anna = env.person("1", "Anna", "Beispiel")
+    since = make_field(env, "Schlüssel seit", FieldKind.DATE)
+    note = make_field(env, "Hinweis")
+    count = make_field(env, "Schlüssel", FieldKind.NUMBER)
+    path = f"{PEOPLE}/{anna.id}/fields"
+
+    def put(values: dict) -> list[str]:
+        """Sends values and lists the fields of the refusal, none when they were stored."""
+        answer = env.client.put(path, json={"values": values}, headers=env.headers)
+        if answer.status_code == 200:
+            return []
+        assert answer.status_code == 422, answer.text
+        return [error["field"] for error in answer.json()["detail"]["errors"]]
+
+    slip = {str(since.id): "0026-05-10"}
+    assert put(slip) == [f"values.{since.id}"]
+    assert put({str(count.id): "viele"}) == [f"values.{count.id}"]
+    # Days of old books are fine
+    assert put({str(since.id): "1885-05-10"}) == []
+
+    with any_day():
+        fields.set_field_value(env.db, anna, since, "0026-05-10")
+        env.db.commit()
+    assert put({**slip, str(note.id): "am Haken"}) == []
+    assert put({str(since.id): "0025-05-10"}) == [f"values.{since.id}"]
+    env.db.expire_all()
+    stored = {v.field_id: v.value for v in env.db.scalars(select(RegisterFieldValue))}
+    assert stored == {since.id: "0026-05-10", note.id: "am Haken"}
+
+    login(env, client, settings, "mitglieder")
+    page = client.post(
+        f"/g/beispiel/register/people/{anna.id}/fields", data={f"field_{since.id}": "0025-05-10"}
+    ).text
+    assert "Bitte prüfe das Jahr." in page
+    assert f'data-field="field_{since.id}"' in page and f'name="field_{since.id}"' in page
+
+
 def test_an_empty_value_removes_it_and_the_history_names_no_value(env: Env) -> None:
     """``null`` deletes the value; the history says that fields changed, never to what."""
     person = env.person("1", "Anna", "Beispiel")
@@ -251,7 +293,7 @@ def test_a_field_of_another_club_is_not_found(env: Env) -> None:
     )
     assert (
         env.client.get(
-            f"{PEOPLE}?field={foreign.id}&field_value=x", headers=env.headers
+            f"{PEOPLE}?field_id={foreign.id}&field_value=x", headers=env.headers
         ).status_code
         == 404
     )
@@ -275,9 +317,11 @@ def test_a_field_visible_to_editors_only_is_missing_for_a_reader(env: Env) -> No
     assert sheet.status_code == 200
     assert [row["name"] for row in sheet.json()["fields"]] == ["Schlüssel"]
     assert "Beitragsgruppe" not in sheet.text and secret.id.hex not in sheet.text.replace("-", "")
-    refused = env.client.get(f"{PEOPLE}?field={secret.id}&field_value=3", headers=env.headers)
+    refused = env.client.get(f"{PEOPLE}?field_id={secret.id}&field_value=3", headers=env.headers)
     assert refused.status_code == 404
-    allowed = env.client.get(f"{PEOPLE}?field={open_field.id}&field_value=k-7", headers=env.headers)
+    allowed = env.client.get(
+        f"{PEOPLE}?field_id={open_field.id}&field_value=k-7", headers=env.headers
+    )
     assert allowed.status_code == 200 and allowed.json()["total"] == 1
     # The reader may not write values, whatever the field
     put = env.client.put(
@@ -301,7 +345,7 @@ def test_a_field_visible_to_editors_only_is_missing_for_a_reader(env: Env) -> No
     assert [row["name"] for row in keeper["fields"]] == ["Schlüssel", "Beitragsgruppe intern"]
     assert len(env.client.get(FIELDS, headers=env.headers).json()) == 2
     assert (
-        env.client.get(f"{PEOPLE}?field={secret.id}&field_value=3", headers=env.headers).json()[
+        env.client.get(f"{PEOPLE}?field_id={secret.id}&field_value=3", headers=env.headers).json()[
             "total"
         ]
         == 1
@@ -328,12 +372,12 @@ def test_the_list_filters_by_a_field_of_each_kind(
     fields.set_field_value(env.db, anna, field, stored)
     env.db.commit()
 
-    hit = env.client.get(f"{PEOPLE}?field={field.id}&field_value={wanted}", headers=env.headers)
-    miss = env.client.get(f"{PEOPLE}?field={field.id}&field_value={other}", headers=env.headers)
+    hit = env.client.get(f"{PEOPLE}?field_id={field.id}&field_value={wanted}", headers=env.headers)
+    miss = env.client.get(f"{PEOPLE}?field_id={field.id}&field_value={other}", headers=env.headers)
 
-    assert hit.status_code == 200 and [r["member_number"] for r in hit.json()["people"]] == ["1"]
+    assert hit.status_code == 200 and [r["member_number"] for r in hit.json()["items"]] == ["1"]
     if kind == FieldKind.BOOL:
-        assert [r["member_number"] for r in miss.json()["people"]] == ["2"]
+        assert [r["member_number"] for r in miss.json()["items"]] == ["2"]
     else:
         assert miss.json()["total"] == 0
 
@@ -342,8 +386,8 @@ def test_the_filter_needs_a_value_that_fits(env: Env) -> None:
     """A filter without a value or with one that does not fit the field is 422."""
     number = make_field(env, "Beitrag", FieldKind.NUMBER)
 
-    assert env.client.get(f"{PEOPLE}?field={number.id}", headers=env.headers).status_code == 422
-    bad = env.client.get(f"{PEOPLE}?field={number.id}&field_value=viel", headers=env.headers)
+    assert env.client.get(f"{PEOPLE}?field_id={number.id}", headers=env.headers).status_code == 422
+    bad = env.client.get(f"{PEOPLE}?field_id={number.id}&field_value=viel", headers=env.headers)
     assert bad.status_code == 422
 
 
@@ -539,5 +583,5 @@ def test_a_setup_only_role_does_not_see_restricted_fields_in_list_or_filter(env:
     env.db.commit()
 
     assert env.client.get(FIELDS, headers=env.headers).json() == []
-    refused = env.client.get(f"{PEOPLE}?field={secret.id}&field_value=3", headers=env.headers)
+    refused = env.client.get(f"{PEOPLE}?field_id={secret.id}&field_value=3", headers=env.headers)
     assert refused.status_code == 404

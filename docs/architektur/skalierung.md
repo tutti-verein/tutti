@@ -334,7 +334,7 @@ Valkey übernimmt nur, was mehrere Instanzen teilen müssen, und ist nie für di
 
 Dutzende Geräte je Konto heißt vor allem: viele Geräte, die dieselben Dateien offline halten wollen.
 
-- **Delta-Abgleich in der API** (neu, additive Erweiterung von `/api/v1`): `GET /api/v1/g/{slug}/changes?since=<cursor>`
+- **Delta-Abgleich in der API** (neu, additive Erweiterung von `/api/v1`): `GET /api/v1/g/{slug}/sync?since=<cursor>`
   liefert geänderte und gelöschte Notensätze, Stimmen und Setlists seit einem Cursor (fortlaufende
   Änderungsnummer je Gruppe). Die App lädt nur, was sich geändert hat, und erkennt Gelöschtes.
 - **Inhaltsadressierte Dateien:** Die App speichert Stimmen unter ihrer `sha256`. Ein ETag gibt es
@@ -591,7 +591,7 @@ Instanzen gegen das neue Schema.
   umkopieren, alte lesen beenden, alte löschen, verteilt auf mehrere Releases. Darauf baut
   `/health/ready`: Eine Revision, die der Code nicht kennt, gilt als neuer, alte Instanzen bleiben
   während des Rollouts bereit (#370). Nur ein Schema hinter dem Code gibt `503`.
-- **Kurze Sperren:** `SET lock_timeout = '5s'` in Migrationen, große Datenänderungen in Stapeln in
+- **Kurze Sperren:** `lock_timeout` von 15 Sekunden für jede Migration (`schema.begin_migration`, #1097), große Datenänderungen in Stapeln in
   einem eigenen Skript, nicht in der Migration.
 - **Prüfung in der CI:** Ein zusätzlicher Job startet die Tests der Vorversion gegen das Schema der
   neuen Version. Schlägt er fehl, ist die Migration nicht rückwärtskompatibel.
@@ -667,7 +667,7 @@ wiederhergestellt.
 - **Im Standort:** Lastverteiler oder Ingress, Round Robin über alle bereiten App-Instanzen.
   Sticky Sessions sind nicht nötig. Lange Uploads (bis `MAX_UPLOAD_MB`) brauchen passende Timeouts.
 - **Autoscaling** (Kubernetes, #188): App nach CPU (HPA), mindestens 2 Instanzen über die Knoten
-  verteilt; Worker nach Länge der Warteschlange, optional mit KEDA, mindestens 0 oder 1.
+  verteilt; Worker nach Länge der Warteschlange, optional mit KEDA, mindestens 1 (#1098).
 
 ### Was bei einem Ausfall passiert
 
@@ -823,7 +823,7 @@ Freigabe. Jeder Punkt läuft im Eigenbetrieb unverändert weiter (Spalte „Ohne
 |---|---|---|
 | Postgres hochverfügbar mit Sicherung: CloudNativePG in Kubernetes, Sicherungsprofil `backup` in Compose, Failover-Test in kind, automatische Prüfung der Wiederherstellung | einzelne Instanz mit `pgautoupgrade` | #142 |
 | Login unter Last und bei IdP-Ausfall: Standard-OIDC, Caches für Discovery, JWKS und Userinfo, Lasttest gegen Dex | Verhalten wie heute | #143 |
-| Helm-Chart `deploy/helm/tutti`: Web- und Worker-Deployment, Migration als Job, HPA, optional KEDA, Rauchtest in kind | Compose bleibt Referenz | #188 |
+| Helm-Chart `deploy/helm/tutti`: Web- und Worker-Deployment, Migration als Job, HPA, optional KEDA und MCP-Server, Rauchtest in kind | Compose bleibt Referenz | #188, #382 |
 | Lasttest mit vielen Gruppen: synthetische Daten (etwa 300 Gruppen), Locust, 1, 2 und 4 Instanzen, lokal auf amd64 und arm64 (`loadtest/`) | nur Testwerkzeug | #189 |
 
 Entfallen (Entscheidung vom 16.11.2026, geschlossen): Selbstanlage (#138), Abrechnung (#139),

@@ -13,15 +13,15 @@ group answers 404, a value that breaks a rule (a cycle, another project) 422 wit
 """
 
 import uuid
-from datetime import date, time
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import PlanningMilestone, PlanningProject
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
@@ -33,6 +33,7 @@ from tutti.modules.organisation.milestones import (
 )
 from tutti.modules.organisation.service import (
     MAX_NAME,
+    MAX_WAITS,
     DependencyKind,
     DependencyRef,
     MilestoneValues,
@@ -47,11 +48,15 @@ from tutti.modules.organisation.service import (
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class DependencyIn(BaseModel):
+class DependencyIn(RequestModel):
     """One entry of "wartet auf": a task or milestone of the same project."""
 
     kind: DependencyKind = Field(description="`task` or `milestone`")
     id: uuid.UUID
+
+
+# What a task or milestone waits for, counted by the service
+WaitsFor = Annotated[list[DependencyIn], Shown(max_items=MAX_WAITS)]
 
 
 class DependencyOut(DependencyIn):
@@ -61,7 +66,7 @@ class DependencyOut(DependencyIn):
     finished: bool = Field(description="Task done or dropped, milestone reached")
 
 
-class MilestoneOut(BaseModel):
+class MilestoneOut(ResponseModel):
     """A milestone of a project, or the fixed event day."""
 
     id: uuid.UUID | None = Field(description="`null` for the fixed event day")
@@ -69,7 +74,7 @@ class MilestoneOut(BaseModel):
     package_id: uuid.UUID | None = Field(description="Work package, `null` for none")
     name: str
     due_on: date
-    due_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    due_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     reached_on: date | None = Field(description="Day it was reached, `null` while open")
     state: MilestoneState = Field(
         description="`open`; `reached`; `overdue`: not reached and its day has passed"
@@ -86,29 +91,29 @@ class MilestoneOut(BaseModel):
     )
 
 
-class MilestoneInput(BaseModel):
+class MilestoneInput(RequestModel):
     """A new milestone."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
     due_on: date
-    due_time: time | None = Field(None, description="`HH:MM` on a quarter of an hour")
+    due_time: ClockTime | None = Field(None, description="`HH:MM` on a quarter of an hour")
     package_id: uuid.UUID | None = Field(None, description="Work package of the same project")
-    depends_on: list[DependencyIn] = Field(
+    depends_on: WaitsFor = Field(
         default_factory=list, description="What it waits for, tasks and milestones of the project"
     )
 
 
-class MilestonePatch(BaseModel):
+class MilestonePatch(RequestModel):
     """Changes to a milestone; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    due_on: date | None = None
-    due_time: time | None = None
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    due_on: Omittable[date] = None
+    due_time: ClockTime | None = None
     package_id: uuid.UUID | None = None
     reached_on: date | None = Field(
         None, description="Day it was reached, not in the future; `null` opens it again"
     )
-    depends_on: list[DependencyIn] | None = Field(
+    depends_on: Omittable[WaitsFor] = Field(
         None, description="Replaces the whole list; `[]` waits for nothing"
     )
 
@@ -145,7 +150,7 @@ def milestone_out(project: PlanningProject, view: MilestoneView) -> MilestoneOut
         package_id=stored.package_id if stored else None,
         name=view.name,
         due_on=view.due_on,
-        due_time=view.due_time.strftime("%H:%M") if view.due_time else None,
+        due_time=view.due_time,
         reached_on=stored.reached_on if stored else None,
         state=view.state,
         fixed=view.fixed,
@@ -249,12 +254,6 @@ def update_milestone_api(
     :raises HTTPException: 422 for a value that breaks a rule or an emptied required field.
     """
     sent = body.model_fields_set
-    for name in ("name", "due_on"):
-        if name in sent and getattr(body, name) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {field} braucht einen Wert.").format(field=name),
-            )
     values = MilestoneValues(
         name=body.name if "name" in sent else milestone.name,  # type: ignore[arg-type]
         due_on=body.due_on if "due_on" in sent else milestone.due_on,  # type: ignore[arg-type]

@@ -21,6 +21,7 @@ from tests.test_mcp_server import (
     idp,  # noqa: F401
     mcp_client,
     member,
+    rpc,
     token,
 )
 from tutti.config import Settings
@@ -124,6 +125,24 @@ def test_copy_of_a_played_setlist_is_planned(
     assert result["written"] is True and result["setlist"]["status"] == "planned"
     assert result["setlist"]["name"] == "Neu" and result["setlist"]["location"] == "Marktplatz"
     assert count(db_session, Setlist) == 2
+
+
+def test_copy_names_the_limit_of_the_api_and_takes_an_empty_name(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A copy has at most 100 characters in its name, and an empty one gives the default (#1233)."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    make_setlist(db_session, group, "Jahreskonzert")
+    wanted = {**GROUP, "setlist": "Jahreskonzert", "dry_run": False}
+    with mcp_client(app, settings, db_session, idp) as client:
+        copied = run(client, idp, "copy_setlist", {**wanted, "name": " "})
+        too_long = call_tool(client, token(idp), "copy_setlist", {**wanted, "name": "x" * 101})
+        tools = rpc(client, token(idp), "tools/list", {})["tools"]
+    assert copied["setlist"]["name"] == "Kopie von Jahreskonzert"
+    assert "422" in error_text(too_long)
+    schema = next(tool for tool in tools if tool["name"] == "copy_setlist")["inputSchema"]
+    assert schema["properties"]["name"]["anyOf"][0]["maxLength"] == 100
 
 
 def test_conflicts_and_missing_are_clear(

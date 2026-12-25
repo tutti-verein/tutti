@@ -81,6 +81,10 @@ DEFAULT_LIMITS = {
     # Fetches of the calendar subscription (#604), per feed, and links that do not work, per
     # address. Calendars poll every 5 to 60 minutes, a member may subscribe on a few devices
     "calendar": Limit(120, 3600),
+    # Checking the locked books (web and API, #695), per user; each reads every locked entry and on
+    # request the files of the receipts of a year. The receipts of an audit as ZIP (#704) count here
+    # too, they read the same files
+    "books_check": Limit(10, 600),
 }
 
 

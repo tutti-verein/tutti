@@ -5,6 +5,7 @@ import io
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -17,12 +18,14 @@ from pypdf.generic import (
     FloatObject,
     NameObject,
 )
-from sqlalchemy import select
+from sqlalchemy import Connection, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
+from tests.markup import refused_fields
 from tests.test_import_recognition import text_pdf
 from tests.test_lineup import add_file
 from tutti.config import Settings
@@ -40,6 +43,7 @@ from tutti.models import (
     ScoreSetStatus,
     User,
 )
+from tutti.modules.importer import confirm
 from tutti.modules.importer.confirm import cut_pages
 from tutti.modules.importer.service import create_job, import_directory, run_one
 from tutti.modules.noten.scores.lineup import (
@@ -244,6 +248,23 @@ def test_looking_at_the_review_saves_nothing(
 # --- confirming ------------------------------------------------------------------------------
 
 
+def test_a_page_that_is_no_number_is_left_out(
+    client: TestClient, settings: Settings, editor: User, prepared, db_session: Session
+) -> None:
+    """ "²" passes ``str.isdigit`` but is no number; the form never sends it (#1085)."""
+    job = prepared()
+    parts = parts_of(db_session, job)
+    log_in(client, editor, settings)
+
+    response = client.post(
+        f"{BASE}/{job.id}/confirm",
+        data=form_for(job, parts, **{"page_²_part": str(parts[0].id)}),
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+
+
 def test_confirm_creates_the_score_set_with_cut_parts(
     client: TestClient,
     settings: Settings,
@@ -296,6 +317,26 @@ def test_confirm_creates_the_score_set_with_cut_parts(
     assert db_session.get(ImportJob, job.id) is None and not directory.exists()
     # The lineup comes from the cut parts (#903), so the new set is complete
     assert score_set.status.value == "complete"
+
+
+def test_a_review_with_more_than_1000_fields_is_saved(
+    client: TestClient,
+    settings: Settings,
+    editor: User,
+    group: Group,
+    prepared,
+    db_session: Session,
+) -> None:
+    """A long score sends a field per page, more than Starlette accepts by default (#1083)."""
+    job = prepared()
+    log_in(client, editor, settings)
+    form = form_for(job, parts_of(db_session, job))
+    form.update({f"page_{page}_part": "" for page in range(1000, 2200)})
+
+    response = client.post(f"{BASE}/{job.id}/confirm", data=form, follow_redirects=False)
+
+    assert response.status_code == 303, response.text[:300]
+    assert db_session.scalar(select(ScoreSet).where(ScoreSet.group_id == group.id)) is not None
 
 
 def test_score_part_gets_the_score_role_and_no_part_or_tuning(
@@ -403,7 +444,8 @@ def test_discarded_parts_and_pages_are_left_out(
     job = prepared()
     parts = parts_of(db_session, job)
     posaune = next(p for p in parts if p.instrument_id == instrument(db_session, "Posaune").id)
-    first_trumpet = next(p for p in parts if p.part == "1")
+    # Read before the confirmation, it deletes the parts
+    first_pages = len(next(p for p in parts if p.part == "1").pages)
     form = form_for(job, parts)
     form[f"part_{posaune.id}_discard"] = "on"
     form["page_3_part"] = ""  # the follow-up page of trumpet 1 is dropped
@@ -414,7 +456,7 @@ def test_discarded_parts_and_pages_are_left_out(
     labels = {f.instrument.name for f in db_session.scalars(select(ScoreFile))}
     assert "Posaune" not in labels
     saved = next(f for f in db_session.scalars(select(ScoreFile)) if f.part == "1")
-    assert saved.page_count == len(first_trumpet.pages) - 1
+    assert saved.page_count == first_pages - 1
 
 
 def test_pages_can_move_between_parts(
@@ -459,6 +501,13 @@ def test_nothing_is_saved_when_all_parts_are_discarded_or_input_is_wrong(
         and "Titel" in errors[1].text
         and "Instrument" in errors[2].text
     )
+    # Each at its field (#1264); that no part is left is about no single one
+    assert [list(refused_fields(r.text)) for r in errors] == [
+        [],
+        ["title"],
+        [f"part_{parts[1].id}_instrument"],
+    ]
+    assert 'data-nw-refusal="parts-error"' in errors[0].text
     assert db_session.scalar(select(ScoreSet)) is None
     assert db_session.get(ImportJob, job.id) is not None
     assert not (score_set_directory(settings.data_dir, group.id, group.id)).exists()
@@ -528,6 +577,77 @@ def test_parts_can_be_added_to_an_existing_score_set(
     db_session.refresh(existing)
     assert len(existing.files) == 4
     assert len(db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()) == 1
+
+
+@pytest.fixture
+def deleted_after_saving(
+    db_connection: Connection, group: Group, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another session deletes the score set once the import is saved, before its lineup is.
+
+    :param db_connection: Connection with the outer test transaction.
+    :param group: Group of the test.
+    :param monkeypatch: For the step in between.
+    """
+    complete = confirm.complete_lineup
+
+    def late(*args: Any, **kwargs: Any) -> None:
+        """Deletes the score set, then completes its lineup.
+
+        :param args: Arguments of ``complete_lineup``.
+        :param kwargs: Its named arguments.
+        """
+        with sessionmaker(db_connection, join_transaction_mode="create_savepoint")() as other:
+            for score_set in other.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)):
+                other.delete(score_set)
+            other.commit()
+        complete(*args, **kwargs)
+
+    monkeypatch.setattr(confirm, "complete_lineup", late)
+
+
+@pytest.mark.usefixtures("deleted_after_saving")
+def test_a_score_set_deleted_right_after_the_import_is_no_error_page(
+    client: TestClient, settings: Settings, editor: User, prepared, db_session: Session
+) -> None:
+    """The import is done and gone, the list of the imports says what happened."""
+    job = prepared()
+    form = form_for(job, parts_of(db_session, job))
+    log_in(client, editor, settings)
+
+    page = client.post(f"{BASE}/{job.id}/confirm", data=form)
+
+    assert page.status_code == 200 and page.url.path == BASE
+    assert "nw-toast-warning" in page.text and "Notensatz wurde inzwischen gelöscht" in page.text
+    assert db_session.scalars(select(ImportJob.id)).all() == []
+
+
+@pytest.mark.usefixtures("deleted_after_saving")
+def test_api_names_a_score_set_deleted_right_after_the_import(
+    client: TestClient,
+    app: FastAPI,
+    settings: Settings,
+    editor: User,
+    prepared,
+    db_session: Session,
+) -> None:
+    """404 like any import that is gone, with a text that tells the difference."""
+    idp = FakeIdp()
+    use_fake_idp(app, settings, idp)
+    job = prepared()
+    part = next(p for p in parts_of(db_session, job) if p.instrument_id is not None)
+    answer = client.post(
+        f"/api/v1/g/beispiel/imports/{job.id}/confirm",
+        json={
+            "title": "Marsch",
+            "parts": [{"instrument_id": str(part.instrument_id), "pages": part.pages}],
+        },
+        headers=bearer(idp.token(sub=editor.oidc_subject, email=editor.email)),
+    )
+    assert answer.status_code == 404
+    detail = answer.json()["detail"]
+    assert detail["code"] == "already_done"
+    assert "Notensatz wurde inzwischen gelöscht" in detail["message"]
 
 
 def test_a_part_the_score_set_has_already_is_not_added_twice(
@@ -617,6 +737,9 @@ def test_api_review_and_confirm(
     base = f"/api/v1/g/beispiel/imports/{job.id}"
 
     review = client.get(f"{base}/review", headers=headers).json()
+    shares = [review["suggestion_confidence"], *(part["confidence"] for part in review["parts"])]
+    # Shares are decimal text like every number with decimal places (#1275)
+    assert shares == ["0.9", "1.0", "0.9", "1.0", "1.0"]
     preview = client.get(f"{base}/pages/1/preview.png", headers=headers)
     confirmed = client.post(
         f"{base}/confirm",
@@ -647,7 +770,7 @@ def test_api_review_and_confirm(
     assert client.get(f"{base}/review", headers=headers).status_code == 404  # the import is gone
 
 
-def test_api_review_has_derived_part_number_and_confirm_takes_the_legacy_one(
+def test_api_confirm_takes_the_parts_of_the_review(
     client: TestClient,
     app: FastAPI,
     settings: Settings,
@@ -655,7 +778,7 @@ def test_api_review_has_derived_part_number_and_confirm_takes_the_legacy_one(
     prepared,
     db_session: Session,
 ) -> None:
-    """The review still shows `part_number`; confirm accepts it instead of `part` and `tuning`."""
+    """The parts of the review go into the confirmation as they came."""
     idp = FakeIdp()
     use_fake_idp(app, settings, idp)
     headers = bearer(idp.token(sub=editor.oidc_subject, email=editor.email))
@@ -671,7 +794,8 @@ def test_api_review_has_derived_part_number_and_confirm_takes_the_legacy_one(
             "parts": [
                 {
                     "instrument_id": p["instrument_id"],
-                    "part_number": p["part_number"],
+                    "part": p["part"],
+                    "tuning": p["tuning"],
                     "pages": p["pages"],
                 }
                 for p in trumpets
@@ -680,7 +804,7 @@ def test_api_review_has_derived_part_number_and_confirm_takes_the_legacy_one(
         headers=headers,
     )
 
-    assert [p["part_number"] for p in trumpets] == [1, 2]
+    assert [p["part"] for p in trumpets] == ["1", "2"]
     assert confirmed.status_code == 201
     saved = db_session.get(ScoreSet, confirmed.json()["score_set_id"])
     assert sorted(f.part for f in saved.files) == ["1", "2"]
@@ -714,8 +838,8 @@ def test_api_confirm_rejects_bad_input(
         headers=headers,
     )
 
-    assert response.status_code == 400 and page_outside.status_code == 400
-    assert "99" in page_outside.json()["detail"]
+    assert response.status_code == 422 and page_outside.status_code == 422
+    assert "99" in page_outside.json()["detail"]["message"]
     assert db_session.scalar(select(ScoreSet)) is None
 
 
@@ -852,15 +976,15 @@ def test_a_part_can_be_joined_to_the_part_before(
     form = form_for(job, parts)
     # The editor says trumpet 2 is only the next page(s) of trumpet 1
     form[f"part_{second_trumpet.id}_merge"] = "on"
+    # Read before the confirmation, it deletes the parts
+    pages = len(first_trumpet.pages) + len(second_trumpet.pages)
     log_in(client, editor, settings)
 
     response = client.post(f"{BASE}/{job.id}/confirm", data=form, follow_redirects=False)
 
     assert response.status_code == 303
     files = [f for f in db_session.scalars(select(ScoreFile)) if f.part]
-    assert [(f.part, f.page_count) for f in files] == [
-        ("1", first_trumpet.pages.__len__() + second_trumpet.pages.__len__())
-    ]
+    assert [(f.part, f.page_count) for f in files] == [("1", pages)]
 
 
 def test_joined_parts_chain_to_the_first_part_that_is_not_joined(
@@ -871,13 +995,38 @@ def test_joined_parts_chain_to_the_first_part_that_is_not_joined(
     form = form_for(job, parts)
     for later in parts[1:]:
         form[f"part_{later.id}_merge"] = "on"
+    # Read before the confirmation, it deletes the parts
+    pages = sum(len(p.pages) for p in parts)
     log_in(client, editor, settings)
 
     response = client.post(f"{BASE}/{job.id}/confirm", data=form, follow_redirects=False)
 
     assert response.status_code == 303
     files = list(db_session.scalars(select(ScoreFile)))
-    assert [f.page_count for f in files] == [sum(len(p.pages) for p in parts)]
+    assert [f.page_count for f in files] == [pages]
+
+
+def test_confirming_a_gone_import_leads_to_the_list(
+    client: TestClient, settings: Settings, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The browser shows the answer to the second click, by then the import is a score set."""
+    group = make_group(db_session, "beispiel")
+    group.enabled_modules = ["noten", "import"]
+    db_session.commit()
+    user = make_user(db_session, "Notenwart")
+    add_member(db_session, group, user, Role.EDITOR)
+    job = create_job(
+        db_session, settings, group.id, user.id, "a.pdf", io.BytesIO(shared_resources_pdf(1))
+    )
+    job.status, job.page_count = ImportJobStatus.DONE, 1
+    db_session.commit()
+    monkeypatch.setattr("tutti.modules.importer.confirm.lock_job", lambda db, job: None)
+    log_in(client, user, settings)
+
+    answer = client.post(f"{BASE}/{job.id}/confirm", data=form_for(job, []), follow_redirects=False)
+
+    assert (answer.status_code, answer.headers["location"]) == (303, BASE)
+    assert "inzwischen bestätigt oder gelöscht" in client.get(BASE).text
 
 
 def test_confirm_can_return_to_the_imports(
@@ -969,8 +1118,7 @@ def shared_resources_pdf(
 
 def test_cut_pages_drops_the_forms_of_other_pages(tmp_path: Path) -> None:
     """A part cut from a collection with shared resources keeps only what its pages draw."""
-    source = tmp_path / "sammel.pdf"
-    source.write_bytes(shared_resources_pdf(6))
+    source = io.BytesIO(shared_resources_pdf(6))
     target = tmp_path / "stimme.pdf"
 
     _checksum, size, page_count = cut_pages(source, [2, 3], target)
@@ -984,8 +1132,7 @@ def test_cut_pages_drops_the_forms_of_other_pages(tmp_path: Path) -> None:
 
 def test_cut_pages_keeps_what_a_form_without_resources_draws(tmp_path: Path) -> None:
     """A form without resources of its own draws from the page, its scans stay with the part."""
-    source = tmp_path / "sammel.pdf"
-    source.write_bytes(
+    source = io.BytesIO(
         shared_resources_pdf(
             3, "q /Wrap{number} Do Q", {f"Wrap{n}": f"/Fm{n} Do".encode() for n in range(3)}
         )
@@ -1000,8 +1147,7 @@ def test_cut_pages_keeps_what_a_form_without_resources_draws(tmp_path: Path) -> 
 
 def test_cut_pages_keeps_all_resources_when_nothing_drawn_is_found(tmp_path: Path) -> None:
     """Without any ``Do`` (a damaged stream, for example) nothing is dropped."""
-    source = tmp_path / "sammel.pdf"
-    source.write_bytes(shared_resources_pdf(3, "q Q"))
+    source = io.BytesIO(shared_resources_pdf(3, "q Q"))
     target = tmp_path / "stimme.pdf"
 
     cut_pages(source, [1], target)
@@ -1134,6 +1280,9 @@ def test_confirm_into_a_set_without_lineup_keeps_it_empty(
     assert existing.status is status_before
 
 
+@pytest.mark.parametrize(
+    "error", [LineupError("too long"), IntegrityError("INSERT", {}, Exception("duplicate"))]
+)
 def test_confirm_survives_a_lineup_that_cannot_be_completed(
     client: TestClient,
     settings: Settings,
@@ -1142,7 +1291,9 @@ def test_confirm_survives_a_lineup_that_cannot_be_completed(
     prepared,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
 ) -> None:
+    """The import is gone by then, so an error page would only send the editor back for nothing."""
     existing = make_score_set(db_session, group, "Egerländer Musikantenmarsch")
     set_lineup(
         db_session, existing, [LineupInput(instrument(db_session, "Tuba").id, "B", ("1", "2"))]
@@ -1151,7 +1302,7 @@ def test_confirm_survives_a_lineup_that_cannot_be_completed(
     log_in(client, editor, settings)
 
     def broken(*_args: object, **_kwargs: object) -> None:
-        raise LineupError("too long")
+        raise error
 
     monkeypatch.setattr("tutti.modules.importer.confirm.merge_lineup_from_files", broken)
 
@@ -1164,6 +1315,30 @@ def test_confirm_survives_a_lineup_that_cannot_be_completed(
     assert response.status_code == 303
     db_session.refresh(existing)
     assert len(existing.files) == 4
+
+
+def test_api_confirm_of_a_gone_import_is_not_found(
+    client: TestClient,
+    app: FastAPI,
+    settings: Settings,
+    editor: User,
+    prepared,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """400 would tell the app that the import is still there for another try."""
+    idp = FakeIdp()
+    use_fake_idp(app, settings, idp)
+    job = prepared()
+    monkeypatch.setattr("tutti.modules.importer.confirm.lock_job", lambda db, job: None)
+
+    answer = client.post(
+        f"/api/v1/g/beispiel/imports/{job.id}/confirm",
+        json={"title": "Marsch", "parts": []},
+        headers=bearer(idp.token(sub=editor.oidc_subject, email=editor.email)),
+    )
+
+    assert answer.status_code == 404
+    assert "inzwischen bestätigt oder gelöscht" in answer.json()["detail"]["message"]
 
 
 def test_api_confirm_into_an_existing_set_merges_the_lineup(

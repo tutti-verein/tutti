@@ -10,16 +10,17 @@
 {% if exports %}
 <ul class="nw-list nw-section">
   {% for export in exports %}
+  {% set state = export.current_state.value %}
   <li class="nw-row">
     <span class="nw-grow">
       <strong>{{ export.created_at | datetime_de }}</strong>
       <small>
-        {% if export.state.value == "done" %}{{ _("fertig") }}{% if export.size_bytes %}, {{ (export.size_bytes / 1048576) | round(1) }} MB{% endif %}
-        {% elif export.state.value == "failed" %}{{ _("fehlgeschlagen: %(error)s", error=export.error) }}
+        {% if state == "done" %}{{ _("fertig") }}{% if export.size_bytes %}, {{ format_number(export.size_bytes / 1048576, 1) }} MB{% endif %}
+        {% elif state == "failed" %}{{ _("fehlgeschlagen: %(error)s", error=export.current_error) }}
         {% else %}{{ _("läuft") }}{% endif %}
       </small>
     </span>
-    {% if export.state.value == "done" and export.expires_at and export.expires_at > now() %}
+    {% if state == "done" and export.expires_at and export.expires_at > now() %}
     <a class="btn btn-outline-secondary" href="{{ export_base }}/exports/{{ export.id }}/download"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Herunterladen") }}</a>
     {% endif %}
   </li>

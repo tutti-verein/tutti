@@ -1,0 +1,314 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of locking, reversals, audit log and retention of the accounting (#695).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Löschsperre aufgehoben."
+msgstr "Lock against deletion lifted."
+
+msgid "Löschsperre wieder eingesetzt."
+msgstr "Lock against deletion set again."
+
+msgid "Die Löschsperre hebst du in der Verwaltung des jeweiligen Kontos auf."
+msgstr "You lift the lock against deletion in the administration of the account."
+
+msgid "„%(account)s“ muss noch aufbewahrt werden: %(reasons)s."
+msgstr "\"%(account)s\" still has to be kept: %(reasons)s."
+
+msgid "%(reason)s, bis %(day)s"
+msgstr "%(reason)s, until %(day)s"
+
+msgid "Festschreiben"
+msgstr "Lock"
+
+msgid "Fertige Monate sperren, Jahre abschließen, Protokoll ansehen."
+msgstr "Lock finished months, close years, view the audit log."
+
+msgid "Storniert"
+msgstr "Reversed"
+
+msgid "Festgeschrieben"
+msgstr "Locked"
+
+msgid "Zeitraum festgeschrieben"
+msgstr "Period locked"
+
+msgid "Geschäftsjahr abgeschlossen"
+msgstr "Fiscal year closed"
+
+msgid "Geschäftsjahr nach Ablauf der Frist gelöscht"
+msgstr "Fiscal year deleted after its retention period"
+
+msgid "Löschsperre aufgehoben"
+msgstr "Lock against deletion lifted"
+
+msgid "Löschsperre wieder eingesetzt"
+msgstr "Lock against deletion set again"
+
+msgid "Diese Buchung ist storniert."
+msgstr "This booking is reversed."
+
+msgid "Storniert."
+msgstr "Reversed."
+
+msgid "Dieses Geschäftsjahr muss noch aufbewahrt werden."
+msgstr "This fiscal year still has to be kept."
+
+msgid "Lösche zuerst das Geschäftsjahr %(name)s."
+msgstr "Delete the fiscal year %(name)s first."
+
+msgid "Schließe das Geschäftsjahr zuerst ab."
+msgstr "Close the fiscal year first."
+
+msgid "Der eingegebene Name stimmt nicht mit dem Geschäftsjahr überein."
+msgstr "The name you entered does not match the fiscal year."
+
+msgid "Schreibe zuerst die Stornobuchungen zu diesem Geschäftsjahr fest."
+msgstr "Lock the reversals of this fiscal year first."
+
+msgid "Buchhaltung, Geschäftsjahr %(names)s"
+msgid_plural "Buchhaltung, Geschäftsjahre %(names)s"
+msgstr[0] "Accounting, fiscal year %(names)s"
+msgstr[1] "Accounting, fiscal years %(names)s"
+
+msgid "Festschreiben geht nur bis zu einem vergangenen Tag."
+msgstr "You can only lock up to a day in the past."
+
+msgid "Bis zum %(day)s ist schon alles festgeschrieben."
+msgstr "Everything up to %(day)s is locked already."
+
+msgid "Im Geschäftsjahr %(year)s fehlt der Anfangsbestand von „%(name)s“."
+msgstr "The opening balance of \"%(name)s\" is missing in the fiscal year %(year)s."
+
+msgid "Der Anfangsbestand von „%(name)s“ im Geschäftsjahr %(year)s ist nicht der Endbestand des Vorjahres."
+msgstr "The opening balance of \"%(name)s\" in the fiscal year %(year)s is not the closing balance of the year before."
+
+msgid "Bis zu diesem Tag gibt es noch %(num)s Entwurf. Bitte buche oder lösche ihn."
+msgid_plural "Bis zu diesem Tag gibt es noch %(num)s Entwürfe. Bitte buche oder lösche sie."
+msgstr[0] "There is still %(num)s draft up to this day. Please post or delete it."
+msgstr[1] "There are still %(num)s drafts up to this day. Please post or delete them."
+
+msgid "Die Datei von %(num)s Beleg fehlt oder wurde verändert. Bitte prüfe ihn zuerst."
+msgid_plural "Die Dateien von %(num)s Belegen fehlen oder wurden verändert. Bitte prüfe sie zuerst."
+msgstr[0] "The file of %(num)s receipt is missing or was changed. Please check it first."
+msgstr[1] "The files of %(num)s receipts are missing or were changed. Please check them first."
+
+msgid "Schreibe zuerst alles bis zum %(day)s fest."
+msgstr "Lock everything up to %(day)s first."
+
+msgid "Schließe zuerst das Geschäftsjahr %(name)s ab."
+msgstr "Close the fiscal year %(name)s first."
+
+msgid "Prüfung abgeschlossen."
+msgstr "Check finished."
+
+msgid "Geschäftsjahr abgeschlossen."
+msgstr "Fiscal year closed."
+
+msgid "Festgeschrieben."
+msgstr "Locked."
+
+msgid "Einen Entwurf kannst du löschen, er braucht kein Storno."
+msgstr "You can delete a draft, it needs no reversal."
+
+msgid "Eine Stornobuchung lässt sich nicht stornieren."
+msgstr "A reversal cannot be reversed."
+
+msgid "Diese Buchung ist schon storniert."
+msgstr "This booking is reversed already."
+
+msgid "Bitte gib an, warum du stornierst."
+msgstr "Please say why you reverse it."
+
+msgid "Das Storno kann nicht vor der Buchung liegen."
+msgstr "The reversal cannot be before the booking."
+
+msgid "Storno zu %(number)s: %(reason)s"
+msgstr "Reversal of %(number)s: %(reason)s"
+
+msgid "Bis zum %(day)s ist alles festgeschrieben. Bitte nimm ein späteres Datum."
+msgstr "Everything up to %(day)s is locked. Please take a later date."
+
+msgid "storniert"
+msgstr "reversed"
+
+msgid "Jede Änderung an gebuchten Buchungen. Zeilen kommen nur dazu, keine lässt sich ändern oder löschen."
+msgstr "Every change to posted bookings. Rows are only added, none can be changed or deleted."
+
+msgid "Zeile %(number)s"
+msgstr "Row %(number)s"
+
+msgid "Mit Belegnummer %(number)s"
+msgstr "With receipt number %(number)s"
+
+msgid "Die Datei fehlt oder ist nicht mehr die, die hochgeladen wurde (geprüft am %(moment)s). Bitte wende dich an den Betreiber, er kann sie aus einer Sicherung zurückholen."
+msgstr "The file is missing or no longer the one that was uploaded (checked on %(moment)s). Please contact the operator, they can restore it from a backup."
+
+msgid "Beschädigte Dateien"
+msgstr "Damaged files"
+
+msgid "Datei beschädigt"
+msgstr "File damaged"
+
+msgid "Das Storno ist eine neue Buchung mit umgekehrten Beträgen. Beide bleiben im Journal stehen und heben sich auf. Danach kannst du die Buchung richtig neu erfassen."
+msgstr "The reversal is a new booking with the opposite amounts. Both stay in the journal and cancel each other out. Afterwards you can enter the booking again correctly."
+
+msgid "Datum des Stornos"
+msgstr "Date of the reversal"
+
+msgid "Warum wird storniert?"
+msgstr "Why is it reversed?"
+
+msgid "Steht im Buchungstext des Stornos, z. B. „falsches Sachkonto“."
+msgstr "Goes into the text of the reversal, e.g. \"wrong ledger account\"."
+
+msgid "Stornieren"
+msgstr "Reverse"
+
+msgid "Diese Buchung ist storniert, beide heben sich auf."
+msgstr "This booking is reversed, the two cancel each other out."
+
+msgid "Storno %(number)s"
+msgstr "Reversal %(number)s"
+
+msgid "Korrigierte Buchung erfassen"
+msgstr "Enter corrected booking"
+
+msgid "Dieses Storno hebt eine andere Buchung auf:"
+msgstr "This reversal cancels another booking:"
+
+msgid "Die Prüfung der festgeschriebenen Bücher hat Abweichungen gefunden."
+msgstr "The check of the locked books found differences."
+
+msgid "Die Aufbewahrungsfrist ist abgelaufen: %(names)s"
+msgstr "The retention period is over: %(names)s"
+
+msgid "In der Regel das Ende eines Monats, der fertig gebucht ist."
+msgstr "As a rule the end of a month whose bookings are finished."
+
+msgid "Das lässt sich nicht rückgängig machen."
+msgstr "This cannot be undone."
+
+msgid "Bis zu diesem Tag kann danach niemand mehr buchen, ändern oder löschen, auch kein Admin."
+msgstr "Afterwards nobody can book, change or delete anything up to this day, not even an admin."
+
+msgid "Geschäftsjahr abschließen"
+msgstr "Close fiscal year"
+
+msgid "Die Endbestände des Geschäftsjahres %(name)s werden die Anfangsbestände des nächsten."
+msgstr "The closing balances of the fiscal year %(name)s become the opening balances of the next one."
+
+msgid "Was festgeschrieben ist, kann niemand mehr ändern. Fehler korrigierst du danach mit einem Storno."
+msgstr "Nobody can change what is locked. Afterwards you correct mistakes with a reversal."
+
+msgid "Die Aufbewahrungsfrist ist abgelaufen. Alle Buchungen und Belege des Geschäftsjahres %(name)s werden gelöscht, das lässt sich nicht rückgängig machen."
+msgstr "The retention period is over. All bookings and receipts of the fiscal year %(name)s are deleted, this cannot be undone."
+
+msgid "Zum Bestätigen den Namen des Geschäftsjahres eingeben: <strong>%(name)s</strong>"
+msgstr "To confirm, enter the name of the fiscal year: <strong>%(name)s</strong>"
+
+msgid "Festgeschrieben bis"
+msgstr "Locked until"
+
+msgid "noch nichts"
+msgstr "nothing yet"
+
+msgid "noch keine"
+msgstr "none yet"
+
+msgid "Offene Monate"
+msgstr "Open months"
+
+msgid "Ein Monat sollte nach spätestens zwei Monaten festgeschrieben sein."
+msgstr "A month should be locked after two months at the latest."
+
+msgid "%(num)s Entwurf"
+msgid_plural "%(num)s Entwürfe"
+msgstr[0] "%(num)s draft"
+msgstr[1] "%(num)s drafts"
+
+msgid "Kein Monat ist offen."
+msgstr "No month is open."
+
+msgid "Abgeschlossen am %(day)s"
+msgstr "Closed on %(day)s"
+
+msgid "Aufbewahren bis %(day)s"
+msgstr "Keep until %(day)s"
+
+msgid "Etwas ist nicht mehr so, wie es festgeschrieben wurde."
+msgstr "Something is no longer as it was locked."
+
+msgid "Protokoll: Zeile %(number)s passt nicht zur Zeile davor."
+msgstr "Audit log: row %(number)s does not fit the row before."
+
+msgid "%(num)s Buchung wurde verändert oder fehlt:"
+msgid_plural "%(num)s Buchungen wurden verändert oder fehlen:"
+msgstr[0] "%(num)s booking was changed or is missing:"
+msgstr[1] "%(num)s bookings were changed or are missing:"
+
+msgid "Die Datei von %(num)s Beleg fehlt oder wurde verändert."
+msgid_plural "Die Dateien von %(num)s Belegen fehlen oder wurden verändert."
+msgstr[0] "The file of %(num)s receipt is missing or was changed."
+msgstr[1] "The files of %(num)s receipts are missing or were changed."
+
+msgid "Tutti ändert Festgeschriebenes nicht. Bitte wende dich an den Betreiber, er kann den Stand mit einer Sicherung vergleichen."
+msgstr "Tutti does not change what is locked. Please contact the operator, they can compare the state with a backup."
+
+msgid "Protokoll und festgeschriebene Buchungen sind unverändert."
+msgstr "The audit log and the locked bookings are unchanged."
+
+msgid "Tutti prüft jede Nacht, ob Protokoll und festgeschriebene Buchungen unverändert sind. Die Dateien der Belege vergleicht es beim Festschreiben und auf Wunsch hier."
+msgstr "Every night Tutti checks that the audit log and the locked bookings are unchanged. It compares the files of the receipts when you lock and, on request, here."
+
+msgid "Belege vergleichen"
+msgstr "Compare receipts"
+
+msgid "Jetzt prüfen"
+msgstr "Check now"
+
+msgid "Alles festschreiben bis einschließlich"
+msgstr "Lock everything up to and including"
+
+msgid "Der Beginn des Geschäftsjahres ist festgeschrieben, die Anfangsbestände bleiben."
+msgstr "The start of the fiscal year is locked, the opening balances stay."
+
+msgid "Löschsperre wieder einsetzen"
+msgstr "Set lock against deletion again"
+
+msgid "Löschsperre aufheben"
+msgstr "Lift lock against deletion"
+
+msgid "Buchungen und Belege müssen zehn Jahre aufbewahrt werden. Hebe die Sperre nur auf, wenn der Verein sie an anderer Stelle vollständig aufbewahrt, z. B. als Export."
+msgstr "Bookings and receipts have to be kept for ten years. Only lift the lock when the club keeps all of them elsewhere, e.g. as an export."
+
+msgid "Das Aufheben löscht noch nichts. Es steht mit deinem Namen im Protokoll der Buchhaltung."
+msgstr "Lifting it does not delete anything yet. It is recorded with your name in the audit log of the accounting."
+
+msgid "Dieses Konto enthält Daten, die aufbewahrt werden müssen. Solange lässt es sich nicht löschen, und Tutti lässt sich nicht zurücksetzen."
+msgstr "This account contains data that has to be kept. Until then it cannot be deleted, and Tutti cannot be reset."
+
+msgid "Die Löschsperre ist seit %(moment)s aufgehoben."
+msgstr "The lock against deletion has been lifted since %(moment)s."
+
+msgid "Zurücksetzen geht noch nicht:"
+msgstr "Resetting is not possible yet:"
+
+msgid "Angaben für Zuwendungsbestätigungen"
+msgstr "Details for donation receipts"
+
+msgid "Bescheid"
+msgstr "Notice"
+
+msgid "Datum des Bescheids"
+msgstr "Date of the notice"
+
+msgid "Ab %(day)s"
+msgstr "From %(day)s"
+
+msgid "Umsatzsteuerstatus geändert"
+msgstr "VAT status changed"

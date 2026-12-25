@@ -16,12 +16,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.api.errors import refused_field
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import ItemCondition
 from tutti.modules.inventar.export import (
-    FORMATS,
     MAX_EXPORT,
     ExportTooLargeError,
     build_export,
@@ -33,6 +33,7 @@ from tutti.modules.inventar.sharing import ORIGINS, SORTS, STATUSES, ItemFilters
 from tutti.modules.inventar.sizes import has_sizes
 from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType, has_field
 from tutti.ratelimit import enforce
+from tutti.table_file import FORMATS
 
 router = APIRouter(prefix="/g/{slug}/inventory/export", tags=["inventar"])
 
@@ -132,11 +133,9 @@ def export_response(
         rate limit ``export``.
     """
     if query.file_format not in FORMATS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Format: csv oder xlsx."))
+        raise refused_field("format", _("Format: csv oder xlsx."))
     if query.area_key and query.area is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
-        )
+        raise refused_field("area", _("Diesen Bereich gibt es nicht."))
     enforce(request, "export", str(ctx.user.id))
     try:
         export = build_export(db, ctx, query.area, query.filters, query.ids)

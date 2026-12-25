@@ -600,7 +600,7 @@ def test_api_setlists_round_trip(
     body = linked.json()
     assert body["label"] == "Festprogramm"
     assert body["links"] == [{"label": "Mappe", "path": f"/folder/{setlist.id}"}]
-    assert twice.status_code == 422
+    assert twice.status_code == 409
     assert [entry["id"] for entry in client.get(base, headers=headers).json()] == [body["id"]]
     assert client.delete(f"{API}/references/{body['id']}", headers=headers).status_code == 204
     assert client.get(base, headers=headers).json() == []

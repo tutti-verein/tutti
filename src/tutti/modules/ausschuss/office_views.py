@@ -13,12 +13,11 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
 
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
-from tutti.i18n import _, _l
+from tutti.i18n import _
 from tutti.markdown_text import TextLinker
 from tutti.models import (
     CommitteeOffice,
@@ -29,19 +28,8 @@ from tutti.models import (
 from tutti.modules.ausschuss.bylaw_refs import tie_section_signs
 from tutti.modules.ausschuss.common import CommitteeError, membership_names
 from tutti.modules.ausschuss.offices import ChronicleEntry, DueSeat, ElectionsDue, Vacancy
+from tutti.modules.ausschuss.seats import holds_on
 
-# How an office is filled, as the pages name it
-APPOINTMENT_LABELS = {
-    OfficeAppointment.ELECTED: _l("Wahl"),
-    OfficeAppointment.APPOINTED: _l("Bestellung"),
-}
-# How a seat came about, as the pages name it
-KIND_LABELS = {
-    SeatKind.ELECTED: _l("gewählt"),
-    SeatKind.APPOINTED: _l("bestellt"),
-    SeatKind.BY_ELECTION: _l("Ersatzwahl"),
-    SeatKind.ACTING: _l("kommissarisch"),
-}
 # Kinds that hold only until the next ordinary general meeting and are marked on the pages
 INTERIM_KINDS = (SeatKind.BY_ELECTION, SeatKind.ACTING)
 # Prefix of the ids in a form fragment: letters, digits and dashes only, it ends up in attributes
@@ -164,6 +152,14 @@ class SeatGroup:
     rows: list[SeatRow] = field(default_factory=list)
 
     @property
+    def held(self) -> int:
+        """People in office today; a seat that starts later is listed, but takes no place yet.
+
+        :return: Number of rows held today (#1088).
+        """
+        return sum(holds_on(row.seat, today()) for row in self.rows)
+
+    @property
     def missing(self) -> int:
         """Places below the minimum of the office.
 
@@ -171,7 +167,7 @@ class SeatGroup:
         """
         if self.office is None:
             return 0
-        return max(0, self.office.seats_min - len(self.rows))
+        return max(0, self.office.seats_min - self.held)
 
     @property
     def excess(self) -> int:
@@ -181,7 +177,7 @@ class SeatGroup:
         """
         if self.office is None:
             return 0
-        return max(0, len(self.rows) - self.office.seats_max)
+        return max(0, self.held - self.office.seats_max)
 
 
 def seat_row(
@@ -362,18 +358,6 @@ def elections_view(db: Session, due: ElectionsDue) -> ElectionsView:
         for each in due.seats
     ]
     return ElectionsView(due, rows, due.vacancies)
-
-
-def parse_cutoff(value: str) -> date | None:
-    """Reads the cut-off day of the page leniently; a link with a broken day still opens.
-
-    :param value: ``YYYY-MM-DD`` from the query.
-    :return: The day, ``None`` for an empty or unreadable text.
-    """
-    try:
-        return date.fromisoformat(value.strip())
-    except ValueError:
-        return None
 
 
 def members_in_chronicle(

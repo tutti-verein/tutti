@@ -72,7 +72,7 @@ def new_count(db: Session, group: Group, **checks: int) -> InventoryCount:
     count = start_count(db, group, None, None, None)
     for number, quantity in checks.items():
         entry = next(e for e in count.entries if e.number == number)
-        check_entry(entry, EntryValues(quantity), None)
+        check_entry(db, entry, EntryValues(quantity), None)
     db.commit()
     return count
 
@@ -318,6 +318,7 @@ def test_scan_form_adds_own_item_not_on_the_list(
     db_session.expire_all()
     added = next(e for e in count.entries if e.number == "T-1")
     assert (added.expected_quantity, added.counted_quantity) == (0, 1)
+    assert "nicht auf der Liste" in client.get(f"{COUNTS}/{count.id}").text
 
 
 def _post_entry(
@@ -393,6 +394,21 @@ def test_entry_form_save_takes_quantity_condition_and_note(
     _post_entry(client, count, "T-1", action="save", counted="")
     db_session.expire_all()
     assert entry.counted_quantity is None
+
+
+def test_entry_form_refuses_a_digit_that_is_no_number(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A superscript two counts as a digit in Python, but it is not a quantity (#1189)."""
+    make_inventory_item(db_session, group, "Notenpulte", number="T-1", quantity=5)
+    count = new_count(db_session, group)
+
+    status, location = _post_entry(client, count, "T-1", action="save", counted="²")
+
+    assert status == 303
+    assert "Die Menge bitte als ganze Zahl angeben." in client.get(location).text
+    db_session.expire_all()
+    assert count.entries[0].counted_quantity is None
 
 
 def test_entry_form_quick_buttons_keep_note_and_condition(
@@ -772,3 +788,40 @@ def test_navigation_shows_inventur_with_permission(
     log_in(client, reader, settings)
 
     assert f'href="{COUNTS}"' not in client.get(BASE).text
+
+
+def test_a_long_list_comes_in_pages_and_checking_off_leads_back_to_the_page_of_the_entry(
+    client: TestClient, db_session: Session, keeper: User, group: Group
+) -> None:
+    """Fifty entries a page; a checked entry is jumped to on its page, in every filter."""
+    for index in range(1, 103):
+        make_inventory_item(db_session, group, "Pult", number=f"P-{index:03}")
+    stock = make_inventory_item(db_session, group, "Kabel", number="P-103", quantity=4)
+    count = new_count(db_session, group)
+    base = f"/g/{group.slug}/inventory/counts/{count.id}"
+
+    first = client.get(base).text
+    last = client.get(f"{base}?page=3").text
+    beyond = client.get(f"{base}?show=open&page=9").text
+
+    assert "P-050 ·" in first and "P-051 ·" not in first
+    assert "Seite 1 von 3" in first and f'href="{base}?page=2"' in first
+    assert "P-101 ·" in last and "P-100 ·" not in last
+    assert "Seite 3 von 3" in beyond and f'href="{base}?show=open&amp;page=2"' in beyond
+    # Whether there is a stock to adopt does not hang on the page shown
+    assert 'name="adopt_quantities"' in first
+
+    sixtieth = entry_id(count, "P-060")
+    checked = client.post(
+        f"{base}/entries/{sixtieth}", data={"action": "found"}, follow_redirects=False
+    )
+    kept = client.post(
+        f"{base}/entries/{entry_id(count, 'P-102')}",
+        data={"action": "found", "show": "open"},
+        follow_redirects=False,
+    )
+    scanned = client.post(f"{base}/scan", data={"number": stock.number}, follow_redirects=False)
+
+    assert checked.headers["location"] == f"{base}?page=2&at=entry#e-{sixtieth}"
+    assert kept.headers["location"].startswith(f"{base}?show=open&page=3&at=entry#e-")
+    assert scanned.headers["location"].startswith(f"{base}?page=3&at=entry#e-")

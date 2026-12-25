@@ -24,6 +24,7 @@ from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.modules.organisation.access import OrganisationOwnAccess
+from tutti.modules.organisation.cash import my_registers
 from tutti.modules.organisation.checklist_routes import (
     CheckForm,
     back_after_check,
@@ -85,7 +86,7 @@ MyTaskByPath = Annotated[MyTask, Depends(get_my_task)]
 
 @router.get("/mine", response_class=HTMLResponse)
 def my_tasks_page(request: Request, ctx: OrganisationOwnAccess, db: DbSession) -> HTMLResponse:
-    """Shows the sections of "Meine Aufgaben" and the links to the feedback of their projects.
+    """Shows the sections of "Meine Aufgaben", the own cash registers and the links to feedback.
 
     :param request: Current request.
     :param ctx: Group context with ``organisation.eigene``.
@@ -108,6 +109,8 @@ def my_tasks_page(request: Request, ctx: OrganisationOwnAccess, db: DbSession) -
         {
             "ctx": ctx,
             "sections": sections,
+            # Open cash registers the member counts (#698), left out without any
+            "cash_registers": my_registers(db, ctx),
             "feedback_projects": sorted(projects.values(), key=lambda each: each.name.lower()),
             "view": "mine",
             **row_context(ctx),
@@ -176,7 +179,7 @@ def my_task_note(
         add_task_note(db, entry.task, note)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
     else:
         db.commit()
         flash(request, _("Notiz gespeichert."))

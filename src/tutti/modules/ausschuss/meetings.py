@@ -23,13 +23,15 @@ from dataclasses import dataclass
 from datetime import date, time
 from typing import Any
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.filestore import FileStore
 from tutti.history.service import record_event
-from tutti.i18n import _, _l
+from tutti.i18n import _
 from tutti.markdown_text import is_web_link
 from tutti.models import (
     AttendanceStatus,
@@ -39,6 +41,7 @@ from tutti.models import (
     CommitteeItem,
     CommitteeMeeting,
     CommitteeMeetingVersion,
+    CommitteeReminderSent,
     CommitteeRubric,
     CommitteeSeat,
     CommitteeSection,
@@ -66,9 +69,11 @@ from tutti.modules.ausschuss.assembly_rules import (
 )
 from tutti.modules.ausschuss.common import (
     CommitteeError,
+    MinutesKept,
     Person,
     changes_of,
     check_times,
+    deleted_flag,
     lock_meeting,
     person_label,
     required_text,
@@ -86,29 +91,15 @@ from tutti.modules.ausschuss.history import (
     MEETING_KIND,
     TASK_KIND,
 )
+from tutti.modules.ausschuss.history_text import MEETING_STATUS_LABELS
 from tutti.modules.ausschuss.items import settle_topics
 from tutti.modules.ausschuss.loading import rubric_in_group, template_in_group
 from tutti.modules.ausschuss.quorum import Rules, apply_rules, rules_of
-from tutti.modules.ausschuss.snapshot import build_snapshot, snapshot_checksum
+from tutti.modules.ausschuss.snapshot import closing_snapshot, snapshot_checksum
 from tutti.modules.ausschuss.tasks import set_task_status, settled_at
 from tutti.modules.ausschuss.topics import change_topic_status, release_topic_if_unused
+from tutti.modules.ausschuss.visibility import confidential_object_ids
 
-MEETING_STATUS_LABELS = {
-    MeetingStatus.PLANNED: _l("Geplant"),
-    MeetingStatus.RUNNING: _l("Läuft"),
-    MeetingStatus.REVIEW: _l("In Durchsicht"),
-    MeetingStatus.SIGNING: _l("Wartet auf Unterschriften"),
-    MeetingStatus.FINAL: _l("Abgeschlossen"),
-    MeetingStatus.CANCELLED: _l("Abgesagt"),
-}
-ATTENDANCE_STATUS_LABELS = {
-    AttendanceStatus.EXPECTED: _l("Erwartet"),
-    AttendanceStatus.PRESENT: _l("Anwesend"),
-    AttendanceStatus.ONLINE: _l("Online"),
-    AttendanceStatus.EXCUSED: _l("Entschuldigt"),
-    AttendanceStatus.ABSENT: _l("Abwesend"),
-    AttendanceStatus.GUEST: _l("Gast"),
-}
 # Longest reason for reopening minutes
 MAX_REASON = 2000
 
@@ -171,6 +162,8 @@ def _apply_meeting(
     :param template: Template whose title, place and times fill what was left out.
     :raises CommitteeError: when a value breaks a rule.
     """
+    # Historic: old minute books are taken over with the day of their meeting
+    check_days(CommitteeError, meeting, historic=True, day=values.day)
     title = values.title or (template.title if template else None)
     starts_at = values.starts_at if values.starts_at is not None else _of(template, "starts_at")
     ends_at = values.ends_at if values.ends_at is not None else _of(template, "ends_at")
@@ -181,10 +174,10 @@ def _apply_meeting(
     meeting.location = text_or_none(location, "location", _("Der Ort"))
     meeting.online_url = _online_url(values.online_url)
     meeting.chair_membership_id, meeting.chair_name = resolve_person(
-        db, group, values.chair, "chair"
+        db, group, values.chair, "chair_"
     )
     meeting.minutes_by_membership_id, meeting.minutes_by_name = resolve_person(
-        db, group, values.minutes_by, "minutes_by"
+        db, group, values.minutes_by, "minutes_by_"
     )
 
 
@@ -220,6 +213,7 @@ def create_meeting(
     template: CommitteeTemplate | None = None,
     *,
     imported: bool = False,
+    meeting_id: uuid.UUID | None = None,
 ) -> CommitteeMeeting:
     """Creates a meeting, with the sections of a template if there is one.
 
@@ -235,6 +229,7 @@ def create_meeting(
     :param imported: Minutes taken over from before Tutti (#603); the day may not lie ahead and
         the meeting starts in ``review``: it is neither planned nor held, so the minutes can be
         written at once.
+    :param meeting_id: Id of the meeting when something is stored under it already, else a new one.
     :return: The new meeting, status ``planned`` (``review`` when taken over), flushed.
     :raises CommitteeError: when a value breaks a rule.
     :raises LookupError: when the template is not one of the group.
@@ -242,7 +237,7 @@ def create_meeting(
     if template is not None:
         template_in_group(db, group, template.id)
     meeting = CommitteeMeeting(
-        id=uuid.uuid4(),
+        id=meeting_id or uuid.uuid4(),
         group_id=group.id,
         status=MeetingStatus.REVIEW if imported else MeetingStatus.PLANNED,
         template_id=template.id if template else None,
@@ -279,6 +274,20 @@ def create_meeting(
         data=_meeting_values(db, meeting),
     )
     return meeting
+
+
+def check_taken_over(values: MeetingValues) -> None:
+    """Checks day and title of taken-over minutes before their file is read and stored (#1227).
+
+    ``create_meeting`` checks everything again; this names a wrong day before a wrong file and
+    stores nothing for it.
+
+    :param values: Entered values.
+    :raises CommitteeError: when a value breaks a rule.
+    """
+    _require_past(values.day)
+    check_days(CommitteeError, None, historic=True, day=values.day)
+    text_or_none(values.title, "title", _("Der Titel"))
 
 
 def _require_past(day: date) -> None:
@@ -399,19 +408,26 @@ def update_meeting(
         and meeting.status != MeetingStatus.PLANNED
         and not meeting.imported
     ):
-        raise CommitteeError(_("Nur eine geplante Sitzung lässt sich verschieben."), "day")
+        raise coded(
+            CommitteeError(_("Nur eine geplante Sitzung lässt sich verschieben."), "day"),
+            "conflict",
+        )
     if values.day.year != meeting.day.year and db.scalar(
         select(CommitteeDecision.id).where(CommitteeDecision.meeting_id == meeting.id).limit(1)
     ):
-        raise CommitteeError(
-            _("Die Sitzung hat Beschlüsse und kann nicht in ein anderes Jahr verlegt werden."),
-            "day",
+        raise coded(
+            CommitteeError(
+                _("Die Sitzung hat Beschlüsse und kann nicht in ein anderes Jahr verlegt werden."),
+                "day",
+            ),
+            "conflict",
         )
     if meeting.imported:
         _require_past(values.day)
     _apply_meeting(db, group, meeting, values, None)
     if values.day != before["day"]:
         meeting.previous_meeting_id = _previous_id(db, group, values.day, meeting.id)
+        _forget_reminders(db, meeting)
     db.flush()
     changes = changes_of(before, _meeting_values(db, meeting))
     if changes:
@@ -424,6 +440,17 @@ def update_meeting(
             data={"changes": changes},
         )
     return meeting
+
+
+def _forget_reminders(db: Session, meeting: CommitteeMeeting) -> None:
+    """Lets the reminder of a meeting go out once more, after it moved or takes place again.
+
+    The mail sent before names a day that is no longer true (#1089).
+
+    :param db: Database session, the caller commits.
+    :param meeting: The meeting.
+    """
+    db.execute(delete(CommitteeReminderSent).where(CommitteeReminderSent.meeting_id == meeting.id))
 
 
 class _Unchanged:
@@ -458,7 +485,10 @@ def reschedule_meeting(
     """
     meeting = writable_meeting(db, meeting.id)
     if meeting.status != MeetingStatus.PLANNED:
-        raise CommitteeError(_("Nur eine geplante Sitzung lässt sich verschieben."), "day")
+        raise coded(
+            CommitteeError(_("Nur eine geplante Sitzung lässt sich verschieben."), "day"),
+            "conflict",
+        )
     return update_meeting(
         db,
         group,
@@ -496,11 +526,15 @@ def _transition(
     """
     locked = lock_meeting(db, meeting.id)
     if locked.status not in allowed:
-        raise CommitteeError(
-            _("Aus dem Status „{status}“ geht es nicht nach „{target}“.").format(
-                status=MEETING_STATUS_LABELS[locked.status], target=MEETING_STATUS_LABELS[target]
+        raise coded(
+            CommitteeError(
+                _("Aus dem Status „{status}“ geht es nicht nach „{target}“.").format(
+                    status=MEETING_STATUS_LABELS[locked.status],
+                    target=MEETING_STATUS_LABELS[target],
+                ),
+                "status",
             ),
-            "status",
+            "conflict",
         )
     old = locked.status
     locked.status = target
@@ -586,6 +620,7 @@ def reinstate_meeting(db: Session, meeting: CommitteeMeeting) -> CommitteeMeetin
     :raises CommitteeError: when it is not ``cancelled``.
     """
     locked = _transition(db, meeting, (MeetingStatus.CANCELLED,), MeetingStatus.PLANNED)
+    _forget_reminders(db, locked)
     for topic in _topics_of(db, locked.id):
         if topic.status == TopicStatus.REQUESTED:
             change_topic_status(db, topic, TopicStatus.SCHEDULED)
@@ -604,7 +639,7 @@ def close_meeting(
 
     The decisions without a number are numbered first (``decisions.assign_numbers``), then the
     topic store follows the items (``items.settle_topics``: postponed items become deferred
-    topics, finished ones done), then ``snapshot`` is written (``snapshot.build_snapshot``), with
+    topics, finished ones done), then ``snapshot`` is written (``snapshot.closing_snapshot``), with
     the time and the user. The meeting becomes ``signing`` when ``require_signatures`` is set (#756,
     ``signing.needs_signatures``) and ``final`` otherwise.
 
@@ -622,10 +657,16 @@ def close_meeting(
     """
     locked = lock_meeting(db, meeting.id)
     if from_open and not locked.imported:
-        raise CommitteeError(_("Nur eine übernommene Sitzung lässt sich so abschließen."), "status")
+        raise coded(
+            CommitteeError(_("Nur eine übernommene Sitzung lässt sich so abschließen."), "status"),
+            "conflict",
+        )
     if locked.status != MeetingStatus.REVIEW:
-        raise CommitteeError(
-            _("Nur ein Protokoll in der Durchsicht lässt sich abschließen."), "status"
+        raise coded(
+            CommitteeError(
+                _("Nur ein Protokoll in der Durchsicht lässt sich abschließen."), "status"
+            ),
+            "conflict",
         )
     old_status = locked.status
     if locked.imported:
@@ -634,7 +675,7 @@ def close_meeting(
     if not locked.imported:
         settle_topics(db, locked)
     db.flush()
-    snapshot = build_snapshot(db, locked)
+    snapshot = closing_snapshot(db, locked)
     target = MeetingStatus.SIGNING if require_signatures else MeetingStatus.FINAL
     locked.snapshot = snapshot
     locked.finalised_at = utc_now()
@@ -708,8 +749,11 @@ def reopen_meeting(db: Session, meeting: CommitteeMeeting, reason: str | None) -
     reason = required_text(reason, "reason", _("Die Begründung"), MAX_REASON)
     locked = lock_meeting(db, meeting.id)
     if locked.status not in (MeetingStatus.SIGNING, MeetingStatus.FINAL):
-        raise CommitteeError(
-            _("Nur ein abgeschlossenes Protokoll lässt sich wieder öffnen."), "status"
+        raise coded(
+            CommitteeError(
+                _("Nur ein abgeschlossenes Protokoll lässt sich wieder öffnen."), "status"
+            ),
+            "conflict",
         )
     old = locked.status
     old_checksum = snapshot_checksum(locked.snapshot) if locked.snapshot else None
@@ -802,22 +846,48 @@ def _release_topics(db: Session, topics: list[CommitteeTopic]) -> None:
         release_topic_if_unused(db, topic)
 
 
+def keeps_minutes(db: Session, meeting: CommitteeMeeting) -> bool:
+    """Tells whether a meeting has to stay because its minutes were closed once (#1112).
+
+    :param db: Database session.
+    :param meeting: The meeting.
+    :return: ``True`` with an earlier closed version (kept when minutes are reopened) or a
+        numbered decision: the number is given away and stands in letters and printed minutes.
+    """
+    return bool(
+        db.scalar(
+            select(
+                exists().where(CommitteeMeetingVersion.meeting_id == meeting.id)
+                | exists().where(
+                    CommitteeDecision.meeting_id == meeting.id,
+                    CommitteeDecision.number.is_not(None),
+                )
+            )
+        )
+    )
+
+
 def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> None:
     """Deletes a meeting with everything in it and its history; topics stay.
 
     The history of the meeting, its items, decisions and tasks goes as well, also the entries of
     objects deleted before (their ``deleted`` event names the meeting): it names free-text
-    people. Documents are removed through the session so the storage quota gets the bytes back;
-    their files go after the commit. Topics only this meeting had scheduled go back to
-    ``requested``. Minutes in ``signing`` or ``final`` cannot be deleted; they have to be
-    reopened first.
+    people. Of confidential tasks one event without any text stays, because the minutes of later
+    meetings may name them (#1087). Documents are removed through the session so the storage quota
+    gets the bytes back; their files go after the commit. Topics only this meeting had scheduled go
+    back to ``requested``. Minutes in ``signing`` or ``final`` cannot be deleted, and reopening them
+    does not change that: the closed version, its signatures and the numbers of the decisions stay
+    (``keeps_minutes``).
 
     :param db: Database session, the caller commits.
     :param meeting: The meeting, loaded with ``loading.meeting_in_group``.
     :param store: The file store holding the documents (``file_store(settings)``).
     :raises MeetingLocked: when the minutes are in ``signing`` or ``final``.
+    :raises MinutesKept: when they were closed before or a decision has a number.
     """
     meeting = writable_meeting(db, meeting.id)
+    if keeps_minutes(db, meeting):
+        raise MinutesKept
     forget_meeting_documents(db, store, [meeting.id])
     topics = _topics_of(db, meeting.id)
     item_ids = list(
@@ -846,6 +916,7 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
                 ObjectEvent.data["meeting"].astext == str(meeting.id),
             )
         )
+    secret_tasks = confidential_object_ids(db, meeting.group_id).intersection(task_ids)
     db.execute(
         delete(ObjectEvent).where(
             ObjectEvent.group_id == meeting.group_id,
@@ -856,6 +927,15 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
             | ((ObjectEvent.kind == ELECTION_KIND) & ObjectEvent.object_id.in_(election_ids)),
         )
     )
+    for task_id in sorted(secret_tasks):
+        record_event(
+            db,
+            group_id=meeting.group_id,
+            kind=TASK_KIND,
+            object_id=task_id,
+            event="deleted",
+            data=deleted_flag(True),
+        )
     db.delete(meeting)
     db.flush()
     db.expire_all()
@@ -903,9 +983,9 @@ def set_attendance(
     :raises CommitteeError: when the person is missing or not a member of the group.
     """
     meeting = writable_meeting(db, meeting.id)
-    membership_id, name = resolve_person(db, group, person, "person")
+    membership_id, name = resolve_person(db, group, person)
     if membership_id is None and name is None:
-        raise CommitteeError(_("Die Person fehlt."), "person")
+        raise CommitteeError(_("Die Person fehlt."), "membership_id")
     entry = find_attendance(db, meeting, membership_id, name)
     old = entry.status if entry else None
     if entry is None:
@@ -989,7 +1069,10 @@ def set_own_attendance(
         )
     meeting = writable_meeting(db, meeting.id)
     if meeting.status not in (MeetingStatus.PLANNED, MeetingStatus.RUNNING):
-        raise CommitteeError(_("Für diese Sitzung lässt sich die Teilnahme nicht mehr melden."))
+        raise coded(
+            CommitteeError(_("Für diese Sitzung lässt sich die Teilnahme nicht mehr melden.")),
+            "closed",
+        )
     if membership.group_id != group.id or not may_answer(db, meeting, membership):
         raise CommitteeError(
             _("Nur Personen der Besetzung können ihre Teilnahme selbst melden."), "status"
@@ -1137,6 +1220,6 @@ def delete_section(db: Session, section: CommitteeSection) -> None:
     """
     writable_meeting(db, section.meeting_id)
     if db.scalar(select(CommitteeItem.id).where(CommitteeItem.section_id == section.id).limit(1)):
-        raise CommitteeError(_("Die Rubrik kann nicht entfernt werden."))
+        raise coded(CommitteeError(_("Die Rubrik kann nicht entfernt werden.")), "in_use")
     db.delete(section)
     db.flush()

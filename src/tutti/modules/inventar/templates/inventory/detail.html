@@ -10,13 +10,16 @@
    the facts only while the category inspects (``checks_on``, #488), section "Wartung und Reparaturen" (``records``) only with ``may_maintain``. Sets
    (#211): section "Satz" after the issue section, shows the main item (``set_parent``) or the
    parts (``set_parts``); ``can_manage_set`` adds leave/remove buttons and the add form
-   (``part_number``, ``part_error``). A stock (#483, ``is_stock``) shows "8 von 40 ausgegeben" in the head and
+   (``part_number``, ``errors``). A stock (#483, ``is_stock``) shows "8 von 40 ausgegeben" in the head and
    its open loans in ``stock_section`` (_stock.html) instead of the issue section of a single item. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% set page_title = item.number ~ " · " ~ item.name %}
 {% from "_back.html" import back_link %}
 {% from "_loan.html" import loan_badge, loan_section with context %}
 {% from "inventory/_stock.html" import stock_badge, stock_section with context %}
 {% from "_link.html" import link_section with context %}
+{% from "_accounting_state.html" import accounting_fact, accounting_text with context %}
 {% block content %}
 {% set retired = item.retired_on is not none %}
 {{ back_link(list_path, area.label) }}
@@ -45,18 +48,22 @@
       <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder aufnehmen") }}</button>
     </form>
     {% endif %}
-    {% if not retired %}
-    {% if loan %}
-    <span class="nw-retire-blocked">
-      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Aussondern…") }}</button>
-      <small class="nw-muted" id="retire-blocked-hint">{% if lent_elsewhere %}{{ _("Erst zurückgeben lassen") }}{% else %}{{ _("Erst zurücknehmen") }}{% endif %}</small>
-    </span>
-    {% else %}
+    {% if not retired and not issued %}
     <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#retire-modal"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Aussondern…") }}</button>
     {% endif %}
     {% endif %}
-    {% endif %}
-    {% if can_delete %}
+    {% if issued %}
+    {# Neither retired nor deleted while it is out, the open loan says who has it (#1073) #}
+    <span class="nw-retire-blocked">
+      {% if can_write and not retired %}
+      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Aussondern…") }}</button>
+      {% endif %}
+      {% if can_delete %}
+      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+      {% endif %}
+      <small class="nw-muted" id="retire-blocked-hint">{% if lent_elsewhere %}{{ _("Erst zurückgeben lassen") }}{% else %}{{ _("Erst zurücknehmen") }}{% endif %}</small>
+    </span>
+    {% elif can_delete %}
     <form method="post" action="{{ item_path }}/delete" data-confirm="{{ _("„%(name)s“ wirklich löschen? Nur für Fehleingaben, sonst aussondern.", name=item.name) }}">
       {% include "_csrf.html" %}
       <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
@@ -69,6 +76,7 @@
   </div>
   {% endif %}
 </div>
+{{ refusals(errors) }}
 
 <dl class="nw-facts">
   {% set quantity_text = (item.quantity ~ " " ~ item.unit|unit_label) if (item.quantity != 1 or item.unit is not default_unit) else "" %}
@@ -197,14 +205,14 @@
     <a class="btn btn-outline-secondary" href="{{ item_path }}/part-candidates" hx-get="{{ item_path }}/part-candidates" hx-target="#part-picker-body" data-bs-toggle="modal" data-bs-target="#part-picker-modal"><i class="bi bi-search" aria-hidden="true"></i> {{ _("Aus Inventar wählen") }}</a>
     <a class="btn btn-outline-secondary" href="{{ list_path }}/new?parent={{ item.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuen Gegenstand als Teil anlegen") }}</a>
   </div>
-  <form method="post" action="{{ item_path }}/parts" class="mt-3">
+  <form method="post" action="{{ item_path }}/parts" class="mt-3" data-nw-no-retry>
     {% include "_csrf.html" %}
     <label class="form-label" for="part_number">{{ _("Teil hinzufügen") }}</label>
     <div class="d-flex flex-column flex-sm-row gap-2">
-      <input class="form-control{% if part_error %} is-invalid{% endif %}" id="part_number" name="part_number" value="{{ part_number }}" maxlength="32" required aria-describedby="part_number_help{% if part_error %} part_number_error{% endif %}">
+      <input {{ field_attrs(errors, "part_number", help="part_number_help") }} id="part_number" name="part_number" value="{{ part_number }}" maxlength="32" required>
       <button class="btn btn-outline-secondary flex-shrink-0">{{ _("Hinzufügen") }}</button>
     </div>
-    {% if part_error %}<div class="invalid-feedback d-block" id="part_number_error">{{ part_error }}</div>{% endif %}
+    {{ field_error(errors, "part_number") }}
     <div class="form-text" id="part_number_help">{{ _("Inventarnummer eines Einzelstücks deiner Gruppe, z. B. Koffer oder Mundstück. Ausgegeben wird der Satz auf Wunsch mit allen Teilen.") }}</div>
   </form>
   {% endif %}
@@ -344,17 +352,17 @@
   {% endif %}
 
   {% if may_attach %}
-  {% if attachment_error %}<div class="alert alert-danger mt-3" role="alert" id="attachment_error">{{ attachment_error }}</div>{% endif %}
   {% if attachment_count >= attachment_limit %}
   <p class="nw-muted mt-3">{{ _("Das Limit von %(limit)s Dateien ist erreicht. Lösche zuerst eine Datei.", limit=attachment_limit) }}</p>
   {% else %}
   <div class="row g-3 mt-1">
     <div class="col-12 col-lg-6">
-      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
+      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload" data-nw-no-retry>
         {% include "_csrf.html" %}
         <input type="hidden" name="kind" value="photo">
         <label class="form-label" for="photo_files">{{ _("Fotos hinzufügen") }}</label>
-        <input class="form-control" type="file" id="photo_files" name="files" multiple required accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="photo_files_help{% if attachment_error %} attachment_error{% endif %}">
+        <input {{ field_attrs(errors, "photo_files", help="photo_files_help") }} type="file" id="photo_files" name="files" multiple required accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+        {{ field_error(errors, "photo_files") }}
         <div class="form-text" id="photo_files_help">{{ _("JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen.") }}</div>
         <label class="form-label mt-3" for="photo_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
         <input class="form-control" id="photo_title" name="title" maxlength="200">
@@ -364,11 +372,12 @@
       </form>
     </div>
     <div class="col-12 col-lg-6">
-      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
+      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload" data-nw-no-retry>
         {% include "_csrf.html" %}
         <input type="hidden" name="kind" value="document">
         <label class="form-label" for="document_files">{{ _("Dokumente hinzufügen") }}</label>
-        <input class="form-control" type="file" id="document_files" name="files" multiple required accept="application/pdf,image/*" aria-describedby="document_files_help{% if attachment_error %} attachment_error{% endif %}">
+        <input {{ field_attrs(errors, "document_files", help="document_files_help") }} type="file" id="document_files" name="files" multiple required accept="application/pdf,image/*">
+        {{ field_error(errors, "document_files") }}
         <div class="form-text" id="document_files_help">{{ _("PDF oder Bild, zum Beispiel Rechnung oder Garantie.") }}</div>
         <label class="form-label mt-3" for="document_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
         <input class="form-control" id="document_title" name="title" maxlength="200">
@@ -404,6 +413,7 @@
     {% if item.purchase_cost is not none %}<div><dt>{{ _("Kosten") }}</dt><dd>{{ item.purchase_cost|money }}</dd></div>{% endif %}
     {% if item.purchase_shop %}<div><dt>{{ _("Shop") }}</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
     {% if item.invoice_number %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+    {{ accounting_fact(accounting) }}
     {% if receipt %}<div><dt>{{ _("Rechnung") }}</dt><dd><a href="{{ item_path }}/attachments/{{ receipt.id }}/file" target="_blank" rel="noopener"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Öffnen") }}<span class="visually-hidden"> {{ _("(neuer Tab)") }}</span></a></dd></div>{% endif %}
   </dl>
   {% else %}
@@ -434,6 +444,8 @@
         {% if record.provider %}<li>{{ record.provider }}</li>{% endif %}
         {% if record.cost is not none %}<li>{{ record.cost|money }}</li>{% endif %}
         {% if record.invoice_number %}<li>{{ _("Rechnung %(number)s", number=record.invoice_number) }}</li>{% endif %}
+        {% set booked = accounting_records.get(record.id) %}
+        {% if booked and booked.missing != "amount" and record.status.value == "done" %}<li>{{ _("Buchhaltung") }}: {{ accounting_text(booked) }}</li>{% endif %}
         {% if record.next_due_on %}<li>{{ _("Nächste Fälligkeit %(day)s", day=record.next_due_on|date_de) }}</li>{% endif %}
       </ul>
       {% if record.result %}<p>{{ _("Ergebnis: %(result)s", result=record.result) }}</p>{% endif %}
@@ -452,7 +464,7 @@
 <div id="verlauf" hx-get="{{ item_path }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
 {% endif %}
 
-{% if not retired and not loan %}
+{% if not retired and not issued %}
 {# Retire dialog (#482), opened by the button in the action bar; plain Bootstrap data attributes, no inline script #}
 <div class="modal fade" id="retire-modal" tabindex="-1" aria-labelledby="retire-title" aria-hidden="true">
   <div class="modal-dialog">

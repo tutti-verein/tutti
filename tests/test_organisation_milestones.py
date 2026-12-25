@@ -654,8 +654,8 @@ def test_api_task_depends_on_and_cycle(
     assert created.json()["depends_on"][0]["name"] == "Genehmigung"
     assert created.json()["schedule_conflict"] == ["Genehmigung"]
     assert listed.json()[0]["depends_on"][0]["kind"] == "milestone"
-    assert open_all.json()[0]["schedule_conflict"] == ["Genehmigung"]
-    assert cycle.status_code == 422 and "Kreis" in cycle.json()["detail"]
+    assert open_all.json()["items"][0]["schedule_conflict"] == ["Genehmigung"]
+    assert cycle.status_code == 422 and "Kreis" in cycle.json()["detail"]["message"]
     assert across.status_code == 422
     assert kept.json()["depends_on"][0]["id"] == str(gate.id)
 

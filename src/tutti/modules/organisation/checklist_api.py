@@ -14,15 +14,15 @@ another group answers 404, a value that breaks a rule 422 with a German message.
 """
 
 import uuid
-from datetime import datetime, time
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ClockTime, ListPlace, Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import PlanningChecklist, PlanningChecklistItem
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
@@ -52,14 +52,14 @@ from tutti.modules.organisation.service import MAX_NAME, Person, PlanningError
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class ChecklistItemOut(BaseModel):
+class ChecklistItemOut(ResponseModel):
     """One item of a checklist."""
 
     id: uuid.UUID
     checklist_id: uuid.UUID
     title: str
     position: int = Field(description="Place in the list from 0")
-    at_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    at_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     assignee_membership_id: uuid.UUID | None = Field(description="Responsible member")
     assignee_name: str | None = Field(description="Name of the responsible person, member or text")
     checked: bool = Field(description="Ticked off")
@@ -67,7 +67,7 @@ class ChecklistItemOut(BaseModel):
     checked_by_name: str | None = Field(description="Who ticked it off, `null` while open")
 
 
-class ChecklistOut(BaseModel):
+class ChecklistOut(ResponseModel):
     """A checklist of a project with its items."""
 
     id: uuid.UUID
@@ -80,28 +80,28 @@ class ChecklistOut(BaseModel):
     items: list[ChecklistItemOut] = Field(description="Items in their order")
 
 
-class ChecklistItemInput(BaseModel):
+class ChecklistItemInput(RequestModel):
     """A new item of a checklist."""
 
     title: str = Field(min_length=1, max_length=MAX_NAME)
-    at_time: time | None = Field(None, description="`HH:MM` on a quarter of an hour")
+    at_time: ClockTime | None = Field(None, description="`HH:MM` on a quarter of an hour")
     assignee_membership_id: uuid.UUID | None = Field(None, description="Responsible member")
     assignee_name: str | None = Field(
         None, max_length=MAX_NAME, description="Name without an account, if no member"
     )
 
 
-class ChecklistItemPatch(BaseModel):
+class ChecklistItemPatch(RequestModel):
     """Changes to an item; only the fields sent change."""
 
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    at_time: time | None = None
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    at_time: ClockTime | None = None
     assignee_membership_id: uuid.UUID | None = None
     assignee_name: str | None = Field(None, max_length=MAX_NAME)
-    position: int | None = Field(None, ge=0, description="New place in the list from 0")
+    position: Omittable[ListPlace] = Field(None, ge=0, description="New place in the list from 0")
 
 
-class ChecklistInput(BaseModel):
+class ChecklistInput(RequestModel):
     """A new checklist, optionally with its items."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -111,27 +111,20 @@ class ChecklistInput(BaseModel):
     )
 
 
-class ChecklistPatch(BaseModel):
+class ChecklistPatch(RequestModel):
     """Changes to a checklist; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     package_id: uuid.UUID | None = None
-    position: int | None = Field(None, ge=0, description="New place in the project from 0")
+    position: Omittable[ListPlace] = Field(
+        None, ge=0, description="New place in the project from 0"
+    )
 
 
-class CheckInput(BaseModel):
+class CheckInput(RequestModel):
     """Ticks an item off or clears the tick."""
 
     checked: bool = Field(True, description="`true` ticks off, `false` clears the tick")
-
-
-def _clock(value: time | None) -> str | None:
-    """Writes a time of day as ``HH:MM``.
-
-    :param value: The time or ``None``.
-    :return: The text or ``None``.
-    """
-    return value.strftime("%H:%M") if value else None
 
 
 def item_out(item: PlanningChecklistItem, names: dict[uuid.UUID, str]) -> ChecklistItemOut:
@@ -146,7 +139,7 @@ def item_out(item: PlanningChecklistItem, names: dict[uuid.UUID, str]) -> Checkl
         checklist_id=item.checklist_id,
         title=item.title,
         position=item.position,
-        at_time=_clock(item.at_time),
+        at_time=item.at_time,
         assignee_membership_id=item.assignee_membership_id,
         assignee_name=item.assignee_name,
         checked=item.checked_at is not None,
@@ -252,24 +245,6 @@ ChecklistByPath = Annotated[PlanningChecklist, Depends(get_checklist)]
 ItemByPath = Annotated[PlanningChecklistItem, Depends(get_item)]
 
 
-def _required(body: BaseModel, fields: tuple[str, ...]) -> None:
-    """Rejects ``null`` for fields that need a value.
-
-    :param body: The sent patch.
-    :param fields: Fields that may be left out but not emptied.
-    :raises HTTPException: 422 for an emptied required field.
-    """
-    for name in fields:
-        if name in body.model_fields_set and getattr(body, name) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {name} braucht einen Wert.").format(name=name),
-            )
-
-
-# --- Checklists -----------------------------------------------------------------------------
-
-
 @router.get("/projects/{project_id}/checklists")
 def list_checklists(project: ProjectByPath, db: DbSession) -> list[ChecklistOut]:
     """Lists the checklists of a project in their order, each with its items.
@@ -307,7 +282,11 @@ def create_checklist_api(
         )
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        people = {
+            f"items.{place}.assignee": f"items.{place}.assignee_membership_id"
+            for place in range(len(body.items))
+        }
+        raise unprocessable(error, people) from None
     db.commit()
     return single_out(db, checklist)
 
@@ -336,7 +315,6 @@ def update_checklist_api(
     :return: The changed checklist.
     :raises HTTPException: 422 for a value that breaks a rule or an emptied required field.
     """
-    _required(body, ("name", "position"))
     sent = body.model_fields_set
     values = ChecklistValues(
         name=body.name if "name" in sent else checklist.name,  # type: ignore[arg-type]
@@ -439,7 +417,6 @@ def update_item_api(
     :return: The changed item.
     :raises HTTPException: 422 for a value that breaks a rule or an emptied required field.
     """
-    _required(body, ("title", "position"))
     sent = body.model_fields_set
     if sent & {"assignee_membership_id", "assignee_name"}:
         assignee = Person(membership_id=body.assignee_membership_id, name=body.assignee_name)

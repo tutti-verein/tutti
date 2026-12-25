@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 from fastapi import FastAPI
+from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,7 +32,9 @@ from tutti.calendar_feed.service import make_feed, offered_kinds
 from tutti.config import Settings
 from tutti.groups.account_export import create_export
 from tutti.groups.accounts import create_account
-from tutti.mcp_server.gateway import ApiGateway, GatewayError, McpUser
+from tutti.groups.roles import COMMITTEE_KEY, standard_role
+from tutti.mcp_server.gateway import ApiAnswer, ApiGateway, GatewayError, McpUser
+from tutti.mcp_server.tools import unpack
 from tutti.models import GroupRole, Membership, Role, User
 
 GROUP = {"group": "beispielstadt"}
@@ -75,7 +78,7 @@ def test_accounts_are_listed_and_exported(
     assert "groups" in stats
     assert dry["written"] is False and before["count"] == 0
     assert real["written"] is True and listed["count"] == 1
-    assert listed["exports"][0]["state"] in {"queued", "running", "done", "failed"}
+    assert listed["exports"][0]["status"] in {"queued", "running", "done", "failed"}
     assert "404" in error_text(unknown) and "Nirgends" in error_text(unknown)
 
 
@@ -100,11 +103,11 @@ def test_members_roles_permissions_are_readable_for_owners(
         members = run(client, idp, "list_members", GROUP)
         roles = run(client, idp, "list_roles", GROUP)
         permissions = run(client, idp, "list_permissions", GROUP)
-        log = run(client, idp, "list_role_log", {**GROUP, "limit": 5})
+        log = run(client, idp, "list_role_log", {**GROUP, "per_page": 5})
     assert members["count"] == 1 and members["members"][0]["roles"]
     assert roles["count"] >= 2 and all("permissions" in role for role in roles["roles"])
     assert any(item["key"] == "noten.schreiben" for item in permissions["permissions"])
-    assert log["count"] == len(log["entries"])
+    assert log["per_page"] == 5 and log["total"] == len(log["items"])
 
 
 def test_plain_member_cannot_read_roles(
@@ -242,6 +245,36 @@ def test_calendar_kinds_and_delete(
     assert dry["written"] is False and real["calendar"]["exists"] is True
     assert gone_dry["would_delete_link"] is True and gone["deleted"] is True
     assert after["exists"] is False
+
+
+def test_calendar_kinds_of_the_committee_are_offered_and_chosen(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The committee chooses its meetings, a plain member has no such choice (#604, #1223)."""
+    group = make_group(db_session, "beispielstadt")
+    group.enabled_modules = [*group.enabled_modules, "ausschuss"]
+    membership = member(db_session, group)
+    make_feed(db_session, membership.user, offered_kinds(db_session, membership.user))
+    db_session.commit()
+    meetings = {"kinds": ["ausschuss.meetings"]}
+    with mcp_client(app, settings, db_session, idp) as client:
+        plain = run(client, idp, "get_my_calendar", {})
+        refused = call_tool(
+            client, token(idp), "set_calendar_kinds", {**meetings, "dry_run": False}
+        )
+        membership.roles.append(standard_role(db_session, group.id, COMMITTEE_KEY))
+        db_session.commit()
+        dry = run(client, idp, "set_calendar_kinds", meetings)
+        real = run(client, idp, "set_calendar_kinds", {**meetings, "dry_run": False})
+    assert [(kind["key"], kind["selected"]) for kind in plain["kinds"]] == [
+        ("ausschuss.tasks", True),
+        ("ausschuss.assemblies", True),
+    ]
+    assert "422" in error_text(refused)
+    assert dry["now_shown"] == ["ausschuss.tasks", "ausschuss.assemblies"]
+    assert [kind["key"] for kind in real["calendar"]["kinds"] if kind["selected"]] == [
+        "ausschuss.meetings"
+    ]
 
 
 def test_delete_avatar_without_own_picture_is_404_for_both(
@@ -487,3 +520,36 @@ def test_group_settings_tools_refuse_a_plain_member(
             ]
         ]
     assert all("403" in error_text(result) for result in results)
+
+
+@pytest.mark.parametrize(
+    ("status", "detail", "wanted"),
+    [
+        # The code of the status alone is left out, the number says the same
+        (404, {"code": "not_found", "message": "Fehlt.", "errors": []}, "Fehlt."),
+        (
+            409,
+            {"code": "quota_exceeded", "message": "Voll.", "errors": [], "limit": 5, "used": 5},
+            'Voll. {"code": "quota_exceeded", "limit": 5, "used": 5}',
+        ),
+        # A single refused field does not repeat the text
+        (
+            422,
+            {
+                "code": "invalid",
+                "message": "Name fehlt.",
+                "errors": [{"field": "name", "message": "Name fehlt."}],
+            },
+            'Name fehlt. {"errors": ["name"]}',
+        ),
+        (502, "a proxy in between", "Bad Gateway"),
+    ],
+)
+def test_the_refusal_names_text_and_what_belongs_to_the_code(
+    status: int, detail: object, wanted: str
+) -> None:
+    """The assistant reads the message, the refused fields and the further keys (#1111)."""
+    answer = ApiAnswer(status, {"detail": detail}, "application/json", 1)
+    with pytest.raises(ToolError) as refused:
+        unpack(answer)
+    assert str(refused.value) == f"Tutti antwortet {status}: {wanted}"

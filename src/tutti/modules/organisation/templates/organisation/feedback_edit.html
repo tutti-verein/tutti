@@ -3,17 +3,17 @@
    link to a work package, task or shift of the project and, for whoever evaluates, the status. Below the photos of the
    entry (previews only with organisation.lesen) with the upload, then deleting. Author and moment stay. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Feedback ergänzen") %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {% macro choice(name, label, empty, options) %}
 <label class="form-label" for="{{ name }}">{{ label }}</label>
-<select class="form-select{{ invalid(name) }}" id="{{ name }}" name="{{ name }}">
+<select {{ field_attrs(errors, name, "form-select") }} id="{{ name }}" name="{{ name }}">
   <option value="">{{ empty }}</option>
   {% for value, text in options %}<option value="{{ value }}"{% if value|string == values[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}
 </select>
-{{ feedback(name) }}
+{{ field_error(errors, name) }}
 {% endmacro %}
 {{ back_link(back, _("Feedback")) }}
 <div class="nw-page-head">
@@ -23,25 +23,27 @@
   </div>
 </div>
 
-<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/edit" data-warn-unsaved>
+{{ refusals(errors, besides=("form",)) }}
+<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/edit" data-warn-unsaved data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% with stored_url=org_base ~ "/feedback/" ~ entry.id ~ "/edit" %}{% include "organisation/_seen.html" %}{% endwith %}
   <fieldset class="nw-card">
     <legend>{{ _("Eintrag") }}</legend>
     <div class="row g-3">
       <div class="col-12">
         <label class="form-label" for="text">{{ _("Text") }}</label>
-        <textarea class="form-control{{ invalid('text') }}" id="text" name="text" rows="4" maxlength="{{ max_text }}" required>{{ values.text }}</textarea>
-        {{ feedback("text") }}
+        <textarea {{ field_attrs(errors, "text") }} id="text" name="text" rows="4" maxlength="{{ max_text }}" required>{{ values.text }}</textarea>
+        {{ field_error(errors, "text") }}
       </div>
       <div class="col-6 col-md-4">{{ choice("category", _("Kategorie"), _("– ohne Kategorie –"), category_labels.items()) }}</div>
       <div class="col-6 col-md-4">{{ choice("importance", _("Wichtigkeit"), _("– ohne –"), importance_labels.items()) }}</div>
       {% if can_evaluate %}
       <div class="col-12 col-md-4">
         <label class="form-label" for="status">{{ _("Status") }}</label>
-        <select class="form-select{{ invalid('status') }}" id="status" name="status">
+        <select {{ field_attrs(errors, "status", "form-select") }} id="status" name="status">
           {% for value in statuses %}<option value="{{ value }}"{% if value == values.status %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
         </select>
-        {{ feedback("status") }}
+        {{ field_error(errors, "status") }}
       </div>
       {% endif %}
     </div>

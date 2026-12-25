@@ -14,7 +14,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,11 +31,10 @@ from tutti.models import CommitteeSeat, Group, Membership, User
 from tutti.modules.ausschuss.access import CommitteeTemplatesAccess
 from tutti.modules.ausschuss.common import CommitteeError, Person, person_label
 from tutti.modules.ausschuss.history import SEAT_KIND
+from tutti.modules.ausschuss.history_text import APPOINTMENT_LABELS, SEAT_KIND_LABELS
 from tutti.modules.ausschuss.loading import office_in_group, seat_in_group
 from tutti.modules.ausschuss.office_views import (
-    APPOINTMENT_LABELS,
     INTERIM_KINDS,
-    KIND_LABELS,
     group_by_office,
     parse_kind,
     safe_prefix,
@@ -86,6 +85,10 @@ class EndForm(BaseModel):
     """The last day of a seat."""
 
     active_to: str = ""
+
+
+# What the form calls a field the service names differently, so the message stands at its input
+FORM_FIELDS = {"membership_id": "membership", "office_id": "office"}
 
 
 class MoveForm(BaseModel):
@@ -145,7 +148,8 @@ def seat_values(form: SeatForm) -> SeatValues:
     """
     return SeatValues(
         person=Person(
-            parse_uuid(form.membership, "person", _("Dieses Mitglied gibt es nicht.")), form.name
+            parse_uuid(form.membership, "membership_id", _("Dieses Mitglied gibt es nicht.")),
+            form.name,
         ),
         short_name=form.short_name,
         function=form.function,
@@ -206,7 +210,7 @@ def list_seats(
             "past": past,
             "unread": [row for row in rows if row.without_read],
             "offices": offices,
-            "kind_labels": KIND_LABELS,
+            "kind_labels": SEAT_KIND_LABELS,
             "appointment_labels": APPOINTMENT_LABELS,
             "interim_kinds": INTERIM_KINDS,
             "hints": office_hints(db, ctx.group, shared, with_roles=False),
@@ -302,7 +306,7 @@ def create_seat_route(
         create_seat(db, ctx.group, seat_values(form))
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, seats_page(ctx))
+        return refuse(request, error, seats_page(ctx), FORM_FIELDS)
     db.commit()
     flash(request, _("Platz in der Besetzung angelegt."))
     return redirect_to(seats_page(ctx))
@@ -329,7 +333,7 @@ def update_seat_route(
         update_seat(db, ctx.group, seat, seat_values(form))
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, seats_page(ctx))
+        return refuse(request, error, seats_page(ctx), FORM_FIELDS)
     db.commit()
     flash(request, _("Besetzung gespeichert."))
     return redirect_to(seats_page(ctx))
@@ -359,7 +363,7 @@ def end_seat_route(
         end_seat(db, ctx.group, seat, last_day)
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, seats_page(ctx))
+        return refuse(request, error, seats_page(ctx), FORM_FIELDS)
     db.commit()
     flash(request, _("Ausscheiden eingetragen."))
     return redirect_to(seats_page(ctx))
@@ -428,7 +432,7 @@ def seat_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a seat, newest first.
 
     :param request: Current request.
@@ -447,6 +451,7 @@ def seat_history(
         history_kind_for(ctx, SEAT_KIND),
         seat.id,
         url=f"{seats_page(ctx)}/{seat.id}/history",
+        page_url=f"{seats_page(ctx)}?history={seat.id}&ended=1",
         event=event,
         page=page,
         per_page=per_page,

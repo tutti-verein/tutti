@@ -39,7 +39,7 @@ from tutti.modules.inventar.service import ITEM_LOAN_KIND
 
 # Enough items that some were never lent, as in a real run. The largest size any of the tests
 # had before they shared one seed (items=150), so none of them sees less than it did
-KEEPER = SeedSize(groups=1, members=3, score_sets=0, parts=1, items=150, repertoire=0)
+KEEPER = SeedSize(groups=1, members=3, score_sets=0, parts=1, bookings=0, items=150, repertoire=0)
 
 # Every test starts with the seed of the module, see the docstring of the module
 pytestmark = [

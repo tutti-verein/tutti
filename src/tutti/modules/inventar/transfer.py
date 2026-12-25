@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.attachment_files import AttachmentFileError
 from tutti.config import Settings
 from tutti.groups.transfer_kinds import (
     AccountTransfer,
@@ -55,7 +56,6 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.inventar import maintenance
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.inventar.attachment_storage import archive_name, file_key
 from tutti.modules.inventar.attachments import (
     TITLE_LENGTH,
@@ -236,7 +236,9 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
                         "name": entry.name,
                         "unit": entry.unit,
                         "single": entry.single,
+                        "listed": entry.listed,
                         "expected_quantity": entry.expected_quantity,
+                        "shelf_quantity": entry.shelf_quantity,
                         "counted_quantity": entry.counted_quantity,
                         "condition": entry.condition.value if entry.condition else None,
                         "note": entry.note,
@@ -790,6 +792,8 @@ def _import_counts(
                     continue
                 if item is not None:
                     seen.add(item.id)
+                expected = _count(line.get("expected_quantity")) or 0
+                listed = line.get("listed")
                 count.entries.append(
                     InventoryCountEntry(
                         item_id=item.id if item else None,
@@ -797,7 +801,10 @@ def _import_counts(
                         name=_text(line.get("name"), 200) or "-",
                         unit=_text(line.get("unit"), 20) or "Stück",
                         single=bool(line.get("single")),
-                        expected_quantity=_count(line.get("expected_quantity")) or 0,
+                        # Older exports do not say it, what had a target was on the list (#1148)
+                        listed=listed if isinstance(listed, bool) else expected > 0,
+                        expected_quantity=expected,
+                        shelf_quantity=_count(line.get("shelf_quantity")),
                         counted_quantity=_count(line.get("counted_quantity")),
                         condition=_enum(ItemCondition, line.get("condition")),
                         note=_text(line.get("note"), MAX_NOTE_LENGTH),

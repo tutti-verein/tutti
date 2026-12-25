@@ -15,11 +15,13 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 """
 
 import uuid
-from typing import Annotated, Any
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
-from pydantic import Field
+from pydantic import BaseModel, Field
 
+from tutti.api.paging import MAX_PAGE, MAX_PER_PAGE, PER_PAGE
 from tutti.mcp_server.inventory_common import (
     DELETE,
     done,
@@ -30,7 +32,7 @@ from tutti.mcp_server.inventory_common import (
     refuse,
 )
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
-from tutti.mcp_server.people import fold
+from tutti.mcp_server.paging import read_all
 from tutti.modules.inventar.counts_api import (
     CountEntryPatch,
     CountFinishInput,
@@ -43,31 +45,42 @@ BASE = "/inventory/counts"
 CountArg = Annotated[uuid.UUID, Field(description="UUID of the count (see list_inventory_counts)")]
 
 
+class CountEntryFilter(BaseModel):
+    """Which entries of a stocktaking to list."""
+
+    state: Literal["open", "found", "missing", "deviation"] | None = Field(
+        None, description="Only entries in this state; deviation includes the missing ones"
+    )
+    inventory_number: str | None = Field(None, max_length=300)
+    page: int = Field(1, ge=1, le=MAX_PAGE)
+    per_page: int = Field(PER_PAGE, ge=1, le=MAX_PER_PAGE)
+
+
 def compact_count(count: dict[str, Any]) -> dict[str, Any]:
     """Shortens a count of the API to what a plan needs to name it.
 
-    :param count: A ``CountOut`` or ``CountDetailOut``.
+    :param count: A ``CountOut``.
     :return: Id, scope, note, start, finish and the summary.
     """
     keys = ("id", "scope", "note", "started_at", "finished_at", "summary")
     return {key: count.get(key) for key in keys}
 
 
-def find_entry(count: dict[str, Any], wanted: str) -> dict[str, Any]:
+async def find_entry(read: Callable[..., Awaitable[Any]], wanted: str) -> dict[str, Any]:
     """Finds an entry of a count by id or inventory number.
 
-    :param count: The count with its entries (``CountDetailOut``).
+    :param read: Reads a path below the entries of the count, with query parameters.
     :param wanted: UUID of the entry or the inventory number.
     :return: The entry.
     :raises ToolError: 404 when the count has no such entry.
     """
     text = wanted.strip()
-    for entry in count["entries"]:
-        if is_uuid(text) and entry["id"] == str(uuid.UUID(text)):
-            return entry
-        if not is_uuid(text) and fold(entry["number"]) == fold(text):
-            return entry
-    raise not_found(f"Den Eintrag „{wanted}“ in dieser Inventur")
+    if is_uuid(text):
+        return await read(f"/{uuid.UUID(text)}")
+    found = (await read("", {"inventory_number": text}))["items"]
+    if not found:
+        raise not_found(f"Den Eintrag „{wanted}“ in dieser Inventur")
+    return found[0]
 
 
 def refuse_finished(count: dict[str, Any]) -> None:
@@ -91,14 +104,29 @@ def register_inventory_count_tools(server: MCPServer, call: CallApi) -> None:
     async def list_inventory_counts(ctx: Context, group: GroupArg = None) -> Any:
         """List the stocktakings of the group, open ones first, then the newest, each with its
         scope and how far it is (needs inventar.schreiben)."""
-        counts = await call(ctx, group, "GET", BASE)
+        counts = await read_all(lambda page: call(ctx, group, "GET", BASE, page))
         return {"count": len(counts), "counts": counts}
 
     @server.tool(annotations=READ)
     async def get_inventory_count(ctx: Context, count_id: CountArg, group: GroupArg = None) -> Any:
-        """Read one stocktaking with all its entries by inventory number: target, counted
-        quantity, state (open, found, missing, deviation), condition and note."""
+        """Read one stocktaking: scope, note, start, finish and how far it is. Its entries come
+        from list_count_entries."""
         return await call(ctx, group, "GET", f"{BASE}/{count_id}")
+
+    @server.tool(annotations=READ)
+    async def list_count_entries(
+        ctx: Context,
+        count_id: CountArg,
+        wanted: Annotated[
+            CountEntryFilter | None,
+            Field(description="State or inventory number to look for, page and per_page (max 200)"),
+        ] = None,
+        group: GroupArg = None,
+    ) -> Any:
+        """List the entries of a stocktaking by inventory number, page by page: target, counted
+        quantity, state (open, found, missing, deviation), condition and note."""
+        params = dump(wanted or CountEntryFilter())
+        return await call(ctx, group, "GET", f"{BASE}/{count_id}/entries", params)
 
     @server.tool(annotations=WRITE)
     async def create_inventory_count(
@@ -129,7 +157,12 @@ def register_inventory_count_tools(server: MCPServer, call: CallApi) -> None:
         stay. Refused with 409 for a finished count."""
         current = await call(ctx, group, "GET", f"{BASE}/{count_id}")
         refuse_finished(current)
-        found = find_entry(current, entry)
+
+        async def read(path: str, params: dict[str, Any] | None = None) -> Any:
+            """Reads below the entries of this count."""
+            return await call(ctx, group, "GET", f"{BASE}/{count_id}/entries{path}", params)
+
+        found = await find_entry(read, entry)
         body = dump(data, only_set=True)
         if dry_run:
             return plan(entry=found, would_change=body)
@@ -153,12 +186,14 @@ def register_inventory_count_tools(server: MCPServer, call: CallApi) -> None:
             current = await call(ctx, group, "GET", f"{BASE}/{count_id}")
             refuse_finished(current)
             number = data.inventory_number
-            entry = next((e for e in current["entries"] if fold(e["number"]) == fold(number)), None)
+            params = {"inventory_number": number}
+            found = await call(ctx, group, "GET", f"{BASE}/{count_id}/entries", params)
+            entry = found["items"][0] if found["items"] else None
             return plan(count=compact_count(current), would_check=number, entry=entry)
         result = await call(ctx, group, "POST", f"{BASE}/{count_id}/scan", body=dump(data))
         return done(**result)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def finish_inventory_count(
         ctx: Context,
         count_id: CountArg,
@@ -178,7 +213,7 @@ def register_inventory_count_tools(server: MCPServer, call: CallApi) -> None:
         finished = await call(ctx, group, "POST", f"{BASE}/{count_id}/finish", body=body)
         return done(count=finished)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def retire_inventory_count(
         ctx: Context,
         count_id: CountArg,
@@ -195,13 +230,13 @@ def register_inventory_count_tools(server: MCPServer, call: CallApi) -> None:
                 409, "Fehlende Gegenstände lassen sich erst nach dem Abschluss aussondern."
             )
         wanted = {str(i) for i in data.entry_ids} if data.entry_ids is not None else None
-        missing = [
-            e
-            for e in current["entries"]
-            if e["state"] == "missing" and (wanted is None or e["id"] in wanted)
-        ]
         if dry_run:
-            return plan(count=compact_count(current), would_retire=missing)
+            missing = await read_all(
+                lambda page: call(ctx, group, "GET", f"{BASE}/{count_id}/entries", page),
+                {"state": "missing"},
+            )
+            would = [entry for entry in missing if wanted is None or entry["id"] in wanted]
+            return plan(count=compact_count(current), would_retire=would)
         result = await call(ctx, group, "POST", f"{BASE}/{count_id}/retire", body=dump(data))
         return done(**result)
 

@@ -40,7 +40,10 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tutti.file_cleanup import delete_after_rollback
+from tutti.change_seq import lock_groups
+from tutti.db import lock_row
+from tutti.error_codes import coded
+from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import FileStore
 from tutti.i18n import _, _l
 from tutti.models import (
@@ -180,19 +183,21 @@ def check_ingredients(ingredients: Iterable[Ingredient]) -> tuple[Ingredient, ..
 
     :param ingredients: The ingredients.
     :return: The ingredients, names trimmed.
-    :raises PlanningError: for too many, an empty or a too long name.
+    :raises PlanningError: for too many, an empty or a too long name, a name with its place
+        (``ingredients.2.name``).
     """
     result = []
-    for each in ingredients:
+    for index, each in enumerate(ingredients):
+        field = f"ingredients.{index}.name"
         name = " ".join(each.name.split())
         if not name:
-            raise PlanningError(_("Jede Zutat braucht einen Namen."), "ingredients")
+            raise PlanningError(_("Jede Zutat braucht einen Namen."), field)
         if len(name) > MAX_INGREDIENT:
             raise PlanningError(
                 _("Eine Zutat darf höchstens {limit} Zeichen lang sein.").format(
                     limit=MAX_INGREDIENT
                 ),
-                "ingredients",
+                field,
             )
         result.append(Ingredient(name, bool(each.variety)))
     if len(result) > MAX_INGREDIENTS:
@@ -282,7 +287,10 @@ def _apply_template(
         )
     )
     if taken is not None:
-        raise PlanningError(_("Eine Zettelvorlage mit diesem Namen gibt es schon."), "name")
+        raise coded(
+            PlanningError(_("Eine Zettelvorlage mit diesem Namen gibt es schon."), "name"),
+            "already_exists",
+        )
     template.name = name
     template.title = _line(values.title, "title", _("Die Überschrift"))
     template.body = clean_text(values.body, "body")
@@ -303,11 +311,16 @@ def create_slip_template(
     :return: The new template, flushed.
     :raises PlanningError: when a value breaks a rule or the group has ``MAX_TEMPLATES``.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     count = db.scalar(select(func.count()).where(PlanningBringSlipTemplate.group_id == group.id))
     if (count or 0) >= MAX_TEMPLATES:
-        raise PlanningError(
-            _("Eine Gruppe hat höchstens {limit} Zettelvorlagen.").format(limit=MAX_TEMPLATES),
-            "name",
+        raise coded(
+            PlanningError(
+                _("Eine Gruppe hat höchstens {limit} Zettelvorlagen.").format(limit=MAX_TEMPLATES),
+                "name",
+            ),
+            "limit_reached",
         )
     template = PlanningBringSlipTemplate(id=uuid.uuid4(), group_id=group.id)
     _apply_template(db, group, template, values)
@@ -346,7 +359,7 @@ def delete_slip_template(
     db.delete(template)
     db.flush()
     if key is not None:
-        store.delete(key)
+        delete_after_commit(db, store, [key])
 
 
 def normalised_picture(content: bytes) -> bytes:
@@ -376,6 +389,17 @@ def normalised_picture(content: bytes) -> bytes:
     return buffer.getvalue()
 
 
+def lock_template(db: Session, template: PlanningBringSlipTemplate) -> None:
+    """Locks a template for a new picture, the group first (``change_seq.py``).
+
+    :param db: Database session, the locks hold until the commit.
+    :param template: The template, read again.
+    :raises ObjectDeletedError: when somebody deleted it meanwhile; answers a request with 404.
+    """
+    lock_groups(db, [template.group_id])
+    lock_row(db, template)
+
+
 def set_image(
     db: Session, store: FileStore, template: PlanningBringSlipTemplate, content: bytes
 ) -> None:
@@ -396,7 +420,7 @@ def set_image(
     store.write_bytes(key, png)
     db.flush()
     if previous is not None:
-        store.delete(previous)
+        delete_after_commit(db, store, [previous])
 
 
 def remove_image(db: Session, store: FileStore, template: PlanningBringSlipTemplate) -> None:
@@ -410,7 +434,7 @@ def remove_image(db: Session, store: FileStore, template: PlanningBringSlipTempl
     template.image_name = None
     db.flush()
     if previous is not None:
-        store.delete(previous)
+        delete_after_commit(db, store, [previous])
 
 
 def template_picture(store: FileStore, template: PlanningBringSlipTemplate | None) -> bytes | None:
@@ -550,15 +574,12 @@ def _locked(db: Session, category: PlanningBringCategory) -> PlanningBringCatego
     """Locks a category while numbers are drawn, so two prints never give a number twice.
 
     :param db: Database session.
-    :param category: The category.
-    :return: The category, refreshed under the lock.
+    :param category: The category; its group is locked first, as every change of it does.
+    :return: The category, read again under the lock.
+    :raises ObjectDeletedError: when it was deleted meanwhile (404).
     """
-    db.execute(
-        select(PlanningBringCategory.id)
-        .where(PlanningBringCategory.id == category.id)
-        .with_for_update()
-    )
-    db.refresh(category, ["next_slip_number"])
+    lock_groups(db, [category.group_id])
+    lock_row(db, category)
     return category
 
 
@@ -573,6 +594,7 @@ def assign_numbers(
     :param db: Database session, the caller commits.
     :param category: The category of the pledges.
     :param rows: Pledges of the category, in the order of the print.
+    :raises ObjectDeletedError: when the category or a pledge was deleted meanwhile (404).
     """
     rows = list(rows)
     if not any(len(row.slip_numbers or []) < row.quantity for row in rows):
@@ -580,7 +602,7 @@ def assign_numbers(
     _locked(db, category)
     # Read again under the lock: a print that ran meanwhile may have numbered them already
     for row in rows:
-        db.refresh(row, ["slip_numbers", "quantity"])
+        lock_row(db, row)
     pending = [row for row in rows if len(row.slip_numbers or []) < row.quantity]
     for row in pending:
         numbers = list(row.slip_numbers or [])

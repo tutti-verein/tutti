@@ -16,11 +16,13 @@ from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.organisation import (
     bring,  # noqa: F401  (registers the list to bring after the shift plan, whose days it uses, #544)
+    drink_copies,  # noqa: F401  (registers the drinks after the shift plan, #1005)
     events,  # noqa: F401  (registers the mapper events, #451)
     info_sheets,  # noqa: F401  (registers the info sheet as part of copies and templates, #607)
     shifts,  # noqa: F401  (registers the shift plan as part of copies and templates, #541)
 )
 from tutti.modules.organisation.access import (
+    CASH,
     FEEDBACK,
     HELPERS,
     OWN,
@@ -29,10 +31,15 @@ from tutti.modules.organisation.access import (
     TEMPLATES,
     WRITE,
 )
+from tutti.modules.organisation.accounting import SOURCES as ACCOUNTING_SOURCES
 from tutti.modules.organisation.calendar import CALENDAR_KINDS, calendar_entries
 from tutti.modules.organisation.committee_links import PROJECT_LINKS
+from tutti.modules.organisation.disclosure import disclosure
+from tutti.modules.organisation.erasure import ERASURE
 from tutti.modules.organisation.export_restrict import restrict_organisation
 from tutti.modules.organisation.history import (
+    CASH_HISTORY_KIND,
+    DRINKS_HISTORY_KIND,
     PROJECT_HISTORY_KIND,
     REQUEST_HISTORY_KIND,
     TASK_HISTORY_KIND,
@@ -61,7 +68,9 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.organisation.bring_slip_routes import router as bring_slip_router
     from tutti.modules.organisation.checklist_routes import router as checklist_router
     from tutti.modules.organisation.contact_routes import router as contact_router
+    from tutti.modules.organisation.cost_routes import router as cost_router
     from tutti.modules.organisation.document_routes import router as document_router
+    from tutti.modules.organisation.drink_routes import router as drink_router
     from tutti.modules.organisation.helper_routes import router as helper_router
     from tutti.modules.organisation.info_sheet_routes import router as info_sheet_router
     from tutti.modules.organisation.link_routes import router as link_router
@@ -88,6 +97,8 @@ def _load_routers() -> list[APIRouter]:
         bring_router,
         bring_slip_router,
         link_router,
+        cost_router,
+        drink_router,
         timeline_router,
         template_router,
         reuse_router,
@@ -102,7 +113,8 @@ def _load_api_routers() -> list[APIRouter]:
         contacts since #449, the schedule since #446, templates, copies and shifts since #448,
         helpers and their requests since #542, the shift plan since #541, the info sheets since
         #607, the list to bring since #544 with its slips since #608, reserved material and
-        setlists since #453, the offline sync since #451)
+        setlists since #453, the offline sync since #451, a project as a cost
+        center since #693, the drinks since #1005)
     """
     from tutti.modules.organisation.api import router
     from tutti.modules.organisation.bring_api import router as bring_router
@@ -110,7 +122,9 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.organisation.checklist_api import router as checklist_router
     from tutti.modules.organisation.committee_api import router as committee_router
     from tutti.modules.organisation.contact_api import router as contact_router
+    from tutti.modules.organisation.cost_api import router as cost_router
     from tutti.modules.organisation.document_api import router as document_router
+    from tutti.modules.organisation.drink_api import router as drink_router
     from tutti.modules.organisation.helper_api import router as helper_router
     from tutti.modules.organisation.info_sheet_api import router as info_sheet_router
     from tutti.modules.organisation.link_api import router as link_router
@@ -139,6 +153,8 @@ def _load_api_routers() -> list[APIRouter]:
         bring_router,
         bring_slip_router,
         link_router,
+        cost_router,
+        drink_router,
         timeline_router,
         template_router,
         sync_router,
@@ -146,31 +162,36 @@ def _load_api_routers() -> list[APIRouter]:
 
 
 def _load_personal_routers() -> list[APIRouter]:
-    """Imports and returns the page routers of "Meine Aufgaben" (#444) and of the feedback (#620).
+    """Imports and returns the page routers members reach without reading the plans.
 
-    The feedback pages are personal because members assigned in a project note entries with
-    ``organisation.eigene`` alone; they check the read permission or the own tasks themselves.
+    These are "Meine Aufgaben" (#444), the feedback (#620) and the cash registers (#698). Members
+    assigned in a project note feedback, and whoever is responsible for a register counts it, with
+    ``organisation.eigene`` alone; the routes check the read permission or the own tasks
+    themselves.
 
-    :return: the routers below ``/g/{slug}/organisation/mine`` and of the feedback
+    :return: the routers below ``/g/{slug}/organisation/mine``, of the feedback and the registers
     """
+    from tutti.modules.organisation.cash_routes import router as cash_router
     from tutti.modules.organisation.feedback_routes import router as feedback_router
     from tutti.modules.organisation.mine_routes import router
 
-    return [router, feedback_router]
+    return [router, feedback_router, cash_router]
 
 
 def _load_personal_api_routers() -> list[APIRouter]:
-    """Imports and returns the JSON routers of "Meine Aufgaben" (#444) and of the feedback (#620).
+    """Imports and returns the JSON routers members reach without reading the plans.
 
-    The feedback routes are personal because members assigned in a project note entries with
-    ``organisation.eigene`` alone; they check the read permission or the own tasks themselves.
+    The same as the pages (``_load_personal_routers``): "Meine Aufgaben" (#444), the feedback
+    (#620) and the cash registers (#698).
 
-    :return: the routers below ``/api/v1/g/{slug}/organisation/mine`` and of the feedback
+    :return: the routers below ``/api/v1/g/{slug}/organisation/mine``, of the feedback and the
+        registers
     """
+    from tutti.modules.organisation.cash_api import router as cash_router
     from tutti.modules.organisation.feedback_api import router as feedback_router
     from tutti.modules.organisation.mine_api import router
 
-    return [router, feedback_router]
+    return [router, feedback_router, cash_router]
 
 
 MODULE = ModuleSpec(
@@ -178,8 +199,8 @@ MODULE = ModuleSpec(
     label=_l("Organisation"),
     description=_l(
         "Projekte und Veranstaltungen planen: Arbeitspakete, Aufgaben, Meilensteine, "
-        "Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne und Mitbringlisten, "
-        "mit Material aus dem Inventar und Setlists aus den Noten."
+        "Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne, Mitbringlisten und "
+        "Kassen, mit Material aus dem Inventar und Setlists aus den Noten."
     ),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
@@ -191,7 +212,7 @@ MODULE = ModuleSpec(
     task_target=TASK_TARGET,
     # The committee links items and decisions to projects and reads their state (#772)
     project_links=PROJECT_LINKS,
-    role=ModuleRole("organisation", "Organisation"),
+    roles=(ModuleRole("organisation", "Organisation"),),
     permissions=(
         Permission(READ, _l("Projekte, Zeitpläne und Checklisten ansehen"), for_members=True),
         Permission(
@@ -226,10 +247,26 @@ MODULE = ModuleSpec(
             FEEDBACK,
             _l("Feedback zu Projekten auswerten, zusammenführen und in Vorlagen übernehmen"),
         ),
+        # Cash registers of events (#698) and their drinks (#1005): the role Organisation and the
+        # board, not the committee, which does not see the books either; whoever is responsible
+        # for a register counts it without this right
+        Permission(
+            CASH,
+            _l("Kassen und Getränke von Veranstaltungen einrichten, alle sehen und abrechnen"),
+            for_committee=False,
+        ),
     ),
     read_permission=READ,
     # Projects and tasks keep a history (#442), written by service.py
-    history_kinds=(PROJECT_HISTORY_KIND, TASK_HISTORY_KIND, REQUEST_HISTORY_KIND),
+    history_kinds=(
+        PROJECT_HISTORY_KIND,
+        TASK_HISTORY_KIND,
+        REQUEST_HISTORY_KIND,
+        CASH_HISTORY_KIND,
+        DRINKS_HISTORY_KIND,
+    ),
+    # Closed cash registers become proposals in the bookkeeping (#698)
+    accounting_sources=ACCOUNTING_SOURCES,
     # Places and names of people without an account in the project forms (#443)
     suggest_fields=SUGGEST_FIELDS,
     nav=(
@@ -345,11 +382,16 @@ MODULE = ModuleSpec(
     # The setup right of the module, as for its templates (#728)
     export_permission=TEMPLATES,
     # Rights beyond reading and setting up that the export of this module alone looks at: those
-    # of the card index, the shift plan and the feedback, and the read rights of the modules whose
-    # objects projects reserve or link (inventory, score archive). Without one, the matching
+    # of the card index, the shift plan, the feedback and the cash registers, and the read rights
+    # of the modules whose objects projects reserve or link (inventory, score archive). Without
+    # one, the matching
     # tables, columns, rows and files are left out (``export_restrict.py``)
-    export_rights=(HELPERS, SHIFTS, FEEDBACK, "inventar.lesen", "noten.lesen"),
+    export_rights=(HELPERS, SHIFTS, FEEDBACK, CASH, "inventar.lesen", "noten.lesen"),
     export_restrict=restrict_organisation,
+    # What the module adds to the information about a person's data (#1067)
+    disclosure=disclosure,
+    # Their data go when the card index erases the person (#1152)
+    erasure=ERASURE,
     # Everything the planning stores as tables for the readable export (#728)
     table_export=organisation_tables,
     table_schemas=TABLE_SCHEMAS,

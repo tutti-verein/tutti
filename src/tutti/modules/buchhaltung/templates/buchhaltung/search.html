@@ -1,0 +1,45 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Search of the books (#705; accounting_search in routes.py): the newest entries, receipts and donations that match, each
+   with a link to its full list. Receives ``q``, ``found`` (search.Found or None), ``nearby`` (amount_search.AmountSpan around
+   an exact amount, else None), ``near_sign``, ``base`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import entry_list, document_list, search_field with context %}
+{% from "buchhaltung/_donation_macros.html" import gift_list with context %}
+{% macro hits(id, title, result, path, all_label) %}
+{% if result.total %}
+<section class="nw-section" aria-labelledby="{{ id }}-heading">
+  <h2 id="{{ id }}-heading">{{ title }} ({{ result.total }})</h2>
+  {{ caller() }}
+  {% if result.pages > 1 %}<p class="mt-2 mb-0"><a href="{{ base }}{{ path }}q={{ q|urlencode }}">{{ all_label }}</a></p>{% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Suche") }}</h1>
+    <p>{{ _("Durchsucht Buchungen, Belege und Spenden aller Jahre. Kennst du den Betrag nur ungefähr, setze eine Tilde davor, zum Beispiel ~50.") }}</p>
+  </div>
+</div>
+{{ search_field(q) }}
+{% if found %}
+{% if found.span and not found.span.exact %}<p>{{ _("Gesucht: %(low)s bis %(high)s", low=found.span.low|money_grouped, high=found.span.high|money_grouped) }}</p>{% endif %}
+{% if nearby %}<p><a href="{{ base }}/search?q={{ (near_sign ~ q)|urlencode }}">{{ _("Auch ähnliche Beträge suchen (%(low)s bis %(high)s)", low=nearby.low|money_grouped, high=nearby.high|money_grouped) }}</a></p>{% endif %}
+{% call hits("entries", _("Buchungen"), found.entries, "/entries?year=all&", _("Alle %(count)s Buchungen anzeigen", count=found.entries.total)) %}{{ entry_list(found.entries.entries) }}{% endcall %}
+{% call hits("documents", _("Belege"), found.documents, "/documents?", _("Alle %(count)s Belege anzeigen", count=found.documents.total)) %}{{ document_list(found.documents.rows, base ~ "/documents") }}{% endcall %}
+{% call hits("donations", _("Spenden"), found.donations, "/donations?year=all&", _("Alle %(count)s Spenden anzeigen", count=found.donations.total)) %}{{ gift_list(found.donations.rows) }}{% endcall %}
+{% if not found.total %}
+<div class="nw-empty">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>{{ _("Nichts gefunden.") }}</strong>
+  <p>{{ _("Probiere einen anderen Begriff oder nur einen Teil davon.") }}</p>
+</div>
+{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>{{ _("Was suchst du?") }}</strong>
+  <p>{{ _("Zum Beispiel einen Namen, eine Rechnungsnummer oder einen Betrag wie 49,90.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

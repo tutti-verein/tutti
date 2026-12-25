@@ -7,8 +7,10 @@ members. Groups, names and dates are invented.
 """
 
 # ruff: noqa: F811
-from datetime import timedelta
+from dataclasses import replace
+from datetime import date, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,7 +22,7 @@ from tests.test_ausschuss_assembly import (
     _bylaw_draft,
     assembly_sections,
 )
-from tests.test_ausschuss_offices import office
+from tests.test_ausschuss_offices import office, seat_for
 from tests.test_ausschuss_offices_web import (  # noqa: F401 - fixture and helpers of the offices
     BASE,
     group,
@@ -38,9 +40,21 @@ from tutti.models import (
     User,
 )
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, SATZUNG, TEMPLATES, WRITE
-from tutti.modules.ausschuss.assembly import AssemblyDetails, details_of, update_assembly
+from tutti.modules.ausschuss.assembly import (
+    AssemblyDetails,
+    CandidateValues,
+    ElectionValues,
+    adopt_bylaw_change,
+    adopt_election,
+    create_election,
+    details_of,
+    update_assembly,
+    update_election,
+)
+from tutti.modules.ausschuss.common import CommitteeError, Person
 from tutti.modules.ausschuss.items import ItemValues, create_item
 from tutti.modules.ausschuss.meetings import close_meeting, start_meeting
+from tutti.modules.ausschuss.seats import suggested_until
 from tutti.modules.ausschuss.topics import TopicValues, create_topic
 
 
@@ -160,6 +174,50 @@ def test_a_statute_change_is_adopted_from_an_accepted_decision(
     after = maintainer.get(f"{BASE}/meetings/{meeting.id}/minutes").text
     assert "Neue Fassung beschließen" not in after
     assert "Fassung ansehen" in after
+
+
+@pytest.mark.parametrize("slip", [date(26, 5, 12), date.min])
+def test_an_old_slip_in_the_day_of_the_meeting_does_not_stop_adopting(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, slip: date
+) -> None:
+    """The day of a held meeting stays wrong (#1183): the start of the term says what counts.
+
+    Without it the predecessor would stay in office and the new term would end long ago.
+    """
+    obmann = office(db_session, group, "Obmann", seats_max=1)
+    old = seat_for(
+        db_session, group, "Ben Vorher", obmann, active_from=date(2022, 5, 1), elected_until=DAY
+    )
+    meeting = _assembly_meeting(db_session, group)
+    draft = _bylaw_draft(db_session, group)
+    decision = _bylaw_decision(db_session, group, meeting, draft)
+    start_meeting(db_session, meeting)
+    values = ElectionValues(
+        office_id=obmann.id,
+        candidates=(CandidateValues(Person(name="Anna Muster"), elected=True),),
+        accepted=True,
+    )
+    election = create_election(db_session, group, meeting, values)
+    meeting.day = slip
+    db_session.commit()
+
+    with pytest.raises(CommitteeError, match="Beginn der Amtszeit"):
+        adopt_election(db_session, group, election)
+    db_session.rollback()
+    writer = sign_in(client, settings, db_session, group, READ, WRITE, TEMPLATES)
+    base = f"{BASE}/meetings/{meeting.id}"
+    assert "das Jahr stimmt nicht" in writer.get(f"{base}/minutes").text
+    path = f"{base}/assembly/elections/{election.id}/adopt"
+    assert "das Jahr stimmt nicht" in writer.post(path).text
+
+    update_election(db_session, group, election, replace(values, term_starts_on=DAY))
+    seat = adopt_election(db_session, group, election)
+    version = adopt_bylaw_change(db_session, group, decision)
+
+    assert (seat.elected_on, seat.active_from, version.adopted_on) == (slip, DAY, slip)
+    assert seat.elected_until == suggested_until(DAY, obmann.term_years)
+    db_session.refresh(old)
+    assert old.active_to == DAY - timedelta(days=1)
 
 
 def _invitation_meeting(db: Session, group: Group):  # noqa: ANN202

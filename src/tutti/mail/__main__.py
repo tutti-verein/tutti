@@ -2,7 +2,7 @@
 """Command line of the email relay: ``python -m tutti.mail test <address>`` (#547).
 
 Lets an operator check the ``SMTP_*`` settings from the container without logging in, e.g.
-``docker compose exec app python -m tutti.mail test admin@example.org``. The exit code says
+``docker compose exec tutti python -m tutti.mail test admin@example.org``. The exit code says
 whether it worked: 0 sent, 1 sending failed, 2 email is not configured or the call was wrong.
 """
 

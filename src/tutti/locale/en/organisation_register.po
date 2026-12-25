@@ -20,6 +20,9 @@ msgstr[1] "{count} helpers linked."
 msgid "Diese Person steht nicht in der Mitgliederkartei."
 msgstr "This person is not in the member register."
 
+msgid "Diese Person steht nicht in der Mitgliederkartei oder ist ausgetreten."
+msgstr "This person is not in the member register or has left."
+
 msgid "Verknüpfung gespeichert."
 msgstr "Link saved."
 
@@ -55,3 +58,16 @@ msgstr "Everybody in the member register is already in the card index."
 
 msgid "Mitglieder der Gruppe sind schon verknüpft."
 msgstr "Members of the group are linked already."
+
+msgid "%(count)s Helferkarte"
+msgid_plural "%(count)s Helferkarten"
+msgstr[0] "%(count)s helper card"
+msgstr[1] "%(count)s helper cards"
+
+msgid "Telefon, E-Mail und Notiz werden geleert. Name und Zuordnung bleiben, ebenso Notiz und Wünsche an Anfragen."
+msgstr "Phone, email and note are emptied. Name and affiliation stay, and so do note and wishes of requests."
+
+msgid "Helferkarte ganz löschen"
+msgid_plural "Helferkarten ganz löschen"
+msgstr[0] "Delete the whole helper card"
+msgstr[1] "Delete the whole helper cards"

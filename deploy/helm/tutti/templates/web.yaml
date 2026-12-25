@@ -2,8 +2,8 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
 Web instances: uvicorn on port 8000 behind the Service. Rolling updates start a new pod before an
 old one goes; /health/ready keeps a pod out of the Service until the database answers and the
-schema matches its code. A release with a migration still has a short gap: after the migration
-hook the old pods report 503 until the first new one is ready (see deploy/helm/README.md).
+schema is not behind its code. A schema ahead of the code is fine, so the old pods keep serving
+after the migration hook until the new ones take over (#370, see deploy/helm/README.md).
 */ -}}
 {{- include "tutti.validate" . }}
 apiVersion: apps/v1
@@ -64,7 +64,8 @@ spec:
             {{- include "tutti.env" (dict "root" . "importWorker" (not .Values.worker.enabled)) | nindent 12 }}
           envFrom:
             {{- include "tutti.envFrom" . | nindent 12 }}
-          # The first start may wait for the database; liveness only begins after it
+          # A start waits up to a minute for the database (tutti.db.DATABASE_WAIT_SECONDS) and then
+          # builds the routes; liveness only begins after it
           startupProbe:
             httpGet:
               path: /health/live

@@ -10,6 +10,7 @@ loaded restricted to the group, so a foreign id fails with 404. The rules live i
 """
 
 import uuid
+from collections.abc import Collection
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -20,6 +21,7 @@ from sqlalchemy.orm import selectinload
 from tutti.access import GroupContext, RolesAdminAccess
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.membership import membership_of_group
 from tutti.groups.role_admin import (
     Actor,
@@ -94,14 +96,22 @@ MemberByPath = Annotated[Membership, Depends(get_member)]
 
 
 def render_list(
-    request: Request, ctx: GroupContext, db: DbSession, error: str | None = None
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    errors: dict[str, str] | None = None,
+    *,
+    name: str = "",
+    granted: Collection[str] = (),
 ) -> HTMLResponse:
     """Renders the role list with the form for a new role.
 
     :param request: Current request.
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param name: Name a refused form had.
+    :param granted: Permissions ticked in a refused form.
     :return: Rendered page.
     """
     return templates.TemplateResponse(
@@ -112,9 +122,11 @@ def render_list(
             "roles": list_roles(db, ctx.group),
             "counts": member_counts(db, ctx.group),
             "sections": permission_sections(ctx.group),
-            "error": error,
+            "name": name,
+            "granted": granted,
+            "errors": errors,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -123,7 +135,11 @@ def render_edit(
     ctx: GroupContext,
     db: DbSession,
     role: GroupRole,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
+    *,
+    name: str | None = None,
+    granted: Collection[str] | None = None,
+    chosen: uuid.UUID | None = None,
 ) -> HTMLResponse:
     """Renders the page of one role with its members.
 
@@ -131,7 +147,10 @@ def render_edit(
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
     :param role: Role to show.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param name: Name to show in the form, e.g. the refused one; else the stored one.
+    :param granted: Permissions to show as ticked, e.g. the refused choice; else the stored ones.
+    :param chosen: Membership to show as chosen in the form that gives the role to somebody.
     :return: Rendered page.
     """
     holders = role_members(db, ctx.group, role)
@@ -154,16 +173,19 @@ def render_edit(
         {
             "ctx": ctx,
             "role": role,
+            "name": role.name if name is None else name,
             "sections": permission_sections(ctx.group),
+            "granted": role.permission_keys if granted is None else granted,
             "members": holders,
             "candidates": [member for member in others if member.id not in held_by],
+            "chosen": chosen,
             # Holders whose role comes from a function (#714) cannot be removed here. Their person
             # sheet (person id by membership id) is linked only when the viewer reads the card index
             "register_member_ids": from_function,
             "register_sheet_links": member_sheet_links(db, ctx, from_function),
-            "error": error,
+            "errors": errors,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -172,7 +194,7 @@ def render_member_roles(
     ctx: GroupContext,
     db: DbSession,
     member: Membership,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     checked: set[uuid.UUID] | None = None,
 ) -> HTMLResponse:
     """Renders the roles of one member, grouped by kind with a line about each.
@@ -181,7 +203,7 @@ def render_member_roles(
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
     :param member: Membership whose roles are shown.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
     :param checked: Role ids to show as ticked, e.g. the refused choice; else the stored roles.
     :return: Rendered page.
     """
@@ -195,9 +217,9 @@ def render_member_roles(
             # Roles a function gave (#714): shown as fixed, the form cannot take them away
             "register_role_ids": register_roles_of(db, [member.id]).get(member.id, set()),
             "groups": role_groups(ctx.group, list_roles(db, ctx.group)),
-            "error": error,
+            "errors": errors,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -233,7 +255,7 @@ def add_role(
     try:
         role = create_role(db, ctx.group, name, permission or [], Actor.of(ctx.user))
     except RoleError as error:
-        return render_list(request, ctx, db, error.message)
+        return render_list(request, ctx, db, errors_at(error), name=name, granted=permission or [])
     db.commit()
     flash(request, _("Rolle angelegt."))
     return redirect_to(roles_path(ctx, f"/{role.id}"))
@@ -292,7 +314,10 @@ def save_role(
     try:
         update_role(db, ctx.group, role, name, permission or [], Actor.of(ctx.user))
     except RoleError as error:
-        return render_edit(request, ctx, db, role, error.message)
+        errors = errors_at(error)
+        if role.key is not None:
+            return render_edit(request, ctx, db, role, errors)
+        return render_edit(request, ctx, db, role, errors, name=name, granted=permission or [])
     db.commit()
     flash(request, _("Rolle gespeichert."))
     return redirect_to(roles_path(ctx, f"/{role.id}"))
@@ -313,7 +338,7 @@ def remove_role(
     try:
         delete_role(db, ctx.group, role, Actor.of(ctx.user))
     except RoleError as error:
-        return render_edit(request, ctx, db, role, error.message)
+        return render_edit(request, ctx, db, role, errors_at(error))
     db.commit()
     flash(request, _("Rolle gelöscht."))
     return redirect_to(roles_path(ctx))
@@ -334,7 +359,7 @@ def add_member_to_role(
     :param role: Role from the path.
     :param db: Database session of the request.
     :param membership_id: Membership chosen in the form.
-    :return: Redirect back to the role.
+    :return: Redirect back to the role, or its page with the reason (400).
     :raises HTTPException: 404 when the membership belongs to another group.
     """
     member = get_member(membership_id, ctx, db)
@@ -342,8 +367,8 @@ def add_member_to_role(
         added = add_role_member(db, ctx.group, role, member, Actor.of(ctx.user))
     except RoleError as error:
         db.rollback()
-        flash(request, error.message, "danger")
-        return redirect_to(roles_path(ctx, f"/{role.id}"))
+        errors = {"membership_id": error.message}
+        return render_edit(request, ctx, db, role, errors, chosen=membership_id)
     db.commit()
     name = member.user.display_name
     flash(
@@ -427,7 +452,7 @@ def assign_roles(
         set_member_roles(db, ctx.group, member, chosen, Actor.of(ctx.user))
     except RoleError as error:
         # The checks run before anything changes, the choice is shown again with the reason
-        return render_member_roles(request, ctx, db, member, error.message, chosen)
+        return render_member_roles(request, ctx, db, member, errors_at(error), chosen)
     db.commit()
     flash(request, _("Rollen von {name} gespeichert.").format(name=member.user.display_name))
     return redirect_to(f"/g/{ctx.group.slug}/admin/members")

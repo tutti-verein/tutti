@@ -28,6 +28,7 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder import access, register
 from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.relations import search_people
 
 ME = "/api/v1/g/beispiel/register/me"
 PAGE = "/g/beispiel/register"
@@ -273,9 +274,9 @@ def test_minors_without_a_guardian_are_flagged_and_filtered(env: Env, settings: 
     page = env.client.get(PEOPLE, params={"unguarded": "true"}, headers=env.headers).json()
     everyone = env.client.get(PEOPLE, headers=env.headers).json()
 
-    assert [row["member_number"] for row in page["people"]] == ["1"]
+    assert [row["member_number"] for row in page["items"]] == ["1"]
     flags = {
-        row["member_number"]: (row["minor"], row["guardian_missing"]) for row in everyone["people"]
+        row["member_number"]: (row["minor"], row["guardian_missing"]) for row in everyone["items"]
     }
     assert (
         flags["1"] == (True, True) and flags["2"] == (True, False) and flags["3"] == (False, False)
@@ -431,3 +432,31 @@ def test_the_web_form_answers_404_for_a_person_of_another_club(
     )
 
     assert response.status_code == 404
+
+
+def test_somebody_whose_data_were_erased_is_not_offered(env: Env) -> None:
+    """The name stays as a chronicle; a new relation would make personal data of it (#1152)."""
+    anna = env.person("1", "Anna", "Treu")
+    env.person("2", "Ben", "Treu").erased_on = date(2026, 1, 1)
+    carl = env.person("3", "Carl", "Treu")
+    env.db.commit()
+
+    assert search_people(env.db, anna.account_id, "treu", anna.id) == [carl]
+
+
+def test_the_web_form_marks_the_refused_field_of_a_new_person(env: Env, settings: Settings) -> None:
+    """The dialog has its own names for the fields of the new person (#1260)."""
+    anna = env.person("1", "Anna", "Beispiel")
+    kind = env.value(ValueKind.RELATION, "Geschwister")
+    web(env, settings)
+    data = {
+        "kind": f"{kind.id}:name",
+        "new_first_name": "Fritz",
+        "new_contact_kind": "brieftaube",
+        "new_contact_value": "0555 1234",
+    }
+    path = f"{PAGE}/people/{anna.id}"
+
+    env.client.post(f"{path}/relations", data=data, follow_redirects=False)
+
+    assert 'data-field="new_contact_kind"' in env.client.get(path).text

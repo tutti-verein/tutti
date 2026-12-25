@@ -10,6 +10,7 @@ leaves the world unchanged for the next test (#564). In-process caches start emp
 """
 
 import re
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -18,19 +19,34 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection
+from sqlalchemy import Connection, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from tests.conftest import SharedApp, build_settings, module_data_session
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import iter_routes, log_in, sent_to_login
+from tests.helpers import HTMX, iter_routes, log_in, sent_to_login
 from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects, store_sample_files
+from tests.markup import faults_of
 from tutti.access import RequirePermission, require_admin
 from tutti.config import Settings
+from tutti.groups.roles import LEVEL_KEYS, standard_role, standard_roles
 from tutti.main import ALL_ROUTERS
-from tutti.models import Group, Role, User
+from tutti.models import (
+    AccountingExpenseClaim,
+    CommitteeMeeting,
+    ExpenseStatus,
+    Group,
+    Loan,
+    Membership,
+    RecipientKind,
+    RegisterPerson,
+    Role,
+    User,
+)
 from tutti.modules import MODULES, all_permissions
+from tutti.modules.ausschuss.meetings import close_meeting, start_meeting, submit_for_review
+from tutti.modules.inventar.service import ITEM_LOAN_KIND
 
 GROUP_PREFIX = "/g/{slug}"
 # The API has its own sweep with Bearer tokens in tests/test_api_isolation.py
@@ -41,9 +57,26 @@ pytestmark = pytest.mark.module_data
 # Routes that check their right in their own dependency or body instead of ``RequirePermission``
 # (the shop list belongs to no single module, ``modules.may_manage_shops``); the sweeps would miss
 # them. Value: the status a plain member gets. A removed check makes the sweep fail.
+_CASH = "/g/{slug}/organisation/cash-registers/{cash_register_id}"
 ROUTES_WITH_CUSTOM_CHECK = {
     ("GET", "/g/{slug}/admin/shops"): 403,
     ("POST", "/g/{slug}/admin/shops"): 403,
+    # A cash register shows itself to those who work at it (#698), to other members it does not
+    # exist
+    ("GET", "/g/{slug}/organisation/projects/{project_id}/cash"): 404,
+    ("GET", _CASH): 404,
+    ("GET", f"{_CASH}/counts/new"): 404,
+    ("GET", f"{_CASH}/counts/{{cash_count_id}}/edit"): 404,
+    ("GET", f"{_CASH}/files/{{cash_file_id}}"): 404,
+    ("GET", f"{_CASH}/sheet.pdf"): 404,
+    ("POST", f"{_CASH}/counts"): 404,
+    ("POST", f"{_CASH}/counts/{{cash_count_id}}"): 404,
+    ("POST", f"{_CASH}/counts/{{cash_count_id}}/delete"): 404,
+    ("POST", f"{_CASH}/expenses"): 404,
+    ("POST", f"{_CASH}/expenses/{{cash_expense_id}}"): 404,
+    ("POST", f"{_CASH}/expenses/{{cash_expense_id}}/delete"): 404,
+    ("POST", f"{_CASH}/split"): 404,
+    ("POST", f"{_CASH}/confirm"): 404,
 }
 # Permissions the standard role "Mitglied" holds (``for_members``): a route that needs one of them
 # lets plain members through, e.g. "Meine Aufgaben" with ``organisation.eigene`` (#444)
@@ -74,9 +107,11 @@ ROUTES_OUTSIDE_GROUPS = {
     "/admin/accounts/{account_id}/owners",
     "/admin/accounts/{account_id}/owners/{user_id}/remove",
     "/admin/accounts/{account_id}/rename",
+    "/admin/accounts/{account_id}/retention",
     "/admin/accounts/{account_id}/state",
     "/accounts/{account_id}",
     "/accounts/{account_id}/stats.csv",
+    "/accounts/{account_id}/modules/{key}/group",
     "/admin/stats",
     "/admin/reset",
     "/accounts/{account_id}/exports",
@@ -551,11 +586,15 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/overview/edit",
     # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show
     "/g/{slug}/register/me",
+    # "Meine Auslagen" (#699): the own expense claims
+    "/g/{slug}/accounting/my-expenses",
 )
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file, logo, font, picture or receipt; the synonym is one of the whole installation)
 ROUTES_WITHOUT_DATA = {
+    # The sample club has no picture of a signature (#700)
+    "/g/{slug}/accounting/setup/donations/signature",
     # Signing and verifying (#756) need closed minutes and a line to sign or a reading right; the
     # sample meeting is not closed and an app admin without membership has no line
     "/g/{slug}/committee/meetings/{meeting_id}/sign",
@@ -610,7 +649,8 @@ def test_app_admin_reaches_every_route_of_a_group_without_membership(
 ) -> None:
     """The app admin holds every right in a group they are no member of.
 
-    Only the routes about the own membership answer 404, there is none to show or end.
+    Only the routes about the own membership answer 404, there is none to show or end. Every page
+    of the sweep is also checked for its title, repeated ids and controls without a name (#1103).
 
     :param case: Route under test.
     """
@@ -626,6 +666,106 @@ def test_app_admin_reaches_every_route_of_a_group_without_membership(
     else:
         assert response.status_code not in (403, 404)
         assert response.status_code < 500
+        kind = response.headers.get("content-type", "")
+        if case.method == "GET" and kind.startswith("text/html"):
+            start_page = case.path == GROUP_PREFIX
+            assert faults_of(response.text, world.foreign.name, start_page=start_page) == []
+
+
+# Files, not pages; the rest of the routes the sweep above answers with 404 are pages or parts
+FILE_ROUTE = re.compile(
+    r"(\.pdf|\.png|/files/{file_id}|/(file|preview|download|avatar|logo|heading-font|photo"
+    r"|signature|certificate|proof|receipt))$"
+)
+OWNER_CASES = [
+    case
+    for case in CASES
+    if case.method == "GET"
+    and (case.path.startswith(MEMBERSHIP_ROUTES) or case.path in ROUTES_WITHOUT_DATA)
+    and not FILE_ROUTE.search(case.path)
+]
+
+
+def give_samples_to_their_member(db: Session, objects: dict[str, str]) -> User:
+    """Makes the member of the foreign group the owner of the samples "Für mich" is about.
+
+    The claim, the draft and the download are theirs already. They get every standard role, their
+    record of the card index, the loan of the item, the claim back from the payment and the
+    minutes, closed and waiting for them.
+
+    :param db: Database session of the test, committed.
+    :param objects: Result of ``build_foreign_objects``.
+    :return: The member.
+    """
+    member = db.get_one(Membership, uuid.UUID(objects["membership_id"]))
+    for key in standard_roles():
+        if key not in LEVEL_KEYS:
+            member.roles.append(standard_role(db, member.group_id, key))
+    db.get_one(RegisterPerson, uuid.UUID(objects["person_id"])).user_id = member.user_id
+    loan = db.scalars(
+        select(Loan).where(
+            Loan.kind == ITEM_LOAN_KIND, Loan.object_id == uuid.UUID(objects["item_id"])
+        )
+    ).one()
+    loan.recipient_kind = RecipientKind.MEMBER
+    loan.recipient_membership_id = member.id
+    # Only a claim nobody has decided about can be changed
+    claim = db.get_one(AccountingExpenseClaim, uuid.UUID(objects["accounting_expense_claim_id"]))
+    claim.status = ExpenseStatus.SUBMITTED
+    claim.payment_id = None
+    meeting = db.get_one(CommitteeMeeting, uuid.UUID(objects["meeting_id"]))
+    meeting.chair_membership_id = member.id
+    start_meeting(db, meeting)
+    submit_for_review(db, meeting)
+    close_meeting(db, meeting, make_user(db), require_signatures=True)
+    db.commit()
+    return db.get_one(User, member.user_id)
+
+
+@pytest.mark.parametrize("case", OWNER_CASES, ids=str)
+def test_own_pages_of_a_member_are_named_as_well(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient], db_session: Session
+) -> None:
+    """The pages the app admin gets 404 for are checked as the member they are about (#1103).
+
+    :param case: Route of a page about the own membership or one that needs more data.
+    """
+    objects = world.objects_of_foreign_group
+    client = act_as(give_samples_to_their_member(db_session, objects))
+    # Only the dialog "Projekt verknüpfen" reads these
+    query = {"target": "item", "id": objects["committee_item_id"]}
+
+    response = client.get(
+        case.url(world.foreign.slug, objects), params=query, follow_redirects=False
+    )
+
+    assert response.status_code == 200
+    assert faults_of(response.text, world.foreign.name) == []
+
+
+HISTORY_CASES = [case for case in CASES if case.method == "GET" and case.path.endswith("/history")]
+
+
+@pytest.mark.parametrize("case", HISTORY_CASES, ids=str)
+def test_history_opened_by_itself_leads_to_the_page_that_shows_it(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """ "Älter" in a new tab ends on a page with layout and not on a bare part (#1103).
+
+    :param case: Route of a history.
+    """
+    client = act_as(world.admin_of_home)
+    url = case.url(world.foreign.slug, world.objects_of_foreign_group)
+
+    part = client.get(url, headers=HTMX)
+    assert part.status_code == 200
+    assert "<html" not in part.text and 'id="verlauf"' in part.text
+    opened = client.get(url, follow_redirects=False)
+    assert opened.status_code == 303
+    assert opened.headers["location"].endswith("#verlauf")
+    page = client.get(opened.headers["location"], follow_redirects=False)
+    assert page.status_code == 200
+    assert "<html" in page.text and f'hx-get="{url}"' in page.text
 
 
 @pytest.mark.parametrize("case", [case for case in CASES if case.permission is not None], ids=str)

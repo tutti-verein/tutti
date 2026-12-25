@@ -304,6 +304,60 @@ def test_take_replaces_the_differing_value_only_when_chosen(
     assert score_set_of(db_session, group, "Abendwalzer").piece.genre == "Walzer"
 
 
+def hidden(page: str, name: str) -> str:
+    """Reads a hidden field of the review page.
+
+    :param page: The page.
+    :param name: Name of the field.
+    :return: Its value.
+    """
+    return page.split(f'name="{name}" value="')[1].split('"')[0]
+
+
+def test_a_value_changed_after_the_review_stays_and_is_named(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, editor: User
+) -> None:
+    """Even with forScore's value for all; the rest is written, the message names the piece."""
+    log_in(client, editor, settings)
+    page = upload(client, backup()).text
+    form = {
+        "source": hidden(page, "source"),
+        "seen": hidden(page, "seen"),
+        "library": STADT,
+        "prefer_forscore": "1",
+    }
+    waltz = score_set_of(db_session, group, "Abendwalzer").piece
+    waltz.genre = "Langsamer Walzer"
+    db_session.commit()
+
+    done = client.post(f"{BASE}/confirm", data=form).text
+
+    db_session.expire_all()
+    assert waltz.genre == "Langsamer Walzer"
+    assert score_set_of(db_session, group, "Beispielmarsch").piece.tempo_bpm == 116
+    assert "nw-toast-warning" in done
+    assert "Abendwalzer (Genre)" in done
+
+    # Nothing else is left to write: the page comes back with the value of now and its own state
+    late = client.post(f"{BASE}/confirm", data=form)
+    assert late.status_code == 400
+    assert "Abendwalzer (Genre)" in late.text and "Langsamer Walzer" in late.text
+    form["seen"] = hidden(late.text, "seen")
+    client.post(f"{BASE}/confirm", data=form)
+    db_session.expire_all()
+    assert waltz.genre == "Walzer"
+
+
+@pytest.mark.parametrize("seen", ["kaputt", "eJyrBQAAeQB6"])
+def test_a_broken_state_returns_to_the_upload_page(
+    client: TestClient, settings: Settings, editor: User, seen: str
+) -> None:
+    """Like a broken source; it never counts as no state."""
+    log_in(client, editor, settings)
+    answer = client.post(f"{BASE}/confirm", data={"source": packed(), "seen": seen})
+    assert answer.status_code == 400 and SOURCE_BROKEN in answer.text
+
+
 def test_broken_source_returns_to_the_upload_page(
     client: TestClient, settings: Settings, editor: User
 ) -> None:
@@ -383,6 +437,40 @@ def test_api_dry_run_changes_nothing_and_real_run_writes(
     assert db_session.get(Setlist, uuid.UUID(real.json()["created_setlist_ids"][0])) is not None
 
 
+def test_api_keeps_values_changed_since_the_dry_run(
+    client: TestClient,
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    editor: User,
+) -> None:
+    """With ``seen`` of the dry run a change in between stays and is marked, without it not."""
+    headers = headers_of(app, settings, editor)
+    body = sync_body(read_api(client, headers), setlists=[], prefer_forscore=True)
+    dry = client.post(API, json=body, headers=headers).json()
+    piece = score_set_of(db_session, group, "Abendwalzer").piece
+    piece.genre = "Langsamer Walzer"
+    db_session.commit()
+
+    body |= {"dry_run": False}
+    real = client.post(API, json=body | {"seen": dry["seen"]}, headers=headers)
+
+    assert real.status_code == 200, real.text
+    marked = [
+        (work["title"], change["field"], change["action"])
+        for work in real.json()["works"]
+        for change in work["changes"]
+        if change["changed"]
+    ]
+    assert marked == [("Abendwalzer", "genre", "keep")]
+    db_session.expire_all()
+    assert piece.genre == "Langsamer Walzer"
+    client.post(API, json=body, headers=headers)
+    db_session.expire_all()
+    assert piece.genre == "Walzer"
+
+
 def test_api_refuses_unknown_library_and_foreign_setlist(
     client: TestClient, app: FastAPI, settings: Settings, editor: User
 ) -> None:
@@ -393,8 +481,8 @@ def test_api_refuses_unknown_library_and_foreign_setlist(
     unknown = client.post(API, json=sync_body(read, library="Gibt es nicht"), headers=headers)
     foreign = client.post(API, json=sync_body(read, setlists=[1]), headers=headers)
 
-    assert unknown.status_code == 400
-    assert foreign.status_code == 400
+    assert unknown.status_code == 422
+    assert foreign.status_code == 422
 
 
 def test_api_refuses_a_score_set_of_another_group(
@@ -418,7 +506,7 @@ def test_api_refuses_a_score_set_of_another_group(
         headers=headers,
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 def test_api_decision_with_null_drops_a_sure_match(

@@ -212,17 +212,17 @@ def test_a_writer_adds_lists_downloads_and_deletes_a_document(
     assert created.status_code == 201
     document = created.json()
     assert document["url"] is None and document["title"] == "Angebot Probenraum"
-    assert document["file_url"].endswith(f"/documents/{document['id']}/file")
+    assert document["file_path"].endswith(f"/documents/{document['id']}/file")
 
     listing = client.get(f"{API}/meetings/{meeting.id}/documents", headers=writer)
     assert [entry["id"] for entry in listing.json()] == [document["id"]]
     assert client.get(f"{API}/documents/{document['id']}", headers=writer).status_code == 200
-    download = client.get(document["file_url"], headers=writer)
+    download = client.get(document["file_path"], headers=writer)
     assert download.status_code == 200 and download.content.startswith(b"%PDF")
 
     assert client.delete(f"{API}/documents/{document['id']}", headers=writer).status_code == 204
     assert client.get(f"{API}/documents/{document['id']}", headers=writer).status_code == 404
-    assert client.get(document["file_url"], headers=writer).status_code == 404
+    assert client.get(document["file_path"], headers=writer).status_code == 404
 
 
 def test_deleting_a_document_removes_its_files(
@@ -259,7 +259,7 @@ def test_a_reader_may_read_but_not_change(
     document = upload(client, writer, meeting).json()
 
     assert client.get(f"{API}/meetings/{meeting.id}/documents", headers=reader).status_code == 200
-    assert client.get(document["file_url"], headers=reader).status_code == 200
+    assert client.get(document["file_path"], headers=reader).status_code == 200
     assert upload(client, reader, meeting).status_code == 403
     assert client.delete(f"{API}/documents/{document['id']}", headers=reader).status_code == 403
 
@@ -322,7 +322,7 @@ def test_documents_of_a_confidential_item_need_the_right(
     listing = client.get(f"{API}/meetings/{meeting.id}/documents", headers=writer).json()
     assert listing == []
     assert client.get(f"{API}/documents/{document['id']}", headers=writer).status_code == 404
-    assert client.get(document["file_url"], headers=writer).status_code == 404
+    assert client.get(document["file_path"], headers=writer).status_code == 404
     assert client.delete(f"{API}/documents/{document['id']}", headers=writer).status_code == 404
     seen = client.get(f"{API}/meetings/{meeting.id}/documents", headers=maintainer).json()
     assert [entry["id"] for entry in seen] == [document["id"]]
@@ -382,7 +382,7 @@ def test_a_link_has_an_address_and_no_file(
     )
     assert created.status_code == 201
     link = created.json()
-    assert link["url"] == "https://cloud.example.org/angebote" and link["file_url"] is None
+    assert link["url"] == "https://cloud.example.org/angebote" and link["file_path"] is None
     assert client.get(f"{API}/documents/{link['id']}/file", headers=writer).status_code == 404
     bad = client.post(
         f"{API}/meetings/{meeting.id}/documents", headers=writer, data={"url": "javascript:x()"}
@@ -612,6 +612,57 @@ def test_several_files_are_stored_all_or_nothing(
     assert stored_files(settings, group, meeting) == []
 
 
+def test_a_file_above_the_limit_names_the_upload(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    meeting: CommitteeMeeting,
+    writer: dict[str, str],
+) -> None:
+    """API and page say how much is allowed and name the field, also with several files (#1092)."""
+    message = "Die Datei ist zu groß (höchstens 1 MB)."
+    # Above the limit of a file, below that of the whole request
+    large = ("gross.pdf", b"%PDF-" + b"0" * settings.max_upload_mb * 1024**2, "application/pdf")
+
+    answers = [
+        client.post(
+            f"{API}/meetings/{meeting.id}/documents", headers=writer, files={"file": large}
+        ),
+        client.post(
+            f"{API}/meetings/import",
+            headers=writer,
+            data={"day": "2020-01-01", "title": "Alt"},
+            files={"file": large},
+        ),
+    ]
+    sign_in(client, settings, db_session, group, READ, WRITE)
+    pages = [
+        client.post(
+            f"{WEB}/meetings/{meeting.id}/documents",
+            files=[("files", ("eins.pdf", pdf_bytes(), "application/pdf")), ("files", large)],
+        ),
+        client.post(
+            f"{WEB}/meetings/import",
+            data={"day": "2020-01-01", "title": "Alt"},
+            files={"file": large},
+        ),
+    ]
+
+    for answer in answers:
+        assert answer.status_code == 422
+        assert answer.json()["detail"] == {
+            "code": "invalid",
+            "message": message,
+            "errors": [{"field": "file", "message": message}],
+        }
+    for page in pages:
+        assert f">{message}<" in page.text and 'data-field="file"' in page.text
+    db_session.expire_all()
+    assert db_session.scalars(select(CommitteeDocument)).all() == []
+    assert stored_files(settings, group, meeting) == []
+
+
 def test_a_meeting_holds_at_most_max_documents(
     client: TestClient,
     settings: Settings,
@@ -636,7 +687,7 @@ def test_a_meeting_holds_at_most_max_documents(
     )
 
     assert link.status_code == 201
-    assert (refused_file.status_code, refused_link.status_code) == (422, 422)
+    assert (refused_file.status_code, refused_link.status_code) == (409, 409)
     listing = client.get(f"{API}/meetings/{meeting.id}/documents", headers=writer)
     assert len(listing.json()) == 2
 

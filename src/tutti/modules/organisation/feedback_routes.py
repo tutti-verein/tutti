@@ -31,6 +31,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from tutti.access import GroupContext
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
@@ -47,11 +48,10 @@ from tutti.models import (
     PlanningProject,
     PlanningTemplate,
 )
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.organisation.access import READ, TEMPLATES, OrganisationFeedbackAccess
 from tutti.modules.organisation.blueprint import Blueprint, describe_offset, read_template
 from tutti.modules.organisation.document_routes import FILE_HEADERS
-from tutti.modules.organisation.documents import file_key, preview_key, read_upload
+from tutti.modules.organisation.documents import file_key, preview_key
 from tutti.modules.organisation.feedback import (
     CATEGORY_LABELS,
     CHANGE_KIND_LABELS,
@@ -95,6 +95,7 @@ from tutti.modules.organisation.feedback import (
 )
 from tutti.modules.organisation.feedback_pdf import FeedbackPrint, render_feedback
 from tutti.modules.organisation.list_filter import FilterOption, FilterSelect, ListFilter
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError, project_in_group
 from tutti.modules.organisation.task_routes import _time, _uuid, is_htmx
 from tutti.modules.organisation.template_routes import OFFSET_HINT, _int
@@ -516,8 +517,10 @@ def create_feedback_route(
     return redirect_to(feedback_path(ctx, project))
 
 
-class EntryForm(BaseModel):
+class EntryForm(SeenForm):
     """Fields of the page "Ergänzen", as text."""
+
+    QUICK = ("status",)
 
     text: str = ""
     category: str = ""
@@ -612,10 +615,11 @@ def render_edit(
     )
 
 
-def _form_of(entry: PlanningFeedback) -> EntryForm:
+def _form_of(entry: PlanningFeedback, evaluate: bool) -> EntryForm:
     """Fills the page "Ergänzen" with the values of an entry.
 
     :param entry: The entry.
+    :param evaluate: Whether the member evaluates; without it the page has no status.
     :return: The form values.
     """
     return EntryForm(
@@ -625,7 +629,7 @@ def _form_of(entry: PlanningFeedback) -> EntryForm:
         package_id=str(entry.package_id or ""),
         task_id=str(entry.task_id or ""),
         shift_id=str(entry.shift_id or ""),
-        status=entry.status.value,
+        status=entry.status.value if evaluate else "",
     )
 
 
@@ -653,7 +657,8 @@ def edit_feedback(
     :return: The page.
     """
     _require_change(ctx, found)
-    return render_edit(request, ctx, db, found, _form_of(found.entry))
+    form = _form_of(found.entry, may_evaluate(ctx, found.project)).stamped()
+    return render_edit(request, ctx, db, found, form)
 
 
 @router.post("/feedback/{feedback_id}/edit", response_model=None)
@@ -676,6 +681,7 @@ def update_feedback_route(
     _require_change(ctx, found)
     evaluate = may_evaluate(ctx, found.project)
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: _form_of(found.entry, evaluate))
         change = _change_of(form, evaluate)
         check_links(db, ctx, found.project, change, found.entry)
         update_feedback(db, found.entry, change, evaluate=evaluate)
@@ -817,7 +823,7 @@ def feedback_photo(
     enforce(request, "upload", str(ctx.user.id))
     back = f"/g/{ctx.group.slug}/organisation/feedback/{found.entry.id}/edit"
     if file is None or not file.filename:
-        flash(request, _("Bitte eine Datei auswählen."), "danger")
+        flash(request, _("Bitte eine Datei auswählen."), "danger", field="file")
         return redirect_to(back)
     settings = request.app.state.settings
     try:
@@ -835,7 +841,7 @@ def feedback_photo(
         raise web_error(quota) from quota
     except AttachmentFileError as refused:
         db.rollback()
-        flash(request, str(refused), "danger")
+        flash(request, str(refused), "danger", field=refused.field)
         return redirect_to(back)
     db.commit()
     flash(request, _("Foto gespeichert."))
@@ -1098,6 +1104,19 @@ class ApplyForm(BaseModel):
     action: str = "preview"
 
 
+def _apply_errors(error: PlanningError) -> dict[str, str]:
+    """Turns a refused change into the message at its field of the page.
+
+    :param error: The error of the service. A rule of the template names the changed entry in it
+        (``tasks.4.due``, ``checklists.0.items.2.title``).
+    :return: Message by field, ``kind`` at the top for what the page has no field for.
+    """
+    path = (error.field or "").split(".")
+    field = "checklist_name" if path[0] == "checklists" and path[-1] == "name" else path[-1]
+    shown = field in ApplyForm.model_fields and field != "action"
+    return {field if shown else "kind": str(error)}
+
+
 def _change_from(form: ApplyForm) -> TemplateChange:
     """Turns the sent page into a change of the template.
 
@@ -1254,7 +1273,12 @@ def apply_route(
             db.get(PlanningFeedback, found.entry.id), db.get(PlanningProject, found.project.id)
         )
         return render_apply(
-            request, ctx, db, reloaded, form, errors={error.field or "kind": str(error)}
+            request,
+            ctx,
+            db,
+            reloaded,
+            form,
+            errors=_apply_errors(error),
         )
     if not confirm:
         # A preview writes nothing; the session is left as it was

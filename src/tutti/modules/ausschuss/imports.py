@@ -26,8 +26,8 @@ services; a person then closes it with ``close_import``.
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
-from tutti.models import AttachmentKind, CommitteeDocument, CommitteeMeeting, Group, User
-from tutti.modules.ausschuss.documents import add_document
+from tutti.models import CommitteeDocument, CommitteeMeeting, Group, User
+from tutti.modules.ausschuss.documents import StoredFile, attach_file
 from tutti.modules.ausschuss.meetings import MeetingValues, close_meeting, create_meeting
 from tutti.modules.ausschuss.templates import default_template
 
@@ -54,8 +54,7 @@ def import_minutes(
     group: Group,
     user: User,
     values: MeetingValues,
-    content: bytes,
-    filename: str | None,
+    stored: StoredFile,
     *,
     confidential: bool = False,
     close: bool = False,
@@ -71,27 +70,19 @@ def import_minutes(
     :param group: Group of the committee.
     :param user: Who takes it over.
     :param values: Day (today or earlier) and title of the meeting.
-    :param content: Bytes of the original (``documents.read_upload``).
-    :param filename: Name of the upload.
+    :param stored: The original (``documents.store_file``), stored under the id of a meeting that
+        does not exist yet.
     :param confidential: The original needs ``ausschuss.vertraulich`` to be seen; the caller has
         checked that the user holds it.
     :param close: Close the meeting at once; the caller has checked ``ausschuss.freigeben``.
     :return: The meeting and its document, flushed.
     :raises CommitteeError: when a value breaks a rule, e.g. a day ahead.
-    :raises AttachmentFileError: for a file of the wrong kind or a broken one.
     :raises QuotaExceededError: when the account has used up its storage.
     """
-    meeting = create_meeting(db, group, values, default_template(db, group), imported=True)
-    document = add_document(
-        db,
-        settings,
-        meeting,
-        AttachmentKind.DOCUMENT,
-        content,
-        filename,
-        user=user,
-        confidential=confidential,
+    meeting = create_meeting(
+        db, group, values, default_template(db, group), imported=True, meeting_id=stored.meeting_id
     )
+    document = attach_file(db, settings, meeting, stored, user=user, confidential=confidential)
     if close:
         close_import(db, meeting, user)
     return meeting, document

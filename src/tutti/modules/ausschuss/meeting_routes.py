@@ -15,7 +15,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from tutti.access import GroupAccess, GroupContext
@@ -45,8 +45,10 @@ from tutti.modules.ausschuss.agenda import carry_over, order_meeting
 from tutti.modules.ausschuss.assembly_views import assembly_context_of
 from tutti.modules.ausschuss.bylaw_refs import BylawLinks
 from tutti.modules.ausschuss.common import CommitteeError
+from tutti.modules.ausschuss.confidentiality import topic_stays_confidential
 from tutti.modules.ausschuss.document_views import meeting_documents
-from tutti.modules.ausschuss.history import MEETING_KIND
+from tutti.modules.ausschuss.history import MEETING_KIND, meeting_history_kind
+from tutti.modules.ausschuss.history_text import ATTENDANCE_STATUS_LABELS
 from tutti.modules.ausschuss.items import (
     ItemValues,
     create_item,
@@ -68,7 +70,6 @@ from tutti.modules.ausschuss.meeting_views import (
     parse_status_filter,
 )
 from tutti.modules.ausschuss.meetings import (
-    ATTENDANCE_STATUS_LABELS,
     MEETING_STATUS_LABELS,
     MeetingValues,
     add_section,
@@ -490,7 +491,8 @@ def delete_route(
     :param ctx: Group context with ``ausschuss.freigeben``.
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
-    :return: Redirect to the list, or back to the meeting with a toast when it is closed.
+    :return: Redirect to the list, or back to the meeting with a toast when it is closed or
+        has to stay (``meetings.keeps_minutes``).
     """
     title = meeting.title
     try:
@@ -717,6 +719,7 @@ def update_item_route(
     :raises HTTPException: 403 for "vertraulich" without the right.
     """
     confidential = require_confidential(ctx, form)
+    was_confidential = item.confidential
     try:
         update_item(
             db,
@@ -739,9 +742,13 @@ def update_item_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, meeting_path(ctx, meeting, f"#item-{item.id}"))
+        target = meeting_path(ctx, meeting, f"#item-{item.id}")
+        return refuse(request, error, target, keep_text=True)
     db.commit()
-    flash(request, _("Punkt gespeichert."))
+    if was_confidential and not item.confidential and topic_stays_confidential(db, item):
+        flash(request, _("Punkt gespeichert. Das Thema dazu bleibt vertraulich."))
+    else:
+        flash(request, _("Punkt gespeichert."))
     return redirect_to(meeting_path(ctx, meeting, f"#item-{item.id}"))
 
 
@@ -863,7 +870,7 @@ def meeting_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a meeting, newest first.
 
     :param request: Current request.
@@ -879,9 +886,10 @@ def meeting_history(
         request,
         db,
         ctx,
-        history_kind_for(ctx, MEETING_KIND),
+        meeting_history_kind(db, ctx, meeting),
         meeting.id,
         url=meeting_path(ctx, meeting, "/history"),
+        page_url=meeting_path(ctx, meeting, "?history=1"),
         event=event,
         page=page,
         per_page=per_page,

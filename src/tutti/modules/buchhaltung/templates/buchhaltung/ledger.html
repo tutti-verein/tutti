@@ -1,0 +1,88 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Ledger of a money account (#694; ledger_page in entry_routes.py): what was booked on it in a fiscal year with the running
+   balance, the oldest first. Receives ``money``, ``years``, ``year`` and ``ledger`` (journal.MoneyLedger; both None before
+   the first fiscal year), ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = money.name %}
+{% from "buchhaltung/_entry_macros.html" import title, ledgers, badges, pager with context %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}">{{ _("Übersicht") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ money.name }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ money.name }}</h1>
+    <p>{{ labels.MONEY_KINDS[money.kind] }}{% if money.iban_hint %} · {{ money.iban_hint }}{% endif %} · {{ _("Konto %(number)s", number=money.ledger_account.number) }}{% if money.archived %} · {{ _("archiviert") }}{% endif %}</p>
+  </div>
+  {% if years|length > 1 %}
+  <form class="nw-year-choice" method="get" action="{{ base }}/money-accounts/{{ money.id }}">
+    <label class="visually-hidden" for="ledger-year">{{ _("Geschäftsjahr") }}</label>
+    <select class="form-select" id="ledger-year" name="year">
+      {% for row in years %}<option value="{{ row.id }}"{% if row.id == year.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline-secondary" type="submit">{{ _("Anzeigen") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% if ledger %}
+<dl class="nw-facts nw-facts-compact mb-3">
+  <div><dt>{{ _("Anfangsbestand %(day)s", day=year.starts_on|date_de) }}</dt><dd class="text-nowrap">{{ ledger.opening|money_grouped }}</dd></div>
+  <div><dt>{{ _("Endbestand %(name)s", name=year.name) }}</dt><dd class="text-nowrap">{{ ledger.closing|money_grouped }}</dd></div>
+</dl>
+{% if not ledger.opening_entered %}<p class="nw-muted">{{ _("Der Anfangsbestand ist noch nicht eingetragen, gerechnet wird mit dem Endbestand des Vorjahres oder null.") }}</p>{% endif %}
+{% if ledger.drafts %}<p><a href="{{ base }}/entries?status=draft&money={{ money.id }}&year={{ year.id }}">{{ ngettext("%(num)s Entwurf ist hier noch nicht enthalten.", "%(num)s Entwürfe sind hier noch nicht enthalten.", ledger.drafts) }}</a></p>{% endif %}
+{% if ledger.lines %}
+<div class="nw-table d-none d-lg-block">
+  <table class="table table-hover mb-0">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("Datum") }}</th>
+        <th scope="col">{{ _("Nummer") }}</th>
+        <th scope="col">{{ _("Buchung") }}</th>
+        <th scope="col">{{ _("Sachkonto") }}</th>
+        <th scope="col" class="text-end">{{ _("Betrag") }}</th>
+        <th scope="col" class="text-end">{{ _("Bestand") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in ledger.lines %}
+      <tr>
+        <td class="nw-num">{{ row.entry.booked_on|date_de }}</td>
+        <td class="nw-num">{{ row.entry.display_number }}</td>
+        <td><a href="{{ base }}/entries/{{ row.entry.id }}">{{ title(row.entry) }}</a><span class="nw-list-badges nw-list-badges-below">{{ badges(row.entry) }}</span></td>
+        <td>{{ ledgers(row.entry) }}</td>
+        <td class="nw-num nw-amount text-end">{{ row.amount|money_grouped }}</td>
+        <td class="nw-num text-end">{{ row.balance|money_grouped }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-lg-none">
+  {% for row in ledger.lines %}
+  <li>
+    <a href="{{ base }}/entries/{{ row.entry.id }}">
+      <span class="nw-grow">
+        <strong>{{ title(row.entry) }}</strong>
+        <small>{{ row.entry.booked_on|date_de }} · {{ row.entry.display_number }}</small>
+        <span class="nw-list-badges nw-list-badges-below">{{ badges(row.entry) }}</span>
+      </span>
+      <span class="nw-num text-end"><span class="nw-amount d-block">{{ row.amount|money_grouped }}</span><small><span class="visually-hidden">{{ _("Bestand") }} </span>{{ row.balance|money_grouped }}</small></span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(ledger, "year=" ~ year.id) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-{{ labels.MONEY_ICONS[money.kind] }}" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Buchungen.") }}</strong>
+  <p>{{ _("In diesem Geschäftsjahr ist auf diesem Geldkonto nichts gebucht.") }}</p>
+</div>
+{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-calendar-range" aria-hidden="true"></i>
+  <strong>{{ _("Noch kein Geschäftsjahr.") }}</strong>
+  <p>{{ _("Lege zuerst ein Geschäftsjahr an, dann zeigt diese Seite den Bestand.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

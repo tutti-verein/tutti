@@ -19,19 +19,22 @@ that breaks a rule raises ``CommitteeError`` with a German message.
 """
 
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from difflib import SequenceMatcher
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import ScalarSelect, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from tutti.change_seq import lock_groups
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
-from tutti.i18n import _
+from tutti.i18n import _, format_day
 from tutti.models import (
     BylawKind,
     BylawStatus,
@@ -47,6 +50,7 @@ from tutti.modules.ausschuss.common import (
     MAX_TEXT,
     CommitteeError,
     changes_of,
+    lock_by_id,
     required_text,
     text_or_none,
     values_of,
@@ -208,7 +212,9 @@ def _check_statute_free(db: Session, group_id: uuid.UUID, own_id: uuid.UUID | No
         )
     )
     if taken is not None:
-        raise CommitteeError(_("Die Gruppe hat schon eine Satzung."), "kind")
+        raise coded(
+            CommitteeError(_("Die Gruppe hat schon eine Satzung."), "kind"), "already_exists"
+        )
 
 
 @contextmanager
@@ -230,7 +236,9 @@ def _statute_unique_guard(db: Session, kind: BylawKind) -> Iterator[None]:
     except IntegrityError as error:
         if kind != BylawKind.STATUTE:
             raise
-        raise CommitteeError(_("Die Gruppe hat schon eine Satzung."), "kind") from error
+        raise coded(
+            CommitteeError(_("Die Gruppe hat schon eine Satzung."), "kind"), "already_exists"
+        ) from error
 
 
 def create_bylaw(
@@ -333,8 +341,11 @@ def delete_bylaw(db: Session, bylaw: CommitteeBylaw) -> None:
         )
     )
     if kept:
-        raise CommitteeError(
-            _("Eine Ordnung mit beschlossenen Fassungen kann nicht gelöscht werden.")
+        raise coded(
+            CommitteeError(
+                _("Eine Ordnung mit beschlossenen Fassungen kann nicht gelöscht werden.")
+            ),
+            "in_use",
         )
     record_event(
         db,
@@ -378,16 +389,15 @@ def list_versions(
 def lock_bylaw(db: Session, bylaw_id: uuid.UUID) -> CommitteeBylaw:
     """Locks a regulation until the transaction ends, so changes of its versions run one by one.
 
+    The group is locked first, as for every change of the committee (``events``).
+
     :param db: Database session.
     :param bylaw_id: The regulation.
     :return: The regulation with its current values.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
-    return db.execute(
-        select(CommitteeBylaw)
-        .where(CommitteeBylaw.id == bylaw_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    lock_groups(db, db.scalars(select(CommitteeBylaw.group_id).filter_by(id=bylaw_id)).all())
+    return lock_by_id(db, CommitteeBylaw, bylaw_id)
 
 
 def lock_version(db: Session, version: CommitteeBylawVersion) -> CommitteeBylawVersion:
@@ -396,13 +406,10 @@ def lock_version(db: Session, version: CommitteeBylawVersion) -> CommitteeBylawV
     :param db: Database session.
     :param version: The version.
     :return: The version with its current values.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
     lock_bylaw(db, version.bylaw_id)
-    return db.execute(
-        select(CommitteeBylawVersion)
-        .where(CommitteeBylawVersion.id == version.id)
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    return lock_by_id(db, CommitteeBylawVersion, version.id)
 
 
 def require_draft(version: CommitteeBylawVersion) -> None:
@@ -412,8 +419,14 @@ def require_draft(version: CommitteeBylawVersion) -> None:
     :raises CommitteeError: when it is adopted, in force or superseded.
     """
     if version.status != BylawStatus.DRAFT:
-        raise CommitteeError(
-            _("Nur ein Entwurf kann bearbeitet werden. Für Änderungen eine neue Fassung anlegen.")
+        raise coded(
+            CommitteeError(
+                _(
+                    "Nur ein Entwurf kann bearbeitet werden. "
+                    "Für Änderungen eine neue Fassung anlegen."
+                )
+            ),
+            "closed",
         )
 
 
@@ -437,7 +450,10 @@ def create_version(
             CommitteeBylawVersion.status == BylawStatus.DRAFT,
         )
     ):
-        raise CommitteeError(_("Es gibt schon einen Entwurf. Bitte den vorhandenen bearbeiten."))
+        raise coded(
+            CommitteeError(_("Es gibt schon einen Entwurf. Bitte den vorhandenen bearbeiten.")),
+            "already_exists",
+        )
     base = db.scalar(
         select(CommitteeBylawVersion).where(
             CommitteeBylawVersion.bylaw_id == bylaw.id,
@@ -612,28 +628,30 @@ def prepare_outline(
         )
     prepared: list[tuple[str, str | None, list[tuple[str | None, str]]]] = []
     seen: set[str] = set()
-    for section in sections:
+    for place, section in enumerate(sections):
+        row = f"sections.{place}"
         number = _checked_number(
-            section.number, "sections", _("Die Nummer eines Paragraphen"), required=True
+            section.number, f"{row}.number", _("Die Nummer eines Paragraphen"), required=True
         )
         assert number is not None
         if number in seen:
             raise CommitteeError(
                 _("Die Paragraphennummer {number} kommt doppelt vor.").format(number=number),
-                "sections",
+                f"{row}.number",
             )
         seen.add(number)
-        heading = text_or_none(section.heading, "sections", _("Die Überschrift"), MAX_HEADING)
+        heading = text_or_none(section.heading, f"{row}.heading", _("Die Überschrift"), MAX_HEADING)
         if len(section.paragraphs) > MAX_PARAGRAPHS:
             raise CommitteeError(
                 _("Ein Paragraph hat höchstens {limit} Absätze.").format(limit=MAX_PARAGRAPHS),
-                "sections",
+                f"{row}.paragraphs",
             )
         paragraph_numbers: set[str] = set()
         paragraphs: list[tuple[str | None, str]] = []
-        for paragraph in section.paragraphs:
+        for position, paragraph in enumerate(section.paragraphs):
+            line = f"{row}.paragraphs.{position}"
             paragraph_number = _checked_number(
-                paragraph.number, "sections", _("Die Nummer eines Absatzes"), required=False
+                paragraph.number, f"{line}.number", _("Die Nummer eines Absatzes"), required=False
             )
             if paragraph_number is not None:
                 if paragraph_number in paragraph_numbers:
@@ -641,14 +659,14 @@ def prepare_outline(
                         _("Die Absatznummer {number} kommt in § {section} doppelt vor.").format(
                             number=paragraph_number, section=number
                         ),
-                        "sections",
+                        f"{line}.number",
                     )
                 paragraph_numbers.add(paragraph_number)
             text = (paragraph.text or "").replace("\r\n", "\n").strip()
             if not text:
-                raise CommitteeError(_("Ein Absatz darf nicht leer sein."), "sections")
+                raise CommitteeError(_("Ein Absatz darf nicht leer sein."), f"{line}.text")
             if len(text) > MAX_TEXT or "\x00" in text:
-                raise CommitteeError(_("Ein Absatz ist zu lang."), "sections")
+                raise CommitteeError(_("Ein Absatz ist zu lang."), f"{line}.text")
             paragraphs.append((paragraph_number, text))
         prepared.append((number, heading, paragraphs))
     return prepared
@@ -744,8 +762,13 @@ def adopt_version(
     require_draft(version)
     if adopted_on is None:
         raise CommitteeError(_("Das Datum des Beschlusses fehlt."), "adopted_on")
+    # Historic: the first statute of a club may be older than 1900
+    check_days(CommitteeError, version, historic=True, adopted_on=adopted_on)
     if not outline_of(db, version):
-        raise CommitteeError(_("Eine Fassung ohne Paragraphen kann nicht beschlossen werden."))
+        raise coded(
+            CommitteeError(_("Eine Fassung ohne Paragraphen kann nicht beschlossen werden.")),
+            "conflict",
+        )
     version.adopted_on = adopted_on
     version.adopted_by = text_or_none(adopted_by, "adopted_by", _("Das Organ"))
     version.decision_id = decision_id
@@ -781,9 +804,13 @@ def put_in_force(
     """
     version = lock_version(db, version)
     if version.status != BylawStatus.ADOPTED:
-        raise CommitteeError(_("Nur eine beschlossene Fassung kann in Kraft gesetzt werden."))
+        raise coded(
+            CommitteeError(_("Nur eine beschlossene Fassung kann in Kraft gesetzt werden.")),
+            "conflict",
+        )
     if in_force_from is None:
         raise CommitteeError(_("Das Datum des Inkrafttretens fehlt."), "in_force_from")
+    check_days(CommitteeError, version, historic=True, in_force_from=in_force_from)
     current = db.scalar(
         select(CommitteeBylawVersion).where(
             CommitteeBylawVersion.bylaw_id == version.bylaw_id,
@@ -794,7 +821,7 @@ def put_in_force(
         if current.in_force_from is not None and in_force_from <= current.in_force_from:
             raise CommitteeError(
                 _("Die Fassung muss nach der bisherigen (ab {day}) in Kraft treten.").format(
-                    day=current.in_force_from.strftime("%d.%m.%Y")
+                    day=format_day(current.in_force_from)
                 ),
                 "in_force_from",
             )
@@ -842,9 +869,101 @@ def version_at(db: Session, bylaw: CommitteeBylaw, day: date) -> CommitteeBylawV
             CommitteeBylawVersion.status.in_(list(APPLIED_STATUSES)),
             CommitteeBylawVersion.in_force_from <= day,
         )
-        .order_by(CommitteeBylawVersion.in_force_from.desc())
+        .order_by(
+            CommitteeBylawVersion.in_force_from.desc(),
+            CommitteeBylawVersion.created_at.desc(),
+            CommitteeBylawVersion.id.desc(),
+        )
         .limit(1)
     )
+
+
+def applying_version_id(day: date) -> ScalarSelect[uuid.UUID]:
+    """Builds the id of the version that applies on a day, for a query over ``CommitteeBylaw``.
+
+    A version put in force with a later day has the status "in force" from the moment it is entered.
+    Until its day the one before it applies, although that one has the status "superseded" (#1088).
+
+    :param day: The day, usually today.
+    :return: The subquery, correlated to the regulation of the outer query.
+    """
+    each = aliased(CommitteeBylawVersion)
+    return (
+        select(each.id)
+        .where(
+            each.bylaw_id == CommitteeBylaw.id,
+            each.status.in_(list(APPLIED_STATUSES)),
+            each.in_force_from <= day,
+        )
+        # The order of ``list_versions``, so search and pages agree on two versions of one day
+        .order_by(each.in_force_from.desc(), each.created_at.desc(), each.id.desc())
+        .limit(1)
+        .correlate(CommitteeBylaw)
+        .scalar_subquery()
+    )
+
+
+def applying_version(
+    versions: Iterable[CommitteeBylawVersion], day: date
+) -> CommitteeBylawVersion | None:
+    """Picks the version that applies on a day from the versions of a regulation.
+
+    :param versions: Versions as ``list_versions`` returns them, the newest first.
+    :param day: The day, usually today.
+    :return: The version, see ``applying_version_id``; ``None`` while none applies.
+    """
+    for each in versions:
+        # Every version that applied has a day (constraint ``in_force_has_day``)
+        if (
+            each.status in APPLIED_STATUSES
+            and each.in_force_from is not None
+            and each.in_force_from <= day
+        ):
+            return each
+    return None
+
+
+def shown_statuses(
+    versions: Sequence[CommitteeBylawVersion], day: date
+) -> dict[uuid.UUID, BylawStatus]:
+    """Tells what to call each version on a day; the stored status knows no days.
+
+    :param versions: Versions of one regulation as ``list_versions`` returns them.
+    :param day: The day, usually today.
+    :return: Status by version. ``in_force`` is only the one that applies, a version whose day is
+        still to come counts as ``adopted``.
+    """
+    applying = applying_version(versions, day)
+    shown = {}
+    for each in versions:
+        if each.status not in APPLIED_STATUSES:
+            shown[each.id] = each.status
+        elif each is applying:
+            shown[each.id] = BylawStatus.IN_FORCE
+        elif each.in_force_from is not None and each.in_force_from > day:
+            shown[each.id] = BylawStatus.ADOPTED
+        else:
+            shown[each.id] = BylawStatus.SUPERSEDED
+    return shown
+
+
+def upcoming_version(
+    versions: Iterable[CommitteeBylawVersion], day: date
+) -> CommitteeBylawVersion | None:
+    """Picks the next version that is entered but applies only later.
+
+    :param versions: Versions of one regulation.
+    :param day: The day, usually today.
+    :return: The one with the nearest day after ``day``, ``None`` without one.
+    """
+    coming = [
+        each
+        for each in versions
+        if each.status in APPLIED_STATUSES
+        and each.in_force_from is not None
+        and each.in_force_from > day
+    ]
+    return min(coming, key=lambda each: each.in_force_from, default=None)
 
 
 # --- Comparison ------------------------------------------------------------------------------

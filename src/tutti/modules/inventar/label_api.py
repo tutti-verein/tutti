@@ -7,15 +7,18 @@ of an item list, narrowed by a range of inventory numbers. Only own items get a 
 """
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.answers import PDF, file_answer
+from tutti.api.errors import ApiError, refused_field
+from tutti.api.models import RequestModel, Shown
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
+from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS, LayoutKey
 from tutti.labels.render import MAX_LABELS, render_labels
 from tutti.models import ItemCondition
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
@@ -28,10 +31,10 @@ from tutti.ratelimit import enforce
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory/labels", tags=["inventar"])
 
 
-class ItemLabelInput(BaseModel):
+class ItemLabelInput(RequestModel):
     """Which items get a label, in which format."""
 
-    layout: str = Field(DEFAULT_LAYOUT, description="Key from GET /api/v1/labels/layouts")
+    layout: LayoutKey = Field(DEFAULT_LAYOUT, description="Key from GET /api/v1/labels/layouts")
     start: int = Field(1, ge=1, le=100, description="Position of the first label on the sheet")
     item_ids: list[uuid.UUID] = Field(
         [],
@@ -39,10 +42,10 @@ class ItemLabelInput(BaseModel):
         description="Chosen items; when given, area, filters and range are ignored. Items of "
         "other groups are left out",
     )
-    area: str | None = Field(
+    area: Annotated[str, Shown(one_of=lambda: ["", *TYPES_BY_KEY])] | None = Field(
         None, max_length=32, description="Key of the area (instrument, clothing, …), empty for all"
     )
-    query: str = Field("", max_length=200, description="Search term of the item list")
+    q: str = Field("", max_length=200, description="Search term of the item list")
     category_id: uuid.UUID | None = None
     condition: ItemCondition | None = None
     location: str = Field("", max_length=200)
@@ -60,7 +63,7 @@ class ItemLabelInput(BaseModel):
     )
 
 
-@router.post("", response_class=Response)
+@router.post("", response_class=Response, responses=file_answer(PDF))
 def item_label_pdf(
     request: Request, ctx: ApiInventoryWriteAccess, db: DbSession, data: ItemLabelInput
 ) -> Response:
@@ -78,22 +81,20 @@ def item_label_pdf(
     enforce(request, "labels", str(ctx.user.id))
     layout = LAYOUTS.get(data.layout)
     if layout is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekanntes Etikettenformat.")
-        )
+        raise refused_field("layout", _("Unbekanntes Etikettenformat."))
     if data.start > layout.per_page:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
+        raise refused_field(
+            "start",
             _("Die Startposition liegt zwischen 1 und {limit}.").format(limit=layout.per_page),
         )
     area = data.area or None
     if area is not None and area not in TYPES_BY_KEY:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannter Bereich."))
+        raise refused_field("area", _("Unbekannter Bereich."))
     selection = LabelSelection(
         ids=tuple(data.item_ids),
         area=area,
         filters=ItemFilters(
-            query=data.query.strip(),
+            query=data.q.strip(),
             category_id=data.category_id,
             condition=data.condition,
             location=data.location.strip(),
@@ -107,9 +108,10 @@ def item_label_pdf(
     )
     items = selected_items(db, ctx.group, selection)
     if not items:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Keine eigenen Gegenstände in dieser Auswahl.")
-        )
+        message = _("Keine eigenen Gegenstände in dieser Auswahl.")
+        # Without ids all filters together find nothing, that is no single field
+        fields = [("item_ids", message)] if data.item_ids else []
+        raise ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid", message, fields=fields)
     if len(items) > MAX_LABELS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

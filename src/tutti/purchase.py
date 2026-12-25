@@ -18,6 +18,7 @@ from typing import BinaryIO, Protocol
 from tutti.amounts import plain_amount
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import check_days
 from tutti.filestore import file_store, staging_path
 from tutti.i18n import _
 from tutti.value_lists import ShopCheck, ValueListError
@@ -40,11 +41,26 @@ RECEIPT_TYPES: tuple[tuple[bytes, str, str], ...] = (
     (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
 )
 
+# The fields of ``PurchaseValues``; the API has them inside of ``purchase``, see ``at_purchase``
+PURCHASE_FIELDS = ("purchase_date", "purchase_shop", "invoice_number", "purchase_cost")
+
+# Name of the upload in the API routes that take a receipt
+RECEIPT_FIELD = "file"
+
 UNSAFE_FILENAME_CHARACTERS = re.compile(r"[^\w\- .]+")
 
 
 class PurchaseError(ValueError):
-    """Purchase data or a receipt that cannot be taken, with a German message."""
+    """Purchase data or a receipt that cannot be taken, with a German message.
+
+    :param message: German message.
+    :param field: Name of the field the message belongs to: one of ``PURCHASE_FIELDS``, or
+        ``RECEIPT_FIELD`` for the upload.
+    """
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class HasPurchase(Protocol):
@@ -106,7 +122,7 @@ def parse_cost(text: str) -> Decimal | None:
         amount = Decimal(value)
     except InvalidOperation as error:
         raise PurchaseError(
-            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.")
+            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90."), "purchase_cost"
         ) from error
     return check_cost(amount)
 
@@ -122,12 +138,12 @@ def check_cost(amount: Decimal) -> Decimal:
         amount = amount.quantize(Decimal("0.01"))
     except InvalidOperation as error:
         raise PurchaseError(
-            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.")
+            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90."), "purchase_cost"
         ) from error
     if not amount.is_finite() or amount < 0:
-        raise PurchaseError(_("Die Kosten können nicht negativ sein."))
+        raise PurchaseError(_("Die Kosten können nicht negativ sein."), "purchase_cost")
     if amount > MAX_COST:
-        raise PurchaseError(_("Die Kosten sind zu hoch."))
+        raise PurchaseError(_("Die Kosten sind zu hoch."), "purchase_cost")
     return amount
 
 
@@ -142,10 +158,11 @@ def format_cost(amount: Decimal | None) -> str:
     return f"{amount:.2f}".replace(".", ",")
 
 
-def _text(value: str | None, label: str) -> str | None:
+def _text(value: str | None, field: str, label: str) -> str | None:
     """Trims a text field and checks its length.
 
     :param value: Raw text.
+    :param field: Name of the field.
     :param label: German name of the field for the message.
     :return: The trimmed text, ``None`` when empty.
     :raises PurchaseError: When it is too long.
@@ -155,7 +172,8 @@ def _text(value: str | None, label: str) -> str | None:
         raise PurchaseError(
             _("{label} ist zu lang (höchstens {max} Zeichen).").format(
                 label=label, max=MAX_TEXT_LENGTH
-            )
+            ),
+            field,
         )
     return text or None
 
@@ -180,7 +198,7 @@ def parse_day(text: str | None) -> date | None:
             return date(year, month, day)
         return date.fromisoformat(value)
     except ValueError as error:
-        raise PurchaseError(_("Bitte ein gültiges Kaufdatum angeben.")) from error
+        raise PurchaseError(_("Bitte ein gültiges Kaufdatum angeben."), "purchase_date") from error
 
 
 def parse_purchase(
@@ -204,23 +222,49 @@ def parse_purchase(
     """
     day = purchase_date if isinstance(purchase_date, date) else parse_day(purchase_date)
     if day is not None and day > today():
-        raise PurchaseError(_("Das Kaufdatum liegt in der Zukunft."))
+        raise PurchaseError(_("Das Kaufdatum liegt in der Zukunft."), "purchase_date")
     if isinstance(purchase_cost, Decimal):
         cost = check_cost(purchase_cost)
     else:
         cost = parse_cost(purchase_cost or "")
-    shop = _text(purchase_shop, _("Der Shop"))
+    shop = _text(purchase_shop, "purchase_shop", _("Der Shop"))
     if shops is not None:
         try:
             shop = shops(shop)
         except ValueListError as error:
-            raise PurchaseError(str(error)) from error
+            raise PurchaseError(str(error), "purchase_shop") from error
     return PurchaseValues(
         purchase_date=day,
         purchase_shop=shop,
-        invoice_number=_text(invoice_number, _("Die Rechnungsnummer")),
+        invoice_number=_text(invoice_number, "invoice_number", _("Die Rechnungsnummer")),
         purchase_cost=cost,
     )
+
+
+def check_purchase_day(target: HasPurchase, values: PurchaseValues) -> None:
+    """Refuses a new day of purchase of a year that cannot be meant.
+
+    Historic, as an instrument or sheet music may be older than the last century.
+
+    :param target: Object with the purchase columns, still with its old values.
+    :param values: Checked values.
+    :raises PurchaseError: For such a day.
+    """
+    check_days(PurchaseError, target, historic=True, purchase_date=values.purchase_date)
+
+
+def at_purchase[E: Exception](error: E) -> E:
+    """Names the field of a refusal as the API does, where purchase data are an object of their own.
+
+    The forms of the pages have the same fields side by side and need no other name.
+
+    :param error: ``PurchaseError`` or the error of a module that passes one on.
+    :return: The same error, ``purchase_date`` has become ``purchase.purchase_date``.
+    """
+    field = getattr(error, "field", None)
+    if field in PURCHASE_FIELDS:
+        error.field = f"purchase.{field}"  # type: ignore[attr-defined]
+    return error
 
 
 def apply_purchase(target: HasPurchase, values: PurchaseValues) -> None:
@@ -228,11 +272,22 @@ def apply_purchase(target: HasPurchase, values: PurchaseValues) -> None:
 
     :param target: Object with the purchase columns.
     :param values: Checked values.
+    :raises PurchaseError: For a new day of a year that cannot be meant.
     """
+    check_purchase_day(target, values)
     target.purchase_date = values.purchase_date
     target.purchase_shop = values.purchase_shop
     target.invoice_number = values.invoice_number
     target.purchase_cost = values.purchase_cost
+
+
+def is_shown(content_type: str) -> bool:
+    """Tells whether the browser may show a file; anything else is only ever a download.
+
+    :param content_type: Media type as stored.
+    :return: Whether it is a PDF, JPEG or PNG.
+    """
+    return content_type in {shown for _magic, shown, _suffix in RECEIPT_TYPES}
 
 
 def has_purchase(target: HasPurchase) -> bool:
@@ -263,7 +318,7 @@ def receipt_type(head: bytes) -> tuple[str, str]:
     for magic, content_type, suffix in RECEIPT_TYPES:
         if head.startswith(magic):
             return content_type, suffix
-    raise PurchaseError(_("Als Beleg gehen nur PDF, JPEG und PNG."))
+    raise PurchaseError(_("Als Beleg gehen nur PDF, JPEG und PNG."), RECEIPT_FIELD)
 
 
 def clean_filename(name: str | None, suffix: str) -> str:
@@ -300,10 +355,12 @@ def store_receipt(
                     head += chunk[: 16 - len(head)]
                 size_bytes += len(chunk)
                 if size_bytes > MAX_RECEIPT_BYTES:
-                    raise PurchaseError(_("Der Beleg ist zu groß (höchstens 10 MB)."))
+                    raise PurchaseError(
+                        _("Der Beleg ist zu groß (höchstens 10 MB)."), RECEIPT_FIELD
+                    )
                 partial_file.write(chunk)
         if size_bytes == 0:
-            raise PurchaseError(_("Der Beleg ist leer."))
+            raise PurchaseError(_("Der Beleg ist leer."), RECEIPT_FIELD)
         content_type, suffix = receipt_type(head)
         stored_name = f"{uuid.uuid4()}{suffix}"
         file_store(settings).save(f"{prefix}/{stored_name}", partial_path)

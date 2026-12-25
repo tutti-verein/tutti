@@ -1,0 +1,696 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The part of the DATEV chart of accounts SKR 42 (clubs, foundations) a music club usually needs.
+#
+# Numbers from the public DATEV document "Kontenrahmen für Gewinnermittlung nach § 4 Abs. 3 EStG,
+# Branchenpaket für Vereine und Stiftungen (SKR 42)", valid for 2026 (Art.-Nr. 12902). They have
+# five digits. The names are our own short wording for a club. Accounts marked with "own" do not
+# exist in the SKR 42: they are sub-accounts of the one before, which DATEV allows, because food and
+# drinks have different VAT rates since 2026.
+#
+# Only accounts without an automatic tax function are used, the VAT comes from the tax key of the
+# line. In the SKR 42 the sphere is not part of the number, "sphere" is just the usual one. "tax" is
+# the usual key of a club that charges VAT; a small business gets the matching key without VAT
+# (see tax.py). The tax adviser of the club checks the selection before the module goes live.
+#
+# "group" is our own order for the budget and the report for the assembly, not part of the SKR 42. The
+# groups are listed first, in the order they are shown; a club changes them freely.
+
+# --- groups ---
+[[groups]]
+name = "Mitgliedsbeiträge"
+direction = "in"
+
+[[groups]]
+name = "Spenden"
+direction = "in"
+
+[[groups]]
+name = "Zuschüsse"
+direction = "in"
+
+[[groups]]
+name = "Konzerte und Auftritte"
+direction = "in"
+
+[[groups]]
+name = "Unterricht und Ausbildung"
+direction = "in"
+
+[[groups]]
+name = "Festbetrieb"
+direction = "in"
+
+[[groups]]
+name = "Werbung und Sponsoring"
+direction = "in"
+
+[[groups]]
+name = "Sonstige Einnahmen"
+direction = "in"
+
+[[groups]]
+name = "Dirigent, Ausbilder und Personal"
+direction = "out"
+
+[[groups]]
+name = "Noten und Instrumente"
+direction = "out"
+
+[[groups]]
+name = "Uniformen und Kleidung"
+direction = "out"
+
+[[groups]]
+name = "Konzerte und Feste"
+direction = "out"
+
+[[groups]]
+name = "Aus- und Fortbildung"
+direction = "out"
+
+[[groups]]
+name = "Räume und Energie"
+direction = "out"
+
+[[groups]]
+name = "Verbände und Versicherungen"
+direction = "out"
+
+[[groups]]
+name = "Fahrten und Transporte"
+direction = "out"
+
+[[groups]]
+name = "Vereinsleben und Ehrungen"
+direction = "out"
+
+[[groups]]
+name = "Verwaltung"
+direction = "out"
+
+[[groups]]
+name = "Sonstige Ausgaben"
+direction = "out"
+
+# --- money and what only passes through ---
+[[accounts]]
+number = "13700"
+name = "Durchlaufende Posten"
+kind = "transit"
+
+[[accounts]]
+number = "13720"
+name = "Geldtransit"
+kind = "transit"
+
+[[accounts]]
+number = "16000"
+name = "Kasse"
+kind = "money"
+
+[[accounts]]
+number = "16100"
+name = "Nebenkasse 1"
+kind = "money"
+
+[[accounts]]
+number = "16200"
+name = "Nebenkasse 2"
+kind = "money"
+
+[[accounts]]
+number = "18000"
+name = "Bank"
+kind = "money"
+
+[[accounts]]
+number = "18100"
+name = "Bank 1"
+kind = "money"
+
+[[accounts]]
+number = "18200"
+name = "Bank 2"
+kind = "money"
+
+# PayPal holds money like a bank account
+[[accounts]]
+number = "18300"
+name = "PayPal"
+kind = "money"
+
+# --- bought for years ---
+[[accounts]]
+number = "06310"
+name = "Uniformen (Anlagevermögen)"
+kind = "asset"
+group = "Uniformen und Kleidung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "06320"
+name = "Instrumente und Geräte (Anlagevermögen)"
+kind = "asset"
+group = "Noten und Instrumente"
+sphere = "ideal"
+tax = "no_input_tax"
+
+# --- VAT to and from the tax office ---
+[[accounts]]
+number = "38400"
+name = "Umsatzsteuer-Vorauszahlungen"
+kind = "tax"
+group = "Sonstige Ausgaben"
+
+# --- income of the club itself ---
+[[accounts]]
+number = "40000"
+name = "Mitgliedsbeiträge"
+kind = "income"
+group = "Mitgliedsbeiträge"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40100"
+name = "Aufnahmegebühren"
+kind = "income"
+group = "Mitgliedsbeiträge"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40200"
+name = "Umlagen der Mitglieder"
+kind = "income"
+group = "Mitgliedsbeiträge"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40450"
+name = "Geldspenden mit Zuwendungsbestätigung"
+kind = "income"
+group = "Spenden"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40500"
+name = "Geldspenden ohne Zuwendungsbestätigung"
+kind = "income"
+group = "Spenden"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40550"
+name = "Sachspenden mit Zuwendungsbestätigung"
+kind = "income"
+group = "Spenden"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40600"
+name = "Sachspenden ohne Zuwendungsbestätigung"
+kind = "income"
+group = "Spenden"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "40650"
+name = "Aufwandsspenden mit Zuwendungsbestätigung"
+kind = "income"
+group = "Spenden"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "48280"
+name = "Zuschüsse von Verbänden und Behörden"
+kind = "income"
+group = "Zuschüsse"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "48290"
+name = "Sonstige Zuschüsse"
+kind = "income"
+group = "Zuschüsse"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "48490"
+name = "Verkauf von Instrumenten und Ausstattung"
+kind = "income"
+group = "Sonstige Einnahmen"
+sphere = "ideal"
+tax = "not_taxable"
+
+[[accounts]]
+number = "49700"
+name = "Entschädigungen von Versicherungen"
+kind = "income"
+group = "Sonstige Einnahmen"
+sphere = "ideal"
+tax = "not_taxable"
+
+# --- income of concerts and lessons ---
+[[accounts]]
+number = "42010"
+name = "Eintrittsgelder"
+kind = "income"
+group = "Konzerte und Auftritte"
+sphere = "purpose_business"
+tax = "output_reduced"
+
+[[accounts]]
+number = "42030"
+name = "Teilnehmergebühren"
+kind = "income"
+group = "Unterricht und Ausbildung"
+sphere = "purpose_business"
+tax = "exempt"
+
+[[accounts]]
+number = "42050"
+name = "Auftritte und Veranstaltungen"
+kind = "income"
+group = "Konzerte und Auftritte"
+sphere = "purpose_business"
+tax = "output_reduced"
+
+[[accounts]]
+number = "42070"
+name = "Unterricht und Ausbildung"
+kind = "income"
+group = "Unterricht und Ausbildung"
+sphere = "purpose_business"
+tax = "exempt"
+
+# --- income of the festival and of advertising ---
+# own
+[[accounts]]
+number = "42051"
+name = "Festbetrieb: Speisen"
+kind = "income"
+group = "Festbetrieb"
+sphere = "commercial"
+tax = "output_reduced"
+
+# own
+[[accounts]]
+number = "42052"
+name = "Festbetrieb: Getränke"
+kind = "income"
+group = "Festbetrieb"
+sphere = "commercial"
+tax = "output_standard"
+
+[[accounts]]
+number = "42110"
+name = "Werbung"
+kind = "income"
+group = "Werbung und Sponsoring"
+sphere = "commercial"
+tax = "output_standard"
+
+[[accounts]]
+number = "42130"
+name = "Sponsoring"
+kind = "income"
+group = "Werbung und Sponsoring"
+sphere = "commercial"
+tax = "output_standard"
+
+[[accounts]]
+number = "48330"
+name = "Andere Nebenerlöse"
+kind = "income"
+group = "Sonstige Einnahmen"
+sphere = "commercial"
+tax = "output_standard"
+
+# --- income of the assets ---
+[[accounts]]
+number = "48600"
+name = "Vermietung und Verpachtung"
+kind = "income"
+group = "Sonstige Einnahmen"
+sphere = "asset_management"
+tax = "exempt"
+
+[[accounts]]
+number = "71100"
+name = "Zinsen"
+kind = "income"
+group = "Sonstige Einnahmen"
+sphere = "asset_management"
+tax = "exempt"
+
+# --- purchases for the festival ---
+[[accounts]]
+number = "52000"
+name = "Wareneinkauf"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "commercial"
+tax = "input_standard"
+
+# own
+[[accounts]]
+number = "52001"
+name = "Wareneinkauf: Speisen"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "commercial"
+tax = "input_reduced"
+
+# own
+[[accounts]]
+number = "52002"
+name = "Wareneinkauf: Getränke"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "commercial"
+tax = "input_standard"
+
+# --- people ---
+[[accounts]]
+number = "60000"
+name = "Löhne und Gehälter"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "60020"
+name = "Ehrenamtspauschale"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "60040"
+name = "Übungsleiterpauschale"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "60350"
+name = "Löhne für Minijobs"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "61200"
+name = "Berufsgenossenschaft"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "61710"
+name = "Soziale Abgaben für Minijobs"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63020"
+name = "Aufwandsentschädigungen und Erstattungen"
+kind = "expense"
+group = "Sonstige Ausgaben"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63070"
+name = "Honorare (Dirigent, Ausbilder, Gastmusiker)"
+kind = "expense"
+group = "Dirigent, Ausbilder und Personal"
+sphere = "ideal"
+tax = "no_input_tax"
+
+# --- running costs of the club ---
+[[accounts]]
+number = "62600"
+name = "Geringwertige Anschaffungen"
+kind = "expense"
+group = "Sonstige Ausgaben"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63030"
+name = "Transportkosten"
+kind = "expense"
+group = "Fahrten und Transporte"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63040"
+name = "Veranstaltungskosten"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "purpose_business"
+tax = "input_standard"
+
+[[accounts]]
+number = "63050"
+name = "Kosten der Mitgliederverwaltung"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63080"
+name = "Miete und Pacht"
+kind = "expense"
+group = "Räume und Energie"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63090"
+name = "Raumkosten"
+kind = "expense"
+group = "Räume und Energie"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63250"
+name = "Gas, Strom, Wasser"
+kind = "expense"
+group = "Räume und Energie"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "63930"
+name = "Spenden an andere gemeinnützige Vereine"
+kind = "expense"
+group = "Vereinsleben und Ehrungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "64000"
+name = "Versicherungen"
+kind = "expense"
+group = "Verbände und Versicherungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "64200"
+name = "Beiträge an Verbände"
+kind = "expense"
+group = "Verbände und Versicherungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "64300"
+name = "Künstlersozialabgabe und sonstige Abgaben"
+kind = "expense"
+group = "Verbände und Versicherungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "64700"
+name = "Reparatur und Pflege der Instrumente"
+kind = "expense"
+group = "Noten und Instrumente"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "64950"
+name = "Software und Wartung"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "66000"
+name = "Werbekosten"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "purpose_business"
+tax = "input_standard"
+
+[[accounts]]
+number = "66310"
+name = "Öffentlichkeitsarbeit"
+kind = "expense"
+group = "Vereinsleben und Ehrungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "66400"
+name = "Bewirtung"
+kind = "expense"
+group = "Vereinsleben und Ehrungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "66430"
+name = "Ehrungen und Aufmerksamkeiten"
+kind = "expense"
+group = "Vereinsleben und Ehrungen"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "66500"
+name = "Reisekosten"
+kind = "expense"
+group = "Fahrten und Transporte"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "66680"
+name = "Kilometergeld"
+kind = "expense"
+group = "Fahrten und Transporte"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68000"
+name = "Porto"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68100"
+name = "Telefon und Internet"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68150"
+name = "Bürobedarf"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68200"
+name = "Noten und Fachliteratur"
+kind = "expense"
+group = "Noten und Instrumente"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68210"
+name = "Lehrgänge und Fortbildung"
+kind = "expense"
+group = "Aus- und Fortbildung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68250"
+name = "Rechts- und Steuerberatung"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68350"
+name = "Miete von Zelt, Bühne und Technik"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "commercial"
+tax = "input_standard"
+
+[[accounts]]
+number = "68370"
+name = "GEMA und Lizenzen"
+kind = "expense"
+group = "Konzerte und Feste"
+sphere = "purpose_business"
+tax = "input_reduced"
+
+[[accounts]]
+number = "68450"
+name = "Kleingeräte und Zubehör"
+kind = "expense"
+group = "Noten und Instrumente"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68500"
+name = "Sonstiger Bedarf"
+kind = "expense"
+group = "Sonstige Ausgaben"
+sphere = "ideal"
+tax = "no_input_tax"
+
+# own
+[[accounts]]
+number = "68501"
+name = "Uniformen und Kleidung"
+kind = "expense"
+group = "Uniformen und Kleidung"
+sphere = "ideal"
+tax = "no_input_tax"
+
+[[accounts]]
+number = "68550"
+name = "Bankgebühren"
+kind = "expense"
+group = "Verwaltung"
+sphere = "ideal"
+tax = "no_input_tax"

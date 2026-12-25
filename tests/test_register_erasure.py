@@ -18,31 +18,46 @@ from tests.helpers import log_in
 from tests.register_link_helpers import keeper_context, make_club, make_person
 from tests.test_register_leaving import status_value
 from tutti.config import Settings
-from tutti.history.service import record_event
+from tutti.history.service import add_correction, record_event
 from tutti.models import (
     Account,
+    ConsentKind,
+    FieldKind,
     Group,
     ObjectEvent,
+    RegisterConsent,
     RegisterContact,
+    RegisterField,
+    RegisterFieldValue,
+    RegisterHonour,
     RegisterPerson,
+    RegisterRelation,
+    RegisterStatusPeriod,
+    RegisterValue,
     Role,
+    ValueKind,
 )
 from tutti.modules.mitglieder import erasure, periods
-from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.people import RegisterPersonError
+from tutti.modules.mitglieder.history import PERSON_HISTORY_KIND, PERSON_KIND
+from tutti.modules.mitglieder.people import (
+    RegisterPersonError,
+    create_person,
+    delete_person,
+    update_person,
+)
 
 LEFT = date(2024, 1, 1)
 LATER = date(2026, 12, 18)
 
 
-def leave(db: Session, group: Group, person: RegisterPerson, status: str, day: date) -> None:
+def leave(db: Session, group: Group, person: RegisterPerson, status: str, day: date | None) -> None:
     """Gives a person a leaving status from a day.
 
     :param db: Database session.
     :param group: The group of the club.
     :param person: The person.
     :param status: Name of the status.
-    :param day: First day of the status.
+    :param day: First day of the status, ``None`` when nobody knows it.
     """
     value = status_value(db, group.account_id, status)
     periods.add_period(
@@ -98,7 +113,13 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
         kind=PERSON_KIND,
         object_id=person.id,
         event="updated",
-        data={"street": ["Alt 1", "Hauptstraße 5"], "first_name": ["A", "B"]},
+        data={
+            "street": ["Alt 1", "Hauptstraße 5"],
+            "last_name": ["Mädchen", "Gegangen"],
+            "fees": ["", "Vollbeitrag"],
+            "consent_photo_web": ["", "erteilt"],
+            "statuses": ["", "Aktiv seit 2001"],
+        },
     )
     leave(db_session, group, person, "Ausgetreten", LEFT)
 
@@ -113,8 +134,130 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
     assert not db_session.scalars(select(RegisterContact)).all()
     dump = str([e.data for e in db_session.scalars(select(ObjectEvent))])
     assert "Hauptstraße" not in dump
-    assert "Alt 1" not in dump
+    for gone in ("Alt 1", "Mädchen", "Vollbeitrag", "erteilt"):
+        assert gone not in dump
+    assert "Aktiv seit 2001" in dump, "the chronicle keeps the periods"
     assert erasure.due_people(db_session, group.account_id, LATER) == []
+
+
+def test_the_rule_for_the_dead_goes_before_the_one_for_leavers(db_session: Session) -> None:
+    """Who left and then died stays for the chronicle, whatever the shorter period says (#1067)."""
+    (group,) = make_club(db_session, "beispiel")
+    person = make_person(db_session, group.account, "1", "Beides")
+    for name, day in (("Ausgetreten", LEFT), ("Verstorben", date(2025, 1, 1))):
+        db_session.add(
+            RegisterStatusPeriod(
+                person_id=person.id,
+                value_id=status_value(db_session, group.account_id, name).id,
+                valid_from=day,
+            )
+        )
+    db_session.commit()
+
+    assert erasure.due_people(db_session, group.account_id, LATER) == []
+    erasure.set_retention(db_session, group.account_id, 24, 12, True)
+    (entry,) = erasure.due_people(db_session, group.account_id, LATER)
+    assert (entry.status, entry.due_on) == ("Verstorben", date(2026, 1, 1))
+
+
+def test_deleting_a_person_leaves_no_value_in_the_history(
+    db_session: Session, settings: Settings
+) -> None:
+    """Only the member number stays, whether deleted by hand or without a chronicle (#1067)."""
+    (group,) = make_club(db_session, "beispiel")
+    ctx = keeper_context(db_session, group)
+    erasure.set_retention(db_session, group.account_id, 24, None, False)
+    for number, by_hand in ((1, True), (2, False)):
+        person = create_person(
+            db_session,
+            ctx,
+            {"first_name": "Erika", "last_name": f"Altname{number}"},
+        )
+        update_person(
+            db_session, ctx, person, {"last_name": f"Neuname{number}", "street": "Altweg 1"}
+        )
+        add_correction(db_session, ctx, PERSON_HISTORY_KIND, person.id, "Hieß früher Altname")
+        if by_hand:
+            delete_person(db_session, ctx, person)
+        else:
+            leave(db_session, group, person, "Ausgetreten", LEFT)
+            erasure.erase_person(db_session, ctx, person, settings)
+        db_session.commit()
+
+    events = db_session.scalars(select(ObjectEvent).where(ObjectEvent.kind == PERSON_KIND)).all()
+    dump = str([(event.data, event.note) for event in events])
+    assert not [word for word in ("Altname", "Neuname", "Altweg", "früher") if word in dump], dump
+    # Both got the number 1, the first one was free again
+    assert [e.data for e in events if e.event == "deleted"] == [{"member_number": "1"}] * 2
+
+
+@pytest.mark.parametrize(
+    "entry", ["street", "contact", "relation", "status", "login", "consent", "field", "photo"]
+)
+def test_new_data_make_an_erased_person_due_again(
+    db_session: Session, settings: Settings, entry: str
+) -> None:
+    """Whatever is entered after the erasure gets a retention period of its own (#1067)."""
+    (group,) = make_club(db_session, "beispiel")
+    ctx = keeper_context(db_session, group)
+    person = make_person(db_session, group.account, "1", user=make_user(db_session, "Erika"))
+    leave(db_session, group, person, "Ausgetreten", LEFT)
+    erasure.erase_person(db_session, ctx, person, settings)
+    db_session.commit()
+    assert person.erased_on is not None and person.user_id is None
+
+    honour = RegisterHonour(account_id=group.account_id, name="Nadel")
+    past = RegisterStatusPeriod(
+        person_id=person.id,
+        value_id=status_value(db_session, group.account_id, "Aktiv").id,
+        valid_from=date(2000, 1, 1),
+        valid_to=date(2023, 12, 31),
+    )
+    db_session.add_all((honour, past))
+    db_session.flush()
+    person.member_number = "0001"
+    db_session.commit()
+    assert person.erased_on is not None, "the chronicle may be corrected"
+
+    if entry == "street":
+        update_person(db_session, ctx, person, {"street": "Neuweg 2"})
+    elif entry == "contact":
+        db_session.add(RegisterContact(person_id=person.id, kind="email", value="x@example.org"))
+    elif entry == "relation":
+        child = make_person(db_session, group.account, "2", "Kind")
+        kind = RegisterValue(account_id=group.account_id, kind=ValueKind.RELATION, name="Kind von")
+        db_session.add(kind)
+        db_session.flush()
+        db_session.add(
+            RegisterRelation(
+                account_id=group.account_id,
+                person_a_id=child.id,
+                person_b_id=person.id,
+                kind_value_id=kind.id,
+            )
+        )
+    elif entry == "status":
+        db_session.add(
+            RegisterStatusPeriod(person_id=person.id, value_id=past.value_id, valid_from=LATER)
+        )
+    elif entry == "consent":
+        db_session.add(
+            RegisterConsent(person_id=person.id, kind=ConsentKind.PHOTO_WEB, granted=True)
+        )
+    elif entry == "field":
+        field = RegisterField(account_id=group.account_id, name="Größe", kind=FieldKind.TEXT)
+        db_session.add(field)
+        db_session.flush()
+        db_session.add(RegisterFieldValue(person_id=person.id, field_id=field.id, value="M"))
+    elif entry == "photo":
+        person.photo_key = "register/photo.jpg"
+    else:
+        person.user_id = make_user(db_session, "Erika Neu").id
+    db_session.commit()
+
+    assert person.erased_on is None
+    due = erasure.due_people(db_session, group.account_id, LATER)
+    assert [found.person.id for found in due] == ([] if entry == "status" else [person.id])
 
 
 def test_erase_refuses_a_person_not_due(db_session: Session, settings: Settings) -> None:

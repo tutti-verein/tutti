@@ -8,9 +8,8 @@ full account from other conflicts.
 
 from fastapi import HTTPException, status
 
+from tutti.api.errors import ApiError, refusal
 from tutti.quotas.usage import QuotaExceededError
-
-API_CODE = "quota_exceeded"
 
 
 def web_error(error: QuotaExceededError) -> HTTPException:
@@ -22,20 +21,17 @@ def web_error(error: QuotaExceededError) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, error.message)
 
 
-def api_error(error: QuotaExceededError) -> HTTPException:
+def api_error(error: QuotaExceededError) -> ApiError:
     """Builds the answer of the API for a full counter.
 
     :param error: The refusal.
     :return: Exception to raise, its detail carries ``code``, ``metric``, ``limit``, ``used`` and
         ``message``.
     """
-    return HTTPException(
+    return refusal(
         status.HTTP_409_CONFLICT,
-        {
-            "code": API_CODE,
-            "metric": error.metric.value,
-            "limit": error.limit,
-            "used": error.used,
-            "message": error.message,
-        },
+        error,
+        metric=error.metric.value,
+        limit=error.limit,
+        used=error.used,
     )

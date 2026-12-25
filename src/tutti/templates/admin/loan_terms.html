@@ -5,6 +5,7 @@
    for the lines to sign on the slip (#420, ``slip``), a form for who runs the group or
    writes in a lending module (``may_change_slip``, #666), plain text for the others. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error %}
 {% from "_terms.html" import terms_text %}
 {% block admin_title %}{{ _("Leihbedingungen & Unterschriften") }}{% endblock %}
 {% block admin_content %}
@@ -40,17 +41,17 @@
   {% set anchor = "terms-" ~ key | replace(".", "-") %}
   {% set field_id = anchor ~ "-text" %}
   {% set error = failed[2] if failed and failed[0] == key else none %}
+  {% set errors = {field_id: error} %}
   {% set value = failed[1] if error else entry.text %}
   {% set changed %}{% if entry.updated_at %}{% if entry.updated_by %}{{ _("Zuletzt geändert von %(user)s am %(date)s.", user=entry.updated_by, date=entry.updated_at | datetime_de) }}{% else %}{{ _("Zuletzt geändert am %(date)s.", date=entry.updated_at | datetime_de) }}{% endif %}{% endif %}{% endset %}
   {% if entry.editable %}
-  <form method="post" action="{{ action }}" class="nw-card nw-form mb-3" id="{{ anchor }}">
+  <form method="post" action="{{ action }}" class="nw-card nw-form mb-3" id="{{ anchor }}" data-nw-no-retry>
     {% include "_csrf.html" %}
     <input type="hidden" name="scope" value="{{ key }}">
     <div>
       <label class="form-label fw-semibold" for="{{ field_id }}">{{ entry.scope.label }}</label>
-      <textarea class="form-control{% if error %} is-invalid{% endif %}" id="{{ field_id }}" name="text" rows="{{ 10 if value else 4 }}" maxlength="{{ max_length }}"
-                aria-describedby="{{ field_id }}-hint{% if error %} {{ field_id }}-error{% endif %}">{{ value }}</textarea>
-      {% if error %}<div class="invalid-feedback" id="{{ field_id }}-error">{{ error }}</div>{% endif %}
+      <textarea {{ field_attrs(errors, field_id, help=field_id ~ "-hint") }} id="{{ field_id }}" name="text" rows="{{ 10 if value else 4 }}" maxlength="{{ max_length }}">{{ value }}</textarea>
+      {{ field_error(errors, field_id) }}
       <div class="form-text" id="{{ field_id }}-hint">
         {% if changed %}{{ changed }}{% else %}{{ _("Noch kein Text, der Schein zeigt für diesen Bereich keine Bedingungen.") }}{% endif %}
       </div>

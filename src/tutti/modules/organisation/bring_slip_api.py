@@ -11,7 +11,7 @@ Below ``/api/v1/g/{slug}/organisation``:
   reads, replaces or removes the picture (PNG, JPEG or WebP, stored as PNG).
 - ``GET …/projects/{project_id}/bring-slips.pdf`` gives the numbers of the chosen slips and
   sends them as PDF, with ``organisation.helfer``: a day (``day``), a category (``category_id``),
-  some pledges (``pledge_id``), unsure pledges on request (``tentative``), blank slips per
+  some pledges (``pledge_ids``), unsure pledges on request (``tentative``), blank slips per
   category (``blank``, ``blank_only``), ``format`` and ``duplex`` as for the info sheets.
 
 Slip template, place and time of a category and the numbers of a pledge are fields of the list to
@@ -34,9 +34,11 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.answers import PNG, file_answer
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.models import PlanningBringSlipTemplate, QuotaMetric
@@ -59,6 +61,7 @@ from tutti.modules.organisation.bring_slips import (
     delete_slip_template,
     image_key,
     ingredients_of,
+    lock_template,
     pick_slips,
     remove_image,
     set_image,
@@ -80,14 +83,14 @@ router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"]
 # --- Models ------------------------------------------------------------------------------------
 
 
-class SlipIngredient(BaseModel):
+class SlipIngredient(RequestModel):
     """An ingredient to tick on the back of a slip."""
 
     name: str = Field(max_length=MAX_INGREDIENT, description="E.g. „Mehl“")
     variety: bool = Field(False, description="Followed by a line „Sorte“, e.g. the kind of flour")
 
 
-class SlipTemplateOut(BaseModel):
+class SlipTemplateOut(ResponseModel):
     """A slip template of the group."""
 
     id: uuid.UUID
@@ -101,7 +104,7 @@ class SlipTemplateOut(BaseModel):
     has_image: bool = Field(description="Whether a picture is set, see `…/image`")
 
 
-class SlipTemplateInput(BaseModel):
+class SlipTemplateInput(RequestModel):
     """A new slip template."""
 
     name: str = Field(max_length=MAX_NAME)
@@ -110,13 +113,13 @@ class SlipTemplateInput(BaseModel):
     ingredients: list[SlipIngredient] = Field(default_factory=list, max_length=MAX_INGREDIENTS)
 
 
-class SlipTemplatePatch(BaseModel):
+class SlipTemplatePatch(RequestModel):
     """Changes of a slip template; only the fields sent change."""
 
-    name: str | None = Field(None, max_length=MAX_NAME)
+    name: Omittable[str] = Field(None, max_length=MAX_NAME)
     title: str | None = Field(None, max_length=MAX_NAME)
     body: str | None = Field(None, max_length=MAX_TEXT)
-    ingredients: list[SlipIngredient] | None = Field(None, max_length=MAX_INGREDIENTS)
+    ingredients: Omittable[list[SlipIngredient]] = Field(None, max_length=MAX_INGREDIENTS)
 
 
 def template_out(template: PlanningBringSlipTemplate) -> SlipTemplateOut:
@@ -171,7 +174,7 @@ def _ingredients(values: list[SlipIngredient]) -> tuple[Ingredient, ...]:
 
 
 @router.get("/bring-slip-templates")
-def list_templates_api(ctx: ApiGroupAccess, db: DbSession) -> list[SlipTemplateOut]:
+def list_slip_templates_api(ctx: ApiGroupAccess, db: DbSession) -> list[SlipTemplateOut]:
     """Lists the slip templates of the group by name.
 
     :param ctx: Group context; the registry checked the read permission.
@@ -182,7 +185,7 @@ def list_templates_api(ctx: ApiGroupAccess, db: DbSession) -> list[SlipTemplateO
 
 
 @router.post("/bring-slip-templates", status_code=status.HTTP_201_CREATED)
-def create_template_api(
+def create_slip_template_api(
     body: SlipTemplateInput, ctx: ApiOrganisationTemplatesAccess, db: DbSession
 ) -> SlipTemplateOut:
     """Adds a slip template without picture.
@@ -219,7 +222,7 @@ def create_example_api(
     settings = request.app.state.settings
     store = file_store(settings)
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE, ctx.group.id)
         template = create_example(db, store, ctx.group)
     except QuotaExceededError as error:
         db.rollback()
@@ -233,7 +236,7 @@ def create_example_api(
 
 
 @router.get("/bring-slip-templates/{slip_template_id}")
-def get_template_api(ctx: ApiGroupAccess, template: TemplateByPath) -> SlipTemplateOut:
+def get_slip_template_api(ctx: ApiGroupAccess, template: TemplateByPath) -> SlipTemplateOut:
     """Reads a slip template.
 
     :param ctx: Group context; the registry checked the read permission.
@@ -245,7 +248,7 @@ def get_template_api(ctx: ApiGroupAccess, template: TemplateByPath) -> SlipTempl
 
 
 @router.patch("/bring-slip-templates/{slip_template_id}")
-def update_template_api(
+def update_slip_template_api(
     body: SlipTemplatePatch,
     ctx: ApiOrganisationTemplatesAccess,
     db: DbSession,
@@ -261,10 +264,8 @@ def update_template_api(
     :raises HTTPException: 422 for a value that breaks a rule or ``null`` for ``name``.
     """
     sent = body.model_fields_set
-    if "name" in sent and body.name is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "name")
     values = SlipTemplateValues(
-        name=body.name if "name" in sent and body.name is not None else template.name,
+        name=body.name if "name" in sent else template.name,
         title=body.title if "title" in sent else template.title,
         body=body.body if "body" in sent else template.body,
         ingredients=_ingredients(body.ingredients or [])
@@ -281,7 +282,7 @@ def update_template_api(
 
 
 @router.delete("/bring-slip-templates/{slip_template_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_template_api(
+def delete_slip_template_api(
     request: Request, ctx: ApiOrganisationTemplatesAccess, db: DbSession, template: TemplateByPath
 ) -> Response:
     """Deletes a slip template with its picture; categories using it are left without one.
@@ -302,7 +303,7 @@ def delete_template_api(
 @router.get(
     "/bring-slip-templates/{slip_template_id}/image",
     response_class=Response,
-    responses={200: {"content": {"image/png": {}}, "description": "The picture as PNG"}},
+    responses=file_answer(PNG, ranges=True),
 )
 def template_image_api(request: Request, ctx: ApiGroupAccess, template: TemplateByPath) -> Response:
     """Sends the picture of a slip template.
@@ -348,6 +349,8 @@ def upload_image_api(
     settings = request.app.state.settings
     store = file_store(settings)
     try:
+        # Before the counter, as when its picture is removed
+        lock_template(db, template)
         ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
         set_image(db, store, template, file.file.read(MAX_IMAGE_BYTES + 1))
     except QuotaExceededError as error:
@@ -355,7 +358,7 @@ def upload_image_api(
         raise api_error(error) from error
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from error
+        raise unprocessable(error, {"image": "file"}) from error
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
     return template_out(template)
@@ -395,12 +398,12 @@ def bring_slips_pdf_api(
     project: ProjectByPath,
     day: Annotated[date | None, Query(description="Only categories of this day")] = None,
     category_id: Annotated[uuid.UUID | None, Query(description="Only this category")] = None,
-    pledge_id: Annotated[
+    pledge_ids: Annotated[
         list[uuid.UUID] | None,
         Query(max_length=500, description="Only these pledges, also unsure ones"),
     ] = None,
     tentative: Annotated[
-        bool, Query(description="Print unsure pledges too (without `pledge_id`)")
+        bool, Query(description="Print unsure pledges too (without `pledge_ids`)")
     ] = False,
     blank: Annotated[
         int, Query(ge=0, le=MAX_BLANK, description="Blank slips per category, numbers go on")
@@ -422,7 +425,7 @@ def bring_slips_pdf_api(
     :param project: Project from the path.
     :param day: Only categories of this day.
     :param category_id: Only this category.
-    :param pledge_id: Only these pledges.
+    :param pledge_ids: Only these pledges.
     :param tentative: Print unsure pledges too.
     :param blank: Blank slips per category.
     :param blank_only: Only blank slips.
@@ -437,7 +440,7 @@ def bring_slips_pdf_api(
     choice = SlipChoice(
         day=day,
         category_id=category_id,
-        pledge_ids=tuple(pledge_id or ()),
+        pledge_ids=tuple(pledge_ids or ()),
         tentative=tentative,
         blank=blank,
         blank_only=blank_only,
@@ -449,7 +452,7 @@ def bring_slips_pdf_api(
         )
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from error
+        raise unprocessable(error, {"pledge_id": "pledge_ids"}) from error
     db.commit()
     return Response(
         pdf,

@@ -6,7 +6,7 @@ import uuid
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
@@ -23,7 +23,16 @@ from tutti.groups.role_admin import (
     update_role,
 )
 from tutti.groups.roles import standard_role
-from tutti.models import Group, GroupRole, Membership, Role, RoleAuditEntry, User
+from tutti.models import (
+    Group,
+    GroupRole,
+    Membership,
+    Role,
+    RoleAuditEntry,
+    RolePermission,
+    User,
+)
+from tutti.models.group import membership_roles
 
 
 def owner_of(db: Session, group: Group) -> tuple[User, Membership]:
@@ -175,6 +184,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     assert member.roles[0].permission_keys == {
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "buchhaltung.auslagen",
         "mitglieder.selbst",
         "noten.lesen",
         "organisation.lesen",
@@ -193,6 +203,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     assert {key for role in member.roles for key in role.permission_keys} == {
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "buchhaltung.auslagen",
         "mitglieder.selbst",
         "noten.lesen",
         "noten.schreiben",
@@ -341,13 +352,13 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
         json={"name": "Kassenwart", "permissions": ["noten.lesen", "noten.schreiben"]},
     )
     roles = client.get("/api/v1/g/beispiel/roles", headers=headers).json()
-    log = client.get("/api/v1/g/beispiel/roles/log", headers=headers).json()
+    log = client.get("/api/v1/g/beispiel/roles/log", headers=headers).json()["items"]
     deleted = client.delete(f"/api/v1/g/beispiel/roles/{role_id}", headers=headers)
 
     assert {"gruppe.rollen", "noten.schreiben"} <= {p["key"] for p in permissions}
     assert created.status_code == 201 and created.json()["standard"] is False
     assert changed.json()["permissions"] == ["noten.lesen", "noten.schreiben"]
-    assert [r["standard"] for r in roles] == [True, True, True, True, True, True, True, False]
+    assert [r["standard"] for r in roles] == [True] * 9 + [False]
     assert {entry["action"] for entry in log} == {"role.create", "role.update"}
     # The API keeps writing the German text, whatever the log stores (#586)
     assert {entry["action"]: entry["detail"] for entry in log} == {
@@ -361,8 +372,8 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
     ("body", "code"),
     [
         ({"name": "Notenwart", "permissions": []}, 409),
-        ({"name": "", "permissions": []}, 400),
-        ({"name": "Neu", "permissions": ["gibt.es.nicht"]}, 400),
+        ({"name": "", "permissions": []}, 422),
+        ({"name": "Neu", "permissions": ["gibt.es.nicht"]}, 422),
     ],
 )
 def test_api_refuses_invalid_roles(
@@ -425,10 +436,8 @@ def test_api_assigns_roles_and_protects_the_last_owner(
     )
 
     assert len(members) == 2
-    # Kept in v1 for older clients, the IdP grants no memberships any more
-    assert all(member["from_oidc"] is False for member in members)
     assert promoted.json()["role_ids"] == [str(editor_role.id)]
-    assert no_role.status_code == 400
+    assert no_role.status_code == 422
     assert demoted.status_code == 200
     assert demote_self.status_code == 409
 
@@ -485,6 +494,7 @@ def test_me_lists_the_permissions_per_group(
     assert body["groups"][0]["permissions"] == [
         "ausschuss.eigene",
         "ausschuss.satzung",
+        "buchhaltung.auslagen",
         "mitglieder.selbst",
         "noten.lesen",
         "organisation.eigene",
@@ -517,15 +527,15 @@ def test_group_admin_cannot_remove_an_owner(
     assert allowed.status_code == 303
 
 
-@pytest.mark.parametrize("limit", [0, 501])
-def test_api_log_limit_is_validated(
-    client: TestClient, idp: FakeIdp, db_session: Session, limit: int
+@pytest.mark.parametrize("per_page", [0, 201])
+def test_api_log_page_size_is_validated(
+    client: TestClient, idp: FakeIdp, db_session: Session, per_page: int
 ) -> None:
     group = make_group(db_session, "beispiel")
     user, _ = owner_of(db_session, group)
 
     response = client.get(
-        f"/api/v1/g/beispiel/roles/log?limit={limit}", headers=headers_of(idp, user)
+        f"/api/v1/g/beispiel/roles/log?per_page={per_page}", headers=headers_of(idp, user)
     )
 
     assert response.status_code == 422
@@ -541,3 +551,42 @@ def test_group_without_owner_can_still_be_repaired(db_session: Session) -> None:
     set_member_roles(db_session, group, member, [editor.id], actor(actor_user))
 
     assert member.role == Role.EDITOR
+
+
+def test_setting_roles_takes_away_a_role_given_meanwhile(db_session: Session) -> None:
+    """Somebody else gave a role after the member was loaded; log and roles agree (#1046)."""
+    group = make_group(db_session, "beispiel")
+    member = add_member(db_session, group, make_user(db_session, "Kim"), Role.MEMBER)
+    plain, editor = (standard_role(db_session, group.id, r) for r in (Role.MEMBER, Role.EDITOR))
+    assert [role.id for role in member.roles] == [plain.id]
+    # Past the session, as another request does it
+    db_session.execute(insert(membership_roles).values(membership_id=member.id, role_id=editor.id))
+
+    set_member_roles(db_session, group, member, [plain.id], Actor(None, "Lena"))
+    db_session.commit()
+    db_session.expire_all()
+
+    assert [role.id for role in member.roles] == [plain.id]
+
+
+def test_saving_a_role_takes_away_a_permission_given_meanwhile(db_session: Session) -> None:
+    """Somebody else saved the role after it was loaded; the last save counts (#1046)."""
+    group = make_group(db_session, "beispiel")
+    role = create_role(db_session, group, "Archiv", ["noten.lesen"], Actor(None, "Lena"))
+    db_session.commit()
+    assert role.permission_keys == {"noten.lesen"}
+    # Past the session, as another request does it
+    for key in ("noten.ausleihen", "inventar.lesen"):
+        db_session.execute(insert(RolePermission).values(role_id=role.id, permission=key))
+
+    update_role(
+        db_session, group, role, "Archiv", ["noten.lesen", "inventar.lesen"], Actor(None, "Kim")
+    )
+    db_session.commit()
+    db_session.expire_all()
+
+    assert role.permission_keys == {"noten.lesen", "inventar.lesen"}
+    entry = db_session.scalars(
+        select(RoleAuditEntry).where(RoleAuditEntry.action == "role.update")
+    ).one()
+    assert entry.detail_data == {"removed": ["noten.ausleihen"]}

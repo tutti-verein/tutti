@@ -26,6 +26,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pymupdf
+from sqlalchemy import select
+from sqlalchemy.orm import object_session, selectinload
 
 from tutti.clock import to_local
 from tutti.models import (
@@ -192,6 +194,19 @@ def since_label(since: date) -> str:
     return f"neu seit {since:%d.%m.%Y}"
 
 
+def _load_files(setlist: Setlist) -> None:
+    """Loads the files of all pieces of a setlist at once instead of piece by piece (#1084).
+
+    :param setlist: Setlist with its entries; one without a session is left as it is.
+    """
+    db = object_session(setlist)
+    ids = {entry.score_set_id for entry in setlist.entries if entry.score_set_id is not None}
+    if db is not None and ids:
+        db.scalars(
+            select(ScoreSet).where(ScoreSet.id.in_(ids)).options(selectinload(ScoreSet.files))
+        ).all()
+
+
 def plan_folder(
     setlist: Setlist,
     own_instruments: Sequence[OwnPart],
@@ -208,6 +223,8 @@ def plan_folder(
         folder the member already has (#408); the numbers stay those of the whole setlist.
     :return: The plan; without instruments no piece has parts, so everything counts as missing.
     """
+    if own_instruments:
+        _load_files(setlist)
     items: list[FolderItem] = []
     number = 0
     for entry in setlist.entries:

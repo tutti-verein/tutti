@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.error_codes import coded, passed_on
 from tutti.history.service import record_event
 from tutti.i18n import _, format_day
 from tutti.models import (
@@ -33,8 +34,9 @@ from tutti.models import (
     CommitteeTaskStatus,
 )
 from tutti.modules import ModuleSpec, enabled_modules
-from tutti.modules.ausschuss.common import CommitteeError
+from tutti.modules.ausschuss.common import CommitteeError, lock_and_reread
 from tutti.modules.ausschuss.history import TASK_KIND
+from tutti.modules.ausschuss.seats import holds_on
 from tutti.modules.ausschuss.tasks import ACTIVE_STATUSES, set_task_status
 from tutti.personal_tasks.kinds import (
     TaskHandover,
@@ -113,24 +115,12 @@ def _first_person(db: Session, task: CommitteeTask) -> tuple[uuid.UUID | None, s
         membership_id, name = row.membership_id, row.name
         if row.seat_id is not None:
             seat = db.get(CommitteeSeat, row.seat_id)
-            if seat is None or not _holds_today(seat):
+            if seat is None or not holds_on(seat, today()):
                 continue
             membership_id, name = seat.membership_id, seat.name
         if membership_id is not None or name:
             return membership_id, name
     return None, None
-
-
-def _holds_today(seat: CommitteeSeat) -> bool:
-    """Tells whether a seat is held today.
-
-    :param seat: The seat.
-    :return: ``True`` when today lies inside its period.
-    """
-    day = today()
-    return (seat.active_from is None or seat.active_from <= day) and (
-        seat.active_to is None or seat.active_to >= day
-    )
 
 
 def hand_over(
@@ -145,7 +135,8 @@ def hand_over(
     :return: Reference to the new task.
     :raises HandoverUnavailable: when the target module is off.
     :raises HandoverForbidden: when the member lacks the permission of the target.
-    :raises LookupError: for a project that is not one of the group.
+    :raises LookupError: for a project that is not one of the group, or when the task was deleted in
+        the meantime.
     :raises CommitteeError: for a task already handed over, one that is not open, one of a
         confidential item, or a project that does not take it.
     """
@@ -168,23 +159,27 @@ def hand_over_to(
     :param task: The committee task, loaded from the group.
     :param project_id: Project to hand it to.
     :return: Reference to the new task.
-    :raises LookupError: for a project that is not one of the group.
+    :raises LookupError: for a project that is not one of the group, or when the task was deleted in
+        the meantime.
     :raises CommitteeError: for a task already handed over, one that is not open, one of a
         confidential item, or a project that does not take it.
     """
-    # Lock the row and read it again: a second hand-over of the same task waits here and then
-    # sees ``handover_id``, so the project gets one task only
-    db.refresh(task, with_for_update=True)
+    # A second hand-over of the same task waits here and then sees ``handover_id``, so the project
+    # gets one task only
+    lock_and_reread(db, task)
     if task.handover_id is not None:
-        raise CommitteeError(_("Die Aufgabe ist schon übergeben."))
+        raise coded(CommitteeError(_("Die Aufgabe ist schon übergeben.")), "already_done")
     if task.status not in ACTIVE_STATUSES:
-        raise CommitteeError(_("Nur eine offene Aufgabe lässt sich übergeben."))
+        raise coded(CommitteeError(_("Nur eine offene Aufgabe lässt sich übergeben.")), "closed")
     item = db.get(CommitteeItem, task.item_id) if task.item_id else None
     if item is not None and item.confidential:
-        raise CommitteeError(
-            _(
-                "Aufgaben vertraulicher Punkte bleiben im Protokoll, sie lassen sich nicht übergeben."  # noqa: E501
+        raise coded(
+            CommitteeError(
+                _(
+                    "Aufgaben vertraulicher Punkte bleiben im Protokoll, sie lassen sich nicht übergeben."  # noqa: E501
+                )
             ),
+            "conflict",
         )
     meeting = db.get(CommitteeMeeting, task.meeting_id)
     membership_id, name = _first_person(db, task)
@@ -207,7 +202,7 @@ def hand_over_to(
             ),
         )
     except TaskTargetError as error:
-        raise CommitteeError(str(error)) from None
+        raise passed_on(CommitteeError(str(error), "project_id"), error) from None
     task.handover_kind, task.handover_id = reference.kind, reference.id
     set_task_status(db, task, CommitteeTaskStatus.DONE, ctx.user)
     record_event(

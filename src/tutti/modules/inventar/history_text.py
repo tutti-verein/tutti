@@ -14,7 +14,8 @@ from typing import Any
 
 from tutti.conditions import condition_label
 from tutti.display_text import shown, shown_unit
-from tutti.i18n import N_
+from tutti.history.change_text import change_words, day_words, event_lines
+from tutti.i18n import N_, _
 from tutti.modules.inventar.maintenance import KIND_LABELS, REPORT_LABELS, STATUS_LABELS
 from tutti.modules.inventar.retire_reason import shown_reason
 from tutti.modules.inventar.types import ITEM_TYPES
@@ -150,7 +151,7 @@ def _result(data: Mapping[str, Any]) -> object:
 
     :param data: Stored details: ``counted``, ``expected``, ``unit`` and ``single``, or
         ``result`` as German text.
-    :return: e.g. "found", "missing", "3 of 5 pcs".
+    :return: e.g. "found", "missing", "3 of 5 pcs", also "0 of 0 pcs".
     """
     if "result" in data:
         old = data["result"]
@@ -166,7 +167,9 @@ def _result(data: Mapping[str, Any]) -> object:
             or old
         )
     counted = data.get("counted") or 0
-    if counted == 0:
+    # As in the count itself (``counts.entry_state``): of a stock that is out completely nothing
+    # is missing
+    if counted == 0 and (data.get("single") or data.get("expected") != 0):
         return shown(MISSING)
     if data.get("single"):
         return shown(FOUND if data.get("expected") else FOUND_EXTRA)
@@ -185,6 +188,24 @@ def _counted(data: Mapping[str, Any]) -> dict[str, Any]:
     if "condition" in data:
         result["condition"] = _condition(data["condition"])
     return result
+
+
+def item_event(event: str, data: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Words how an item came into and left the stock, for the page (#1265).
+
+    :param event: Stored event.
+    :param data: Details from ``present_item_event``.
+    :return: Label and text of each line; none for other events.
+    """
+    if event == "moved":
+        return [(_("Gruppe"), change_words([data.get("from"), data.get("to")], str))]
+    if event in ("retired", "restored"):
+        return event_lines(
+            # For both the day the item was retired
+            (_("Ausgesondert am"), data.get("on"), day_words),
+            (_("Grund"), data.get("reason"), str),
+        )
+    return []
 
 
 def present_item_event(event: str, data: Mapping[str, Any]) -> dict[str, Any]:

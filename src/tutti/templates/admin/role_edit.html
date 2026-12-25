@@ -3,6 +3,7 @@
    Below the form: the members who carry the role, with a form to give it to another member (#469);
    this works for standard and custom roles alike. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "admin/_permission_boxes.html" import permission_boxes %}
 {% from "layout/_avatar.html" import avatar %}
 {% block admin_title %}{{ role_label(role) }}{% endblock %}
@@ -14,30 +15,32 @@
   </div>
 </div>
 
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 {% if role.key %}
 <div class="alert alert-info" role="note"><i class="bi bi-lock-fill" aria-hidden="true"></i> {{ _("Standardrolle: Die App verwaltet ihre Berechtigungen. Lege eine eigene Rolle an, um andere Rechte zu vergeben.") }}</div>
 {% endif %}
 
-<form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}" class="nw-card">
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}" class="nw-card" data-nw-no-retry>
   {% include "_csrf.html" %}
   <label class="form-label" for="role-name">{{ _("Name") }}</label>
-  <input class="form-control" id="role-name" name="name" maxlength="60" value="{{ role.name }}" required {{ "readonly" if role.key }}>
-  {{ permission_boxes(sections, role.permission_keys, locked=role.key is not none) }}
+  <input {{ field_attrs(errors, "name") }} id="role-name" name="name" maxlength="60" value="{{ name }}" required {{ "readonly" if role.key }}>
+  {{ field_error(errors, "name") }}
+  {{ permission_boxes(sections, granted, locked=role.key is not none) }}
   {% if not role.key %}<div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
 </form>
 
 <section class="nw-section" aria-labelledby="role-members-heading">
   <h2 id="role-members-heading">{{ _("Mitglieder mit dieser Rolle (%(count)s)", count=members | length) }}</h2>
   {% if candidates %}
-  <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/members" class="nw-inline mb-3">
+  <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/members" class="nw-inline mb-3" data-nw-no-retry>
     {% include "_csrf.html" %}
     <div class="nw-grow">
       <label class="visually-hidden" for="role-add-member">{{ _("Person hinzufügen") }}</label>
-      <select class="form-select" id="role-add-member" name="membership_id" required>
+      <select {{ field_attrs(errors, "membership_id", "form-select") }} id="role-add-member" name="membership_id" required>
         <option value="">{{ _("Mitglied wählen …") }}</option>
-        {% for c in candidates %}<option value="{{ c.id }}">{{ c.user.display_name }}</option>{% endfor %}
+        {% for c in candidates %}<option value="{{ c.id }}"{% if c.id == chosen %} selected{% endif %}>{{ c.user.display_name }}</option>{% endfor %}
       </select>
+      {{ field_error(errors, "membership_id") }}
     </div>
     <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
   </form>

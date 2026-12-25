@@ -221,7 +221,7 @@ def picture_source(settings: Settings, user: User | None = None) -> str | None:
     return "gravatar" if settings.gravatar_fallback else None
 
 
-def prepare_upload(content: bytes) -> tuple[bytes, str]:
+def prepare_upload(content: bytes, max_bytes: int = MAX_PICTURE_BYTES) -> tuple[bytes, str]:
     """Checks an uploaded picture by its content and shrinks it for storage (#611).
 
     The type comes from the first bytes, never from the name (PNG, JPEG or WebP, no SVG). The
@@ -230,12 +230,18 @@ def prepare_upload(content: bytes) -> tuple[bytes, str]:
     smaller picture keeps its size.
 
     :param content: The uploaded bytes.
+    :param max_bytes: Largest accepted size; the stored picture is far smaller in any case.
     :return: The re-encoded picture and its type (``png``, ``jpg`` or ``webp``).
     :raises RejectedUploadError: When the file is too large, no supported image, damaged or has
         too many pixels; the message is meant for the user.
     """
-    if len(content) > MAX_PICTURE_BYTES:
-        raise RejectedUploadError(_("Das Bild ist zu groß, erlaubt ist 1 MB."))
+    if len(content) > max_bytes:
+        if max_bytes == MAX_PICTURE_BYTES:
+            raise RejectedUploadError(_("Das Bild ist zu groß, erlaubt ist 1 MB."))
+        allowed = max_bytes // (1024 * 1024)
+        raise RejectedUploadError(
+            _("Das Bild ist zu groß, erlaubt sind {max} MB.").format(max=allowed)
+        )
     picture_type = detect_picture_type(content)
     if picture_type is None:
         raise RejectedUploadError(_("Bitte eine PNG-, JPEG- oder WebP-Datei hochladen."))

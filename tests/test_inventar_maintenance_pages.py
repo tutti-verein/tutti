@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, inspect_item, make_group, make_inventory_item, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import (
@@ -304,6 +304,20 @@ def test_post_creates_the_record_and_redirects_to_the_section(
     assert "Reparatur offen" in detail.text
 
 
+def test_a_too_long_invoice_number_shows_the_error_at_the_field(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The field of a record is not the one of the purchase of an item (#1260)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+
+    response = client.post(
+        f"{LIST}/{item.id}/maintenance", data=record_form(invoice_number="1" * 201)
+    )
+
+    assert response.status_code == 400
+    assert 'id="invoice_number-error"' in response.text
+
+
 def test_post_with_done_status_but_no_done_day_shows_the_error_at_the_field(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
@@ -383,7 +397,7 @@ def test_history_part_shows_the_added_record(
     item = make_inventory_item(db_session, group, "Tuba")
     client.post(f"{LIST}/{item.id}/maintenance", data=record_form())
 
-    response = client.get(f"{LIST}/{item.id}/history")
+    response = client.get(f"{LIST}/{item.id}/history", headers=HTMX)
 
     assert response.status_code == 200
     assert "Wartung eingetragen" in response.text

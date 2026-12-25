@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts about the fees that end with a leaving (#1224).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "%(num)s Beitrag beendet"
+msgid_plural "%(num)s Beiträge beendet"
+msgstr[0] "%(num)s fee ended"
+msgstr[1] "%(num)s fees ended"
+
+msgid ", davon %(num)s für eine andere Person"
+msgid_plural ", davon %(num)s für andere Personen"
+msgstr[0] ", %(num)s of them paid for another person"
+msgstr[1] ", %(num)s of them paid for other people"
+
+msgid "Damit enden auch diese Beiträge am Vortag, frühestens gestern:"
+msgstr "These fees end with it on the day before, yesterday at the earliest:"
+
+msgid "Damit endet auch %(num)s Beitrag am Vortag, frühestens gestern. Einzelheiten sieht, wer Beiträge verwaltet."
+msgid_plural "Damit enden auch %(num)s Beiträge am Vortag, frühestens gestern. Einzelheiten sieht, wer Beiträge verwaltet."
+msgstr[0] "%(num)s fee ends with it on the day before, yesterday at the earliest. Whoever manages fees sees the details."
+msgstr[1] "%(num)s fees end with it on the day before, yesterday at the earliest. Whoever manages fees sees the details."
+
+msgid "%(fee)s von %(person)s, den %(payer)s zahlt"
+msgstr "%(fee)s of %(person)s, paid by %(payer)s"
+
+msgid "Offene und schon eingezogene Beiträge bleiben, wie sie sind."
+msgstr "Open fees and those collected already stay as they are."
+
+msgid "Damit enden am Vortag, frühestens gestern, auch die laufenden Beiträge dieser Personen und die Beiträge, die sie für andere zahlen."
+msgstr "The running fees of these people and the fees they pay for others end with it on the day before, yesterday at the earliest."
+
+msgid "Beiträge, die mit diesem Austritt geendet haben, bleiben beendet, auch wenn du ihn änderst oder löschst. Soll jemand wieder zahlen, braucht es eine neue Zuordnung. Die trägt ein, wer Beiträge verwaltet."
+msgstr "Fees that ended with this leaving stay ended, even when you change or delete it. When somebody is to pay again, a new assignment is needed. Whoever manages fees enters it."
+
+msgid "%(num)s Beitrag, der mit dem Austritt geendet hat, bleibt beendet."
+msgid_plural "%(num)s Beiträge, die mit dem Austritt geendet haben, bleiben beendet."
+msgstr[0] "%(num)s fee that ended with the leaving stays ended."
+msgstr[1] "%(num)s fees that ended with the leaving stay ended."

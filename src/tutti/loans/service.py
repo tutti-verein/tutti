@@ -29,7 +29,7 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import EllipsisType
 
 from babel.support import LazyProxy
@@ -39,12 +39,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.change_seq import lock_groups_needed
 from tutti.clock import today
 from tutti.conditions import Condition, ConditionError, clean_condition
+from tutti.date_limits import check_days
 from tutti.display_text import shown_unit
+from tutti.error_codes import coded, passed_on
 from tutti.history.actor import anonymous_actor
-from tutti.history.anonymous import ANONYMOUS, ANONYMOUS_NAMES
-from tutti.history.service import anonymise_recipients, record_event
+from tutti.history.anonymous import ANONYMOUS, ANONYMOUS_NAMES, DELETED_PERSON
+from tutti.history.service import anonymise_recipients, note_recipient, record_event
 from tutti.i18n import N_, _, _l
 from tutti.loans.kinds import LoanKind, LoanObject, Stock
 from tutti.loans.terms import object_terms, terms_digest, terms_scope_key
@@ -65,7 +68,11 @@ MAX_NAME_LENGTH = 200
 ALREADY_LENT = N_("Das ist schon {done}.")
 ALL_OUT = N_("Alle Einheiten sind schon {done}.")
 NOT_A_STOCK = N_("Nur von Beständen lässt sich mehr als eine Einheit {verb}.")
+# Most units of a stock, far more than any club has; no loan can be larger
+MAX_QUANTITY = 1_000_000
+
 BAD_QUANTITY = N_("Die Menge muss mindestens 1 sein.")
+GONE = N_("Das gibt es nicht mehr.")
 CLOSED = N_("Die Ausleihe ist schon abgeschlossen.")
 # A stock whose units were all written off as lost (#483); refilled by changing its quantity
 EMPTY_STOCK = N_("Der Bestand ist leer. Trag erst wieder eine Menge ein.")
@@ -74,7 +81,16 @@ WRITE_OFF_DENIED = N_("Als verloren ausbuchen darf nur, wer den Bestand bearbeit
 
 
 class LoanError(ValueError):
-    """A loan step that is not possible, with a German message for the form or the API."""
+    """A loan step that is not possible, with a German message for the form or the API.
+
+    :param message: German message.
+    :param field: Field of the form and the API the message belongs to (``issued_on``), ``None``
+        for a message about the whole step.
+    """
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class WriteOffDeniedError(LoanError):
@@ -84,9 +100,13 @@ class WriteOffDeniedError(LoanError):
 class AlreadyLentError(LoanError):
     """The object has an open loan already (API 409)."""
 
+    api_code = "already_lent"
+
 
 class TermsChangedError(LoanError):
     """The loan terms changed after the member read them, the confirmation waits (API 409)."""
+
+    api_code = "terms_changed"
 
 
 TERMS_CHANGED = N_(
@@ -396,6 +416,20 @@ def free_units(db: Session, kind: LoanKind, object_id: uuid.UUID) -> FreeUnits |
     return FreeUnits(stock, issued_quantities(db, kind.key, [object_id]).get(object_id, 0))
 
 
+def member_left(loan: Loan) -> bool:
+    """Tells whether a loan went to a member who is no longer in the group.
+
+    :param loan: The loan.
+    :return: ``True`` for a member recipient without membership; not for somebody whose data were
+        erased (#1152), nothing is said about them any more.
+    """
+    return (
+        loan.recipient_kind == RecipientKind.MEMBER
+        and loan.recipient_membership_id is None
+        and loan.recipient_name != DELETED_PERSON
+    )
+
+
 def is_overdue(loan: Loan, on: date | None = None) -> bool:
     """Tells whether an open loan should have come back already.
 
@@ -406,11 +440,12 @@ def is_overdue(loan: Loan, on: date | None = None) -> bool:
     return loan.returned_on is None and loan.due_on is not None and loan.due_on < (on or today())
 
 
-def _clean(text: str | None, label: str) -> str | None:
+def _clean(text: str | None, label: str, field: str) -> str | None:
     """Trims a text field and checks its length.
 
     :param text: Raw text.
     :param label: German name of the field for the message (marked with ``N_`` by the caller).
+    :param field: Name of the field in the form and the API.
     :return: The trimmed text, ``None`` when empty.
     :raises LoanError: When it is too long.
     """
@@ -419,7 +454,8 @@ def _clean(text: str | None, label: str) -> str | None:
         raise LoanError(
             _("{label} ist zu lang (höchstens {max} Zeichen).").format(
                 label=_(label), max=MAX_NAME_LENGTH
-            )
+            ),
+            field,
         )
     return value or None
 
@@ -434,7 +470,7 @@ def _condition(value: str | None) -> Condition | None:
     try:
         return clean_condition(value)
     except ConditionError as error:
-        raise LoanError(str(error)) from error
+        raise passed_on(LoanError(str(error), "condition"), error) from error
 
 
 def _check_quantity(quantity: int) -> None:
@@ -444,7 +480,7 @@ def _check_quantity(quantity: int) -> None:
     :raises LoanError: When it is below 1.
     """
     if quantity < 1:
-        raise LoanError(_(BAD_QUANTITY))
+        raise LoanError(_(BAD_QUANTITY), "quantity")
 
 
 def resolve_recipient(
@@ -535,6 +571,31 @@ def _record_loan_event(
         )
 
 
+def check_issue_days(
+    issued_on: date | None, due_on: date | None, stored: Loan | None = None
+) -> None:
+    """Checks the days of an issue on their own (#1077, #1183).
+
+    :param issued_on: Day of issue, ``None`` for today.
+    :param due_on: Planned return, which may lie ahead.
+    :param stored: The loan that is being changed, its own days pass.
+    :raises LoanError: With the field, for an issue in the future or a year out of range.
+    """
+    check_days(LoanError, stored, issued_on=issued_on, due_on=due_on)
+    if issued_on is not None and issued_on > today():
+        raise LoanError(_("Die Ausgabe kann nicht in der Zukunft liegen."), "issued_on")
+
+
+def check_return_day(returned_on: date | None) -> None:
+    """Checks that something does not come back on a day that is still to come (#1077).
+
+    :param returned_on: Day of return, ``None`` for today.
+    :raises LoanError: With the field, for a day in the future.
+    """
+    if returned_on is not None and returned_on > today():
+        raise LoanError(_("Die Rückgabe kann nicht in der Zukunft liegen."), "returned_on")
+
+
 def _check_dates(issued_on: date, due_on: date | None) -> None:
     """Checks that a return date does not lie before the day of issue.
 
@@ -543,7 +604,7 @@ def _check_dates(issued_on: date, due_on: date | None) -> None:
     :raises LoanError: When it does.
     """
     if due_on is not None and due_on < issued_on:
-        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."))
+        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."), "due_on")
 
 
 UNKNOWN_MEMBER = N_("Dieses Mitglied gibt es in der Gruppe nicht.")
@@ -571,11 +632,11 @@ def chosen_recipient(
             )
         )
         if member is None:
-            raise LoanError(_(UNKNOWN_MEMBER))
+            raise LoanError(_(UNKNOWN_MEMBER), "membership_id")
         return member.user.display_name[:MAX_NAME_LENGTH], RecipientKind.MEMBER, member.id
-    name = _clean(recipient, N_("Der Name"))
+    name = _clean(recipient, N_("Der Name"), "recipient")
     if name is None:
-        raise LoanError(_("Bitte angeben, wer es bekommt."))
+        raise LoanError(_("Bitte angeben, wer es bekommt."), "recipient")
     recipient_kind, found = resolve_recipient(db, group, name)
     return name, recipient_kind, found
 
@@ -606,13 +667,37 @@ def register_recipient(
     :param group: The lending group; its account holds the records and the module must be on.
     :param person_id: The person, chosen by id.
     :return: Name to store, ``REGISTER`` and the person.
-    :raises LoanError: For a person of another club or while the module is off (one neutral
-        message for both).
+    :raises LoanError: For a person of another club, one whose data were erased or while the module
+        is off (one neutral message for all).
     """
     person = db.get(RegisterPerson, person_id) if REGISTER_MODULE in group.enabled_modules else None
-    if person is None or person.account_id != group.account_id:
-        raise LoanError(_(UNKNOWN_REGISTER_PERSON))
+    if person is None or person.account_id != group.account_id or person.erased_on is not None:
+        raise LoanError(_(UNKNOWN_REGISTER_PERSON), "register_person_id")
     return _register_name(person), RecipientKind.REGISTER, person.id
+
+
+# What the database says when the recipient of a new loan is gone
+GONE_RECIPIENTS = {
+    "fk_loans_recipient_membership_id_memberships": UNKNOWN_MEMBER,
+    "fk_loans_recipient_register_person_id_register_people": UNKNOWN_REGISTER_PERSON,
+}
+
+
+def _refused_loan(error: IntegrityError, kind: LoanKind, recipient_field: str) -> LoanError | None:
+    """Tells why the database did not take a new loan.
+
+    Object and recipient were fine when the request looked; somebody else was a moment faster.
+
+    :param error: The error of the database.
+    :param kind: Kind of the object.
+    :param recipient_field: Name of the field that chose the recipient.
+    :return: The error for the user, ``None`` when it is none a user can cause.
+    """
+    broken = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+    if broken == "uq_loans_open_object":
+        return AlreadyLentError(_(ALREADY_LENT).format(done=kind.done))
+    gone = GONE_RECIPIENTS.get(broken or "")
+    return LoanError(_(gone), recipient_field) if gone is not None else None
 
 
 def register_match(db: Session, group: Group, name: str) -> uuid.UUID | None:
@@ -632,11 +717,42 @@ def register_match(db: Session, group: Group, name: str) -> uuid.UUID | None:
     found = db.scalars(
         select(RegisterPerson.id)
         .where(
-            RegisterPerson.account_id == group.account_id, full == " ".join(name.lower().split())
+            RegisterPerson.account_id == group.account_id,
+            RegisterPerson.erased_on.is_(None),
+            full == " ".join(name.lower().split()),
         )
         .limit(2)
     ).all()
     return found[0] if len(found) == 1 else None
+
+
+def _erased(db: Session, person_id: uuid.UUID) -> bool:
+    """Tells whether the data of a person of the member records are gone by now.
+
+    :param db: Database session; asks the database, not an object loaded before.
+    :param person_id: The person.
+    :return: ``True`` once they were erased.
+    """
+    return (
+        db.scalar(select(RegisterPerson.erased_on).where(RegisterPerson.id == person_id))
+        is not None
+    )
+
+
+def _require_issuable(
+    db: Session, kind: LoanKind, group_id: uuid.UUID, object_id: uuid.UUID
+) -> None:
+    """Refuses to issue an object the module does not give out right now.
+
+    :param db: Database session.
+    :param kind: Kind of the object.
+    :param group_id: The issuing group.
+    :param object_id: Its id.
+    :raises LoanError: With the reason of the module (``LoanKind.check``).
+    """
+    refused = kind.check(db, group_id, object_id) if kind.check is not None else None
+    if refused:
+        raise coded(LoanError(refused), "conflict")
 
 
 def issue_loan(
@@ -668,7 +784,7 @@ def issue_loan(
     :param register_person_id: A person of the member records who gets it (#721), e.g. a child
         without login; without a member or id a typed name that exactly one person has is taken.
     :param contact: How to reach a recipient without account.
-    :param issued_on: Day of issue, today by default.
+    :param issued_on: Day of issue, today by default and never later.
     :param due_on: Planned return, optional.
     :param condition: State at issue, key or German label of a condition (``tutti.conditions``).
     :param note: Free text, e.g. which parts are missing.
@@ -677,7 +793,8 @@ def issue_loan(
         project) covers the period; only for users who may override it (``reservations``).
     :return: The new loan.
     :raises LoanError: Without recipient, for a membership of another group, with wrong dates,
-        an unknown condition, when the kind refuses the object (``LoanKind.check``) or for a
+        an unknown condition, when the kind refuses the object (``LoanKind.check``), when it was
+        deleted in the meantime (``LoanKind.lock``), when the recipient was (#1259) or for a
         quantity below 1, above 1 for a single object or above the free units of a stock.
     :raises AlreadyLentError: When the object is lent already, a stock when no unit is free.
     :raises ReservedError: When a reservation covers the period (``reservations.check_issue``),
@@ -689,7 +806,7 @@ def issue_loan(
     register_id: uuid.UUID | None = None
     if register_person_id is not None:
         if not ctx.can(REGISTER_READ):
-            raise LoanError(_(UNKNOWN_REGISTER_PERSON))
+            raise LoanError(_(UNKNOWN_REGISTER_PERSON), "register_person_id")
         name, recipient_kind, register_id = register_recipient(db, ctx.group, register_person_id)
         member_id = None
     else:
@@ -699,32 +816,38 @@ def issue_loan(
             if register_id is not None:
                 recipient_kind = RecipientKind.REGISTER
     condition_out = _condition(condition)
-    refused = kind.check(db, ctx.group.id, object_id) if kind.check is not None else None
-    if refused:
-        raise LoanError(refused)
+    _require_issuable(db, kind, ctx.group.id, object_id)
     issued = issued_on or today()
+    check_issue_days(issued, due_on)
     _check_dates(issued, due_on)
     _check_quantity(quantity)
     # Locks the row of a stock, so a second issue at once waits and then counts this loan too
     stock = stock_of(db, kind, object_id, lock=True)
+    if kind.stocks is not None:
+        # Asked again under the lock: the object may have been deleted or retired while this
+        # request waited, and nothing else would stop a loan of something that is gone (#1073)
+        _require_issuable(db, kind, ctx.group.id, object_id)
+    if kind.lock is not None and not kind.lock(db, object_id):
+        raise coded(LoanError(_(GONE)), "conflict")
     out = issued_quantities(db, kind.key, [object_id]).get(object_id, 0)
     free: int | None = None
     if stock is None:
         if quantity != 1:
-            raise LoanError(_(NOT_A_STOCK).format(verb=kind.verb))
+            raise LoanError(_(NOT_A_STOCK).format(verb=kind.verb), "quantity")
         if out:
             raise AlreadyLentError(_(ALREADY_LENT).format(done=kind.done))
     else:
         free = stock.quantity - out
         if stock.quantity == 0:
-            raise LoanError(_(EMPTY_STOCK))
+            raise coded(LoanError(_(EMPTY_STOCK)), "conflict")
         if free <= 0:
             raise AlreadyLentError(_(ALL_OUT).format(done=kind.done))
         if quantity > free:
             raise LoanError(
                 _("Es sind nur noch {free} {unit} frei.").format(
                     free=free, unit=shown_unit(stock.unit)
-                )
+                ),
+                "quantity",
             )
     # A reservation of a project (#453) keeps the object for its period; checked after the lock
     overridden = check_issue(
@@ -747,7 +870,7 @@ def issue_loan(
         recipient_membership_id=member_id,
         recipient_register_person_id=register_id,
         recipient_name=name,
-        recipient_contact=_clean(contact, N_("Der Kontakt"))
+        recipient_contact=_clean(contact, N_("Der Kontakt"), "contact")
         if recipient_kind == RecipientKind.TEXT
         else None,
         issued_on=issued,
@@ -758,6 +881,9 @@ def issue_loan(
         quantity=quantity,
         stock=stock is not None,
     )
+    # What names the recipient in the request, for a refusal
+    chosen_by = {"register_person_id": register_person_id, "membership_id": membership_id}
+    by_id = next((name for name, value in chosen_by.items() if value is not None), "recipient")
     # Write what is pending first, so only the new loan runs inside the savepoint; begin_nested
     # flushes on entry, an object added before it would fail outside the savepoint
     db.flush()
@@ -765,9 +891,15 @@ def issue_loan(
         with db.begin_nested():
             db.add(loan)
             db.flush()
+            if register_id is not None and _erased(db, register_id):
+                # Erased while this request waited for the group; the savepoint takes the loan back
+                raise LoanError(_(UNKNOWN_REGISTER_PERSON), by_id)
     except IntegrityError as error:
-        # Someone else lent it in the meantime; the partial unique index caught it
-        raise AlreadyLentError(_(ALREADY_LENT).format(done=kind.done)) from error
+        # Someone else lent it in the meantime, or the recipient is gone
+        refused = _refused_loan(error, kind, by_id)
+        if refused is None:
+            raise
+        raise refused from error
     data = {**_loan_data(loan), "issued_on": issued, "condition": loan.condition_out}
     if overridden:
         # The history shows that a reservation was set aside on purpose, and which
@@ -891,11 +1023,13 @@ def extend_loan(
     :param note: Why, optional.
     :param override_reservation: Extend into a reservation anyway, like issuing despite it.
     :return: The loan.
-    :raises LoanError: When it is returned already or the date lies before the issue;
+    :raises LoanError: When it is returned already, the date lies before the issue or its year
+        is out of range;
         ``ReservedError`` when the new period reaches into a reservation not overridden.
     """
     if loan.returned_on is not None:
-        raise LoanError(_(CLOSED))
+        raise coded(LoanError(_(CLOSED)), "already_done")
+    check_issue_days(None, due_on, loan)
     _check_dates(loan.issued_on, due_on)
     before = loan.due_on
     overridden = _check_extension(db, ctx, loan, due_on, override_reservation)
@@ -914,6 +1048,9 @@ def _check_extension(
     db: Session, ctx: GroupContext, loan: Loan, due_on: date | None, override: bool
 ) -> list:
     """Checks a new planned return against reservations of projects (#453).
+
+    Only the days added count: a reservation within the old period was settled when the loan was
+    issued, and one that is over no longer needs the object (#1077).
 
     :param db: Database session.
     :param ctx: Group context of the request.
@@ -935,6 +1072,9 @@ def _check_extension(
     )
     if kind is None:
         return []
+    from_day = max(loan.due_on + timedelta(days=1), today())
+    if due_on is not None and due_on < from_day:
+        return []
     free: int | None = None
     if loan.stock:
         stock = stock_of(db, kind, loan.object_id, lock=True)
@@ -947,7 +1087,7 @@ def _check_extension(
         ctx,
         kind,
         loan.object_id,
-        issued_on=loan.issued_on,
+        issued_on=from_day,
         due_on=due_on,
         quantity=loan.quantity,
         free=free,
@@ -972,7 +1112,9 @@ def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
         return loan, 0
     _check_quantity(quantity)
     if quantity > loan.quantity:
-        raise LoanError(_("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity))
+        raise LoanError(
+            _("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity), "quantity"
+        )
     part = Loan(
         id=uuid.uuid4(),
         group_id=loan.group_id,
@@ -995,6 +1137,40 @@ def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
     )
     loan.quantity -= quantity
     return part, loan.quantity
+
+
+def lock_returning(
+    db: Session,
+    ctx: GroupContext,
+    kind: LoanKind,
+    loans: Collection[Loan],
+    *,
+    with_companions: bool = False,
+) -> None:
+    """Locks the loans of a return in one go and by id, before it locks a group (#1259).
+
+    Taking one back locks the group of its object, so the next loan would come too late
+    (``tutti.change_seq``). Read the loans again afterwards, one may be back by then.
+
+    :param db: Database session that has locked none of them yet.
+    :param ctx: Group context of the lending group.
+    :param kind: Kind of the loans.
+    :param loans: The loans, read without a lock.
+    :param with_companions: Also the open loans of what went out with them, whoever has it:
+        ``return_companions`` picks those of the same recipient.
+    """
+    ids = {loan.id for loan in loans}
+    companions: set[uuid.UUID] = set()
+    if with_companions:
+        for loan in loans:
+            companions |= set(companions_of(db, ctx, kind, loan.object_id))
+    lent = select(Loan.id).where(
+        Loan.group_id == ctx.group.id,
+        Loan.kind == kind.key,
+        Loan.object_id.in_(companions),
+        Loan.returned_on.is_(None),
+    )
+    lock_groups_needed(db, set, lambda: ids | set(db.scalars(lent)) if companions else ids)
 
 
 def _close(loan: Loan, ctx: GroupContext, back: date, note: str) -> None:
@@ -1026,20 +1202,22 @@ def return_loan(
     :param db: Database session, the caller commits.
     :param ctx: Group context of the request.
     :param loan: An open loan of the group.
-    :param returned_on: Day of return, today by default.
+    :param returned_on: Day of return, today by default and never later.
     :param condition: State at return, key or German label of a condition (``tutti.conditions``).
     :param note: Free text, appended to the note of the loan.
     :param quantity: Units that come back, ``None`` for all; fewer split the loan, the rest
         stays open (``_part_to_close``).
     :return: The returned loan: the loan itself, after a partial return the new closed part.
-    :raises LoanError: When it is returned already, the day lies before the issue, the
-        quantity does not fit or the condition is unknown.
+    :raises LoanError: When it is returned already, the day lies before the issue or in the
+        future, the quantity does not fit or the condition is unknown.
     """
     if loan.returned_on is not None:
-        raise LoanError(_(CLOSED))
+        raise coded(LoanError(_(CLOSED)), "already_done")
     back = returned_on or today()
-    if back < loan.issued_on:
-        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."))
+    check_return_day(back)
+    # An issue day in the future was possible once; such a loan still comes back today
+    if back < min(loan.issued_on, today()):
+        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."), "returned_on")
     condition_in = _condition(condition)
     closed, remaining = _part_to_close(loan, quantity)
     text = (note or "").strip()
@@ -1082,7 +1260,7 @@ def write_off_loan(
         (``may_write_off``), the quantity does not fit or the module refuses to lower the stock.
     """
     if loan.returned_on is not None:
-        raise LoanError(_(CLOSED))
+        raise coded(LoanError(_(CLOSED)), "already_done")
     if not loan.stock or kind.write_off is None or loan.kind != kind.key:
         raise LoanError(_("Nur Bestände lassen sich als verloren ausbuchen."))
     if not may_write_off(db, ctx, kind, loan):
@@ -1090,12 +1268,17 @@ def write_off_loan(
     lost = loan.quantity if quantity is None else quantity
     _check_quantity(lost)
     if lost > loan.quantity:
-        raise LoanError(_("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity))
+        raise LoanError(
+            _("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity), "quantity"
+        )
     try:
         # First, so a refusal leaves the loan as it was
         kind.write_off(db, loan.object_id, lost)
     except ValueError as error:
-        raise LoanError(str(error)) from error
+        # An object that was deleted meanwhile is not about the units sent
+        gone = kind.owner_of is not None and kind.owner_of(db, loan.object_id) is None
+        refused = LoanError(str(error), None if gone else "quantity")
+        raise passed_on(refused, error) from error
     closed, remaining = _part_to_close(loan, lost)
     text = (note or "").strip()
     day = today()
@@ -1300,6 +1483,8 @@ def issue_companions(
                     kind,
                     object_id,
                     recipient=loan.recipient_name,
+                    # Two members may share a name, the name alone does not find the chosen one
+                    membership_id=loan.recipient_membership_id,
                     register_person_id=loan.recipient_register_person_id,
                     contact=loan.recipient_contact,
                     issued_on=loan.issued_on,
@@ -1352,7 +1537,7 @@ def companion_loans(
 def return_companions(db: Session, ctx: GroupContext, kind: LoanKind, loan: Loan) -> list[Loan]:
     """Takes back the companions that went to the recipient of a loan just returned.
 
-    :param db: Database session, the caller commits.
+    :param db: Database session with their loans locked (``lock_returning``), the caller commits.
     :param ctx: Group context of the lending group.
     :param kind: Kind of the object.
     :param loan: The returned loan of the main object; its day of return applies to all.
@@ -1361,7 +1546,7 @@ def return_companions(db: Session, ctx: GroupContext, kind: LoanKind, loan: Loan
     returned: list[Loan] = []
     for companion, _target in companion_loans(db, ctx, kind, loan, lock=True):
         # A companion that went out after the return day cannot come back on it; it stays out
-        if companion.issued_on <= (loan.returned_on or today()):
+        if min(companion.issued_on, today()) <= (loan.returned_on or today()):
             returned.append(return_loan(db, ctx, companion, returned_on=loan.returned_on))
     return returned
 
@@ -1454,9 +1639,7 @@ def group_loans(
             kind=kinds[loan.kind],
             target=targets.get(loan.kind, {}).get(loan.object_id),
             overdue=is_overdue(loan),
-            member_left=(
-                loan.recipient_kind == RecipientKind.MEMBER and loan.recipient_membership_id is None
-            ),
+            member_left=member_left(loan),
         )
         for loan in loans
     ]
@@ -1713,7 +1896,7 @@ def recipient_suggestions(
         # People of the member records, also those without a login (#721)
         name = func.trim(func.concat(RegisterPerson.first_name, " ", RegisterPerson.last_name))
         register = select(name.label("value"), func.count().label("count")).where(
-            RegisterPerson.account_id == group.account_id
+            RegisterPerson.account_id == group.account_id, RegisterPerson.erased_on.is_(None)
         )
         if pattern:
             register = register.where(name.icontains(pattern, autoescape=True))
@@ -1727,6 +1910,40 @@ def recipient_suggestions(
     return [Suggestion(value, count) for value, count in found.items()]
 
 
+def _people_of_members(
+    connection: Connection, kind: str, object_id: uuid.UUID
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Finds the people of the card index behind the loans of an object to members.
+
+    :param connection: Connection of the transaction.
+    :param kind: Kind of the object.
+    :param object_id: Its id.
+    :return: The person by the id of the loan; loans to somebody the card index does not know as
+        the owner of the login are left out.
+    """
+    of_login = (
+        select(RegisterPerson.id)
+        .join(Membership, Membership.user_id == RegisterPerson.user_id)
+        .join(Group, Group.id == Membership.group_id)
+        .where(
+            Membership.id == Loan.recipient_membership_id,
+            RegisterPerson.account_id == Group.account_id,
+        )
+        .correlate(Loan)
+        .scalar_subquery()
+    )
+    person = func.coalesce(Loan.recipient_register_person_id, of_login)
+    rows = connection.execute(
+        select(Loan.id, person).where(
+            Loan.kind == kind,
+            Loan.object_id == object_id,
+            Loan.recipient_kind == RecipientKind.MEMBER,
+            person.is_not(None),
+        )
+    )
+    return {loan_id: person_id for loan_id, person_id in rows}
+
+
 def forget_object(connection: Connection, kind: str, object_id: uuid.UUID) -> None:
     """Removes the loans of a deleted object and the names of its free-text recipients.
 
@@ -1737,7 +1954,8 @@ def forget_object(connection: Connection, kind: str, object_id: uuid.UUID) -> No
     :param kind: Kind of the object.
     :param object_id: Its id.
     """
-    anonymise_recipients(connection, kind, object_id)
+    note_recipient(connection, kind, object_id, _people_of_members(connection, kind, object_id))
+    anonymise_recipients(connection, kind, [object_id])
     connection.execute(
         delete(Loan.__table__).where(
             Loan.__table__.c.kind == kind, Loan.__table__.c.object_id == object_id
@@ -1745,25 +1963,30 @@ def forget_object(connection: Connection, kind: str, object_id: uuid.UUID) -> No
     )
 
 
-def anonymise_object(connection: Connection, kind: str, object_id: uuid.UUID) -> None:
-    """Removes names, contacts and notes of free-text recipients of a retired object.
+def anonymise_objects(connection: Connection, kind: str, object_ids: Collection[uuid.UUID]) -> None:
+    """Removes names, contacts and notes of free-text recipients of retired objects.
 
     Loans and history alike; the condition stays, it describes the object.
 
     :param connection: Connection of the transaction.
-    :param kind: Kind of the object.
-    :param object_id: Its id.
+    :param kind: Kind of the objects.
+    :param object_ids: Their ids.
     """
-    anonymise_recipients(connection, kind, object_id)
+    anonymise_recipients(connection, kind, object_ids)
     table = Loan.__table__
     connection.execute(
         update(table)
         .where(
             table.c.kind == kind,
-            table.c.object_id == object_id,
+            table.c.object_id.in_(list(object_ids)),
             table.c.recipient_kind.in_((RecipientKind.TEXT.value, RecipientKind.REGISTER.value)),
         )
-        .values(recipient_name=ANONYMOUS, recipient_contact=None, note=None)
+        .values(
+            recipient_name=ANONYMOUS,
+            recipient_contact=None,
+            recipient_register_person_id=None,
+            note=None,
+        )
     )
 
 

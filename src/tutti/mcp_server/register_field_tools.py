@@ -14,20 +14,21 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 """
 
 import uuid
+from functools import partial
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
-from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan, refuse
+from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.register_common import PEOPLE, find_person_id
 from tutti.mcp_server.register_tools import me_path
 from tutti.modules.mitglieder.fields_api import FieldIn, FieldPatch
 
 BASE = "/register"
 FIELDS = f"{BASE}/fields"
-PEOPLE = f"{BASE}/people"
 ME = f"{BASE}/me"
 FieldArg = Annotated[
     str, Field(description="UUID of the field, or its name as list_register_fields shows it")
@@ -68,37 +69,14 @@ def register_register_field_tools(server: MCPServer, call: CallApi) -> None:
         """
         return await call(ctx, group, "GET", FIELDS)
 
-    async def person_id(ctx: Context, group: str | None, wanted: str) -> str:
-        """Finds a person by UUID, member number or name through the people list.
-
-        :param ctx: Context of the tool call.
-        :param group: Slug or ``None``.
-        :param wanted: UUID, exact member number or exact name.
-        :return: The id of the person.
-        :raises ToolError: 404 for nobody, 409 for several.
-        """
-        text = wanted.strip()
-        if is_uuid(text):
-            return str(uuid.UUID(text))
-        page = await call(ctx, group, "GET", PEOPLE, {"q": text, "per_page": 10})
-        found = [
-            r
-            for r in page["people"]
-            if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
-        ]
-        if not found:
-            raise not_found(f"Die Person „{wanted}“")
-        if len(found) > 1:
-            raise refuse(409, f"„{wanted}“ passt auf mehrere Personen, gib die UUID an.")
-        return found[0]["id"]
+    person_id = partial(find_person_id, call)
 
     @server.tool(annotations=READ)
     async def list_register_fields(ctx: Context, group: GroupArg = None) -> Any:
         """List the custom fields of the member records (needs mitglieder.lesen): name, kind
         (text, number, date, bool, choice), the options of a choice field, visibility and
         how many people have a value. Fields with the visibility "bearbeiten" are only listed for
-        holders of mitglieder.bearbeiten or mitglieder.einrichten. The fields belong to the
-        club."""
+        holders of mitglieder.bearbeiten. The fields belong to the club."""
         rows = await fields_of(ctx, group)
         return {"count": len(rows), "fields": rows}
 
@@ -111,7 +89,7 @@ def register_register_field_tools(server: MCPServer, call: CallApi) -> None:
         values to everybody who reads the card index, "bearbeiten" only to who edits members. The
         kind cannot be changed later. 409 for a name that exists. With dry_run=true (default) it
         only shows what would be created."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             same = [
                 f["name"] for f in await fields_of(ctx, group) if fold(f["name"]) == fold(data.name)
@@ -132,7 +110,7 @@ def register_register_field_tools(server: MCPServer, call: CallApi) -> None:
         that values still use cannot be removed (409). With dry_run=true (default) it only names
         the field and the change."""
         found = resolve(await fields_of(ctx, group), field)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(field={k: found[k] for k in ("id", "name", "kind")}, would_change=body)
         return done(field=await call(ctx, group, "PATCH", f"{FIELDS}/{found['id']}", body=body))

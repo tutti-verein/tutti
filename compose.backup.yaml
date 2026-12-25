@@ -12,7 +12,7 @@
 # Settings of WAL-G, shared by every service that talks to the storage. The secret key comes from
 # .env.local, never from .env.
 x-walg-environment: &walg-environment
-  # Bucket and path of this database, e.g. s3://backups/tutti-pg18. A new major of Postgres gets
+  # Bucket and path of this database, e.g. s3://backups/tutti-pg19. A new major of Postgres gets
   # a new path (see docs/sicherung-und-updates.md)
   WALG_S3_PREFIX: ${WALG_S3_PREFIX:?WALG_S3_PREFIX must be set}
   # Address of a self-hosted store (MinIO, Garage); empty uses AWS
@@ -135,7 +135,7 @@ services:
   restore-check-db:
     <<: *walg-limits
     # Same image as db, so the restored files fit the server
-    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-19-alpine}
     profiles: ["restore-check"]
     restart: "no"
     # The database user of the image, as in walg-backup
@@ -166,8 +166,9 @@ services:
     networks:
       - tutti
 
-  # Restore check, part 2: "start.sh check" counts accounts, groups, users, score sets and items
-  # in the restored database and exits with 0 (fine), 1 (empty or broken) or 2 (unreachable):
+  # Restore check, part 2: "start.sh check" counts the main tables of the restored database, tries
+  # to read the encrypted bank details and exits with 0 (fine), 1 (empty, broken or the wrong
+  # DATA_ENCRYPTION_KEY) or 2 (unreachable):
   # docker compose ... --profile restore-check run --rm restore-check; afterwards
   # docker compose ... --profile restore-check down restore-check-db
   restore-check:
@@ -181,6 +182,9 @@ services:
     environment:
       TZ: ${TZ}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@restore-check-db:5432/${POSTGRES_DB}
+      # The keys of the app, to see whether they open the bank details in the backup
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      DATA_ENCRYPTION_KEY_PREVIOUS: ${DATA_ENCRYPTION_KEY_PREVIOUS:-}
     # A one-off command; the healthcheck of the image asks the web server on port 8000
     healthcheck:
       disable: true

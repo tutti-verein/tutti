@@ -1,0 +1,197 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# An audit of the books (#704; audit_page in audit_routes.py): how far it is, what the checks of the period found, money
+   accounts beside the bank, counts, samples, questions and objections. Receives ``audit``, ``label``, ``path``, ``check``
+   (audit_view.PeriodCheck, None once it is closed: the figures are in the report), ``lines`` (audit_texts.CheckLine),
+   ``figures`` (audit_view.MarkFigures), ``talked`` (marks), ``notes_of``, ``sample_text``, ``advice_text``, ``advice``,
+   ``states``, ``note_kinds``, ``is_auditor``, ``can_delete``, ``orphaned``
+   (none of its auditors can go on), ``suggested_size``, ``max_sample``, ``max_findings``,
+   ``base`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Kassenprüfung %(period)s", period=label) %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_entry_macros.html" import title, file_icon with context %}
+{% from "buchhaltung/_audit_macros.html" import mark_badges, talk with context %}
+{% set icons = {"ok": "bi-check-circle-fill text-success", "info": "bi-info-circle", "warn": "bi-exclamation-circle text-warning-emphasis", "danger": "bi-exclamation-triangle-fill text-danger"} %}
+{% set asked = figures.marks.get("question", 0) %}
+{% set answered = figures.marks.get("answered", 0) %}
+{% set objected = figures.marks.get("finding", 0) %}
+{% macro figure(show, value, text) %}<li><a class="nw-figure" href="{{ path }}/entries?show={{ show }}"><span class="nw-figure-value">{{ value }}</span><span class="nw-figure-label">{{ text }}</span></a></li>{% endmacro %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/audit">{{ _("Kassenprüfung") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ label }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kassenprüfung %(period)s", period=label) }}</h1>
+    <p>{{ audit.auditor_names|join(", ") }}</p>
+    <span class="nw-list-badges nw-list-badges-below">{% if audit.closed_at %}<span class="nw-badge nw-badge-ok">{{ _("abgeschlossen") }}</span>{% else %}<span class="nw-badge nw-badge-accent">{{ _("läuft") }}</span>{% endif %}</span>
+  </div>
+  <div class="nw-actions">
+    {% if can_delete %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#audit-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ path }}/receipts"><i class="bi bi-file-earmark-zip" aria-hidden="true"></i> {{ _("Belege als ZIP") }}</a>
+    <a class="btn {{ 'btn-primary' if audit.closed_at else 'btn-outline-secondary' }}" href="{{ path }}/report"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ pgettext("accounting", "Prüfbericht") if audit.closed_at else _("Vorschau des Berichts") }}</a>
+    {% if is_auditor %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#audit-close"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ pgettext("accounting", "Abschließen") }}</button>{% endif %}
+  </div>
+</div>
+
+{% if audit.closed_at %}
+<div class="alert alert-{{ 'success' if audit.advice.value == 'discharge' else 'warning' }}" role="status">
+  <p class="fw-semibold mb-1">{{ advice_text(audit.advice) }}</p>
+  <p class="mb-0">{{ _("Abgeschlossen am %(day)s. Niemand kann diese Kassenprüfung mehr ändern, die Zahlen von diesem Tag stehen im Prüfbericht.", day=audit.closed_at|datetime_de) }}</p>
+</div>
+{% endif %}
+
+{% if orphaned %}<div class="alert alert-warning" role="status">{{ _("Niemand der eingetragenen Kassenprüfer kann noch prüfen, etwa nach einem Wechsel der Rolle.") }}{% if can_delete %} {{ _("Lösch diese Kassenprüfung und leg eine neue an.") }}{% endif %}</div>{% endif %}
+
+<ul class="nw-figures">
+  {{ figure("all", figures.checked, _("Geprüfte Buchungen")) }}
+  {{ figure("to_check", figures.to_check, _("Noch zu prüfen")) }}
+  {{ figure("questions", asked + answered, _("Mit Rückfrage")) }}
+  {{ figure("findings", objected, _("Beanstandet")) }}
+</ul>
+<p class="mt-2"><a href="{{ path }}/entries">{{ _("Alle Buchungen des Zeitraums") }}</a> · {{ audit.starts_on|date_de }} – {{ audit.ends_on|date_de }}{% if figures.checked and figures.checked_amount is not none %} · {{ _("geprüfter Umsatz %(amount)s", amount=figures.checked_amount|money_grouped) }}{% endif %}</p>
+
+{% if audit.samples or is_auditor %}
+<section class="nw-section" aria-labelledby="samples-heading">
+  <h2 id="samples-heading">{{ _("Stichproben") }}</h2>
+  {% if audit.samples %}
+  <ul class="nw-list">
+    {% for sample in audit.samples %}
+    <li class="nw-row"><i class="bi bi-{{ 'shuffle' if sample.kind.value == 'random' else 'cash-stack' }}" aria-hidden="true"></i><span class="nw-grow">{{ sample_text(sample) }}<small class="d-block nw-muted">{{ sample.created_at|datetime_de }}</small></span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if is_auditor %}
+  <div class="row g-3{% if audit.samples %} mt-0{% endif %}">
+    <div class="col-12 col-lg-6">
+      <form method="post" action="{{ path }}/samples" class="nw-card nw-inline h-100">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="kind" value="random">
+        <div class="nw-grow">
+          <label class="form-label" for="sample-size">{{ _("Zufällige Buchungen, Anzahl") }}</label>
+          <input class="form-control" id="sample-size" type="number" name="size" min="1" max="{{ max_sample }}" value="{{ suggested_size }}" inputmode="numeric" required>
+        </div>
+        <button type="submit" class="btn btn-outline-secondary align-self-end">{{ _("Ziehen") }}</button>
+      </form>
+    </div>
+    <div class="col-12 col-lg-6">
+      <form method="post" action="{{ path }}/samples" class="nw-card nw-inline h-100">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="kind" value="amount">
+        <div class="nw-grow">
+          <label class="form-label" for="sample-amount">{{ _("Alle Buchungen ab einem Betrag in €") }}</label>
+          <input class="form-control" id="sample-amount" name="min_amount" inputmode="decimal" maxlength="20" autocomplete="off" required>
+        </div>
+        <button type="submit" class="btn btn-outline-secondary align-self-end">{{ _("Ziehen") }}</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if talked %}
+<section class="nw-section" aria-labelledby="talked-heading">
+  <h2 id="talked-heading">{{ _("Rückfragen und Beanstandungen") }}</h2>
+  <ul class="nw-list">
+    {% for mark in talked %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <a class="fw-semibold" href="{{ base }}/entries/{{ mark.entry_id }}#audit">{{ mark.entry.display_number }} · {{ title(mark.entry) }}</a>
+        <span class="nw-list-badges nw-list-badges-below">{{ mark_badges(mark, not audit.closed_at and mark.entry_id in figures.stale, states) }}</span>
+        {{ talk(notes_of(mark), note_kinds) }}
+      </div>
+      <span class="nw-num nw-amount">{{ mark.entry.amount|money_grouped }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if audit.findings %}
+<section class="nw-section" aria-labelledby="findings-heading">
+  <h2 id="findings-heading">{{ _("Feststellungen") }}</h2>
+  <p class="nw-audit-text">{{ audit.findings }}</p>
+</section>
+{% endif %}
+
+{% if check %}
+<section class="nw-section" aria-labelledby="books-heading">
+  <h2 id="books-heading">{{ _("Stand der Bücher") }}</h2>
+  <ul class="nw-list">
+    {% for line in lines %}
+    {% set link = path ~ "/entries?show=" ~ line.show.value if line.show else base ~ line.page if line.page else "" %}
+    <li{% if not link %} class="nw-row"{% endif %}>
+      {% if link %}<a href="{{ link }}">{% endif %}
+      <i class="bi {{ icons[line.tone.value] }}" aria-hidden="true"></i>
+      <span class="nw-grow"><strong>{{ line.title }}</strong><small class="d-block nw-muted">{{ line.text }}</small></span>
+      {% if link %}<i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="nw-section" aria-labelledby="money-heading">
+  <h2 id="money-heading">{{ _("Geldkonten am %(day)s", day=audit.ends_on|date_de) }}</h2>
+  <ul class="nw-list">
+    {% for row in check.money %}
+    <li class="nw-row">
+      <i class="bi bi-{{ labels.MONEY_ICONS[row.money.kind] }}" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <a class="fw-semibold" href="{{ base }}/money-accounts/{{ row.money.id }}?year={{ audit.fiscal_year_id }}">{{ row.money.name }}</a>
+        {% if row.check and row.check.balance_on %}
+        <small class="d-block nw-muted">{{ _("Kontoauszug vom %(day)s: %(amount)s", day=row.check.balance_on|date_de, amount=row.check.balance|money_grouped) }}</small>
+        {% if row.check.difference %}<small class="d-block"><span class="nw-badge nw-badge-warn">{{ _("Unterschied %(amount)s", amount=row.check.difference|money_grouped) }}</span></small>{% else %}<small class="d-block"><span class="nw-badge nw-badge-ok">{{ _("Bücher und Auszug stimmen überein") }}</span></small>{% endif %}
+        {% elif row.unproven %}
+        <small class="d-block nw-muted">{{ _("Kein Kontoauszug mit Saldo eingelesen, bitte auf Papier vergleichen.") }}</small>
+        {% endif %}
+      </span>
+      <span class="nw-num nw-amount">{{ row.balance|money_grouped }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+{% if check.counts %}
+<section class="nw-section" aria-labelledby="counts-heading">
+  <h2 id="counts-heading">{{ _("Zählprotokolle der Festkassen") }}</h2>
+  <ul class="nw-list">
+    {% for row in check.counts %}
+    <li>
+      <a href="{{ base }}/documents/{{ row.document.id }}">
+        {{ file_icon(row.document) }}
+        <span class="nw-grow"><strong>{{ row.document.filename }}</strong><small>{% if row.document.document_date %}{{ row.document.document_date|date_de }}{% endif %}{% if row.entries %} · {{ row.entries|map(attribute="display_number")|select|join(", ") }}{% endif %}</small></span>
+        {% if not row.entries %}<span class="nw-badge nw-badge-warn">{{ _("ohne Buchung") }}</span>{% endif %}
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+
+{% if is_auditor %}
+{% call dialog("audit-close", _("Kassenprüfung abschließen"), pgettext("accounting", "Abschließen"), action=path ~ "/close") %}
+<input type="hidden" name="version" value="{{ figures.notes }}">
+{% if figures.to_check %}<p><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ ngettext("%(num)s gezogene Buchung ist noch nicht geprüft. Der Bericht nennt das.", "%(num)s gezogene Buchungen sind noch nicht geprüft. Der Bericht nennt das.", figures.to_check) }}</p>{% endif %}
+{% if asked %}<p><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Rückfrage ist noch offen. Der Bericht nennt sie.", "%(num)s Rückfragen sind noch offen. Der Bericht nennt sie.", asked) }}</p>{% endif %}
+{% if not check.locked %}<p><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("Der Zeitraum ist nicht ganz festgeschrieben. Danach ließen sich Buchungen noch ändern, besser schreibt der Kassier vorher fest.") }}</p>{% endif %}
+<fieldset class="mb-3">
+  <legend class="form-label fs-6">{{ _("Was empfehlt ihr der Mitgliederversammlung?") }}</legend>
+  {% for value, name in advice.items() %}
+  <div class="form-check">
+    <input class="form-check-input" type="radio" name="advice" id="advice-{{ value.value }}" value="{{ value.value }}" required>
+    <label class="form-check-label" for="advice-{{ value.value }}">{{ name }}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+<label class="form-label" for="audit-findings">{{ _("Feststellungen") }}</label>
+<textarea class="form-control" id="audit-findings" name="findings" rows="5" maxlength="{{ max_findings }}" aria-describedby="audit-findings-help"></textarea>
+<div class="form-text" id="audit-findings-help">{{ _("Steht so im Bericht. Rückfragen und Beanstandungen zu einzelnen Buchungen kommen von selbst dazu.") }}</div>
+<p class="mt-3 mb-0"><strong>{{ _("Das lässt sich nicht rückgängig machen.") }}</strong> {{ _("Tutti erstellt den Prüfbericht als PDF mit Platz für die Unterschriften, danach ist die Prüfung unveränderbar. Eine neue kann jederzeit angelegt werden.") }}</p>
+{% endcall %}
+{% endif %}
+{% if can_delete %}
+{% call dialog("audit-delete", _("Kassenprüfung löschen"), _("Löschen"), action=path ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("Diese Kassenprüfung mit allen Stichproben, Rückfragen und Vermerken wirklich löschen?") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

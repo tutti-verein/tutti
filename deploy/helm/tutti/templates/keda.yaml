@@ -1,6 +1,6 @@
 {{- /*
 SPDX-License-Identifier: AGPL-3.0-or-later
-Optional KEDA ScaledObject: scales the worker by the number of waiting import jobs. The count
+Optional KEDA ScaledObject: scales the worker by the number of waiting jobs. The count
 comes straight from the database (source postgresql, with a TriggerAuthentication that reads the
 connection string from the Secret) or from Prometheus (source prometheus), where every web
 instance reports the same count, so the query takes max() and not sum().

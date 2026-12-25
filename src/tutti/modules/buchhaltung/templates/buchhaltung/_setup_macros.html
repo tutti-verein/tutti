@@ -1,0 +1,28 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the setup share (#693). #}
+
+{# A dialog with a form around the fields of the caller. ``fill``: one dialog for many rows, the button brings the
+   action and the values (dialog-fill.js). ``danger``: the red button of a deletion, not opened again after a refusal. #}
+{% macro dialog(id, title, submit, action="", fill=false, danger=false, disabled=false) %}
+<div class="modal fade" id="{{ id }}" tabindex="-1" aria-labelledby="{{ id }}-title" aria-hidden="true"{% if fill %} data-nw-fill{% endif %}>
+  <div class="modal-dialog{% if not danger %} modal-dialog-scrollable modal-fullscreen-sm-down{% endif %}">
+    <form class="modal-content" method="post" action="{{ action }}"{% if danger %} data-nw-no-retry{% endif %}>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="{{ id }}-title">{{ title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ caller() }}</div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn {{ 'btn-danger' if danger else 'btn-primary' }}"{% if disabled %} disabled{% endif %}>{{ submit }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# Options of a select over fixed values ``labels`` (value to name) #}
+{% macro options(labels, chosen=none) %}
+{% for value, label in labels.items() %}<option value="{{ value.value }}"{% if value == chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}
+{% endmacro %}

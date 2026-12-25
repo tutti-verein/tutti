@@ -270,7 +270,7 @@ def test_module_outside_the_profile_is_refused_and_kept_off(
     )
 
     assert response.status_code == 403
-    assert "inventar" in response.json()["detail"]
+    assert "inventar" in response.json()["detail"]["message"]
     assert db_session.get(Group, group.id).enabled_modules == ["noten"]
 
 

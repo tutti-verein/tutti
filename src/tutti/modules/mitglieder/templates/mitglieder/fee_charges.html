@@ -1,0 +1,172 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Berechnete Beiträge" (charges_page in fee_charge_routes.py, #720): what members owe or paid, with search and sum.
+   Open ones can be ticked to write a payment down or be waived with a reason (#1225); transactions of the bank
+   statement are suggested above the list.
+   Receives ``charges``, ``total``, ``amount``, ``debit_payers`` (ids of who pays by direct debit), ``matches``
+   (fee_charges.Match), ``tab``, ``q``, ``run`` (only its charges), ``page``, ``pages``, ``query``, ``kept`` (the filters
+   for the tabs), the paths, ``method_labels``, ``period_label``, ``reason_length`` and ``today``. #}
+{% extends "group_base.html" %}
+{% from "mitglieder/_fee_run_macros.html" import dialog, fee_tabs, pager with context %}
+{% set payable = charges|selectattr("status.value", "equalto", "open")|list %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/expense-pay.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Beiträge") }}</h1>
+    <p>{{ _("Was die Mitglieder nach den abgeschlossenen Beitragsläufen schulden oder bezahlt haben.") }}</p>
+  </div>
+  {% if payable %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#payment-new" data-pay-submit disabled><i class="bi bi-cash" aria-hidden="true"></i> {{ _("Zahlung eintragen") }}</button>
+  </div>
+  {% endif %}
+</div>
+{{ fee_tabs("charges") }}
+{% if run %}
+<p>{{ _("Nur aus dem Beitragslauf") }} <a href="{{ runs_url }}/{{ run.id }}">{{ run.title }}</a> · <a href="{{ path }}?tab={{ tab }}">{{ _("Alle anzeigen") }}</a></p>
+{% endif %}
+<form class="nw-filters mb-3" method="get" action="{{ path }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  {% if run %}<input type="hidden" name="run" value="{{ run.id }}">{% endif %}
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="charges-q">{{ _("Suche nach Name oder Mitgliedsnummer") }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="charges-q" name="q" value="{{ q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="charges-tab">{{ _("Stand") }}</label>
+      <select class="form-select" id="charges-tab" name="tab">
+        {% for key, text in (("open", _("Offen")), ("paid", _("Bezahlt")), ("waived", _("Erlassen")), ("all", _("Alle"))) %}<option value="{{ key }}"{% if tab == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+    </div>
+  </div>
+</form>
+{% if matches %}
+<section class="nw-section" aria-labelledby="matches-heading">
+  <h2 id="matches-heading">{{ _("Passende Kontoumsätze") }}</h2>
+  <p class="nw-muted">{{ _("Betrag und Name oder Mitgliedsnummer passen. Sieh kurz nach, bevor du den Umsatz übernimmst.") }}</p>
+  <ul class="nw-list">
+    {% for match in matches %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ match.payment.counterparty or _("ohne Namen") }}</strong>
+        <small>{{ match.payment.booked_on|date_de }}{% if match.payment.purpose %} · {{ match.payment.purpose }}{% endif %}</small>
+        <small>{{ _("bezahlt für %(name)s:", name=match.charges[0].payer_name) }} {% for charge in match.charges %}{{ charge.title }} {{ period_label(charge.period_from, charge.period_to) }}{% if not loop.last %}, {% endif %}{% endfor %}</small>
+      </div>
+      <span class="nw-num nw-amount">{{ match.payment.amount|money_grouped }}</span>
+      <form method="post" action="{{ path }}/payments">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="bank_transaction_id" value="{{ match.payment.id }}">
+        {% for charge in match.charges %}<input type="hidden" name="charge_id" value="{{ charge.id }}">{% endfor %}
+        <button type="submit" class="btn btn-outline-secondary" aria-label="{{ _("Umsatz für %(name)s übernehmen", name=match.charges[0].payer_name) }}">{{ _("Übernehmen") }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if charges %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Beitrag", "%(num)s Beiträge", total) }} · {{ amount|money_grouped }}</p>
+<ul class="nw-list">
+  {% for charge in charges %}
+  {% set open = charge.status.value == "open" %}
+  {% set waived = charge.status.value == "waived" %}
+  {% set what = charge.title ~ (" " ~ period_label(charge.period_from, charge.period_to) if charge.period_from else "") %}
+  <li class="nw-row nw-setup-row{% if payable %} nw-list-pick{% endif %}" id="charge-{{ charge.id }}">
+    {% if payable %}<label class="nw-list-pick-box">{% if open %}<input class="form-check-input" type="checkbox" name="charge_id" value="{{ charge.id }}" form="payment-form" data-pay-amount="{{ charge.amount }}" aria-label="{{ _("%(name)s auswählen", name=charge.payer_name ~ ", " ~ what) }}">{% endif %}</label>{% endif %}
+    <div class="nw-grow">
+      <strong>{% if charge.payer_person_id %}<a href="{{ people_url }}/{{ charge.payer_person_id }}#beitragskonto">{{ charge.payer_name }}</a>{% else %}{{ charge.payer_name }}{% endif %}</strong>
+      <small>{{ what }}{% if charge.person_name != charge.payer_name %} · {{ _("für %(name)s", name=charge.person_name) }}{% endif %} · {{ _("fällig am %(day)s", day=charge.due_on|date_de) }}</small>
+      {% if charge.waive_reason %}<small>{{ _("Grund: %(reason)s", reason=charge.waive_reason) }}</small>{% endif %}
+      <span class="nw-list-badges nw-list-badges-below">
+        {% if waived %}<span class="nw-badge">{{ _("erlassen am %(day)s", day=charge.waived_on|date_de) }}</span>
+        {% elif not open %}<span class="nw-badge nw-badge-ok">{% if charge.paid_via.value == "direct_debit" %}{{ _("Lastschrift zum %(day)s", day=charge.paid_on|date_de) }}{% else %}{{ _("bezahlt am %(day)s", day=charge.paid_on|date_de) }} · {{ method_labels[charge.paid_via] }}{% endif %}</span>
+        {% elif charge.to_collect %}<span class="nw-badge nw-badge-accent">{{ _("wird beim nächsten Lauf eingezogen") }}</span>
+        {% else %}<span class="nw-badge nw-badge-warn">{{ _("offen") }}</span>{% endif %}
+      </span>
+    </div>
+    <span class="nw-num nw-amount">{{ charge.amount|money_grouped }}</span>
+    {% if open and (charge.to_collect or charge.payer_person_id in debit_payers) %}
+    <form method="post" action="{{ path }}/{{ charge.id }}/collect">
+      {% include "_csrf.html" %}
+      {% if not charge.to_collect %}<input type="hidden" name="to_collect" value="1">{% endif %}
+      <button type="submit" class="btn btn-outline-secondary" aria-label="{{ _("%(name)s nicht einziehen", name=charge.payer_name) if charge.to_collect else _("%(name)s beim nächsten Lauf einziehen", name=charge.payer_name) }}">{{ _("Nicht einziehen") if charge.to_collect else _("Einziehen") }}</button>
+    </form>
+    {% endif %}
+    {% set what_for = {"name": charge.payer_name ~ " · " ~ what}|tojson|forceescape %}
+    {% if open %}
+    <div class="nw-setup-row-actions"><button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#charge-waive" data-action="{{ path }}/{{ charge.id }}/waive" data-texts="{{ what_for }}" aria-label="{{ _("Beitrag von %(name)s erlassen", name=charge.payer_name) }}" title="{{ _("Beitrag erlassen") }}"><i class="bi bi-slash-circle" aria-hidden="true"></i></button></div>
+    {% elif waived %}
+    <div class="nw-setup-row-actions"><button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#waiver-undo" data-action="{{ path }}/{{ charge.id }}/unwaive" data-texts="{{ what_for }}" aria-label="{{ _("Erlass von %(name)s zurücknehmen", name=charge.payer_name) }}" title="{{ _("Erlass zurücknehmen") }}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button></div>
+    {% elif charge.paid_via.value != "direct_debit" %}
+    <div class="nw-setup-row-actions"><button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#payment-undo" data-action="{{ path }}/{{ charge.id }}/undo" data-texts="{{ what_for }}" aria-label="{{ _("Zahlung von %(name)s zurücknehmen", name=charge.payer_name) }}" title="{{ _("Zahlung zurücknehmen") }}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button></div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(page, pages, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-cash-coin" aria-hidden="true"></i>
+  <strong>{% if q or run %}{{ _("Keine Beiträge gefunden.") }}{% elif tab == "open" %}{{ _("Nichts offen.") }}{% else %}{{ _("Noch keine Beiträge.") }}{% endif %}</strong>
+  <p>{% if q or run %}{{ _("Probiere einen anderen Suchbegriff oder Stand.") }}{% else %}{{ _("Hier steht, was ein abgeschlossener Beitragslauf berechnet hat.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if payable %}
+<div class="modal fade" id="payment-new" tabindex="-1" aria-labelledby="payment-new-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" id="payment-form" method="post" action="{{ path }}/payments">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="payment-new-title">{{ _("Zahlung eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold" data-pay-sum data-none="{{ _("Kein Beitrag ausgewählt. Hake ihn in der Liste an.") }}" data-one="{{ _("Ein Beitrag, zusammen {sum}") }}" data-many="{{ _("{count} Beiträge, zusammen {sum}") }}"></p>
+        <label class="form-label" for="payment-day">{{ _("Bezahlt am") }}</label>
+        <input class="form-control" type="date" id="payment-day" name="paid_on" value="{{ today }}" max="{{ today }}" required>
+        <label class="form-label mt-3" for="payment-method">{{ _("Zahlungsart") }}</label>
+        <select class="form-select" id="payment-method" name="method">
+          <option value="transfer">{{ _("Überweisung") }}</option>
+          <option value="cash">{{ _("bar") }}</option>
+        </select>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" data-pay-submit>{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% if payable %}
+{% call dialog("charge-waive", _("Beitrag erlassen"), _("Erlassen"), fill=true) %}
+<p class="fw-semibold" data-text="name"></p>
+<p>{{ _("Der Verein verzichtet auf das Geld. Der Beitrag gilt als erledigt und wird nicht mehr eingezogen.") }}</p>
+<label class="form-label" for="waive-reason">{{ _("Grund") }}</label>
+<input class="form-control" id="waive-reason" name="reason" maxlength="{{ reason_length }}" autocomplete="off" required>
+<div class="form-text">{{ _("Sichtbar für alle, die Beiträge verwalten, und in der Auskunft an das Mitglied.") }}</div>
+{% endcall %}
+{% endif %}
+{% call dialog("waiver-undo", _("Erlass zurücknehmen"), _("Zurücknehmen"), fill=true, danger=true) %}
+<p class="fw-semibold" data-text="name"></p>
+<p class="mb-0">{{ _("Der Beitrag ist danach wieder offen, der Grund wird gelöscht. Eingezogen wird er erst, wenn du es in der Liste sagst.") }}</p>
+{% endcall %}
+{% call dialog("payment-undo", _("Zahlung zurücknehmen"), _("Zurücknehmen"), fill=true, danger=true) %}
+<p class="fw-semibold" data-text="name"></p>
+<p class="mb-0">{{ _("Der Beitrag ist danach wieder offen.") }}</p>
+{% endcall %}
+{% endblock %}

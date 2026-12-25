@@ -6,14 +6,14 @@
 <div class="nw-empty"><i class="bi bi-bar-chart" aria-hidden="true"></i><strong>{{ _("Noch keine Zahlen.") }}</strong><p>{{ _("Die Statistik wird täglich erneuert, die ersten Werte erscheinen morgen.") }}</p></div>
 {% else %}
 {% set c = stats.current %}
-<p class="text-muted">{{ _("Stand %(date)s", date=stats.snapshot_day.strftime("%d.%m.%Y")) }}</p>
+<p class="text-muted">{{ _("Stand %(date)s", date=stats.snapshot_day|date_de) }}</p>
 {# Blocks of the score archive and the import are left out for who does not write in them (#666) #}
 {% if stats.scores_visible %}
 <h3>{{ _("Bestand") }}</h3>
 <ul class="nw-list">
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Notensätze") }}</span><span>{{ _("%(complete)s vollständig · %(incomplete)s unvollständig · %(missing)s ohne Stimmen", complete=c.get("sets_complete", 0), incomplete=c.get("sets_incomplete", 0), missing=c.get("sets_missing", 0)) }}</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Stimmen") }}</span><span>{{ c.get("parts", 0) }}</span></li>
-  <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Speicher") }}</span><span>{{ ((c.get("storage_bytes", 0)) / 1048576) | round(1) }} MB</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Speicher") }}</span><span>{{ format_number(c.get("storage_bytes", 0) / 1048576, 1) }} MB</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Setlists") }}</span><span>{{ c.get("setlists", 0) }}</span></li>
 </ul>
 {% if stats.sets_chart %}

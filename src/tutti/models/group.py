@@ -114,7 +114,7 @@ class Group(Base):
     # Change numbers up to here may have lost their deletion records; older cursors are refused
     change_floor: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     # Raised by database triggers whenever a role, its permissions or the roles of a membership
-    # change (migration 0033). Cached permissions are keyed by it, so they cannot go stale.
+    # change (migrations 0033, 0151). Cached permissions are keyed by it, so they cannot go stale.
     rights_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     # Lines to sign on the loan slip (#420): a confirmation of receipt with lines for place and
     # date, recipient and issuer; off by default, the slip is then only for the recipient

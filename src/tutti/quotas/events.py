@@ -2,7 +2,7 @@
 """Mapper events that keep the counters in step with the rows that cause them.
 
 A stored score file, an inventory attachment (#203, original and preview), a project document
-(#449, original and preview) and a running import add
+(#449, original and preview), a receipt of the books (#692) and a running import add
 to the storage counter, deleting them gives it back,
 and a new import job adds its pages to the monthly counter. Hooking the rows themselves covers
 every path that creates or deletes them (web, API, import assistant, account import) without
@@ -15,9 +15,14 @@ not fire either; the nightly reconciliation corrects the storage counter after t
 
 import uuid
 
-from sqlalchemy import Connection, event, select
+from sqlalchemy import Connection, event, inspect, select
 
 from tutti.models import (
+    AccountingAudit,
+    AccountingDocument,
+    AccountingDonationReceipt,
+    AccountingExpenseClaim,
+    AccountingExpenseDraft,
     CommitteeDocument,
     Group,
     ImportJob,
@@ -264,3 +269,159 @@ def committee_document_removed(mapper, connection, target: CommitteeDocument) ->
             group_id=target.group_id,
             ref=f"committee-document:{target.id}",
         )
+
+
+@event.listens_for(AccountingDocument, "after_insert")
+def accounting_document_stored(mapper, connection, target: AccountingDocument) -> None:  # noqa: ANN001
+    """Adds a new receipt of the books (#692) to the storage counter.
+
+    A receipt that refers to a file of another module is counted there.
+
+    :param mapper: Mapper of ``AccountingDocument``.
+    :param connection: Connection of the flush.
+    :param target: The new receipt.
+    """
+    if target.storage_key:
+        book_on(
+            connection,
+            target.account_id,
+            QuotaMetric.STORAGE,
+            target.size,
+            ref=f"accounting-document:{target.id}",
+        )
+
+
+@event.listens_for(AccountingDocument, "after_update")
+def accounting_document_kept(mapper, connection, target: AccountingDocument) -> None:  # noqa: ANN001
+    """Counts a receipt once the books take over the file of another module (#692).
+
+    :param mapper: Mapper of ``AccountingDocument``.
+    :param connection: Connection of the flush.
+    :param target: The changed receipt.
+    """
+    history = inspect(target).attrs.storage_key.history
+    if history.has_changes() and target.storage_key and not any(history.deleted):
+        accounting_document_stored(mapper, connection, target)
+
+
+@event.listens_for(AccountingDocument, "after_delete")
+def accounting_document_removed(mapper, connection, target: AccountingDocument) -> None:  # noqa: ANN001
+    """Gives the file of a removed receipt of the books (#692) back.
+
+    :param mapper: Mapper of ``AccountingDocument``.
+    :param connection: Connection of the flush.
+    :param target: The deleted receipt.
+    """
+    if target.storage_key:
+        book_on(
+            connection,
+            target.account_id,
+            QuotaMetric.STORAGE,
+            -target.size,
+            ref=f"accounting-document:{target.id}",
+        )
+
+
+Claimed = AccountingExpenseClaim | AccountingExpenseDraft
+
+
+def _book_claim(connection: Connection, target: Claimed, amount: int) -> None:
+    """Books the receipt of an expense claim (#699) or of a draft (#707).
+
+    :param connection: Connection of the flush.
+    :param target: The claim or draft.
+    :param amount: Bytes that came, negative for bytes that went.
+    """
+    if amount:
+        kind = "expense" if isinstance(target, AccountingExpenseClaim) else "expense-draft"
+        ref = f"accounting-{kind}:{target.id}"
+        book_on(connection, target.account_id, QuotaMetric.STORAGE, amount, ref=ref)
+
+
+@event.listens_for(AccountingExpenseClaim, "after_insert")
+@event.listens_for(AccountingExpenseDraft, "after_insert")
+def expense_receipt_stored(mapper, connection, target: Claimed) -> None:  # noqa: ANN001
+    """Adds the receipt of a new expense claim or draft to the storage counter.
+
+    :param mapper: Mapper of the model.
+    :param connection: Connection of the flush.
+    :param target: The new row.
+    """
+    _book_claim(connection, target, target.size or 0)
+
+
+@event.listens_for(AccountingExpenseClaim, "after_update")
+@event.listens_for(AccountingExpenseDraft, "after_update")
+def expense_receipt_replaced(mapper, connection, target: Claimed) -> None:  # noqa: ANN001
+    """Counts the difference when a claim or draft gets another receipt.
+
+    :param mapper: Mapper of the model.
+    :param connection: Connection of the flush.
+    :param target: The changed row.
+    """
+    history = inspect(target).attrs.size.history
+    if history.has_changes() and history.deleted:
+        _book_claim(connection, target, target.size - history.deleted[0])
+
+
+@event.listens_for(AccountingExpenseClaim, "after_delete")
+@event.listens_for(AccountingExpenseDraft, "after_delete")
+def expense_receipt_removed(mapper, connection, target: Claimed) -> None:  # noqa: ANN001
+    """Gives the receipt of a deleted claim or draft back.
+
+    :param mapper: Mapper of the model.
+    :param connection: Connection of the flush.
+    :param target: The deleted row.
+    """
+    _book_claim(connection, target, -target.size)
+
+
+@event.listens_for(AccountingDonationReceipt, "after_insert")
+def donation_receipt_stored(mapper, connection, target: AccountingDonationReceipt) -> None:  # noqa: ANN001
+    """Adds the PDF of an issued donation receipt to the storage counter (#700).
+
+    :param mapper: Mapper of ``AccountingDonationReceipt``.
+    :param connection: Connection of the flush.
+    :param target: The new receipt; its file never changes.
+    """
+    ref = f"accounting-donation-receipt:{target.id}"
+    book_on(connection, target.account_id, QuotaMetric.STORAGE, target.size, ref=ref)
+
+
+@event.listens_for(AccountingDonationReceipt, "after_delete")
+def donation_receipt_removed(mapper, connection, target: AccountingDonationReceipt) -> None:  # noqa: ANN001
+    """Gives the PDF back when a receipt is deleted after its retention.
+
+    :param mapper: Mapper of ``AccountingDonationReceipt``.
+    :param connection: Connection of the flush.
+    :param target: The deleted receipt.
+    """
+    ref = f"accounting-donation-receipt:{target.id}"
+    book_on(connection, target.account_id, QuotaMetric.STORAGE, -target.size, ref=ref)
+
+
+@event.listens_for(AccountingAudit, "after_update")
+def audit_report_stored(mapper, connection, target: AccountingAudit) -> None:  # noqa: ANN001
+    """Adds the report of an audit to the storage counter when the audit is closed (#704).
+
+    :param mapper: Mapper of ``AccountingAudit``.
+    :param connection: Connection of the flush.
+    :param target: The changed audit; its report never changes.
+    """
+    history = inspect(target).attrs.storage_key.history
+    if history.has_changes() and target.storage_key:
+        ref = f"accounting-audit:{target.id}"
+        book_on(connection, target.account_id, QuotaMetric.STORAGE, target.size, ref=ref)
+
+
+@event.listens_for(AccountingAudit, "after_delete")
+def audit_report_removed(mapper, connection, target: AccountingAudit) -> None:  # noqa: ANN001
+    """Gives the report back when an audit is deleted with its fiscal year.
+
+    :param mapper: Mapper of ``AccountingAudit``.
+    :param connection: Connection of the flush.
+    :param target: The deleted audit.
+    """
+    if target.storage_key:
+        ref = f"accounting-audit:{target.id}"
+        book_on(connection, target.account_id, QuotaMetric.STORAGE, -target.size, ref=ref)

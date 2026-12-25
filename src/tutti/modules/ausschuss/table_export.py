@@ -16,9 +16,10 @@ with the data. Confidential topics, items and documents are exported and carry `
 without the right, see ``export_restrict.py``).
 
 Left out on purpose: the deletion records of the offline sync (``CommitteeSyncDeletion``, only
-bookkeeping for the app), the preview images of documents (they are made from the original again)
-and the secrets, of which this module has none. Times are aware UTC values, the writers turn them
-into local time.
+bookkeeping for the app), what ids in imported minutes mean (``CommitteeStoredId``, the account
+export carries it in ``export.json``), the preview images of documents (they are made from the
+original again) and the secrets, of which this module has none. Times
+are aware UTC values, the writers turn them into local time.
 """
 
 import uuid
@@ -77,6 +78,7 @@ from tutti.models import (
     CommitteeTopicResponsible,
     Group,
 )
+from tutti.modules.ausschuss.visibility import confidential_object_ids
 
 _TEXT, _INT, _DECIMAL, _BOOL, _DATE, _DATETIME, _ID = (
     ColumnKind.TEXT,
@@ -568,6 +570,10 @@ COMMITTEE_SIGNATURES_SCHEMA = TableSchema(
         ExportColumn("kind", "Art", _TEXT),
         ExportColumn("drawing", "Zeichnung (SVG-Pfad)", _TEXT),
         ExportColumn("snapshot_sha256", "Prüfsumme des Protokolls", _TEXT),
+        ExportColumn("signer_name", "Name beim Unterschreiben", _TEXT),
+        ExportColumn("signer_membership_ref", "Mitgliedschaft beim Unterschreiben", _TEXT),
+        ExportColumn("signer_account_ref", "Konto beim Unterschreiben", _TEXT),
+        ExportColumn("device_account_ref", "Konto des Geräts beim Unterschreiben", _TEXT),
         ExportColumn("fields_sha256", "Prüfsumme der Unterschrift", _TEXT),
         ExportColumn("signed_at", "Unterschrieben am", _DATETIME),
         ExportColumn("revoked_at", "Widerrufen am", _DATETIME),
@@ -1324,6 +1330,10 @@ def _document_and_signature_tables(
                     "kind": enum_text(s.kind),
                     "drawing": s.drawing,
                     "snapshot_sha256": s.snapshot_sha256,
+                    "signer_name": s.signer_name,
+                    "signer_membership_ref": s.signer_membership_ref,
+                    "signer_account_ref": s.signer_account_ref,
+                    "device_account_ref": s.device_account_ref,
                     "fields_sha256": s.fields_sha256,
                     "signed_at": s.signed_at,
                     "revoked_at": s.revoked_at,
@@ -1545,4 +1555,4 @@ def committee_tables(db: Session, group: Group) -> ModuleTables:
     ]
     order = {schema.name: index for index, schema in enumerate(TABLE_SCHEMAS)}
     tables.sort(key=lambda table: order[table.name])
-    return ModuleTables(tables, files)
+    return ModuleTables(tables, files, confidential_object_ids(db, group.id))

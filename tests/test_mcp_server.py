@@ -10,16 +10,24 @@ client to ``/mcp`` as JSON-RPC; the transport is stateless, so ``tools/call`` ne
 
 import asyncio
 import json
+import logging
+import re
+import threading
+import time
+import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import cache
 from typing import Any
+from unittest.mock import patch
 
 import httpx2
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
@@ -36,8 +44,10 @@ from tests.factories import (
     make_user,
 )
 from tests.test_account_deletion import make_account
+from tutti.api.schema import SCHEMA_FILE
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.db import make_engine
 from tutti.mcp_server import gateway as gateway_module
 from tutti.mcp_server import server as server_module
 from tutti.mcp_server.gateway import (
@@ -47,6 +57,7 @@ from tutti.mcp_server.gateway import (
     GatewayError,
     McpUser,
     install_overrides,
+    limit_statements,
 )
 from tutti.mcp_server.people import match_members
 from tutti.mcp_server.server import McpConfigError, build_server, mcp_settings, metadata_url
@@ -64,9 +75,11 @@ from tutti.models import (
     Role,
     ScoreSetStatus,
     Setlist,
+    SetlistKind,
     TaskStatus,
     User,
 )
+from tutti.modules import MODULES
 from tutti.modules.noten.setlists.service import mark_played
 from tutti.modules.organisation.checklists import ChecklistValues, ItemValues, create_checklist
 from tutti.modules.organisation.plan_templates import save_as_template
@@ -138,8 +151,21 @@ def mcp_client(app: FastAPI, settings: Settings, db: Session, idp: FakeIdp) -> I
     :param settings: Settings of the test.
     :param db: Session of the test transaction.
     :param idp: Fake provider that answers the token verifier.
-    :return: Context manager yielding a test client of the MCP app.
+    :return: Context manager yielding a test client of the MCP app. At the end no tool may have
+        sent a query parameter or a body field the route does not have: the API ignores the
+        parameter, so a filter would do nothing without a word, and refuses the field (#1275).
     """
+    unknown: set[tuple[str, str]] = set()
+    send = ApiGateway._send
+
+    async def watched(
+        self: ApiGateway, user: McpUser, verb: str, path: str, params: Any, body: Any
+    ) -> Any:
+        """Notes the parameters and fields the route does not know and sends the request."""
+        sent = {key for key, value in (params or {}).items() if value is not None}
+        wrong = sent - known_parameters(verb, path) | unknown_fields(body_schema(verb, path), body)
+        unknown.update((f"{verb} {path}", key) for key in wrong)
+        return await send(self, user, verb, path, params, body)
 
     @contextmanager
     def session() -> Iterator[Session]:
@@ -160,8 +186,110 @@ def mcp_client(app: FastAPI, settings: Settings, db: Session, idp: FakeIdp) -> I
     use_fake_idp(app, mcp, idp)
     app.state.session_factory = session
     mcp_app, _ = build_server(mcp, api_app=app)
-    with TestClient(mcp_app) as test_client:
+    with patch.object(ApiGateway, "_send", watched), TestClient(mcp_app) as test_client:
         yield test_client
+    assert unknown == set()
+
+
+@cache
+def routes() -> list[tuple[re.Pattern[str], dict[str, Any]]]:
+    """Reads the routes of the API description.
+
+    :return: Pattern of the path and the operations, fixed paths before those with an id.
+    """
+    paths = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))["paths"]
+    return [
+        (re.compile(re.sub(r"\\{\w+\\}", "[^/]+", re.escape(path))), paths[path])
+        for path in sorted(paths, key=lambda path: path.count("{"))
+    ]
+
+
+def operation(verb: str, path: str) -> dict[str, Any]:
+    """Looks up the description of a route.
+
+    :param verb: HTTP method in capitals.
+    :param path: Path of the request.
+    :return: The operation, empty for an unknown route.
+    """
+    for pattern, operations in routes():
+        if verb.lower() in operations and pattern.fullmatch(path):
+            return operations[verb.lower()]
+    return {}
+
+
+def known_parameters(verb: str, path: str) -> set[str]:
+    """Looks up the query parameters a route takes.
+
+    :param verb: HTTP method in capitals.
+    :param path: Path of the request.
+    :return: Their names, empty for an unknown route.
+    """
+    parameters = operation(verb, path).get("parameters", [])
+    return {each["name"] for each in parameters if each["in"] == "query"}
+
+
+def body_schema(verb: str, path: str) -> dict[str, Any]:
+    """Looks up the schema of the JSON body of a route.
+
+    :param verb: HTTP method in capitals.
+    :param path: Path of the request.
+    :return: The schema, empty for a route without a JSON body.
+    """
+    content = operation(verb, path).get("requestBody", {}).get("content", {})
+    return content.get("application/json", {}).get("schema", {})
+
+
+@cache
+def models() -> dict[str, dict[str, Any]]:
+    """Reads the models of the API description.
+
+    :return: Schema of each model by its name.
+    """
+    return json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))["components"]["schemas"]
+
+
+def unknown_fields(schema: dict[str, Any], value: Any) -> set[str]:
+    """Lists the fields of a body its schema does not have, also inside lists and objects.
+
+    :param schema: Schema of the value.
+    :param value: The value as it is sent.
+    :return: Names of the fields, those of an inner object with the outer one (``items.sort``).
+    """
+    if "$ref" in schema:
+        return unknown_fields(models()[schema["$ref"].rpartition("/")[2]], value)
+    if choices := schema.get("anyOf") or schema.get("oneOf"):
+        kind = {dict: "object", list: "array"}.get(type(value))
+        fitting = [
+            unknown_fields(each, value)
+            for each in choices
+            if kind is None or "$ref" in each or each.get("type") == kind
+        ]
+        return min(fitting, key=len, default=set())
+    if isinstance(value, list):
+        return {key for each in value for key in unknown_fields(schema.get("items", {}), each)}
+    # Free objects have no fixed fields
+    if not isinstance(value, dict) or "properties" not in schema:
+        return set()
+    known = schema["properties"]
+    return {key for key in value if key not in known} | {
+        f"{key}.{inner}"
+        for key, part in value.items()
+        for inner in unknown_fields(known.get(key, {}), part)
+    }
+
+
+def all_tools(test_client: TestClient, db: Session, idp: FakeIdp) -> list[dict[str, Any]]:
+    """Lists every tool, as a member with all rights in a group with all modules sees them.
+
+    :param test_client: Client of the MCP app.
+    :param db: Session of the test transaction; the member and the group are added.
+    :param idp: The fake provider.
+    :return: The tools of ``tools/list``.
+    """
+    group = make_group(db, "alle-module")
+    group.enabled_modules = [module.key for module in MODULES]
+    member(db, group, Role.EDITOR, subject="alle-rechte")
+    return rpc(test_client, token(idp, "alle-rechte"), "tools/list", {})["tools"]
 
 
 def call_tool(
@@ -228,6 +356,19 @@ def error_text(result: dict[str, Any]) -> str:
 
 
 # --- Authentication ---------------------------------------------------------------------------
+
+
+def test_a_wrong_body_field_is_found() -> None:
+    """The guard of ``mcp_client`` sees a field the route does not have, also inside a list."""
+    base = "/api/v1/g/beispielstadt/committee"
+    bylaw = body_schema("PATCH", f"{base}/bylaws/{uuid.uuid4()}")
+    task = body_schema("POST", f"{base}/tasks")
+
+    assert unknown_fields(bylaw, {"title": "Satzung", "position": 3}) == set()
+    assert unknown_fields(bylaw, {"title": "Satzung", "sort": 3}) == {"sort"}
+    assert unknown_fields(task, {"assignees": [{"name": "Max"}, {"person": "Max"}]}) == {
+        "assignees.person"
+    }
 
 
 def test_request_without_token_points_to_the_metadata(
@@ -319,6 +460,39 @@ def test_health_answers_without_a_token(
     assert response.json() == {"status": "ok"}
 
 
+def test_hanging_health_check_holds_up_no_other_request(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While the database hangs in ``/health``, the metadata still answer at once (#382)."""
+    asked = threading.Event()
+    released = threading.Event()
+
+    def hang() -> Session:
+        """Stands in for the session factory of a database that neither answers nor refuses."""
+        asked.set()
+        released.wait(30)
+        raise OperationalError("SELECT 1", {}, Exception("timeout expired"))
+
+    with (
+        mcp_client(app, settings, db_session, idp) as test_client,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        monkeypatch.setattr(app.state, "session_factory", hang)
+        try:
+            health = pool.submit(test_client.get, "/health")
+            assert asked.wait(10)
+            metadata = pool.submit(test_client.get, "/.well-known/oauth-protected-resource")
+            assert metadata.result(timeout=5).status_code == 200
+            assert not health.done()
+        finally:
+            released.set()
+        assert health.result(timeout=10).status_code == 503
+
+
 def test_first_token_creates_the_user_without_a_group(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
@@ -405,11 +579,21 @@ def test_editor_sets_the_recordings_of_a_played_setlist(
         {"url": "https://video.example/watch?v=zwei"},
     ]
     with mcp_client(app, settings, db_session, idp) as test_client:
+        planned = payload(
+            call_tool(
+                test_client,
+                token(idp),
+                "set_setlist_recordings",
+                {"setlist_id": str(setlist.id), "recordings": lines},
+            )
+        )
+        db_session.expire_all()
+        untouched = setlist.recordings
         saved = call_tool(
             test_client,
             token(idp),
             "set_setlist_recordings",
-            {"setlist_id": str(setlist.id), "recordings": lines},
+            {"setlist_id": str(setlist.id), "recordings": lines, "dry_run": False},
         )
         read = payload(
             call_tool(test_client, token(idp), "get_setlist", {"setlist_id": str(setlist.id)})
@@ -424,15 +608,44 @@ def test_editor_sets_the_recordings_of_a_played_setlist(
             test_client,
             token(idp),
             "set_setlist_recordings",
-            {"setlist_id": str(setlist.id), "recordings": []},
+            {"setlist_id": str(setlist.id), "recordings": [], "dry_run": False},
         )
-    assert payload(saved)["status"] == "played"
+    assert planned["written"] is False
+    assert (planned["setlist"], len(planned["would_set"])) == ("Jahreskonzert", 2)
+    assert not untouched
+    assert payload(saved)["setlist"]["status"] == "played"
     assert read["recordings"] == [
         {"label": "Teil 1", "url": "https://video.example/watch?v=eins"},
         {"label": None, "url": "https://video.example/watch?v=zwei"},
     ]
     assert refused["isError"]
-    assert payload(cleared)["recordings"] == []
+    assert payload(cleared)["setlist"]["recordings"] == []
+
+
+def test_the_dry_run_of_the_recordings_refuses_like_the_write(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A folder has no recordings and a reader may not set them, both known before (#1080)."""
+    band, youth = make_group(db_session, "beispielstadt"), make_group(db_session, "jugend")
+    member(db_session, band, Role.EDITOR, extra_roles=())
+    member(db_session, youth, Role.MEMBER)
+    folder = Setlist(group_id=band.id, name="Repertoire", kind=SetlistKind.REPERTOIRE)
+    db_session.add(folder)
+    db_session.commit()
+    concert = make_setlist(db_session, youth, "Jahreskonzert")
+
+    def attempt(client: TestClient, group: Group, setlist: Setlist) -> dict[str, Any]:
+        """Calls the tool as dry run."""
+        lines = [{"url": "https://video.example/watch?v=eins"}]
+        arguments = {"group": group.slug, "setlist_id": str(setlist.id), "recordings": lines}
+        return call_tool(client, token(idp), "set_setlist_recordings", arguments)
+
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        for_folder = attempt(test_client, band, folder)
+        for_reader = attempt(test_client, youth, concert)
+
+    assert for_folder["isError"] and "422" in for_folder["content"][0]["text"]
+    assert for_reader["isError"] and "403" in for_reader["content"][0]["text"]
 
 
 def test_set_setlist_recordings_does_not_overwrite_concurrent_detail_changes(
@@ -449,13 +662,47 @@ def test_set_setlist_recordings_does_not_overwrite_concurrent_detail_changes(
             test_client,
             token(idp),
             "set_setlist_recordings",
-            {"setlist_id": str(setlist.id), "recordings": [{"url": "https://video.example/a"}]},
+            {
+                "setlist_id": str(setlist.id),
+                "recordings": [{"url": "https://video.example/a"}],
+                "dry_run": False,
+            },
         )
     db_session.refresh(setlist)
     assert (setlist.name, setlist.recordings) == (
         "Umbenannt",
         [{"label": None, "url": "https://video.example/a"}],
     )
+
+
+def test_the_recordings_of_a_setlist_read_before_a_change_are_refused(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """With the version read the tool replaces no list nobody has seen, in the dry run neither."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    setlist = make_setlist(db_session, group, "Jahreskonzert")
+    arguments = {
+        "setlist_id": str(setlist.id),
+        "recordings": [{"url": "https://video.example/neu"}],
+    }
+    with mcp_client(app, settings, db_session, idp) as test_client:
+
+        def call(tool: str, **more: Any) -> dict[str, Any]:
+            """Calls a tool as the member."""
+            return call_tool(test_client, token(idp), tool, more)
+
+        old = payload(call("get_setlist", setlist_id=str(setlist.id)))["version"]
+        setlist.recordings = [{"label": None, "url": "https://video.example/andere"}]
+        db_session.commit()
+        for dry_run in (True, False):
+            late = call("set_setlist_recordings", **arguments, version=old, dry_run=dry_run)
+            assert late["isError"] and "409" in late["content"][0]["text"]
+        db_session.refresh(setlist)
+        assert setlist.recordings[0]["url"] == "https://video.example/andere"
+        now = payload(call("set_setlist_recordings", **arguments))["version"]
+        saved = call("set_setlist_recordings", **arguments, version=now, dry_run=False)
+    assert payload(saved)["setlist"]["recordings"][0]["url"] == "https://video.example/neu"
 
 
 def test_lending_is_recorded_under_the_member(
@@ -652,6 +899,111 @@ def test_gateway_gives_up_on_an_app_that_does_not_answer(
         asyncio.run(gateway.call(user, "GET", "/api/v1/g/beispielstadt/slow"))
 
 
+@pytest.mark.parametrize(("method", "hint"), [("GET", False), ("POST", True)])
+def test_a_statement_that_hangs_is_ended(
+    migrated_engine: Engine, monkeypatch: pytest.MonkeyPatch, method: str, hint: bool
+) -> None:
+    """A synchronous route cannot be cancelled, so Postgres ends the statement it waits for."""
+    engine = make_engine(migrated_engine.url.render_as_string(hide_password=False))
+    monkeypatch.setattr(gateway_module, "STATEMENT_TIMEOUT_SECONDS", 0.2)
+    limit_statements(engine)
+    limit_statements(engine)
+    slow = FastAPI()
+
+    @slow.api_route("/api/v1/g/beispielstadt/slow", methods=["GET", "POST"])
+    def wait() -> dict[str, bool]:
+        """Runs a statement that takes far longer than the limit.
+
+        :return: Never reached.
+        """
+        with engine.begin() as connection:
+            connection.execute(select(func.pg_sleep(20)))
+        return {"done": True}
+
+    user = McpUser(uuid.uuid4(), "Mitglied")
+    started = time.monotonic()
+    with pytest.raises(GatewayError, match="nicht innerhalb") as refused:
+        asyncio.run(ApiGateway(slow).call(user, method, "/api/v1/g/beispielstadt/slow"))
+    assert time.monotonic() - started < 15
+    assert ("trotzdem gespeichert" in str(refused.value)) is hint
+    with engine.connect() as connection:
+        # The limit ends with the transaction and does not stay on the connection of the pool
+        connection.rollback()
+        raw = connection.connection.driver_connection
+        assert raw is not None
+        assert raw.execute("SHOW statement_timeout").fetchone() == ("0",)
+    engine.dispose()
+
+
+def test_the_server_limits_the_statements_of_its_api(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """``build_server`` sets the limit on the engine of the app it serves."""
+    with mcp_client(app, settings, db_session, idp), app.state.engine.connect() as connection:
+        assert connection.scalar(text("SHOW statement_timeout")) == "110s"
+
+
+def test_names_searched_for_stay_out_of_the_log(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The requests to the API carry the search text as query, no log line may show it."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group)
+    logging.getLogger("httpx2").setLevel(logging.NOTSET)
+    with (
+        mcp_client(app, settings, db_session, idp) as test_client,
+        caplog.at_level(logging.INFO),
+    ):
+        call_tool(test_client, token(idp), "search_score_sets", {"text": "Mustermann"})
+    assert "Mustermann" not in caplog.text
+
+
+# --- App admin (#1081) ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("groups", [None, [], ["andere"]])
+def test_only_a_token_that_names_groups_ends_the_stored_right(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    groups: list[str] | None,
+) -> None:
+    """No call has admin rights; what the web login stored stays while the token says nothing."""
+    own = make_group(db_session, "beispielstadt")
+    make_group(db_session, "fremd")
+    user = member(db_session, own).user
+    user.is_admin = True
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        bearer = token(idp, groups=groups)
+        refused = call_tool(test_client, bearer, "search_score_sets", {"group": "fremd"})
+    assert "404" in error_text(refused)
+    stored = db_session.scalar(select(User.stored_admin).where(User.id == user.id))
+    assert stored is (groups is None)
+
+
+def test_the_admin_group_of_the_token_counts_for_the_call_only(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A token with the admin group opens every group, but stores nothing for the browser."""
+    user = member(db_session, make_group(db_session, "beispielstadt")).user
+    make_group(db_session, "fremd")
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        found = call_tool(
+            test_client,
+            token(idp, groups=["tutti-admins"]),
+            "search_score_sets",
+            {"group": "fremd"},
+        )
+    assert payload(found)["items"] == []
+    assert db_session.scalar(select(User.stored_admin).where(User.id == user.id)) is False
+
+
 # --- Tools ------------------------------------------------------------------------------------
 
 
@@ -661,9 +1013,13 @@ def test_describe_api_lists_only_routes_below_a_group(
     """``describe_api`` shows operations below ``/api/v1/g/{slug}`` and no others."""
     with mcp_client(app, settings, db_session, idp) as test_client:
         described = payload(call_tool(test_client, token(idp), "describe_api", {}))
-    paths = {operation["path"] for operation in described["operations"]}
-    assert paths
-    assert all(path.startswith("/api/v1/g/{slug}") for path in paths)
+        broad = payload(call_tool(test_client, token(idp), "describe_api", {"text": "accounting"}))
+    assert any(line.startswith("GET /setlists: ") for line in described["routes"])
+    paths = [line.split(" ")[1] for line in described["routes"]]
+    assert not [path for path in paths if path.startswith(("/me/", "/accounts", "/api/"))]
+    # Without a text and for one that matches too much: one line per route, no schemas (#1079)
+    assert len(json.dumps(described)) < 80_000
+    assert set(broad) == {"hint", "routes"} and len(broad["routes"]) < len(described["routes"])
 
 
 def test_describe_api_filters_and_includes_body_schemas(
@@ -671,11 +1027,27 @@ def test_describe_api_filters_and_includes_body_schemas(
 ) -> None:
     """The text filter narrows the routes and the schema of a body comes with its models."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        everything = payload(call_tool(test_client, token(idp), "describe_api", {}))
         filtered = payload(call_tool(test_client, token(idp), "describe_api", {"text": "setlists"}))
-    assert 0 < len(filtered["operations"]) < len(everything["operations"])
+    assert filtered["operations"]
     assert all("setlists" in operation["path"] for operation in filtered["operations"])
     assert "name" in filtered["schemas"]["SetlistInput"]["properties"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["POST /setlists", "POST /organisation/projects", "PATCH /organisation/projects/{project_id}"],
+)
+def test_describe_api_finds_a_line_of_its_own_list(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp, line: str
+) -> None:
+    """The lines of the short list work as search text and give the schema of that route."""
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        found = payload(call_tool(test_client, token(idp), "describe_api", {"text": line}))
+    described = {
+        f"{operation['method']} {operation['path'].removeprefix('/api/v1/g/{slug}')}": operation
+        for operation in found["operations"]
+    }
+    assert described[line]["body"] in found["schemas"]
 
 
 def test_inventory_search_and_maintenance_follow_the_roles(
@@ -765,6 +1137,27 @@ def test_update_score_set_changes_only_the_given_fields(
     assert score_set.purchase_cost == Decimal("42.50")
 
 
+def test_update_score_set_refuses_a_longer_duration(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """An assistant gets the message of the API, an old longer one does not block it (#1222)."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    score_set = make_score_set(db_session, group, "Marsch der Probe")
+    known = {"score_set_id": str(score_set.id), "group": group.slug}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        longer = known | {"duration_seconds": 60_000}
+        refused = call_tool(test_client, token(idp), "update_score_set", longer)
+        assert "999:59" in error_text(refused)
+        score_set.piece.duration_seconds = 60_000
+        db_session.commit()
+        change = known | {"genre": "Marsch"}
+        changed = call_tool(test_client, token(idp), "update_score_set", change)
+    assert not changed["isError"], changed
+    db_session.refresh(score_set.piece)
+    assert (score_set.piece.genre, score_set.piece.duration_seconds) == ("Marsch", 60_000)
+
+
 def test_update_score_set_needs_the_write_right(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
@@ -801,8 +1194,8 @@ def test_tools_list_contains_update_score_set(
 ) -> None:
     """``tools/list`` offers ``update_score_set``."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        result = rpc(test_client, token(idp), "tools/list", {})
-    assert "update_score_set" in [tool["name"] for tool in result["tools"]]
+        tools = all_tools(test_client, db_session, idp)
+    assert "update_score_set" in [tool["name"] for tool in tools]
 
 
 def test_research_prompt_is_listed_and_names_the_tools(
@@ -1106,7 +1499,7 @@ def test_organisation_tools_and_prompt_are_listed(
 ) -> None:
     """The tools of the organisation module are offered; create_tasks carries the plan steps."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
         prompts = rpc(test_client, token(idp), "prompts/list", {})["prompts"]
         prompt = rpc(
             test_client,

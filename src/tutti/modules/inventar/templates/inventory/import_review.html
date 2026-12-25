@@ -3,6 +3,7 @@
    ``sheets_json`` carries the parsed sheets to the next step, the file itself is never stored. Sheets with the role "skip"
    show no column selects; ``prev_role_<i>`` tells the next check that a changed role needs a new guess of the columns. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% block admin_title %}{{ _("Import prüfen") }}{% endblock %}
 {% from "_back.html" import back_link %}
 
@@ -22,11 +23,9 @@
     <p>{{ ngettext("%(num)s Blatt", "%(num)s Blätter", sheets | length) }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" action="{{ base }}/check">
+<form method="post" action="{{ base }}/check" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="sheets" value="{{ sheets_json }}">
   {% for sheet in sheets %}

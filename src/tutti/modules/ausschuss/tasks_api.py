@@ -23,17 +23,27 @@ from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.i18n import _
+from tutti.input_limits import MAX_QUERY_LENGTH
 from tutti.models import CommitteeMeeting, CommitteeSection, CommitteeTask, CommitteeTaskStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, ApiCommitteeWriteAccess
 from tutti.modules.ausschuss.api import not_found, refused
-from tutti.modules.ausschuss.common import MAX_NAME, MAX_TEXT, CommitteeError, Person
+from tutti.modules.ausschuss.common import (
+    MAX_NAME,
+    MAX_TEXT,
+    CommitteeError,
+    Person,
+    lock_and_reread,
+)
 from tutti.modules.ausschuss.handover import (
     HandoverForbidden,
     HandoverUnavailable,
@@ -41,6 +51,7 @@ from tutti.modules.ausschuss.handover import (
     references_of,
 )
 from tutti.modules.ausschuss.loading import item_in_group, meeting_in_group, task_in_group
+from tutti.modules.ausschuss.responsibles import MAX_RESPONSIBLES
 from tutti.modules.ausschuss.tasks import (
     ACTIVE_STATUSES,
     AssigneeValues,
@@ -50,7 +61,7 @@ from tutti.modules.ausschuss.tasks import (
     delete_task,
     list_tasks,
     set_task_status,
-    suggested_due,
+    suggested_due_days,
     update_task,
     values_from_task,
 )
@@ -61,7 +72,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Answers ---------------------------------------------------------------------------------
 
 
-class CommitteeTaskAssigneeOut(BaseModel):
+class CommitteeTaskAssigneeOut(ResponseModel):
     """A person responsible for a task."""
 
     label: str | None = Field(
@@ -77,7 +88,7 @@ class CommitteeTaskAssigneeOut(BaseModel):
     name: str | None = Field(description="Set when the person is a free-text name")
 
 
-class CommitteeTaskHandoverOut(BaseModel):
+class CommitteeTaskHandoverOut(ResponseModel):
     """Where a task was handed over to."""
 
     kind: str = Field(description="Kind of the new task, `organisation.task`")
@@ -91,7 +102,7 @@ class CommitteeTaskHandoverOut(BaseModel):
     )
 
 
-class CommitteeTaskOut(BaseModel):
+class CommitteeTaskOut(ResponseModel):
     """A task that came out of a meeting."""
 
     id: uuid.UUID
@@ -116,6 +127,19 @@ class CommitteeTaskOut(BaseModel):
     updated_at: datetime
 
 
+class CommitteeTaskPage(PageOut[CommitteeTaskOut]):
+    """One page of the tasks of the committee."""
+
+
+def _wants_suggestion(task: CommitteeTask) -> bool:
+    """Tells whether a due day is suggested for a task.
+
+    :param task: The task.
+    :return: ``True`` for an open task without a due day.
+    """
+    return task.due_on is None and task.status in ACTIVE_STATUSES
+
+
 def tasks_out(db: Session, ctx: GroupContext, tasks: list[CommitteeTask]) -> list[CommitteeTaskOut]:
     """Converts tasks, with their people, the day of their meeting and the due day to suggest.
 
@@ -126,20 +150,26 @@ def tasks_out(db: Session, ctx: GroupContext, tasks: list[CommitteeTask]) -> lis
     """
     people = assignees_of(db, tasks)
     references = references_of(db, ctx, tasks)
-    meetings: dict[uuid.UUID, CommitteeMeeting] = {
-        meeting_id: db.get(CommitteeMeeting, meeting_id)  # type: ignore[misc]
-        for meeting_id in {task.meeting_id for task in tasks}
+    meetings = {
+        meeting.id: meeting
+        for meeting in db.scalars(
+            select(CommitteeMeeting).where(
+                CommitteeMeeting.id.in_({task.meeting_id for task in tasks})
+            )
+        )
     }
-    suggestions: dict[uuid.UUID, date | None] = {}
+    suggestions = suggested_due_days(
+        db,
+        [
+            meetings[meeting_id]
+            for meeting_id in {task.meeting_id for task in tasks if _wants_suggestion(task)}
+        ],
+    )
     answers = []
     for task in tasks:
         meeting = meetings[task.meeting_id]
         active = task.status in ACTIVE_STATUSES
-        suggestion = None
-        if task.due_on is None and active:
-            if meeting.id not in suggestions:
-                suggestions[meeting.id] = suggested_due(db, meeting)
-            suggestion = suggestions[meeting.id]
+        suggestion = suggestions[meeting.id] if _wants_suggestion(task) else None
         answers.append(
             CommitteeTaskOut(
                 id=task.id,
@@ -183,7 +213,7 @@ def tasks_out(db: Session, ctx: GroupContext, tasks: list[CommitteeTask]) -> lis
 # --- Inputs ----------------------------------------------------------------------------------
 
 
-class CommitteeTaskAssigneeInput(BaseModel):
+class CommitteeTaskAssigneeInput(RequestModel):
     """A person responsible for a task: exactly one of member, seat or name."""
 
     membership_id: uuid.UUID | None = Field(None, description="A member of the group")
@@ -208,7 +238,11 @@ class CommitteeTaskAssigneeInput(BaseModel):
         return self
 
 
-class CommitteeTaskInput(BaseModel):
+# People responsible for a task; the service checks the number (#1233)
+Assignees = Annotated[list[CommitteeTaskAssigneeInput], Shown(max_items=MAX_RESPONSIBLES)]
+
+
+class CommitteeTaskInput(RequestModel):
     """A new task at an agenda item."""
 
     item_id: uuid.UUID = Field(description="Agenda item the task comes out of")
@@ -217,25 +251,23 @@ class CommitteeTaskInput(BaseModel):
     due_on: date | None = Field(
         None, description="Without a day the answer suggests the next meeting (`suggested_due`)"
     )
-    assignees: list[CommitteeTaskAssigneeInput] = Field(
+    assignees: Assignees = Field(
         default_factory=list, description="May stay empty; the minutes then hint at it"
     )
 
 
-class CommitteeTaskPatch(BaseModel):
+class CommitteeTaskPatch(RequestModel):
     """Changes to a task; only the fields sent change."""
 
-    title: str | None = Field(
+    title: Omittable[str] = Field(
         None, min_length=1, max_length=MAX_NAME, description="Not after the minutes are closed"
     )
     note: str | None = Field(None, max_length=MAX_TEXT, description="Markdown")
     due_on: date | None = None
-    status: CommitteeTaskStatus | None = Field(
+    status: Omittable[CommitteeTaskStatus] = Field(
         None, description="Ticking off sets `completed_at`, any other status clears it"
     )
-    assignees: list[CommitteeTaskAssigneeInput] | None = Field(
-        None, description="Replaces the people"
-    )
+    assignees: Omittable[Assignees] = Field(None, description="Replaces the people")
 
 
 def assignee_values(entries: list[CommitteeTaskAssigneeInput]) -> tuple[AssigneeValues, ...]:
@@ -285,32 +317,38 @@ TaskByPath = Annotated[CommitteeTask, Depends(get_task)]
 def list_tasks_api(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     status_filter: Annotated[
         CommitteeTaskStatus | None, Query(alias="status", description="Only this status")
     ] = None,
     overdue: Annotated[
         bool, Query(description="Only open tasks whose due day lies before today")
     ] = False,
-    person: Annotated[
+    membership_id: Annotated[
         uuid.UUID | None,
         Query(description="Only tasks of this membership, also those of the seats it holds today"),
     ] = None,
     name: Annotated[
-        str | None, Query(description="Only tasks of a person with this free-text name")
+        str | None,
+        Query(
+            max_length=MAX_QUERY_LENGTH,
+            description="Only tasks of a person with this free-text name",
+        ),
     ] = None,
-    meeting: Annotated[
+    meeting_id: Annotated[
         uuid.UUID | None, Query(description="Only tasks that came out of this meeting")
     ] = None,
-) -> list[CommitteeTaskOut]:
+) -> CommitteeTaskPage:
     """Lists the tasks of the committee, by due day (those without a day last).
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param status_filter: Only this status (query parameter ``status``).
     :param overdue: Only open tasks that are overdue.
-    :param person: Only tasks of this membership.
+    :param membership_id: Only tasks of this membership.
     :param name: Only tasks of this free-text name.
-    :param meeting: Only tasks of this meeting.
+    :param meeting_id: Only tasks of this meeting.
     :return: The tasks; those of confidential items are missing without
         ``ausschuss.vertraulich``.
     """
@@ -320,11 +358,11 @@ def list_tasks_api(
         ctx.can(CONFIDENTIAL),
         statuses=(status_filter,) if status_filter is not None else None,
         overdue=overdue,
-        membership_id=person,
+        membership_id=membership_id,
         name=name,
-        meeting_id=meeting,
+        meeting_id=meeting_id,
     )
-    return tasks_out(db, ctx, found)
+    return CommitteeTaskPage(**paging.of(tasks_out(db, ctx, paging.slice(found)), len(found)))
 
 
 @router.post("/tasks", status_code=status.HTTP_201_CREATED)
@@ -386,15 +424,8 @@ def update_task_api(
         task that was handed over to a project.
     """
     sent = body.model_dump(exclude_unset=True)
-    empty = sorted(
-        key for key in ("title", "status", "assignees") if key in sent and sent[key] is None
-    )
-    if empty:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Diese Felder dürfen nicht leer sein: {fields}.").format(fields=", ".join(empty)),
-        )
     try:
+        lock_and_reread(db, task)  # The fields not sent stay as they are by now
         if sent.keys() - {"status"}:
             values = values_from_task(db, task)
             changes = {key: sent[key] for key in ("title", "note", "due_on") if key in sent}
@@ -403,6 +434,9 @@ def update_task_api(
             update_task(db, ctx.group, task, replace(values, **changes))
         if "status" in sent:
             set_task_status(db, task, body.status, ctx.user)  # type: ignore[arg-type]
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         raise refused(error) from None
@@ -422,6 +456,9 @@ def delete_task_api(ctx: ApiCommitteeWriteAccess, db: DbSession, task: TaskByPat
     """
     try:
         delete_task(db, task)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         raise refused(error) from None
@@ -429,7 +466,7 @@ def delete_task_api(ctx: ApiCommitteeWriteAccess, db: DbSession, task: TaskByPat
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-class CommitteeTaskHandoverInput(BaseModel):
+class CommitteeTaskHandoverInput(RequestModel):
     """The project a task is handed to."""
 
     project_id: uuid.UUID = Field(description="Open project of the organisation in the group")

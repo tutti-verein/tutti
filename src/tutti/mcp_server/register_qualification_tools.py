@@ -17,6 +17,7 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 
 import uuid
 from datetime import date
+from functools import partial
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -24,11 +25,12 @@ from pydantic import Field
 
 from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.register_common import PEOPLE, find_person_id
 from tutti.modules.mitglieder.qualifications_api import TeacherPatch
 
 BASE = "/register"
-PEOPLE = f"{BASE}/people"
 OVERVIEW = f"{BASE}/qualifications"
 PersonArg = Annotated[str, Field(description="UUID, member number or name")]
 QualificationArg = Annotated[
@@ -54,29 +56,7 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
     :param call: Sends one request to the API of a group as the member of the tool call.
     """
 
-    async def person_id(ctx: Context, group: str | None, wanted: str) -> str:
-        """Finds a person by UUID, member number or name through the people list.
-
-        :param ctx: Context of the tool call.
-        :param group: Slug or ``None``.
-        :param wanted: UUID, exact member number or exact name.
-        :return: The id of the person.
-        :raises ToolError: 404 for nobody, 409 for several.
-        """
-        text = wanted.strip()
-        if is_uuid(text):
-            return str(uuid.UUID(text))
-        page = await call(ctx, group, "GET", PEOPLE, {"q": text, "per_page": 10})
-        found = [
-            r
-            for r in page["people"]
-            if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
-        ]
-        if not found:
-            raise not_found(f"Die Person „{wanted}“")
-        if len(found) > 1:
-            raise refuse(409, f"„{wanted}“ passt auf mehrere Personen, gib die UUID an.")
-        return found[0]["id"]
+    person_id = partial(find_person_id, call)
 
     async def kind_id(ctx: Context, group: str | None, wanted: str) -> str:
         """Finds a qualification of the club by UUID or name.
@@ -149,7 +129,10 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         params: dict[str, Any] = {"state": state, "q": q}
         if qualification:
             params["kind_value_id"] = await kind_id(ctx, group, qualification)
-        rows = await call(ctx, group, "GET", OVERVIEW, {k: v for k, v in params.items() if v})
+        rows = await read_all(
+            lambda page: call(ctx, group, "GET", OVERVIEW, page),
+            {k: v for k, v in params.items() if v},
+        )
         return {"count": len(rows), "qualifications": rows}
 
     @server.tool(annotations=READ)
@@ -169,7 +152,11 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         person: PersonArg,
         qualification: QualificationArg,
         obtained_on: Annotated[
-            date, Field(description="Day it was earned, or checked; not in the future")
+            date | None,
+            Field(
+                description="Day it was earned, or checked; not in the future, null when nobody "
+                "knows it"
+            ),
         ],
         valid_to: Annotated[
             date | None, Field(description="Last day it counts, left out when it never expires")
@@ -185,7 +172,7 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         pid = await person_id(ctx, group, person)
         body = {
             "kind_value_id": await kind_id(ctx, group, qualification),
-            "obtained_on": obtained_on.isoformat(),
+            "obtained_on": obtained_on.isoformat() if obtained_on else None,
             "valid_to": valid_to.isoformat() if valid_to else None,
             "remark": remark,
         }
@@ -208,6 +195,9 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         clear_valid_to: Annotated[
             bool, Field(description="true removes the end (the proof never expires)")
         ] = False,
+        clear_obtained_on: Annotated[
+            bool, Field(description="true when nobody knows the day it was earned")
+        ] = False,
         entry: EntryArg = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
@@ -219,6 +209,8 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         body: dict[str, Any] = {}
         if obtained_on is not None:
             body["obtained_on"] = obtained_on.isoformat()
+        elif clear_obtained_on:
+            body["obtained_on"] = None
         if valid_to is not None:
             body["valid_to"] = valid_to.isoformat()
         elif clear_valid_to:
@@ -293,7 +285,7 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
         hourly rate also needs mitglieder.beitraege, 403 without). Fields left out stay, null
         clears a number. With dry_run=true (default) it only shows the change."""
         pid = await person_id(ctx, group, person)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(person_id=pid, would_change=body)
         return done(teacher=await call(ctx, group, "PATCH", f"{PEOPLE}/{pid}/teacher", body=body))
@@ -302,8 +294,9 @@ def register_register_qualification_tools(server: MCPServer, call: CallApi) -> N
     async def delete_register_teacher(
         ctx: Context, person: PersonArg, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
-        """Remove the teacher data of a person (needs mitglieder.bearbeiten). 404 when none is
-        kept. With dry_run=true (default) it only names the person."""
+        """Remove the teacher data of a person (needs mitglieder.bearbeiten; with an hourly rate
+        also mitglieder.beitraege, 403 without). 404 when none is kept. With
+        dry_run=true (default) it only names the person."""
         pid = await person_id(ctx, group, person)
         if dry_run:
             return plan(person_id=pid, would_delete="teacher data")

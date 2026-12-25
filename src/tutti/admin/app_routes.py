@@ -30,11 +30,14 @@ from tutti.build_info import build_info
 from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.accounts import accounts_visible, list_accounts
 from tutti.groups.creation import GroupCreateError, create_group_as_admin
+from tutti.groups.retention import refusals
 from tutti.groups.routes import not_found, redirect_to
 from tutti.groups.service import visible_groups
 from tutti.i18n import _
+from tutti.input_limits import InputLimitError
 from tutti.mail import MailError, mail_status, send_test_mail
 from tutti.models import Group, InstrumentSection
 from tutti.modules import APP_ADMIN_ENTRIES
@@ -172,18 +175,20 @@ def render_new_group(
     request: Request,
     user: AdminUser,
     db: DbSession,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     name: str = "",
     slug: str = "",
+    account: uuid.UUID | None = None,
 ) -> HTMLResponse:
     """Renders the form for a new group, with status 400 when an error is shown.
 
     :param request: Current request.
     :param user: Logged-in app admin.
     :param db: Database session of the request, lists the accounts to choose from.
-    :param error: Message shown above the form.
+    :param errors: Messages by field (``errors_at``).
     :param name: Name to keep in the form.
     :param slug: Short name to keep in the form.
+    :param account: Account to keep in the form.
     :return: Rendered form.
     """
     return templates.TemplateResponse(
@@ -191,12 +196,13 @@ def render_new_group(
         "admin/group_new.html",
         {
             "user": user,
-            "error": error,
+            "errors": errors,
             "name": name,
             "slug": slug,
+            "chosen": account,
             "accounts": list_accounts(db) if accounts_visible(db) else [],
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=status.HTTP_400_BAD_REQUEST if errors else status.HTTP_200_OK,
     )
 
 
@@ -233,10 +239,10 @@ def create_group(
     """
     try:
         group = create_group_as_admin(db, request.app.state.settings, user, name, slug, account)
-    except GroupCreateError as error:
-        return render_new_group(request, user, db, str(error), name, slug)
+    except (GroupCreateError, InputLimitError) as error:
+        return render_new_group(request, user, db, errors_at(error), name, slug, account)
     except QuotaExceededError as quota_error:
-        return render_new_group(request, user, db, quota_error.message, name, slug)
+        return render_new_group(request, user, db, errors_at(quota_error), name, slug, account)
     db.commit()
     # Taking the members in is the next step for the admin
     flash(request, _("Gruppe angelegt."))
@@ -461,14 +467,19 @@ def ensure_reset_reachable(request: Request) -> None:
 
 
 def render_reset(
-    request: Request, user: AdminUser, db: DbSession, error: str | None = None
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    errors: dict[str, str] | None = None,
+    variant: ResetVariant = ResetVariant.CONTENT,
 ) -> HTMLResponse:
     """Renders the page of the factory reset, with status 400 when an error is shown.
 
     :param request: Current request.
     :param user: Logged-in app admin.
     :param db: Database session of the request, lists the accounts to export first.
-    :param error: Message shown above the form.
+    :param errors: Messages by field (``errors_at``).
+    :param variant: Variant to show as chosen, after an error the one of the form.
     :return: Rendered page.
     :raises HTTPException: 404 where the reset is not offered (``ensure_reset_reachable``).
     """
@@ -479,12 +490,14 @@ def render_reset(
         "admin/reset.html",
         {
             "user": user,
-            "error": error,
+            "errors": errors,
             "instance_name": settings.instance_name,
             "accounts": list_accounts(db),
+            "kept": refusals(db),
             "variants": ResetVariant,
+            "chosen": variant,
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=status.HTTP_400_BAD_REQUEST if errors else status.HTTP_200_OK,
     )
 
 
@@ -533,6 +546,6 @@ def factory_reset(
             reset_everything(request.app.state.engine, settings, user_id, subject, confirmation)
     except ResetError as error:
         db.rollback()
-        return render_reset(request, user, db, str(error))
+        return render_reset(request, user, db, errors_at(error), variant)
     request.session.clear()
     return templates.TemplateResponse(request, "admin/reset_done.html", {"variant": variant})

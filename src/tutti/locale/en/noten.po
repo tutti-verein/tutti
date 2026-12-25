@@ -170,6 +170,14 @@ msgstr "{fields} values added to {pieces} pieces"
 msgid "{setlists} Setlist(s) als Entwurf angelegt"
 msgstr "{setlists} setlist(s) created as drafts"
 
+msgid "Seit der Prüfung hat jemand Werte geändert, sie bleiben stehen: {pieces}."
+msgstr "Somebody changed values since the check, they stay as they are: {pieces}."
+
+msgid "%(num)s weiteres Stück"
+msgid_plural "%(num)s weitere Stücke"
+msgstr[0] "%(num)s more piece"
+msgstr[1] "%(num)s more pieces"
+
 msgid "Es gibt nichts zu übernehmen. Wähle Setlists oder ordne Werke zu."
 msgstr "There is nothing to apply. Choose setlists or assign works."
 
@@ -411,6 +419,9 @@ msgstr "A piece no longer exists."
 
 msgid "Unbekannte Art von Eintrag."
 msgstr "Unknown kind of entry."
+
+msgid "Bitte einen Namen angeben."
+msgstr "Please enter a name."
 
 msgid "Jeder Notensatz steht nur einmal in einer Mappe."
 msgstr "Each score set appears only once in a folder."
@@ -1926,3 +1937,28 @@ msgid "%(num)s Stück ohne Dauer"
 msgid_plural "%(num)s Stücke ohne Dauer"
 msgstr[0] "%(num)s piece without a duration"
 msgstr[1] "%(num)s pieces without a duration"
+
+msgid "Die Setlist hat sich inzwischen geändert. Bitte lade sie neu und prüfe deine Änderungen."
+msgstr "The setlist has changed in the meantime. Please reload it and check your changes."
+
+msgid "Jemand hat inzwischen gespeichert. Deine Änderungen stehen noch hier, sind aber nicht gespeichert. „Speichern“ ersetzt den anderen Stand."
+msgstr "Somebody else has saved in the meantime. Your changes are still here but not saved. “Save” replaces the other version."
+
+msgid "Anderen Stand ansehen"
+msgstr "View the other version"
+
+msgid "PDF „%(name)s“ wirklich löschen?"
+msgstr "Really delete the PDF “%(name)s”?"
+
+msgid "Anmerkung wirklich löschen?"
+msgstr "Really delete this comment?"
+
+msgid "Link widerrufen? Wer ihn hat, sieht die Seite dann nicht mehr."
+msgstr "Revoke the link? Whoever has it can no longer see the page."
+
+msgid "Die Dauer darf höchstens {limit} Minuten betragen."
+msgstr "The duration can be at most {limit} minutes."
+
+#: modules/noten/catalog/service.py
+msgid "Stichwort"
+msgstr "Keyword"

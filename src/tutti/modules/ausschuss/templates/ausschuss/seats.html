@@ -165,7 +165,7 @@
       {% if office %}
       <span>{{ office.name }}</span>
       <span class="nw-badge nw-badge-muted">{{ appointment_labels[office.appointment] }}</span>
-      <span class="nw-muted">{% if office.seats_min == office.seats_max %}{{ ngettext("%(held)s von %(num)s Platz", "%(held)s von %(num)s Plätzen", office.seats_max, held=group.rows|length) }}{% else %}{{ _("%(held)s von %(min)s–%(max)s Plätzen", held=group.rows|length, min=office.seats_min, max=office.seats_max) }}{% endif %}</span>
+      <span class="nw-muted">{% if office.seats_min == office.seats_max %}{{ ngettext("%(held)s von %(num)s Platz", "%(held)s von %(num)s Plätzen", office.seats_max, held=group.held) }}{% else %}{{ _("%(held)s von %(min)s–%(max)s Plätzen", held=group.held, min=office.seats_min, max=office.seats_max) }}{% endif %}</span>
       {% if group.excess %}<span class="nw-badge nw-badge-warn" title="{{ ngettext("%(num)s Person über der Höchstzahl", "%(num)s Personen über der Höchstzahl", group.excess) }}">{{ _("überbesetzt") }}</span>{% endif %}
       {% if group.missing %}<span class="nw-badge nw-badge-warn">{{ ngettext("%(num)s Person fehlt", "%(num)s Personen fehlen", group.missing) }}</span>{% endif %}
       {% else %}

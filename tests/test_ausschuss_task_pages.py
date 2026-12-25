@@ -19,10 +19,12 @@ from sqlalchemy.orm import Session
 from tests.factories import (
     make_committee_item,
     make_committee_meeting,
+    make_committee_topic,
     make_group,
     make_project,
 )
 from tests.helpers import log_in
+from tests.race_helpers import delete_while_waiting
 from tests.test_ausschuss_meeting_pages import sign_in, with_permissions
 from tutti.clock import today
 from tutti.config import Settings
@@ -40,7 +42,7 @@ from tutti.models import (
     MeetingStatus,
     PlanningTask,
 )
-from tutti.modules.ausschuss.access import CONFIDENTIAL, OWN, READ, WRITE
+from tutti.modules.ausschuss.access import CONFIDENTIAL, OWN, READ, TEMPLATES, WRITE
 from tutti.modules.ausschuss.appointments import AppointmentValues, create_appointment
 from tutti.modules.ausschuss.common import Person
 from tutti.modules.ausschuss.decisions import (
@@ -294,6 +296,9 @@ def test_confidential_tasks_and_decisions_are_missing_without_the_right(
     assert "Gehaltsrunde vorbereiten" in second.get(f"{BASE}/tasks?status=all").text
     assert "Gehalt um 100 Euro erhöhen" in second.get(f"{BASE}/decisions").text
     assert "Gehalt um 100" in second.get(f"{BASE}/decisions.csv").text
+    # A year that is no number filters nothing
+    page = second.get(f"{BASE}/decisions", params={"year": "²"})
+    assert page.status_code == 200 and "Gehalt um 100 Euro erhöhen" in page.text
 
 
 # --- Tasks at an item -------------------------------------------------------------------------
@@ -988,3 +993,44 @@ def test_pages_work_without_any_data(writer: TestClient) -> None:
     """The empty states render."""
     assert "Keine Aufgaben gefunden." in writer.get(f"{BASE}/tasks").text
     assert "Keine Beschlüsse gefunden." in writer.get(f"{BASE}/decisions").text
+
+
+@pytest.mark.parametrize(
+    ("what", "action", "form"),
+    [
+        ("task", "tasks/{id}", {"title": "Neu", "status": "done"}),
+        ("task", "tasks/{id}/status", {"status": "done"}),
+        ("task", "tasks/{id}/delete", {}),
+        ("own", "mine/tasks/{id}", {"status": "done"}),
+        ("topic", "topics/{id}", {"title": "Neu"}),
+        ("topic", "topics/{id}/status", {"status": "done"}),
+        ("topic", "topics/{id}/delete", {}),
+        ("decision", "decisions/{id}/adopt-bylaw", {}),
+    ],
+)
+def test_what_was_deleted_a_moment_earlier_answers_404(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    meeting: CommitteeMeeting,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    action: str,
+    form: dict[str, str],
+) -> None:
+    """A page that is still open gets the answer of a deleted entry, not an error (#1188)."""
+    member = sign_in(client, settings, db_session, group, READ, WRITE, OWN, TEMPLATES)
+    if what == "topic":
+        row = make_committee_topic(db_session, group)
+    elif what == "decision":
+        row = make_decision(db_session, group, meeting, None)
+    else:
+        who = AssigneeValues(Person(membership_id=member.id))
+        row = make_task(db_session, group, meeting, None, assignees=(who,))
+    path = action.format(id=row.id)
+    delete_while_waiting(monkeypatch, row)
+
+    answer = client.post(f"{BASE}/{path}", data=form, follow_redirects=False)
+
+    assert answer.status_code == 404, answer.text

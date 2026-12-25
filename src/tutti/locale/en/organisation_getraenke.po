@@ -1,0 +1,414 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Drinks of events by consumption in the module Organisation (#1005)
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Mengen und Preise der Getränke sind Zahlen als Text."
+msgstr "Quantities and prices of drinks are numbers written as text."
+
+msgid "Die Getränke der Vorlage sind keine Liste."
+msgstr "The drinks of the template are not a list."
+
+msgid "Name und Bereich eines Artikels sind Texte."
+msgstr "Name and area of an item are texts."
+
+msgid "Ein Artikel steht zweimal in der Liste."
+msgstr "An item is in the list twice."
+
+msgid "Dieses Gebinde gibt es nicht."
+msgstr "This container does not exist."
+
+msgid "Ein Gebinde ergibt mindestens eine Portion."
+msgstr "A container gives at least one serving."
+
+msgid "Bitte eine Zahl ab 0 mit höchstens zwei Nachkommastellen angeben."
+msgstr "Please enter a number from 0 with at most two decimals."
+
+msgid "Ein Projekt hat höchstens {count} Artikel."
+msgstr "A project has at most {count} items."
+
+msgid "Artikel angelegt"
+msgstr "Item added"
+
+msgid "Artikel geändert"
+msgstr "Item changed"
+
+msgid "Artikel gelöscht"
+msgstr "Item deleted"
+
+msgid "Artikel übernommen"
+msgstr "Items copied"
+
+msgid "Lieferung eingetragen"
+msgstr "Delivery entered"
+
+msgid "Lieferung geändert"
+msgstr "Delivery changed"
+
+msgid "Lieferung gelöscht"
+msgstr "Delivery deleted"
+
+msgid "Rückgabe und Rest eingetragen"
+msgstr "Returns and leftovers entered"
+
+msgid "Gebinde"
+msgstr "Container"
+
+msgid "Portionen je Gebinde"
+msgstr "Servings per container"
+
+msgid "Verkaufspreis"
+msgstr "Selling price"
+
+msgid "Einkaufspreis"
+msgstr "Purchase price"
+
+msgid "Pfand"
+msgstr "Deposit"
+
+msgid "Voll zurück"
+msgstr "Returned full"
+
+msgid "Angebrochener Rest"
+msgstr "Left over"
+
+msgid "Freigetränke"
+msgstr "Free drinks"
+
+msgid "Bruch"
+msgstr "Broken"
+
+msgid "Fass"
+msgstr "Keg"
+
+msgid "Kiste"
+msgstr "Crate"
+
+msgid "Flasche"
+msgstr "Bottle"
+
+msgid "Getränkeabrechnung"
+msgstr "Drinks report"
+
+msgid "Artikel"
+msgstr "Items"
+
+msgid "Geliefert"
+msgstr "Delivered"
+
+msgid "Frei"
+msgstr "Free"
+
+msgid "Verkauft"
+msgstr "Sold"
+
+msgid "Preis"
+msgstr "Price"
+
+msgid "Soll"
+msgstr "Expected"
+
+msgid "{container} zu {number}"
+msgstr "{container} of {number}"
+
+msgid "Geliefert und Zurück in Gebinden, Rest, Frei, Bruch und Verkauft in Portionen. Soll ist, was die verkauften Portionen zum Preis ergeben."
+msgstr "Delivered and returned in containers; left, free, broken and sold in servings. Expected is what the servings sold bring at their price."
+
+msgid "Soll-Einnahmen"
+msgstr "Expected income"
+
+msgid "Wareneinsatz (ohne Pfand)"
+msgstr "Cost of goods (without deposit)"
+
+msgid "Wareneinsatz (ohne Pfand, nicht für alle Artikel bekannt)"
+msgstr "Cost of goods (without deposit, not known for every item)"
+
+msgid "Pfand, kommt mit dem Leergut zurück"
+msgstr "Deposit, comes back with the empties"
+
+msgid "Vergleich mit den Kassen"
+msgstr "Comparison with the cash registers"
+
+msgid "Kasse oder Bereich"
+msgstr "Register or area"
+
+msgid "Ist"
+msgstr "Actual"
+
+msgid "in Prozent"
+msgstr "in percent"
+
+msgid "{name} (noch offen)"
+msgstr "{name} (still open)"
+
+msgid "Ohne Kasse oder Bereich, nicht verglichen: {amount}"
+msgstr "Without register or area, not compared: {amount}"
+
+msgid "Lieferungen"
+msgstr "Deliveries"
+
+msgid "{number} %"
+msgstr "{number}%"
+
+msgid "noch nicht gezählt"
+msgstr "not counted yet"
+
+msgid "noch nicht aufgeteilt"
+msgstr "not split yet"
+
+msgid "keine Kasse im Bereich"
+msgstr "no register in this area"
+
+msgid "Es ging mehr zurück, als geliefert wurde."
+msgstr "More was returned than delivered."
+
+msgid "Rest, Freigetränke und Bruch sind mehr, als da war."
+msgstr "Left over, free and broken add up to more than there was."
+
+msgid "Bitte eine Zahl angeben."
+msgstr "Please enter a number."
+
+msgid "Bitte den Preis einer Portion angeben."
+msgstr "Please enter the price of a serving."
+
+msgid "Alle Artikel gibt es hier schon."
+msgstr "All items are here already."
+
+msgid "Artikel „{name}“ angelegt."
+msgstr "Item “{name}” added."
+
+msgid "Artikel gespeichert."
+msgstr "Item saved."
+
+msgid "Artikel gelöscht."
+msgstr "Item deleted."
+
+msgid "Lege zuerst die Artikel an."
+msgstr "Add the items first."
+
+msgid "Bitte den Tag der Lieferung angeben."
+msgstr "Please enter the day of the delivery."
+
+msgid "Lieferung eingetragen."
+msgstr "Delivery entered."
+
+msgid "Lieferung gespeichert."
+msgstr "Delivery saved."
+
+msgid "Lieferung gelöscht."
+msgstr "Delivery deleted."
+
+msgid "Rückgabe und Rest gespeichert."
+msgstr "Returns and leftovers saved."
+
+msgid "{prefix} Artikel {name}"
+msgstr "{prefix} item {name}"
+
+msgid "{prefix} Lieferung vom {day}"
+msgstr "{prefix} delivery of {day}"
+
+msgid "Jemand hat die Getränke inzwischen geändert. Bitte sieh dir den Stand noch an."
+msgstr "Someone has changed the drinks in the meantime. Please look at them again."
+
+msgid "Bitte eine Anzahl von 0 bis {max} angeben."
+msgstr "Please enter a number from 0 to {max}."
+
+msgid "Diesen Artikel gibt es im Projekt schon."
+msgstr "This item already exists in the project."
+
+msgid "Diese Kasse gibt es im Projekt nicht."
+msgstr "This cash register does not exist in the project."
+
+msgid "Bitte bei mindestens einem Artikel eine Anzahl eintragen."
+msgstr "Please enter a number for at least one item."
+
+msgid "Ein Projekt hat höchstens {count} Lieferungen."
+msgstr "A project has at most {count} deliveries."
+
+msgid "Getränke"
+msgstr "Drinks"
+
+msgid "Zu diesem Projekt gehören Kassen oder Getränkelieferungen. Löschen darf es nur, wer auch Kassen von Veranstaltungen einrichten darf."
+msgstr "This project has cash registers or deliveries of drinks. Only members who may set up cash registers of events may delete it."
+
+msgid "Lieferung bearbeiten"
+msgstr "Edit delivery"
+
+msgid "Neue Lieferung"
+msgstr "New delivery"
+
+msgid "Lieferschein"
+msgstr "Delivery note"
+
+msgid "Geliefert am"
+msgstr "Delivered on"
+
+msgid "z. B. Nummer des Lieferscheins"
+msgstr "e.g. number of the delivery note"
+
+msgid "Gelieferte Gebinde"
+msgstr "Containers delivered"
+
+msgid "Trage ein, wie viele Fässer, Kisten oder Flaschen gekommen sind. Was nicht dabei war, bleibt leer."
+msgstr "Enter how many kegs, crates or bottles came. Leave empty what was not included."
+
+msgid "%(container)s mit %(portions)s Portionen"
+msgstr "%(container)s with %(portions)s servings"
+
+msgid "Artikel bearbeiten"
+msgstr "Edit item"
+
+msgid "Neuer Artikel"
+msgstr "New item"
+
+msgid "z. B. Bier 0,5 l"
+msgstr "e.g. Beer 0.5 l"
+
+msgid "Kiste mit 20 Flaschen: 20. Fass 50 l bei 0,4 l: 125."
+msgstr "Crate of 20 bottles: 20. Keg of 50 l at 0.4 l: 125."
+
+msgid "Preise in Euro"
+msgstr "Prices in euros"
+
+msgid "Verkaufspreis je Portion"
+msgstr "Selling price per serving"
+
+msgid "Ohne Pfand für Glas oder Becher."
+msgstr "Without the deposit for the glass or cup."
+
+msgid "Einkaufspreis je Gebinde"
+msgstr "Purchase price per container"
+
+msgid "Für den Wareneinsatz, darf leer bleiben."
+msgstr "For the cost of goods, may stay empty."
+
+msgid "Pfand je Gebinde"
+msgstr "Deposit per container"
+
+msgid "Kommt mit dem Leergut zurück, darf leer bleiben."
+msgstr "Comes back with the empties, may stay empty."
+
+msgid "Vergleich mit der Kasse"
+msgstr "Comparison with the cash register"
+
+msgid "Wo wird der Artikel verkauft?"
+msgstr "Where is the item sold?"
+
+msgid "– nicht vergleichen –"
+msgstr "– do not compare –"
+
+msgid "Bereiche im Schichtplan"
+msgstr "Areas of the shift plan"
+
+msgid "Verkauft eine Kasse auch Speisen, wähle ihre Zeile für Getränke. Ein Bereich zählt alle seine Kassen zusammen."
+msgstr "If a register sells food as well, choose its line for drinks. An area adds up all its registers."
+
+msgid "Rückgabe und Rest"
+msgstr "Returns and leftovers"
+
+msgid "„Voll zurück“ zählt ganze Gebinde. Rest, Freigetränke und Bruch zählen in Portionen, also Flaschen oder Gläsern."
+msgstr "“Returned full” counts whole containers. Left over, free and broken count servings, that is bottles or glasses."
+
+msgid "%(count)s geliefert"
+msgstr "%(count)s delivered"
+
+msgid "Noch keine Artikel. Lege an, was verkauft wird, zum Beispiel „Bier 0,5 l“ in der Kiste mit 20 Flaschen, oder übernimm die Liste vom letzten Fest."
+msgstr "No items yet. Add what is sold, for example “Beer 0.5 l” in a crate of 20 bottles, or take over the list of the last festival."
+
+msgid "Artikel aus einem anderen Projekt übernehmen"
+msgstr "Take over items from another project"
+
+msgid "Übernimmt Namen, Gebinde und Preise, keine Mengen. Was es hier schon gibt, bleibt unverändert."
+msgstr "Takes over names, containers and prices, no quantities. What is here already stays as it is."
+
+msgid "Lieferung vom %(day)s ändern"
+msgstr "Change delivery of %(day)s"
+
+msgid "Lieferung vom %(day)s löschen?"
+msgstr "Delete delivery of %(day)s?"
+
+msgid "Lieferung vom %(day)s löschen"
+msgstr "Delete delivery of %(day)s"
+
+msgid "Noch keine Lieferung. Trage jede einzeln ein, auch eine Nachlieferung während des Fests."
+msgstr "No delivery yet. Enter each one on its own, also a second one during the festival."
+
+msgid "Lieferung eintragen"
+msgstr "Enter delivery"
+
+msgid "Wareneinsatz"
+msgstr "Cost of goods"
+
+msgid "Wareneinsatz (unvollständig)"
+msgstr "Cost of goods (incomplete)"
+
+msgid "Pfand für Leergut"
+msgstr "Deposit for empties"
+
+msgid "Soll %(amount)s"
+msgstr "Expected %(amount)s"
+
+msgid "Ist %(amount)s"
+msgstr "Actual %(amount)s"
+
+msgid "Kasse noch offen"
+msgstr "register still open"
+
+msgid "Weitere %(amount)s Soll gehören zu Artikeln ohne Kasse und werden nicht verglichen."
+msgstr "Another %(amount)s expected belongs to items without a register and is not compared."
+
+msgid "Noch ist kein Artikel einer Kasse zugeordnet. Wähle beim Artikel aus, an welcher Kasse er verkauft wird, dann steht hier die Differenz."
+msgstr "No item belongs to a cash register yet. Choose at the item which register sells it, then the difference appears here."
+
+msgid "Der Vergleich steht hier, sobald Artikel einer Kasse zugeordnet und geliefert sind."
+msgstr "The comparison appears here once items belong to a register and are delivered."
+
+msgid "%(container)s mit %(portions)s Portionen zu %(price)s"
+msgstr "%(container)s with %(portions)s servings at %(price)s"
+
+msgid "%(delivered)s geliefert, %(returned)s voll zurück"
+msgstr "%(delivered)s delivered, %(returned)s returned full"
+
+msgid "%(used)s Portionen verbraucht"
+msgstr "%(used)s servings used"
+
+msgid "davon %(free)s frei oder Bruch"
+msgstr "%(free)s of them free or broken"
+
+msgid "noch nicht geliefert"
+msgstr "not delivered yet"
+
+msgid "„%(name)s“ ändern"
+msgstr "Change “%(name)s”"
+
+msgid "Artikel „%(name)s“ mit allen Mengen löschen?"
+msgstr "Delete item “%(name)s” with all quantities?"
+
+msgid "„%(name)s“ löschen"
+msgstr "Delete “%(name)s”"
+
+msgid "Getränke abrechnen"
+msgstr "Settle the drinks"
+
+msgid "Lieferungen, Rückgabe und Rest, Vergleich der Soll-Einnahmen mit den Kassen."
+msgstr "Deliveries, returns and leftovers, expected income compared with the cash registers."
+
+msgid "{num} Artikel übernommen."
+msgid_plural "{num} Artikel übernommen."
+msgstr[0] "{num} item copied."
+msgstr[1] "{num} items copied."
+
+msgid "%(num)s Artikel"
+msgid_plural "%(num)s Artikel"
+msgstr[0] "%(num)s item"
+msgstr[1] "%(num)s items"
+
+msgid "{first} bis {last}"
+msgstr "{first} to {last}"
+
+msgid "Jemand hat diese Zahlen inzwischen geändert. Hier steht der neue Stand."
+msgstr "Someone has changed these numbers in the meantime. The current ones are shown here."

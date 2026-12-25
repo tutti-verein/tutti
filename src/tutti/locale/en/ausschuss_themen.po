@@ -152,6 +152,12 @@ msgstr "This topic does not exist."
 msgid "Thema gespeichert."
 msgstr "Topic saved."
 
+msgid "Thema gespeichert. In offenen Protokollen bleiben seine Punkte vertraulich, in abgeschlossenen gilt wieder, was dort steht."
+msgstr "Topic saved. In open minutes its items stay confidential, in closed ones what they say counts again."
+
+msgid "Punkt gespeichert. Das Thema dazu bleibt vertraulich."
+msgstr "Item saved. Its topic stays confidential."
+
 msgid "Thema gelöscht."
 msgstr "Topic deleted."
 

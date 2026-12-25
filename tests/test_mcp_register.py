@@ -6,14 +6,15 @@ module name, 404 while the module is off and 403 without ``mitglieder.lesen``. N
 """
 
 # ruff: noqa: F811
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp
-from tests.factories import make_group, make_user
+from tests.factories import add_member, make_group, make_user
 from tests.test_mcp_committee_tools import run
 from tests.test_mcp_server import (
     call_tool,
@@ -23,19 +24,26 @@ from tests.test_mcp_server import (
     member,
     token,
 )
+from tutti.clock import now, today
 from tutti.config import Settings
 from tutti.groups.roles import standard_role
 from tutti.models import (
+    Account,
     ChangeGroup,
     Group,
     Membership,
+    PlanningPerson,
     RegisterAccessLink,
+    RegisterFeeKind,
     RegisterPerson,
+    RegisterPersonFee,
     RegisterStatusPeriod,
     RegisterValue,
     Role,
+    User,
 )
 from tutti.modules import switch_modules
+from tutti.modules.mitglieder.access_links import hash_token
 from tutti.modules.mitglieder.changes import note_change
 
 GROUP = {"group": "beispielstadt"}
@@ -78,14 +86,17 @@ def test_get_register_info_needs_the_read_right(
     assert "403" in error_text(result)
 
 
-def keeper_setup(db_session: Session) -> None:
+def keeper_setup(db_session: Session, *more: str) -> Group:
     """Creates the group with the module on and a member with the keeper role.
 
     :param db_session: Database session of the test.
+    :param more: Keys of further standard roles.
+    :return: The group.
     """
     group = make_group(db_session, "beispielstadt", "Stadtkapelle Beispielstadt")
     switch_modules(db_session, group, {"mitglieder"})
-    member(db_session, group, Role.MEMBER, extra_roles=("mitglieder",))
+    member(db_session, group, Role.MEMBER, extra_roles=("mitglieder", *more))
+    return group
 
 
 def test_value_list_tools_dry_run_write_and_refuse(
@@ -107,6 +118,19 @@ def test_value_list_tools_dry_run_write_and_refuse(
         made = run(client, idp, "create_register_value", {**GROUP, "data": NEW, "dry_run": False})
         assert made["written"] and made["value"]["name"] == "Probemitglied"
         assert run(client, idp, "create_register_value", {**GROUP, "data": NEW})["same_name_exists"]
+
+        # A meaning left out comes from the name, a given one is stored (#1066)
+        for data, meaning in (
+            ({"kind": "status", "name": "Ruht", "meaning": "guest"}, "guest"),
+            ({"kind": "status", "name": "Weg", "meaning": None}, None),
+        ):
+            args = {**GROUP, "data": data, "dry_run": False}
+            made_one = run(client, idp, "create_register_value", args)["value"]
+            assert made_one["meaning"] == meaning
+        args = {**GROUP, "value": "Ausgetreten", "data": {"name": "Austritt"}, "dry_run": False}
+        assert run(client, idp, "update_register_value", args)["value"]["meaning"] == "left"
+        args = {**GROUP, "data": {"kind": "status", "name": "ausgetreten"}, "dry_run": False}
+        assert run(client, idp, "create_register_value", args)["value"]["meaning"] == "left"
 
         # Rename by name, archive by UUID
         renamed = run(
@@ -186,30 +210,31 @@ def test_delete_of_a_used_value_says_so_and_is_refused(
         assert "409" in error_text(refused)
 
 
-def test_linking_a_role_through_the_tool_needs_the_roles_right(
+def test_linking_a_role_through_the_tool_is_refused(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """A keeper may not point a function at a role; with the board role the tool does it."""
+    """An assistant points no function at a role, also for a member who may do it in Tutti."""
     keeper_setup(db_session)
     group = db_session.scalars(select(Group)).one()
     board = standard_role(db_session, group.id, "board")
+    membership = db_session.scalars(select(Membership)).one()
+    membership.roles = [*membership.roles, board]
+    db_session.commit()
     data = {"kind": "function", "name": "Obmann", "role_id": str(board.id)}
+    args = {**GROUP, "dry_run": False}
     with mcp_client(app, settings, db_session, idp) as client:
-        denied = call_tool(
-            client, token(idp), "create_register_value", {**GROUP, "data": data, "dry_run": False}
-        )
+        denied = call_tool(client, token(idp), "create_register_value", {**args, "data": data})
         assert "403" in error_text(denied)
-        membership = db_session.scalars(select(Membership)).one()
-        membership.roles = [*membership.roles, board]
-        db_session.commit()
-        made = run(client, idp, "create_register_value", {**GROUP, "data": data, "dry_run": False})
-        assert made["value"]["role_id"] == str(board.id)
+        made = run(
+            client, idp, "create_register_value", {**args, "data": {**data, "role_id": None}}
+        )
+        assert made["value"]["role_id"] is None
 
 
-def test_people_tools_search_create_change_and_delete(
+def test_people_tools_search_create_and_change(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """The tools search with filters, create with dry run and duplicate hint, change, delete."""
+    """The tools search with filters, create with dry run and duplicate hint and change."""
     keeper_setup(db_session)
     body = {
         "first_name": "Anna",
@@ -241,7 +266,14 @@ def test_people_tools_search_create_change_and_delete(
             "search_register_people",
             {**GROUP, "q": "anna", "status": status["name"].lower(), "on": "2021-01-01"},
         )
-        assert found["total"] == 1 and found["people"][0]["main_status"]["name"] == status["name"]
+        assert found["total"] == 1 and found["items"][0]["main_status"]["name"] == status["name"]
+        # The check whether a minor lacks a guardian, as the list of the web app has it (#1260)
+        child = {"first_name": "Lena", "birth_date": f"{today().year - 9}-01-01"}
+        run(client, idp, "create_register_person", {**GROUP, "data": child, "dry_run": False})
+        everyone = run(client, idp, "search_register_people", GROUP)
+        assert everyone["total"] == 2
+        alone = run(client, idp, "search_register_people", {**GROUP, "unguarded": True})
+        assert [row["first_name"] for row in alone["items"]] == ["Lena"]
         sheet = run(client, idp, "get_register_person", {**GROUP, "person": "1"})
         assert sheet["memo"] == "vertraulich" and sheet["age"] is not None
 
@@ -260,22 +292,14 @@ def test_people_tools_search_create_change_and_delete(
         )
         assert changed["person"]["city"] == "Beispielstadt"
 
-        # A hit on the city alone is no person: nothing is deleted on a guess
+        # A hit on the city alone is no person: nothing is changed on a guess
         guess = call_tool(
             client,
             token(idp),
-            "delete_register_person",
-            {**GROUP, "person": "Beispielstadt", "dry_run": False},
+            "update_register_person",
+            {**GROUP, "person": "Beispielstadt", "data": {"city": "X"}, "dry_run": False},
         )
         assert "404" in error_text(guess) and "Anna Beispiel" in error_text(guess)
-
-        args = {**GROUP, "person": sheet["id"]}
-        assert (
-            run(client, idp, "delete_register_person", args)["would_delete"]["member_number"] == "1"
-        )
-        assert run(client, idp, "delete_register_person", {**args, "dry_run": False})["written"]
-        missing = call_tool(client, token(idp), "get_register_person", args)
-        assert "404" in error_text(missing)
 
 
 def test_people_tools_hide_the_memo_and_need_the_write_right(
@@ -373,6 +397,12 @@ def test_period_tools_add_switch_change_delete_and_bulk(
         written = run(client, idp, "bulk_register_periods", {**bulk, "dry_run": False})
         assert written["outcome"]["done"] == 2
 
+        # null means that nobody knows the day (#722), a day left out is today
+        lost = {**args, "kind": "areas", "value": "Förderverein", "data": {"valid_from": None}}
+        assert run(client, idp, "add_register_period", lost)["would_add"]["valid_from"] is None
+        added = run(client, idp, "add_register_period", {**lost, "dry_run": False})
+        assert added["result"]["period"]["valid_from"] is None
+
         gone = {**GROUP, "person": "1", "kind": "status", "period": period}
         assert run(client, idp, "delete_register_period", gone)["dry_run"] is True
         assert run(client, idp, "delete_register_period", {**gone, "dry_run": False})["written"]
@@ -382,19 +412,128 @@ def test_period_tools_add_switch_change_delete_and_bulk(
         assert "404" in error_text(missing)
 
 
-def test_link_tools_create_revoke_link_and_unlink(
+def anna_pays(db_session: Session, group: Group) -> RegisterPersonFee:
+    """Stores a person with a fee that runs.
+
+    :param db_session: Database session of the test, committed.
+    :param group: The group.
+    :return: The fee.
+    """
+    kind = RegisterFeeKind(
+        account_id=group.account_id, name="Jahresbeitrag", amount=Decimal("30"), position=0
+    )
+    anna = RegisterPerson(
+        account_id=group.account_id, member_number="1", first_name="Anna", last_name="Beispiel"
+    )
+    db_session.add_all([kind, anna])
+    db_session.flush()
+    fee = RegisterPersonFee(
+        account_id=group.account_id,
+        person_id=anna.id,
+        fee_kind_id=kind.id,
+        valid_from=date(2020, 1, 1),
+    )
+    db_session.add(fee)
+    db_session.commit()
+    return fee
+
+
+def test_period_tools_name_the_fees_a_leaving_ends(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """The tools hand out an access link once, revoke it, link a login by name and cut it."""
+    """The dry run of a leaving names the fees that would end, the answer those that did (#1224)."""
+    fee = anna_pays(db_session, keeper_setup(db_session, "kassier"))
+    args = {**GROUP, "person": "1", "kind": "status"}
+    day = today() + timedelta(days=8)
+    last, back = str(day - timedelta(days=1)), str(day + timedelta(days=90))
+    with mcp_client(app, settings, db_session, idp) as client:
+        stay = {**args, "value": "Aktiv", "data": {"valid_from": "2020-01-01"}}
+        assert "would_end_fees" not in run(client, idp, "add_register_period", stay)
+        active = run(client, idp, "add_register_period", {**stay, "dry_run": False})
+        change = {"period": active["result"]["period"]["id"]}
+        for tool, more in (
+            ("add_register_period", {"data": {"valid_from": str(day)}}),
+            ("add_register_period", {"data": {"valid_from": str(day), "valid_to": back}}),
+            ("switch_register_period", {"data": {"on": str(day), "valid_to": back}}),
+            ("update_register_period", {**change, "data": {"valid_from": str(day)}}),
+        ):
+            plan = run(client, idp, tool, {**args, "value": "Ausgetreten", **more})
+            (ends,) = plan["would_end_fees"]
+            assert (ends["fee_kind_name"], ends["valid_to"]) == ("Jahresbeitrag", last)
+            assert plan["dry_run"] is True and plan["would_end_fee_count"] == 1
+        db_session.refresh(fee)
+        assert fee.valid_to is None
+        left = {**args, "value": "Ausgetreten", "data": {"on": str(day)}, "dry_run": False}
+        made = run(client, idp, "switch_register_period", left)["result"]
+        assert made["ended_fees"] == [ends]
+
+        # Moved or deleted: the fee stays ended, and the assistant says so before
+        period = {**args, "period": made["period"]["id"]}
+        moved = {**period, "data": {"valid_to": back}}
+        assert run(client, idp, "update_register_period", moved)["kept_ended_fee_count"] == 1
+        remark = {**period, "data": {"remark": "Umzug"}}
+        assert "kept_ended_fee_count" not in run(client, idp, "update_register_period", remark)
+        for dry_run in (True, False):
+            gone = run(client, idp, "delete_register_period", {**period, "dry_run": dry_run})
+            assert gone["kept_ended_fee_count"] == 1
+        db_session.refresh(fee)
+        assert str(fee.valid_to) == last
+
+
+def test_period_tools_only_count_fees_without_the_fees_right(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """An assistant of who keeps the card index learns the number and no fee."""
+    anna_pays(db_session, keeper_setup(db_session))
+    left = {**GROUP, "person": "1", "kind": "status", "value": "Ausgetreten"}
+    with mcp_client(app, settings, db_session, idp) as client:
+        # A day nobody knows ends them as well
+        plan = run(client, idp, "add_register_period", {**left, "data": {"valid_from": None}})
+        assert (plan["would_end_fees"], plan["would_end_fee_count"]) == ([], 1)
+        made = run(client, idp, "add_register_period", {**left, "dry_run": False})["result"]
+        assert (made["ended_fees"], made["ended_fee_count"]) == ([], 1)
+
+
+def test_qualification_tools_take_a_day_nobody_knows(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A course is entered without its day, gets one and loses it again (#722)."""
     keeper_setup(db_session)
-    db_session.add(
-        RegisterPerson(
-            account_id=db_session.scalars(select(Group)).one().account_id,
-            member_number="1",
-            first_name="Anna",
-            last_name="Beispiel",
-        )
+    with mcp_client(app, settings, db_session, idp) as client:
+        person = {"first_name": "Anna", "last_name": "Beispiel"}
+        run(client, idp, "create_register_person", {**GROUP, "data": person, "dry_run": False})
+        args = {**GROUP, "person": "1", "qualification": "Dirigentenkurs", "dry_run": False}
+        made = run(client, idp, "add_register_person_qualification", {**args, "obtained_on": None})
+        assert made["qualification"]["obtained_on"] is None
+        tool = "update_register_person_qualification"
+        known = run(client, idp, tool, {**args, "obtained_on": "2020-05-01"})
+        assert known["qualification"]["obtained_on"] == "2020-05-01"
+        unknown = run(client, idp, tool, {**args, "clear_obtained_on": True})
+        assert unknown["qualification"]["obtained_on"] is None
+
+
+def test_link_tools_revoke_link_and_unlink(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The tools revoke an open access link, link a login by name and cut it."""
+    keeper_setup(db_session)
+    anna = RegisterPerson(
+        account_id=db_session.scalars(select(Group)).one().account_id,
+        member_number="1",
+        first_name="Anna",
+        last_name="Beispiel",
     )
+    db_session.add(anna)
+    db_session.flush()
+    # Creating one is locked for the assistant (#1078)
+    link = RegisterAccessLink(
+        account_id=anna.account_id,
+        person_id=anna.id,
+        token_hash=hash_token("offen"),
+        created_at=now(),
+        expires_at=now() + timedelta(days=14),
+    )
+    db_session.add(link)
     make_user(db_session, "Anna Login")
     db_session.commit()
     args = {**GROUP, "person": "Anna Beispiel"}
@@ -403,15 +542,14 @@ def test_link_tools_create_revoke_link_and_unlink(
         assert [u["display_name"] for u in listed["users"]] == ["Anna Login"]
         assert "email" not in listed["users"][0]
 
-        plan = run(client, idp, "create_register_access_link", args)
-        assert plan["dry_run"] is True and plan["person"]["member_number"] == "1"
-        assert db_session.scalars(select(RegisterAccessLink)).all() == []
-        made = run(client, idp, "create_register_access_link", {**args, "dry_run": False})
-        assert made["written"] and "/register/link/" in made["link"]["url"]
         assert run(client, idp, "revoke_register_access_link", args)["dry_run"] is True
+        db_session.expire_all()
+        assert link.revoked_at is None
         assert run(client, idp, "revoke_register_access_link", {**args, "dry_run": False})[
             "written"
         ]
+        db_session.expire_all()
+        assert link.revoked_at is not None
         # Revoking again is harmless: nothing is open, the answer stays the same
         assert run(client, idp, "revoke_register_access_link", {**args, "dry_run": False})[
             "written"
@@ -429,8 +567,20 @@ def test_link_tools_create_revoke_link_and_unlink(
         assert "404" in error_text(missing)
 
         assert run(client, idp, "unlink_register_user", args)["would_unlink"]["id"]
-        cut = run(client, idp, "unlink_register_user", {**args, "dry_run": False})
+        with_note = make_group(
+            db_session, "nebenan", "Nebenan", db_session.get_one(Account, anna.account_id)
+        )
+        membership = add_member(db_session, with_note, db_session.get_one(User, anna.user_id))
+        card = PlanningPerson(group_id=with_note.id, last_name="B", membership_id=membership.id)
+        card.former_register_person_id = anna.id
+        db_session.add(card)
+        db_session.commit()
+        wrong = {**args, "wrong_link": True}
+        assert run(client, idp, "unlink_register_user", wrong)["wrong_link"] is True
+        cut = run(client, idp, "unlink_register_user", {**wrong, "dry_run": False})
         assert cut["person"]["linked_user"] is None
+        db_session.expire_all()
+        assert card.former_register_person_id is None
 
 
 def test_own_entry_tools_read_change_and_refuse_foreign_fields(

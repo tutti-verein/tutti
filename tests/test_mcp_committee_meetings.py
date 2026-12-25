@@ -11,6 +11,7 @@ that is no general meeting) come through. Groups and names are invented.
 from datetime import date
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,10 +29,13 @@ from tests.test_mcp_server import (
     token,
 )
 from tutti.config import Settings
+from tutti.mcp_server import paging
 from tutti.models import (
     CommitteeAttendance,
+    CommitteeDecision,
     CommitteeElection,
     CommitteeMeeting,
+    CommitteeMeetingVersion,
     CommitteeSignature,
     CommitteeTemplate,
     MeetingStatus,
@@ -113,6 +117,22 @@ def test_reads_answer(app: FastAPI, settings: Settings, db_session: Session, idp
     assert "404" in error_text(no_signatures) and "Unterschriften" in error_text(no_signatures)
 
 
+def test_all_general_meetings_are_listed(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The API gives the general meetings in pages, the tool reads them to the end (#1275)."""
+    data = september(db_session)
+    wanted = {str(assembly_meeting(db_session, data).id) for _ in range(2)}
+    monkeypatch.setattr(paging, "MAX_PER_PAGE", 1)
+    with mcp_client(app, settings, db_session, idp) as client:
+        listed = run(client, idp, "list_assemblies", GROUP)
+    assert {row["id"] for row in listed["assemblies"]} == wanted and listed["count"] == 2
+
+
 def test_update_meeting_dry_run_writes_nothing(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
@@ -127,7 +147,7 @@ def test_update_meeting_dry_run_writes_nothing(
             client,
             token(idp),
             "update_meeting",
-            args(data, starts_at="19:10", dry_run=False),
+            args(data, start_time="19:10", dry_run=False),
         )
         written = run(
             client,
@@ -161,10 +181,44 @@ def test_cancel_reinstate_and_delete(
         run(client, idp, "delete_meeting", args(data, dry_run=False))
         gone = call_tool(client, token(idp), "get_minutes", args(data))
     assert plan["would_cancel"]["title"] == "Sitzung September"
-    assert "422" in error_text(wrong)
+    assert "409" in error_text(wrong)
     assert drop["items"] == 3 and drop["written"] is False
     assert db_session.get(CommitteeMeeting, data.meeting.id) is None
     assert "404" in error_text(gone)
+
+
+@pytest.mark.parametrize("kept_by", ["version", "number"])
+def test_a_meeting_closed_once_is_not_deleted(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp, kept_by: str
+) -> None:
+    """The dry run names the refusal of the API: closed once or a numbered decision (#1112)."""
+    data = september(db_session)
+    meeting = data.meeting
+    if kept_by == "version":
+        db_session.add(
+            CommitteeMeetingVersion(
+                group_id=meeting.group_id,
+                meeting_id=meeting.id,
+                snapshot={},
+                snapshot_sha256="0" * 64,
+                reopened_reason="Korrektur",
+            )
+        )
+    else:
+        db_session.add(
+            CommitteeDecision(
+                group_id=meeting.group_id, meeting_id=meeting.id, text="Ja", year=2027, number=7
+            )
+        )
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as client:
+        answers = [
+            call_tool(client, token(idp), "delete_meeting", args(data, dry_run=dry))
+            for dry in (True, False)
+        ]
+    for answer in answers:
+        assert "409" in error_text(answer) and "nicht gelöscht werden" in error_text(answer)
+    assert meeting_row(db_session, data) is not None
 
 
 def test_attendances_replace_the_list(
@@ -230,7 +284,7 @@ def test_status_steps_and_the_lock(
         edited = call_tool(
             client, token(idp), "update_meeting", args(data, title="X", dry_run=False)
         )
-    assert "422" in error_text(wrong)
+    assert "409" in error_text(wrong)
     assert plan["would_change"]["status"] == {"from": "planned", "to": "running"}
     assert final["isError"]
     assert "403" in error_text(locked_dry) and "KI-Assistenten" in error_text(locked_dry)
@@ -433,7 +487,7 @@ def test_own_attendance_dry_run_and_real_run(
     assert plan["dry_run"] and plan["would_set"] == "online"
     assert written["written"] and written["attendance"]["status"] == "online"
     assert db_session.scalars(select(CommitteeAttendance)).one().status == "online"
-    assert "422" in error_text(late)
+    assert "409" in error_text(late)
     assert "409" in error_text(locked)
 
 
@@ -451,7 +505,7 @@ def test_imported_minutes_do_not_go_back_to_running(
         real = call_tool(
             client, token(idp), "set_meeting_status", args(data, status="running", dry_run=False)
         )
-    assert "422" in error_text(dry) and "übernommene" in error_text(dry)
+    assert "409" in error_text(dry) and "übernommene" in error_text(dry)
     assert "422" in error_text(real)
 
 

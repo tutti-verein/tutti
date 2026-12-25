@@ -3,31 +3,74 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import Omittable, OptionalText, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut
+from tutti.groups.design import HEX_COLOR, PRINT_FONTS
+from tutti.groups.membership import MAX_EMAIL
+from tutti.groups.role_admin import MAX_NAME_LENGTH as MAX_ROLE_NAME
+from tutti.groups.service import MAX_SLUG_LENGTH
+from tutti.input_limits import MAX_ENTRIES, MAX_IDS, MAX_NAME_LENGTH
 from tutti.models import AccountState, ExportState, OnboardingState, QuotaMetric, Role
+from tutti.overview_prefs import (
+    KEY_PATTERN,
+    MAX_AREAS,
+    MAX_HIDDEN,
+    MAX_KEY_LENGTH,
+    MAX_TILES_PER_AREA,
+)
+from tutti.palette import ACCENTS
 
 
-class ModuleInfo(BaseModel):
+def _module_keys() -> list[str]:
+    """Lists the keys of all modules.
+
+    :return: The keys in the order of the registry.
+    """
+    # Imported here: the modules import the bodies of the API
+    from tutti.modules import MODULES
+
+    return [module.key for module in MODULES]
+
+
+def _permission_keys() -> list[str]:
+    """Lists the permissions a role may hold.
+
+    :return: The keys, sorted.
+    """
+    from tutti.groups.role_admin import catalog_keys
+
+    return sorted(catalog_keys())
+
+
+ModuleKey = Annotated[str, Shown(one_of=_module_keys)]
+AccentKey = Annotated[str, Shown(one_of=lambda: [accent.key for accent in ACCENTS])]
+TileKey = Annotated[str, Shown(max_length=MAX_KEY_LENGTH, pattern=f"^{KEY_PATTERN.pattern}$")]
+RoleIds = Annotated[list[uuid.UUID], Shown(max_items=MAX_ENTRIES)]
+PrintColor = Annotated[str, Shown(pattern=f"^{HEX_COLOR.pattern}$")]
+
+
+class ModuleInfo(ResponseModel):
     """A module a group has switched on."""
 
     key: str = Field(description="Stable identifier of the module, e.g. `noten`")
     label: str = Field(description="Name of the module in the interface")
 
 
-class ModuleOrderIn(BaseModel):
+class ModuleOrderIn(RequestModel):
     """The order of the modules of a group, set by a group admin (#738)."""
 
-    modules: list[str] = Field(
+    modules: list[ModuleKey] = Field(
         max_length=50,
         description="Module keys, first to last; keys of switched-off modules are allowed, "
         "modules left out follow in the default order",
     )
 
 
-class ModuleOrderOut(BaseModel):
+class ModuleOrderOut(ResponseModel):
     """The switched-on modules of a group in display order (#738)."""
 
     modules: list[ModuleInfo] = Field(
@@ -35,15 +78,15 @@ class ModuleOrderOut(BaseModel):
     )
 
 
-class OverviewTileOut(BaseModel):
+class OverviewTileOut(ResponseModel):
     """A tile of the overview page of a group (#668)."""
 
     key: str = Field(
         description="Stable identifier of the tile, e.g. `scores`; stays the same across releases"
     )
     title: str = Field(description="Title in the language of the request")
-    description: str = Field(
-        description="One short sentence in the language of the request, may be empty"
+    description: OptionalText = Field(
+        description="One short sentence in the language of the request, may be `null`"
     )
     icon: str = Field(
         description="Name of a Bootstrap Icons icon without prefix, e.g. `file-music`; the app "
@@ -61,15 +104,15 @@ class OverviewTileOut(BaseModel):
     )
 
 
-class OverviewAreaOut(BaseModel):
+class OverviewAreaOut(ResponseModel):
     """A heading of the overview page with the tiles the user may see in it (#668)."""
 
     key: str = Field(description="Stable identifier of the area, e.g. `music` or `mine`")
     title: str = Field(description="Heading in the language of the request")
     icon: str = Field(description="Name of a Bootstrap Icons icon, see `OverviewTileOut.icon`")
-    order: int = Field(
+    position: int = Field(
         description="Position among the areas, lower first (the list is sorted); the order of "
-        "the list is what counts, `order` rises along it. The areas stand in the order of the "
+        "the list is what counts, `position` rises along it. The areas stand in the order of the "
         "sidebar (#735): own things, the modules, loans, other; a member cannot change it"
     )
     tiles: list[OverviewTileOut] = Field(
@@ -78,27 +121,29 @@ class OverviewAreaOut(BaseModel):
     )
 
 
-class OverviewPreferencesIn(BaseModel):
+class OverviewPreferencesIn(RequestModel):
     """The personal layout of the overview of one group, set as a whole (#672).
 
     Only tiles are ordered and hidden. The order of the areas follows the sidebar (#735) and is
-    not part of the layout; a field ``areas`` sent by an older client is ignored (extra fields
-    are not rejected by this model).
+    not part of the layout.
     """
 
-    tiles: dict[str, list[str]] = Field(
+    tiles: Annotated[
+        dict[str, Annotated[list[TileKey], Shown(max_items=MAX_TILES_PER_AREA)]],
+        Shown(max_items=MAX_AREAS),
+    ] = Field(
         default_factory=dict,
         description="Tile keys in the wanted order, by area key; tiles not named follow behind "
         "their default predecessor",
     )
-    hidden: list[str] = Field(
+    hidden: list[TileKey] = Field(
         default_factory=list,
-        max_length=500,
+        max_length=MAX_HIDDEN,
         description="Keys of the tiles to hide; an empty list shows everything",
     )
 
 
-class GroupInfo(BaseModel):
+class GroupInfo(ResponseModel):
     """A group of the user with their role and the modules the group uses."""
 
     id: uuid.UUID = Field(
@@ -132,7 +177,7 @@ class GroupInfo(BaseModel):
     )
 
 
-class OnboardingStepInfo(BaseModel):
+class OnboardingStepInfo(ResponseModel):
     """A step of setting up the profile after the first login (#534)."""
 
     key: str = Field(description="Stable identifier of the step: `instruments`")
@@ -140,7 +185,7 @@ class OnboardingStepInfo(BaseModel):
     done: bool = Field(description="Done in at least one group of the user")
 
 
-class OnboardingInfo(BaseModel):
+class OnboardingInfo(ResponseModel):
     """Where the user stands with setting up their profile after the first login (#534)."""
 
     state: OnboardingState = Field(
@@ -157,7 +202,7 @@ class OnboardingInfo(BaseModel):
     )
 
 
-class OnboardingInput(BaseModel):
+class OnboardingInput(RequestModel):
     """A choice in the onboarding."""
 
     state: Literal["open", "done", "skipped"] = Field(
@@ -168,15 +213,15 @@ class OnboardingInput(BaseModel):
     )
 
 
-class AvatarOut(BaseModel):
+class AvatarOut(ResponseModel):
     """The own profile picture after an upload (#611)."""
 
-    avatar_url: str | None = Field(
+    avatar_path: str | None = Field(
         description="Path of the new picture (`/api/v1/me/avatar?v=<checksum>`), needs the token"
     )
 
 
-class Me(BaseModel):
+class Me(ResponseModel):
     """The signed-in user, with everything an app needs to build its navigation."""
 
     id: uuid.UUID
@@ -186,12 +231,12 @@ class Me(BaseModel):
         description="App admin; holds every permission in every group of the instance"
     )
     accent: str = Field(description="Key of the accent color: petrol, red, orange, yellow, ...")
-    color_mode: str | None = Field(
+    color_mode: Literal["light", "dark", "system"] | None = Field(
         None,
         description="Own color mode of the interface: `light`, `dark` or `system`; `null` while "
         "the user has not chosen (the device decides)",
     )
-    language: str | None = Field(
+    language: Literal["de", "en"] | None = Field(
         None,
         description="Own language of the web pages: `de` or `en`; `null` follows the browser. "
         "The API itself answers in the language of `Accept-Language`",
@@ -201,7 +246,7 @@ class Me(BaseModel):
         description="Slug of the group the start page opens right away, `null` shows the list "
         "of groups",
     )
-    avatar_url: str | None = Field(
+    avatar_path: str | None = Field(
         description="Path of the profile picture (needs the token), `null` shows initials"
     )
     score_columns: list[str] | None = Field(
@@ -218,14 +263,14 @@ class Me(BaseModel):
     groups: list[GroupInfo]
 
 
-class MePatch(BaseModel):
+class MePatch(RequestModel):
     """Personal settings of the signed-in user, changed with ``PATCH /api/v1/me`` (#922).
 
     Only the fields that are sent change. An explicit `null` takes a choice back: `color_mode`
     then follows the device, `language` follows the browser. The accent cannot be taken back.
     """
 
-    accent: str | None = Field(
+    accent: Omittable[AccentKey] = Field(
         None, description="Key of an accent of the palette, see `GET /api/v1/me`"
     )
     color_mode: Literal["light", "dark", "system"] | None = Field(
@@ -236,7 +281,7 @@ class MePatch(BaseModel):
     )
 
 
-class PermissionOut(BaseModel):
+class PermissionOut(ResponseModel):
     """A permission a role can grant."""
 
     key: str = Field(description="Stable identifier such as `noten.schreiben`")
@@ -244,7 +289,7 @@ class PermissionOut(BaseModel):
     module: str | None = Field(description="Key of the module that owns it, `null` for the core")
 
 
-class RoleOut(BaseModel):
+class RoleOut(ResponseModel):
     """A role of a group with the permissions it grants."""
 
     id: uuid.UUID
@@ -256,16 +301,18 @@ class RoleOut(BaseModel):
     member_count: int = Field(description="Number of members holding the role")
 
 
-class RoleInput(BaseModel):
+class RoleInput(RequestModel):
     """Name and permissions of an own role, to create or replace it."""
 
-    name: str = Field(description="Unique within the group (case-insensitive), up to 60 characters")
-    permissions: list[str] = Field(
-        default_factory=list, description="Permission keys from `GET /permissions`"
+    name: Annotated[str, Shown(max_length=MAX_ROLE_NAME)] = Field(
+        description="Unique within the group (case-insensitive), up to 60 characters"
     )
+    permissions: Annotated[
+        list[Annotated[str, Shown(one_of=_permission_keys)]], Shown(max_items=MAX_IDS)
+    ] = Field(default_factory=list, description="Permission keys from `GET /permissions`")
 
 
-class MemberOut(BaseModel):
+class MemberOut(ResponseModel):
     """A member of a group with the roles they hold."""
 
     id: uuid.UUID = Field(description="Id of the membership")
@@ -278,20 +325,15 @@ class MemberOut(BaseModel):
         "(source `register`); they end with the function and cannot be taken away by hand. "
         "All others are `manual`",
     )
-    # Still required in the schema: generated v1 clients keep the field as it was
-    from_oidc: Literal[False] = Field(
-        description="Always `false`: memberships are kept in the app, the IdP grants none. "
-        "Kept for clients of v1",
-    )
 
 
-class MemberRolesInput(BaseModel):
+class MemberRolesInput(RequestModel):
     """The roles a member holds from now on."""
 
-    role_ids: list[uuid.UUID] = Field(description="At least one role of the group")
+    role_ids: RoleIds = Field(description="At least one role of the group")
 
 
-class RoleLogEntry(BaseModel):
+class RoleLogEntry(ResponseModel):
     """One change of a role or of the roles of a member."""
 
     at: datetime
@@ -306,28 +348,54 @@ class RoleLogEntry(BaseModel):
     detail: str | None = Field(description="What changed, in German")
 
 
-class AccountGroupOut(BaseModel):
+class RoleLogPage(PageOut[RoleLogEntry]):
+    """One page of the log of the roles."""
+
+
+class AccountGroupOut(ResponseModel):
     """A group of an account."""
 
     slug: str
     name: str
 
 
-class AccountOut(BaseModel):
+class LeadingGroupOut(ResponseModel):
+    """A module that runs in one group of an account only, with that group (#691)."""
+
+    key: str = Field(description="Key of the module")
+    label: str = Field(description="Name of the module in the interface")
+    group: AccountGroupOut | None = Field(
+        description="The leading group, `null` while no group has switched the module on yet"
+    )
+    enabled: bool = Field(description="The leading group has the module switched on")
+
+
+class LeadingGroupIn(RequestModel):
+    """The group that leads a module from now on (#691)."""
+
+    group: Annotated[str, Shown(max_length=MAX_SLUG_LENGTH)] = Field(
+        description="Slug of a group of the account"
+    )
+
+
+class AccountOut(ResponseModel):
     """An account the user owns, with its groups."""
 
     id: uuid.UUID
     name: str
     state: AccountState
     groups: list[AccountGroupOut]
+    leading_groups: list[LeadingGroupOut] = Field(
+        description="Modules that belong to the whole club and run in one group only"
+    )
     usage: list["UsageOut"] = Field(description="All counters of the account")
 
 
-class ExportOut(BaseModel):
+class ExportOut(ResponseModel):
     """An export job of an account."""
 
     id: uuid.UUID
-    state: ExportState
+    status: ExportState
     created_at: datetime
     finished_at: datetime | None
     expires_at: datetime | None = Field(description="Until when the file can be downloaded")
@@ -335,33 +403,37 @@ class ExportOut(BaseModel):
     error: str | None = Field(description="Why a failed export failed, in German")
 
 
-class UsageOut(BaseModel):
+class ExportPage(PageOut[ExportOut]):
+    """One page of the exports."""
+
+
+class UsageOut(ResponseModel):
     """One counter of an account with its limit."""
 
     metric: QuotaMetric
     used: int = Field(description="Current value (bytes for `storage`)")
     limit: int | None = Field(description="Limit, `null` for unlimited or when limits are off")
     percent: int | None = Field(description="Share of the limit that is used, `null` without limit")
-    level: str = Field(
+    level: Literal["ok", "warning", "full"] = Field(
         description="`ok`, `warning` (from 80 percent) or `full` (new uploads are refused)"
     )
 
 
-class DayValue(BaseModel):
+class DayValue(ResponseModel):
     """A figure on one day."""
 
     day: date
     value: int
 
 
-class TopScoreSetOut(BaseModel):
+class TopScoreSetOut(ResponseModel):
     """A frequently downloaded score set."""
 
     title: str
     downloads: int
 
 
-class ModuleFigureOut(BaseModel):
+class ModuleFigureOut(ResponseModel):
     """One figure a module announces for the statistics."""
 
     key: str = Field(description="Stored name, starts with the module key, e.g. `inventar.items`")
@@ -374,7 +446,7 @@ class ModuleFigureOut(BaseModel):
     )
 
 
-class ModuleStatsOut(BaseModel):
+class ModuleStatsOut(ResponseModel):
     """The figures of one module the group has switched on."""
 
     module: str = Field(description="Key of the module")
@@ -382,7 +454,7 @@ class ModuleStatsOut(BaseModel):
     figures: list[ModuleFigureOut]
 
 
-class StatsOut(BaseModel):
+class StatsOut(ResponseModel):
     """The statistics of a group; only counted figures, never who did what."""
 
     snapshot_day: date | None = Field(
@@ -418,7 +490,7 @@ class StatsOut(BaseModel):
     )
 
 
-class GroupStatsOut(BaseModel):
+class GroupStatsOut(ResponseModel):
     """Statistics of one group of an account."""
 
     slug: str
@@ -426,7 +498,7 @@ class GroupStatsOut(BaseModel):
     stats: StatsOut
 
 
-class AccountStatsOut(BaseModel):
+class AccountStatsOut(ResponseModel):
     """Statistics of an account: its groups and the history against the quota."""
 
     groups: list[GroupStatsOut]
@@ -438,7 +510,7 @@ class AccountStatsOut(BaseModel):
     )
 
 
-class McpAssistantInfo(BaseModel):
+class McpAssistantInfo(ResponseModel):
     """An AI assistant the operator set up for the MCP server (``MCP_ASSISTANTS``)."""
 
     key: str = Field(
@@ -448,7 +520,7 @@ class McpAssistantInfo(BaseModel):
     label: str = Field(description="Name of the assistant, e.g. `Claude`")
 
 
-class McpInfo(BaseModel):
+class McpInfo(ResponseModel):
     """What a member enters in an AI assistant to connect it to the MCP server (#456)."""
 
     url: str = Field(
@@ -469,12 +541,14 @@ class McpInfo(BaseModel):
     )
 
 
-class ServerInfo(BaseModel):
+class ServerInfo(ResponseModel):
     """Public description of the installation the native app reads before the login."""
 
     name: str = Field(description="Name of the installation for the server list of the app")
     api_versions: list[str] = Field(description="Supported API versions, e.g. `v1`")
-    issuer: str = Field(description="Issuer of the identity provider (`iss` of the tokens)")
+    issuer: OptionalText = Field(
+        description="Issuer of the identity provider (`iss` of the tokens)"
+    )
     discovery_url: str = Field(description="OpenID discovery document of the issuer")
     client_id: str = Field(description="Client id of the native app at the identity provider")
     audience: str = Field(description="Value the access tokens must carry in `aud`")
@@ -508,7 +582,7 @@ class ServerInfo(BaseModel):
     )
 
 
-class MemberCandidateOut(BaseModel):
+class MemberCandidateOut(ResponseModel):
     """A signed-in user the group may take in (#919)."""
 
     id: uuid.UUID = Field(description="Id of the user, `user_id` of `POST /members`")
@@ -516,25 +590,33 @@ class MemberCandidateOut(BaseModel):
     email: str | None
 
 
-class MemberAddInput(BaseModel):
+class MemberAddInput(RequestModel):
     """Takes a signed-in user into the group (#919)."""
 
     user_id: uuid.UUID = Field(description="A user of `GET /members/candidates`")
-    role_ids: list[uuid.UUID] = Field(
+    email: str | None = Field(
+        None,
+        max_length=MAX_EMAIL,
+        description="The address `GET /members/candidates?email=` found the user by; needed for "
+        "somebody who waits without a group when the installation has several accounts",
+    )
+    role_ids: RoleIds = Field(
         default_factory=list,
         description="Roles the member gets, only for a caller with `gruppe.rollen` (else 403); "
         "left out the member starts as `Mitglied`",
     )
 
 
-class OpenLoansOut(BaseModel):
+class OpenLoansOut(ResponseModel):
     """What a member still has of the group (#424, #919)."""
 
     total: int = Field(description="Number of open loans over all kinds")
-    phrase: str = Field(description="The numbers by kind as one sentence part, empty without")
+    phrase: OptionalText = Field(
+        description="The numbers by kind as one sentence part, `null` without"
+    )
 
 
-class LeaveOut(BaseModel):
+class LeaveOut(ResponseModel):
     """Answer of leaving a group (#919)."""
 
     open_loans: OpenLoansOut = Field(
@@ -542,35 +624,39 @@ class LeaveOut(BaseModel):
     )
 
 
-class GroupSettingsIn(BaseModel):
+class GroupSettingsIn(RequestModel):
     """Name and print design of a group, as under Administration → General (#918)."""
 
-    name: str = Field(min_length=1, description="Display name of the group")
-    print_primary_color: str = Field(description="Primary color of printouts as `#rrggbb`")
-    print_accent_color: str = Field(description="Accent color of printouts as `#rrggbb`")
-    print_font: str = Field(description="Font of printouts, a key of `print_fonts` of the settings")
+    name: Annotated[str, Shown(max_length=MAX_NAME_LENGTH)] = Field(
+        min_length=1, description="Display name of the group"
+    )
+    print_primary_color: PrintColor = Field(description="Primary color of printouts as `#rrggbb`")
+    print_accent_color: PrintColor = Field(description="Accent color of printouts as `#rrggbb`")
+    print_font: Annotated[str, Shown(one_of=lambda: PRINT_FONTS)] = Field(
+        description="Font of printouts, a key of `print_fonts` of the settings"
+    )
 
 
-class GroupSlugIn(BaseModel):
+class GroupSlugIn(RequestModel):
     """The new short name of a group (#918)."""
 
     slug: str = Field(
-        max_length=100,
+        max_length=MAX_SLUG_LENGTH,
         description="New short name, normalised like at creation; the old address redirects",
     )
 
 
-class GroupModulesIn(BaseModel):
+class GroupModulesIn(RequestModel):
     """The modules a group switches on (#918)."""
 
-    modules: list[str] = Field(
+    modules: list[ModuleKey] = Field(
         max_length=50,
         description="Keys of the modules that are on afterwards; modules left out are off, "
         "their data stays",
     )
 
 
-class GroupModuleSwitchOut(BaseModel):
+class GroupModuleSwitchOut(ResponseModel):
     """A module with its state in a group (#918)."""
 
     key: str
@@ -580,9 +666,13 @@ class GroupModuleSwitchOut(BaseModel):
         description="The quota profile of the account includes the module; one that is not cannot "
         "be switched on"
     )
+    leading_group: str | None = Field(
+        description="Name of another group of the account that leads the module; it runs there and "
+        "cannot be switched on here. `null` for every other module"
+    )
 
 
-class GroupSettingsOut(BaseModel):
+class GroupSettingsOut(ResponseModel):
     """All settings of a group under Administration → General (#918)."""
 
     name: str

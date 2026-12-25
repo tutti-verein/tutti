@@ -3,12 +3,14 @@
 
 Every time somebody opens the bank data of a person, changes or deletes them, or takes them into
 an information file, a row of ``register_bank_access`` says who, which person (by member number)
-and when. The log holds no bank value. A look is not written twice for the same user and person
+and when; so does the download of the file of a fee run, for everybody in it. The log holds no bank
+value. A look is not written twice for the same user and person
 within ``DEDUPE_MINUTES``, so reloading a sheet does not flood it. The log is read on the page
 "Zugriffe auf Bankdaten" with ``mitglieder.protokoll`` (the board and the app admin).
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -24,6 +26,8 @@ VIEW = "view"
 CHANGE = "change"
 DELETE = "delete"
 INFORMATION = "information"
+# The file of a fee run with the IBAN of everybody it debits (#720)
+COLLECT = "collect"
 # Another look of the same user at the same person inside this time is not written again
 DEDUPE_MINUTES = 10
 PAGE_SIZE = 50
@@ -67,6 +71,45 @@ def record(db: Session, ctx: GroupContext, action: str, person: RegisterPerson) 
     db.flush()
 
 
+def record_many(
+    db: Session, ctx: GroupContext, action: str, people: Collection[RegisterPerson]
+) -> None:
+    """Writes one entry per person for a file that holds bank data of all of them.
+
+    A second download within ``DEDUPE_MINUTES`` is not written again.
+
+    :param db: Database session; the caller commits.
+    :param ctx: Group context of the request, names the user.
+    :param action: What was done.
+    :param people: The people of one club.
+    """
+    entry = RegisterBankAccess
+    seen = set(
+        db.scalars(
+            select(entry.person_id).where(
+                entry.account_id == ctx.group.account_id,
+                entry.user_id == ctx.user.id,
+                entry.action == action,
+                entry.at >= now() - timedelta(minutes=DEDUPE_MINUTES),
+            )
+        )
+    )
+    db.add_all(
+        entry(
+            account_id=person.account_id,
+            person_id=person.id,
+            member_number=person.member_number,
+            user_id=ctx.user.id,
+            user_name=ctx.user.display_name,
+            action=action,
+            at=now(),
+        )
+        for person in people
+        if person.id not in seen
+    )
+    db.flush()
+
+
 @dataclass(frozen=True)
 class LogPage:
     """One page of the log.
@@ -83,12 +126,15 @@ class LogPage:
     total: int
 
 
-def list_log(db: Session, account_id: uuid.UUID, page: int = 1) -> LogPage:
+def list_log(
+    db: Session, account_id: uuid.UUID, page: int = 1, page_size: int = PAGE_SIZE
+) -> LogPage:
     """Reads a page of the log of a club.
 
     :param db: Database session.
     :param account_id: The club.
     :param page: Page number from 1; one out of range is moved into it.
+    :param page_size: Entries per page.
     :return: The page.
     """
     total = (
@@ -99,13 +145,13 @@ def list_log(db: Session, account_id: uuid.UUID, page: int = 1) -> LogPage:
         )
         or 0
     )
-    pages = max(1, -(-total // PAGE_SIZE))
+    pages = max(1, -(-total // page_size))
     page = min(max(page, 1), pages)
     rows = db.scalars(
         select(RegisterBankAccess)
         .where(RegisterBankAccess.account_id == account_id)
         .order_by(RegisterBankAccess.at.desc(), RegisterBankAccess.id)
-        .limit(PAGE_SIZE)
-        .offset((page - 1) * PAGE_SIZE)
+        .limit(page_size)
+        .offset((page - 1) * page_size)
     ).all()
     return LogPage(list(rows), page, pages, total)

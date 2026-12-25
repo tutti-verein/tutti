@@ -3,36 +3,34 @@
    geprüft". Part of inventory/form.html and of the answer of the route …/{type_path}/fields (inventory/_category_fields.html),
    which htmx swaps in when the category changes. Context: checks (forms.CheckFields), errors. A category that does not inspect
    shows nothing; hidden fields then send the values the item had, so saving keeps them. #}
+{% from "_field_error.html" import field_attrs, field_error %}
 <div class="col-12 {{ 'd-none' if not checks.enabled }}" id="check-fields">
   {% if checks.enabled %}
   <div class="row g-3">
-    {% set kind_error = errors.get("check_kind") if errors else none %}
     <div class="col-12 col-md-6">
       <label class="form-label" for="check_kind">{{ _("Prüfart") }}</label>
-      <select class="form-select{{ ' is-invalid' if kind_error }}" id="check_kind" name="check_kind"{% if kind_error %} aria-describedby="check_kind-error"{% endif %}>
+      <select {{ field_attrs(errors, "check_kind", "form-select") }} id="check_kind" name="check_kind">
         <option value="">{{ _("– keine –") }}</option>
         {% for value, text in checks.kinds %}
         <option value="{{ value }}" {{ "selected" if value == checks.kind }}>{{ text }}</option>
         {% endfor %}
       </select>
-      {% if kind_error %}<div class="invalid-feedback" id="check_kind-error">{{ kind_error }}</div>{% endif %}
+      {{ field_error(errors, "check_kind") }}
     </div>
-    {% set interval_error = errors.get("check_interval_months") if errors else none %}
     <div class="col-sm-6 col-md-3">
       <label class="form-label" for="check_interval_months">{{ _("Prüfintervall") }}</label>
-      <select class="form-select{{ ' is-invalid' if interval_error }}" id="check_interval_months" name="check_interval_months"{% if interval_error %} aria-describedby="check_interval_months-error"{% endif %}>
+      <select {{ field_attrs(errors, "check_interval_months", "form-select") }} id="check_interval_months" name="check_interval_months">
         <option value="">{{ checks.default_label }}</option>
         {% for value, text in checks.intervals %}
         <option value="{{ value }}" {{ "selected" if value == checks.interval }}>{{ text }}</option>
         {% endfor %}
       </select>
-      {% if interval_error %}<div class="invalid-feedback" id="check_interval_months-error">{{ interval_error }}</div>{% endif %}
+      {{ field_error(errors, "check_interval_months") }}
     </div>
-    {% set day_error = errors.get("last_checked_on") if errors else none %}
     <div class="col-sm-6 col-md-3">
       <label class="form-label" for="last_checked_on">{{ _("Zuletzt geprüft") }}</label>
-      <input class="form-control{{ ' is-invalid' if day_error }}" type="date" id="last_checked_on" name="last_checked_on" value="{{ checks.last_checked_on }}"{% if day_error %} aria-describedby="last_checked_on-error"{% endif %}>
-      {% if day_error %}<div class="invalid-feedback" id="last_checked_on-error">{{ day_error }}</div>{% endif %}
+      <input {{ field_attrs(errors, "last_checked_on") }} type="date" id="last_checked_on" name="last_checked_on" value="{{ checks.last_checked_on }}">
+      {{ field_error(errors, "last_checked_on") }}
     </div>
   </div>
   {% else %}

@@ -7,6 +7,7 @@ anything confidential for readers without the right. Groups and names are invent
 """
 
 # ruff: noqa: F811
+import uuid
 from datetime import date
 
 import pytest
@@ -332,10 +333,17 @@ def test_topic_api_crud_and_submitter(
     assert client.patch(path, headers=writer, json={"title": None}).status_code == 422
     assert client.patch(path, headers=writer, json={"status": "deferred"}).status_code == 422
     assert client.patch(path, headers=writer, json={"status": "done"}).json()["status"] == "done"
-    assert client.get(f"{BASE}/topics", headers=writer).json() == []
-    assert client.get(f"{BASE}/topics?status=done", headers=writer).json()[0]["id"] == body["id"]
-    assert client.get(f"{BASE}/topics?wanted_month=2030-09&status=done", headers=writer).json()
+    assert client.get(f"{BASE}/topics", headers=writer).json()["items"] == []
+    assert (
+        client.get(f"{BASE}/topics?status=done", headers=writer).json()["items"][0]["id"]
+        == body["id"]
+    )
+    assert client.get(f"{BASE}/topics?wanted_month=2030-09&status=done", headers=writer).json()[
+        "items"
+    ]
     assert client.get(f"{BASE}/topics?wanted_month=2030-13", headers=writer).status_code == 422
+    other_rubric = f"{BASE}/topics?status=done&rubric_id={uuid.uuid4()}"
+    assert client.get(other_rubric, headers=writer).json()["items"] == []
 
     assert client.delete(path, headers=writer).status_code == 204
     assert client.get(path, headers=writer).status_code == 404
@@ -344,7 +352,7 @@ def test_topic_api_crud_and_submitter(
 def test_a_scheduled_topic_cannot_be_set_by_hand(
     client: TestClient, db_session: Session, group: Group, writer: dict[str, str]
 ) -> None:
-    """A topic on an agenda answers 422 for `requested` and `done`; the tick shows only before."""
+    """A topic on an agenda answers 409 for `requested` and `done`; the tick shows only before."""
     meeting = make_committee_meeting(db_session, group, date(2030, 9, 15))
     topic = make_committee_topic(db_session, group, "Eingeplant")
     take_into_meeting(db_session, group, meeting, [topic.id], can_confidential=True)
@@ -352,7 +360,7 @@ def test_a_scheduled_topic_cannot_be_set_by_hand(
     path = f"{BASE}/topics/{topic.id}"
 
     for status in ("requested", "done"):
-        assert client.patch(path, headers=writer, json={"status": status}).status_code == 422
+        assert client.patch(path, headers=writer, json={"status": status}).status_code == 409
     assert db_session.get(CommitteeTopic, topic.id).status == TopicStatus.SCHEDULED
     with pytest.raises(CommitteeError):
         set_topic_status(db_session, topic, TopicStatus.DONE)
@@ -381,8 +389,10 @@ def test_topic_api_rights_confidential_and_foreign_group(
         ).status_code
         == 403
     )
-    assert [t["title"] for t in client.get(f"{BASE}/topics", headers=writer).json()] == ["Offen"]
-    assert len(client.get(f"{BASE}/topics", headers=maintainer).json()) == 2
+    assert [t["title"] for t in client.get(f"{BASE}/topics", headers=writer).json()["items"]] == [
+        "Offen"
+    ]
+    assert len(client.get(f"{BASE}/topics", headers=maintainer).json()["items"]) == 2
     assert client.get(f"{BASE}/topics/{secret['id']}", headers=reader).status_code == 404
     assert client.patch(f"{BASE}/topics/{secret['id']}", headers=writer, json={}).status_code == 404
     assert client.delete(f"{BASE}/topics/{secret['id']}", headers=writer).status_code == 404
@@ -427,7 +437,7 @@ def test_topic_api_suggestions_take_in_and_history(
     assert response.status_code == 201, response.text
     assert [i["title"] for i in response.json()] == ["Alt", "Wunsch"]
     assert all(i["topic_id"] for i in response.json())
-    assert client.post(path, headers=writer, json={"topic_ids": [wanted["id"]]}).status_code == 422
+    assert client.post(path, headers=writer, json={"topic_ids": [wanted["id"]]}).status_code == 409
 
     detail = client.get(f"{BASE}/topics/{wanted['id']}", headers=writer).json()
     assert detail["status"] == "scheduled"

@@ -7,6 +7,8 @@ All people are invented.
 """
 
 # ruff: noqa: F811
+import re
+
 from sqlalchemy import select
 
 from tests.test_register_fees_pages import IBAN, SHEETS, sign_in
@@ -37,7 +39,8 @@ def test_the_log_records_change_view_and_information_without_values(
     assert page.status_code == 200
     assert "Nr. 7" in page.text
     assert IBAN not in page.text
-    assert "3000" not in page.text
+    # As a number of its own, the digits also turn up in an id
+    assert not re.search(r"\b3000\b", page.text)
 
 
 def test_the_log_needs_its_own_right(env: Env, settings: Settings) -> None:
@@ -71,3 +74,23 @@ def test_delete_and_api_view_are_logged_and_a_new_look_after_the_window_counts(
 
     actions = sorted(r.action for r in env.db.scalars(select(RegisterBankAccess)))
     assert actions == ["change", "delete", "view", "view"]
+
+
+def test_a_change_without_a_change_counts_as_a_look(env: Env, settings: Settings) -> None:
+    """The answer of an empty ``PATCH`` shows the bank data, so the log says so (#1068)."""
+    anna = env.person("7", "Anna", "Treu")
+    sign_in(env, settings)
+    env.client.post(
+        f"{SHEETS}/{anna.id}/bank",
+        data={"payment_method": "direct_debit", "iban": IBAN},
+        # The sheet behind the redirect would count as a look itself
+        follow_redirects=False,
+    )
+    answer = env.client.patch(
+        f"/api/v1/g/beispiel/register/people/{anna.id}/bank", json={}, headers=env.headers
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["has_iban"]
+    actions = sorted(r.action for r in env.db.scalars(select(RegisterBankAccess)))
+    assert actions == ["change", "view"]

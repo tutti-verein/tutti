@@ -330,7 +330,7 @@ def test_batch_rolls_back_everything_when_one_item_is_issued_already(
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
-    assert [(p["item_id"], p["error"]) for p in problems] == [
+    assert [(p["object_id"], p["error"]) for p in problems] == [
         (str(items[1].id), "Ist schon ausgegeben.")
     ]
     assert loan_count(db_session) == before
@@ -361,7 +361,7 @@ def test_batch_refuses_a_retired_item_and_too_many_units_without_writing(
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
-    assert [p["item_id"] for p in problems] == [str(bad.id)]
+    assert [p["object_id"] for p in problems] == [str(bad.id)]
     assert problems[0]["error"]
     assert loan_count(db_session) == 0
 
@@ -505,7 +505,7 @@ def test_batch_return_of_an_item_that_is_not_issued_is_a_problem(
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
-    assert [(p["item_id"], p["error"]) for p in problems] == [(str(items[1].id), NOT_ISSUED_HERE)]
+    assert [(p["object_id"], p["error"]) for p in problems] == [(str(items[1].id), NOT_ISSUED_HERE)]
     db_session.expire_all()
     assert db_session.get(Loan, open_loan.id).returned_on is None
 
@@ -623,7 +623,7 @@ def test_batch_treats_an_item_of_another_group_as_a_problem_not_a_crash(
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
-    assert [(p["item_id"], p["error"]) for p in problems] == [(str(foreign.id), UNKNOWN)]
+    assert [(p["object_id"], p["error"]) for p in problems] == [(str(foreign.id), UNKNOWN)]
     assert loan_count(db_session) == 0
 
 
@@ -766,7 +766,7 @@ def test_batch_issue_with_parts_refuses_a_sent_part_that_cannot_go_out(
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
-    assert [p["item_id"] for p in problems] == [str(part.id)]
+    assert [p["object_id"] for p in problems] == [str(part.id)]
     assert "Trommelkoffer" in str(problems[0])
     assert loan_count(db_session) == 0
 

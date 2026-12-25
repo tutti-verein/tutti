@@ -71,12 +71,6 @@ msgstr "The day it comes into force is missing."
 msgid "Die Fassung muss nach der bisherigen (ab {day}) in Kraft treten."
 msgstr "The version must come into force after the current one (from {day})."
 
-msgid "Titel und Art dürfen nicht leer sein."
-msgstr "Title and kind must not be empty."
-
-msgid "Die Gliederung darf nicht leer sein."
-msgstr "The outline must not be empty."
-
 msgid "Der Beschluss wurde nicht gefunden."
 msgstr "The decision was not found."
 

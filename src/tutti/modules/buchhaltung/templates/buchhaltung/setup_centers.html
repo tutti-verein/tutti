@@ -1,0 +1,59 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Cost centers (#693; centers_page in setup_routes.py). Receives ``sections``: kind and its rows (cost center, use).
+   One dialog serves every row (dialog-fill.js). #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block admin_title %}{{ _("Kostenstellen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kostenstellen") }}</h1>
+    <p>{{ _("Kostenstellen sagen, wer oder welches Projekt Geld einnimmt oder ausgibt. Jede Gruppe des Vereins hat eine.") }}</p>
+  </div>
+  {% if can_edit %}<div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#center-modal" data-action="{{ base }}/cost-centers" data-heading="{{ _("Kostenstelle anlegen") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kostenstelle anlegen") }}</button></div>{% endif %}
+</div>
+{% for kind, rows in sections %}
+<section class="nw-section" aria-labelledby="centers-{{ kind.value }}">
+  <h2 id="centers-{{ kind.value }}">{{ labels.CENTER_KINDS[kind] }}</h2>
+  <ul class="nw-list">
+    {% for row in rows %}
+    {% set item = row.center %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <span class="nw-inline-strong">{{ item.name }}</span>
+        {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
+        <small class="d-block nw-muted">{{ item.code }}{% if row.entries %} · {{ ngettext("%(num)s Buchungszeile", "%(num)s Buchungszeilen", row.entries) }}{% endif %}{% if kind.value == "group" and not item.group_id %} · {{ _("Die Gruppe gibt es nicht mehr.") }}{% elif kind.value == "project" and not item.planning_project_id %} · {{ _("Das Projekt gibt es nicht mehr.") }}{% endif %}</small>
+      </div>
+      {% if can_edit %}
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#center-modal" data-action="{{ base }}/cost-centers/{{ item.id }}" data-heading="{{ _("Kostenstelle bearbeiten") }}" data-parts="edit" data-values="{{ {'name': item.name, 'code': item.code, 'archived': item.archived}|tojson|forceescape }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        {% if row.deletable %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#center-delete-modal" data-action="{{ base }}/cost-centers/{{ item.id }}/delete" data-texts="{{ {'name': item.name}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% else %}
+    <li class="nw-row"><span class="nw-muted">{% if kind.value == "project" %}{{ _("Noch keine. Ein Projekt wird auf seiner Seite in der Organisation als Kostenstelle eingeschaltet.") }}{% else %}{{ _("Noch keine.") }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if can_edit %}
+{% call dialog("center-modal", _("Kostenstelle anlegen"), _("Speichern"), fill=true) %}
+<label class="form-label" for="center-name">{{ _("Name") }}</label>
+<input class="form-control" id="center-name" name="name" maxlength="200" autocomplete="off" required autofocus>
+<label class="form-label mt-3" for="center-code">{{ _("Kürzel") }}</label>
+<input class="form-control" id="center-code" name="code" maxlength="36" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="center-code-help">
+<div class="form-text" id="center-code-help">{{ _("Für den Export an den Steuerberater, z. B. JUGEND. Buchstaben ohne Umlaute, Ziffern und $ & %% * + - /.") }}</div>
+<div data-part="edit" hidden>
+  <div class="form-check mt-3">
+    <input class="form-check-input" type="checkbox" id="center-archived" name="archived" value="1" disabled>
+    <label class="form-check-label" for="center-archived">{{ _("Archiviert (wird nicht mehr angeboten)") }}</label>
+  </div>
+</div>
+{% endcall %}
+{% call dialog("center-delete-modal", _("Kostenstelle löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diese Kostenstelle wirklich löschen?") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% endif %}
+{% endblock %}

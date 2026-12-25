@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import add_member, list_values, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_accounts import second_account
@@ -495,7 +495,9 @@ def test_api_put_without_purchase_keeps_it_and_with_purchase_replaces_it(
     headers = auth(idp, editor)
     url = f"{API}/{score_set.id}"
 
-    kept = client.put(url, json={"title": "Böhmischer Traum"}, headers=headers)
+    kept = client.put(
+        url, json={"title": "Böhmischer Traum", **seen(client, url, headers)}, headers=headers
+    )
     db_session.refresh(score_set)
     assert kept.status_code == 200
     assert (score_set.purchase_shop, score_set.invoice_number) == ("Alter Shop", "RE-1")
@@ -505,6 +507,7 @@ def test_api_put_without_purchase_keeps_it_and_with_purchase_replaces_it(
         json={
             "title": "Böhmischer Traum",
             "purchase": {"purchase_date": "2025-12-24", "purchase_cost": "12.50"},
+            **seen(client, url, headers),
         },
         headers=headers,
     )
@@ -521,15 +524,52 @@ def test_api_put_with_future_purchase_date_is_422(
     """A purchase date in the future is refused with 422 and nothing changes."""
     tomorrow = today() + timedelta(days=1)
 
+    headers = auth(idp, editor)
+    url = f"{API}/{score_set.id}"
+
     response = client.put(
-        f"{API}/{score_set.id}",
-        json={"title": "Böhmischer Traum", "purchase": {"purchase_date": tomorrow.isoformat()}},
-        headers=auth(idp, editor),
+        url,
+        json={
+            "title": "Böhmischer Traum",
+            "purchase": {"purchase_date": tomorrow.isoformat()},
+            **seen(client, url, headers),
+        },
+        headers=headers,
     )
 
     db_session.refresh(score_set)
     assert response.status_code == 422
     assert score_set.purchase_date is None
+
+
+@pytest.mark.parametrize(
+    ("purchase", "field"),
+    [
+        ({"purchase_date": "2999-01-01"}, "purchase_date"),
+        ({"purchase_date": "0026-01-01"}, "purchase_date"),
+        ({"purchase_cost": "100000000"}, "purchase_cost"),
+        ({"purchase_shop": "Unbekannter Laden"}, "purchase_shop"),
+    ],
+    ids=["future", "year", "cost", "shop"],
+)
+def test_api_names_the_wrong_field_of_the_purchase(
+    client: TestClient,
+    idp: FakeIdp,
+    score_set: ScoreSet,
+    editor: User,
+    purchase: dict[str, str],
+    field: str,
+) -> None:
+    """The refusal leads to the field inside of ``purchase`` (#1260)."""
+    headers = auth(idp, editor)
+    url = f"{API}/{score_set.id}"
+    body = {"title": "Böhmischer Traum", "purchase": purchase, **seen(client, url, headers)}
+
+    response = client.put(url, json=body, headers=headers)
+
+    assert response.status_code == 422, response.text
+    [error] = response.json()["detail"]["errors"]
+    assert error["field"] == f"purchase.{field}"
 
 
 def test_api_receipt_upload_download_and_delete(
@@ -575,6 +615,7 @@ def test_api_receipt_of_wrong_type_is_422(
 
     db_session.refresh(score_set)
     assert response.status_code == 422
+    assert [error["field"] for error in response.json()["detail"]["errors"]] == ["file"]
     assert score_set.receipt_stored_name is None
 
 

@@ -9,7 +9,9 @@ decided on 26.11.2026 (#200).
 """
 
 from dataclasses import dataclass
+from typing import Annotated
 
+from tutti.api.models import Shown
 from tutti.i18n import _l
 from tutti.modules.inventar.german import german
 
@@ -193,6 +195,8 @@ ITEM_TYPES = (
 TYPES_BY_PATH = {item_type.path: item_type for item_type in ITEM_TYPES}
 # Area by key, for items, categories and the API
 TYPES_BY_KEY = {item_type.key: item_type for item_type in ITEM_TYPES}
+# Key of an area in a request; the routes answer an unknown one with 422
+AreaKey = Annotated[str, Shown(one_of=lambda: TYPES_BY_KEY)]
 # Area by a path segment it had before, for the redirect of old links (#494)
 TYPES_BY_FORMER_PATH = {
     path: item_type for item_type in ITEM_TYPES for path in item_type.former_paths

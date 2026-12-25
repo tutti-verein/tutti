@@ -41,11 +41,13 @@ from tutti.mcp_server.committee_tools import (
 )
 from tutti.mcp_server.inventory_common import DELETE, done, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import People
 from tutti.models import AttendanceStatus
 from tutti.modules.ausschuss.assembly_api import ElectionCandidateInput
 from tutti.modules.ausschuss.assembly_rules_api import AssemblyRulesInput
 from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError, check_times
+from tutti.modules.ausschuss.meetings_api import HeadCount
 
 BASE = "/committee"
 # Statuses a call of ``set_meeting_status`` may name; closing (`final`) stays with a member
@@ -391,7 +393,9 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         published, running or closed ones, with day, status and whether closed minutes exist
         (needs ausschuss.satzung, ausschuss.lesen or ausschuss.vorlagen). Read one with
         get_assembly."""
-        found = await read(ctx, group, "/assemblies", missing=MODULE_OFF)
+        found = await read_all(
+            lambda page: read(ctx, group, "/assemblies", page, missing=MODULE_OFF)
+        )
         return {"count": len(found), "assemblies": found}
 
     @server.tool(annotations=READ)
@@ -439,10 +443,10 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         group: GroupArg = None,
         day: Annotated[date | None, Field(description="New day, `YYYY-MM-DD`")] = None,
         title: Annotated[str | None, Field(max_length=MAX_NAME, description="New title")] = None,
-        starts_at: Annotated[
+        start_time: Annotated[
             time | None, Field(description="`HH:MM`, on a quarter of an hour")
         ] = None,
-        ends_at: Annotated[
+        end_time: Annotated[
             time | None, Field(description="`HH:MM`, on a quarter of an hour")
         ] = None,
         location: Annotated[
@@ -473,10 +477,12 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             Field(description="General meeting only: kind and periods; fields left out stay"),
         ] = None,
         voters_present: Annotated[
-            int | None,
+            HeadCount | None,
             Field(ge=0, description="General meeting: people entitled to vote who were there"),
         ] = None,
-        guests: Annotated[int | None, Field(ge=0, description="General meeting: guests")] = None,
+        guests: Annotated[
+            HeadCount | None, Field(ge=0, description="General meeting: guests")
+        ] = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change a meeting of the committee (Sitzung); fields left out stay. A new day moves it.
@@ -489,8 +495,8 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         for key, value in (
             ("day", day),
             ("title", title),
-            ("starts_at", starts_at),
-            ("ends_at", ends_at),
+            ("start_time", start_time),
+            ("end_time", end_time),
             ("location", location),
             ("online_url", online_url),
             ("voters_present", voters_present),
@@ -498,15 +504,15 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         ):
             if value is not None:
                 body[key] = value.isoformat() if isinstance(value, date | time) else value
-        if "starts_at" in body:
-            body["starts_at"] = f"{starts_at:%H:%M}"
-        if "ends_at" in body:
-            body["ends_at"] = f"{ends_at:%H:%M}"
+        if "start_time" in body:
+            body["start_time"] = f"{start_time:%H:%M}"
+        if "end_time" in body:
+            body["end_time"] = f"{end_time:%H:%M}"
         for key in ("location", "online_url"):
             if key in body and not body[key].strip():
                 body[key] = None
         if assembly is not None:
-            body["assembly"] = assembly.model_dump(mode="json", exclude_unset=True)
+            body["assembly"] = assembly.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if any(
             each is not None
             for each in (chair, chair_membership_id, minutes_by, minutes_by_membership_id)
@@ -532,11 +538,11 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             raise ToolError("Nichts zu ändern: mindestens ein Feld angeben.")
         try:
             check_times(
-                time.fromisoformat(body.get("starts_at") or meeting["starts_at"])
-                if body.get("starts_at") or meeting["starts_at"]
+                time.fromisoformat(body.get("start_time") or meeting["start_time"])
+                if body.get("start_time") or meeting["start_time"]
                 else None,
-                time.fromisoformat(body.get("ends_at") or meeting["ends_at"])
-                if body.get("ends_at") or meeting["ends_at"]
+                time.fromisoformat(body.get("end_time") or meeting["end_time"])
+                if body.get("end_time") or meeting["end_time"]
                 else None,
             )
         except CommitteeError as error:
@@ -546,7 +552,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             shown = {
                 key: {"from": meeting.get(key), "to": value}
                 for key, value in body.items()
-                if key in ("day", "title", "starts_at", "ends_at", "location", "online_url")
+                if key in ("day", "title", "start_time", "end_time", "location", "online_url")
             }
             for prefix in ("chair", "minutes_by"):
                 if f"{prefix}_membership_id" in body:
@@ -569,6 +575,25 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         changed = await send(ctx, group, "PATCH", f"/meetings/{meeting_id}", body)
         return done(meeting=meeting_view(changed, [], []))
 
+    async def refuse_kept(ctx: Context, group: str | None, meeting: dict[str, Any]) -> None:
+        """Refuses a dry run of a deletion the API would refuse because the minutes stay.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :param meeting: A meeting of the API, not in signing or final.
+        :raises ToolError: 409 with an earlier closed version or a numbered decision.
+        """
+        kept = await read(ctx, group, f"/meetings/{meeting['id']}/versions")
+        if not kept:
+            minutes = await read(ctx, group, f"/meetings/{meeting['id']}/minutes")
+            kept = [entry for entry in minutes["decisions"] if entry["number"]]
+        if kept:
+            raise refuse(
+                409,
+                f"Die Sitzung „{meeting['title']}“ hat eine abgeschlossene Fassung des Protokolls "
+                "oder nummerierte Beschlüsse und kann deshalb nicht gelöscht werden.",
+            )
+
     @server.tool(annotations=DELETE)
     async def delete_meeting(
         ctx: Context, meeting_id: MeetingIdArg, group: GroupArg = None, dry_run: DryRunArg = True
@@ -576,11 +601,13 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         """Delete a meeting of the committee for good, with its agenda items, decisions, tasks,
         documents and history; submitted topics stay and become open again (needs
         ausschuss.freigeben). Meant for meetings entered by mistake; cancel_meeting keeps them.
-        With dry_run=true (default) it only names what would go; minutes in signing or final are
-        refused (409)."""
+        With dry_run=true (default) it only names what would go; minutes in signing or final, and
+        meetings whose minutes were closed once or that hold numbered decisions, are refused
+        (409)."""
         meeting = await meeting_of(ctx, group, meeting_id)
         if dry_run:
             refuse_locked(meeting)
+            await refuse_kept(ctx, group, meeting)
             documents = await read(ctx, group, f"/meetings/{meeting_id}/documents")
             return plan(
                 would_delete=compact_meeting(meeting),
@@ -602,7 +629,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         meeting = await meeting_of(ctx, group, meeting_id)
         if dry_run:
             if meeting["status"] not in ("planned", "running"):
-                raise refuse(422, "Nur eine geplante oder laufende Sitzung lässt sich absagen.")
+                raise refuse(409, "Nur eine geplante oder laufende Sitzung lässt sich absagen.")
             return plan(
                 would_cancel=compact_meeting(meeting),
                 note="Nichts geschrieben. Zum Absagen noch einmal mit dry_run=false aufrufen.",
@@ -619,7 +646,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         meeting = await meeting_of(ctx, group, meeting_id)
         if dry_run:
             if meeting["status"] != "cancelled":
-                raise refuse(422, "Nur eine abgesagte Sitzung lässt sich wieder ansetzen.")
+                raise refuse(409, "Nur eine abgesagte Sitzung lässt sich wieder ansetzen.")
             return plan(
                 would_reinstate=compact_meeting(meeting),
                 note="Nichts geschrieben. Zum Ansetzen noch einmal mit dry_run=false aufrufen.",
@@ -698,7 +725,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Remove a rubric without items from the agenda of a meeting (needs
-        ausschuss.schreiben). A rubric that still has items is refused (422), closed minutes
+        ausschuss.schreiben). A rubric that still has items is refused (409), closed minutes
         too (409). With dry_run=true (default) it only names the rubric."""
         meeting = await meeting_of(ctx, group, meeting_id)
         wanted = section.strip().casefold()
@@ -715,7 +742,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             refuse_locked(meeting)
             if found["items"]:
-                raise refuse(422, "Die Rubrik kann nicht entfernt werden.")
+                raise refuse(409, "Die Rubrik kann nicht entfernt werden.")
             return plan(
                 meeting=compact_meeting(meeting),
                 would_delete={"id": found["id"], "name": found["name"]},
@@ -775,12 +802,12 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
                 note="Nichts geschrieben. Zum Sortieren noch einmal mit dry_run=false aufrufen.",
             )
         body = {
-            "sections": [str(each) for each in sections] if sections is not None else None,
-            "items": {str(key): [str(each) for each in value] for key, value in items.items()}
+            "section_ids": [str(each) for each in sections] if sections is not None else None,
+            "item_ids": {str(key): [str(each) for each in value] for key, value in items.items()}
             if items is not None
             else None,
         }
-        ordered = await send(ctx, group, "POST", f"/meetings/{meeting_id}/order", body)
+        ordered = await send(ctx, group, "PUT", f"/meetings/{meeting_id}/order", body)
         return done(meeting=meeting_view(ordered, [], []))
 
     # --- Attendance and status ----------------------------------------------------------------
@@ -879,7 +906,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             refuse_locked(meeting)
             if meeting["status"] not in ("planned", "running"):
-                raise refuse(422, "Für diese Sitzung lässt sich die Teilnahme nicht mehr melden.")
+                raise refuse(409, "Für diese Sitzung lässt sich die Teilnahme nicht mehr melden.")
             return plan(
                 meeting=compact_meeting(meeting),
                 would_set=status,
@@ -921,13 +948,13 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
                 )
             if meeting["imported"] and status in ("planned", "running"):
                 raise refuse(
-                    422,
+                    409,
                     "Eine übernommene Sitzung wird nicht geplant oder geführt, sie bleibt ein "
                     "Entwurf.",
                 )
             if (meeting["status"], status) not in STEPS:
                 raise refuse(
-                    422,
+                    409,
                     f"Aus dem Status „{meeting['status']}“ geht es nicht nach „{status}“.",
                 )
             return plan(
@@ -998,7 +1025,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             "by_election": by_election,
             "term_starts_on": term_starts_on.isoformat() if term_starts_on else None,
             "accepted": accepted,
-            "candidates": [each.model_dump(mode="json") for each in candidates],
+            "candidates": [each.model_dump(mode="json", by_alias=True) for each in candidates],
         }
         if dry_run:
             refuse_locked(meeting)
@@ -1104,7 +1131,9 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         if candidates is not None:
             if sum(1 for each in candidates if each.elected) > 1:
                 raise refuse(422, "Es kann nur eine Person gewählt sein.")
-            body["candidates"] = [each.model_dump(mode="json") for each in candidates]
+            body["candidates"] = [
+                each.model_dump(mode="json", by_alias=True) for each in candidates
+            ]
         if not body:
             raise ToolError("Nichts zu ändern: mindestens ein Feld angeben.")
         path = f"/meetings/{meeting_id}/elections/{election_id}"
@@ -1112,7 +1141,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             refuse_locked(await meeting_of(ctx, group, meeting_id))
             if current["adopted"]:
-                raise refuse(422, "Das Ergebnis ist schon übernommen und lässt sich nicht ändern.")
+                raise refuse(409, "Das Ergebnis ist schon übernommen und lässt sich nicht ändern.")
             return plan(
                 election=compact_election(current),
                 would_change={
@@ -1143,7 +1172,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             refuse_locked(await meeting_of(ctx, group, meeting_id))
             if current["adopted"]:
-                raise refuse(422, "Das Ergebnis ist schon übernommen und lässt sich nicht löschen.")
+                raise refuse(409, "Das Ergebnis ist schon übernommen und lässt sich nicht löschen.")
             return plan(
                 would_delete=compact_election(current),
                 note="Nichts gelöscht. Zum Löschen noch einmal mit dry_run=false aufrufen.",

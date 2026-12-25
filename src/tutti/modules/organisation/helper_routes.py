@@ -21,18 +21,19 @@ A person, request or project of another group answers 404.
 
 import json
 import uuid
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from starlette.datastructures import FormData
 
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import SubmittedForm, errors_at, text_fields
 from tutti.groups.routes import not_found, redirect_to
 from tutti.history.service import add_correction, history_kind_for
 from tutti.history.views import render_history
@@ -71,6 +72,7 @@ from tutti.modules.organisation.helpers import (
     delete_request,
     has_previous,
     is_stale,
+    lock_request,
     member_names,
     members_to_add,
     people,
@@ -99,6 +101,9 @@ from tutti.modules.organisation.list_filter import (
     ListFilter,
 )
 from tutti.modules.organisation.register_link import (
+    UNKNOWN_PERSON,
+)
+from tutti.modules.organisation.register_link import (
     active as register_active,
 )
 from tutti.modules.organisation.register_link import (
@@ -108,11 +113,16 @@ from tutti.modules.organisation.register_link import (
     link as link_register,
 )
 from tutti.modules.organisation.register_link import (
+    may_choose as may_choose_from_register,
+)
+from tutti.modules.organisation.register_link import (
     suggestions as register_suggestions,
 )
-from tutti.modules.organisation.routes import ProjectByPath, project_path
+from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError, member_choices
 from tutti.modules.organisation.task_routes import is_htmx
+from tutti.parts import short_number
 from tutti.ratelimit import enforce
 from tutti.table_import import MAX_ROWS, ImportFileError, Table, parse_table, read_upload
 from tutti.templating import templates
@@ -125,7 +135,7 @@ PREVIEW_ROWS = 5
 MAX_CHOSEN = 2000
 
 
-class PersonForm(BaseModel):
+class PersonForm(SeenForm):
     """Fields of the form of a person, as text."""
 
     first_name: str = Field("", max_length=1000)
@@ -176,8 +186,10 @@ class AddForm(BaseModel):
     status: str = Field("open", max_length=16)
 
 
-class RequestForm(BaseModel):
+class RequestForm(SeenForm):
     """Fields of the form of a request, as text."""
+
+    QUICK = ("status", "requested_by", "requested_on")
 
     status: str = Field("open", max_length=16)
     requested_by: str = Field("", max_length=64)
@@ -321,7 +333,7 @@ def list_helpers(
     :param circle: Only this circle.
     :param affiliation: Only this affiliation.
     :param archived: Archived people instead of the active ones.
-    :param stale: Only people nobody asked for the retention years.
+    :param stale: Only people nobody asked or planned in for the retention years.
     :return: The page.
     """
     chosen = PeopleFilter(q, circle, affiliation, archived, stale)
@@ -358,7 +370,7 @@ def list_helpers(
             "is_stale": is_stale,
             "years": retention_years(db, ctx.group),
             "base": base,
-            "register_on": register_active(ctx.group),
+            "register_on": register_active(ctx.group) and may_choose_from_register(ctx),
         },
     )
 
@@ -500,7 +512,7 @@ def add_members_route(
         created = add_members(db, ctx.group, _ids(form.membership_id), form.circle)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(f"{helpers_path(ctx)}/members")
     db.commit()
     flash(
@@ -521,9 +533,11 @@ def register_form(request: Request, ctx: OrganisationHelpersAccess, db: DbSessio
     :param request: Current request.
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session.
-    :return: The page; 404 while the module "Mitgliederverwaltung" is off.
+    :return: The page.
+    :raises HTTPException: 404 while the module "Mitgliederverwaltung" is off or without
+        ``mitglieder.lesen``.
     """
-    if not register_active(ctx.group):
+    if not register_active(ctx.group) or not may_choose_from_register(ctx):
         raise not_found()
     return templates.TemplateResponse(
         request,
@@ -552,8 +566,10 @@ def add_register_route(
     :param db: Database session.
     :param form: Register people to take over, matches to link and the circle.
     :return: Redirect to the card index; an error comes as a message.
+    :raises HTTPException: 404 while the module "Mitgliederverwaltung" is off or without
+        ``mitglieder.lesen``.
     """
-    if not register_active(ctx.group):
+    if not register_active(ctx.group) or not may_choose_from_register(ctx):
         raise not_found()
     linked = 0
     try:
@@ -568,7 +584,7 @@ def add_register_route(
             linked += 1
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(f"{helpers_path(ctx)}/register")
     db.commit()
     flash(
@@ -595,7 +611,7 @@ def render_settings(
     ctx: GroupContext,
     listed: list[str],
     years: str,
-    error: str | None = None,
+    error: PlanningError | None = None,
 ) -> HTMLResponse:
     """Renders the settings of the card index.
 
@@ -603,7 +619,7 @@ def render_settings(
     :param ctx: Group context with ``organisation.helfer``.
     :param listed: Circles to show.
     :param years: Years to show.
-    :param error: Message to show above the form.
+    :param error: Why the settings were refused.
     :return: The page, status 400 with a message.
     """
     return templates.TemplateResponse(
@@ -615,7 +631,7 @@ def render_settings(
             "years": years,
             "max_years": MAX_RETENTION_YEARS,
             "max_length": MAX_LENGTH,
-            "error": error,
+            "errors": errors_at(error, {"circles": "new_circle"}),
             "base": helpers_path(ctx),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
@@ -654,13 +670,13 @@ def save_settings(
     wanted = sent_values(form.opt_circle, form.new_circle, form.remove_circle)
     try:
         set_circles(db, ctx.group, wanted)
-        text = form.retention_years.strip()
-        if not text.isdigit():
+        years = short_number(form.retention_years.strip(), 10)
+        if years is None:
             raise PlanningError(_("Bitte eine ganze Zahl von Jahren eingeben."), "retention_years")
-        set_retention_years(db, ctx.group, int(text))
+        set_retention_years(db, ctx.group, years)
     except PlanningError as error:
         db.rollback()
-        return render_settings(request, ctx, wanted, form.retention_years, str(error))
+        return render_settings(request, ctx, wanted, form.retention_years, error)
     db.commit()
     if not (form.add_circle or form.remove_circle):
         flash(request, _("Einstellungen gespeichert."))
@@ -727,7 +743,7 @@ def render_import_review(
     table: Table,
     mapping: Mapping,
     project_id: str,
-    error: str | None = None,
+    error: PlanningError | None = None,
 ) -> HTMLResponse:
     """Renders mapping, preview and the report of the dry run.
 
@@ -737,7 +753,7 @@ def render_import_review(
     :param table: The parsed table.
     :param mapping: Column per field.
     :param project_id: Chosen project for the answers, empty for none.
-    :param error: Message about the last step.
+    :param error: Why the last step was refused.
     :return: The page.
     """
     projects = _open_projects(db, ctx)
@@ -747,7 +763,7 @@ def render_import_review(
         try:
             report = analyze(db, ctx.group, table, mapping, project)
         except PlanningError as problem:
-            error = str(problem)
+            error = problem
     return templates.TemplateResponse(
         request,
         "organisation/helper_import_review.html",
@@ -762,7 +778,8 @@ def render_import_review(
             "project": project,
             "report": report,
             "status_labels": {key.value: label for key, label in STATUS_LABELS.items()},
-            "error": error,
+            # Without a name the message belongs to the first of the columns that can hold one
+            "errors": errors_at(error, {"mapping": "map_first_name"}),
             "base": _import_path(ctx),
             "back": helpers_path(ctx),
         },
@@ -804,14 +821,14 @@ def upload_import(
     return render_import_review(request, ctx, db, table, suggest_mapping(table.headers), "")
 
 
-async def _read_import_step(request: Request) -> tuple[Table, Mapping, str]:
+def _read_import_step(submitted: FormData) -> tuple[Table, Mapping, str]:
     """Reads table, mapping and project that the review page sends on.
 
-    :param request: Current request with the review form.
+    :param submitted: The review form.
     :return: Table, mapping and the chosen project id.
     :raises ImportFileError: when the table field is missing or broken.
     """
-    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    form = text_fields(submitted)
     try:
         table = Table.from_json(json.loads(form.get("table", "")))
     except (ValueError, TypeError) as error:
@@ -820,43 +837,45 @@ async def _read_import_step(request: Request) -> tuple[Table, Mapping, str]:
         ) from error
     mapping: Mapping = {}
     for key in IMPORT_FIELDS:
-        value = form.get(f"map_{key}", "")
-        if value.isdigit() and int(value) < len(table.headers):
-            mapping[key] = int(value)
+        column = short_number(form.get(f"map_{key}", ""))
+        if column is not None and column < len(table.headers):
+            mapping[key] = column
     return table, mapping, form.get("project_id", "")[:64]
 
 
 @router.post("/helpers/import/check", response_class=HTMLResponse)
-async def check_import(
-    request: Request, ctx: OrganisationHelpersAccess, db: DbSession
+def check_import(
+    request: Request, ctx: OrganisationHelpersAccess, db: DbSession, form: SubmittedForm
 ) -> HTMLResponse:
     """Checks the list again with the mapping chosen on the review page.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session.
+    :param form: The review form.
     :return: The review page with the new report.
     """
     try:
-        table, mapping, project_id = await _read_import_step(request)
+        table, mapping, project_id = _read_import_step(form)
     except ImportFileError as error:
         return render_import_upload(request, ctx, str(error))
     return render_import_review(request, ctx, db, table, mapping, project_id)
 
 
 @router.post("/helpers/import/confirm", response_model=None)
-async def confirm_import(
-    request: Request, ctx: OrganisationHelpersAccess, db: DbSession
+def confirm_import(
+    request: Request, ctx: OrganisationHelpersAccess, db: DbSession, form: SubmittedForm
 ) -> Response:
     """Writes the people and requests of the report in one transaction.
 
-    :param request: Current request with the review form.
+    :param request: Current request.
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session.
+    :param form: The review form.
     :return: Redirect to the card index, or the review page with an error.
     """
     try:
-        table, mapping, project_id = await _read_import_step(request)
+        table, mapping, project_id = _read_import_step(form)
     except ImportFileError as error:
         return render_import_upload(request, ctx, str(error))
     project = next((p for p in _open_projects(db, ctx) if str(p.id) == project_id), None)
@@ -865,7 +884,7 @@ async def confirm_import(
         outcome = import_report(db, ctx.group, report)
     except PlanningError as error:
         db.rollback()
-        return render_import_review(request, ctx, db, table, mapping, project_id, str(error))
+        return render_import_review(request, ctx, db, table, mapping, project_id, error)
     db.commit()
     parts = [
         ngettext("{count} Person angelegt", "{count} Personen angelegt", outcome.created).format(
@@ -883,7 +902,9 @@ async def confirm_import(
     if outcome.skipped:
         parts.append(
             ngettext(
-                "{count} Zeile übersprungen", "{count} Zeilen übersprungen", outcome.skipped
+                "{count} mit ungültiger Telefonnummer oder E-Mail (siehe Notiz)",
+                "{count} mit ungültigen Telefonnummern oder E-Mails (siehe Notiz)",
+                outcome.skipped,
             ).format(count=outcome.skipped)
         )
     flash(request, _("Import abgeschlossen: {parts}.").format(parts=", ".join(parts)))
@@ -908,6 +929,8 @@ def show_helper(
     :return: The page.
     """
     row = person_row(db, ctx.group, person)
+    # Without the right to read the register a link can only be removed (#1113)
+    choosing = may_choose_from_register(ctx)
     return templates.TemplateResponse(
         request,
         "organisation/helper.html",
@@ -921,8 +944,8 @@ def show_helper(
             "status_labels": {key.value: label for key, label in STATUS_LABELS.items()},
             "base": helpers_path(ctx),
             "org_base": f"/g/{ctx.group.slug}/organisation",
-            "register_on": register_active(ctx.group),
-            "register_choices": register_candidates(db, ctx.group),
+            "register_on": register_active(ctx.group) and (choosing or row.register is not None),
+            "register_choices": register_candidates(db, ctx.group) if choosing else [],
         },
     )
 
@@ -943,22 +966,44 @@ def link_helper_register(
     :param person: Person from the path.
     :param form: The register person, empty to unlink.
     :return: Redirect to the person; an error comes as a message.
+    :raises HTTPException: 404 for a new link without ``mitglieder.lesen``.
     """
     target = f"{helpers_path(ctx)}/{person.id}"
     try:
         chosen = uuid.UUID(form.register_person_id) if form.register_person_id else None
     except ValueError:
-        flash(request, _("Diese Person steht nicht in der Mitgliederkartei."), "danger")
+        flash(request, _(UNKNOWN_PERSON), "danger", field="register_person_id")
         return redirect_to(target)
+    # The form sends the person who is linked already along, that changes nothing
+    if chosen not in (None, person.register_person_id) and not may_choose_from_register(ctx):
+        raise not_found()
     try:
         link_register(db, ctx.group, person, chosen)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(target)
     db.commit()
     flash(request, _("Verknüpfung gespeichert.") if chosen else _("Verknüpfung entfernt."))
     return redirect_to(target)
+
+
+def person_form_of(person: PlanningPerson) -> PersonForm:
+    """Fills the form with the values of a person.
+
+    :param person: The object.
+    :return: The form.
+    """
+    return PersonForm(
+        first_name=person.first_name or "",
+        last_name=person.last_name,
+        phone=person.phone or "",
+        email=person.email or "",
+        circle=person.circle or "",
+        affiliation=person.affiliation or "",
+        note=person.note or "",
+        archived=person.archived,
+    )
 
 
 @router.get("/helpers/{helper_id}/edit", response_class=HTMLResponse)
@@ -973,16 +1018,7 @@ def edit_helper(
     :param person: Person from the path.
     :return: The page.
     """
-    form = PersonForm(
-        first_name=person.first_name or "",
-        last_name=person.last_name,
-        phone=person.phone or "",
-        email=person.email or "",
-        circle=person.circle or "",
-        affiliation=person.affiliation or "",
-        note=person.note or "",
-        archived=person.archived,
-    )
+    form = person_form_of(person).stamped()
     return render_person_form(request, ctx, db, form, person)
 
 
@@ -1004,6 +1040,7 @@ def update_helper(
     :return: Redirect to the person, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: person_form_of(person))
         update_person(db, ctx.group, person, person_values(form))
     except PlanningError as error:
         db.rollback()
@@ -1365,7 +1402,7 @@ def show_request(
     :param item: Request from the path.
     :return: The page.
     """
-    return render_request_form(request, ctx, db, item, _request_form_of(item))
+    return render_request_form(request, ctx, db, item, _request_form_of(item).stamped())
 
 
 def _request_values(form: RequestForm) -> RequestValues:
@@ -1381,17 +1418,12 @@ def _request_values(form: RequestForm) -> RequestValues:
             asked_by = uuid.UUID(form.requested_by.strip())
         except ValueError:
             raise PlanningError(_("Bitte ein Mitglied der Liste wählen."), "requested_by") from None
-    day = None
-    if form.requested_on.strip():
-        try:
-            day = date.fromisoformat(form.requested_on.strip())
-        except ValueError:
-            raise PlanningError(_("Bitte ein gültiges Datum eingeben."), "requested_on") from None
+    day = _day(form.requested_on, "requested_on")
     shifts = None
     if form.shifts.strip():
-        if not form.shifts.strip().isdigit():
+        shifts = short_number(form.shifts.strip(), 10)
+        if shifts is None:
             raise PlanningError(_("Bitte eine ganze Zahl eingeben."), "shifts")
-        shifts = int(form.shifts.strip())
     return RequestValues(
         status=_status(form.status),
         note=form.note,
@@ -1420,6 +1452,9 @@ def update_request_route(
     :return: Redirect to the list, or the page with the error.
     """
     try:
+        # Before the check of the form, it forgets that the request had a person
+        lock_request(db, item)
+        refuse_stale(db, ctx.group.id, form, lambda: _request_form_of(item))
         update_request(db, ctx.group, item, _request_values(form), asker_of(ctx))
     except PlanningError as error:
         db.rollback()
@@ -1499,7 +1534,7 @@ def request_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a request: who changed the answer when.
 
     :param request: Current request.

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid
 
+from tutti.background import beat
 from tutti.config import Settings
 from tutti.i18n import N_, _
 
@@ -42,6 +43,8 @@ class MailError(Exception):
 
 class MailNotConfiguredError(MailError):
     """Email is switched off because SMTP_HOST is empty."""
+
+    api_code = "mail_not_configured"
 
 
 @dataclass(frozen=True)
@@ -304,6 +307,8 @@ def send_mail(
     if not single_address(to):
         raise MailError(_("Die Empfängeradresse ist ungültig."))
     message = build_message(settings, to, subject, text, attachments)
+    # Many mails over a slow relay must not make a background worker look stuck (#1096)
+    beat()
     try:
         client = connect(settings)
         try:

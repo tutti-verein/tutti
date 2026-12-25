@@ -42,6 +42,7 @@ from tutti.modules.ausschuss.pdf_render import (
 )
 from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
 from tutti.modules.ausschuss.seats import seats_of
+from tutti.modules.ausschuss.signature_checksum import shown_name
 from tutti.modules.ausschuss.signature_drawing import safe_drawing
 from tutti.modules.ausschuss.signing import role_label, valid_signatures
 from tutti.print_design import load_print_design
@@ -90,7 +91,7 @@ def pdf_signatures(
         PdfSignature(
             role=each.role.value,
             label=each.role_label or role_label(meeting, each.role.value),
-            person=person_label(db, each.membership_id, each.name) or "",
+            person=person_label(db, each.membership_id, shown_name(each)) or "",
             signed_at=each.signed_at,
             drawn=each.kind == SignatureKind.DRAWN,
             drawing=safe_drawing(each.drawing) if with_drawings else "",
@@ -161,7 +162,7 @@ def _draw(
         hide_projects(document)
     invited = []
     if kind == AGENDA:
-        invited = [seat_label(db, seat) for seat in seats_of(db, ctx.group, current_only=True)]
+        invited = [seat_label(db, seat) for seat in seats_of(db, ctx.group, on=meeting.day)]
     signatures = (
         pdf_signatures(db, meeting, options.with_drawings)
         if kind == MINUTES and meeting.status in (MeetingStatus.SIGNING, MeetingStatus.FINAL)

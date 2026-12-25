@@ -18,6 +18,9 @@ arranger of many pieces the group already has in Tutti, and the setlists the mus
 5. The chosen setlists become draft setlists: separators headings, matched works the score set,
    the others a hint line ("Nicht zugeordnet" with candidates, else "Nicht im Bestand").
 
+A report also says which values it saw (``Report.seen``). Sent along with the decisions made from
+it, a value somebody changed in between stays as it is and is marked instead of replaced (#1304).
+
 ``apply_sync`` writes all of it in the caller's transaction; pieces are changed through
 ``piece_for_editing`` (copy on write), so a reference piece is never touched. Nothing here checks
 rights, the callers work on the group of a user who may write scores and setlists.
@@ -36,6 +39,7 @@ from rapidfuzz import fuzz, process
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from tutti.fingerprint import fingerprint
 from tutti.forscore import PART_ABBREVIATIONS, split_part
 from tutti.forscore.fields import MAX_NAME_LENGTH, piece_values, text
 from tutti.i18n import N_, _
@@ -51,7 +55,7 @@ from tutti.models import (
     SetlistKind,
     SetlistStatus,
 )
-from tutti.modules.noten.catalog.service import piece_for_editing
+from tutti.modules.noten.catalog.service import lock_groups_of_pieces, piece_for_editing
 from tutti.modules.noten.forscore_sync.source import Source, SyncFileError
 from tutti.modules.noten.setlists.hints import MISSING_PREFIX, UNMATCHED_PREFIX
 from tutti.modules.noten.setlists.types import default_setlist_type
@@ -85,6 +89,11 @@ PERSON_FIELDS = frozenset({"arranger"})
 _PERSON_SEPARATOR = re.compile(r"\s*(?:[,;/&]|\bund\b|\band\b)\s*", re.IGNORECASE)
 
 MAX_HINT_LENGTH = 600
+
+# State of the score sets as a report saw them: a fingerprint of each value of ``FIELDS`` by its
+# field, by the id of the score set; an empty field is left out. Whether forScore has a value for
+# the field does not matter, else a field compared only after another choice looked changed.
+Seen = Mapping[uuid.UUID, Mapping[str, str]]
 
 WorkStatus = Literal["matched", "uncertain", "missing"]
 ChangeAction = Literal["fill", "keep", "take"]
@@ -157,6 +166,8 @@ class FieldChange:
     :param forscore: forScore's value as shown.
     :param value: forScore's value as stored, for tags merged with Tutti's.
     :param action: ``fill`` an empty field, ``keep`` Tutti's value or ``take`` forScore's.
+    :param changed: Whether somebody changed Tutti's value since the report the decisions were made
+        from; it is kept then, whatever was decided.
     """
 
     field: str
@@ -165,6 +176,7 @@ class FieldChange:
     forscore: str
     value: Any
     action: ChangeAction
+    changed: bool = False
 
 
 @dataclass
@@ -270,11 +282,13 @@ class Report:
     :param selection: What was compared.
     :param works: Works of the selection, uncertain first, then by title.
     :param setlists: The draft setlists.
+    :param seen: State of the matched score sets, for the step that writes.
     """
 
     selection: Selection
     works: list[Work]
     setlists: list[SetlistPlan]
+    seen: Seen = field(default_factory=dict)
 
     def count(self, status: WorkStatus) -> int:
         """Counts the works in one state.
@@ -299,6 +313,14 @@ class Report:
         :return: Their number over all works.
         """
         return sum(len(work.applied) for work in self.works)
+
+    @property
+    def changed_since(self) -> list[tuple[Work, FieldChange]]:
+        """Lists the values kept because somebody changed them since the report before.
+
+        :return: Each with its work.
+        """
+        return [(work, change) for work in self.works for change in work.changes if change.changed]
 
     @property
     def has_effect(self) -> bool:
@@ -394,13 +416,15 @@ def check_selection(source: Source, selection: Selection) -> Selection:
         raise SyncFileError(
             _("Die Bibliothek „{library}“ gibt es in der Datei nicht.").format(
                 library=selection.library
-            )
+            ),
+            "library",
         )
     offered = set(offered_setlists(source, selection.library))
-    for index in selection.setlists:
+    for place, index in enumerate(selection.setlists):
         if index not in offered:
             raise SyncFileError(
-                _("Die Setlist {index} gibt es in dieser Bibliothek nicht.").format(index=index)
+                _("Die Setlist {index} gibt es in dieser Bibliothek nicht.").format(index=index),
+                f"setlists.{place}",
             )
     return Selection(selection.library, tuple(sorted(set(selection.setlists))))
 
@@ -433,6 +457,8 @@ def analyze(
     selection: Selection,
     decisions: Mapping[str, Decision] | None = None,
     prefer_forscore: bool = False,
+    for_writing: bool = False,
+    seen: Seen | None = None,
 ) -> Report:
     """Works out what the comparison would change, without changing anything.
 
@@ -443,8 +469,17 @@ def analyze(
     :param decisions: Choices per work key; works without one take a clear hit and keep Tutti's
         values.
     :param prefer_forscore: Take forScore's value for every differing field.
+    :param for_writing: Whether ``apply_sync`` follows. The group is locked first then, as in every
+        change of a setlist (#1085): no score set of the report is deleted before it is listed. So
+        are the groups that share its pieces, their setlists follow the new values.
+    :param seen: ``Report.seen`` of the report the decisions were made from. Values changed since
+        are kept. Without it, and for a score set it does not name, the values of now count.
     :return: The report.
     """
+    if for_writing:
+        lock_groups_of_pieces(
+            db, group.id, select(ScoreSet.piece_id).where(ScoreSet.group_id == group.id)
+        )
     decisions = decisions or {}
     names = [*instrument_names(db, group.account_id), *PART_ABBREVIATIONS]
     works: dict[str, Work] = {}
@@ -504,7 +539,7 @@ def analyze(
     score_sets = _find_candidates(db, group, works.values())
     for work in works.values():
         _decide(score_sets, work, decisions.get(work.key))
-    _compare_fields(score_sets, works, collected, decisions, prefer_forscore)
+    state = _compare_fields(score_sets, works, collected, decisions, prefer_forscore, seen or {})
 
     setlists = [
         SetlistPlan(index, source.setlists[index].name, _plan_lines(lines, works))
@@ -512,7 +547,7 @@ def analyze(
     ]
     order = {"uncertain": 0, "matched": 1, "missing": 2}
     ordered = sorted(works.values(), key=lambda w: (order[w.status], normalize(w.title)))
-    return Report(selection=selection, works=ordered, setlists=setlists)
+    return Report(selection=selection, works=ordered, setlists=setlists, seen=state)
 
 
 def _work_for(works: dict[str, Work], title: str, composer: str | None) -> Work:
@@ -626,7 +661,10 @@ def _decide(
     score_set = score_sets.get(work.score_set_id)
     if score_set is None:
         raise SyncFileError(
-            _("Der Notensatz für „{title}“ gehört nicht zu dieser Gruppe.").format(title=work.title)
+            _("Der Notensatz für „{title}“ gehört nicht zu dieser Gruppe.").format(
+                title=work.title
+            ),
+            f"decisions.{work.key}.score_set_id",
         )
     if work.match is None:
         # Chosen by a client outside the offered candidates; shown like one
@@ -647,7 +685,8 @@ def _compare_fields(
     collected: Mapping[str, list[dict[str, Any]]],
     decisions: Mapping[str, Decision],
     prefer_forscore: bool,
-) -> None:
+    seen: Seen,
+) -> Seen:
     """Works out the field changes once per score set.
 
     Two works of the file can be the same score set (a title written differently, once with and
@@ -660,7 +699,10 @@ def _compare_fields(
     :param collected: Fields of the PDFs per work key.
     :param decisions: Choices per work key, for the taken fields.
     :param prefer_forscore: Take forScore's value for every differing field.
+    :param seen: State the decisions were made from.
+    :return: The state of now.
     """
+    state: dict[uuid.UUID, dict[str, str]] = {}
     by_score_set: dict[uuid.UUID, list[Work]] = {}
     for work in works.values():
         if work.score_set_id is not None:
@@ -678,11 +720,28 @@ def _compare_fields(
         take = frozenset().union(
             *(d.take for w in group_works if (d := decisions.get(w.key)) is not None)
         )
-        first.changes = _changes(score_sets[score_set_id].piece, values, take, prefer_forscore)
+        piece = score_sets[score_set_id].piece
+        current = {
+            name: fingerprint(getattr(piece, name))
+            for name in FIELDS
+            if not _empty(getattr(piece, name))
+        }
+        # Lines without a PDF bring no values and may name more score sets than the form has room
+        # for; those with one stay within MAX_FILES
+        if any(work.files for work in group_works):
+            state[score_set_id] = current
+        before = seen.get(score_set_id, current)
+        changed = frozenset(name for name in FIELDS if before.get(name) != current.get(name))
+        first.changes = _changes(piece, values, take, prefer_forscore, changed)
+    return state
 
 
 def _changes(
-    piece: Piece, values: Mapping[str, Any], take: frozenset[str], prefer_forscore: bool
+    piece: Piece,
+    values: Mapping[str, Any],
+    take: frozenset[str],
+    prefer_forscore: bool,
+    changed: frozenset[str],
 ) -> list[FieldChange]:
     """Compares forScore's values of a work with its piece.
 
@@ -690,6 +749,7 @@ def _changes(
     :param values: forScore's values, merged over the PDFs.
     :param take: Fields whose forScore value replaces a differing one.
     :param prefer_forscore: Take forScore's value for every differing field.
+    :param changed: Fields somebody changed or cleared since the decisions, kept in any case.
     :return: Fills of empty fields, taken and kept differing values.
     """
     changes = []
@@ -698,16 +758,23 @@ def _changes(
             continue
         new, current = values[name], getattr(piece, name)
         if _empty(current):
-            action: ChangeAction = "fill"
+            action: ChangeAction = "keep" if name in changed else "fill"
         elif _same(name, current, new):
             continue
         else:
-            action = "take" if prefer_forscore or name in take else "keep"
+            wanted = (prefer_forscore or name in take) and name not in changed
+            action = "take" if wanted else "keep"
             if name == "tags":
                 new = sorted({*current, *new}, key=str.casefold)
         changes.append(
             FieldChange(
-                name, _(label), display(name, current), display(name, values[name]), new, action
+                name,
+                _(label),
+                display(name, current),
+                display(name, values[name]),
+                new,
+                action,
+                name in changed,
             )
         )
     return changes
@@ -808,7 +875,7 @@ def apply_sync(db: Session, group: Group, report: Report) -> SyncResult:
     """Writes the values and creates the draft setlists of a report.
 
     Runs in the caller's transaction and does not commit; the report must come from ``analyze``
-    in the same transaction, so it saw the current values.
+    in the same transaction, called with ``for_writing``, so its values are still the current ones.
 
     :param db: Database session.
     :param group: Group of the report.

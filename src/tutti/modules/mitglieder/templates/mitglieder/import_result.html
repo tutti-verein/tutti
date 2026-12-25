@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of members (#722), last page: shown only when a rule has refused something, so nobody misses it. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Import abgeschlossen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Import abgeschlossen") }}</h1>
+    <p>{{ summary }}</p>
+  </div>
+</div>
+<section class="nw-section" aria-labelledby="problems-heading">
+  <h2 id="problems-heading">{{ _("Nicht übernommen") }}</h2>
+  <p>{{ _("Alles andere ist gespeichert. Trage das Folgende von Hand nach, wenn du es brauchst.") }}</p>
+  <ul class="nw-list">
+    {% for name, reason in problems %}
+    <li><div class="nw-row"><span class="nw-grow"><strong>{{ name }}</strong><small>{{ reason }}</small></span></div></li>
+    {% endfor %}
+  </ul>
+</section>
+<div class="nw-actions nw-section">
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>
+  <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Weiterer Import") }}</a>
+</div>
+{% endblock %}

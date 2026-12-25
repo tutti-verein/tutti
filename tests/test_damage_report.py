@@ -309,6 +309,15 @@ def test_empty_text_and_a_pdf_as_photo_store_nothing(
     assert "höchstens 500 Zeichen" in too_long.text
     assert "Bitte Schaden oder Verlust wählen." in unknown.text
     assert TEXT in pdf.text
+    # The closing tag tells the hint from the text ``base.html`` hands to its script
+    again = "Die Datei musst du noch einmal auswählen.</p>"
+    assert [again in r.text for r in (empty, pdf)] == [False, False]
+    lost = client.post(
+        f"{MINE}/{tuba.id}/report",
+        data={"report_kind": "damage"},
+        files={"photo": ("delle.jpg", jpeg_with_gps(), "image/jpeg")},
+    )
+    assert lost.status_code == 422 and again in lost.text
     assert reports(db_session, tuba) == []
     assert db_session.scalars(select(InventoryAttachment)).all() == []
 
@@ -510,7 +519,9 @@ def test_keeper_sees_the_report_on_the_maintenance_page_and_at_the_item(
     overview = client.get(f"{WEB}/maintenance")
     detail = client.get(f"{WEB}/instruments/{tuba.id}")
     form = client.get(f"{WEB}/instruments/{tuba.id}/maintenance/{record.id}")
-    [out] = client.get(f"{API}/items/{tuba.id}/maintenance", headers=auth(idp, keeper)).json()
+    [out] = client.get(f"{API}/items/{tuba.id}/maintenance", headers=auth(idp, keeper)).json()[
+        "items"
+    ]
 
     assert overview.status_code == 200
     assert 'id="reports-heading"' in overview.text
@@ -656,7 +667,9 @@ def test_report_about_an_item_a_partner_group_issued_goes_to_the_owner_without_t
 
     log_in(client, keeper, settings)
     overview = client.get(f"{WEB}/maintenance")
-    [out] = client.get(f"{API}/items/{trumpet.id}/maintenance", headers=auth(idp, keeper)).json()
+    [out] = client.get(f"{API}/items/{trumpet.id}/maintenance", headers=auth(idp, keeper)).json()[
+        "items"
+    ]
     assert "ein Mitglied von Jugendkapelle Beispielstadt" in overview.text
     assert "Erika Eigene" not in overview.text
     assert out["reported_by"] is None
@@ -816,7 +829,8 @@ def test_fourth_open_report_about_an_item_is_refused_at_the_field(
     )
 
     assert page.status_code == 422
-    assert 'id="report_description_error"' in page.text
+    assert 'id="description-error"' in page.text
+    assert 'aria-describedby="report_description_help description-error"' in page.text
     assert "schon 3 Meldungen von dir offen" in page.text
     assert api.status_code == 409
     assert api.json()["detail"]["code"] == "too_many_reports"

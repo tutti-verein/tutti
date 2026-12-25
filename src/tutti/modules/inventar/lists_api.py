@@ -10,16 +10,18 @@ the rest of the module, replacing ``inventar.schreiben``. A value that is too lo
 values answer 422, an unknown kind 404. Items keep a value that left its list.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal, refused_field
+from tutti.api.models import RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
-from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
+from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, AreaKey
 from tutti.value_lists import (
     LOCATION,
     MANUFACTURER,
@@ -41,10 +43,12 @@ router = APIRouter(prefix="/api/v1/g/{slug}/inventory/value-lists", tags=["inven
 KINDS = (MANUFACTURER, MODEL, LOCATION)
 
 
-class ValueListOut(BaseModel):
+class ValueListOut(ResponseModel):
     """One list of makers, models or locations."""
 
-    kind: str = Field(description="`manufacturer`, `model` or `location`")
+    kind: Literal["manufacturer", "model", "location"] = Field(
+        description="`manufacturer`, `model` or `location`"
+    )
     area: str | None = Field(
         description="Key of the area for makers and models, empty for locations"
     )
@@ -52,10 +56,10 @@ class ValueListOut(BaseModel):
     values: list[str] = Field(description="The values in their order")
 
 
-class ValueListIn(BaseModel):
+class ValueListIn(RequestModel):
     """The new values of one list."""
 
-    area: str | None = Field(
+    area: AreaKey | None = Field(
         None, description="Key of the area; required for `manufacturer` and `model`"
     )
     manufacturer: str | None = Field(
@@ -63,7 +67,7 @@ class ValueListIn(BaseModel):
         max_length=400,
         description="Maker of the models; required for `model`, must be on the list of makers",
     )
-    values: list[str] = Field(
+    values: list[Annotated[str, Shown(max_length=MAX_LENGTH)]] = Field(
         max_length=1000,
         description=(
             f"The values in their order; each at most {MAX_LENGTH} characters, at most "
@@ -135,15 +139,17 @@ def put_value_list(
     """
     if kind not in KINDS:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    unprocessable = status.HTTP_422_UNPROCESSABLE_CONTENT
     area = body.area
     if kind == LOCATION:
         if area is not None or body.manufacturer is not None:
-            raise HTTPException(unprocessable, _("Die Standorte gelten für die ganze Gruppe."))
+            raise refused_field(
+                "area" if area is not None else "manufacturer",
+                _("Die Standorte gelten für die ganze Gruppe."),
+            )
     elif area is None or area not in TYPES_BY_KEY:
-        raise HTTPException(unprocessable, _("Diesen Bereich gibt es nicht."))
+        raise refused_field("area", _("Diesen Bereich gibt es nicht."))
     elif kind == MANUFACTURER and body.manufacturer is not None:
-        raise HTTPException(unprocessable, _("Die Hersteller gelten für den ganzen Bereich."))
+        raise refused_field("manufacturer", _("Die Hersteller gelten für den ganzen Bereich."))
     try:
         if kind == LOCATION:
             values = set_list(db, ctx.group.id, LOCATION, "", body.values, field="values")
@@ -164,6 +170,6 @@ def put_value_list(
             out = ValueListOut(kind=kind, area=area, manufacturer=maker, values=values)
     except ValueListError as error:
         db.rollback()
-        raise HTTPException(unprocessable, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return out

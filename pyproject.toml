@@ -19,7 +19,7 @@ dependencies = [
     "jinja2>=3.1",
     "psycopg[binary]>=3.3",
     "pydantic-settings>=2.16",
-    "pypdf>=6.21",
+    "pypdf>=7.4.2,<8",
     "python-multipart>=0.0.33",
     "sqlalchemy>=2.0.55,<2.1",
     "uvicorn>=0.54",
@@ -49,6 +49,7 @@ dev = [
     "pyyaml>=6",
     "ruff>=0.17",
     "watchfiles>=1",
+    "xmlschema>=4",
 ]
 screenshots = [
     "playwright>=1.50",
@@ -64,13 +65,14 @@ packages = ["src/tutti"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-# A hanging test fails with its name and stack after 120 s instead of the CI job running into its
+# A hanging test fails with its name and stack after 240 s instead of the CI job running into its
 # own limit without a result (#564); a test that legitimately needs longer sets
-# @pytest.mark.timeout(n) with the reason
+# @pytest.mark.timeout(n) with the reason. The limit covers the setup of a module too, and building
+# the demo data takes 120 s when three CI runs share the machine (#1164)
 # loadgroup: tests marked xdist_group run on one worker, so a module_data module builds its data once
 # (#781); xdist orders the groups by size, biggest first; --dist is ignored without -n, but
 # pytest stops on it with -p no:xdist
-addopts = "-ra --timeout=120 --dist loadgroup"
+addopts = "-ra --timeout=240 --dist loadgroup"
 markers = [
     "module_data: the tests of the module share data built once per module, each test runs in a savepoint that is rolled back (tests/conftest.py, #564)",
 ]

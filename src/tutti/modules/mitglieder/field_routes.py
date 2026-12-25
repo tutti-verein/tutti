@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import SubmittedForm
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
 from tutti.models import FieldKind, FieldVisibility, RegisterField
@@ -94,7 +95,8 @@ def refuse(
         request,
         str(error) or _("Diese Auswahl gibt es nicht."),
         "danger",
-        field=field or error.field,
+        # A choice names its line, the form has one field for all of them
+        field=field or (error.field or "").partition(".")[0] or None,
     )
     return redirect_to(target)
 
@@ -253,18 +255,23 @@ def delete_field_route(
 
 
 @values_router.post("", response_model=None)
-async def save_values_route(
-    request: Request, ctx: RegisterWriteAccess, db: DbSession, person_id: uuid.UUID
+def save_values_route(
+    request: Request,
+    ctx: RegisterWriteAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    form: SubmittedForm,
 ) -> RedirectResponse:
     """Saves the values of the modal "Eigene Felder" of a sheet.
 
     The form has one entry ``field_<id>`` per field the keeper may see; a field not named stays as
     it is, an empty entry removes the value.
 
-    :param request: Current request; its form is read here because the fields differ per club.
+    :param request: Current request.
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session of the request.
     :param person_id: Id from the path.
+    :param form: The form as sent, because the fields differ per club.
     :return: Redirect to the sheet with a toast; a refused value opens the modal again.
     :raises HTTPException: 404 for a person of another club.
     """
@@ -273,7 +280,6 @@ async def save_values_route(
     except RegisterPersonError as error:
         raise not_found() from error
     target = f"/g/{ctx.group.slug}/register/people/{person.id}"
-    form = await request.form()
     values: dict[uuid.UUID, str | None] = {}
     for key, raw in form.multi_items():
         if not key.startswith("field_") or not isinstance(raw, str):
@@ -287,7 +293,9 @@ async def save_values_route(
         service.set_values(db, ctx, person, values)
     except service.RegisterFieldError as error:
         db.rollback()
-        return refuse(request, error, f"{target}#eigene-felder")
+        # The form names its fields differently from the API
+        name = (error.field or "").replace(service.VALUES_KEY, "field_")
+        return refuse(request, error, f"{target}#eigene-felder", name)
     db.commit()
     flash(request, _("Gespeichert."))
     return redirect_to(f"{target}#eigene-felder")

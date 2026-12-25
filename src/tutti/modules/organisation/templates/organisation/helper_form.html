@@ -5,9 +5,8 @@
    Context: person, member_name, values, errors, circles, affiliations, action, back. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {{ back_link(back, member_name or (person.last_name if person else _("Helfer"))) }}
 <div class="nw-page-head">
   <div>
@@ -16,51 +15,53 @@
   </div>
 </div>
 
-<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+{{ refusals(errors, besides=("form",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% include "organisation/_seen.html" %}
   <fieldset class="nw-card">
     <legend>{{ _("Person") }}</legend>
     <div class="row g-3">
       <div class="col-12 col-md-6">
         <label class="form-label" for="first_name">{{ _("Vorname") }}</label>
-        <input class="form-control{{ invalid('first_name') }}" id="first_name" name="first_name" value="{{ values.first_name }}" maxlength="100" autocomplete="off">
-        {{ feedback("first_name") }}
+        <input {{ field_attrs(errors, "first_name") }} id="first_name" name="first_name" value="{{ values.first_name }}" maxlength="100" autocomplete="off">
+        {{ field_error(errors, "first_name") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="last_name">{{ _("Nachname") }}</label>
-        <input class="form-control{{ invalid('last_name') }}" id="last_name" name="last_name" value="{{ values.last_name }}" maxlength="100" autocomplete="off" required>
-        {{ feedback("last_name") }}
+        <input {{ field_attrs(errors, "last_name") }} id="last_name" name="last_name" value="{{ values.last_name }}" maxlength="100" autocomplete="off" required>
+        {{ field_error(errors, "last_name") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="phone">{{ _("Telefon") }}</label>
-        <input class="form-control{{ invalid('phone') }}" type="tel" id="phone" name="phone" value="{{ values.phone }}" maxlength="50" autocomplete="off">
-        {{ feedback("phone") }}
+        <input {{ field_attrs(errors, "phone") }} type="tel" id="phone" name="phone" value="{{ values.phone }}" maxlength="50" autocomplete="off">
+        {{ field_error(errors, "phone") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="email">{{ _("E-Mail") }}</label>
-        <input class="form-control{{ invalid('email') }}" type="email" id="email" name="email" value="{{ values.email }}" maxlength="254" autocomplete="off">
-        {{ feedback("email") }}
+        <input {{ field_attrs(errors, "email") }} type="email" id="email" name="email" value="{{ values.email }}" maxlength="254" autocomplete="off">
+        {{ field_error(errors, "email") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="circle">{{ _("Kreis") }}</label>
-        <select class="form-select{{ invalid('circle') }}" id="circle" name="circle">
+        <select {{ field_attrs(errors, "circle", "form-select") }} id="circle" name="circle">
           <option value="">{{ _("– keiner –") }}</option>
           {% for value in circles %}<option{% if value == values.circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
         </select>
-        {{ feedback("circle") }}
+        {{ field_error(errors, "circle") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="affiliation">{{ _("Zuordnung") }}</label>
-        <input class="form-control{{ invalid('affiliation') }}" id="affiliation" name="affiliation" value="{{ values.affiliation }}" maxlength="200" list="affiliation-list" placeholder="{{ _('z. B. Feuerwehr, Mutter von …') }}" aria-describedby="affiliation_help">
+        <input {{ field_attrs(errors, "affiliation", help="affiliation_help") }} id="affiliation" name="affiliation" value="{{ values.affiliation }}" maxlength="200" list="affiliation-list" placeholder="{{ _('z. B. Feuerwehr, Mutter von …') }}">
         <datalist id="affiliation-list">{% for value in affiliations %}<option value="{{ value }}">{% endfor %}</datalist>
         <div class="form-text" id="affiliation_help">{{ _("Woher ihr die Person kennt oder über wen der Kontakt läuft.") }}</div>
-        {{ feedback("affiliation") }}
+        {{ field_error(errors, "affiliation") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">{{ _("Notiz zur Person") }}</label>
-        <textarea class="form-control{{ invalid('note') }}" id="note" name="note" rows="4" maxlength="20000" aria-describedby="note_help">{{ values.note }}</textarea>
+        <textarea {{ field_attrs(errors, "note", help="note_help") }} id="note" name="note" rows="4" maxlength="20000">{{ values.note }}</textarea>
         <div class="form-text" id="note_help">{{ _("Bleibt bei der Person, auch für die Feste der nächsten Jahre. Nur für Personen sichtbar, die die Kartei pflegen.") }}</div>
-        {{ feedback("note") }}
+        {{ field_error(errors, "note") }}
       </div>
       <div class="col-12">
         <div class="form-check">

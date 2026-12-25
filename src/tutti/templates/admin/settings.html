@@ -3,6 +3,7 @@
    preview of the print head, plus the switch for modules. The print design applies to print view
    and share link only. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Allgemein") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -12,16 +13,18 @@
   </div>
 </div>
 {# data-nw-form-error: after a refused rename modal-retry.js leads back and reopens the modal (#790) #}
-{% if error %}<div class="alert alert-danger" role="alert"{% if slug_error %} data-nw-form-error="{{ error }}" data-field="slug"{% endif %}><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{% for field, message in (slug_errors or {}).items() %}<div class="alert alert-danger" role="alert" data-nw-form-error="{{ message }}" data-field="{{ field }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ message }}</div>{% endfor %}
+{{ refusals(errors) }}
 
-<form method="post" action="/g/{{ ctx.group.slug }}/admin/settings" class="nw-card nw-form">
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/settings" class="nw-card nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <fieldset>
     <legend>{{ _("Gruppe") }}</legend>
     <div class="row g-3">
       <div class="col-md-6">
         <label class="form-label" for="name">{{ _("Name der Gruppe") }}</label>
-        <input class="form-control" id="name" name="name" value="{{ ctx.group.name }}" required>
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ typed.get("name", ctx.group.name) }}" required>
+        {{ field_error(errors, "name") }}
       </div>
       <div class="col-md-6">
         <label class="form-label" for="slug">{{ _("Kurzname") }}</label>
@@ -37,19 +40,22 @@
     <div class="row g-3">
       <div class="col-sm-6 col-md-4">
         <label class="form-label" for="print_primary_color">{{ _("Textfarbe im Druck") }}</label>
-        <input class="form-control form-control-color w-100" id="print_primary_color" name="print_primary_color" type="color" value="{{ ctx.group.print_primary_color }}">
+        <input {{ field_attrs(errors, "print_primary_color", "form-control form-control-color w-100") }} id="print_primary_color" name="print_primary_color" type="color" value="{{ typed.get("print_primary_color", ctx.group.print_primary_color) }}">
+        {{ field_error(errors, "print_primary_color") }}
       </div>
       <div class="col-sm-6 col-md-4">
         <label class="form-label" for="print_accent_color">{{ _("Akzentfarbe im Druck") }}</label>
-        <input class="form-control form-control-color w-100" id="print_accent_color" name="print_accent_color" type="color" value="{{ ctx.group.print_accent_color }}">
+        <input {{ field_attrs(errors, "print_accent_color", "form-control form-control-color w-100") }} id="print_accent_color" name="print_accent_color" type="color" value="{{ typed.get("print_accent_color", ctx.group.print_accent_color) }}">
+        {{ field_error(errors, "print_accent_color") }}
       </div>
       <div class="col-md-4">
         <label class="form-label" for="print_font">{{ _("Schrift im Druck") }}</label>
-        <select class="form-select" id="print_font" name="print_font">
+        <select {{ field_attrs(errors, "print_font", "form-select") }} id="print_font" name="print_font">
           {% for key, font in PRINT_FONTS.items() %}
-          <option value="{{ key }}" {{ "selected" if key == ctx.group.print_font }}>{{ font.label }}</option>
+          <option value="{{ key }}" {{ "selected" if key == typed.get("print_font", ctx.group.print_font) }}>{{ font.label }}</option>
           {% endfor %}
         </select>
+        {{ field_error(errors, "print_font") }}
       </div>
     </div>
   </fieldset>
@@ -89,7 +95,7 @@
 </div>
 
 <section class="nw-section" aria-labelledby="modules-heading">
-  <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules" class="nw-card nw-form">
+  <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules" class="nw-card nw-form" data-nw-no-retry>
     {% include "_csrf.html" %}
     <h2 id="modules-heading" class="h5 fw-semibold mb-0">{{ _("Module") }}</h2>
     <p class="nw-muted mb-0">{{ _("Ein ausgeschaltetes Modul verschwindet für alle Mitglieder aus der Navigation, seine Seiten und öffentlichen Links sind nicht mehr erreichbar. Die Daten bleiben erhalten und sind wieder da, sobald das Modul eingeschaltet ist.") }}</p>
@@ -98,10 +104,10 @@
       <div class="nw-checks nw-checks-list">
         {% for module in MODULES %}
         <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="modules" id="module-{{ module.key }}" value="{{ module.key }}"{% if module.key in ctx.group.enabled_modules %} checked{% endif %} aria-describedby="module-{{ module.key }}-hint">
+          <input class="form-check-input" type="checkbox" name="modules" id="module-{{ module.key }}" value="{{ module.key }}"{% if module.key in ctx.group.enabled_modules %} checked{% elif module.key in led_elsewhere %} disabled{% endif %} aria-describedby="module-{{ module.key }}-hint">
           <div class="nw-check-text">
             <label class="form-check-label" for="module-{{ module.key }}">{{ module.label }}</label>
-            <div class="form-text" id="module-{{ module.key }}-hint">{{ module.description }}</div>
+            <div class="form-text" id="module-{{ module.key }}-hint">{{ module.description }}{% if module.key in led_elsewhere %} <strong>{{ _("Läuft in der Gruppe „%(group)s“.", group=led_elsewhere[module.key].name) }}</strong>{% endif %}</div>
           </div>
         </div>
         {% endfor %}
@@ -184,11 +190,12 @@
     <div class="alert alert-warning mb-0" role="status">{{ _("Das Logo kann nicht gedruckt werden, bitte ein PNG hochladen. Auf dem Bildschirm erscheint es weiter.") }}</div>
     {% endif %}
     {% endif %}
-    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo" enctype="multipart/form-data" class="nw-inline">
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo" enctype="multipart/form-data" class="nw-inline" data-nw-no-retry>
       {% include "_csrf.html" %}
       <div class="nw-grow">
         <label class="form-label" for="logo">{{ _("Bilddatei (SVG, PNG, JPEG oder WebP, max. 2 MB)") }}</label>
-        <input class="form-control" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required aria-describedby="logo-print-hint">
+        <input {{ field_attrs(errors, "logo", help="logo-print-hint") }} id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required>
+        {{ field_error(errors, "logo") }}
         <div class="form-text" id="logo-print-hint">{{ _("Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo wandelt Tutti dafür beim Hochladen in ein PNG um.") }}</div>
       </div>
       <button class="btn btn-outline-secondary align-self-end">{{ _("Hochladen") }}</button>
@@ -212,11 +219,12 @@
       <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schmuckschrift entfernen") }}</button></div>
     </form>
     {% endif %}
-    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font" enctype="multipart/form-data" class="nw-inline">
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font" enctype="multipart/form-data" class="nw-inline" data-nw-no-retry>
       {% include "_csrf.html" %}
       <div class="nw-grow">
         <label class="form-label" for="heading_font">{{ _("Schriftdatei (WOFF2, WOFF, TTF oder OTF, max. 2 MB)") }}</label>
-        <input class="form-control" id="heading_font" name="heading_font" type="file" accept=".woff2,.woff,.ttf,.otf" required aria-describedby="font-license">
+        <input {{ field_attrs(errors, "heading_font", help="font-license") }} id="heading_font" name="heading_font" type="file" accept=".woff2,.woff,.ttf,.otf" required>
+        {{ field_error(errors, "heading_font") }}
         <div class="form-text" id="font-license">{{ _("Lade nur Schriften hoch, die du in Dokumenten einbetten darfst. Schriften, deren Hersteller das Einbetten sperrt, lehnt Tutti ab. Gespeichert wird immer als WOFF2, die Originaldatei bleibt nicht erhalten.") }}</div>
       </div>
       <button class="btn btn-outline-secondary align-self-end">{{ _("Hochladen") }}</button>

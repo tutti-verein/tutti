@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import InventoryShare, ShareLevel
@@ -92,7 +93,7 @@ def render_shares(
     request: Request,
     ctx: GroupContext,
     db: DbSession,
-    error: str | None = None,
+    errors: dict[str, str] | None = None,
     form: dict[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the sharing page: grants given, the form for a new one and grants received.
@@ -100,7 +101,7 @@ def render_shares(
     :param request: Current request.
     :param ctx: Group context of a member who may share.
     :param db: Database session of the request.
-    :param error: Message shown at the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
     :param form: Values sent with a refused form (``recipient_id``, ``category_id``, ``level``),
         so the selects keep them.
     :return: Rendered page.
@@ -119,10 +120,10 @@ def render_shares(
             "categories": categories(db, ctx.group),
             "types_by_key": TYPES_BY_KEY,
             "levels": LEVEL_LABELS,
-            "error": error,
+            "errors": errors,
             "form": form or {},
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -159,34 +160,34 @@ def save_share(
     """
     form = {"recipient_id": recipient_id, "category_id": category_id, "level": level}
 
-    def refused(message: str) -> HTMLResponse:
+    def refused(errors: dict[str, str]) -> HTMLResponse:
         """Shows the page again with the message and the values sent.
 
-        :param message: German message at the form.
+        :param errors: The message by its field.
         :return: Rendered page with status 400.
         """
-        return render_shares(request, ctx, db, message, form)
+        return render_shares(request, ctx, db, errors, form)
 
     try:
         recipient = uuid.UUID(recipient_id)
     except ValueError:
-        return refused(_("Bitte eine Gruppe wählen."))
+        return refused({"recipient_id": _("Bitte eine Gruppe wählen.")})
     try:
         share_level = ShareLevel(level)
     except ValueError:
-        return refused(_("Bitte eine Stufe wählen."))
+        return refused({"level": _("Bitte eine Stufe wählen.")})
     if not category_id:
-        return refused(_("Bitte einen Umfang wählen."))
+        return refused({"category_id": _("Bitte einen Umfang wählen.")})
     try:
         category = None if category_id == "all" else uuid.UUID(category_id)
         set_grant(db, ctx.group, recipient, share_level, category)
     except InventoryError as error:
-        return refused(str(error))
+        return refused(errors_at(error))
     except (ValueError, LookupError):
         # A malformed or foreign category: the scope has to be chosen again, so a resubmit
         # never shares the whole inventory instead
         form["category_id"] = ""
-        return refused(_("Diese Kategorie gibt es nicht."))
+        return refused({"category_id": _("Diese Kategorie gibt es nicht.")})
     db.commit()
     flash(request, _("Freigabe gespeichert."))
     return redirect_to(shares_path(ctx))

@@ -7,7 +7,8 @@ many people there are: the filtered page of people first, then the running statu
 that page in one query each. Status, area, function and instrument filters hold on a day (default
 today, ``clock.today()``), so "who was in the area on 1 March" is answerable. Creating checks the
 member number (unique per club) and warns about a person with the same name and birth date;
-deleting asks the checks registered in ``DELETE_CHECKS`` (other modules that point at a person).
+deleting waits until everything lent to the person is back and has the other modules clear their
+copies of the data (``elsewhere.py``, #1152).
 Every change writes an event to the history (``history.py``) that never holds sensitive values.
 Nothing here commits; the caller owns the transaction.
 """
@@ -15,18 +16,21 @@ Nothing here commits; the caller owns the transaction.
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import Select, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import check_days
+from tutti.error_codes import coded, passed_on
 from tutti.groups.role_admin import Actor
 from tutti.history.service import record_event
 from tutti.i18n import _
@@ -36,8 +40,11 @@ from tutti.models import (
     ContactKind,
     ContactScope,
     Instrument,
+    PaymentMethod,
     RegisterAreaPeriod,
+    RegisterBankAccount,
     RegisterContact,
+    RegisterFeeCharge,
     RegisterField,
     RegisterFunctionPeriod,
     RegisterInstrument,
@@ -50,9 +57,22 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder import fields as custom_fields
 from tutti.modules.mitglieder.access import account_scope
-from tutti.modules.mitglieder.active_years import ActiveYears, active_years
+from tutti.modules.mitglieder.active_years import ActiveYears, active_years_by_person
 from tutti.modules.mitglieder.consents import granted_ids
-from tutti.modules.mitglieder.history import PERSON_FIELDS, PERSON_KIND, SENSITIVE_FIELDS
+from tutti.modules.mitglieder.elsewhere import (
+    ElsewhereError,
+    check_removal,
+    hold_references,
+    release_person,
+)
+from tutti.modules.mitglieder.history import (
+    KEPT_AFTER_DELETE,
+    PERSON_FIELDS,
+    PERSON_KIND,
+    SENSITIVE_FIELDS,
+    clear_values,
+    elsewhere_data,
+)
 from tutti.modules.mitglieder.honours import drop_person_files
 from tutti.modules.mitglieder.membership_sync import sync_user
 from tutti.modules.mitglieder.photos import PhotoView, drop_photo_file, photo_views
@@ -60,8 +80,9 @@ from tutti.modules.mitglieder.qualifications import (
     drop_person_files as drop_qualification_files,
 )
 from tutti.modules.mitglieder.register import (
+    LEFT,
+    add_numbered_person,
     is_minor,
-    next_member_number,
     people_without_guardian,
     running_on,
     unguarded_minor_clause,
@@ -71,6 +92,16 @@ from tutti.modules.mitglieder.register import (
 PAGE_SIZES = (10, 25, 50, 100)
 # Sort keys of the list; a leading "-" reverses the order
 SORTS = ("number", "name", "city", "age", "status")
+
+
+class Incomplete(StrEnum):
+    """What a person of the list lacks (#722), for the clean-up after an import."""
+
+    ANY = "any"
+    CONTACTS = "contacts"
+    MANDATE = "mandate"
+
+
 # Longest memo and number of contacts of a person
 MAX_MEMO = 20000
 MAX_CONTACTS = 50
@@ -94,11 +125,6 @@ TEXT_FIELDS = (
 DATE_FIELDS = ("birth_date", "wedding_date")
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
-# Checks of other modules whether something points at a person: each gets the session and the
-# person and returns a German text naming the reference ("hat noch Ausleihen"), or ``None``.
-# Helpers and loans of #721 register theirs here; deleting is allowed only while all say ``None``.
-DELETE_CHECKS: list[Callable[[Session, RegisterPerson], str | None]] = []
-
 
 class RegisterPersonError(ValueError):
     """A change of a person that is refused; the message is meant for the user."""
@@ -109,6 +135,8 @@ class RegisterPersonError(ValueError):
         status: int,
         duplicates: Sequence[RegisterPerson] = (),
         field: str | None = None,
+        *,
+        api_code: str = "",
     ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
@@ -116,12 +144,15 @@ class RegisterPersonError(ValueError):
         :param status: ``404`` (unknown person or value), ``409`` (number taken, possible
             duplicate, still referenced) or ``422`` (wrong input).
         :param duplicates: People that look like the new one, only for a duplicate warning.
-        :param field: Form field of the web dialog the message belongs to, ``None`` when unknown.
+        :param field: Field the message belongs to, by its name in the API; needed with ``422``
+            (``tests/test_refused_fields.py``). A dialog that names it otherwise maps it.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.duplicates = list(duplicates)
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -145,6 +176,8 @@ class PeopleFilter:
         one the viewer may see (``list_people`` checks that).
     :param field_value: The wanted value of that field, as entered.
     :param unguarded: Only minors without a guardian relation (#716).
+    :param incomplete: Only people who lack something (#722): a contact value, or the mandate for
+        the direct debit they pay by. The caller checks the right to see the mandate.
     :param former: Also people whose running status on the day is "Ausgetreten" or "Verstorben"
         (#724); without it they are left out, unless a status filter asks for them.
     :param on: The day for the filters and the columns; today when ``None``.
@@ -161,6 +194,7 @@ class PeopleFilter:
     field_id: uuid.UUID | None = None
     field_value: str = ""
     unguarded: bool = False
+    incomplete: Incomplete | None = None
     former: bool = False
     on: date | None = None
     sort: str = "number"
@@ -203,7 +237,7 @@ class PeriodRow:
     id: uuid.UUID
     value_id: uuid.UUID
     name: str
-    valid_from: date
+    valid_from: date | None
     valid_to: date | None
     remark: str
     current: bool
@@ -275,6 +309,43 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
+def incomplete_filter(wanted: Incomplete | None, *, sees_fees: bool) -> Incomplete | None:
+    """Limits the filter for incomplete people to what the viewer may know.
+
+    :param wanted: The filter asked for.
+    :param sees_fees: Whether the viewer holds ``mitglieder.beitraege``, which the way of paying and
+        the mandate need.
+    :return: The filter to use; ``any`` means only the contacts without the right.
+    :raises RegisterPersonError: 403 for ``mandate`` without the right.
+    """
+    if sees_fees or wanted in (None, Incomplete.CONTACTS):
+        return wanted
+    if wanted == Incomplete.MANDATE:
+        raise RegisterPersonError(
+            _("Dafür fehlt dir das Recht, Beiträge und Bankdaten zu sehen."), 403
+        )
+    return Incomplete.CONTACTS
+
+
+def _incomplete_clause(wanted: Incomplete) -> ColumnElement[bool]:
+    """Builds the condition for people who lack something.
+
+    :param wanted: What they lack.
+    :return: The condition for a query of ``RegisterPerson``.
+    """
+    contacts = ~exists().where(RegisterContact.person_id == RegisterPerson.id)
+    mandate = exists().where(
+        RegisterBankAccount.person_id == RegisterPerson.id,
+        RegisterBankAccount.payment_method == PaymentMethod.DIRECT_DEBIT,
+        RegisterBankAccount.mandate_date.is_(None),
+    )
+    return {
+        Incomplete.CONTACTS: contacts,
+        Incomplete.MANDATE: mandate,
+        Incomplete.ANY: or_(contacts, mandate),
+    }[wanted]
+
+
 def _filtered(
     account_id: uuid.UUID, flt: PeopleFilter, on: date, field: RegisterField | None = None
 ) -> Select[Any]:
@@ -332,6 +403,8 @@ def _filtered(
         query = query.where(custom_fields.filter_clause(field, flt.field_value))
     if flt.unguarded:
         query = query.where(unguarded_minor_clause(on))
+    if flt.incomplete is not None:
+        query = query.where(_incomplete_clause(flt.incomplete))
     if not flt.former and flt.status_id is None:
         query = query.where(
             ~exists().where(
@@ -340,7 +413,7 @@ def _filtered(
                 RegisterStatusPeriod.value_id.in_(
                     select(RegisterValue.id).where(
                         RegisterValue.kind == ValueKind.STATUS,
-                        func.lower(RegisterValue.name).in_(("ausgetreten", "verstorben")),
+                        RegisterValue.meaning.in_(LEFT),
                     )
                 ),
             )
@@ -360,7 +433,7 @@ def _ordered(query: Select[Any], sort: str, on: date) -> Select[Any]:
     key = sort.removeprefix("-")
     descending = sort.startswith("-")
     if key not in SORTS:
-        raise RegisterPersonError(_("Unbekannte Sortierung."), 422)
+        raise field_error(_("Unbekannte Sortierung."), "sort")
     person = RegisterPerson
     if key == "number":
         # Plain numbers in numeric order: shorter first, then by text
@@ -436,11 +509,9 @@ def list_people(
         with the visibility ``bearbeiten`` may be filtered by, and photos without the consent
         "Foto in Tutti" are shown.
     :return: The page with the main status, the areas and the age on the day.
-    :raises RegisterPersonError: 422 for an unknown sort key, page size or a filter value that
+    :raises RegisterPersonError: 422 for an unknown sort key or a filter value that
         does not fit its field, 404 for a field the viewer may not see.
     """
-    if flt.per_page not in PAGE_SIZES:
-        raise RegisterPersonError(_("Die Seitengröße muss 10, 25, 50 oder 100 sein."), 422)
     on = flt.on or today()
     field = None
     if flt.field_id is not None:
@@ -450,7 +521,11 @@ def list_people(
             )
             custom_fields.filter_clause(field, flt.field_value)
         except custom_fields.RegisterFieldError as error:
-            raise RegisterPersonError(str(error), error.status) from error
+            # A 404 is about the field itself and names none
+            wrong = "field_value" if error.status == 422 else None
+            raise passed_on(
+                RegisterPersonError(str(error), error.status, field=wrong), error
+            ) from error
     query = _filtered(account_id, flt, on, field)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     pages = max(1, -(-total // flt.per_page))
@@ -498,35 +573,121 @@ def find_person(db: Session, account_id: uuid.UUID, person_id: uuid.UUID) -> Reg
 
 
 def _periods(
-    db: Session, model: type, person: RegisterPerson, on: date, honours: bool = False
-) -> list[PeriodRow]:
-    """Loads all periods of one history of a person, the running ones marked.
+    db: Session, model: type, person_ids: Sequence[uuid.UUID], on: date, honours: bool = False
+) -> dict[uuid.UUID, list[PeriodRow]]:
+    """Loads all periods of one history of several people, the running ones marked.
 
     :param db: Database session.
     :param model: Status, area or function period model.
-    :param person: The person.
+    :param person_ids: The people.
     :param on: The day that decides which periods are ``current``.
     :param honours: Fill ``counts_for_honours`` (status periods only).
-    :return: Newest start first.
+    :return: Per person the periods, newest start first, those without a start last.
     """
+    found: dict[uuid.UUID, list[PeriodRow]] = defaultdict(list)
     rows = db.execute(
         select(model, RegisterValue.name)
         .join(RegisterValue, RegisterValue.id == model.value_id)
-        .where(model.person_id == person.id)
-        .order_by(model.valid_from.desc(), RegisterValue.position)
+        .where(model.person_id.in_(person_ids))
+        .order_by(model.valid_from.desc().nulls_last(), RegisterValue.position)
     )
-    return [
-        PeriodRow(
-            period.id,
-            period.value_id,
-            name,
-            period.valid_from,
-            period.valid_to,
-            period.remark,
-            period.valid_from <= on and (period.valid_to is None or period.valid_to >= on),
-            period.counts_for_honours if honours else None,
+    for period, name in rows:
+        found[period.person_id].append(
+            PeriodRow(
+                period.id,
+                period.value_id,
+                name,
+                period.valid_from,
+                period.valid_to,
+                period.remark,
+                (period.valid_from is None or period.valid_from <= on)
+                and (period.valid_to is None or period.valid_to >= on),
+                period.counts_for_honours if honours else None,
+            )
         )
-        for period, name in rows
+    return found
+
+
+def _instruments(
+    db: Session, person_ids: Sequence[uuid.UUID], on: date
+) -> dict[uuid.UUID, list[InstrumentRow]]:
+    """Loads the instruments of several people, the running ones marked.
+
+    :param db: Database session.
+    :param person_ids: The people.
+    :param on: The day that decides which are ``current``.
+    :return: Per person the instruments by rank.
+    """
+    found: dict[uuid.UUID, list[InstrumentRow]] = defaultdict(list)
+    rows = db.execute(
+        select(RegisterInstrument, Instrument.name)
+        .join(Instrument, Instrument.id == RegisterInstrument.instrument_id)
+        .where(RegisterInstrument.person_id.in_(person_ids))
+        .order_by(RegisterInstrument.rank, Instrument.name)
+    )
+    for row, name in rows:
+        found[row.person_id].append(
+            InstrumentRow(
+                row.id,
+                row.instrument_id,
+                name,
+                row.rank,
+                row.valid_from,
+                row.valid_to,
+                row.remark,
+                (row.valid_from is None or row.valid_from <= on)
+                and (row.valid_to is None or row.valid_to >= on),
+            )
+        )
+    return found
+
+
+def person_sheets(
+    db: Session, people: Sequence[RegisterPerson], on: date | None = None
+) -> list[PersonSheet]:
+    """Loads the sheets of several people, with as many queries as for one (#1070).
+
+    :param db: Database session.
+    :param people: The people, the caller has checked that they belong to the club.
+    :param on: The day for "current" and the age, today when left out.
+    :return: The sheets in the order of the people. The memo is part of the person; the caller
+        hides it without the right.
+    """
+    if not people:
+        return []
+    day = on or today()
+    ids = [person.id for person in people]
+    contacts: dict[uuid.UUID, list[RegisterContact]] = defaultdict(list)
+    for contact in db.scalars(
+        select(RegisterContact)
+        .where(RegisterContact.person_id.in_(ids))
+        .order_by(RegisterContact.position, RegisterContact.id)
+    ):
+        contacts[contact.person_id].append(contact)
+    statuses = _periods(db, RegisterStatusPeriod, ids, day, honours=True)
+    areas = _periods(db, RegisterAreaPeriod, ids, day)
+    functions = _periods(db, RegisterFunctionPeriod, ids, day)
+    instruments = _instruments(db, ids, day)
+    running = _running_values(db, RegisterStatusPeriod, ids, day)
+    years = active_years_by_person(db, ids, day)
+    minors = {person.id for person in people if is_minor(person, day)}
+    unguarded = people_without_guardian(db, list(minors))
+    return [
+        PersonSheet(
+            person,
+            contacts[person.id],
+            statuses[person.id],
+            areas[person.id],
+            functions[person.id],
+            instruments[person.id],
+            next(iter(running[person.id]), None),
+            age_on(person.birth_date, day),
+            years[person.id],
+            day,
+            person.id in minors,
+            person.id in unguarded,
+        )
+        for person in people
     ]
 
 
@@ -542,96 +703,90 @@ def person_sheet(
     :return: The sheet. The memo is part of the person; the caller hides it without the right.
     :raises RegisterPersonError: 404 when the club has no such person.
     """
-    day = on or today()
-    person = find_person(db, account_id, person_id)
-    contacts = list(
-        db.scalars(
-            select(RegisterContact)
-            .where(RegisterContact.person_id == person.id)
-            .order_by(RegisterContact.position, RegisterContact.id)
-        )
-    )
-    statuses = _periods(db, RegisterStatusPeriod, person, day, honours=True)
-    instruments = [
-        InstrumentRow(
-            row.id,
-            row.instrument_id,
-            name,
-            row.rank,
-            row.valid_from,
-            row.valid_to,
-            row.remark,
-            (row.valid_from is None or row.valid_from <= day)
-            and (row.valid_to is None or row.valid_to >= day),
-        )
-        for row, name in db.execute(
-            select(RegisterInstrument, Instrument.name)
-            .join(Instrument, Instrument.id == RegisterInstrument.instrument_id)
-            .where(RegisterInstrument.person_id == person.id)
-            .order_by(RegisterInstrument.rank, Instrument.name)
-        )
-    ]
-    running = _running_values(db, RegisterStatusPeriod, [person.id], day).get(person.id)
-    minor = is_minor(person, day)
-    return PersonSheet(
-        person,
-        contacts,
-        statuses,
-        _periods(db, RegisterAreaPeriod, person, day),
-        _periods(db, RegisterFunctionPeriod, person, day),
-        instruments,
-        running[0] if running else None,
-        age_on(person.birth_date, day),
-        active_years(db, person.id, day),
-        day,
-        minor,
-        minor and bool(people_without_guardian(db, [person.id])),
-    )
+    return person_sheets(db, [find_person(db, account_id, person_id)], on)[0]
 
 
-def clean_contacts(raw: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+def field_error(message: str, field: str) -> RegisterPersonError:
+    """Builds the refusal of a wrong input that names its field.
+
+    :param message: German text for the user.
+    :param field: Name of the field.
+    :return: The error, 422.
+    """
+    return RegisterPersonError(message, 422, field=field)
+
+
+def _contact_choice[C: StrEnum](kind: type[C], value: Any, field: str) -> C:
+    """Reads one of the choices of a contact.
+
+    :param kind: The enum of the choice.
+    :param value: The value sent.
+    :param field: Name of the field.
+    :return: The choice.
+    :raises RegisterPersonError: 422 for a value the enum does not have.
+    """
+    try:
+        return kind(value)
+    except ValueError as error:
+        raise field_error(_("Unbekannte Art, Zuordnung oder Weitergabe."), field) from error
+
+
+def clean_contact(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Checks and trims a contact.
+
+    :param entry: ``kind``, ``value`` and optionally ``scope``, ``remark``, ``sharing``.
+    :return: The contact with enums and trimmed text.
+    :raises RegisterPersonError: 422 for an empty value, a bad email address, an unknown kind,
+        scope or sharing level or a text that is too long; its field is the key of ``entry``.
+    """
+    kind = _contact_choice(ContactKind, entry.get("kind"), "kind")
+    scope = _contact_choice(ContactScope, entry.get("scope") or ContactScope.PRIVATE, "scope")
+    sharing = _contact_choice(Sharing, entry.get("sharing") or Sharing.INTERN, "sharing")
+    value = (entry.get("value") or "").strip()
+    remark = (entry.get("remark") or "").strip()
+    if not value:
+        raise field_error(_("Ein Kontakt braucht einen Wert."), "value")
+    for name, text in (("value", value), ("remark", remark)):
+        if len(text) > 255:
+            raise field_error(_("Ein Kontakt ist zu lang (höchstens 255 Zeichen)."), name)
+    if kind == ContactKind.EMAIL and not _EMAIL.fullmatch(value):
+        raise field_error(_("Das ist keine gültige E-Mail-Adresse."), "value")
+    return {"kind": kind, "scope": scope, "value": value, "remark": remark, "sharing": sharing}
+
+
+def clean_contacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Checks and trims a list of contacts.
 
-    :param raw: Entries with ``kind``, ``value`` and optionally ``scope``, ``remark``, ``sharing``.
-    :return: Entries with enums and trimmed text, in the given order.
-    :raises RegisterPersonError: 422 for an empty value, a bad email address, an unknown kind,
-        scope or sharing level, a text that is too long or too many entries.
+    :param raw: Entries as ``clean_contact`` takes them.
+    :return: The cleaned entries in the given order.
+    :raises RegisterPersonError: 422 for too many entries or one ``clean_contact`` refuses, then
+        with the path to the field like ``contacts.0.value``.
     """
     if len(raw) > MAX_CONTACTS:
-        raise RegisterPersonError(
-            _("Höchstens %(max)d Kontakte je Person.") % {"max": MAX_CONTACTS}, 422
+        raise field_error(
+            _("Höchstens %(max)d Kontakte je Person.") % {"max": MAX_CONTACTS}, "contacts"
         )
     cleaned = []
-    for entry in raw:
+    for index, entry in enumerate(raw):
         try:
-            kind = ContactKind(entry["kind"])
-            scope = ContactScope(entry.get("scope") or ContactScope.PRIVATE)
-            sharing = Sharing(entry.get("sharing") or Sharing.INTERN)
-        except (KeyError, ValueError) as error:
-            raise RegisterPersonError(
-                _("Unbekannte Art, Zuordnung oder Weitergabe."), 422
-            ) from error
-        value = (entry.get("value") or "").strip()
-        remark = (entry.get("remark") or "").strip()
-        if not value:
-            raise RegisterPersonError(_("Ein Kontakt braucht einen Wert."), 422)
-        if len(value) > 255 or len(remark) > 255:
-            raise RegisterPersonError(_("Ein Kontakt ist zu lang (höchstens 255 Zeichen)."), 422)
-        if kind == ContactKind.EMAIL and not _EMAIL.fullmatch(value):
-            raise RegisterPersonError(_("Das ist keine gültige E-Mail-Adresse."), 422)
-        cleaned.append(
-            {"kind": kind, "scope": scope, "value": value, "remark": remark, "sharing": sharing}
-        )
+            cleaned.append(clean_contact(entry))
+        except RegisterPersonError as error:
+            error.field = f"contacts.{index}.{error.field}"
+            raise
     return cleaned
 
 
-def _clean_fields(values: dict[str, Any], on: date) -> dict[str, Any]:
+def _clean_fields(
+    values: dict[str, Any], on: date, person: RegisterPerson | None = None
+) -> dict[str, Any]:
     """Trims and checks the master data that was given.
 
     :param values: Any of the text and date fields; a text of ``None`` becomes empty.
     :param on: Today, for the check of the birth date.
+    :param person: The person being changed, ``None`` for a new one.
     :return: The cleaned values for the keys given.
-    :raises RegisterPersonError: 422 for a text that is too long or a birth date in the future.
+    :raises RegisterPersonError: 422 for a text that is too long, a birth date in the future or a
+        day of a year that cannot be meant.
     """
     cleaned: dict[str, Any] = {}
     columns = RegisterPerson.__table__.c
@@ -641,10 +796,10 @@ def _clean_fields(values: dict[str, Any], on: date) -> dict[str, Any]:
         text = (values[name] or "").strip()
         limit = MAX_MEMO if name == "memo" else columns[name].type.length
         if len(text) > limit:
-            raise RegisterPersonError(
+            raise field_error(
                 _("%(field)s ist zu lang (höchstens %(max)d Zeichen).")
                 % {"field": PERSON_FIELDS[name], "max": limit},
-                422,
+                name,
             )
         cleaned[name] = text
     for name in DATE_FIELDS:
@@ -652,7 +807,11 @@ def _clean_fields(values: dict[str, Any], on: date) -> dict[str, Any]:
             cleaned[name] = values[name]
     birth = cleaned.get("birth_date")
     if birth is not None and birth > on:
-        raise RegisterPersonError(_("Das Geburtsdatum liegt in der Zukunft."), 422)
+        raise field_error(_("Das Geburtsdatum liegt in der Zukunft."), "birth_date")
+    # Historic: a card index also keeps the members of the first hour
+    check_days(
+        field_error, person, historic=True, **{name: cleaned.get(name) for name in DATE_FIELDS}
+    )
     if "gema_free" in values and values["gema_free"] is not None:
         cleaned["gema_free"] = bool(values["gema_free"])
     return cleaned
@@ -672,14 +831,14 @@ def _check_number(
     """
     cleaned = number.strip()
     if not cleaned or len(cleaned) > 32:
-        raise RegisterPersonError(_("Die Mitgliedsnummer muss 1 bis 32 Zeichen haben."), 422)
+        raise field_error(_("Die Mitgliedsnummer muss 1 bis 32 Zeichen haben."), "member_number")
     query = select(RegisterPerson.id).where(
         RegisterPerson.account_id == account_id, RegisterPerson.member_number == cleaned
     )
     if exclude_id is not None:
         query = query.where(RegisterPerson.id != exclude_id)
     if db.scalar(query.limit(1)) is not None:
-        raise RegisterPersonError(_("Diese Mitgliedsnummer gibt es schon."), 409)
+        raise _number_taken()
     return cleaned
 
 
@@ -714,6 +873,19 @@ def possible_duplicates(
     return list(db.scalars(query.order_by(RegisterPerson.member_number)))
 
 
+def _number_taken() -> RegisterPersonError:
+    """Builds the refusal of a member number somebody else of the club has.
+
+    :return: The error to raise.
+    """
+    return RegisterPersonError(
+        _("Diese Mitgliedsnummer gibt es schon."),
+        409,
+        field="member_number",
+        api_code="already_exists",
+    )
+
+
 def _flush_checked(db: Session) -> None:
     """Flushes and turns a race on the unique member number into a refusal.
 
@@ -724,7 +896,7 @@ def _flush_checked(db: Session) -> None:
         db.flush()
     except IntegrityError as error:
         db.rollback()
-        raise RegisterPersonError(_("Diese Mitgliedsnummer gibt es schon."), 409) from error
+        raise _number_taken() from error
 
 
 def _contact_key(contacts: Sequence[Any]) -> list[tuple[Any, ...]]:
@@ -756,6 +928,30 @@ def _set_contacts(db: Session, person: RegisterPerson, contacts: list[dict[str, 
         db.add(RegisterContact(person_id=person.id, position=position, **entry))
 
 
+def _add_person(
+    db: Session, account_id: uuid.UUID, number: str | None, data: dict[str, Any]
+) -> RegisterPerson:
+    """Writes a new person, with the next free member number when nobody chose one.
+
+    :param db: Database session; flushed, not committed.
+    :param account_id: The club.
+    :param number: The chosen number, ``None`` for the next free one.
+    :param data: Cleaned master data.
+    :return: The new person.
+    :raises RegisterPersonError: 409 when the chosen number was taken meanwhile, or the next one
+        time and again.
+    """
+    if number is None:
+        try:
+            return add_numbered_person(db, account_id, **data)
+        except IntegrityError as error:
+            raise _number_taken() from error
+    person = RegisterPerson(id=uuid.uuid4(), account_id=account_id, member_number=number, **data)
+    db.add(person)
+    _flush_checked(db)
+    return person
+
+
 def create_person(
     db: Session,
     ctx: GroupContext,
@@ -784,13 +980,11 @@ def create_person(
     account_id = account_scope(ctx)
     day = today()
     data = _clean_fields(values, day)
+    check_days(field_error, historic=True, initial_status_from=initial_status_from)
     if not data.get("first_name") and not data.get("last_name"):
-        raise RegisterPersonError(_("Ein Vorname oder Nachname ist nötig."), 422)
-    number = (
-        _check_number(db, account_id, member_number)
-        if member_number and member_number.strip()
-        else next_member_number(db, account_id)
-    )
+        raise field_error(_("Ein Vorname oder Nachname ist nötig."), "first_name")
+    chosen = member_number and member_number.strip()
+    number = _check_number(db, account_id, chosen) if chosen else None
     cleaned_contacts = clean_contacts(contacts)
     status_value = None
     if initial_status_id is not None:
@@ -802,7 +996,9 @@ def create_person(
         ):
             raise RegisterPersonError("", 404)
         if status_value.archived:
-            raise RegisterPersonError(_("Dieser Status ist archiviert."), 422)
+            raise coded(
+                field_error(_("Dieser Status ist archiviert."), "initial_status_id"), "archived"
+            )
     if not confirm_duplicate:
         hits = possible_duplicates(
             db,
@@ -813,29 +1009,35 @@ def create_person(
         )
         if hits:
             raise RegisterPersonError(
-                _("Es gibt schon eine Person mit gleichem Namen und Geburtsdatum."), 409, hits
+                _("Es gibt schon eine Person mit gleichem Namen und Geburtsdatum."),
+                409,
+                hits,
+                api_code="possible_duplicate",
             )
-    person = RegisterPerson(id=uuid.uuid4(), account_id=account_id, member_number=number, **data)
-    db.add(person)
-    _flush_checked(db)
+    person = _add_person(db, account_id, number, data)
     _set_contacts(db, person, cleaned_contacts)
-    if status_value is not None:
-        db.add(
-            RegisterStatusPeriod(
-                person_id=person.id,
-                value_id=status_value.id,
-                valid_from=initial_status_from or day,
-            )
-        )
     record_event(
         db,
         group_id=ctx.group.id,
         kind=PERSON_KIND,
         object_id=person.id,
         event="created",
-        data={"member_number": number},
+        data={"member_number": person.member_number},
     )
     db.flush()
+    if status_value is not None:
+        # Here, because the periods build on this file. The same rules and history as for a period
+        # that is added later (#1069)
+        from tutti.modules.mitglieder.periods import add_period
+
+        add_period(
+            db,
+            ctx,
+            person,
+            "status",
+            ref_id=status_value.id,
+            valid_from=initial_status_from or day,
+        )
     return person
 
 
@@ -857,7 +1059,7 @@ def update_person(
     :raises RegisterPersonError: 422 for bad input (also an empty name or number), 409 for a taken
         number.
     """
-    data = _clean_fields(changes, today())
+    data = _clean_fields(changes, today(), person)
     if "member_number" in changes:
         number = _check_number(db, person.account_id, changes["member_number"] or "", person.id)
         if number != person.member_number:
@@ -866,7 +1068,7 @@ def update_person(
     first = data.get("first_name", person.first_name)
     last = data.get("last_name", person.last_name)
     if not first and not last:
-        raise RegisterPersonError(_("Ein Vorname oder Nachname ist nötig."), 422)
+        raise field_error(_("Ein Vorname oder Nachname ist nötig."), "first_name")
     # Names the history records: sensitive values are replaced by a bare marker
     changed: dict[str, Any] = {}
     for name, new in data.items():
@@ -899,47 +1101,113 @@ def update_person(
     return person
 
 
-def delete_blockers(db: Session, person: RegisterPerson) -> list[str]:
-    """Asks the registered checks what still points at a person.
+def check_removable(remove: Collection[str]) -> None:
+    """Refuses unknown keys before anything is locked or said (``elsewhere.check_removal``).
+
+    :param remove: Keys of findings whose entries are to be deleted altogether.
+    :raises RegisterPersonError: 422 for an unknown key.
+    """
+    try:
+        check_removal(remove)
+    except ElsewhereError as error:
+        raise RegisterPersonError(str(error), error.status, field=error.field) from error
+
+
+def clear_waive_reasons(db: Session, person_id: uuid.UUID) -> None:
+    """Empties the reasons why fees of a person were waived (#1225).
+
+    The charges stay as records of the club, the free text about the person does not.
 
     :param db: Database session.
-    :param person: The person.
-    :return: German texts naming the references, empty when the person may be deleted.
+    :param person_id: Who pays or whom the fee is for.
     """
-    return [text for check in DELETE_CHECKS if (text := check(db, person))]
+    charge = RegisterFeeCharge
+    db.execute(
+        update(charge)
+        .where(
+            or_(charge.payer_person_id == person_id, charge.person_id == person_id),
+            charge.waive_reason != "",
+        )
+        .values(waive_reason="")
+    )
+
+
+def clear_elsewhere(
+    db: Session, ctx: GroupContext, person: RegisterPerson, remove: Collection[str]
+) -> dict[str, int]:
+    """Has the other modules clear what they hold about a person (``elsewhere.release_person``).
+
+    :param db: Database session; flushed, not committed.
+    :param ctx: Group context of the request.
+    :param person: The person, locked with ``hold_references`` and not changed yet.
+    :param remove: Keys of findings whose entries are deleted altogether, e.g. ``helpers``.
+    :return: The numbers for the history.
+    :raises RegisterPersonError: 409 with an open loan.
+    """
+    try:
+        return release_person(db, ctx, person, remove)
+    except ElsewhereError as error:
+        raise RegisterPersonError(str(error), 409, api_code="in_use") from error
 
 
 def delete_person(
-    db: Session, ctx: GroupContext, person: RegisterPerson, settings: Settings | None = None
+    db: Session,
+    ctx: GroupContext,
+    person: RegisterPerson,
+    settings: Settings | None = None,
+    remove: Collection[str] = (),
 ) -> None:
-    """Deletes a person with contacts, periods, instruments and photo, when nothing points at it.
+    """Deletes a person with contacts, periods, instruments and photo, when nothing is open.
+
+    Other modules clear their copies of the data as well (#1152).
 
     :param db: Database session; flushed, not committed.
     :param ctx: Group context of the request.
     :param person: The person.
     :param settings: Settings naming the file store; given, the photo file goes after the commit
         and its bytes leave the storage counter (#716).
-    :raises RegisterPersonError: 409 while another module still points at the person; the
-        message names the references and suggests ending the membership instead.
+    :param remove: What to delete altogether elsewhere (``clear_elsewhere``).
+    :raises RegisterPersonError: 409 while the person still has something on loan; the message
+        says what and suggests ending the membership instead. 422 for an unknown key.
+    :raises ObjectDeletedError: when somebody else deleted the person during the wait.
     """
-    blockers = delete_blockers(db, person)
-    if blockers:
-        raise RegisterPersonError(
-            _(
-                "Die Person kann nicht gelöscht werden: %(why)s. Trage stattdessen einen "
-                "Austritt ein (Status „Ausgetreten“)."
-            )
-            % {"why": ", ".join(blockers)},
-            409,
-        )
-    # Only the number stays in the history, no name or birth data
+    check_removable(remove)
+    held = hold_references(db, person)
+    try:
+        elsewhere = clear_elsewhere(db, ctx, person, remove)
+    except RegisterPersonError as error:
+        hint = _("Wer den Verein verlassen hat, bekommt den Status „Ausgetreten“.")
+        raise RegisterPersonError(f"{error} {hint}", 409, api_code=error.api_code) from error
+    drop_person(db, ctx, person, settings, held, elsewhere)
+
+
+def drop_person(
+    db: Session,
+    ctx: GroupContext,
+    person: RegisterPerson,
+    settings: Settings | None,
+    held: set[uuid.UUID],
+    elsewhere: dict[str, int],
+) -> None:
+    """Deletes the record of a person the other modules have let go of.
+
+    :param db: Database session; flushed, not committed.
+    :param ctx: Group context of the request.
+    :param person: The person.
+    :param settings: Settings naming the file store, ``None`` leaves the files alone.
+    :param held: The locked groups (``hold_references``).
+    :param elsewhere: The numbers of what was cleared, for the history.
+    """
+    # Only the number stays in the history, no name, address or birth data (#1067)
+    clear_values(db, person.id, KEPT_AFTER_DELETE)
+    clear_waive_reasons(db, person.id)
     record_event(
         db,
         group_id=ctx.group.id,
         kind=PERSON_KIND,
         object_id=person.id,
         event="deleted",
-        data={"member_number": person.member_number},
+        data={"member_number": person.member_number, **elsewhere_data(elsewhere)},
     )
     user_id, account_id = person.user_id, person.account_id
     if settings is not None:
@@ -952,4 +1220,4 @@ def delete_person(
     user = db.get(User, user_id) if user_id is not None else None
     account = db.get(Account, account_id)
     if user is not None and account is not None:
-        sync_user(db, account, user, actor=Actor.of(ctx.user))
+        sync_user(db, account, user, actor=Actor.of(ctx.user), held=held)

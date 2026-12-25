@@ -33,11 +33,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import event, extract, func, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.strategy_options import Load
 
 from tutti.clock import today
+from tutti.date_limits import any_day, check_days
+from tutti.error_codes import coded
 from tutti.history.service import jsonable, record_event
 from tutti.i18n import N_, _, _l
 from tutti.models import (
@@ -307,6 +309,13 @@ def _apply(
             raise InventoryError(_("Das Erledigt-Datum liegt in der Zukunft."), field="done_on")
         if done_on < reported_on:
             raise InventoryError(_("Erledigt kann nicht vor der Meldung liegen."), field="done_on")
+    check_days(
+        InventoryError,
+        record,
+        reported_on=reported_on,
+        done_on=done_on,
+        next_due_on=values.next_due_on,
+    )
     if values.cost is not None and not Decimal(0) <= values.cost <= MAX_COST:
         raise InventoryError(
             _("Die Kosten müssen zwischen 0 und 99.999.999,99 € liegen."), field="cost"
@@ -337,6 +346,7 @@ def _apply(
     record.check_kind = check_kind
 
 
+@any_day()
 def check_values(values: MaintenanceValues) -> None:
     """Checks the values of a record without writing anything, for the dry run of the import.
 
@@ -475,7 +485,9 @@ def create_record(
     :raises InventoryError: for any value a record cannot take, or a retired item.
     """
     if item.retired_on is not None:
-        raise InventoryError(_("Ausgesonderte Gegenstände bekommen keine Einträge mehr."))
+        raise coded(
+            InventoryError(_("Ausgesonderte Gegenstände bekommen keine Einträge mehr.")), "closed"
+        )
     record = InventoryMaintenance(id=uuid.uuid4(), group_id=item.group_id, item_id=item.id)
     _apply(record, values, item.category)
     if report is not None:
@@ -774,17 +786,21 @@ def costs_of_year(
     :return: Rows per month (only months with costs, in order), rows per category (largest
         first) and the total.
     """
+    counted_on = func.coalesce(InventoryMaintenance.done_on, InventoryMaintenance.reported_on)
     rows = db.execute(
         select(InventoryMaintenance, InventoryItem)
         .join(InventoryItem, InventoryItem.id == InventoryMaintenance.item_id)
-        .where(InventoryMaintenance.group_id == group.id, InventoryMaintenance.cost.is_not(None))
+        .where(
+            InventoryMaintenance.group_id == group.id,
+            InventoryMaintenance.cost.is_not(None),
+            extract("year", counted_on) == year,
+        )
+        .options(joinedload(InventoryItem.category))
     ).all()
     months: dict[int, list[Decimal]] = defaultdict(list)
     by_category: dict[str, list[Decimal]] = defaultdict(list)
     for record, item in rows:
         day = record.done_on or record.reported_on
-        if day.year != year:
-            continue
         months[day.month].append(record.cost)
         category = item.category
         by_category[category.name if category is not None else _(NO_CATEGORY)].append(record.cost)

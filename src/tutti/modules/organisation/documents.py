@@ -2,7 +2,7 @@
 """Documents and photos of projects in the module Organisation (#449): the only place writing them.
 
 Built after the attachments of inventory items (#203) and with the same file checks
-(``inventar.attachment_files.prepare_file``, a pure function without database or module state):
+(``tutti.attachment_files.prepare_file``, a pure function without database or module state):
 uploads are judged by their content, photos are turned upright and written again without EXIF,
 HEIC becomes JPEG, documents are PDFs or pictures, every file gets a JPEG preview. Examples are a
 permit, a contract, a site plan, an offer, a poster or photos of the day.
@@ -11,6 +11,8 @@ permit, a contract, a site plan, an offer, a poster or photos of the day.
   ``organisation.schreiben``. A photo of a feedback entry (``feedback_id``, #620) is the exception:
   it is shown, listed, synced and sent only to whoever may see the entry (its author and the
   evaluators); every loading of documents for a caller goes through ``visible_to`` for that.
+  Receipts and sheets of a cash register (``cash_register_id``, #698) are never shown here, only on
+  the pages of the register.
 - A document may be tied to a task of the same project (e.g. the permit to "Genehmigung
   beantragen"); deleting the task keeps the document in the project.
 - Files lie below the group (``storage.planning_file_key``). New files are written before the
@@ -26,13 +28,14 @@ permit, a contract, a site plan, an offer, a poster or photos of the day.
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import BinaryIO
 
-from sqlalchemy import ColumnElement, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.attachment_files import AttachmentFileError, prepare_file
 from tutti.config import Settings
+from tutti.error_codes import coded
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import FileStore, file_store
 from tutti.i18n import _, _l
@@ -46,7 +49,6 @@ from tutti.models import (
     QuotaMetric,
     User,
 )
-from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
 from tutti.modules.organisation.access import FEEDBACK
 from tutti.purchase import clean_filename
 from tutti.quotas.usage import ensure_room
@@ -55,7 +57,6 @@ from tutti.storage import planning_file_key
 # Documents per project; permits, contracts, plans and a good set of photos fit easily
 MAX_DOCUMENTS = 200
 TITLE_LENGTH = 200
-CHUNK_BYTES = 1024 * 1024
 KIND_LABELS = {AttachmentKind.PHOTO: _l("Foto"), AttachmentKind.DOCUMENT: _l("Dokument")}
 
 
@@ -79,29 +80,6 @@ class DocumentFile:
     document_id: uuid.UUID
 
 
-def read_upload(upload: BinaryIO, settings: Settings) -> bytes:
-    """Reads an upload into memory up to ``MAX_UPLOAD_MB``.
-
-    :param upload: Readable binary stream.
-    :param settings: Settings with the limit.
-    :return: The bytes.
-    :raises DocumentError: When the file is larger than the limit.
-    """
-    limit = settings.max_upload_mb * 1024 * 1024
-    chunks: list[bytes] = []
-    size = 0
-    while chunk := upload.read(CHUNK_BYTES):
-        size += len(chunk)
-        if size > limit:
-            raise DocumentError(
-                _("Die Datei ist zu groß (höchstens {size} MB).").format(
-                    size=settings.max_upload_mb
-                )
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 def clean_title(title: str | None) -> str | None:
     """Trims a title, empty becomes ``None``.
 
@@ -112,7 +90,7 @@ def clean_title(title: str | None) -> str | None:
     title = (title or "").strip()
     if len(title) > TITLE_LENGTH:
         raise DocumentError(
-            _("Der Titel darf höchstens {limit} Zeichen haben.").format(limit=TITLE_LENGTH)
+            _("Der Titel darf höchstens {limit} Zeichen haben.").format(limit=TITLE_LENGTH), "title"
         )
     return title or None
 
@@ -149,8 +127,10 @@ def visible_to(ctx: GroupContext) -> ColumnElement[bool]:
     :param ctx: Group context of the request.
     :return: A condition on ``PlanningAttachment``.
     """
+    # Receipts and sheets of a cash register (#698) have pages and rules of their own (``cash.py``)
+    no_cash = PlanningAttachment.cash_register_id.is_(None)
     if ctx.can(FEEDBACK):
-        return true()
+        return no_cash
     entries = select(PlanningFeedback.id).where(PlanningFeedback.group_id == ctx.group.id)
     allowed = [
         PlanningAttachment.feedback_id.is_(None),
@@ -163,7 +143,7 @@ def visible_to(ctx: GroupContext) -> ColumnElement[bool]:
             PlanningProject, PlanningProject.id == PlanningFeedback.project_id
         ).where(PlanningProject.lead_membership_id == ctx.membership.id)
         allowed.append(PlanningAttachment.feedback_id.in_(led))
-    return or_(*allowed)
+    return and_(no_cash, or_(*allowed))
 
 
 def document_in_group(db: Session, ctx: GroupContext, document_id: uuid.UUID) -> PlanningAttachment:
@@ -232,7 +212,8 @@ def _lock_project(db: Session, project_id: uuid.UUID) -> None:
     """Locks the row of a project before its documents are counted.
 
     Parallel uploads then count one after the other. The group row is locked first, as the flush
-    raises its change number anyway (``tutti.change_seq``).
+    raises its change number anyway (``tutti.change_seq``). Rows that merely refer to the group can
+    still be added: whoever holds the storage counter this upload waits for next may need to.
 
     :param db: Database session, the locks hold until the commit.
     :param project_id: The project.
@@ -241,7 +222,7 @@ def _lock_project(db: Session, project_id: uuid.UUID) -> None:
     group_id = db.scalar(select(PlanningProject.group_id).where(PlanningProject.id == project_id))
     if group_id is None:
         raise LookupError(project_id)
-    db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+    db.execute(select(Group.id).where(Group.id == group_id).with_for_update(key_share=True))
     found = db.execute(
         select(PlanningProject.id).where(PlanningProject.id == project_id).with_for_update()
     ).first()
@@ -264,7 +245,7 @@ def _task_of_project(
         return None
     task = db.get(PlanningTask, task_id)
     if task is None or task.project_id != project_id:
-        raise DocumentError(_("Diese Aufgabe gehört nicht zum Projekt."))
+        raise DocumentError(_("Diese Aufgabe gehört nicht zum Projekt."), "task_id")
     return task.id
 
 
@@ -279,6 +260,7 @@ def add_document(
     title: str | None = None,
     task_id: uuid.UUID | None = None,
     feedback_id: uuid.UUID | None = None,
+    cash_register_id: uuid.UUID | None = None,
     user: User | None = None,
     check_quota: bool = True,
 ) -> PlanningAttachment:
@@ -288,12 +270,14 @@ def add_document(
     :param settings: Settings naming the file store and the quota.
     :param project: The project, loaded with ``project_in_group``.
     :param kind: Photo (pictures only) or document (PDF or picture).
-    :param content: Uploaded bytes (``read_upload``).
+    :param content: Uploaded bytes (``attachment_files.read_upload``).
     :param filename: Name of the upload.
     :param title: Title shown instead of the file name.
     :param task_id: Task of the same project the document belongs to.
     :param feedback_id: Feedback entry of the same project the photo belongs to (#620), checked
         by the caller (``feedback.add_feedback_photo``).
+    :param cash_register_id: Cash register of the same project the file belongs to (#698), checked
+        by the caller (``cash.py``); such files do not count towards the documents.
     :param user: Who uploads it.
     :param check_quota: Refuse when the storage of the account is full; the account import
         leaves this out, like all its writes.
@@ -307,11 +291,19 @@ def add_document(
     task = _task_of_project(db, project.id, task_id)
     _lock_project(db, project.id)
     count = db.scalar(
-        select(func.count(PlanningAttachment.id)).where(PlanningAttachment.project_id == project.id)
+        select(func.count(PlanningAttachment.id)).where(
+            PlanningAttachment.project_id == project.id,
+            PlanningAttachment.cash_register_id.is_(None),
+        )
     )
-    if count >= MAX_DOCUMENTS:
-        raise DocumentError(
-            _("Ein Projekt hat höchstens {limit} Dokumente und Fotos.").format(limit=MAX_DOCUMENTS)
+    if cash_register_id is None and count >= MAX_DOCUMENTS:
+        raise coded(
+            DocumentError(
+                _("Ein Projekt hat höchstens {limit} Dokumente und Fotos.").format(
+                    limit=MAX_DOCUMENTS
+                )
+            ),
+            "limit_reached",
         )
     if check_quota:
         group = db.get(Group, project.group_id)
@@ -324,6 +316,7 @@ def add_document(
         project_id=project.id,
         task_id=task,
         feedback_id=feedback_id,
+        cash_register_id=cash_register_id,
         kind=kind,
         title=title,
         filename=clean_filename(filename, prepared.suffix),

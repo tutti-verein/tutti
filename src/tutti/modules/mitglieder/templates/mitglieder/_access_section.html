@@ -22,7 +22,7 @@
     <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#unlink-modal"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Verbindung lösen") }}</button>
     {% else %}
     {% if open_link %}
-    <form method="post" action="{{ base }}/{{ person.id }}/access-link/revoke">
+    <form method="post" action="{{ base }}/{{ person.id }}/access-link/revoke" data-confirm="{{ _("Zugangslink widerrufen? Er lässt sich dann nicht mehr einlösen.") }}">
       {% include "_csrf.html" %}
       <button type="submit" class="btn btn-outline-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Widerrufen") }}</button>
     </form>

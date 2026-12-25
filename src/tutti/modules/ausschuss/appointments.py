@@ -29,6 +29,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.date_limits import check_days
 from tutti.history.service import record_event
 from tutti.i18n import _, _l
 from tutti.models import (
@@ -47,6 +48,7 @@ from tutti.modules.ausschuss.common import (
     check_period,
     check_time,
     check_times,
+    lock_and_reread,
     required_text,
     text_or_none,
     values_of,
@@ -264,6 +266,7 @@ def _apply_appointment(
     :param keep_project: Leave the link as it is and ignore ``values.project_id``.
     :raises CommitteeError: when a value breaks a rule.
     """
+    check_days(CommitteeError, appointment, starts_on=values.starts_on, ends_on=values.ends_on)
     appointment.title = required_text(values.title, "title", _("Der Titel"))
     check_period(values.starts_on, values.ends_on, "ends_on", _("Das Ende"))
     appointment.starts_on = values.starts_on
@@ -429,7 +432,9 @@ def set_appointment_status(
     :param status: The new status.
     :return: The appointment, flushed.
     :raises CommitteeError: when the status does not fit the origin.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
+    lock_and_reread(db, appointment)
     return update_appointment(
         db,
         group,
@@ -450,7 +455,9 @@ def set_reply_sent(
     :param sent: Whether the answer was sent.
     :return: The appointment, flushed.
     :raises CommitteeError: when the invitation is not accepted or declined.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
+    lock_and_reread(db, appointment)
     return update_appointment(
         db,
         group,

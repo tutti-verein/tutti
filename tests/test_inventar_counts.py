@@ -7,6 +7,7 @@ the figures of ``count_figures``, the history event ``counted``) and the routes 
 isolation). Groups and names are invented (Beispielstadt, Musterhausen).
 """
 
+import itertools
 import uuid
 from datetime import timedelta
 
@@ -28,6 +29,7 @@ from tutti.models import (
     InventoryCount,
     InventoryCountEntry,
     InventoryItem,
+    InventorySyncEntry,
     ItemCondition,
     ObjectEvent,
     Role,
@@ -44,13 +46,17 @@ from tutti.modules.inventar.counts import (
     count_figures,
     delete_count,
     entry_in_count,
+    entry_state,
     finish_count,
     finished_on,
+    list_entries,
     missing_entries,
     retire_missing,
     scan,
     start_count,
+    summary,
 )
+from tutti.modules.inventar.events import numbered_together
 from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.service import InventoryConflict, InventoryError, retire_item
 from tutti.modules.inventar.sharing import move_item, set_grant
@@ -166,6 +172,19 @@ def counted_events(db: Session, item: InventoryItem) -> list[ObjectEvent]:
     )
 
 
+def entries_of(client: TestClient, headers: dict[str, str], count_id: str) -> list[dict]:
+    """Reads the entries of a count over the API.
+
+    :param client: Test client.
+    :param headers: Token of the member.
+    :param count_id: Id of the count.
+    :return: The entries of the first page, by number.
+    """
+    answer = client.get(f"{API}/{count_id}/entries", headers=headers)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["items"]
+
+
 def finished_count(db: Session, group: Group, **checks: int) -> InventoryCount:
     """Starts a count of everything, checks entries by number and finishes it.
 
@@ -176,7 +195,7 @@ def finished_count(db: Session, group: Group, **checks: int) -> InventoryCount:
     """
     count = start_count(db, group, None, None, None)
     for number, quantity in checks.items():
-        check_entry(entry_of(count, number), EntryValues(quantity), None)
+        check_entry(db, entry_of(count, number), EntryValues(quantity), None)
     # finish_count reloads the entries under a row lock, so pending changes must be flushed first
     db.flush()
     finish_count(db, count, None)
@@ -275,7 +294,7 @@ def test_check_entry_stores_quantity_condition_and_note(db_session: Session, gro
     count = start_count(db_session, group, None, None, None)
     entry = count.entries[0]
 
-    check_entry(entry, EntryValues(10, ItemCondition.USED, " zwei fehlen "), None)
+    check_entry(db_session, entry, EntryValues(10, ItemCondition.USED, " zwei fehlen "), None)
 
     assert entry.counted_quantity == 10
     assert entry.condition == ItemCondition.USED
@@ -289,7 +308,7 @@ def test_check_entry_rejects_single_item_counted_twice(db_session: Session, grou
     entry = start_count(db_session, group, None, None, None).entries[0]
 
     with pytest.raises(InventoryError):
-        check_entry(entry, EntryValues(2), None)
+        check_entry(db_session, entry, EntryValues(2), None)
 
     assert entry.counted_quantity is None
 
@@ -300,7 +319,7 @@ def test_check_entry_rejects_negative_quantity(db_session: Session, group: Group
     entry = start_count(db_session, group, None, None, None).entries[0]
 
     with pytest.raises(InventoryError) as error:
-        check_entry(entry, EntryValues(-1), None)
+        check_entry(db_session, entry, EntryValues(-1), None)
 
     assert error.value.field == "counted_quantity"
 
@@ -309,9 +328,9 @@ def test_check_entry_none_undoes_the_check(db_session: Session, group: Group) ->
     """``None`` as quantity makes the entry open again and clears who and when."""
     make_inventory_item(db_session, group, "Tuba")
     entry = start_count(db_session, group, None, None, None).entries[0]
-    check_entry(entry, EntryValues(1), None)
+    check_entry(db_session, entry, EntryValues(1), None)
 
-    check_entry(entry, EntryValues(None), None)
+    check_entry(db_session, entry, EntryValues(None), None)
 
     assert entry.counted_quantity is None
     assert entry.checked_at is None
@@ -327,7 +346,7 @@ def test_check_entry_rejects_explicit_condition_when_nothing_was_found(
 
     for counted in (0, None):
         with pytest.raises(InventoryError) as error:
-            check_entry(entry, EntryValues(counted, ItemCondition.GOOD), None)
+            check_entry(db_session, entry, EntryValues(counted, ItemCondition.GOOD), None)
         assert error.value.field == "condition"
         assert str(error.value) == "Einen Zustand gibt es nur für gefundene Gegenstände."
 
@@ -341,9 +360,9 @@ def test_check_entry_keep_condition_drops_it_when_nothing_was_found(
     """With ``keep_condition`` a stored condition is dropped for a missing item, no error."""
     make_inventory_item(db_session, group, "Tuba")
     entry = start_count(db_session, group, None, None, None).entries[0]
-    check_entry(entry, EntryValues(1, ItemCondition.GOOD, "laut"), None)
+    check_entry(db_session, entry, EntryValues(1, ItemCondition.GOOD, "laut"), None)
 
-    check_entry(entry, EntryValues(0, keep_condition=True, keep_note=True), None)
+    check_entry(db_session, entry, EntryValues(0, keep_condition=True, keep_note=True), None)
 
     assert entry.counted_quantity == 0
     assert entry.condition is None
@@ -356,9 +375,9 @@ def test_check_entry_keep_flags_keep_condition_and_note_of_a_found_item(
     """With the keep flags a new result leaves condition and remark as they were."""
     make_inventory_item(db_session, group, "Tuba")
     entry = start_count(db_session, group, None, None, None).entries[0]
-    check_entry(entry, EntryValues(1, ItemCondition.USED, "kratzer"), None)
+    check_entry(db_session, entry, EntryValues(1, ItemCondition.USED, "kratzer"), None)
 
-    check_entry(entry, EntryValues(1, keep_condition=True, keep_note=True), None)
+    check_entry(db_session, entry, EntryValues(1, keep_condition=True, keep_note=True), None)
 
     assert entry.condition == ItemCondition.USED
     assert entry.note == "kratzer"
@@ -370,7 +389,7 @@ def test_check_entry_of_finished_count_is_a_conflict(db_session: Session, group:
     count = finished_count(db_session, group)
 
     with pytest.raises(InventoryConflict):
-        check_entry(count.entries[0], EntryValues(1), None)
+        check_entry(db_session, count.entries[0], EntryValues(1), None)
 
 
 # --- service: scan ------------------------------------------------------------------------------
@@ -415,7 +434,7 @@ def test_scan_finds_single_item_marked_missing_before(db_session: Session, group
     """A single item marked missing is found by a scan (quantity 1)."""
     make_inventory_item(db_session, group, "Tuba", number="I-1")
     count = start_count(db_session, group, None, None, None)
-    check_entry(count.entries[0], EntryValues(0), None)
+    check_entry(db_session, count.entries[0], EntryValues(0), None)
     db_session.flush()
 
     entry, outcome = scan(db_session, count, "I-1", None)
@@ -430,7 +449,7 @@ def test_scan_of_stock_marked_missing_asks_for_the_quantity(
     """A stock marked missing before answers ``quantity`` again, not ``already``."""
     make_inventory_item(db_session, group, "Notenpulte", number="T-1", quantity=12)
     count = start_count(db_session, group, None, None, None)
-    check_entry(count.entries[0], EntryValues(0), None)
+    check_entry(db_session, count.entries[0], EntryValues(0), None)
     db_session.flush()
 
     _, outcome = scan(db_session, count, "T-1", None)
@@ -450,6 +469,7 @@ def test_scan_adds_own_item_not_on_the_list_with_target_zero(
 
     assert outcome == SCAN_ADDED
     assert (entry.expected_quantity, entry.counted_quantity) == (0, 1)
+    assert not entry.listed
     assert len(count.entries) == 2
 
 
@@ -492,7 +512,7 @@ def test_finish_sets_last_checked_on_and_condition_of_found_items(
     """A found item gets today as last check and the condition seen."""
     item = make_inventory_item(db_session, group, "Tuba", number="I-1")
     count = start_count(db_session, group, None, None, None)
-    check_entry(count.entries[0], EntryValues(1, ItemCondition.NEEDS_REPAIR), None)
+    check_entry(db_session, count.entries[0], EntryValues(1, ItemCondition.NEEDS_REPAIR), None)
     db_session.flush()
 
     finish_count(db_session, count, None)
@@ -536,7 +556,7 @@ def test_finish_keeps_last_checked_on_of_item_with_category_interval(
     item.last_checked_on = old
     db_session.commit()
     count = start_count(db_session, group, None, None, None)
-    check_entry(count.entries[0], EntryValues(1, ItemCondition.USED), None)
+    check_entry(db_session, count.entries[0], EntryValues(1, ItemCondition.USED), None)
     db_session.flush()
 
     finish_count(db_session, count, None)
@@ -591,7 +611,7 @@ def test_finish_adopts_quantity_only_when_asked(db_session: Session, group: Grou
     taken = make_inventory_item(db_session, group, "Kabel", number="T-2", quantity=20)
     for adopt, number in ((False, "T-1"), (True, "T-2")):
         count = start_count(db_session, group, None, None, None)
-        check_entry(entry_of(count, number), EntryValues(7), None)
+        check_entry(db_session, entry_of(count, number), EntryValues(7), None)
         db_session.flush()
         finish_count(db_session, count, None, adopt_quantities=adopt)
 
@@ -636,7 +656,7 @@ def test_finish_skips_item_moved_or_retired_meanwhile(
     retired = make_inventory_item(db_session, group, "Horn", number="I-2")
     count = start_count(db_session, group, None, None, None)
     for entry in count.entries:
-        check_entry(entry, EntryValues(1), None)
+        check_entry(db_session, entry, EntryValues(1), None)
     db_session.flush()
     move_item(db_session, group, moved, youth)
     retire_item(db_session, retired, today(), None)
@@ -682,7 +702,7 @@ def test_retire_missing_before_finish_is_refused(db_session: Session, group: Gro
     """While the count is open nothing can be retired."""
     item = make_inventory_item(db_session, group, "Tuba")
     count = start_count(db_session, group, None, None, None)
-    check_entry(count.entries[0], EntryValues(0), None)
+    check_entry(db_session, count.entries[0], EntryValues(0), None)
 
     with pytest.raises(InventoryError):
         retire_missing(db_session, count)
@@ -809,10 +829,11 @@ def test_api_post_creates_count_with_entries(
     body = created.json()
     assert body["note"] == "Jahresinventur"
     assert body["scope"] == "Gesamtes Inventar"
-    assert [(e["number"], e["expected_quantity"], e["state"]) for e in body["entries"]] == [
-        ("I-1", 1, "open")
-    ]
-    listed = client.get(API, headers=headers).json()
+    assert [
+        (e["number"], e["expected_quantity"], e["state"])
+        for e in entries_of(client, headers, body["id"])
+    ] == [("I-1", 1, "open")]
+    listed = client.get(API, headers=headers).json()["items"]
     assert [c["id"] for c in listed] == [body["id"]]
     assert listed[0]["summary"]["total"] == 1
     assert client.get(f"{API}/{body['id']}", headers=headers).json()["id"] == body["id"]
@@ -853,7 +874,7 @@ def test_api_patch_entry_changes_only_sent_fields(
     make_inventory_item(db_session, group, "Notenpulte", quantity=12)
     headers = auth(idp, keeper)
     count = client.post(API, json={}, headers=headers).json()
-    url = f"{API}/{count['id']}/entries/{count['entries'][0]['id']}"
+    url = f"{API}/{count['id']}/entries/{entries_of(client, headers, count['id'])[0]['id']}"
     first = client.patch(url, json={"counted_quantity": 10, "condition": "used"}, headers=headers)
 
     second = client.patch(url, json={"note": "zwei defekt"}, headers=headers)
@@ -874,12 +895,12 @@ def test_api_patch_condition_for_missing_entry_is_422(
     make_inventory_item(db_session, group, "Tuba", number="I-1")
     headers = auth(idp, keeper)
     count = client.post(API, json={}, headers=headers).json()
-    url = f"{API}/{count['id']}/entries/{count['entries'][0]['id']}"
+    url = f"{API}/{count['id']}/entries/{entries_of(client, headers, count['id'])[0]['id']}"
 
     response = client.patch(url, json={"counted_quantity": 0, "condition": "used"}, headers=headers)
 
     assert response.status_code == 422
-    after = client.get(f"{API}/{count['id']}", headers=headers).json()["entries"][0]
+    after = entries_of(client, headers, count["id"])[0]
     assert (after["counted_quantity"], after["condition"]) == (None, None)
 
 
@@ -892,7 +913,7 @@ def test_api_patch_entry_single_item_more_than_one_is_422(
     count = client.post(API, json={}, headers=headers).json()
 
     response = client.patch(
-        f"{API}/{count['id']}/entries/{count['entries'][0]['id']}",
+        f"{API}/{count['id']}/entries/{entries_of(client, headers, count['id'])[0]['id']}",
         json={"counted_quantity": 2},
         headers=headers,
     )
@@ -910,7 +931,7 @@ def test_api_patch_entry_of_finished_count_is_409(
     client.post(f"{API}/{count['id']}/finish", headers=headers)
 
     response = client.patch(
-        f"{API}/{count['id']}/entries/{count['entries'][0]['id']}",
+        f"{API}/{count['id']}/entries/{entries_of(client, headers, count['id'])[0]['id']}",
         json={"counted_quantity": 1},
         headers=headers,
     )
@@ -946,7 +967,7 @@ def test_api_finish_without_and_with_body(
     headers = auth(idp, keeper)
     for number, body in (("T-1", None), ("T-2", {"adopt_quantities": True})):
         count = client.post(API, json={"location": None}, headers=headers).json()
-        entry = next(e for e in count["entries"] if e["number"] == number)
+        entry = next(e for e in entries_of(client, headers, count["id"]) if e["number"] == number)
         client.patch(
             f"{API}/{count['id']}/entries/{entry['id']}",
             json={"counted_quantity": 7},
@@ -980,7 +1001,8 @@ def test_api_retire_without_body_and_with_entry_ids(
     second = make_inventory_item(db_session, group, "Horn", number="I-2")
     headers = auth(idp, keeper)
     count = client.post(API, json={}, headers=headers).json()
-    for entry in count["entries"]:
+    entries = entries_of(client, headers, count["id"])
+    for entry in entries:
         client.patch(
             f"{API}/{count['id']}/entries/{entry['id']}",
             json={"counted_quantity": 0},
@@ -988,7 +1010,7 @@ def test_api_retire_without_body_and_with_entry_ids(
         )
     early = client.post(f"{API}/{count['id']}/retire", headers=headers)
     client.post(f"{API}/{count['id']}/finish", headers=headers)
-    only = next(e["id"] for e in count["entries"] if e["number"] == "I-1")
+    only = next(e["id"] for e in entries if e["number"] == "I-1")
 
     partial = client.post(
         f"{API}/{count['id']}/retire", json={"entry_ids": [only]}, headers=headers
@@ -1021,6 +1043,8 @@ def test_api_member_without_write_right_gets_403(
         client.get(API, headers=headers).status_code,
         client.post(API, json={}, headers=headers).status_code,
         client.get(base, headers=headers).status_code,
+        client.get(f"{base}/entries", headers=headers).status_code,
+        client.get(f"{base}/entries/{count.entries[0].id}", headers=headers).status_code,
         client.delete(base, headers=headers).status_code,
         client.patch(f"{base}/entries/{count.entries[0].id}", json={}, headers=headers).status_code,
         client.post(f"{base}/scan", json={"inventory_number": "x"}, headers=headers).status_code,
@@ -1028,7 +1052,7 @@ def test_api_member_without_write_right_gets_403(
         client.post(f"{base}/retire", headers=headers).status_code,
     ]
 
-    assert codes == [403] * 8
+    assert codes == [403] * 10
     assert count.finished_at is None
 
 
@@ -1047,11 +1071,12 @@ def test_api_non_member_gets_404_everywhere(
         client.get(API, headers=headers).status_code,
         client.post(API, json={}, headers=headers).status_code,
         client.get(base, headers=headers).status_code,
+        client.get(f"{base}/entries", headers=headers).status_code,
         client.delete(base, headers=headers).status_code,
         client.post(f"{base}/finish", headers=headers).status_code,
     ]
 
-    assert codes == [404] * 5
+    assert codes == [404] * 6
     assert db_session.get(InventoryCount, count.id) is not None
 
 
@@ -1072,6 +1097,8 @@ def test_api_count_of_another_group_is_404(
 
     codes = [
         client.get(base, headers=headers).status_code,
+        client.get(f"{base}/entries", headers=headers).status_code,
+        client.get(f"{base}/entries/{foreign.entries[0].id}", headers=headers).status_code,
         client.delete(base, headers=headers).status_code,
         client.patch(
             f"{base}/entries/{foreign.entries[0].id}", json={"counted_quantity": 1}, headers=headers
@@ -1081,8 +1108,8 @@ def test_api_count_of_another_group_is_404(
         client.post(f"{base}/retire", headers=headers).status_code,
     ]
 
-    assert codes == [404] * 6
-    assert client.get(API, headers=headers).json() == []
+    assert codes == [404] * 8
+    assert client.get(API, headers=headers).json()["items"] == []
     db_session.expire_all()
     assert foreign.finished_at is None
     assert foreign.entries[0].counted_quantity is None
@@ -1096,16 +1123,45 @@ def test_api_entry_of_another_count_is_404(
     headers = auth(idp, keeper)
     one = client.post(API, json={}, headers=headers).json()
     two = client.post(API, json={}, headers=headers).json()
+    foreign = entries_of(client, headers, two["id"])[0]["id"]
 
     response = client.patch(
-        f"{API}/{one['id']}/entries/{two['entries'][0]['id']}",
-        json={"counted_quantity": 1},
-        headers=headers,
+        f"{API}/{one['id']}/entries/{foreign}", json={"counted_quantity": 1}, headers=headers
     )
 
     assert response.status_code == 404
-    still = client.get(f"{API}/{two['id']}", headers=headers).json()
-    assert still["entries"][0]["counted_quantity"] is None
+    assert client.get(f"{API}/{one['id']}/entries/{foreign}", headers=headers).status_code == 404
+    still = client.get(f"{API}/{two['id']}/entries/{foreign}", headers=headers)
+    assert still.json()["counted_quantity"] is None
+
+
+def test_api_entries_come_in_pages_and_by_state_or_number(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Entries are listed page by page, filtered by state or number; the count has only figures."""
+    for number in range(1, 6):
+        make_inventory_item(db_session, group, f"Pult {number}", number=f"T-{number}")
+    headers = auth(idp, keeper)
+    count = client.post(API, json={}, headers=headers).json()
+    base = f"{API}/{count['id']}"
+    for number in ("T-2", "T-4"):
+        client.post(f"{base}/scan", json={"inventory_number": number}, headers=headers)
+
+    def numbers(**params: object) -> tuple[list[str], int]:
+        """Reads the numbers of one page and the total."""
+        body = client.get(f"{base}/entries", params=params, headers=headers).json()
+        return [entry["number"] for entry in body["items"]], body["total"]
+
+    assert "entries" not in client.get(base, headers=headers).json()
+    assert numbers(per_page=2) == (["T-1", "T-2"], 5)
+    assert numbers(per_page=2, page=3) == (["T-5"], 5)
+    assert numbers(per_page=2, page=4) == ([], 5)
+    assert numbers(state="open") == (["T-1", "T-3", "T-5"], 3)
+    assert numbers(state="found", per_page=1, page=2) == (["T-4"], 2)
+    assert numbers(inventory_number="t-3") == (["T-3"], 1)
+    assert numbers(inventory_number="T-9") == ([], 0)
+    wrong = client.get(f"{base}/entries", params={"state": "lost"}, headers=headers)
+    assert wrong.status_code == 422
 
 
 def test_entry_in_count_raises_lookup_error_for_foreign_entry(
@@ -1117,7 +1173,7 @@ def test_entry_in_count_raises_lookup_error_for_foreign_entry(
     two = start_count(db_session, group, None, None, None)
 
     with pytest.raises(LookupError):
-        entry_in_count(one, two.entries[0].id)
+        entry_in_count(db_session, one, two.entries[0].id)
 
 
 # --- count_figures: queries do not grow with the counts (#376) ---------------------------------
@@ -1147,3 +1203,206 @@ def test_count_figures_sends_as_many_queries_for_three_finished_counts_as_for_on
     assert figures_three["inventar.counts_finished_year"] == 3
     assert figures_one["inventar.count_missing"] == figures_three["inventar.count_missing"] == 1
     assert count_figures(db_session, group)["inventar.count_missing"] == 0
+
+
+# --- Large counts (#1076) -----------------------------------------------------------------------
+
+
+def test_filters_and_figures_in_sql_follow_the_state_of_each_entry(
+    db_session: Session, group: Group
+) -> None:
+    """``shown_entries`` and ``summary`` agree with ``entry_state`` for every kind of entry."""
+    count = InventoryCount(id=uuid.uuid4(), group_id=group.id)
+    kinds = itertools.product(
+        [True, False], [True, False], [0, 1, 5], [None, 0, 1, 5], [None, 0, 1, 5]
+    )
+    for index, (listed, single, expected, shelf, counted) in enumerate(kinds):
+        count.entries.append(
+            InventoryCountEntry(
+                id=uuid.uuid4(),
+                number=f"T-{index:03}",
+                name="Pult",
+                unit="Stück",
+                single=single,
+                listed=listed,
+                expected_quantity=expected,
+                shelf_quantity=shelf,
+                counted_quantity=counted,
+            )
+        )
+    db_session.add(count)
+    db_session.flush()
+    states = {entry.number: entry_state(entry) for entry in count.entries}
+    wanted = {
+        "all": {"open", "found", "missing", "deviation"},
+        "open": {"open"},
+        "found": {"found", "deviation"},
+        "missing": {"missing"},
+        "deviation": {"missing", "deviation"},
+    }
+
+    for shown, allowed in wanted.items():
+        rows, total = list_entries(db_session, count, shown, limit=200)
+        expected_numbers = [number for number, state in states.items() if state in allowed]
+        assert [entry.number for entry in rows] == expected_numbers, shown
+        assert total == len(expected_numbers) > 0
+
+    figures = summary(db_session, count)
+    values = list(states.values())
+    assert figures.total == len(values) == 192
+    assert figures.unchecked == values.count("open")
+    assert figures.found == values.count("found") + values.count("deviation")
+    assert figures.missing == values.count("missing")
+    assert figures.deviations == values.count("missing") + values.count("deviation")
+    assert figures.added == 96
+    assert figures.stocks == 96
+
+
+def test_finishing_sends_as_many_statements_for_many_items_as_for_few(
+    db_session: Session, group: Group
+) -> None:
+    """Results go out in one flush: the statements do not grow with the items."""
+
+    def statements(size: int) -> int:
+        """Finishes a count of as many items as asked and counts the statements."""
+        for index in range(size):
+            item = make_inventory_item(db_session, group, "Pult", number=f"P{size}-{index:02}")
+            # Every other one was looked at today: only its condition changes
+            item.last_checked_on = today() if index % 2 else None
+        count = start_count(db_session, group, None, None, None)
+        for entry in count.entries:
+            check_entry(db_session, entry, EntryValues(1, ItemCondition.USED), None)
+        db_session.commit()
+        db_session.expunge_all()
+        count = db_session.get(InventoryCount, count.id)
+        assert count is not None
+        with count_queries(db_session.get_bind()) as sent:
+            finish_count(db_session, count, None)
+        db_session.commit()
+        return len(sent)
+
+    few = statements(3)
+
+    assert statements(30) == few
+
+
+def test_retiring_sends_as_many_statements_for_many_items_as_for_few(
+    db_session: Session, group: Group
+) -> None:
+    """Missing items are locked, checked, written and anonymised together."""
+
+    def statements(size: int) -> int:
+        """Retires as many missing items as asked and counts the statements."""
+        for index in range(size):
+            make_inventory_item(db_session, group, "Pult", number=f"M{size}-{index:02}")
+        count = start_count(db_session, group, None, None, None)
+        for entry in count.entries:
+            check_entry(db_session, entry, EntryValues(0), None)
+        finish_count(db_session, count, None)
+        db_session.commit()
+        db_session.expunge_all()
+        count = db_session.get(InventoryCount, count.id)
+        assert count is not None
+        with count_queries(db_session.get_bind()) as sent:
+            retired, problems = retire_missing(db_session, count)
+        db_session.commit()
+        assert (len(retired), problems) == (size, [])
+        return len(sent)
+
+    few = statements(3)
+
+    assert statements(30) == few
+
+
+def test_numbering_together_copes_with_a_second_block_and_items_that_leave(
+    db_session: Session, group: Group
+) -> None:
+    """The inner block leaves the numbers to the outer one; a deleted item needs none."""
+    kept = make_inventory_item(db_session, group, "Tuba", number="I-1")
+    gone = make_inventory_item(db_session, group, "Horn", number="I-2")
+    moved = make_inventory_item(db_session, group, "Pult", number="I-3")
+    category = InventoryCategory(
+        group_id=group.id, area="equipment", name="Zubehör", number_prefix="Z"
+    )
+    db_session.add(category)
+    db_session.commit()
+    before = kept.change_seq
+
+    with numbered_together(db_session, group.id, [kept.id, gone.id, moved.id]):
+        for item in (kept, gone, moved):
+            item.location = "Probelokal"
+        with numbered_together(db_session, group.id, [moved.id]):
+            moved.note = "Schraube fehlt"
+        moved.category_id = category.id
+        db_session.delete(gone)
+    db_session.commit()
+
+    assert kept.change_seq > before
+    assert moved.change_seq > before
+    entries = dict(
+        db_session.execute(
+            select(InventorySyncEntry.object_id, InventorySyncEntry.deleted).where(
+                InventorySyncEntry.group_id == group.id, InventorySyncEntry.kind == "item"
+            )
+        ).all()
+    )
+    assert entries[kept.id] is False
+    assert entries[moved.id] is False
+    assert gone.id not in entries or entries[gone.id] is True
+
+
+def test_finishing_and_retiring_tell_the_sync_of_every_group_that_sees_the_items(
+    db_session: Session, group: Group, youth: Group
+) -> None:
+    """Items written together share one new number per group; an untouched one keeps its own."""
+    seen = make_inventory_item(db_session, group, "Tuba", number="I-1")
+    lost = make_inventory_item(db_session, group, "Horn", number="I-2")
+    idle = make_inventory_item(db_session, group, "Pult", number="I-3")
+    set_grant(db_session, group, youth.id, ShareLevel.READ)
+    db_session.commit()
+    before = {item.id: item.change_seq for item in (seen, lost, idle)}
+
+    def rows(of: Group) -> dict[uuid.UUID, int]:
+        """Reads the numbers of the live rows of a group."""
+        found = select(InventorySyncEntry.object_id, InventorySyncEntry.change_seq).where(
+            InventorySyncEntry.group_id == of.id,
+            InventorySyncEntry.kind == "item",
+            InventorySyncEntry.deleted.is_(False),
+        )
+        return {object_id: number for object_id, number in db_session.execute(found)}
+
+    count = start_count(db_session, group, None, None, None)
+    check_entry(db_session, entry_of(count, "I-1"), EntryValues(1, ItemCondition.USED), None)
+    check_entry(db_session, entry_of(count, "I-2"), EntryValues(0), None)
+    finish_count(db_session, count, None)
+    db_session.commit()
+    finished = seen.change_seq
+    partner = rows(youth)
+    retire_missing(db_session, count)
+    db_session.commit()
+
+    assert finished > before[seen.id]
+    assert rows(group)[seen.id] == seen.change_seq == finished
+    assert seen.id in partner
+    assert lost.change_seq > finished
+    assert rows(group)[lost.id] == lost.change_seq
+    assert rows(youth)[lost.id] > partner[seen.id]
+    assert idle.change_seq == before[idle.id]
+
+
+def test_retire_missing_of_two_items_keeps_the_problem_of_the_issued_one(
+    db_session: Session, group: Group
+) -> None:
+    """An item that cannot be retired stops neither the others nor their common number."""
+    make_inventory_item(db_session, group, "Tuba", number="I-1")
+    issued = make_inventory_item(db_session, group, "Horn", number="I-2")
+    last = make_inventory_item(db_session, group, "Pult", number="I-3")
+    count = finished_count(db_session, group, **{"I-1": 0, "I-2": 0, "I-3": 0})
+    put_loan(db_session, group, issued)
+
+    retired, problems = retire_missing(db_session, count)
+
+    assert [entry.number for entry in retired] == ["I-1", "I-3"]
+    assert [problem.entry.number for problem in problems] == ["I-2"]
+    assert issued.retired_on is None
+    assert last.retired_on is not None

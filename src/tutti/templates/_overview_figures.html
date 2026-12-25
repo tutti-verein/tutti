@@ -6,8 +6,8 @@
 {% if figures %}
 <ul class="nw-figures{% if extra_class %} {{ extra_class }}{% endif %}" aria-label="{{ _("Kennzahlen") }}">
   {% for f in figures %}
-  {# Thousands separator of the language; the unit (e.g. €) follows after a space #}
-  {% set shown = (f.value if f.value is string else format_number(f.value)) ~ ((" " ~ f.unit) if f.unit else "") %}
+  {# Thousands separator and place of the euro sign as the language writes them #}
+  {% set shown = (f.value ~ ((" " ~ f.unit) if f.unit else "")) if f.value is string else format_figure(f.value, f.unit or "") %}
   <li>
     {% if f.path %}
     <a class="nw-figure" href="/g/{{ slug }}{{ f.path }}"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span>{% if f.sub %}<span class="nw-figure-sub">{{ f.sub }}</span>{% endif %}</a>

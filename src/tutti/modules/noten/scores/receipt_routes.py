@@ -14,6 +14,7 @@ from tutti.modules.noten.catalog.routes import GroupScoreSet
 from tutti.modules.noten.scores.receipt import (
     PurchaseError,
     ReceiptMissingError,
+    ScoreSetGoneError,
     receipt_response,
     remove_receipt,
     replace_receipt,
@@ -69,6 +70,8 @@ def upload_receipt(
         raise web_error(error) from error
     except PurchaseError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+    except ScoreSetGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     flash(request, _("Beleg gespeichert."))
     return back(ctx.group.slug, score_set.id)
 

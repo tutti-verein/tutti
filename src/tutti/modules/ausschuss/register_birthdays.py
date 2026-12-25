@@ -26,6 +26,7 @@ from tutti.models import (
     RegisterPerson,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
 )
 from tutti.modules.ausschuss.birthdays import (
     ACTIVE,
@@ -35,13 +36,13 @@ from tutti.modules.ausschuss.birthdays import (
     create_birthday,
 )
 from tutti.modules.mitglieder.lineup import module_on
-from tutti.modules.mitglieder.register import running_on
+from tutti.modules.mitglieder.register import LEFT, running_on
 
 # Member status of the card index to the kind of membership of a committee birthday
 STATUS_KINDS = {
-    "aktiv": ACTIVE,
-    "passiv/fördernd": SUPPORTING,
-    "ehrenmitglied": HONORARY,
+    StatusMeaning.ACTIVE: ACTIVE,
+    StatusMeaning.SUPPORTING: SUPPORTING,
+    StatusMeaning.HONORARY: HONORARY,
 }
 # Right to read the member records, needed besides the committee right
 REGISTER_READ = "mitglieder.lesen"
@@ -51,8 +52,6 @@ REGISTER_AHEAD_DAYS = 365
 FIFTH_FROM = 70
 # A longer stretch is cut, so a wrong request cannot make the page walk through decades
 MAX_SPAN_YEARS = 3
-# Running statuses that end the membership, whatever else runs beside them
-LEFT_STATUSES = {"ausgetreten", "verstorben"}
 
 
 @dataclass(frozen=True)
@@ -203,17 +202,16 @@ def _member_kind(db: Session, person: RegisterPerson, day: date) -> str | None:
     :return: ``active``, ``supporting`` or ``honorary`` for the first running member status in
         the order of the value list, ``None`` for a person who is no member that day.
     """
-    names = db.scalars(
-        select(RegisterValue.name)
+    meanings = db.scalars(
+        select(RegisterValue.meaning)
         .join(RegisterStatusPeriod, RegisterStatusPeriod.value_id == RegisterValue.id)
         .where(RegisterStatusPeriod.person_id == person.id, running_on(RegisterStatusPeriod, day))
         .order_by(RegisterValue.position)
     )
     kinds = []
-    for name in names:
-        if name.casefold() in LEFT_STATUSES:
+    for meaning in meanings:
+        if meaning in LEFT:
             return None
-        kind = STATUS_KINDS.get(name.casefold())
-        if kind is not None:
-            kinds.append(kind)
+        if meaning in STATUS_KINDS:
+            kinds.append(STATUS_KINDS[meaning])
     return kinds[0] if kinds else None

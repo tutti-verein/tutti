@@ -11,12 +11,14 @@ errors of the API. Groups and people are invented.
 from datetime import date
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp
 from tests.factories import make_group, make_project
+from tests.test_helper_register_link import register_person
 from tests.test_mcp_server import (
     OTHER_SUBJECT,
     call_tool,
@@ -29,6 +31,7 @@ from tests.test_mcp_server import (
     token,
 )
 from tutti.config import Settings
+from tutti.mcp_server import paging
 from tutti.models import (
     Group,
     Membership,
@@ -37,7 +40,9 @@ from tutti.models import (
     PlanningRequest,
     RequestStatus,
 )
+from tutti.modules import switch_modules
 from tutti.modules.organisation.helpers import PersonValues, add_requests, create_person
+from tutti.modules.organisation.register_link import link
 
 EVENT_DAY = date(2027, 6, 12)
 UNKNOWN = "00000000-0000-4000-8000-000000000000"
@@ -104,6 +109,28 @@ def test_helper_changes_and_deletion_plan_first(
     assert count(db_session, PlanningPerson) == 0
     # The request stays, without a person
     assert count(db_session, PlanningRequest) == 1
+
+
+def test_all_projects_of_a_helper_are_read(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The API gives the projects in pages, the tools read them to the end (#1275)."""
+    group, _, person, _ = world(db_session)
+    earlier = make_project(db_session, group, "Herbstfest", event_starts_on=date(2020, 10, 3))
+    add_requests(db_session, group, earlier, [person.id])
+    db_session.commit()
+    monkeypatch.setattr(paging, "MAX_PER_PAGE", 1)
+    helper = {"helper_id": str(person.id)}
+    with mcp_client(app, settings, db_session, idp) as client:
+        listed = payload(call_tool(client, token(idp), "list_helper_projects", helper))
+        deleted = payload(call_tool(client, token(idp), "delete_helper", helper))
+    names = [row["project_name"] for row in listed["projects"]]
+    assert names == ["Sommerfest Beispielstadt", "Herbstfest"] and listed["count"] == 2
+    assert "Angefragt für 2 Projekte: Sommerfest Beispielstadt, Herbstfest." in deleted["hint"]
 
 
 def test_members_come_into_the_card_index_and_settings_change(
@@ -282,3 +309,53 @@ def test_objects_of_another_group_are_a_404_and_stay(
     assert db_session.get(PlanningPerson, stranger.id).note is None
     assert count(db_session, PlanningPerson) == 2
     assert count(db_session, PlanningRequest) == 2
+
+
+def test_register_people_need_the_right_to_read_the_register(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Without ``mitglieder.lesen`` nobody is offered, taken over or linked; unlinking works."""
+    group, _, person, _ = world(db_session)
+    switch_modules(db_session, group, {*group.enabled_modules, "mitglieder"})
+    anna = register_person(db_session, group, "Anna", "Beispiel")
+    ben = register_person(db_session, group, "Ben", "Geheimnis")
+    link(db_session, group, person, anna.id)
+    db_session.commit()
+    pid = str(person.id)
+    with mcp_client(app, settings, db_session, idp) as client:
+        refused = [call_tool(client, token(idp), "list_helper_register_candidates", {})]
+        for dry_run in (True, False):
+            refused += [
+                call_tool(
+                    client,
+                    token(idp),
+                    "add_helpers_from_register",
+                    {"data": {"register_person_ids": [str(ben.id)]}, "dry_run": dry_run},
+                ),
+                call_tool(
+                    client,
+                    token(idp),
+                    "link_helper_to_register",
+                    {
+                        "helper_id": pid,
+                        "data": {"register_person_id": str(ben.id)},
+                        "dry_run": dry_run,
+                    },
+                ),
+            ]
+        texts = [error_text(each) for each in refused]
+        db_session.expire_all()
+        assert db_session.get(PlanningPerson, person.id).register_person_id == anna.id
+        assert count(db_session, PlanningPerson) == 1
+        cleared = payload(
+            call_tool(
+                client,
+                token(idp),
+                "link_helper_to_register",
+                {"helper_id": pid, "data": {"register_person_id": None}, "dry_run": False},
+            )
+        )
+    assert all("mitglieder.lesen" in text and "Geheimnis" not in text for text in texts)
+    assert cleared["written"]
+    db_session.expire_all()
+    assert db_session.get(PlanningPerson, person.id).register_person_id is None

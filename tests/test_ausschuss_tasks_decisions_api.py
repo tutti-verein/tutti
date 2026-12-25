@@ -7,8 +7,10 @@ be missing for readers without ``ausschuss.vertraulich``. Groups, names and date
 """
 
 # ruff: noqa: F811
+import uuid
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,9 +19,11 @@ from tests.factories import (
     make_committee_item,
     make_committee_meeting,
     make_committee_section,
+    make_committee_topic,
     make_group,
     make_rubric,
 )
+from tests.race_helpers import delete_while_waiting
 from tests.test_ausschuss_meetings_api import (  # noqa: F401 - fixtures of the meeting routes
     BASE,
     _meeting_with_items,
@@ -32,6 +36,7 @@ from tests.test_ausschuss_meetings_api import (  # noqa: F401 - fixtures of the 
 from tutti.models import CommitteeMeeting, CommitteeSeat, Group, MeetingStatus, Membership, User
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.meetings import add_section, close_meeting
+from tutti.modules.ausschuss.tasks import TaskValues, create_task
 
 
 def _close(db: Session, meeting: CommitteeMeeting) -> None:
@@ -82,7 +87,7 @@ def test_create_a_task_with_member_seat_and_name_and_suggest_the_next_meeting(
             ("Ben Gast", False),
         ]
     )
-    stored = client.get(f"{BASE}/tasks", headers=maintainer).json()[0]
+    stored = client.get(f"{BASE}/tasks", headers=maintainer).json()["items"][0]
     assert stored["due_on"] is None
 
 
@@ -151,7 +156,7 @@ def test_task_rights_and_confidential_items(
         (reader, ["Offen"]),
         (maintainer, ["Geheimaufgabe", "Offen"]),
     ):
-        titles = [t["title"] for t in client.get(f"{BASE}/tasks", headers=headers).json()]
+        titles = [t["title"] for t in client.get(f"{BASE}/tasks", headers=headers).json()["items"]]
         assert sorted(titles) == sorted(expected)
 
 
@@ -190,7 +195,7 @@ def test_task_after_closing_changes_status_due_note_and_people_but_not_the_title
     )
     assert body["completed_at"] is not None
     assert [a["name"] for a in body["assignees"]] == ["Cora"]
-    assert retitle.status_code == 422
+    assert retitle.status_code == 409
     assert emptied.status_code == 422
     assert deleted.status_code == 409
 
@@ -223,15 +228,15 @@ def test_task_filters(
         """Lists the titles for a query string."""
         found = client.get(f"{BASE}/tasks?{query}", headers=maintainer)
         assert found.status_code == 200, found.text
-        return [t["title"] for t in found.json()]
+        return [t["title"] for t in found.json()["items"]]
 
     assert titles("status=done") == ["Fertig"]
     assert titles("overdue=true") == ["Überfällig"]
-    assert titles(f"person={membership.id}") == ["Überfällig"]
+    assert titles(f"membership_id={membership.id}") == ["Überfällig"]
     assert titles("name=ben") == ["Fertig"]
-    assert titles(f"meeting={first.id}") == ["Überfällig", "Fertig"]
-    assert titles(f"meeting={second.id}") == []
-    overdue = client.get(f"{BASE}/tasks?overdue=true", headers=maintainer).json()[0]
+    assert titles(f"meeting_id={first.id}") == ["Überfällig", "Fertig"]
+    assert titles(f"meeting_id={second.id}") == []
+    overdue = client.get(f"{BASE}/tasks?overdue=true", headers=maintainer).json()["items"][0]
     assert overdue["overdue"] is True
 
 
@@ -266,18 +271,23 @@ def test_decision_is_numbered_on_closing_and_listed_in_the_book(
     assert created.json()["rubric_name"] == "Vorstand"
     _close(db_session, meeting)
 
-    book = client.get(f"{BASE}/decisions", headers=maintainer).json()
+    book = client.get(f"{BASE}/decisions", headers=maintainer).json()["items"]
     assert [d["number"] for d in book] == ["2030-002", "2030-001"]
     for query, expected in (
         ("q=ZWEITEN", ["Trommel kaufen"]),
         ("year=2031", []),
         ("amount_min=300", ["Trommel kaufen"]),
         ("amount_max=300", []),
-        (f"rubric={rubric.id}", ["Kasse prüfen"]),
+        (f"rubric_id={rubric.id}", ["Kasse prüfen"]),
+        (f"meeting_id={meeting.id}&q=kasse", ["Kasse prüfen"]),
+        (f"meeting_id={uuid.uuid4()}", []),
         ("numbered=true&q=kasse", ["Kasse prüfen"]),
     ):
         found = client.get(f"{BASE}/decisions?{query}", headers=maintainer)
-        assert [d["text"] for d in found.json()] == expected, query
+        assert [d["text"] for d in found.json()["items"]] == expected, query
+        file = client.get(f"{BASE}/decisions.csv?{query}", headers=maintainer).content.decode()
+        shown = [text for text in ("Trommel kaufen", "Kasse prüfen") if text in file]
+        assert shown == expected, query
 
 
 def test_decision_csv_and_confidential(
@@ -304,9 +314,9 @@ def test_decision_csv_and_confidential(
 
     plain = client.get(f"{BASE}/decisions.csv", headers=writer)
     full = client.get(f"{BASE}/decisions.csv", headers=maintainer)
-    listed = client.get(f"{BASE}/decisions", headers=writer).json()
+    listed = client.get(f"{BASE}/decisions", headers=writer).json()["items"]
     patched = client.patch(
-        f"{BASE}/decisions/{hidden.json()['id']}", headers=writer, json={"replaces": []}
+        f"{BASE}/decisions/{hidden.json()['id']}", headers=writer, json={"replaces_ids": []}
     )
 
     assert refused.status_code == 404
@@ -338,24 +348,27 @@ def test_replacing_works_after_closing_and_both_point_at_each_other(
     created = client.post(
         f"{BASE}/items/{new_item.id}/decisions",
         headers=maintainer,
-        json={"text": "Gage 350", "replaces": [old["id"]]},
+        json={"text": "Gage 350", "replaces_ids": [old["id"]]},
     )
 
     assert created.status_code == 201, created.text
     new = created.json()
     assert [r["number"] for r in new["replaces"]] == ["2030-001"]
-    listed = {d["id"]: d for d in client.get(f"{BASE}/decisions", headers=maintainer).json()}
+    listed = {
+        d["id"]: d for d in client.get(f"{BASE}/decisions", headers=maintainer).json()["items"]
+    }
     assert listed[old["id"]]["replaced_by"]["id"] == new["id"]
     circle = client.patch(
-        f"{BASE}/decisions/{old['id']}", headers=maintainer, json={"replaces": [new["id"]]}
+        f"{BASE}/decisions/{old['id']}", headers=maintainer, json={"replaces_ids": [new["id"]]}
     )
     cleared = client.patch(
-        f"{BASE}/decisions/{new['id']}", headers=maintainer, json={"replaces": []}
+        f"{BASE}/decisions/{new['id']}", headers=maintainer, json={"replaces_ids": []}
     )
     locked = client.patch(f"{BASE}/decisions/{old['id']}", headers=maintainer, json={"text": "x"})
     deleted = client.delete(f"{BASE}/decisions/{old['id']}", headers=maintainer)
 
     assert circle.status_code == 422
+    assert [each["field"] for each in circle.json()["detail"]["errors"]] == ["replaces_ids"]
     assert cleared.status_code == 200 and cleared.json()["replaces"] == []
     assert locked.status_code == 409
     assert deleted.status_code == 409
@@ -368,7 +381,7 @@ def test_patching_replaces_keeps_links_to_confidential_decisions_and_numbered_on
     maintainer: dict[str, str],
     writer: dict[str, str],
 ) -> None:
-    """Without the right a PATCH of `replaces` leaves a confidential link; numbered ones: 409."""
+    """Without the right a PATCH of `replaces_ids` keeps a confidential link; numbered ones: 409."""
     meeting, _a, _b, (item, secret_item, _c) = _meeting_with_items(
         db_session, group, date(2030, 5, 12)
     )
@@ -383,15 +396,19 @@ def test_patching_replaces_keeps_links_to_confidential_decisions_and_numbered_on
     new = client.post(
         f"{BASE}/items/{new_item.id}/decisions",
         headers=maintainer,
-        json={"text": "Gage neu", "replaces": [secret["id"]]},
+        json={"text": "Gage neu", "replaces_ids": [secret["id"]]},
     ).json()
 
-    cleared = client.patch(f"{BASE}/decisions/{new['id']}", headers=writer, json={"replaces": []})
+    cleared = client.patch(
+        f"{BASE}/decisions/{new['id']}", headers=writer, json={"replaces_ids": []}
+    )
     deleted = client.delete(f"{BASE}/decisions/{secret['id']}", headers=maintainer)
 
     assert cleared.status_code == 200 and cleared.json()["replaces"] == []
     assert deleted.status_code == 409
-    listed = {d["id"]: d for d in client.get(f"{BASE}/decisions", headers=maintainer).json()}
+    listed = {
+        d["id"]: d for d in client.get(f"{BASE}/decisions", headers=maintainer).json()["items"]
+    }
     assert [r["id"] for r in listed[new["id"]]["replaces"]] == [secret["id"]]
 
 
@@ -429,6 +446,35 @@ def test_foreign_objects_are_404(
     unknown = client.post(
         f"{BASE}/items/{item.id}/decisions",
         headers=maintainer,
-        json={"text": "x", "replaces": [str(foreign.id)]},
+        json={"text": "x", "replaces_ids": [str(foreign.id)]},
     )
     assert unknown.status_code == 404
+
+
+@pytest.mark.parametrize("what", ["tasks", "topics"])
+@pytest.mark.parametrize("change", [{"title": "Neu"}, {"status": "done"}, None])
+def test_what_was_deleted_a_moment_earlier_answers_404(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    maintainer: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    change: dict[str, str] | None,
+) -> None:
+    """Changing or deleting it answers like for an entry that never was there (#1188)."""
+    if what == "topics":
+        row = make_committee_topic(db_session, group)
+    else:
+        meeting = make_committee_meeting(db_session, group)
+        row = create_task(db_session, group, meeting, TaskValues(title="Halle buchen"))
+        db_session.commit()
+    path = f"{BASE}/{what}/{row.id}"
+    delete_while_waiting(monkeypatch, row)
+
+    if change is None:
+        answer = client.delete(path, headers=maintainer)
+    else:
+        answer = client.patch(path, headers=maintainer, json=change)
+
+    assert answer.status_code == 404, answer.text

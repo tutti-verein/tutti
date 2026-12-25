@@ -18,13 +18,18 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, case, event, exists, func, inspect, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, event, exists, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.clock import today
 from tutti.display_text import shown
+from tutti.error_codes import coded
 from tutti.filestore import FileStore
 from tutti.history.service import record_event
 from tutti.i18n import N_, _, _l, ngettext
+from tutti.loans.reservations import describe
+from tutti.loans.reservations import find as find_reservations
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -37,8 +42,10 @@ from tutti.models import (
     RecipientKind,
     ShareLevel,
 )
+from tutti.modules import ModuleNeededError
 from tutti.modules.inventar.access import ISSUE, READ, WRITE
 from tutti.modules.inventar.attachment_storage import has_attachments, move_files
+from tutti.modules.inventar.events import lock_items
 from tutti.modules.inventar.maintenance import OPEN_STATUSES
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
@@ -309,21 +316,13 @@ def _visible_condition(group: Group):
     return or_(InventoryItem.group_id == group.id, shared)
 
 
-def visible_item_ids(
-    db: Session, group: Group, *, after: uuid.UUID | None, limit: int
-) -> list[uuid.UUID]:
-    """Pages through the ids of every item a group sees, retired ones too, for the full sync.
+def visible_ids(group: Group) -> Select[tuple[uuid.UUID]]:
+    """Selects the ids of every item a group sees, retired ones too, for the full sync.
 
-    :param db: Database session.
     :param group: The group looking.
-    :param after: Last id of the previous page, ``None`` for the first.
-    :param limit: Ids per page.
-    :return: Ids in ascending order.
+    :return: The query.
     """
-    query = select(InventoryItem.id).where(_visible_condition(group))
-    if after is not None:
-        query = query.where(InventoryItem.id > after)
-    return list(db.scalars(query.order_by(InventoryItem.id).limit(limit)))
+    return select(InventoryItem.id).where(_visible_condition(group))
 
 
 def _owner_names(db: Session, grants: list[InventoryShare]) -> dict[uuid.UUID, str]:
@@ -508,7 +507,8 @@ def search_items(
         order = [number]
     found = list(
         db.scalars(
-            query.order_by(*order)
+            # Numbers are unique in one group only, shared items bring those of others
+            query.order_by(*order, InventoryItem.id)
             .offset((filters.page - 1) * filters.per_page)
             .limit(filters.per_page)
         )
@@ -720,7 +720,9 @@ def _partner(db: Session, group: Group, partner_id: uuid.UUID) -> Group:
     """
     partner = db.get(Group, partner_id)
     if partner is None or partner.id == group.id or partner.account_id != group.account_id:
-        raise InventoryError(_("Diese Gruppe gibt es in diesem Konto nicht."))
+        raise InventoryError(
+            _("Diese Gruppe gibt es in diesem Konto nicht."), field="recipient_group_id"
+        )
     return partner
 
 
@@ -791,8 +793,10 @@ def set_grant(
     """
     recipient = _partner(db, group, recipient_id)
     category = category_in_group(db, group, category_id) if category_id is not None else None
-    # Locks the primary group, so two requests for the same scope cannot both insert a row
-    db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+    # Locks the primary group, so two requests for the same scope cannot both insert a row and who
+    # sees an item stays as it is for whoever holds that lock (``events.lock_items``). The other
+    # group will sync in full, both in one go against groups that share with each other (#1259)
+    lock_groups(db, {group.id, recipient.id})
     share = db.scalar(
         select(InventoryShare).where(
             InventoryShare.group_id == group.id,
@@ -861,14 +865,17 @@ def revoke_grant(db: Session, share: InventoryShare, note: str | None = None) ->
         issued = issued.where(InventoryItem.category_id == share.category_id)
     count = db.scalar(issued) or 0
     if count:
-        raise InventoryConflict(
-            ngettext(
-                "Die Gruppe hat aus dieser Freigabe noch einen Gegenstand ausgegeben. "
-                "Sie muss ihn zuerst zurücknehmen.",
-                "Die Gruppe hat aus dieser Freigabe noch {count} Gegenstände ausgegeben. "
-                "Sie muss sie zuerst zurücknehmen.",
-                count,
-            ).format(count=count)
+        raise coded(
+            InventoryConflict(
+                ngettext(
+                    "Die Gruppe hat aus dieser Freigabe noch einen Gegenstand ausgegeben. "
+                    "Sie muss ihn zuerst zurücknehmen.",
+                    "Die Gruppe hat aus dieser Freigabe noch {count} Gegenstände ausgegeben. "
+                    "Sie muss sie zuerst zurücknehmen.",
+                    count,
+                ).format(count=count)
+            ),
+            "already_lent",
         )
     recipient = db.get(Group, share.recipient_group_id)
     record_event(
@@ -881,6 +888,176 @@ def revoke_grant(db: Session, share: InventoryShare, note: str | None = None) ->
         note=note,
     )
     db.delete(share)
+
+
+def check_partner_loans(
+    db: Session, item_ids: Collection[uuid.UUID], owner_id: uuid.UUID, category_id: uuid.UUID | None
+) -> None:
+    """Refuses a change that would hide an item from a partner group that has issued it (#1074).
+
+    ``revoke_grant`` refuses the same: the group would no longer see what it has to take back.
+
+    :param db: Database session.
+    :param item_ids: The items that change.
+    :param owner_id: Their primary group after the change.
+    :param category_id: Their category after the change.
+    :raises InventoryConflict: when a group has issued one of them and no grant covers it then.
+    """
+    covered = exists(
+        select(InventoryShare.id).where(
+            InventoryShare.group_id == owner_id,
+            InventoryShare.recipient_group_id == Loan.group_id,
+            exists(select(Group.id).where(Group.id == owner_id, _module_on())),
+            or_(
+                InventoryShare.category_id.is_(None),
+                InventoryShare.category_id == category_id,
+            ),
+        )
+    )
+    number = db.scalar(
+        select(InventoryItem.number)
+        .join(Loan, Loan.object_id == InventoryItem.id)
+        .where(
+            Loan.kind == ITEM_LOAN_KIND,
+            Loan.object_id.in_(item_ids),
+            Loan.returned_on.is_(None),
+            Loan.group_id.not_in([InventoryItem.group_id, owner_id]),
+            ~covered,
+        )
+        .order_by(InventoryItem.number)
+        .limit(1)
+    )
+    if number is not None:
+        # Without the name of the group: whoever edits may belong to another partner group
+        raise coded(
+            InventoryConflict(
+                _(
+                    "Eine Partnergruppe hat {number} noch ausgegeben und könnte den Gegenstand "
+                    "danach nicht mehr sehen. Sie muss ihn zuerst zurücknehmen."
+                ).format(number=number),
+                field="category_id",
+            ),
+            "already_lent",
+        )
+
+
+def _issued_by_grant(db: Session, condition: ColumnElement[bool]) -> int:
+    """Counts the items a partner group has issued and sees only through a grant.
+
+    :param db: Database session.
+    :param condition: Condition on ``Loan`` and ``InventoryItem``, which items count.
+    :return: Their number.
+    """
+    covered = exists(
+        select(InventoryShare.id).where(
+            InventoryShare.group_id == InventoryItem.group_id,
+            InventoryShare.recipient_group_id == Loan.group_id,
+            or_(
+                InventoryShare.category_id.is_(None),
+                InventoryShare.category_id == InventoryItem.category_id,
+            ),
+        )
+    )
+    query = (
+        select(func.count(Loan.object_id.distinct()))
+        .join(InventoryItem, InventoryItem.id == Loan.object_id)
+        .where(Loan.kind == ITEM_LOAN_KIND, Loan.returned_on.is_(None), condition, covered)
+    )
+    return db.scalar(query) or 0
+
+
+def check_group_leaves(db: Session, group: Group) -> None:
+    """Refuses to move a group to another account while a grant of it is in use (#1189).
+
+    The grants between the group and those of its old account go with the move
+    (``drop_grants_across_accounts``). Whoever has issued an item through one, the group or a
+    partner, could not take it back afterwards.
+
+    :param db: Database session, the group is locked.
+    :param group: The group, still in the old account.
+    :raises ModuleNeededError: while such an item is out; it says how many, not where, and when the
+        inventory has to be switched on again to take it back.
+    """
+    shared = or_(InventoryItem.group_id == group.id, Loan.group_id == group.id)
+    count = _issued_by_grant(db, shared)
+    if count:
+        off = exists(
+            select(Group.id).where(
+                Group.id.in_([InventoryItem.group_id, Loan.group_id]), ~_module_on()
+            )
+        )
+        hint = (
+            " "
+            + _(
+                "In einer der beteiligten Gruppen ist das Inventar ausgeschaltet. Für die "
+                "Rücknahme muss es dort wieder eingeschaltet werden."
+            )
+            if _issued_by_grant(db, and_(shared, off))
+            else ""
+        )
+        raise coded(
+            ModuleNeededError(
+                ngettext(
+                    "Die Gruppe kann noch nicht umziehen: Über eine Freigabe zwischen ihr und "
+                    "einer Partnergruppe ist noch ein Gegenstand ausgegeben. Er muss zuerst "
+                    "zurückgenommen werden.",
+                    "Die Gruppe kann noch nicht umziehen: Über Freigaben zwischen ihr und "
+                    "Partnergruppen sind noch {count} Gegenstände ausgegeben. Sie müssen zuerst "
+                    "zurückgenommen werden.",
+                    count,
+                ).format(count=count)
+                + hint
+            ),
+            "already_lent",
+        )
+
+
+def check_module_off(db: Session, group: Group) -> None:
+    """Refuses to switch the inventory of a group off while a partner group needs it (#1110).
+
+    The grants of a group without the module have no effect, so a partner group could not take back
+    what it has issued. ``revoke_grant`` and ``check_partner_loans`` refuse the same.
+
+    :param db: Database session, the group is locked.
+    :param group: The primary group.
+    :raises ModuleNeededError: while a partner group has issued items a grant covers; it says how
+        many, not to whom.
+    """
+    count = _issued_by_grant(db, InventoryItem.group_id == group.id)
+    if count:
+        raise coded(
+            ModuleNeededError(
+                ngettext(
+                    "Das Inventar lässt sich noch nicht ausschalten: Eine Partnergruppe hat einen "
+                    "freigegebenen Gegenstand ausgegeben. Sie muss ihn zuerst zurücknehmen.",
+                    "Das Inventar lässt sich noch nicht ausschalten: Partnergruppen haben {count} "
+                    "freigegebene Gegenstände ausgegeben. Sie müssen sie zuerst zurücknehmen.",
+                    count,
+                ).format(count=count)
+            ),
+            "already_lent",
+        )
+
+
+def issued_by_partners(db: Session, group: Group) -> set[uuid.UUID]:
+    """Lists the items of a group that a partner group has issued now.
+
+    :param db: Database session.
+    :param group: The primary group.
+    :return: Ids of the items.
+    """
+    return set(
+        db.scalars(
+            select(Loan.object_id)
+            .join(InventoryItem, InventoryItem.id == Loan.object_id)
+            .where(
+                Loan.kind == ITEM_LOAN_KIND,
+                Loan.returned_on.is_(None),
+                InventoryItem.group_id == group.id,
+                Loan.group_id != group.id,
+            )
+        )
+    )
 
 
 def move_item(
@@ -912,7 +1089,9 @@ def move_item(
     :return: The moved item.
     :raises InventoryError: for a group outside the account, the same group, a number the new
         group already uses (for the item or one of its parts) or a category of another area.
-    :raises InventoryConflict: when the item or one of its parts is issued to a member (#341).
+    :raises InventoryConflict: when the item or one of its parts is issued to a member (#341) or
+        reserved from today on (#1077), or
+        a partner group has issued it and would no longer see it (#1074).
     :raises LookupError: for an item of another group or a category that is not one of the new
         group.
     :raises ValueError: when the moving items have attachments and no store is given.
@@ -929,12 +1108,7 @@ def move_item(
     # The same lock as when numbering, so no item takes the number in the new group meanwhile;
     # the old group too, so no part joins the set while it moves (sets.py locks it), both in a
     # fixed order against deadlocks
-    db.execute(
-        select(Group.id)
-        .where(Group.id.in_([source.id, target.id]))
-        .order_by(Group.id)
-        .with_for_update()
-    )
+    lock_items(db, [item.id], [source.id, target.id])
     parts = list(db.scalars(select(InventoryItem).where(InventoryItem.parent_id == item.id)))
     # Lower-case number of each moving item to its own spelling, for the message
     numbers = {moving.number.lower(): moving.number for moving in (item, *parts)}
@@ -947,10 +1121,13 @@ def move_item(
         .limit(1)
     )
     if taken is not None:
-        raise InventoryError(
-            _("Die Inventarnummer {number} gibt es in der Gruppe {group} schon.").format(
-                number=numbers[taken.lower()], group=target.name
-            )
+        raise coded(
+            InventoryError(
+                _("Die Inventarnummer {number} gibt es in der Gruppe {group} schon.").format(
+                    number=numbers[taken.lower()], group=target.name
+                )
+            ),
+            "already_exists",
         )
     moving_ids = [moving.id for moving in (item, *parts)]
     # A loan to a member points at the membership in this group, which the new group does not
@@ -968,12 +1145,40 @@ def move_item(
         .limit(1)
     )
     if issued is not None:
-        raise InventoryConflict(
-            _(
-                "{number} ist an ein Mitglied ausgegeben. Nimm den Gegenstand zuerst zurück, "
-                "dann lässt er sich umbuchen."
-            ).format(number=issued)
+        raise coded(
+            InventoryConflict(
+                _(
+                    "{number} ist an ein Mitglied ausgegeben. Nimm den Gegenstand zuerst zurück, "
+                    "dann lässt er sich umbuchen."
+                ).format(number=issued)
+            ),
+            "already_lent",
         )
+    # Only the group that reserved an item may cancel it, so the new owner could never issue it
+    held = [
+        found
+        for found in find_reservations(db, ITEM_LOAN_KIND, moving_ids, today(), None)
+        if found.reservation.group_id != target.id
+    ]
+    if held:
+        reserved = {moving.id: moving.number for moving in (item, *parts)}
+        raise coded(
+            InventoryConflict(
+                _(
+                    "Vorgemerkt: {names}. Erst wenn die Vormerkung aufgehoben ist, lässt sich "
+                    "der Gegenstand umbuchen."
+                ).format(
+                    names="; ".join(
+                        f"{reserved[found.reservation.object_id]} {describe(found, source.id)}"
+                        for found in held
+                    )
+                )
+            ),
+            "reserved",
+        )
+    check_partner_loans(db, [item.id], target.id, category_id)
+    if parts:
+        check_partner_loans(db, [part.id for part in parts], target.id, None)
     if store is not None:
         move_files(db, store, moving_ids, target.id)
     elif has_attachments(db, moving_ids):

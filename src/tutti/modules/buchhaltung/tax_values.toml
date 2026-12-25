@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Limits, allowances and rates of German tax law that Tutti needs, one table per year (#692).
+#
+# Data instead of constants, because the law changes them: a new year gets a table of its own, old
+# years stay as they are. A year without a table uses the last known one before it, and the pages
+# say so. Amounts are euros, rates are percent.
+#
+# small_business_previous, small_business_current: § 19 Abs. 1 UStG, turnover of the year before
+#     and of the running year up to which a club is a small business (Kleinunternehmer)
+# commercial_limit: § 64 Abs. 3 AO, income of the commercial activities with VAT up to which a
+#     non-profit club pays no corporate and trade tax for them (45,000 until 2025, 50,000 from 2026)
+# commercial_allowance: § 24 KStG and § 11 Abs. 1 GewStG, taken off the profit once it is taxed
+# low_value_asset: § 6 Abs. 2 EStG, net price up to which a purchase is written off at once
+# simplified_donation_limit: § 50 Abs. 4 EStDV, up to which a bank statement proves a gift of money
+# rate_reduced, rate_standard: § 12 UStG
+
+[2025]
+small_business_previous = 25000
+small_business_current = 100000
+commercial_limit = 45000
+commercial_allowance = 5000
+low_value_asset = 800
+simplified_donation_limit = 300
+rate_reduced = 7
+rate_standard = 19
+
+[2026]
+small_business_previous = 25000
+small_business_current = 100000
+commercial_limit = 50000
+commercial_allowance = 5000
+low_value_asset = 800
+simplified_donation_limit = 300
+rate_reduced = 7
+rate_standard = 19

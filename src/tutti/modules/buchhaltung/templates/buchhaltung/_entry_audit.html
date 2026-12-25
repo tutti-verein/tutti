@@ -1,0 +1,50 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The audit on the page of an entry (#704): what was noted, the form of the auditors and the answer of the treasurer.
+   Included by entry.html, whose values it uses: ``audit`` (audit_view.EntryAudit, None without an audit about the entry),
+   ``mark_states``, ``note_kinds``, ``notes_of``, ``label_of`` and ``max_audit_text``. After a refusal ``audit_error``
+   says why and ``audit_text`` holds what was typed (#1307); it is shown even when its form is no longer offered.
+   ``audit_seen`` is the state the refused form was made on; it is empty when the message says that the state is new. #}
+{% if audit_error or (audit and (audit.marks or audit.can_mark)) %}
+<section class="nw-section" aria-labelledby="audit-heading" id="audit">
+  <h2 id="audit-heading">{{ _("Kassenprüfung") }}</h2>
+  {% for mark in audit.marks %}
+  <div class="nw-audit-mark">
+    <p class="mb-1"><a href="{{ base }}/audit/{{ mark.audit_id }}">{{ label_of(mark.audit) }}</a> {{ mark_badges(mark, mark is sameas(audit.mark) and audit.stale, mark_states) }}</p>
+    {% if mark.notes %}{{ talk(notes_of(mark), note_kinds) }}{% endif %}
+  </div>
+  {% endfor %}
+  {% if audit_error %}
+  <div class="alert alert-danger" id="audit-error" role="alert" tabindex="-1" autofocus><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ audit_error }} {{ _("Dein Text steht noch hier, ist aber nicht gespeichert.") }}</div>
+  {% if not (audit and audit.running and (audit.can_answer or audit.can_mark)) %}<textarea class="form-control" rows="3" readonly aria-label="{{ _("Dein Text") }}" aria-describedby="audit-text-closed">{{ audit_text }}</textarea>
+  <div class="form-text" id="audit-text-closed">{{ _("Hier lässt sich gerade nichts mehr senden. Du kannst den Text kopieren.") }}</div>{% endif %}
+  {% endif %}
+  {% if audit.running %}
+  {% set action = base ~ "/audit/" ~ audit.running.id ~ "/entries/" ~ entry.id %}
+  {% if audit.can_answer %}
+  <form class="nw-card" method="post" action="{{ action }}/answer" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ audit_seen.version or audit.mark.notes|length }}">
+    <label class="form-label" for="audit-answer">{{ _("Antwort an die Kassenprüfer") }}</label>
+    <textarea class="form-control" id="audit-answer" name="text" rows="3" maxlength="{{ max_audit_text }}" required>{{ audit_text }}</textarea>
+    <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Antworten") }}</button></div>
+  </form>
+  {% endif %}
+  {% if audit.can_mark %}
+  <form class="nw-card" method="post" action="{{ action }}/mark" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ audit_seen.version or (audit.mark.notes|length if audit.mark else 0) }}">
+    <input type="hidden" name="entry_digest" value="{{ audit_seen.entry_digest or audit.digest }}">
+    <label class="form-label" for="audit-text">{{ _("Rückfrage, Beanstandung oder Bemerkung") }}</label>
+    <textarea class="form-control" id="audit-text" name="text" rows="3" maxlength="{{ max_audit_text }}" aria-describedby="audit-text-help">{{ audit_text }}</textarea>
+    <div class="form-text" id="audit-text-help">{{ _("Eine Rückfrage sieht der Kassier auf seiner Startseite. Rückfragen und Beanstandungen stehen im Prüfbericht.") }}</div>
+    <div class="nw-actions mt-3">
+      {% if audit.mark and audit.mark.state.value != "open" %}<button type="submit" class="btn btn-outline-secondary" name="state" value="open">{{ _("Vermerk zurücknehmen") }}</button>{% endif %}
+      <button type="submit" class="btn btn-outline-danger" name="state" value="finding">{{ _("Beanstanden") }}</button>
+      <button type="submit" class="btn btn-outline-secondary" name="state" value="question">{{ _("Rückfrage stellen") }}</button>
+      <button type="submit" class="btn btn-primary" name="state" value="checked"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Geprüft") }}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}

@@ -12,6 +12,7 @@ import io
 import re
 from collections.abc import Sequence
 
+from tutti.groups.table_export import safe_cell
 from tutti.models import Setlist, SetlistEntryKind
 from tutti.modules.noten.catalog.service import format_duration
 from tutti.modules.noten.setlists.service import SetlistRow, setlist_rows
@@ -19,21 +20,7 @@ from tutti.modules.noten.setlists.service import SetlistRow, setlist_rows
 CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
 BYTE_ORDER_MARK = "﻿"
 HEADER = ("Titel", "Komponist", "Arrangeur", "Verlag", "GEMA-Werknummer", "Dauer")
-# A spreadsheet runs cells that start with one of these as a formula, a tab or CR hides the sign
-FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 UNSAFE_FILENAME_CHARACTERS = re.compile(r"[^\w\- ]+")
-
-
-def safe_cell(value: str | None) -> str:
-    """Neutralizes a cell that a spreadsheet would run as a formula (CSV injection).
-
-    A single quote in front makes Excel and LibreOffice show the text as it is.
-
-    :param value: Text of the cell, may be ``None``.
-    :return: The text, with a leading quote when it starts like a formula.
-    """
-    text = value or ""
-    return f"'{text}" if text.startswith(FORMULA_STARTS) else text
 
 
 def gema_csv(rows: Sequence[SetlistRow]) -> bytes:
@@ -50,11 +37,11 @@ def gema_csv(rows: Sequence[SetlistRow]) -> bytes:
             continue
         writer.writerow(
             [
-                safe_cell(row.title),
-                safe_cell(row.composer),
-                safe_cell(row.arranger),
-                safe_cell(row.publisher),
-                safe_cell(row.gema_work_number),
+                safe_cell(row.title or ""),
+                safe_cell(row.composer or ""),
+                safe_cell(row.arranger or ""),
+                safe_cell(row.publisher or ""),
+                safe_cell(row.gema_work_number or ""),
                 format_duration(row.duration_seconds),
             ]
         )

@@ -14,13 +14,14 @@ exist. Public routes of a module (share links) are not under a group path and ch
 
 import logging
 import uuid
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 from tutti.access import (
     ApiGroupAccess,
@@ -29,20 +30,26 @@ from tutti.access import (
     RequireApiRight,
     RequireRight,
 )
+from tutti.accounting_sources.kinds import AccountingSource, AccountingTarget
+from tutti.background import BackgroundWorker
 from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
+from tutti.change_seq import lock_groups
 from tutti.config import Settings
+from tutti.disclosure import DisclosureSource
 from tutti.display_text import shown
+from tutti.erasure import ErasureSource
+from tutti.groups.retention import RetentionSource
 from tutti.groups.table_export import ModuleTables, TableSchema
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
 from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
 from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
-from tutti.models import Group, User
+from tutti.models import Group, Instrument, User
 from tutti.overview_prefs import merge_order, read_prefs
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
 from tutti.personal_tasks.kinds import PersonalTaskSource, TaskTarget
-from tutti.project_links.kinds import ProjectDiscussionSource, ProjectLinkProvider
+from tutti.project_links.kinds import ProjectCosts, ProjectDiscussionSource, ProjectLinkProvider
 from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
@@ -109,20 +116,33 @@ class NavEntry:
 
 @dataclass(frozen=True)
 class ModuleRole:
-    """The ready-made role of a module: it holds every permission of the module.
+    """A ready-made role of a module: it holds every permission of the module.
 
     Modules that belong together name the same key, their permissions then end up in one role
-    (the import is a tool of the score archive, so both fill "Notenwart").
+    (the import is a tool of the score archive, so both fill "Notenwart"). A module may also fill
+    the role of another one with a few of its permissions through ``only`` (the bookkeeping gives
+    the role "Organisation" the budget, the member records give the "Kassier" the fees, #691).
 
     :param key: Key of the standard role in every group, at most 16 characters.
     :param name: German name of the role.
     :param without: Permission keys of the module the role does not hold (the member records
         keep ``mitglieder.beitraege`` from the "Mitgliederwart", #708).
+    :param only: Permission keys of the module the role holds, ``None`` for all of them.
     """
 
     key: str
     name: str
     without: frozenset[str] = frozenset()
+    only: frozenset[str] | None = None
+
+    def granted(self, permissions: Iterable[Permission]) -> frozenset[str]:
+        """Picks the permissions of a module the role holds.
+
+        :param permissions: Permissions the module announces.
+        :return: Their keys, narrowed to ``only`` and without those in ``without``.
+        """
+        keys = frozenset(permission.key for permission in permissions)
+        return (keys if self.only is None else keys & self.only) - self.without
 
 
 @dataclass(frozen=True)
@@ -244,6 +264,17 @@ class OverviewSection:
         return shown(self.area.title)
 
 
+class ModuleNeededError(Exception):
+    """A module may not be switched off or taken along right now; ``str()`` is the message.
+
+    Raised by the hooks ``check_disable`` and ``check_leave_account`` of a module, with an
+    ``api_code`` (``error_codes.coded``). Its field is the choice of the modules of a group; a move
+    to another account names its own.
+    """
+
+    field = "modules"
+
+
 @dataclass(frozen=True)
 class ModuleSpec:
     """Description of a module as the core sees it.
@@ -259,12 +290,18 @@ class ModuleSpec:
         switched on, exactly like the page routers.
     :param load_public_routers: returns routers outside of a group path, such as share links. The
         module checks the switch itself, because the group is only known from the object.
-    :param start_workers: called when the app starts, may start a background worker and returns the
-        function that stops it (or ``None``); the core knows nothing about what a module runs
+    :param workers: returns the background workers of the module, not started; they run in the web
+        process or, with ``IMPORT_WORKER`` off, in the worker process (``tutti.worker``). The core
+        knows nothing about what a module runs
     :param permissions: permissions the module announces; roles of a group can grant them, the
         standard roles hold them as marked (see ``tutti.permissions``). Keys start with the
         module key, ``<key>.<action>``.
-    :param role: ready-made role of the module holding all its permissions, ``None`` for none
+    :param roles: ready-made roles the module fills: usually one with all its permissions, more
+        when the work is split (the bookkeeping has "Kassier" and "Kassenprüfer", #691); empty for
+        none
+    :param single_group: the data belongs to the account and only one group of it, the leading
+        one, may have the module switched on; its roles apply (the bookkeeping, #691). The rule
+        lives in ``tutti.modules.leading``.
     :param read_permission: permission every route of the module below a group needs (the module's
         "read" right), ``None`` when the module has none. A member without it gets 403 and does
         not see the module in navigation and overview.
@@ -279,6 +316,9 @@ class ModuleSpec:
         administration of the group as a section titled with ``label`` (#466); paths are below
         ``/g/{slug}`` like those of ``nav``
     :param template_dir: folder with the templates of the module, searched after the core templates
+    :param template_globals: names the templates of the module use besides those of the core
+        (``tutti.templating``), known to every template
+    :param template_filters: the same for filters, by the name behind the ``|``
     :param stat_figures: figures the module announces for the statistics, in display order; keys
         start with the module key (see ``tutti.stats.figures``)
     :param stat_snapshot: computes the snapshot figures (those of ``stat_figures`` that are not
@@ -304,6 +344,16 @@ class ModuleSpec:
         uploads), called with a session and the settings before the quotas are reconciled, so
         the counters already see what it removed. It commits itself; a failure is logged and
         does not stop the other modules. ``None`` for a module without one.
+    :param retention: tells what an account has to keep by law, so it is not deleted before
+        (``groups/retention.py``, #695); ``None`` for a module without such data.
+    :param disclosure: What the module holds about a person of the card index, for the file the club
+        hands out on request (#1067), see ``tutti.disclosure``. Asked even while the module is
+        switched off, the data are still there. ``None`` for a module without personal data
+        that point at the card index.
+    :param erasure: What happens to those data when the card index deletes the person or erases
+        their data (#1152), see ``tutti.erasure``: found before for the dialog, then cleared.
+        Asked even while the module is switched off. ``None`` for a module that keeps nothing, or
+        for reasons of its own (the books, #695).
     :param load_personal_routers: returns page routers about the member's own things below
         ``/g/{slug}``, e.g. the items issued to them (#210). They only need the module switched
         on, not its read permission, so every route checks a permission of its own. They come
@@ -323,9 +373,9 @@ class ModuleSpec:
     :param reference_kinds: Kinds of objects other modules may refer to (#453, the setlists of
         the score archive for projects), see ``tutti.references.kinds``.
     :param calendar_kinds: Kinds of entries the module offers for the personal calendar
-        subscription (#604), each with the permission it needs; see ``tutti.calendar_feed``.
+        subscription (#604), each with the permission it needs or none; see ``tutti.calendar_feed``.
     :param calendar_entries: Builds the member's entries of one group for the kinds given (only
-        chosen kinds whose permission the member holds there, of a module the group has on).
+        chosen kinds open to the member there, of a module the group has on).
         Called on every fetch of the feed; ``None`` for a module without calendar kinds.
     :param personal_tasks: The member's own open tasks for the shared list "Alle meine Aufgaben"
         (#597), with the permission that gives them; the page and the API of the core collect them
@@ -339,6 +389,12 @@ class ModuleSpec:
         ``tutti.project_links``. ``None`` for a module without projects.
     :param project_discussions: Tells a project where the minutes dealt with it (#772, the
         organisation shows "Besprochen im Ausschuss"); ``None`` for a module without minutes.
+    :param project_costs: Lets a project be a cost center of the books (#693); asked while any group
+        of the club has the module on. ``None`` for every other module.
+    :param accounting_sources: What the module spends money on (#697, bought score sets, items and
+        their repairs): the bookkeeping gets a proposal for an entry when one is saved, see
+        ``tutti.accounting_sources``. Empty for a module that buys nothing.
+    :param accounting_target: Turns those sources into proposals; only the bookkeeping has one.
     :param topic_target: Accepts a topic handed over from another module (#717, the card index
         notes the honours of a year as a topic for the committee), see ``tutti.topic_requests``.
         ``None`` for a module that takes none.
@@ -363,11 +419,26 @@ class ModuleSpec:
     :param on_enable: Called when a group switches the module from off to on (``switch_modules``),
         e.g. to create default values; must be safe to call again. Not called for a module that was
         on already. ``None`` for a module with nothing to set up.
+    :param check_disable: Called before a group switches the module from on to off (#1110), with the
+        group locked: raises ``ModuleNeededError`` with the reason when that would hurt somebody
+        else, e.g. a partner group that could not take back what it has issued. ``None`` for a
+        module that can always go off.
+    :param check_leave_account: Called before a group moves to another account (#1189), with the
+        group locked, also while the module is off: raises ``ModuleNeededError`` when something
+        shared with a partner group would be cut off by it. ``None`` for a module that shares
+        nothing between groups.
     :param on_disable: Called when a group switches the module from on to off (``switch_modules``),
         e.g. to hand over what the module kept up to date by itself (#713: register memberships
         become manual ones); must be safe to call again. ``None`` for a module with nothing to do.
-    :param on_login: Called with every login of a user, in the transaction of the login (#713),
-        e.g. to bring memberships up to date; a failure is logged and never stops the login.
+    :param on_leave_account: Called before a group moves to another account (#1041), after the
+        module was switched off there: a module that sets it keeps its data in the account, so
+        nothing of the group and nothing in the account may point across afterwards. Also called
+        while the module is off. ``None`` for a module whose data moves along with the group.
+    :param keeps_account_data: Tells whether the module has data in an account (#1100), e.g. books
+        that are set up; the last group of the account does not leave them behind. ``None`` for a
+        module whose data moves along with the group.
+    :param on_login: Called with every login of a user, once the user is saved (#713, #1213), e.g.
+        to bring memberships up to date; a failure is logged and never stops the login.
         ``None`` for a module that has nothing to do at login.
     :param manages_members: Tells that the module keeps the memberships of the groups that have it
         switched on (#713, the card index adds and ends them); taking members in by hand is refused
@@ -377,6 +448,8 @@ class ModuleSpec:
         the URL by membership id. Only members the module knows and the viewer may read get one,
         so the core shows a link where one comes back and a plain badge otherwise (see
         ``member_sheet_links``). ``None`` for a module that has no such sheets.
+    :param suggested_instruments: Instruments the module knows for a member and their profile in the
+        group lacks (#721), offered on the profile page. ``None`` for a module that knows none.
     """
 
     key: str
@@ -385,9 +458,12 @@ class ModuleSpec:
     load_routers: Callable[[], list[APIRouter]]
     load_public_routers: Callable[[], list[APIRouter]] = lambda: []
     load_api_routers: Callable[[], list[APIRouter]] = lambda: []
-    start_workers: Callable[[FastAPI], Callable[[], None] | None] = lambda app: None
+    workers: Callable[[sessionmaker[Session], Settings], Sequence[BackgroundWorker]] = (
+        lambda factory, settings: ()
+    )
     permissions: tuple[Permission, ...] = ()
-    role: ModuleRole | None = None
+    roles: tuple[ModuleRole, ...] = ()
+    single_group: bool = False
     read_permission: str | None = None
     default_enabled: bool = False
     nav: tuple[NavEntry, ...] = ()
@@ -397,6 +473,8 @@ class ModuleSpec:
     overview_areas: tuple[OverviewArea, ...] = ()
     admin_nav: tuple[NavEntry, ...] = ()
     template_dir: Path | None = field(default=None)
+    template_globals: Mapping[str, object] = field(default_factory=dict)
+    template_filters: Mapping[str, Callable[..., object]] = field(default_factory=dict)
     stat_figures: tuple[StatFigure, ...] = ()
     stat_snapshot: Callable[[Session, Group], Mapping[str, int]] | None = None
     suggest_fields: tuple[SuggestField, ...] = ()
@@ -409,6 +487,9 @@ class ModuleSpec:
     ) = None
     account_transfer: AccountTransfer | None = None
     housekeeping: Callable[[Session, Settings], object] | None = None
+    retention: RetentionSource | None = None
+    disclosure: DisclosureSource | None = None
+    erasure: ErasureSource | None = None
     load_personal_routers: Callable[[], list[APIRouter]] = lambda: []
     load_personal_api_routers: Callable[[], list[APIRouter]] = lambda: []
     personal_tiles: Callable[[Session, GroupContext], list[OverviewTile]] | None = None
@@ -424,6 +505,9 @@ class ModuleSpec:
     project_links: ProjectLinkProvider | None = None
     topic_target: TopicTarget | None = None
     project_discussions: ProjectDiscussionSource | None = None
+    project_costs: ProjectCosts | None = None
+    accounting_sources: tuple[AccountingSource, ...] = ()
+    accounting_target: AccountingTarget | None = None
     table_export: Callable[[Session, Group], ModuleTables] | None = None
     table_schemas: tuple[TableSchema, ...] = ()
     export_permission: str | None = None
@@ -432,12 +516,17 @@ class ModuleSpec:
         None
     )
     on_enable: Callable[[Session, Group], None] | None = None
+    check_disable: Callable[[Session, Group], None] | None = None
+    check_leave_account: Callable[[Session, Group], None] | None = None
     on_disable: Callable[[Session, Group], None] | None = None
+    on_leave_account: Callable[[Session, Group], None] | None = None
+    keeps_account_data: Callable[[Session, uuid.UUID], bool] | None = None
     on_login: Callable[[Session, User], None] | None = None
     manages_members: bool = False
     member_sheet_links: (
         Callable[[Session, GroupContext, set[uuid.UUID]], dict[uuid.UUID, str]] | None
     ) = None
+    suggested_instruments: Callable[[Session, Group, User], list[Instrument]] | None = None
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -448,13 +537,14 @@ def _registered_modules() -> tuple[ModuleSpec, ...]:
     :return: specs in the order the navigation shows them
     """
     from tutti.modules.ausschuss import MODULE as AUSSCHUSS
+    from tutti.modules.buchhaltung import MODULE as BUCHHALTUNG
     from tutti.modules.importer import MODULE as IMPORT
     from tutti.modules.inventar import MODULE as INVENTAR
     from tutti.modules.mitglieder import MODULE as MITGLIEDER
     from tutti.modules.noten import MODULE as NOTEN
     from tutti.modules.organisation import MODULE as ORGANISATION
 
-    return (NOTEN, IMPORT, INVENTAR, ORGANISATION, AUSSCHUSS, MITGLIEDER)
+    return (NOTEN, IMPORT, INVENTAR, ORGANISATION, AUSSCHUSS, MITGLIEDER, BUCHHALTUNG)
 
 
 MODULES: tuple[ModuleSpec, ...] = _registered_modules()
@@ -481,19 +571,18 @@ def all_permissions() -> tuple[Permission, ...]:
 def module_roles() -> dict[str, tuple[str, frozenset[str]]]:
     """Collects the ready-made roles of the modules with the permissions they hold.
 
-    The role holds every permission of its module except those in ``ModuleRole.without``
-    (the "Mitgliederwart" lacks ``mitglieder.beitraege``, #708).
+    Which permissions of a module a role holds is decided by ``ModuleRole.granted``: all of them,
+    less those in ``without`` (the "Mitgliederwart" lacks ``mitglieder.beitraege``, #708), or only
+    those in ``only``.
 
     :return: Name and permission keys by role key, in registry order; modules naming the same
         key share one role.
     """
     roles: dict[str, tuple[str, frozenset[str]]] = {}
     for module in MODULES:
-        if module.role is None:
-            continue
-        name, held = roles.get(module.role.key, (module.role.name, frozenset()))
-        granted = {permission.key for permission in module.permissions} - module.role.without
-        roles[module.role.key] = (name, held | granted)
+        for role in module.roles:
+            name, held = roles.get(role.key, (role.name, frozenset()))
+            roles[role.key] = (name, held | role.granted(module.permissions))
     return roles
 
 
@@ -522,22 +611,72 @@ def module_enabled(group: Group, key: str) -> bool:
     return key in group.enabled_modules
 
 
-def switch_modules(db: Session, group: Group, keys: Collection[str]) -> list[str]:
+def switch_modules(
+    db: Session, group: Group, keys: Collection[str], keep_needed: Collection[str] = ()
+) -> list[str]:
     """Sets the modules a group has switched on and runs the `on_enable` and `on_disable` hooks.
 
     The place where a module goes from off to on, so the hook runs for every way of switching;
     the import of an account sets the modules with the group and calls ``run_enable_hooks``
     itself. Only a real change calls a hook; a module that was on already is left alone, and
-    the `on_disable` hook of a module that goes from on to off runs after the switch. Flushed, not
-    committed.
+    the `on_disable` hook of a module that goes from on to off runs after the switch. A module with
+    ``single_group`` goes on only in the leading group of the account (``leading.claim``). Flushed,
+    not committed.
 
     :param db: Database session.
     :param group: The group.
     :param keys: Keys of the modules that are to be on; unknown keys are ignored.
+    :param keep_needed: Keys of modules nobody chose to switch off. One of them that may not go off
+        right now stays on instead of refusing the change (#1110).
     :return: Keys of the modules that were switched on just now, in registry order.
+    :raises ModuleTakenError: when another group of the account leads one of the modules; nothing
+        is switched then.
+    :raises GroupMovedError: when the group has just moved to another account.
+    :raises ModuleNeededError: when a module may not go off right now (``check_disable``); nothing
+        is switched then either.
     """
+    # Imported here: ``leading`` reads the registry
+    from tutti.groups.account_lock import GroupMovedError, has_moved, stay_in_account
+    from tutti.loans.erasure import lock_noted_loans
+    from tutti.loans.service import REGISTER_MODULE
+    from tutti.modules.leading import claim
+
+    # Before the row of the group: a hook may fill the card index, which waits for a move (#1100)
+    stay_in_account(db, group.account_id)
+    if has_moved(db, group, group.account_id):
+        # Else the group would lead a module of the account it has left
+        raise GroupMovedError
     before = set(group.enabled_modules or [])
-    group.enabled_modules = [module.key for module in MODULES if module.key in keys]
+    for module in MODULES:
+        # Also for a module that seems to be on: it may have moved to another group since the
+        # group was read, and saving the old list would switch it on in both
+        if module.single_group and module.key in keys:
+            claim(db, group, module)
+    if REGISTER_MODULE in keys and REGISTER_MODULE not in before:
+        # After the leading entries and before the groups, the order of ``change_seq``
+        lock_noted_loans(db, group)
+    asked = [
+        module
+        for module in MODULES
+        if module.check_disable and module.key in before and module.key not in keys
+    ]
+    kept = set()
+    if asked:
+        # Whoever uses something of the group holds it too, so nothing comes in between. With the
+        # other groups of the account, as in a move: the switch gives those that share something
+        # with it a new change number, and groups are locked by id (#1204). After the leading
+        # entries above, as when a module moves to another group (``set_leading_group``)
+        lock_groups(db, db.scalars(select(Group.id).filter_by(account_id=group.account_id)).all())
+        for module in asked:
+            try:
+                module.check_disable(db, group)
+            except ModuleNeededError:
+                if module.key not in keep_needed:
+                    raise
+                kept.add(module.key)
+    group.enabled_modules = [
+        module.key for module in MODULES if module.key in keys or module.key in kept
+    ]
     db.flush()
     started = [
         module.key
@@ -581,8 +720,8 @@ def run_disable_hooks(db: Session, group: Group, keys: Collection[str]) -> None:
 def run_login_hooks(db: Session, user: User) -> None:
     """Runs the `on_login` hook of every module for a user who has just logged in (#713).
 
-    Each hook runs in a savepoint: a failure is logged and undone, so a broken module never keeps
-    anybody from logging in.
+    The transaction holds no lock yet (#1213). Each hook runs in a savepoint: a failure is logged
+    and undone, so a broken module never keeps anybody from logging in.
 
     :param db: Database session of the login; the caller commits.
     :param user: The user who logged in.
@@ -625,6 +764,22 @@ def member_sheet_links(
     if module is None or module.member_sheet_links is None or not membership_ids:
         return {}
     return module.member_sheet_links(db, ctx, membership_ids)
+
+
+def suggested_instruments(db: Session, group: Group, user: User) -> list[Instrument]:
+    """Collects the instruments the modules of a group suggest for a member's profile (#721).
+
+    :param db: Database session of the request.
+    :param group: The group the profile belongs to.
+    :param user: The member.
+    :return: The instruments, empty when no module knows one the profile lacks.
+    """
+    return [
+        instrument
+        for module in enabled_modules(group)
+        if module.suggested_instruments is not None
+        for instrument in module.suggested_instruments(db, group, user)
+    ]
 
 
 def enabled_modules(group: Group) -> tuple[ModuleSpec, ...]:
@@ -797,6 +952,16 @@ def require_api_module_switch(key: str) -> Callable[..., None]:
     return check
 
 
+def module_workers(factory: sessionmaker[Session], settings: Settings) -> list[BackgroundWorker]:
+    """Collects the background workers of all modules, not started yet.
+
+    :param factory: Session factory of the process.
+    :param settings: Settings of the process.
+    :return: The workers in the order of the modules.
+    """
+    return [worker for module in MODULES for worker in module.workers(factory, settings)]
+
+
 def module_routers() -> list[APIRouter]:
     """Returns the routers of all modules for the app.
 
@@ -940,13 +1105,11 @@ def offers_calendar(ctx: GroupContext) -> bool:
     """Tells whether the group gives the member anything for the calendar subscription (#604).
 
     :param ctx: Group, user and permissions of the request.
-    :return: ``True`` for a member when a module the group has on offers a calendar kind whose
-        permission the member holds; never for an app admin without membership.
+    :return: ``True`` for a member when a module the group has on offers a calendar kind that is
+        open to the member; never for an app admin without membership.
     """
     return ctx.is_member and any(
-        ctx.can(kind.permission)
-        for module in enabled_modules(ctx.group)
-        for kind in module.calendar_kinds
+        kind.open_to(ctx) for module in enabled_modules(ctx.group) for kind in module.calendar_kinds
     )
 
 
@@ -1447,12 +1610,14 @@ def writable_modules(ctx: GroupContext) -> tuple[ModuleSpec, ...]:
 
     :param ctx: Group context of the request.
     :return: Specs of the switched-on modules, in registry order, with at least one of their
-        ``write_permissions`` held. The board holds all of them.
+        ``write_permissions`` held. The board holds all of them. Whoever may not read the module
+        does not work in it: a right to its budget alone (``buchhaltung.budget``) opens nothing.
     """
     return tuple(
         module
         for module in enabled_modules(ctx.group)
-        if any(ctx.can(key) for key in write_permissions(module))
+        if (module.read_permission is None or ctx.can(module.read_permission))
+        and any(ctx.can(key) for key in write_permissions(module))
     )
 
 
@@ -1592,6 +1757,19 @@ class GroupSidebar:
         :return: Its path, ``None`` without any page of the administration.
         """
         return self.admin_sections[0].links[0].url if self.admin_sections else None
+
+    @property
+    def page_names(self) -> tuple[str, ...]:
+        """Names the current page for the title of the window, the narrowest name first (#1103).
+
+        :return: Entry and menu ("Termine", "Ausschuss"), once when both have the same name; empty
+            for a page without an entry, e.g. the start page.
+        """
+        for section in self.admin_sections if self.in_admin else self.sections:
+            for link in section.links:
+                if link.active:
+                    return tuple(dict.fromkeys((link.label, section.label)))
+        return ()
 
 
 def group_sidebar(

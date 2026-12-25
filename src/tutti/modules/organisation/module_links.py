@@ -28,15 +28,17 @@ another group raise ``LookupError``, input that breaks a rule ``PlanningError``.
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.change_seq import lock_groups
 from tutti.clock import today
+from tutti.date_limits import check_days
 from tutti.display_text import shown_unit
+from tutti.error_codes import coded
 from tutti.i18n import N_, _, _l
 from tutti.loans.kinds import (
     LoanKind,
@@ -61,7 +63,8 @@ from tutti.modules.organisation.checklists import (
     create_item,
     items,
 )
-from tutti.modules.organisation.service import OPEN_STATUSES, PlanningError
+from tutti.modules.organisation.duplicates import refuse_duplicate
+from tutti.modules.organisation.service import OPEN_STATUSES, PlanningError, add_days
 from tutti.references.kinds import ReferenceKind, ReferenceTarget
 
 # Most reservations and references of one project; a festival reserves a few dozen items
@@ -312,7 +315,11 @@ def _kind_for(ctx: GroupContext, key: str) -> LoanKind:
 
 
 def _checked(
-    db: Session, ctx: GroupContext, kind: LoanKind, values: ReservationValues
+    db: Session,
+    ctx: GroupContext,
+    kind: LoanKind,
+    values: ReservationValues,
+    row: PlanningReservation | None = None,
 ) -> tuple[uuid.UUID, date, date, int, str | None]:
     """Checks the values of a reservation.
 
@@ -320,6 +327,7 @@ def _checked(
     :param ctx: Group context of the request.
     :param kind: Loan kind of the object.
     :param values: Values as entered.
+    :param row: The reservation being changed, ``None`` for a new one.
     :return: Object, first and last day, units and note.
     :raises PlanningError: for an object the group does not see or does not own (shared by another
         group), a missing or wrong period, too many days or a quantity that does not fit it.
@@ -334,6 +342,7 @@ def _checked(
         raise PlanningError(_("Bitte den ersten Tag angeben."), "starts_on")
     if values.ends_on is None:
         raise PlanningError(_("Bitte den letzten Tag angeben."), "ends_on")
+    check_days(PlanningError, row, starts_on=values.starts_on, ends_on=values.ends_on)
     if values.ends_on < values.starts_on:
         raise PlanningError(_("Der letzte Tag kann nicht vor dem ersten liegen."), "ends_on")
     if (values.ends_on - values.starts_on).days >= MAX_DAYS:
@@ -380,14 +389,19 @@ def create_reservation(
     """
     kind = _kind_for(ctx, values.kind)
     object_id, start, end, quantity, note = _checked(db, ctx, kind, values)
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [project.group_id])
     count = len(
         db.scalars(
             select(PlanningReservation.id).where(PlanningReservation.project_id == project.id)
         ).all()
     )
     if count >= MAX_RESERVATIONS:
-        raise PlanningError(
-            _("Höchstens {max} Vormerkungen je Projekt.").format(max=MAX_RESERVATIONS)
+        raise coded(
+            PlanningError(
+                _("Höchstens {max} Vormerkungen je Projekt.").format(max=MAX_RESERVATIONS)
+            ),
+            "limit_reached",
         )
     row = PlanningReservation(
         id=uuid.uuid4(),
@@ -425,6 +439,7 @@ def update_reservation(
         ReservationValues(
             row.kind, row.object_id, values.starts_on, values.ends_on, values.quantity, values.note
         ),
+        row,
     )
     row.starts_on, row.ends_on, row.quantity, row.note = start, end, quantity, note
     db.flush()
@@ -447,12 +462,13 @@ def shift_reservations(db: Session, project: PlanningProject, days: int) -> None
     :param db: Database session, the caller flushes.
     :param project: The project.
     :param days: Days to move by.
+    :raises PlanningError: see ``add_days``.
     """
     for row in db.scalars(
         select(PlanningReservation).where(PlanningReservation.project_id == project.id)
     ):
-        row.starts_on += timedelta(days=days)
-        row.ends_on += timedelta(days=days)
+        row.starts_on = add_days(row.starts_on, days)
+        row.ends_on = add_days(row.ends_on, days)
 
 
 def material_checklist(
@@ -472,7 +488,10 @@ def material_checklist(
     """
     rows = [row for row in reservation_rows(db, ctx, project) if row.target is not None]
     if not rows:
-        raise PlanningError(_("Das Projekt hat noch keine Vormerkungen aus dem Inventar."))
+        raise coded(
+            PlanningError(_("Das Projekt hat noch keine Vormerkungen aus dem Inventar.")),
+            "conflict",
+        )
     titles = list(dict.fromkeys(counted_label(row.reservation.quantity, row.label) for row in rows))
     checklist = db.scalar(
         select(PlanningChecklist).where(
@@ -652,13 +671,20 @@ def add_reference(
     existing = db.scalars(
         select(PlanningReference.object_id).where(PlanningReference.project_id == project.id)
     ).all()
-    if object_id in existing:
-        raise PlanningError(
+    taken = coded(
+        PlanningError(
             _("Die {label} gehört schon zum Projekt.").format(label=kind.label), "object_id"
-        )
+        ),
+        "already_exists",
+    )
+    if object_id in existing:
+        raise taken
     if len(existing) >= MAX_REFERENCES:
-        raise PlanningError(
-            _("Höchstens {max} Verknüpfungen je Projekt.").format(max=MAX_REFERENCES)
+        raise coded(
+            PlanningError(
+                _("Höchstens {max} Verknüpfungen je Projekt.").format(max=MAX_REFERENCES)
+            ),
+            "limit_reached",
         )
     row = PlanningReference(
         id=uuid.uuid4(),
@@ -667,15 +693,8 @@ def add_reference(
         kind=kind.key,
         object_id=object_id,
     )
-    db.flush()
-    try:
-        with db.begin_nested():
-            db.add(row)
-            db.flush()
-    except IntegrityError as error:
-        raise PlanningError(
-            _("Die {label} gehört schon zum Projekt.").format(label=kind.label), "object_id"
-        ) from error
+    with refuse_duplicate(db, taken):
+        db.add(row)
     return row
 
 

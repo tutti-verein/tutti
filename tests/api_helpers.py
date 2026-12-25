@@ -121,7 +121,12 @@ API_SUBJECT = "sub-api-user"
 
 
 def api_member(
-    db: Session, group: Group, role: Role = Role.MEMBER, *, subject: str = API_SUBJECT
+    db: Session,
+    group: Group,
+    role: Role = Role.MEMBER,
+    *,
+    subject: str = API_SUBJECT,
+    extra_roles: tuple[str, ...] | None = None,
 ) -> Membership:
     """Makes the user behind the default token a member of a group, as the app would.
 
@@ -131,6 +136,7 @@ def api_member(
     :param group: Group to join.
     :param role: Level in the group, ``Role.EDITOR`` with every standard role.
     :param subject: Subject of the token the test signs.
+    :param extra_roles: Keys of further roles, as in ``factories.add_member``.
     :return: The membership.
     """
     # Imported here: the factories import the app, which the helpers must not load at import
@@ -141,7 +147,7 @@ def api_member(
         user = User(oidc_subject=subject, display_name="Api User", email=f"{subject}@example.org")
         db.add(user)
         db.commit()
-    return add_member(db, group, user, role)
+    return add_member(db, group, user, role, extra_roles=extra_roles)
 
 
 def use_fake_idp(app: FastAPI, settings: Settings, idp: FakeIdp) -> None:
@@ -162,6 +168,19 @@ def bearer(token: str) -> dict[str, str]:
     :return: Header dict for the test client.
     """
     return {"Authorization": f"Bearer {token}"}
+
+
+def seen(client: TestClient, url: str, headers: dict[str, str]) -> dict[str, Any]:
+    """Reads the ``version`` an object has right now, as a client does before it replaces it.
+
+    :param client: Test client of the app.
+    :param url: API address of the object.
+    :param headers: Authorization header.
+    :return: ``{"version": …}`` to merge into the body of the ``PUT``.
+    """
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200, response.text
+    return {"version": response.json()["version"]}
 
 
 def anonymous(client: TestClient) -> TestClient:

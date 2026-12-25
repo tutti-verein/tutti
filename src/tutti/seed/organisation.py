@@ -34,8 +34,10 @@ never asked and promises that differ from the plan, so the grid, the figures, th
 the request list and "Meine Aufgaben" of the member taken over show every state. The festival
 evening is a full day (#606): three more areas (Einlass, Parkplatz, Bühnentechnik) and a crew of
 about thirty more people, so the PDF shows a day of eight areas and about forty helpers on one A4
-sheet. Open places and people not asked yet (no request, or a request still "offen") are on
-several days, so the working copy of the print (#614) shows red and yellow marks.
+sheet. A small serenade on the first festival day (#1182) has one shift with a helper of the
+festival bar, so the person view names an overlap with another project. Open places and people not
+asked yet (no request, or a request still "offen") are on several days, so the working copy of
+the print (#614) shows red and yellow marks.
 The tasks ticked off carry the day they were finished on, so the start page and the statistics
 (#450) show finished tasks over several months next to overdue ones and coming milestones.
 
@@ -64,8 +66,8 @@ Feedback (#620): last year's festival has entries noted before, during and after
 category, importance and status, linked to a work package and a task, two merged into others, one
 with a photo and one already taken into the template "Sommerfest" as a new task ("aus Feedback");
 this year's festival has two entries noted while planning, one at a shift of the set-up day.
-The second member of the festival group has a calendar subscription with every kind (#604), so
-the page "Kalender-Abo" shows a link made, fetched and its choice.
+The second member of the festival group has a calendar subscription with every kind of every
+module (#604), so the page "Kalender-Abo" shows a link made, fetched and its choice.
 Musterhausen has a project without an event day still in draft and a cancelled trip. Everything
 is written through the service, so checks and history apply as in the app.
 """
@@ -79,7 +81,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tutti.calendar_feed.service import TOKEN_BYTES, hash_token
+from tutti.calendar_feed.service import TOKEN_BYTES, all_kinds, hash_token
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
@@ -135,7 +137,6 @@ from tutti.modules.organisation.bring import (
     pledges,
     update_category,
 )
-from tutti.modules.organisation.calendar import CALENDAR_KINDS
 from tutti.modules.organisation.checklists import (
     ChecklistValues,
     ItemValues,
@@ -403,6 +404,10 @@ TEXTS: dict[str, tuple[str, str]] = {
     "tmpl_i_doors": ("Einlass", "Doors open"),
     "tmpl_i_cash": ("Kasse zählen", "Count the cash"),
     # Shift plan
+    # A second project on the first festival day (#1182)
+    "serenade": ("Ständchen im Stadtpark", "Serenade in the Park"),
+    "serenade_place": ("Musikpavillon", "Bandstand"),
+    "area_chairs": ("Stühle und Technik", "Chairs and sound"),
     "area_cash": ("Kasse", "Cash desk"),
     "area_bar": ("Ausschank", "Bar"),
     "area_grill": ("Grill", "Grill"),
@@ -1609,6 +1614,35 @@ def _shift_plan(
             RoleValues(day.id, ShiftRoleKind.LAST, areas["wash"].id, role=t("role_wash_last")),
         )
     _full_day(db, group, project, days[1], areas)
+    _serenade(db, group, days[0].day, jonas)
+
+
+def _serenade(db: Session, group: Group, day: date, helper: PlanningPerson) -> None:
+    """Plans a small project on a festival day that needs the same helper (#1182).
+
+    :param db: Database session.
+    :param group: The group.
+    :param day: The first festival day.
+    :param helper: Person who serves at the festival bar from 17:00 on that day.
+    """
+    t = say(group)
+    project = create_project(
+        db,
+        group,
+        ProjectValues(
+            name=t("serenade"),
+            kind=ProjectKind.EVENT,
+            location=t("serenade_place"),
+            event_starts_on=day,
+            status=ProjectStatus.PLANNING,
+        ),
+    )
+    on = create_day(db, group, project, DayValues(day))
+    area = create_area(db, group, project, AreaValues(t("area_chairs")))
+    target = create_shift(
+        db, group, project, ShiftValues(area.id, on.id, time(16), time(18), needed=2)
+    )
+    add_assignment(db, group, target, AssignmentValues(person_id=helper.id))
 
 
 # The crew of the full festival evening (#606): invented first and last names, paired in turn
@@ -2208,6 +2242,7 @@ def _info_sheet(db: Session, group: Group, project: PlanningProject) -> None:
         select(PlanningAttachment.id).where(
             PlanningAttachment.project_id == project.id,
             PlanningAttachment.kind == AttachmentKind.PHOTO,
+            PlanningAttachment.feedback_id.is_(None),
         )
     )
     save_sheet(
@@ -2228,7 +2263,7 @@ def _info_sheet(db: Session, group: Group, project: PlanningProject) -> None:
 
 
 def _calendar_feed(db: Session, members: list[tuple[Membership, User]]) -> None:
-    """Gives the second member a calendar subscription with every kind (#604).
+    """Gives the second member a calendar subscription with every kind of every module (#604).
 
     The token is random and forgotten at once, as in the app; the page "Kalender-Abo" then shows
     a link made and fetched, with the choice. A user who has one keeps it (two groups, two runs).
@@ -2243,7 +2278,7 @@ def _calendar_feed(db: Session, members: list[tuple[Membership, User]]) -> None:
         CalendarFeed(
             user_id=user.id,
             token_hash=hash_token(secrets.token_urlsafe(TOKEN_BYTES)),
-            kinds=[kind.key for kind in CALENDAR_KINDS],
+            kinds=[kind.key for kind in all_kinds()],
             created_at=utc_now() - timedelta(days=12),
             last_fetched_at=utc_now() - timedelta(hours=2),
         )

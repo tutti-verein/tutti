@@ -75,21 +75,6 @@ msgstr "Import of the inventory list"
 msgid "Diese Kategorie gibt es nicht."
 msgstr "This category does not exist."
 
-msgid "Das Bild ist zu groß, bitte mit weniger Pixeln hochladen."
-msgstr "The image is too large, please upload one with fewer pixels."
-
-msgid "Das PDF lässt sich nicht öffnen."
-msgstr "The PDF cannot be opened."
-
-msgid "Die Datei ist leer."
-msgstr "The file is empty."
-
-msgid "Ein PDF bitte als Dokument hochladen, nicht als Foto."
-msgstr "Please upload a PDF as a document, not as a photo."
-
-msgid "Bitte ein Foto (JPEG, PNG, WebP, HEIC) oder ein PDF hochladen."
-msgstr "Please upload a photo (JPEG, PNG, WebP, HEIC) or a PDF."
-
 msgid "Bitte eine Datei auswählen."
 msgstr "Please choose a file."
 
@@ -140,9 +125,6 @@ msgstr "Photo"
 
 msgid "Dokument"
 msgstr "Document"
-
-msgid "Die Datei ist zu groß (höchstens {size} MB)."
-msgstr "The file is too large (at most {size} MB)."
 
 msgid "Kein Gegenstand mit dieser Nummer oder diesem QR-Code."
 msgstr "No item with this number or QR code."
@@ -712,9 +694,6 @@ msgstr "No location created yet."
 msgid "Standorte anlegen"
 msgstr "Create locations"
 
-msgid "Bitte für „{label}“ ein gültiges Datum angeben."
-msgstr "Please enter a valid date for \"{label}\"."
-
 msgid "Das Prüfintervall bitte in ganzen Monaten angeben."
 msgstr "Please enter the inspection interval in whole months."
 
@@ -841,9 +820,6 @@ msgstr "Your group cannot move the item to this category."
 msgid "Änderungen gespeichert."
 msgstr "Changes saved."
 
-msgid "Bitte ein gültiges Datum."
-msgstr "Please enter a valid date."
-
 msgid "Das Datum liegt in der Zukunft."
 msgstr "The date is in the future."
 
@@ -876,12 +852,6 @@ msgstr "The name is missing."
 
 msgid "Die Anzahl fehlt."
 msgstr "The quantity is missing."
-
-msgid "Unbekannte Herkunft, Status oder Sortierung."
-msgstr "Unknown origin, status or sort order."
-
-msgid "per_page muss 10, 25, 50 oder 100 sein."
-msgstr "per_page must be 10, 25, 50 or 100."
 
 msgid "Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern."
 msgstr "The share does not allow your group to change this item."
@@ -1275,6 +1245,9 @@ msgstr "The item is already retired."
 msgid "Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück."
 msgstr "The item is issued. Take it back before retiring it."
 
+msgid "Der Gegenstand ist ausgegeben. Nimm ihn vor dem Löschen zurück."
+msgstr "The item is issued. Take it back before deleting it."
+
 msgid "Der Grund"
 msgstr "The reason"
 
@@ -1336,6 +1309,22 @@ msgid "Die Gruppe hat aus dieser Freigabe noch einen Gegenstand ausgegeben. Sie 
 msgid_plural "Die Gruppe hat aus dieser Freigabe noch {count} Gegenstände ausgegeben. Sie muss sie zuerst zurücknehmen."
 msgstr[0] "The group still has one item issued from this share. It must take it back first."
 msgstr[1] "The group still has {count} items issued from this share. It must take them back first."
+
+msgid "Das Inventar lässt sich noch nicht ausschalten: Eine Partnergruppe hat einen freigegebenen Gegenstand ausgegeben. Sie muss ihn zuerst zurücknehmen."
+msgid_plural "Das Inventar lässt sich noch nicht ausschalten: Partnergruppen haben {count} freigegebene Gegenstände ausgegeben. Sie müssen sie zuerst zurücknehmen."
+msgstr[0] "The inventory cannot be switched off yet: a partner group has a shared item issued. It must take it back first."
+msgstr[1] "The inventory cannot be switched off yet: partner groups have {count} shared items issued. They must take them back first."
+
+msgid "Die Gruppe kann noch nicht umziehen: Über eine Freigabe zwischen ihr und einer Partnergruppe ist noch ein Gegenstand ausgegeben. Er muss zuerst zurückgenommen werden."
+msgid_plural "Die Gruppe kann noch nicht umziehen: Über Freigaben zwischen ihr und Partnergruppen sind noch {count} Gegenstände ausgegeben. Sie müssen zuerst zurückgenommen werden."
+msgstr[0] "The group cannot move yet: an item is still issued through a share between it and a partner group. It must be taken back first."
+msgstr[1] "The group cannot move yet: {count} items are still issued through shares between it and partner groups. They must be taken back first."
+
+msgid "In einer der beteiligten Gruppen ist das Inventar ausgeschaltet. Für die Rücknahme muss es dort wieder eingeschaltet werden."
+msgstr "The inventory is switched off in one of the groups involved. It has to be switched on again there to take items back."
+
+msgid "Eine Partnergruppe hat {number} noch ausgegeben und könnte den Gegenstand danach nicht mehr sehen. Sie muss ihn zuerst zurücknehmen."
+msgstr "A partner group still has {number} issued and could no longer see the item afterwards. It must take it back first."
 
 msgid "In Benutzung"
 msgstr "In use"
@@ -2537,3 +2526,6 @@ msgstr "Instruments, uniforms and supplies with stock and loans."
 
 msgid "Was dir die Gruppe ausgegeben hat."
 msgstr "What the group has issued to you."
+
+msgid "Vorgemerkt: {names}. Erst wenn die Vormerkung aufgehoben ist, lässt sich der Gegenstand umbuchen."
+msgstr "Reserved: {names}. The item can be moved once the reservation is cancelled."

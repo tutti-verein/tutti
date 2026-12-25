@@ -1,0 +1,113 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fields the form of an entry (#694) and of a recurring entry (#1004) share; import it ``with context``: ``choices``,
+   ``form``, ``errors``, ``labels`` and ``tax_labels`` come from the page. The attributes ``data-*`` belong to
+   static/js/accounting-entry.js. #}
+{% from "_field_error.html" import field_attrs, field_error %}
+{% macro money_select(name, id) %}
+<select {{ field_attrs(errors, name, "form-select") }} id="{{ id }}" name="{{ name }}">
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for row in choices.money %}<option value="{{ row.id }}"{% if row.id|string == form[name] %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+</select>
+{{ field_error(errors, name) }}
+{% endmacro %}
+{# One line; ``index`` is its position or "x" in the template for new ones #}
+{% macro line_fields(index, line) %}
+<div class="nw-entry-line" data-line>
+  <div class="row g-2">
+    <div class="col-12 col-md">
+      <label class="form-label" for="line-{{ index }}-ledger">{{ _("Sachkonto") }}</label>
+      {# Without any line the first one is the place to start #}
+      {% set ledger = "line_ledger" if index == 0 and errors and errors.get("line_ledger") else "line_ledger#" ~ index %}
+      <select {{ field_attrs(errors, ledger, "form-select") }} id="line-{{ index }}-ledger" name="line_ledger" data-ledger>
+        <option value="">{{ _("Bitte wählen") }}</option>
+        {% for kind, rows in choices.ledgers.items() %}
+        <optgroup label="{{ labels.LEDGER_KINDS[kind] }}" data-kind="{{ kind.value }}">
+          {% for row in rows %}<option value="{{ row.id }}"{% if row.id|string == line.ledger %} selected{% endif %}>{{ row.number }} {{ row.name }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      {{ field_error(errors, ledger) }}
+    </div>
+    <div class="col-12 col-sm-6 col-md-3">
+      <label class="form-label" for="line-{{ index }}-center">{{ _("Kostenstelle") }}</label>
+      <select {{ field_attrs(errors, "line_center#" ~ index, "form-select") }} id="line-{{ index }}-center" name="line_center">
+        <option value="">{{ _("Keine") }}</option>
+        {% for kind, rows in choices.centers.items() %}
+        <optgroup label="{{ labels.CENTER_KINDS[kind] }}">
+          {% for row in rows %}<option value="{{ row.id }}"{% if row.id|string == line.center %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      {{ field_error(errors, "line_center#" ~ index) }}
+    </div>
+    <div class="col-12 col-sm-6 col-md-3" data-line-amount-box>
+      <label class="form-label" for="line-{{ index }}-amount">{{ _("Betrag in Euro") }}</label>
+      <div class="d-flex gap-2">
+        <input {{ field_attrs(errors, "line_amount#" ~ index) }} id="line-{{ index }}-amount" name="line_amount" inputmode="text" maxlength="20" autocomplete="off" value="{{ line.amount }}" data-line-amount>
+        <button type="button" class="btn btn-outline-danger nw-icon-btn" data-line-remove aria-label="{{ _("Zeile entfernen") }}" title="{{ _("Zeile entfernen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+      {{ field_error(errors, "line_amount#" ~ index) }}
+    </div>
+  </div>
+  <details{% if errors and (errors.get("line_tax#" ~ index) or errors.get("line_sphere#" ~ index) or errors.get("line_text#" ~ index)) %} open{% endif %}>
+    <summary><span data-line-summary>{{ _("Steuer, Bereich und Text") }}</span></summary>
+    <div class="row g-2 mt-0">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="line-{{ index }}-tax">{{ _("Steuerschlüssel") }}</label>
+        <select {{ field_attrs(errors, "line_tax#" ~ index, "form-select") }} id="line-{{ index }}-tax" name="line_tax" data-line-tax>
+          <option value="">{{ _("Wie beim Sachkonto üblich") }}</option>
+          {% for key, text in tax_labels.items() %}<option value="{{ key.value }}"{% if key.value == line.tax %} selected{% endif %}>{{ _(text) }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "line_tax#" ~ index) }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="line-{{ index }}-sphere">{{ _("Bereich") }}</label>
+        <select {{ field_attrs(errors, "line_sphere#" ~ index, "form-select") }} id="line-{{ index }}-sphere" name="line_sphere" data-line-sphere>
+          <option value="">{{ _("Wie beim Sachkonto üblich") }}</option>
+          {% for key, text in labels.SPHERES.items() %}<option value="{{ key.value }}"{% if key.value == line.sphere %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "line_sphere#" ~ index) }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="line-{{ index }}-text">{{ _("Text der Zeile") }}</label>
+        <input {{ field_attrs(errors, "line_text#" ~ index) }} id="line-{{ index }}-text" name="line_text" maxlength="200" autocomplete="off" value="{{ line.text }}">
+        {{ field_error(errors, "line_text#" ~ index) }}
+      </div>
+    </div>
+  </details>
+</div>
+{% endmacro %}
+{# Income, expense or transfer #}
+{% macro direction_field() %}
+        <fieldset>
+          <legend class="visually-hidden">{{ _("Art") }}</legend>
+          <div class="nw-outcome-choices nw-direction-choices">
+            {% for value, text in labels.DIRECTIONS.items() %}
+            <input type="radio" class="btn-check" name="direction" id="direction-{{ value.value }}" value="{{ value.value }}"{% if form.direction == value.value %} checked{% endif %}>
+            <label class="btn btn-outline-secondary" for="direction-{{ value.value }}">{{ text }}</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+{% endmacro %}
+{# What the money was for: the lines, and the template for new ones #}
+{% macro lines_card() %}
+  <fieldset class="nw-card" data-when="lines">
+    <legend>{{ _("Wofür") }}</legend>
+    <div>
+      <div data-lines>
+        {% for line in form.lines %}{{ line_fields(loop.index0, line) }}{% endfor %}
+      </div>
+      <template data-line-template>{{ line_fields("x", {}) }}</template>
+      <div class="nw-entry-split">
+        <button type="button" class="btn btn-outline-secondary" data-line-add><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufteilen") }}</button>
+        <span class="nw-muted" data-line-rest aria-live="polite"></span>
+      </div>
+    </div>
+  </fieldset>
+{% endmacro %}
+{# What the script needs to know, for the tag of the form #}
+{% macro script_attributes() %}
+data-entry-form data-accounting="{{ choices.script|tojson|forceescape }}"
+  data-text-usual="{{ _("Üblich: {name}") }}" data-text-choose="{{ _("Bitte wählen") }}" data-text-net="{{ _("Netto {net}, Steuer {tax}") }}" data-text-on-top="{{ _("dazu {tax} Steuer, die der Verein selbst schuldet") }}"
+  data-text-rest="{{ _("Rest: {amount}") }}" data-text-left="{{ _("Noch {amount} aufzuteilen") }}" data-text-even="{{ _("Die Aufteilung geht auf.") }}" data-text-line="{{ _("Steuer, Bereich und Text") }}"
+{%- endmacro %}

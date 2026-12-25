@@ -20,15 +20,19 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from tutti.access import ApiGroupAccess, GroupContext
+from tutti.access import ApiGroupAccess, ApiGroupAccessAlsoReadOnly, GroupContext
 from tutti.api.accounts import export_out
-from tutti.api.schemas import ExportOut
+from tutti.api.answers import ZIP, file_answer
+from tutti.api.errors import refusal
+from tutti.api.models import ResponseModel
+from tutti.api.paging import Paging
+from tutti.api.schemas import ExportOut, ExportPage
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.filestore import file_store
-from tutti.groups.account_export import ExportRunningError, run_export
+from tutti.groups.account_export import ExportRunningError
 from tutti.groups.core_tables import CORE_KEY
 from tutti.groups.module_export import (
     exportable_modules,
@@ -42,15 +46,15 @@ from tutti.i18n import _
 router = APIRouter(prefix="/api/v1/g/{slug}/export", tags=["groups"])
 
 
-class ExportPartOut(BaseModel):
+class ExportPartOut(ResponseModel):
     """A part of the group the member may export on its own (#924)."""
 
     key: str = Field(description="Module key, or `allgemein` for the core data of the group")
     name: str = Field(description="Name of the part, in the language of the request")
 
 
-def export_context(module: str, ctx: ApiGroupAccess) -> GroupContext:
-    """Checks that the member may export the part named in the path.
+def export_context(module: str, ctx: ApiGroupAccessAlsoReadOnly) -> GroupContext:
+    """Checks that the member may export the part named in the path, also in a read-only account.
 
     :param module: Module key or ``allgemein`` from the path.
     :param ctx: Group context of the Bearer token's user.
@@ -86,15 +90,16 @@ def list_export_parts(ctx: ApiGroupAccess) -> list[ExportPartOut]:
 
 
 @router.get("/{module}")
-def list_exports(ctx: ExportAccess, module: str, db: DbSession) -> list[ExportOut]:
+def list_exports(ctx: ExportAccess, module: str, db: DbSession, paging: Paging) -> ExportPage:
     """Lists the exports of one part, newest first, without those the member may not read.
 
     :param ctx: Group context of a member who may export the part.
     :param module: Module key or ``allgemein``.
     :param db: Database session of the request.
+    :param paging: The page.
     :return: The export jobs.
     """
-    return [export_out(export) for export in list_module_exports(db, ctx, module)]
+    return ExportPage(**paging.cut(list_module_exports(db, ctx, module), export_out))
 
 
 @router.post("/{module}", status_code=status.HTTP_202_ACCEPTED)
@@ -117,15 +122,19 @@ def start_export(
     """
     settings = request.app.state.settings
     try:
-        export = start_module_export(db, settings, ctx, module)
+        export = start_module_export(
+            db, settings, background, request.app.state.session_factory, ctx, module
+        )
     except ExportRunningError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-    db.commit()
-    background.add_task(run_export, request.app.state.session_factory, settings, export.id)
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     return export_out(export)
 
 
-@router.get("/{module}/{module_export_id}/download")
+@router.get(
+    "/{module}/{module_export_id}/download",
+    response_class=Response,
+    responses=file_answer(ZIP, ranges=True),
+)
 def download_export(
     request: Request, ctx: ExportAccess, module: str, module_export_id: uuid.UUID, db: DbSession
 ) -> Response:

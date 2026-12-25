@@ -34,7 +34,11 @@ FACTORY_RESET = "factory reset of the installation: a decision for a person at t
 ACCOUNT_DELETION = (
     "deleting an account for good removes all its data and cannot be undone: the admin types the "
     "name on the page (#356); the API sets the state `deletion`, the deletion stays on the page "
-    "(decision of Mathias, 19.12.2026)"
+    "(decided on 19.12.2026)"
+)
+RETENTION = (
+    "lifting the retention of the books is the step before deleting an account for good: the admin "
+    "types the name on the page, like the deletion itself (#695)"
 )
 TEST_MAIL = "test mail of the server settings: a check by the app admin in the browser (#921)"
 PREVIEW_STEP = (
@@ -60,6 +64,7 @@ CLAIM_STEP = (
 # a whole object (``PATCH``/``PUT``) where the UI has a route per field, per step or per entry.
 COVERED: dict[str, str] = {
     "POST /accounts/{account_id}/exports": "POST /accounts/{account_id}/exports",
+    "POST /accounts/{account_id}/modules/{key}/group": "PUT /accounts/{account_id}/modules/{key}/group",  # noqa: E501
     "POST /g/{slug}/admin/setlist-types/{setlist_type_id}/move": "PUT /setlist-types/{type_id}",
     "POST /g/{slug}/inventory/{type_path}/{item_id}/leave-set": "PATCH /inventory/items/{item_id}",
     "POST /g/{slug}/loans/{loan_id}/handover": "POST /loans/{loan_id}/handover",
@@ -67,6 +72,106 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/setlists/{setlist_id}/share/revoke": "DELETE /setlists/{setlist_id}/share",
     "POST /g/{slug}/admin/export/allgemein": "POST /export/{module}",
     "POST /g/{slug}/admin/export/ausschuss": "POST /export/{module}",
+    "POST /g/{slug}/admin/export/buchhaltung": "POST /export/{module}",
+    "POST /g/{slug}/accounting/entries": "POST /accounting/entries",
+    "POST /g/{slug}/accounting/entries/{accounting_entry_id}": "PATCH /accounting/entries/{accounting_entry_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/entries/{accounting_entry_id}/book": "POST /accounting/entries/{accounting_entry_id}/book",  # noqa: E501
+    "POST /g/{slug}/accounting/entries/{accounting_entry_id}/reverse": "POST /accounting/entries/{accounting_entry_id}/reverse",  # noqa: E501
+    "POST /g/{slug}/accounting/locking": "POST /accounting/locking",
+    "POST /g/{slug}/accounting/locking/check": "POST /accounting/integrity",
+    "POST /g/{slug}/accounting/locking/fiscal-years/{fiscal_year_id}/close": "POST /accounting/setup/fiscal-years/{fiscal_year_id}/close",  # noqa: E501
+    "POST /g/{slug}/accounting/locking/fiscal-years/{fiscal_year_id}/delete": "POST /accounting/setup/fiscal-years/{fiscal_year_id}/delete-expired",  # noqa: E501
+    "POST /g/{slug}/accounting/entries/{accounting_entry_id}/delete": "DELETE /accounting/entries/{accounting_entry_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/entries/{accounting_entry_id}/history": "POST /accounting/entries/{accounting_entry_id}/events",  # noqa: E501
+    "POST /g/{slug}/accounting/documents": "POST /accounting/documents",
+    "POST /g/{slug}/accounting/documents/{accounting_document_id}": "PATCH /accounting/documents/{accounting_document_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/documents/{accounting_document_id}/delete": "DELETE /accounting/documents/{accounting_document_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/documents/{accounting_document_id}/history": "POST /accounting/documents/{accounting_document_id}/events",  # noqa: E501
+    "POST /g/{slug}/accounting/setup": "PATCH /accounting/setup/settings",
+    "POST /g/{slug}/accounting/setup/vat-periods": "POST /accounting/setup/vat-periods",
+    "POST /g/{slug}/accounting/setup/vat-periods/{vat_period_id}/delete": "DELETE /accounting/setup/vat-periods/{vat_period_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/proposal-accounts": "PATCH /accounting/setup/proposal-accounts",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/ledger-accounts/load-chart": "POST /accounting/setup/ledger-accounts/load-chart",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/ledger-accounts": "POST /accounting/setup/ledger-accounts",
+    "POST /g/{slug}/accounting/setup/ledger-accounts/{ledger_account_id}": "PATCH /accounting/setup/ledger-accounts/{ledger_account_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/ledger-accounts/{ledger_account_id}/delete": "DELETE /accounting/setup/ledger-accounts/{ledger_account_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/money-accounts": "POST /accounting/setup/money-accounts",
+    "POST /g/{slug}/accounting/setup/money-accounts/{money_account_id}": "PATCH /accounting/setup/money-accounts/{money_account_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/money-accounts/{money_account_id}/delete": "DELETE /accounting/setup/money-accounts/{money_account_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/cost-centers": "POST /accounting/setup/cost-centers",
+    "POST /g/{slug}/accounting/setup/cost-centers/{cost_center_id}": "PATCH /accounting/setup/cost-centers/{cost_center_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/cost-centers/{cost_center_id}/delete": "DELETE /accounting/setup/cost-centers/{cost_center_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/recurring-entries": "POST /accounting/setup/recurring-entries",
+    "POST /g/{slug}/accounting/setup/recurring-entries/{recurring_entry_id}": "PATCH /accounting/setup/recurring-entries/{recurring_entry_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/recurring-entries/{recurring_entry_id}/skip": "POST /accounting/setup/recurring-entries/{recurring_entry_id}/skip",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/recurring-entries/{recurring_entry_id}/delete": "DELETE /accounting/setup/recurring-entries/{recurring_entry_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/bank/transactions/{bank_transaction_id}/match": "POST /accounting/bank-transactions/{bank_transaction_id}/match",  # noqa: E501
+    "POST /g/{slug}/accounting/bank/transactions/{bank_transaction_id}/release": "DELETE /accounting/bank-transactions/{bank_transaction_id}/match",  # noqa: E501
+    "POST /g/{slug}/accounting/bank/imports": "POST /accounting/bank-imports",
+    "POST /g/{slug}/accounting/bank/imports/{bank_import_id}/delete": "DELETE /accounting/bank-imports/{bank_import_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/bank/mapping": "PUT /accounting/setup/money-accounts/{money_account_id}/csv-mapping",  # noqa: E501
+    "POST /g/{slug}/accounting/proposals/catch-up": "POST /accounting/proposals/catch-up",
+    "POST /g/{slug}/accounting/proposals/{accounting_proposal_id}/reject": "POST /accounting/proposals/{accounting_proposal_id}/reject",  # noqa: E501
+    "POST /g/{slug}/accounting/proposals/{accounting_proposal_id}/reopen": "POST /accounting/proposals/{accounting_proposal_id}/reopen",  # noqa: E501
+    "POST /g/{slug}/accounting/proposals/{accounting_proposal_id}/confirm": "POST /accounting/proposals/{accounting_proposal_id}/confirm",  # noqa: E501
+    "POST /g/{slug}/accounting/proposals/{accounting_proposal_id}/link": "POST /accounting/proposals/{accounting_proposal_id}/link",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses": "POST /accounting/my-expenses",
+    "POST /g/{slug}/accounting/my-expenses/drafts": "POST /accounting/my-expenses/drafts",
+    "POST /g/{slug}/accounting/my-expenses/drafts/{accounting_expense_draft_id}": "PATCH /accounting/my-expenses/drafts/{accounting_expense_draft_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses/drafts/{accounting_expense_draft_id}/submit": "POST /accounting/my-expenses/drafts/{accounting_expense_draft_id}/submit",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses/drafts/{accounting_expense_draft_id}/delete": "DELETE /accounting/my-expenses/drafts/{accounting_expense_draft_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses/payout-details/forget": "DELETE /accounting/my-expenses/payout-details",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}": "PATCH /accounting/my-expenses/{accounting_expense_claim_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}/delete": "DELETE /accounting/my-expenses/{accounting_expense_claim_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses": "POST /accounting/expenses",
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}": "PATCH /accounting/expenses/{accounting_expense_claim_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/ask": "POST /accounting/expenses/{accounting_expense_claim_id}/ask",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/approve": "POST /accounting/expenses/{accounting_expense_claim_id}/approve",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/approve-second": "POST /accounting/expenses/{accounting_expense_claim_id}/approve-second",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/take-back": "POST /accounting/expenses/{accounting_expense_claim_id}/take-back",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/reject": "POST /accounting/expenses/{accounting_expense_claim_id}/reject",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/pay": "POST /accounting/expenses/{accounting_expense_claim_id}/pay",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/take-out": "POST /accounting/expenses/{accounting_expense_claim_id}/take-out",  # noqa: E501
+    "POST /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/history": "POST /accounting/expenses/{accounting_expense_claim_id}/events",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/budget": "POST /accounting/setup/fiscal-years/{fiscal_year_id}/budget",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/budget/take-over": "POST /accounting/setup/fiscal-years/{fiscal_year_id}/budget/take-over",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/budget-lines/{budget_line_id}": "PATCH /accounting/setup/budget-lines/{budget_line_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/budget-lines/{budget_line_id}/delete": "DELETE /accounting/setup/budget-lines/{budget_line_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/ledger-groups": "POST /accounting/setup/ledger-groups",
+    "POST /g/{slug}/accounting/setup/ledger-groups/{ledger_group_id}": "PATCH /accounting/setup/ledger-groups/{ledger_group_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/ledger-groups/{ledger_group_id}/delete": "DELETE /accounting/setup/ledger-groups/{ledger_group_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/audit": "POST /accounting/audits",
+    "POST /g/{slug}/accounting/audit/{accounting_audit_id}/samples": "POST /accounting/audits/{accounting_audit_id}/samples",  # noqa: E501
+    "POST /g/{slug}/accounting/audit/{accounting_audit_id}/entries/{accounting_entry_id}/mark": "POST /accounting/audits/{accounting_audit_id}/entries/{accounting_entry_id}/mark",  # noqa: E501
+    "POST /g/{slug}/accounting/audit/{accounting_audit_id}/entries/{accounting_entry_id}/answer": "POST /accounting/audits/{accounting_audit_id}/entries/{accounting_entry_id}/answer",  # noqa: E501
+    "POST /g/{slug}/accounting/audit/{accounting_audit_id}/close": "POST /accounting/audits/{accounting_audit_id}/close",  # noqa: E501
+    "POST /g/{slug}/accounting/audit/{accounting_audit_id}/delete": "DELETE /accounting/audits/{accounting_audit_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/donations": "POST /accounting/donations",
+    "POST /g/{slug}/accounting/donations/{accounting_donation_id}": "PATCH /accounting/donations/{accounting_donation_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/donations/{accounting_donation_id}/entry": "PUT /accounting/donations/{accounting_donation_id}/entry",  # noqa: E501
+    "POST /g/{slug}/accounting/donations/{accounting_donation_id}/delete": "DELETE /accounting/donations/{accounting_donation_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/donations/{accounting_donation_id}/receipt": "POST /accounting/donations/{accounting_donation_id}/receipt",  # noqa: E501
+    "POST /g/{slug}/accounting/donations/{accounting_donation_id}/history": "POST /accounting/donations/{accounting_donation_id}/events",  # noqa: E501
+    "POST /g/{slug}/accounting/donation-receipts": "POST /accounting/donation-receipts",
+    "POST /g/{slug}/accounting/donation-receipts/mail": "POST /accounting/donation-receipts/mail",
+    "POST /g/{slug}/accounting/donation-receipts/{accounting_donation_receipt_id}/cancel": "POST /accounting/donation-receipts/{accounting_donation_receipt_id}/cancel",  # noqa: E501
+    "POST /g/{slug}/accounting/donation-receipts/{accounting_donation_receipt_id}/mail": "POST /accounting/donation-receipts/{accounting_donation_receipt_id}/mail",  # noqa: E501
+    "POST /g/{slug}/accounting/donors": "POST /accounting/donors",
+    "POST /g/{slug}/accounting/donors/{accounting_donor_id}": "PATCH /accounting/donors/{accounting_donor_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/donors/{accounting_donor_id}/delete": "DELETE /accounting/donors/{accounting_donor_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/donations": "PATCH /accounting/setup/donations",
+    "POST /g/{slug}/accounting/setup/donations/signature": "PUT /accounting/setup/donations/signature",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/donations/signature/delete": "DELETE /accounting/setup/donations/signature",  # noqa: E501
+    "POST /g/{slug}/accounting/expense-payments": "POST /accounting/expense-payments",
+    "POST /g/{slug}/accounting/expense-payments/{accounting_expense_payment_id}/book": "POST /accounting/expense-payments/{accounting_expense_payment_id}/book",  # noqa: E501
+    "POST /g/{slug}/accounting/expense-payments/{accounting_expense_payment_id}/cancel": "DELETE /accounting/expense-payments/{accounting_expense_payment_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/bank-rules": "POST /accounting/setup/bank-rules",
+    "POST /g/{slug}/accounting/setup/bank-rules/{bank_rule_id}": "PATCH /accounting/setup/bank-rules/{bank_rule_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/bank-rules/{bank_rule_id}/delete": "DELETE /accounting/setup/bank-rules/{bank_rule_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/fiscal-years": "POST /accounting/setup/fiscal-years",
+    "POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/delete": "DELETE /accounting/setup/fiscal-years/{fiscal_year_id}",  # noqa: E501
+    "POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances": "PUT /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/cost-center": "PUT /organisation/projects/{project_id}/cost-center",  # noqa: E501
     "POST /g/{slug}/admin/export/import": "POST /export/{module}",
     "POST /g/{slug}/admin/export/inventar": "POST /export/{module}",
     "POST /g/{slug}/admin/export/mitglieder": "POST /export/{module}",
@@ -207,7 +312,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/committee/meetings/{meeting_id}/items": "POST /committee/meetings/{meeting_id}/items",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}": "PATCH /committee/items/{committee_item_id}",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/delete": "DELETE /committee/items/{committee_item_id}",  # noqa: E501
-    "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/move": "POST /committee/meetings/{meeting_id}/order",  # noqa: E501
+    "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/move": "PUT /committee/meetings/{meeting_id}/order",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/projects": "POST /committee/items/{committee_item_id}/links",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/projects/{committee_item_link_id}/adopt": "POST /committee/items/{committee_item_id}/links/{committee_item_link_id}/status/adopt",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/items/{committee_item_id}/projects/{committee_item_link_id}/delete": "DELETE /committee/items/{committee_item_id}/links/{committee_item_link_id}",  # noqa: E501
@@ -230,20 +335,20 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/committee/offices/defaults": "POST /committee/offices/defaults",
     "POST /g/{slug}/committee/offices/{office_id}": "PATCH /committee/offices/{office_id}",
     "POST /g/{slug}/committee/offices/{office_id}/delete": "DELETE /committee/offices/{office_id}",
-    "POST /g/{slug}/committee/offices/{office_id}/move": "POST /committee/offices/order",
+    "POST /g/{slug}/committee/offices/{office_id}/move": "PUT /committee/offices/order",
     "POST /g/{slug}/committee/reminder-settings": "PUT /committee/reminder-settings",
     "POST /g/{slug}/committee/rubrics": "POST /committee/rubrics",
     "POST /g/{slug}/committee/rubrics/defaults": "POST /committee/rubrics/defaults",
     "POST /g/{slug}/committee/rubrics/{rubric_id}/archive": "PATCH /committee/rubrics/{rubric_id}",
     "POST /g/{slug}/committee/rubrics/{rubric_id}/delete": "DELETE /committee/rubrics/{rubric_id}",
-    "POST /g/{slug}/committee/rubrics/{rubric_id}/move": "POST /committee/rubrics/order",
+    "POST /g/{slug}/committee/rubrics/{rubric_id}/move": "PUT /committee/rubrics/order",
     "POST /g/{slug}/committee/rubrics/{rubric_id}/rename": "PATCH /committee/rubrics/{rubric_id}",
     "POST /g/{slug}/committee/rubrics/{rubric_id}/responsibles": "PATCH /committee/rubrics/{rubric_id}",  # noqa: E501
     "POST /g/{slug}/committee/seats": "POST /committee/seats",
     "POST /g/{slug}/committee/seats/{seat_id}": "PATCH /committee/seats/{seat_id}",
     "POST /g/{slug}/committee/seats/{seat_id}/delete": "DELETE /committee/seats/{seat_id}",
     "POST /g/{slug}/committee/seats/{seat_id}/end": "PATCH /committee/seats/{seat_id}",
-    "POST /g/{slug}/committee/seats/{seat_id}/move": "POST /committee/seats/order",
+    "POST /g/{slug}/committee/seats/{seat_id}/move": "PUT /committee/seats/order",
     "POST /g/{slug}/committee/signing-settings": "PUT /committee/signing-settings",
     "POST /g/{slug}/committee/tasks/{committee_task_id}": "PATCH /committee/tasks/{committee_task_id}",  # noqa: E501
     "POST /g/{slug}/committee/tasks/{committee_task_id}/delete": "DELETE /committee/tasks/{committee_task_id}",  # noqa: E501
@@ -325,6 +430,28 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/organisation/contacts/{contact_id}/delete": "DELETE /organisation/contacts/{contact_id}",  # noqa: E501
     "POST /g/{slug}/organisation/documents/{document_id}": "PATCH /organisation/documents/{document_id}",  # noqa: E501
     "POST /g/{slug}/organisation/documents/{document_id}/delete": "DELETE /organisation/documents/{document_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}": "PUT /organisation/cash-registers/{cash_register_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/confirm": "POST /organisation/cash-registers/{cash_register_id}/confirm",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/counts": "POST /organisation/cash-registers/{cash_register_id}/counts",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}": "PUT /organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}/delete": "DELETE /organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/delete": "DELETE /organisation/cash-registers/{cash_register_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/expenses": "POST /organisation/cash-registers/{cash_register_id}/expenses",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}": "PUT /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}/delete": "DELETE /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/history": "POST /organisation/cash-registers/{cash_register_id}/events",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/reopen": "POST /organisation/cash-registers/{cash_register_id}/reopen",  # noqa: E501
+    "POST /g/{slug}/organisation/cash-registers/{cash_register_id}/split": "POST /organisation/cash-registers/{cash_register_id}/split",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/cash": "POST /organisation/projects/{project_id}/cash-registers",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/drinks/articles": "POST /organisation/projects/{project_id}/drinks/articles",  # noqa: E501
+    "POST /g/{slug}/organisation/drink-articles/{drink_article_id}": "PUT /organisation/drink-articles/{drink_article_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/drink-articles/{drink_article_id}/delete": "DELETE /organisation/drink-articles/{drink_article_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/drinks/copy": "POST /organisation/projects/{project_id}/drinks/copy",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/drinks/deliveries": "POST /organisation/projects/{project_id}/drinks/deliveries",  # noqa: E501
+    "POST /g/{slug}/organisation/drink-deliveries/{drink_delivery_id}": "PUT /organisation/drink-deliveries/{drink_delivery_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/drink-deliveries/{drink_delivery_id}/delete": "DELETE /organisation/drink-deliveries/{drink_delivery_id}",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/drinks/rest": "PUT /organisation/projects/{project_id}/drinks/rest",  # noqa: E501
+    "POST /g/{slug}/organisation/projects/{project_id}/drinks/history": "POST /organisation/projects/{project_id}/drinks/events",  # noqa: E501
     "POST /g/{slug}/organisation/feedback/{feedback_id}/apply": "POST /organisation/feedback/{feedback_id}/apply-to-template",  # noqa: E501
     "POST /g/{slug}/organisation/feedback/{feedback_id}/delete": "DELETE /organisation/feedback/{feedback_id}",  # noqa: E501
     "POST /g/{slug}/organisation/feedback/{feedback_id}/edit": "PATCH /organisation/feedback/{feedback_id}",  # noqa: E501
@@ -465,6 +592,9 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/values/{value_id}/archive": "PATCH /register/values/{value_id}",
     "POST /g/{slug}/register/values/{value_id}/delete": "DELETE /register/values/{value_id}",
     "POST /g/{slug}/register/values/{value_id}/move": "PUT /register/values/order",
+    "POST /g/{slug}/register/import": "POST /register/import/analyze",
+    "POST /g/{slug}/register/import/confirm": "POST /register/import/apply",
+    "POST /g/{slug}/register/import/photos": "POST /register/import/photos",
     "POST /g/{slug}/register/fields": "POST /register/fields",
     "POST /g/{slug}/register/fields/{field_id}": "PATCH /register/fields/{field_id}",
     "POST /g/{slug}/register/fields/{field_id}/delete": "DELETE /register/fields/{field_id}",
@@ -473,6 +603,18 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/fee-kinds/settings": "PATCH /register/fee-settings",
     "POST /g/{slug}/register/fee-kinds/{fee_kind_id}": "PATCH /register/fee-kinds/{fee_kind_id}",  # noqa: E501
     "POST /g/{slug}/register/fee-kinds/{fee_kind_id}/delete": "DELETE /register/fee-kinds/{fee_kind_id}",  # noqa: E501
+    "POST /g/{slug}/register/fee-runs": "POST /register/fee-runs",
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}": "PATCH /register/fee-runs/{fee_run_id}",
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}/delete": "DELETE /register/fee-runs/{fee_run_id}",  # noqa: E501
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}/exclusions/{person_id}": "PUT /register/fee-runs/{fee_run_id}/exclusions/{person_id}",  # noqa: E501
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}/close": "POST /register/fee-runs/{fee_run_id}/close",  # noqa: E501
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}/cancel": "POST /register/fee-runs/{fee_run_id}/cancel",  # noqa: E501
+    "POST /g/{slug}/register/fee-runs/{fee_run_id}/debits/{fee_debit_id}/return": "POST /register/fee-runs/{fee_run_id}/debits/{fee_debit_id}/return",  # noqa: E501
+    "POST /g/{slug}/register/fee-charges/payments": "POST /register/fee-charges/payments",
+    "POST /g/{slug}/register/fee-charges/{fee_charge_id}/undo": "DELETE /register/fee-charges/{fee_charge_id}/payment",  # noqa: E501
+    "POST /g/{slug}/register/fee-charges/{fee_charge_id}/waive": "POST /register/fee-charges/{fee_charge_id}/waiver",  # noqa: E501
+    "POST /g/{slug}/register/fee-charges/{fee_charge_id}/unwaive": "DELETE /register/fee-charges/{fee_charge_id}/waiver",  # noqa: E501
+    "POST /g/{slug}/register/fee-charges/{fee_charge_id}/collect": "PATCH /register/fee-charges/{fee_charge_id}",  # noqa: E501
     "POST /g/{slug}/register/honour-catalog": "POST /register/honour-catalog",
     "POST /g/{slug}/register/honour-catalog/defaults": "POST /register/honour-catalog/defaults",
     "POST /g/{slug}/register/honour-catalog/{honour_id}": "PATCH /register/honour-catalog/{honour_id}",  # noqa: E501
@@ -540,6 +682,7 @@ COVERED: dict[str, str] = {
 # one of the kinds above; "no time" is a gap and goes nowhere: the route gets its API route.
 EXCEPTIONS: dict[str, str] = {
     "POST /admin/accounts/{account_id}/delete": ACCOUNT_DELETION,
+    "POST /admin/accounts/{account_id}/retention": RETENTION,
     "POST /admin/general/test-mail": TEST_MAIL,
     "POST /admin/reset": FACTORY_RESET,
     "POST /auth/logout": SESSION,
@@ -547,6 +690,7 @@ EXCEPTIONS: dict[str, str] = {
     "POST /g/{slug}/admin/stock-import": PREVIEW_STEP,
     "POST /g/{slug}/admin/stock-import/check": PREVIEW_STEP,
     "POST /g/{slug}/inventory/import/check": PREVIEW_STEP,
+    "POST /g/{slug}/register/import/check": PREVIEW_STEP,
     "POST /g/{slug}/organisation/helpers/import": PREVIEW_STEP,
     "POST /g/{slug}/organisation/helpers/import/check": PREVIEW_STEP,
     "POST /g/{slug}/inventory/scan": LOOKUP_STEP,

@@ -85,6 +85,8 @@ class ReservedError(LoanError):
     :param may_override: Whether the user may issue anyway with ``override``.
     """
 
+    api_code = "reserved"
+
     def __init__(
         self, message: str, reservations: Sequence[HeldReservation], may_override: bool
     ) -> None:
@@ -201,6 +203,30 @@ def may_override(ctx: GroupContext, kind: LoanKind, held: HeldReservation) -> bo
     return kind.override_permission is not None and ctx.can(kind.override_permission)
 
 
+def most_reserved(found: Sequence[HeldReservation], from_day: date) -> int:
+    """Adds up the units reserved at the same time, on the day with the most.
+
+    Two reservations one after the other need the same units, not twice as many (#1077).
+
+    :param found: Reservations that touch the period.
+    :param from_day: First day of the period; earlier days do not count.
+    :return: The highest sum of a day.
+    """
+    # The sum only rises on a day a reservation starts
+    days = {max(held.reservation.starts_on, from_day) for held in found}
+    return max(
+        (
+            sum(
+                held.reservation.quantity
+                for held in found
+                if held.reservation.starts_on <= day <= held.reservation.ends_on
+            )
+            for day in days
+        ),
+        default=0,
+    )
+
+
 def check_issue(
     db: Session,
     ctx: GroupContext,
@@ -235,15 +261,14 @@ def check_issue(
     if not found:
         return []
     if free is not None:
-        reserved = sum(held.reservation.quantity for held in found)
-        if quantity <= free - reserved:
+        left = max(free - most_reserved(found, issued_on), 0)
+        if quantity <= left:
             return []
     allowed = all(may_override(ctx, kind, held) for held in found)
     if override and allowed:
         return found
     names = "; ".join(describe(held, ctx.group.id) for held in found)
     if free is not None:
-        left = max(free - sum(held.reservation.quantity for held in found), 0)
         message = _(
             "Vorgemerkt: {names}. In diesem Zeitraum sind nur {left} Einheiten frei."
         ).format(names=names, left=left)

@@ -27,7 +27,8 @@ from tutti.models import CommitteeMeeting, CommitteeTopic, TopicStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, WRITE, CommitteeWriteAccess
 from tutti.modules.ausschuss.appointment_routes import back_to
 from tutti.modules.ausschuss.bylaw_refs import BylawLinks
-from tutti.modules.ausschuss.common import CommitteeError, Person
+from tutti.modules.ausschuss.common import CommitteeError, Person, lock_and_reread
+from tutti.modules.ausschuss.confidentiality import has_items
 from tutti.modules.ausschuss.loading import meeting_in_group, topic_in_group
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path
 from tutti.modules.ausschuss.responsibles import set_topic_responsibles
@@ -60,9 +61,6 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/committee", tags=["committee"])
 
-# Most topics one form takes onto an agenda, so a pasted list cannot make hundreds of items
-MAX_TAKE = 50
-
 
 class TopicForm(BaseModel):
     """Fields of the dialog "Thema"; the wish is a meeting or a month, never both."""
@@ -91,6 +89,10 @@ class ResponsiblesForm(BaseModel):
 
     membership_id: list[str] = []
     return_to: str = ""
+
+
+# Field of the dialog a refused wish belongs to; the day of a chosen meeting is never refused
+WISH_NAMES = {"wanted_for": "wanted_month"}
 
 
 class ReturnForm(BaseModel):
@@ -177,6 +179,7 @@ def topic_values(db: Session, ctx: GroupContext, form: TopicForm, base: TopicVal
         rubric_id=parse_uuid(form.rubric, "rubric", _("Diese Rubrik gibt es nicht.")),
         requested_by=base.requested_by,
         wanted_for=wish_from(db, ctx, form),
+        of_meeting=bool(form.wanted_meeting.strip()),
         confidential=confidential,
         # A motion of a member to a general meeting (#755): who put it and the day it came in;
         # without a day the service takes today
@@ -291,7 +294,7 @@ def create_topic_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, WISH_NAMES)
     db.commit()
     flash(request, _("Thema eingereicht."))
     return redirect_to(target)
@@ -373,8 +376,6 @@ def _take(
         caller.
     """
     try:
-        if len(form.topic_ids) > MAX_TAKE:
-            raise CommitteeError(_("Es sind zu viele Themen ausgewählt."), "topic_ids")
         ids = []
         for value in form.topic_ids:
             topic_id = parse_uuid(value, "topic_ids", _("Dieses Thema gibt es nicht."))
@@ -450,7 +451,9 @@ def update_topic_route(
         another group.
     """
     target = back_to(ctx, form.return_to, topic_path(ctx, topic))
+    was_confidential = topic.confidential
     try:
+        lock_and_reread(db, topic)
         values = topic_values(db, ctx, form, values_from_topic(topic))
         update_topic(db, ctx.group, topic, values)
     except HTTPException:
@@ -461,9 +464,18 @@ def update_topic_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, WISH_NAMES)
     db.commit()
-    flash(request, _("Thema gespeichert."))
+    if was_confidential and not topic.confidential and has_items(db, topic):
+        flash(
+            request,
+            _(
+                "Thema gespeichert. In offenen Protokollen bleiben seine Punkte vertraulich, "
+                "in abgeschlossenen gilt wieder, was dort steht."
+            ),
+        )
+    else:
+        flash(request, _("Thema gespeichert."))
     return redirect_to(target)
 
 
@@ -491,6 +503,9 @@ def set_topic_status_route(
         return refuse(request, CommitteeError(_("Diesen Status gibt es nicht.")), target)
     try:
         set_topic_status(db, topic, wanted)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         return refuse(request, error, target)
@@ -519,7 +534,11 @@ def delete_topic_route(
     target = back_to(ctx, form.return_to, topics_path(ctx))
     if target.startswith(topic_path(ctx, topic)):
         target = topics_path(ctx)
-    delete_topic(db, topic)
+    try:
+        delete_topic(db, topic)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     db.commit()
     flash(request, _("Thema gelöscht."))
     return redirect_to(target)

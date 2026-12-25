@@ -30,11 +30,18 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, plan, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    plan,
+    refuse,
+)
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.shift_tools import Require
-from tutti.modules.ausschuss.assembly_api import AssemblyTemplateOut
 from tutti.modules.ausschuss.offices_api import OfficeInput, OfficePatch, OfficeSettingsBody
 from tutti.modules.ausschuss.reminders_api import CommitteeReminderSettingsBody
 from tutti.modules.ausschuss.setup_api import (
@@ -297,7 +304,10 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
     ) -> dict[str, Any]:
         """Tell who held which office when (the chronicle), ended seats included, by start."""
         params = {"office_id": office_id, "membership_id": membership_id}
-        rows = await get(ctx, group, "/offices/history", {k: v for k, v in params.items() if v})
+        rows = await read_all(
+            lambda page: get(ctx, group, "/offices/history", page),
+            {k: v for k, v in params.items() if v},
+        )
         return listed("history", rows)
 
     @server.tool(annotations=READ)
@@ -361,7 +371,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Change a seat; only the fields sent change (needs ausschuss.vorlagen). `active_to`
+        """Change a seat; only the fields sent change (needs ausschuss.vorlagen). `ends_on`
         lets somebody step down; sending membership_id or name replaces the person (a member
         becomes a name with name set and membership_id null). With dry_run=true (default) it
         shows the seat as it is and the changes."""
@@ -371,7 +381,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
             raise ToolError("Keine Änderung angegeben.")
         current = await get(ctx, group, f"/seats/{seat_id}")
         if dry_run:
-            return planned(seat=named(current, "kind", "active_to"), would_change=body)
+            return planned(seat=named(current, "kind", "ends_on"), would_change=body)
         return done(seat=await write(ctx, group, "PATCH", f"/seats/{seat_id}", body))
 
     @server.tool(annotations=DELETE)
@@ -379,12 +389,12 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         ctx: Context, seat_id: SeatIdArg, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
         """Delete a seat; old minutes keep the names they show (needs ausschuss.vorlagen). To let
-        somebody step down, set active_to with update_committee_seat instead. With dry_run=true
+        somebody step down, set ends_on with update_committee_seat instead. With dry_run=true
         (default) it only names the seat."""
         await require(ctx, group, "ausschuss.vorlagen")
         current = await get(ctx, group, f"/seats/{seat_id}")
         if dry_run:
-            return planned(would_delete=named(current, "kind", "active_to"))
+            return planned(would_delete=named(current, "kind", "ends_on"))
         await write(ctx, group, "DELETE", f"/seats/{seat_id}")
         return done(deleted=named(current))
 
@@ -399,7 +409,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         order = order_plan(rows, ids)
         if dry_run:
             return planned(would_order=order)
-        answer = await write(ctx, group, "POST", "/seats/order", {"ids": [str(i) for i in ids]})
+        answer = await write(ctx, group, "PUT", "/seats/order", {"ids": [str(i) for i in ids]})
         return done(seats=[named(each) for each in answer])
 
     @server.tool(annotations=WRITE)
@@ -413,7 +423,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         order = order_plan(rows, ids)
         if dry_run:
             return planned(would_order=order)
-        answer = await write(ctx, group, "POST", "/offices/order", {"ids": [str(i) for i in ids]})
+        answer = await write(ctx, group, "PUT", "/offices/order", {"ids": [str(i) for i in ids]})
         return done(offices=[named(each) for each in answer])
 
     # --- Rubrics ----------------------------------------------------------------------------
@@ -493,7 +503,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         current = pick_named(await get(ctx, group, "/rubrics"), rubric, "Die Rubrik")
         if current.get("meetings") or current.get("templates"):
             raise refuse(
-                422,
+                409,
                 "Die Rubrik wird noch von Sitzungen oder Vorlagen genutzt, sie lässt sich nur "
                 "archivieren (update_committee_rubric).",
             )
@@ -513,7 +523,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
         order = order_plan(rows, ids)
         if dry_run:
             return planned(would_order=order)
-        answer = await write(ctx, group, "POST", "/rubrics/order", {"ids": [str(i) for i in ids]})
+        answer = await write(ctx, group, "PUT", "/rubrics/order", {"ids": [str(i) for i in ids]})
         return done(rubrics=[each["name"] for each in answer])
 
     # --- Templates --------------------------------------------------------------------------
@@ -568,7 +578,7 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
                 would_create=not existing,
             )
         answer = await write(ctx, group, "POST", "/templates/general-assembly-default")
-        return done(**AssemblyTemplateOut.model_validate(answer).model_dump(mode="json"))
+        return done(**answer)
 
     @server.tool(annotations=WRITE)
     async def update_committee_template(

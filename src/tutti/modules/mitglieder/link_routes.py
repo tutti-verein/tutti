@@ -215,7 +215,11 @@ def link_user_route(
 
 @router.post("/{person_id}/user/unlink", response_model=None)
 def unlink_user_route(
-    request: Request, ctx: RegisterWriteAccess, db: DbSession, person_id: uuid.UUID
+    request: Request,
+    ctx: RegisterWriteAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    wrong_link: Annotated[bool, Form()] = False,
 ) -> RedirectResponse:
     """Cuts the link of the person to their login; memberships made by hand stay.
 
@@ -223,13 +227,14 @@ def unlink_user_route(
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session of the request.
     :param person_id: Id from the path.
+    :param wrong_link: The login never was this person (``user_link.detach_user``).
     :return: Redirect to the sheet, with a toast.
     :raises HTTPException: 404 for a person of another club.
     """
     person = writable_person(ctx, db, person_id)
     target = f"/g/{ctx.group.slug}/register/people/{person.id}#zugang"
     try:
-        user_link.unlink_user(db, ctx, person)
+        user_link.unlink_user(db, ctx, person, wrong_link=wrong_link)
     except user_link.UserLinkError as error:
         db.rollback()
         return refuse_link(request, error, target)

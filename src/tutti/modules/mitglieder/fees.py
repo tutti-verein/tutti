@@ -18,20 +18,31 @@ never shown again, a change replaces it. Without ``DATA_ENCRYPTION_KEY`` the ban
 number and unique in the club. A mandate expires 36 months after its last use (or its signing
 when never used); ``mandate_state`` says so for the direct debit (#720).
 
-All of it belongs to the fees right (``mitglieder.beitraege``); the history of a person only
+All of it belongs to the fees right (``mitglieder.beitraege``), only the member themselves also sees
+their own bank data masked on "Meine Daten" (``own.own_bank``, #1240); the history of a person only
 records that fees or bank data changed, never an IBAN (the hint and the other fields are not
-written either). The creditor identifier of the club is a setting of the account. Nothing here
-commits; the caller owns the transaction.
+written either). The exception is a leaving, which belongs to who keeps the card index: it ends
+the fees of the person and those they pay for others (``end_fees``, #1224). The creditor
+identifier of the club is a setting of the account. Nothing here commits; the caller owns the
+transaction.
+
+Whoever changes an assignment that exists locks the people it hangs on, then the assignments, both
+by id (``lock_fees_of_people``, ``_hold_fee``): rows of a person come before the change number of
+the card index (``change_seq``), and somebody may delete the person or let them leave meanwhile. No
+group is locked for them: a fee raises no change number and decides on no membership.
 """
 
+import calendar
 import re
 import uuid
+from collections import defaultdict
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,13 +51,17 @@ from tutti.access import GroupContext
 from tutti.amounts import plain_amount
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import check_days
+from tutti.groups.account_lock import stay_in_account
 from tutti.history.service import record_event
 from tutti.i18n import _
+from tutti.iban import iban_hint, normalize_iban, valid_iban
 from tutti.models import (
     FeeRhythm,
     PaymentMethod,
     RegisterBankAccount,
     RegisterFeeKind,
+    RegisterFeeRunKind,
     RegisterPerson,
     RegisterPersonFee,
     RegisterSettings,
@@ -56,6 +71,7 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder import bank_log
 from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.people import display_name
 from tutti.modules.mitglieder.register import running_on
 
 MAX_NAME = 100
@@ -64,22 +80,6 @@ MAX_IBAN = 50
 MAX_AMOUNT = Decimal("99999.99")
 # A mandate that was not used for this many months expires (SEPA rule)
 MANDATE_EXPIRY_MONTHS = 36
-# Lengths of an IBAN by country for the usual ones; others are only held to 15 to 34 characters
-IBAN_LENGTHS = {
-    "DE": 22,
-    "AT": 20,
-    "CH": 21,
-    "LI": 21,
-    "NL": 18,
-    "BE": 16,
-    "FR": 27,
-    "IT": 27,
-    "ES": 24,
-    "LU": 20,
-    "DK": 18,
-    "PL": 28,
-}
-_IBAN_SHAPE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$")
 _BIC_SHAPE = re.compile(r"^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$")
 _CREDITOR_SHAPE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$")
 
@@ -90,22 +90,28 @@ class MandateState(StrEnum):
     NONE = "none"
     ACTIVE = "active"
     EXPIRED = "expired"
+    # Signed for another account than the one stored now
+    IBAN_CHANGED = "iban_changed"
 
 
 class RegisterFeeError(ValueError):
     """A change of fees or bank data that is refused; the message is for the user."""
 
-    def __init__(self, message: str, status: int, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown object), ``409`` (in use, taken or bank data locked) or
             ``422`` (wrong input).
         :param field: Form field of the web dialog the message belongs to, ``None`` when unknown.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -125,55 +131,61 @@ class PersonFeeRow:
     payer: RegisterPerson | None
 
 
+@dataclass(frozen=True)
+class EndedFee:
+    """A fee that ended because somebody left the club (#1224).
+
+    :param fee_id: The assignment.
+    :param person_id: The person the fee is assigned to.
+    :param person_name: Their name.
+    :param fee_kind_name: Name of the fee kind.
+    :param valid_from: First day of the assignment.
+    :param valid_to: Its new last day, ``None`` when it was to begin after today and is gone.
+    :param paid_for_other: The leaving person paid this fee of somebody else.
+    """
+
+    fee_id: uuid.UUID
+    person_id: uuid.UUID
+    person_name: str
+    fee_kind_name: str
+    valid_from: date
+    valid_to: date | None
+    paid_for_other: bool
+
+
+@dataclass(frozen=True)
+class Leaving:
+    """The days of a status that means a leaving or a death.
+
+    :param day: First day, ``None`` when nobody knows it.
+    :param last_day: Last day, ``None`` while it runs.
+    """
+
+    day: date | None
+    last_day: date | None
+
+    @property
+    def over(self) -> bool:
+        """Whether the person is back: such a leaving ends no fee."""
+        return self.last_day is not None and self.last_day < today()
+
+
 def add_months(day: date, months: int) -> date:
     """Adds calendar months to a day, a day past the end of the month moves to its last day.
 
     :param day: The start day.
     :param months: Months to add.
-    :return: The day.
+    :return: The day, the last one of the calendar when it would end before.
     """
     index = day.year * 12 + day.month - 1 + months
     year, month = divmod(index, 12)
     month += 1
-    last = (date(year + (month == 12), month % 12 + 1, 1) - date.resolution).day
-    return date(year, month, min(day.day, last))
+    if year > date.max.year:
+        return date.max
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
 # ---- IBAN, BIC, creditor -------------------------------------------------------------------
-
-
-def normalize_iban(text: str) -> str:
-    """Removes spaces and writes an IBAN in capitals.
-
-    :param text: What the user typed.
-    :return: The IBAN without spaces.
-    """
-    return re.sub(r"\s+", "", text or "").upper()
-
-
-def valid_iban(iban: str) -> bool:
-    """Checks the shape, the length of the country and the check digits of an IBAN.
-
-    :param iban: A normalized IBAN.
-    :return: ``True`` when it is a plausible IBAN with correct check digits.
-    """
-    if not _IBAN_SHAPE.match(iban) or len(iban) < 15 or len(iban) > 34:
-        return False
-    expected = IBAN_LENGTHS.get(iban[:2])
-    if expected is not None and len(iban) != expected:
-        return False
-    moved = iban[4:] + iban[:4]
-    digits = "".join(str(int(char, 36)) for char in moved)
-    return int(digits) % 97 == 1
-
-
-def iban_hint(iban: str) -> str:
-    """Builds the masked display of an IBAN: country, check digits hidden, last four digits.
-
-    :param iban: A normalized IBAN.
-    :return: For example ``DE•• •••• 3000``.
-    """
-    return f"{iban[:2]}•• •••• {iban[-4:]}"
 
 
 def valid_creditor_id(text: str) -> bool:
@@ -295,7 +307,7 @@ def _kind_fields(db: Session, account_id: uuid.UUID, data: dict[str, object]) ->
                 raise RegisterFeeError(text, 422, key)
             out[key] = number
     if "suggest_max_age" in data:
-        raw = str(data["suggest_max_age"] or "").strip()
+        raw = "" if data["suggest_max_age"] is None else str(data["suggest_max_age"]).strip()
         if raw:
             try:
                 age = int(raw)
@@ -383,7 +395,9 @@ def _flush_name(db: Session, kind: RegisterFeeKind) -> None:
         with db.begin_nested():
             db.flush()
     except IntegrityError as error:
-        raise RegisterFeeError(_("Diesen Namen gibt es schon."), 409, "name") from error
+        raise RegisterFeeError(
+            _("Diesen Namen gibt es schon."), 409, "name", api_code="already_exists"
+        ) from error
 
 
 def delete_kind(db: Session, account_id: uuid.UUID, kind: RegisterFeeKind) -> None:
@@ -392,11 +406,19 @@ def delete_kind(db: Session, account_id: uuid.UUID, kind: RegisterFeeKind) -> No
     :param db: Database session; flushed, not committed.
     :param account_id: The club.
     :param kind: The kind.
-    :raises RegisterFeeError: 409 when a person has the kind (archive it instead).
+    :raises RegisterFeeError: 409 when a person has the kind or a fee run charged it (archive it
+        instead).
     """
-    if kind_usage(db, [kind.id]).get(kind.id):
+    in_runs = db.scalar(
+        select(func.count())
+        .select_from(RegisterFeeRunKind)
+        .where(RegisterFeeRunKind.fee_kind_id == kind.id)
+    )
+    if in_runs or kind_usage(db, [kind.id]).get(kind.id):
         raise RegisterFeeError(
-            _("Die Beitragsart ist vergeben und lässt sich nur archivieren."), 409
+            _("Die Beitragsart ist vergeben und lässt sich nur archivieren."),
+            409,
+            api_code="in_use",
         )
     db.delete(kind)
     db.flush()
@@ -530,8 +552,22 @@ def _describe_fee(entry: RegisterPersonFee, kind: RegisterFeeKind) -> str:
     return f"{kind.name} ab {entry.valid_from.isoformat()}{end}{own}{free}"
 
 
+def field_error(message: str, field: str) -> RegisterFeeError:
+    """Builds the refusal of a wrong input that names its field.
+
+    :param message: German text for the user.
+    :param field: Name of the field.
+    :return: The error, 422.
+    """
+    return RegisterFeeError(message, 422, field)
+
+
 def _fee_fields(
-    db: Session, account_id: uuid.UUID, person: RegisterPerson, data: dict[str, object]
+    db: Session,
+    account_id: uuid.UUID,
+    person: RegisterPerson,
+    data: dict[str, object],
+    entry: RegisterPersonFee | None = None,
 ) -> dict[str, object]:
     """Checks the fields of a fee of a person.
 
@@ -539,6 +575,7 @@ def _fee_fields(
     :param account_id: The club.
     :param person: The person.
     :param data: The fields given.
+    :param entry: The fee being changed, ``None`` for a new one.
     :return: Column values.
     :raises RegisterFeeError: 404 for a kind or payer of another club, 422 for bad input.
     """
@@ -565,6 +602,7 @@ def _fee_fields(
                     raise RegisterFeeError(
                         _("Bitte ein gültiges Datum eingeben."), 422, key
                     ) from error
+    check_days(field_error, entry, valid_from=out.get("valid_from"), valid_to=out.get("valid_to"))
     if "amount" in data:
         raw = data["amount"]
         out["amount"] = None if raw in (None, "") else parse_amount(raw)
@@ -587,6 +625,14 @@ def _fee_fields(
             if payer.id == person.id:
                 raise RegisterFeeError(
                     _("Wer zahlt, muss eine andere Person sein."), 422, "payer_person_id"
+                )
+            stays = entry is not None and entry.payer_person_id == payer.id
+            # Who pays already stays possible after their data were erased
+            if payer.erased_on is not None and not stays:
+                raise RegisterFeeError(
+                    _("Die Daten der Person, die zahlen soll, sind gelöscht."),
+                    422,
+                    "payer_person_id",
                 )
             out["payer_person_id"] = payer.id
         else:
@@ -612,13 +658,81 @@ def add_fee(
         raise RegisterFeeError(_("Beitragsart und Beginn sind nötig."), 422, "fee_kind_id")
     kind = db.get(RegisterFeeKind, values["fee_kind_id"])
     if kind.archived:
-        raise RegisterFeeError(_("Die Beitragsart ist archiviert."), 409, "fee_kind_id")
+        raise RegisterFeeError(
+            _("Die Beitragsart ist archiviert."), 409, "fee_kind_id", api_code="archived"
+        )
     entry = RegisterPersonFee(account_id=person.account_id, person_id=person.id, **values)
     _check_order(entry)
     db.add(entry)
     db.flush()
     _log(db, ctx, person, "fees", None, _describe_fee(entry, kind))
     return entry
+
+
+def _hold_people(db: Session, account_id: uuid.UUID, person_ids: Collection[uuid.UUID]) -> bool:
+    """Keeps people from being deleted until the commit, without waiting for other changes.
+
+    Waits for an import of members first (step 0 in ``change_seq.py``): a leaving it brings ends
+    fees, so nobody may hold one and then wait for the import.
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param person_ids: The people.
+    :return: ``False`` when one of them is gone already.
+    """
+    stay_in_account(db, account_id)
+    query = select(RegisterPerson.id).where(RegisterPerson.id.in_(person_ids))
+    held = db.scalars(
+        query.order_by(RegisterPerson.id).with_for_update(read=True, key_share=True)
+    ).all()
+    return len(held) == len(set(person_ids))
+
+
+def lock_fees_of_people(
+    db: Session, account_id: uuid.UUID, person_ids: Collection[uuid.UUID]
+) -> None:
+    """Locks the fees that leavings may end, before anything of the card index changes (#1224).
+
+    All of them in one go and by id: two people may pay for each other, and a deletion holds the
+    fees before it asks for the change number of the card index.
+
+    :param db: Database session, the locks hold until the commit.
+    :param account_id: The club.
+    :param person_ids: The people who leave; what they pay for others counts, too.
+    """
+    _hold_people(db, account_id, person_ids)
+    fee = RegisterPersonFee
+    db.execute(
+        select(fee.id)
+        .where(
+            fee.account_id == account_id,
+            or_(fee.person_id.in_(person_ids), fee.payer_person_id.in_(person_ids)),
+        )
+        .order_by(fee.id)
+        .with_for_update()
+    )
+
+
+def _hold_fee(
+    db: Session, person: RegisterPerson, entry: RegisterPersonFee, payer_id: object = None
+) -> None:
+    """Locks a fee before it changes and reads it anew.
+
+    :param db: Database session, the lock holds until the commit.
+    :param person: The person the fee is assigned to.
+    :param entry: The fee.
+    :param payer_id: Who is to pay for it, ``None`` when that stays or nobody does.
+    :raises RegisterFeeError: 404 when it went meanwhile, or who is to pay for it.
+    """
+    people = [each for each in (person.id, payer_id) if each is not None]
+    query = select(RegisterPersonFee).where(
+        RegisterPersonFee.id == entry.id, RegisterPersonFee.person_id == person.id
+    )
+    if (
+        not _hold_people(db, person.account_id, people)
+        or db.scalar(query.with_for_update().execution_options(populate_existing=True)) is None
+    ):
+        raise RegisterFeeError("", 404)
 
 
 def update_fee(
@@ -636,16 +750,20 @@ def update_fee(
     :param entry: The fee.
     :param data: Fields to change.
     :return: The fee.
-    :raises RegisterFeeError: 404 or 422.
+    :raises RegisterFeeError: 404, also when the fee went with a leaving meanwhile, or 422.
     """
+    values = _fee_fields(db, person.account_id, person, data, entry)
+    _hold_fee(db, person, entry, values.get("payer_person_id"))
     before = _describe_fee(entry, db.get(RegisterFeeKind, entry.fee_kind_id))
-    for key, value in _fee_fields(db, person.account_id, person, data).items():
+    for key, value in values.items():
         if key == "valid_from" and value is None:
             raise RegisterFeeError(_("Bitte ein gültiges Datum eingeben."), 422, key)
         if key == "fee_kind_id" and value != entry.fee_kind_id:
             new_kind = db.get(RegisterFeeKind, value)
             if new_kind is not None and new_kind.archived:
-                raise RegisterFeeError(_("Die Beitragsart ist archiviert."), 409, "fee_kind_id")
+                raise RegisterFeeError(
+                    _("Die Beitragsart ist archiviert."), 409, "fee_kind_id", api_code="archived"
+                )
         setattr(entry, key, value)
     _check_order(entry)
     db.flush()
@@ -669,7 +787,9 @@ def delete_fee(
     :param ctx: Group context of the request.
     :param person: The person.
     :param entry: The fee.
+    :raises RegisterFeeError: 404 when it went with a leaving meanwhile.
     """
+    _hold_fee(db, person, entry)
     _log(
         db,
         ctx,
@@ -680,6 +800,175 @@ def delete_fee(
     )
     db.delete(entry)
     db.flush()
+
+
+def _bound_fees(
+    db: Session, person: RegisterPerson, *, lock: bool = False
+) -> list[tuple[RegisterPersonFee, RegisterFeeKind, RegisterPerson]]:
+    """Reads the assignments that depend on a person: their own and those they pay for others.
+
+    :param db: Database session.
+    :param person: The person.
+    :param lock: Read the assignments anew and lock them, for who changes them afterwards. The
+        caller holds them already (``lock_fees_of_people``), only one that was assigned since then
+        is new here.
+    :return: Assignment, kind and whose it is, the own ones first.
+    """
+    query = (
+        select(RegisterPersonFee, RegisterFeeKind, RegisterPerson)
+        .join(RegisterFeeKind, RegisterFeeKind.id == RegisterPersonFee.fee_kind_id)
+        .join(RegisterPerson, RegisterPerson.id == RegisterPersonFee.person_id)
+        .where(
+            RegisterPersonFee.account_id == person.account_id,
+            or_(
+                RegisterPersonFee.person_id == person.id,
+                RegisterPersonFee.payer_person_id == person.id,
+            ),
+        )
+        .order_by(
+            (RegisterPersonFee.person_id == person.id).desc(),
+            RegisterPerson.last_name,
+            RegisterPerson.first_name,
+            RegisterPersonFee.valid_from,
+            RegisterPersonFee.id,
+        )
+    )
+    if lock:
+        db.flush()
+        query = query.with_for_update(of=RegisterPersonFee).execution_options(
+            populate_existing=True
+        )
+    return list(db.execute(query).tuples())
+
+
+def fees_ending_with(
+    db: Session, person: RegisterPerson
+) -> list[tuple[RegisterFeeKind, RegisterPerson | None]]:
+    """Lists what would end if a person left today, for the hint of the dialog (#1224).
+
+    :param db: Database session.
+    :param person: The person.
+    :return: Kind and, for a fee the person pays for somebody else, whose it is.
+    """
+    day = today()
+    return [
+        (kind, None if owner.id == person.id else owner)
+        for entry, kind, owner in _bound_fees(db, person)
+        if entry.valid_to is None or entry.valid_to >= day
+    ]
+
+
+def fees_ended_with(
+    db: Session, leavings: Mapping[uuid.UUID, tuple[uuid.UUID, Leaving]]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Finds the fees that ended with leavings and stay ended when these move or go (#1224).
+
+    Only the days tell: an assignment ends on the day before the leaving, or later when somebody
+    entered the leaving late, but never after today.
+
+    :param db: Database session.
+    :param leavings: Who left and when, by any key.
+    :return: The ids of the assignments by the same key. One that was to begin later is gone and
+        not among them; without a known first day every fee that is over counts.
+    """
+    people = {person_id for person_id, _days in leavings.values()}
+    if not people:
+        return {}
+    fee = RegisterPersonFee
+    ended: dict[uuid.UUID, list[tuple[uuid.UUID, date]]] = defaultdict(list)
+    for fee_id, person_id, payer_id, last_day in db.execute(
+        select(fee.id, fee.person_id, fee.payer_person_id, fee.valid_to).where(
+            or_(fee.person_id.in_(people), fee.payer_person_id.in_(people)),
+            fee.valid_to.is_not(None),
+        )
+    ).tuples():
+        for bound in {person_id, payer_id} & people:
+            ended[bound].append((fee_id, last_day))
+    found = {}
+    for key, (person_id, leaving) in leavings.items():
+        first = leaving.day - timedelta(days=1) if leaving.day else date.min
+        last = max(first, min(today(), leaving.last_day or today()))
+        found[key] = {fee_id for fee_id, day in ended[person_id] if first <= day <= last}
+    return found
+
+
+def _given_despite(entry: RegisterPersonFee, former: Leaving) -> bool:
+    """Tells whether somebody assigned a fee although the person had left already.
+
+    :param entry: An assignment that has not ended with the leaving.
+    :param former: The leaving before it was changed.
+    :return: ``True`` for one that goes on beyond the first day of the leaving: whatever ran when
+        the leaving was entered ended with it, so this one came later. A leaving that was over
+        ended nothing, there only the day the assignment began counts. One that begins after the
+        last day belongs to the return: the leaving left it alone, and nobody meant it for the
+        time the person is away.
+    """
+    if former.last_day is not None and entry.valid_from > former.last_day:
+        return False
+    if former.over:
+        return entry.valid_from >= (former.day or former.last_day)
+    return entry.valid_to is None or entry.valid_to >= (former.day or today())
+
+
+def end_fees(
+    db: Session,
+    ctx: GroupContext,
+    person: RegisterPerson,
+    leaving: Leaving,
+    former: Leaving | None = None,
+) -> list[EndedFee]:
+    """Ends the fees of a person who leaves the club or dies, and those they pay for others (#1224).
+
+    What runs gets the day before the leaving as its end, but never one before yesterday: for a
+    leaving entered late, or with a wrong year, the time that is past stays as it was. The run
+    leaves out what fell due for somebody who had left and names it (``fee_preview``), and the fee
+    of somebody who stays is still charged. An assignment that began today ends today. Only what
+    was to begin after today and after the leaving is deleted, unless it belongs to a re-entry
+    afterwards. A leaving that is over changes nothing: the person is back. Charges stay as they
+    are, a run made them.
+
+    :param db: Database session; flushed, not committed.
+    :param ctx: Group context of the request.
+    :param person: The person who leaves.
+    :param leaving: The days of the leaving; one nobody knows the first day of counts from today.
+    :param former: The days before the change of a leaving that was entered already. What was
+        assigned after it for the time away stays: somebody did so on purpose. Left out when it
+        turns from a leaving into a death or back, then nothing of it holds.
+    :return: The fees that ended, the own ones first.
+    """
+    if leaving.over:
+        return []
+    now, last_day = today(), leaving.last_day
+    end = max(leaving.day or now, now) - timedelta(days=1)
+    ended = []
+    for entry, kind, owner in _bound_fees(db, person, lock=True):
+        if last_day is not None and entry.valid_from > last_day:
+            continue
+        if former is not None and _given_despite(entry, former):
+            continue
+        planned = entry.valid_from > max(end, now)
+        last = max(end, entry.valid_from)
+        if not planned and entry.valid_to is not None and entry.valid_to <= last:
+            continue
+        before = _describe_fee(entry, kind)
+        if planned:
+            db.delete(entry)
+        else:
+            entry.valid_to = last
+        db.flush()
+        _log(db, ctx, owner, "fees", before, None if planned else _describe_fee(entry, kind))
+        ended.append(
+            EndedFee(
+                fee_id=entry.id,
+                person_id=owner.id,
+                person_name=display_name(owner),
+                fee_kind_name=kind.name,
+                valid_from=entry.valid_from,
+                valid_to=None if planned else last,
+                paid_for_other=owner.id != person.id,
+            )
+        )
+    return ended
 
 
 def _check_order(entry: RegisterPersonFee) -> None:
@@ -710,12 +999,15 @@ def mandate_state(row: RegisterBankAccount | None, on: date | None = None) -> Ma
 
     :param row: The bank data, ``None`` for none.
     :param on: The day, today when left out.
-    :return: ``none`` without a mandate date, ``expired`` when 36 months passed since the last use
-        (or the signing when never used), else ``active``.
+    :return: ``none`` without a mandate date, ``iban_changed`` when it was signed for another
+        account and not renewed since, ``expired`` when 36 months passed since the last use
+        (or the signing when never used or signed anew since), else ``active``.
     """
     if row is None or row.mandate_date is None:
         return MandateState.NONE
-    base = row.mandate_last_used or row.mandate_date
+    if row.mandate_outdated:
+        return MandateState.IBAN_CHANGED
+    base = max(row.mandate_date, row.mandate_last_used or row.mandate_date)
     if (on or today()) > add_months(base, MANDATE_EXPIRY_MONTHS):
         return MandateState.EXPIRED
     return MandateState.ACTIVE
@@ -745,6 +1037,49 @@ def suggest_reference(db: Session, person: RegisterPerson) -> str:
     return candidate
 
 
+def _same_iban(settings: Settings, row: RegisterBankAccount, iban: str) -> bool:
+    """Tells whether an IBAN is the one that is stored.
+
+    :param settings: Settings of the app (the key of the bank data).
+    :param row: The bank data.
+    :param iban: The IBAN without spaces.
+    :return: ``False`` also for a stored one the server cannot read.
+    """
+    if not row.iban_token:
+        return False
+    try:
+        return data_crypto.decrypt(settings, row.iban_token) == iban
+    except data_crypto.DataLockedError:
+        return False
+
+
+def _check_mandate(
+    row: RegisterBankAccount, before: tuple[str | None, date | None], used: tuple, moved: bool
+) -> None:
+    """Keeps a mandate from being used for an account it was not signed for.
+
+    Another account needs another mandate: until its reference or its day changes too, nothing is
+    collected. The last mandate is remembered when its day is emptied, so the same one entered
+    again is no new one. A renewed mandate was never used, whatever the one before says.
+
+    :param row: The bank data with the new values.
+    :param before: Reference and day of the mandate before.
+    :param used: Its first and last use before.
+    :param moved: Whether the stored account changed or went.
+    """
+    known = before if before[1] else (row.last_mandate_reference, row.last_mandate_date)
+    mandate = (row.mandate_reference, row.mandate_date)
+    if known[1] is None:
+        row.mandate_outdated = False
+    elif row.mandate_date is None or mandate == known:
+        row.mandate_outdated = row.mandate_outdated or moved
+    elif moved or row.mandate_outdated:
+        row.mandate_outdated = False
+        if (row.mandate_first_used, row.mandate_last_used) == used:
+            row.mandate_first_used = row.mandate_last_used = None
+    row.last_mandate_reference, row.last_mandate_date = mandate if row.mandate_date else known
+
+
 def set_bank(
     db: Session,
     settings: Settings,
@@ -753,6 +1088,8 @@ def set_bank(
     data: dict[str, object],
 ) -> RegisterBankAccount:
     """Stores the given bank data of a person; fields left out stay.
+
+    The log of the access gets a change, or a look when nothing changes.
 
     :param db: Database session; flushed, not committed.
     :param settings: Settings of the app (the key of the bank data).
@@ -764,8 +1101,7 @@ def set_bank(
         ``mandate_last_used``.
     :return: The row.
     :raises RegisterFeeError: 409 without ``DATA_ENCRYPTION_KEY`` or for a taken reference, 422 for
-        an
-        invalid IBAN, BIC or day, 404 for a holder of another club.
+        an invalid IBAN, BIC or day, 404 for a holder of another club.
     """
     iban_text = normalize_iban(str(data.get("iban") or ""))
     if iban_text and not data_crypto.available(settings):
@@ -773,6 +1109,7 @@ def set_bank(
             _("Bankdaten sind gesperrt: Der Schlüssel DATA_ENCRYPTION_KEY ist nicht gesetzt."),
             409,
             "iban",
+            api_code="data_locked",
         )
     if len(iban_text) > MAX_IBAN:
         raise RegisterFeeError(_("Die IBAN ist ungültig."), 422, "iban")
@@ -781,6 +1118,9 @@ def set_bank(
     if row is None:
         row = RegisterBankAccount(person_id=person.id, account_id=person.account_id)
         db.add(row)
+    mandate = (row.mandate_reference, row.mandate_date)
+    used = (row.mandate_first_used, row.mandate_last_used)
+    moved = False
     if "payment_method" in data:
         try:
             row.payment_method = PaymentMethod(str(data["payment_method"]))
@@ -789,9 +1129,11 @@ def set_bank(
     if iban_text:
         if not valid_iban(iban_text):
             raise RegisterFeeError(_("Die IBAN ist ungültig."), 422, "iban")
+        moved = bool(row.iban_token) and not _same_iban(settings, row, iban_text)
         row.iban_token = data_crypto.encrypt(settings, iban_text)
         row.iban_hint = iban_hint(iban_text)
     elif data.get("clear_iban"):
+        moved = bool(row.iban_token)
         row.iban_token = ""
         row.iban_hint = ""
     if "bic" in data:
@@ -818,18 +1160,16 @@ def set_bank(
             row.holder_person_id = None
     for key in ("mandate_date", "mandate_first_used", "mandate_last_used"):
         if key in data:
-            raw = data[key]
-            if raw in (None, ""):
-                setattr(row, key, None)
-            elif isinstance(raw, date):
-                setattr(row, key, raw)
-            else:
+            raw = data[key] or None
+            if raw is not None and not isinstance(raw, date):
                 try:
-                    setattr(row, key, date.fromisoformat(str(raw)))
+                    raw = date.fromisoformat(str(raw))
                 except ValueError as error:
                     raise RegisterFeeError(
                         _("Bitte ein gültiges Datum eingeben."), 422, key
                     ) from error
+            check_days(field_error, row, **{key: raw})
+            setattr(row, key, raw)
     if "mandate_reference" in data:
         reference = re.sub(r"\s+", "", str(data["mandate_reference"] or ""))
         if len(reference) > 35 or not re.fullmatch(r"[A-Za-z0-9+?/:().,'-]*", reference):
@@ -837,17 +1177,24 @@ def set_bank(
         row.mandate_reference = reference or None
     if row.mandate_date is not None and not row.mandate_reference:
         row.mandate_reference = suggest_reference(db, person)
+    _check_mandate(row, mandate, used, moved)
     changed = created or db.is_modified(row)
     try:
         with db.begin_nested():
             db.flush()
     except IntegrityError as error:
         raise RegisterFeeError(
-            _("Diese Mandatsreferenz gibt es schon."), 409, "mandate_reference"
+            _("Diese Mandatsreferenz gibt es schon."),
+            409,
+            "mandate_reference",
+            api_code="already_exists",
         ) from error
     if changed:
         _log(db, ctx, person, "bank", None if created else "vorhanden", _("Bankdaten geändert"))
         bank_log.record(db, ctx, bank_log.CHANGE, person)
+    else:
+        # The answer shows the bank data all the same, so nobody looks at them unseen (#1068)
+        bank_log.record(db, ctx, bank_log.VIEW, person)
     return row
 
 
@@ -870,6 +1217,45 @@ def delete_bank(db: Session, ctx: GroupContext, person: RegisterPerson) -> bool:
 
 
 # ---- settings of the club ------------------------------------------------------------------
+
+
+def set_club_account(
+    db: Session, settings: Settings, account_id: uuid.UUID, data: dict[str, object]
+) -> None:
+    """Stores the bank account the direct debits are credited to (#720).
+
+    :param db: Database session; flushed, not committed.
+    :param settings: Settings of the app (the key of the bank data).
+    :param account_id: The club.
+    :param data: ``iban`` (empty = unchanged, ``clear_iban`` removes it) and ``account_holder``
+        (empty = the name of the club); fields left out stay.
+    :raises RegisterFeeError: 409 without ``DATA_ENCRYPTION_KEY``, 422 for an invalid IBAN
+        or a name that is too long.
+    """
+    iban = normalize_iban(str(data.get("iban") or ""))
+    if iban and not data_crypto.available(settings):
+        raise RegisterFeeError(
+            _("Bankdaten sind gesperrt: Der Schlüssel DATA_ENCRYPTION_KEY ist nicht gesetzt."),
+            409,
+            "iban",
+            api_code="data_locked",
+        )
+    if iban and (len(iban) > MAX_IBAN or not valid_iban(iban)):
+        raise RegisterFeeError(_("Die IBAN ist ungültig."), 422, "iban")
+    holder = " ".join(str(data.get("account_holder") or "").split())
+    if len(holder) > MAX_NAME:
+        raise RegisterFeeError(_("Der Name des Kontoinhabers ist zu lang."), 422, "account_holder")
+    row = db.get(RegisterSettings, account_id)
+    if row is None:
+        row = RegisterSettings(account_id=account_id)
+        db.add(row)
+    if iban:
+        row.iban_token, row.iban_hint = data_crypto.encrypt(settings, iban), iban_hint(iban)
+    elif data.get("clear_iban"):
+        row.iban_token = row.iban_hint = ""
+    if "account_holder" in data:
+        row.account_holder = holder
+    db.flush()
 
 
 def creditor_id(db: Session, account_id: uuid.UUID) -> str:

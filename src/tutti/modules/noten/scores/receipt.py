@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import QuotaMetric, ScoreSet
+from tutti.modules.noten.catalog.service import lock_score_set
+from tutti.modules.noten.scores.service import ScoreSetGoneError
 from tutti.purchase import PurchaseError, set_receipt, store_receipt
 from tutti.quotas.reconcile import refresh_storage
 from tutti.quotas.usage import ensure_room
@@ -45,17 +47,23 @@ def replace_receipt(
     :param filename: Name of the upload.
     :raises QuotaExceededError: When the storage of the account is full.
     :raises PurchaseError: When the file is empty, too large or no PDF, JPEG or PNG.
+    :raises ScoreSetGoneError: When somebody has deleted the score set in the meantime.
     """
-    ensure_room(db, settings, account_id, QuotaMetric.STORAGE)
-    store = file_store(settings)
     group_id, score_set_id = score_set.group_id, score_set.id
-    # Hold the row, so two uploads at once cannot both see the same old receipt and orphan one
-    db.refresh(score_set, with_for_update=True)
-    old_name = score_set.receipt_stored_name
+    ensure_room(db, settings, account_id, QuotaMetric.STORAGE, group_id)
+    store = file_store(settings)
+    # With a storage limit the group and the counter are locked by now, the uploads of the account
+    # queue up. Without one nothing is, and a slow file store holds up nobody else in the group
     stored = store_receipt(upload, filename, settings, receipt_prefix(group_id, score_set_id))
     new_key = receipt_key(group_id, score_set_id, stored.stored_name)
-    set_receipt(score_set, stored)
     try:
+        # Hold the row, so two uploads at once cannot both see the same old receipt and orphan
+        # one; the group comes first, as in every change of a score set (#1083)
+        if not lock_score_set(db, score_set_id):
+            raise ScoreSetGoneError
+        db.refresh(score_set)
+        old_name = score_set.receipt_stored_name
+        set_receipt(score_set, stored)
         db.commit()
     except Exception:
         db.rollback()
@@ -76,9 +84,14 @@ def remove_receipt(
     :param settings: Settings naming the file store.
     :param account_id: Account of the group.
     :param score_set: Score set of the group.
-    :raises ReceiptMissingError: When it has none.
+    :raises ReceiptMissingError: When it has none, or the score set is gone by now.
     """
-    name = score_set.receipt_stored_name
+    # The same lock as for a new receipt: read without it, the name may be the one of a file that
+    # was replaced a moment ago, and the new file would stay behind (#1085)
+    gone = not lock_score_set(db, score_set.id)
+    if not gone:
+        db.refresh(score_set)
+    name = None if gone else score_set.receipt_stored_name
     if not name:
         raise ReceiptMissingError
     set_receipt(score_set, None)
@@ -117,6 +130,7 @@ def receipt_response(request: Request, settings: Settings, score_set: ScoreSet) 
 __all__ = [
     "PurchaseError",
     "ReceiptMissingError",
+    "ScoreSetGoneError",
     "receipt_response",
     "remove_receipt",
     "replace_receipt",

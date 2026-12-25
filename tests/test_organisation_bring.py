@@ -9,12 +9,13 @@ print, project page), the rights (``organisation.helfer`` to change, members rea
 phone numbers, another group 404) and the same through the API.
 """
 
-from datetime import date, timedelta
+import uuid
+from datetime import date, time, timedelta
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
@@ -32,6 +33,7 @@ from tutti.models import (
     Role,
     ShiftDayKind,
 )
+from tutti.modules.organisation import bring
 from tutti.modules.organisation.blueprint import Assignment
 from tutti.modules.organisation.bring import (
     CategoryValues,
@@ -59,6 +61,8 @@ from tutti.modules.organisation.shifts import DayValues, create_day, delete_day
 ORG = "/g/beispiel/organisation"
 API = "/api/v1/g/beispiel/organisation"
 FEST = date(2027, 7, 3)
+# With a space, so no id or time contains it by chance
+PHONE = "0123 4567"
 
 
 @pytest.fixture
@@ -119,7 +123,7 @@ def person(db: Session, group: Group, last: str, first: str = "Mia") -> Planning
     :param first: First name.
     :return: The person.
     """
-    created = create_person(db, group, PersonValues(last_name=last, first_name=first, phone="0123"))
+    created = create_person(db, group, PersonValues(last_name=last, first_name=first, phone=PHONE))
     db.commit()
     return created
 
@@ -318,6 +322,7 @@ def test_template_without_shift_days_gets_a_day(
     db_session: Session, group: Group, project: PlanningProject, plan: Plan
 ) -> None:
     """A category whose day is missing in the new project brings an event day of its own."""
+    from tutti.modules.organisation.blueprint import Anchor
     from tutti.modules.organisation.bring import BRING_PART
 
     other = make_project(db_session, group, "Kuchenbasar", event_starts_on=FEST)
@@ -326,7 +331,7 @@ def test_template_without_shift_days_gets_a_day(
         group,
         other,
         BRING_PART.check({"categories": [{"offset": 2, "name": "Waffeln", "needed": 5}]}),
-        FEST,
+        Anchor(FEST),
         False,
     )
     db_session.commit()
@@ -357,24 +362,39 @@ def test_a_day_with_categories_is_not_deleted(
 
 
 def test_same_name_taken_meanwhile_is_a_message(
-    db_session: Session, group: Group, project: PlanningProject, plan: Plan
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A name another request saved in parallel ends as a message, not as a server error."""
-    from tutti.modules.organisation.bring import _flush_category
 
-    db_session.add(
-        PlanningBringCategory(
-            group_id=group.id,
-            project_id=project.id,
-            day_id=plan.saturday.id,
-            name="Kuchen",
-            needed=0,
-            position=5,
+    def saved_first(value: time | None, field: str) -> time | None:
+        """Saves the same category as another connection would, once the name was looked for.
+
+        :param value: The time to check.
+        :param field: Its field.
+        :return: The time.
+        """
+        db_session.connection().execute(
+            insert(PlanningBringCategory).values(
+                id=uuid.uuid4(),
+                group_id=group.id,
+                project_id=project.id,
+                day_id=plan.sunday.id,
+                name="Salate",
+                needed=0,
+                position=5,
+                change_seq=0,
+            )
         )
-    )
+        return value
+
+    monkeypatch.setattr(bring, "check_time", saved_first)
+
     with pytest.raises(PlanningError, match="schon"):
-        _flush_category(db_session)
-    db_session.rollback()
+        create_category(db_session, group, project, CategoryValues(plan.sunday.id, "Salate"))
 
 
 def test_last_year_without_anchor_keeps_days_apart(db_session: Session, group: Group) -> None:
@@ -453,7 +473,7 @@ def test_pages_of_the_list(
     assert category.status_code == 200
     assert "Käsekuchen" in category.text and "glutenfrei" in category.text
     # Whoever maintains the list sees the phone number of the card index
-    assert "0123" in category.text
+    assert PHONE in category.text
     for url in (
         base,
         f"{base}/print",
@@ -464,7 +484,7 @@ def test_pages_of_the_list(
         page = client.get(url)
         assert page.status_code == 200, url
     printed = client.get(f"{base}/print", params={"day": FEST.isoformat()})
-    assert "Mia Muster ?" in printed.text and "0123" not in printed.text
+    assert "Mia Muster ?" in printed.text and PHONE not in printed.text
     assert "data-print-base" in printed.text
     project_page = client.get(f"{ORG}/projects/{project.id}")
     assert "Mitbringliste" in project_page.text and "fehlt 30" in project_page.text
@@ -533,7 +553,7 @@ def test_members_read_names_without_phone_numbers(
     ):
         page = client.get(url)
         assert page.status_code == 200, url
-        assert "0123" not in page.text and "Zusage eintragen" not in page.text, url
+        assert PHONE not in page.text and "Zusage eintragen" not in page.text, url
     assert "Mia Muster" in client.get(f"{ORG}/bring-categories/{plan.cakes.id}").text
     assert client.get(f"{ORG}/bring-pledges/{pledge.id}/edit").status_code == 403
     for url in (
@@ -599,14 +619,14 @@ def test_api_list_and_changes(
     duplicate = client.patch(
         f"{API}/bring-categories/{plan.salads.id}", json={"name": "Kuchen"}, headers=headers
     )
-    assert duplicate.status_code == 422
+    assert duplicate.status_code == 409
 
     listing = client.get(f"{API}/projects/{project.id}/bring-list", headers=headers)
     assert listing.status_code == 200
     body = listing.json()
     assert [len(day["categories"]) for day in body["days"]] == [2, 1]
     assert body["figures"]["needed"] == 42 and body["previous_project_id"] is None
-    assert "0123" not in listing.text
+    assert PHONE not in listing.text
     single = client.get(f"{API}/bring-categories/{category_id}", headers=headers)
     assert single.json()["pledges"][0]["variety"] == "Bauernbrot"
 
@@ -665,7 +685,7 @@ def test_api_patch_refuses_null_for_required_fields(
         ("day_id", 422),
         ("name", 422),
         ("needed", 422),
-        ("position", 200),
+        ("position", 422),
     ):
         response = client.patch(
             f"{API}/bring-categories/{plan.cakes.id}", json={field: None}, headers=headers
@@ -730,7 +750,7 @@ def test_deleting_a_day_with_a_list_is_refused(
     api_member(db_session, group, Role.EDITOR)
     headers = bearer(idp.token())
     refused = client.delete(f"{API}/shift-days/{plan.saturday.id}", headers=headers)
-    assert refused.status_code == 422 and "Mitbringliste" in refused.json()["detail"]
+    assert refused.status_code == 409 and "Mitbringliste" in refused.json()["detail"]["message"]
 
     admin = join(db_session, group, "Ada Orga", Role.EDITOR)
     log_in(client, admin.user, settings)

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts about waived fees (#1225).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Erlassen am"
+msgstr "Waived on"
+
+msgid "Grund des Erlasses"
+msgstr "Reason for the waiver"
+
+msgid "Beitrag erlassen."
+msgstr "Fee waived."
+
+msgid "Der Beitrag ist erlassen. Nimm zuerst den Erlass zurück."
+msgstr "The fee is waived. Take the waiver back first."
+
+msgid "Der Beitrag ist nicht bezahlt."
+msgstr "The fee is not paid."
+
+msgid "Bitte einen Grund eintragen."
+msgstr "Please enter a reason."
+
+msgid "Der Beitrag ist nicht erlassen."
+msgstr "The fee is not waived."
+
+msgid "erlassen %(sum)s"
+msgstr "waived %(sum)s"
+
+msgid "erlassen am %(day)s"
+msgstr "waived on %(day)s"
+
+msgid "Beitrag von %(name)s erlassen"
+msgstr "Waive the fee of %(name)s"
+
+msgid "Beitrag erlassen"
+msgstr "Waive fee"
+
+msgid "Erlass von %(name)s zurücknehmen"
+msgstr "Take back the waiver of %(name)s"
+
+msgid "Erlass zurücknehmen"
+msgstr "Take back waiver"
+
+msgid "Der Verein verzichtet auf das Geld. Der Beitrag gilt als erledigt und wird nicht mehr eingezogen."
+msgstr "The club does without the money. The fee counts as settled and is no longer collected."
+
+msgid "Sichtbar für alle, die Beiträge verwalten, und in der Auskunft an das Mitglied."
+msgstr "Visible to everybody who manages fees and in the information for the member."
+
+msgid "Der Beitrag ist danach wieder offen, der Grund wird gelöscht. Eingezogen wird er erst, wenn du es in der Liste sagst."
+msgstr "The fee is open again after that, the reason is deleted. It is only collected once you say so in the list."
+
+msgid "Erlassen"
+msgstr "Waived"
+
+msgid "Beiträge dieses Laufs, die inzwischen anders bezahlt oder erlassen sind, bleiben es. Ein neuer Lauf berechnet sie nicht noch einmal."
+msgstr "Fees of this run that were paid another way or waived in the meantime stay so. A new run does not charge them again."

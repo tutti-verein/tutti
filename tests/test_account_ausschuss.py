@@ -13,6 +13,7 @@ import hashlib
 import random
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,10 +23,18 @@ import pytest
 from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.orm import Session
 
-from tests.factories import make_group, make_user
+from tests.factories import (
+    make_committee_item,
+    make_committee_meeting,
+    make_committee_section,
+    make_committee_topic,
+    make_group,
+    make_user,
+)
 from tests.test_account_inventory import import_groups, new_groups
 from tests.test_accounts import exported_archive, second_account
 from tutti.config import Settings
+from tutti.db import SETTINGS
 from tutti.filestore import file_store
 from tutti.groups.account_deletion import delete_account
 from tutti.groups.account_import import import_archive
@@ -43,11 +52,13 @@ from tutti.models import (
     CommitteeItem,
     CommitteeItemLink,
     CommitteeMeeting,
+    CommitteeMeetingVersion,
     CommitteeOffice,
     CommitteeRubricResponsible,
     CommitteeSeat,
     CommitteeSection,
     CommitteeSignature,
+    CommitteeStoredId,
     CommitteeSyncDeletion,
     CommitteeTask,
     CommitteeTaskStatus,
@@ -67,7 +78,21 @@ from tutti.models import (
 from tutti.models.base import Base
 from tutti.modules import MODULES
 from tutti.modules.ausschuss import bylaws
+from tutti.modules.ausschuss.confidentiality import (
+    lock_affected,
+    make_topic_confidential,
+    open_closed_items,
+)
+from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.documents import file_key
+from tutti.modules.ausschuss.items import delete_item
+from tutti.modules.ausschuss.meetings import (
+    close_meeting,
+    reopen_meeting,
+    start_meeting,
+    submit_for_review,
+)
+from tutti.modules.ausschuss.minutes import document_of_snapshot
 from tutti.modules.ausschuss.offices import (
     OfficeSettings,
     OfficeValues,
@@ -75,7 +100,9 @@ from tutti.modules.ausschuss.offices import (
     store_office_settings,
 )
 from tutti.modules.ausschuss.reminders import ReminderSettings, store_reminder_settings
-from tutti.modules.ausschuss.signature_checksum import signature_fields_checksum
+from tutti.modules.ausschuss.signature_checksum import is_unchanged, seal
+from tutti.modules.ausschuss.table_export import committee_tables
+from tutti.modules.ausschuss.topics import delete_topic
 from tutti.project_links.kinds import ProjectStand
 from tutti.seed.ausschuss import seed_committee
 from tutti.seed.members import seed_members
@@ -98,6 +125,9 @@ SKIPPED = {
     "snapshot_sha256",
     # Computed again on import from the new ids; checked on its own
     "fields_sha256",
+    "signer_membership_ref",
+    "signer_account_ref",
+    "device_account_ref",
     "meeting_version_id",
 }
 COMMITTEE_TABLES = sorted(
@@ -105,7 +135,8 @@ COMMITTEE_TABLES = sorted(
         mapper.class_
         for mapper in Base.registry.mappers
         if mapper.class_.__tablename__.startswith("committee_")
-        and mapper.class_ is not CommitteeSyncDeletion
+        # Records of ids, not content: gone after an import and written by it
+        and mapper.class_ not in (CommitteeSyncDeletion, CommitteeStoredId)
     ),
     key=lambda table: table.__tablename__,
 )
@@ -186,18 +217,18 @@ def build_committee(db: Session, settings: Settings) -> tuple[Account, Group]:
         .where(CommitteeSection.meeting_id == final.id)
         .order_by(CommitteeItem.id)
     ).first()
-    db.add(
-        CommitteeSignature(
-            group_id=group.id,
-            meeting_id=final.id,
-            role=SignatureRole.CHAIR,
-            membership_id=members[0][0].id,
-            kind=SignatureKind.DRAWN,
-            drawing=DRAWING,
-            snapshot_sha256=CHECKSUM,
-            signed_at=datetime(2027, 1, 5, 18, 0, tzinfo=UTC),
-        )
+    signature = CommitteeSignature(
+        group_id=group.id,
+        meeting_id=final.id,
+        role=SignatureRole.CHAIR,
+        membership_id=members[0][0].id,
+        kind=SignatureKind.DRAWN,
+        drawing=DRAWING,
+        snapshot_sha256=CHECKSUM,
+        signed_at=datetime(2027, 1, 5, 18, 0, tzinfo=UTC),
     )
+    seal(signature, members[0][0].user.display_name)
+    db.add(signature)
     db.add(
         CommitteeItemLink(
             group_id=group.id,
@@ -345,9 +376,19 @@ def test_committee_round_trips_through_export_and_import(
     imported = db_session.scalars(
         select(CommitteeSignature).where(CommitteeSignature.group_id == new.id)
     ).all()
-    assert imported and all(
-        each.fields_sha256 == signature_fields_checksum(each) for each in imported
-    )
+    assert imported and all(each.signer_name and is_unchanged(each) for each in imported)
+
+
+def previous_places(meetings: Sequence[CommitteeMeeting]) -> list[int | None]:
+    """Tells for each meeting which one of the list it follows.
+
+    The days of the demo depend on today, so no test may count on a place (#1286).
+
+    :param meetings: The meetings of a group.
+    :return: Place of the previous one, ``None`` without one.
+    """
+    places = {meeting.id: place for place, meeting in enumerate(meetings)}
+    return [places.get(meeting.previous_meeting_id) for meeting in meetings]
 
 
 def test_import_keeps_snapshots_numbers_documents_and_the_drawing(
@@ -378,11 +419,13 @@ def test_import_keeps_snapshots_numbers_documents_and_the_drawing(
     ).all()
     assert notes == []
     assert [meeting.status for meeting in new] == [meeting.status for meeting in old]
-    assert new[0].status == MeetingStatus.FINAL
     assert [meeting.snapshot for meeting in new] == [meeting.snapshot for meeting in old]
-    assert new[2].previous_meeting_id == new[1].id
+    assert previous_places(new) == previous_places(old)
+    assert any(place is not None for place in previous_places(new))
     # The taken-over meeting (#603) and the flag of its document come along
-    assert new[0].imported and not new[1].imported
+    assert [meeting.imported for meeting in new] == [meeting.imported for meeting in old]
+    (taken_over,) = [meeting for meeting in new if meeting.imported]
+    assert taken_over.status == MeetingStatus.FINAL
     assert {meeting.id for meeting in new}.isdisjoint({meeting.id for meeting in old})
     signature = db_session.scalars(
         select(CommitteeSignature).where(CommitteeSignature.group_id == new_group.id)
@@ -392,7 +435,7 @@ def test_import_keeps_snapshots_numbers_documents_and_the_drawing(
     documents = db_session.scalars(
         select(CommitteeDocument).where(CommitteeDocument.group_id == new_group.id)
     ).all()
-    document = next(row for row in documents if row.meeting_id == new[0].id and not row.url)
+    document = next(row for row in documents if row.meeting_id == taken_over.id and not row.url)
     assert file_store(settings).size(file_key(document)) is not None
     # The links of the demo meeting come along without a file (#599)
     assert any(row.url for row in documents)
@@ -601,11 +644,12 @@ def test_deleting_the_account_removes_the_committee_and_its_files(
     assert keys and all(store.size(key) is not None for key in keys)
     account.state = AccountState.DELETION
     group_id = group.id
+    db_session.add(CommitteeStoredId(group_id=group_id, stored_id=uuid.uuid4()))
     db_session.commit()
 
     delete_account(db_session, settings, account, account.name)
 
-    for table in [*COMMITTEE_TABLES, CommitteeSyncDeletion]:
+    for table in [*COMMITTEE_TABLES, CommitteeStoredId, CommitteeSyncDeletion]:
         assert not db_session.scalars(select(table).where(table.group_id == group_id)).all()
     assert all(store.size(key) is None for key in keys)
 
@@ -1377,3 +1421,278 @@ def test_a_state_an_archive_cannot_read_is_dropped_and_the_lists_still_answer(
     broken.status_snapshot = {"project_id": "nix", "checklists": [1]}
     answer = link_out(LinkView(broken, shown=True, project=None, gone=True))
     assert answer.adopted is None and answer.label == "Gelöschtes Fest"
+
+
+SECRET = "Kündigung Dirigent"
+SECRET_DECISION = "Abfindung zahlen"
+SECRET_TOPIC = "Streit im Register"
+
+
+def _group_with_reopened_minutes(db: Session) -> tuple[Account, Group]:
+    """Creates a group whose minutes were closed, opened again and closed once more (#1118).
+
+    Nothing is confidential. Both stored minutes name an item with its topic and decision, a
+    second item, and two topics that wait for a meeting.
+
+    :param db: Database session of the test, committed.
+    :return: The account and the group.
+    """
+    owner = make_user(db, "Besitzerin")
+    account = second_account(db, owner, "Stadtkapelle Beispielstadt")
+    group = make_group(db, "beispielstadt", "Stadtkapelle Beispielstadt", account)
+    group.enabled_modules = [module.key for module in MODULES]
+    meeting = make_committee_meeting(db, group, date(2026, 11, 3))
+    section = make_committee_section(db, group, meeting)
+    item = make_committee_item(db, group, section, SECRET)
+    item.topic_id = make_committee_topic(db, group, SECRET).id
+    make_committee_item(db, group, section, "Notenschrank")
+    make_committee_topic(db, group, SECRET_TOPIC)
+    make_committee_topic(db, group, "Neue Uniformen")
+    start_meeting(db, meeting)
+    create_decision(db, group, meeting, DecisionValues(text=SECRET_DECISION, item_id=item.id))
+    submit_for_review(db, meeting)
+    close_meeting(db, meeting, owner, require_signatures=False)
+    reopen_meeting(db, meeting, "Tippfehler")
+    close_meeting(db, meeting, owner, require_signatures=False)
+    db.commit()
+    return account, group
+
+
+def _moved(db: Session, settings: Settings, account: Account) -> tuple[Account, Group]:
+    """Exports an account and imports it as a new one.
+
+    :param db: Database session of the test, committed.
+    :param settings: Settings with the file store.
+    :param account: The account to export.
+    :return: The new account and its group.
+    """
+    # The import switches the accounting on, whose export reads the settings of the session
+    db.info[SETTINGS] = settings
+    archive = exported_archive(db, settings, account)
+    new_account, notes = import_archive(db, settings, archive, [make_user(db)])
+    db.commit()
+    # Books that exist already do not come a second time
+    assert [note for note in notes if "Buchhaltung" not in note] == []
+    return new_account, new_groups(db, new_account)["Stadtkapelle Beispielstadt"]
+
+
+def _flag(db: Session, group: Group, title: str) -> CommitteeTopic:
+    """Sets a topic with its items confidential, the way the services do.
+
+    :param db: Database session of the test, committed.
+    :param group: The group.
+    :param title: Title of the topic.
+    :return: The topic.
+    """
+    topic = db.scalars(
+        select(CommitteeTopic).where(
+            CommitteeTopic.group_id == group.id, CommitteeTopic.title == title
+        )
+    ).one()
+    lock_affected(db, group.id, topic_id=topic.id, item_id=None)
+    make_topic_confidential(db, topic.id)
+    db.commit()
+    return topic
+
+
+def _stored_minutes(db: Session, group: Group, can_confidential: bool = False) -> list[str]:
+    """Reads the stored minutes of a group as a reader gets them: the earlier version, then today's.
+
+    :param db: Database session of the test.
+    :param group: The group.
+    :param can_confidential: Whether the reader may read confidential items.
+    :return: Both documents as text.
+    """
+    snapshots = [
+        db.scalars(
+            select(table.snapshot).where(table.group_id == group.id, table.snapshot.is_not(None))
+        ).one()
+        for table in (CommitteeMeetingVersion, CommitteeMeeting)
+    ]
+    return [
+        repr(document_of_snapshot(db, group.id, snapshot, can_confidential))
+        for snapshot in snapshots
+    ]
+
+
+def test_imported_minutes_hide_what_was_flagged_before_the_export(
+    db_session: Session, settings: Settings
+) -> None:
+    """The flag came after closing; the new ids of the import do not bring the text back (#1118)."""
+    account, group = _group_with_reopened_minutes(db_session)
+    _flag(db_session, group, SECRET)
+    _flag(db_session, group, SECRET_TOPIC)
+
+    _account, new = _moved(db_session, settings, account)
+
+    for text in _stored_minutes(db_session, new):
+        assert SECRET not in text and SECRET_DECISION not in text and SECRET_TOPIC not in text
+        assert "Notenschrank" in text and "Neue Uniformen" in text
+    for text in _stored_minutes(db_session, new, can_confidential=True):
+        assert SECRET in text and SECRET_DECISION in text and SECRET_TOPIC in text
+
+
+def test_imported_minutes_follow_a_flag_set_after_the_import(
+    db_session: Session, settings: Settings
+) -> None:
+    """Set and taken away again in the new account, the flag reaches the imported minutes."""
+    account, _group = _group_with_reopened_minutes(db_session)
+    _account, new = _moved(db_session, settings, account)
+    assert all(SECRET in text for text in _stored_minutes(db_session, new))
+    meeting = db_session.scalars(
+        select(CommitteeMeeting).where(CommitteeMeeting.group_id == new.id)
+    ).one()
+    before = meeting.change_seq
+
+    topic = _flag(db_session, new, SECRET)
+
+    db_session.refresh(meeting)
+    assert meeting.change_seq > before
+    assert all(SECRET not in text for text in _stored_minutes(db_session, new))
+    # Only the topic opens by hand; its item in closed minutes follows, nobody could change it
+    topic.confidential = False
+    db_session.flush()
+    open_closed_items(db_session, topic.id)
+    db_session.commit()
+    assert all(SECRET in text for text in _stored_minutes(db_session, new))
+
+
+def test_topics_at_the_end_of_imported_minutes_name_the_topic_of_today(
+    db_session: Session, settings: Settings
+) -> None:
+    """They were gone after an import; now they are there and link to the imported topic."""
+    account, _group = _group_with_reopened_minutes(db_session)
+    _account, new = _moved(db_session, settings, account)
+
+    snapshot = db_session.scalars(
+        select(CommitteeMeeting.snapshot).where(CommitteeMeeting.group_id == new.id)
+    ).one()
+    document = document_of_snapshot(db_session, new.id, snapshot, False)
+
+    ids = {each["title"]: each["id"] for each in document["wanted_topics"]}
+    topics = db_session.execute(
+        select(CommitteeTopic.title, CommitteeTopic.id).where(CommitteeTopic.group_id == new.id)
+    )
+    assert len(ids) == 3
+    assert ids == {title: str(topic_id) for title, topic_id in topics}
+
+
+def test_a_deleted_confidential_item_stays_hidden_after_two_imports(
+    db_session: Session, settings: Settings
+) -> None:
+    """Nothing stands behind the id any more, and still it must not show, in no account."""
+    account, group = _group_with_reopened_minutes(db_session)
+    topic = _flag(db_session, group, SECRET)
+    meeting = db_session.scalars(
+        select(CommitteeMeeting).where(CommitteeMeeting.group_id == group.id)
+    ).one()
+    reopen_meeting(db_session, meeting, "Punkt muss weg")
+    item = db_session.scalars(select(CommitteeItem).where(CommitteeItem.topic_id == topic.id)).one()
+    # A numbered decision cannot go; without its item it is no longer confidential
+    db_session.scalars(
+        select(CommitteeDecision).where(CommitteeDecision.item_id == item.id)
+    ).one().item_id = None
+    db_session.flush()
+    delete_item(db_session, item)
+    delete_topic(db_session, topic)
+    db_session.commit()
+
+    for _round in range(2):
+        account, group = _moved(db_session, settings, account)
+        documents = [
+            repr(document_of_snapshot(db_session, group.id, snapshot, False))
+            for snapshot in db_session.scalars(
+                select(CommitteeMeetingVersion.snapshot).where(
+                    CommitteeMeetingVersion.group_id == group.id
+                )
+            )
+        ]
+        assert len(documents) == 2
+        for text in documents:
+            assert SECRET not in text
+            assert "Notenschrank" in text
+
+
+def test_a_flag_reaches_minutes_that_came_through_two_imports(
+    db_session: Session, settings: Settings
+) -> None:
+    """The minutes name the ids of the first account; the second export passes the pairs on."""
+    account, _group = _group_with_reopened_minutes(db_session)
+    account, _group = _moved(db_session, settings, account)
+    _account, new = _moved(db_session, settings, account)
+
+    _flag(db_session, new, SECRET)
+
+    assert all(SECRET not in text for text in _stored_minutes(db_session, new))
+
+
+def test_broken_pairs_of_ids_in_an_archive_are_left_out(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """A pair without a readable id or without its object is skipped, the rest arrives."""
+    account, _group = _group_with_reopened_minutes(db_session)
+
+    def change(document: dict[str, Any]) -> None:
+        """Puts broken pairs into the committee of the group."""
+        document["groups"][0]["modules"]["ausschuss"]["stored_ids"] = [
+            "nix",
+            {"id": "nix", "object": None},
+            {"id": str(uuid.uuid4()), "object": None, "confidential": True},
+            {"id": str(uuid.uuid4()), "object": "nix"},
+            {"object": {"a": 1}},
+        ]
+
+    source = _rewritten(db_session, settings, account, tmp_path, change)
+    new_account, _notes = import_archive(db_session, settings, source, [make_user(db_session)])
+    db_session.commit()
+
+    new = new_groups(db_session, new_account)["Stadtkapelle Beispielstadt"]
+    assert all(SECRET in text for text in _stored_minutes(db_session, new))
+    pairs = db_session.scalars(
+        select(CommitteeStoredId).where(CommitteeStoredId.group_id == new.id)
+    ).all()
+    # Every pair names an object of the new account
+    assert pairs and all(pair.object_id is not None for pair in pairs)
+
+
+def test_a_confidential_item_the_import_skips_stays_hidden(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """The item is broken in the archive and does not come in; the minutes still name it."""
+    account, group = _group_with_reopened_minutes(db_session)
+    _flag(db_session, group, SECRET)
+
+    def change(document: dict[str, Any]) -> None:
+        """Breaks the outcome of the confidential item."""
+        meeting = document["groups"][0]["modules"]["ausschuss"]["meetings"][0]
+        items = meeting["sections"][0]["items"]
+        next(each for each in items if each["title"] == SECRET)["outcome"] = "nix"
+
+    source = _rewritten(db_session, settings, account, tmp_path, change)
+    new_account, notes = import_archive(db_session, settings, source, [make_user(db_session)])
+    db_session.commit()
+
+    new = new_groups(db_session, new_account)["Stadtkapelle Beispielstadt"]
+    assert notes
+    titles = db_session.scalars(select(CommitteeItem.title).where(CommitteeItem.group_id == new.id))
+    assert SECRET not in set(titles)
+    for text in _stored_minutes(db_session, new):
+        assert SECRET not in text and SECRET_DECISION not in text
+        assert "Notenschrank" in text
+
+
+def test_the_module_export_hides_imported_minutes_like_the_page(
+    db_session: Session, settings: Settings
+) -> None:
+    """Without the right for confidential items the tables leave the entry out as well."""
+    account, _group = _group_with_reopened_minutes(db_session)
+    _account, new = _moved(db_session, settings, account)
+    _flag(db_session, new, SECRET)
+
+    hidden = {str(each) for each in committee_tables(db_session, new).hidden_ids}
+
+    snapshot = db_session.scalars(
+        select(CommitteeMeeting.snapshot).where(CommitteeMeeting.group_id == new.id)
+    ).one()
+    named = {each["id"]: each["title"] for each in snapshot["items"]}
+    assert [title for each, title in named.items() if each in hidden] == [SECRET]

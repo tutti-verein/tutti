@@ -20,7 +20,7 @@
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
   {{ _("Dieser Link wird nur jetzt angezeigt. Gib ihn nur der Person selbst, wer ihn hat, kann sich mit dem Eintrag verbinden. Du kannst ihn auf dem Stammblatt widerrufen.") }}
 </div>
-<form id="sheet-form" method="post" action="{{ back }}/access-link/sheet.pdf">
+<form id="sheet-form" data-nw-download method="post" action="{{ back }}/access-link/sheet.pdf">
   {% include "_csrf.html" %}
   <input type="hidden" name="token" value="{{ token }}">
 </form>

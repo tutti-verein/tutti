@@ -164,7 +164,7 @@ def test_spellings_clashing_with_names_or_standard_synonyms_are_refused(
         f"/g/alpha-gruppe/admin/instruments/{tuba.id}/synonyms", data={"synonym": text}
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 409
 
 
 def test_group_admin_deletes_only_synonyms_of_the_own_account(
@@ -256,7 +256,7 @@ def test_standard_synonym_must_not_equal_a_spelling_of_any_account(
         f"/admin/instruments/{posaune.id}/synonyms", data={"synonym": "grundton"}
     )
 
-    assert response.status_code == 400 and "Kapelle Ost" not in response.text
+    assert response.status_code == 409 and "Kapelle Ost" not in response.text
     assert aliases(db_session, alpha.id, "Posaune").count("grundton") == 0
 
 
@@ -271,7 +271,7 @@ def test_instrument_names_must_not_equal_a_synonym(
     added = client.post("/admin/instruments", data={"name": "grundton"})
     renamed = client.post(f"/admin/instruments/{tuba.id}/rename", data={"name": "Grundton"})
 
-    assert added.status_code == renamed.status_code == 400
+    assert added.status_code == renamed.status_code == 409
 
 
 def test_learning_survives_a_spelling_added_in_parallel(
@@ -303,13 +303,13 @@ def test_learning_survives_a_spelling_added_in_parallel(
 def test_instrument_names_with_a_tuning_are_refused(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """ "Klarinette in B" is no instrument: the tuning belongs to the part, answer 400."""
+    """ "Klarinette in B" is no instrument: the tuning belongs to the part, answer 422."""
     group = make_group(db_session, "eins")
     group_editor(client, settings, db_session, group)
 
     added = client.post("/g/eins/admin/instruments", data={"name": "Fagott in C"})
 
-    assert added.status_code == 400
+    assert added.status_code == 422
     assert "Stimmung" in added.text and "Fagott" in added.text
     assert db_session.scalar(select(Instrument).where(Instrument.name == "Fagott in C")) is None
 
@@ -325,7 +325,7 @@ def test_app_admin_cannot_add_or_rename_to_a_tuned_name(
     added = client.post("/admin/instruments", data={"name": "Klarinette in Es"})
     renamed = client.post(f"/admin/instruments/{tuba.id}/rename", data={"name": "Tuba in B"})
 
-    assert added.status_code == renamed.status_code == 400
+    assert added.status_code == renamed.status_code == 422
     assert (
         db_session.scalar(select(Instrument).where(Instrument.name == "Klarinette in Es")) is None
     )

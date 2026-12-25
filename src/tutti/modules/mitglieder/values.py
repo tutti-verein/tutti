@@ -18,7 +18,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from tutti.access import GroupContext
+from tutti.access import GroupContext, refuse_assistant
+from tutti.groups.account_lock import stay_in_account
 from tutti.i18n import _
 from tutti.models import (
     Group,
@@ -30,13 +31,18 @@ from tutti.models import (
     RegisterRelation,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
     ValueKind,
 )
 from tutti.modules.mitglieder.access import can_link_role
-from tutti.modules.mitglieder.membership_sync import sync_value_people
+from tutti.modules.mitglieder.membership_sync import (
+    lock_groups_of_value,
+    sync_value_people,
+)
+from tutti.modules.mitglieder.register import MAX_VALUE_NAME, default_meaning, repeated_place
 
 # Length of ``RegisterValue.name``
-MAX_NAME = 120
+MAX_NAME = MAX_VALUE_NAME
 # The period tables that point at a value, by the kind they hold; relations are counted apart
 PERIOD_MODELS = {
     ValueKind.STATUS: RegisterStatusPeriod,
@@ -48,15 +54,22 @@ PERIOD_MODELS = {
 class RegisterValueError(ValueError):
     """A change of a value list that is refused; the message is meant for the user."""
 
-    def __init__(self, message: str, status: int) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown value, group or role), ``409`` (name taken, value in use)
             or ``422`` (wrong input).
+        :param field: Field of the request the message belongs to, the web form calls it the same;
+            ``None`` when it is about none.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
+        self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -76,10 +89,12 @@ def clean_name(name: str) -> str:
     """
     cleaned = name.strip()
     if not cleaned:
-        raise RegisterValueError(_("Der Name darf nicht leer sein."), 422)
+        raise RegisterValueError(_("Der Name darf nicht leer sein."), 422, "name")
     if len(cleaned) > MAX_NAME:
         raise RegisterValueError(
-            _("Der Name darf höchstens %(max)d Zeichen lang sein.") % {"max": MAX_NAME}, 422
+            _("Der Name darf höchstens %(max)d Zeichen lang sein.") % {"max": MAX_NAME},
+            422,
+            "name",
         )
     return cleaned
 
@@ -166,6 +181,7 @@ def flush_checked(db: Session) -> None:
         raise RegisterValueError(
             _("Die Liste hat sich gerade geändert (Name vergeben oder Eintrag in Benutzung)."),
             409,
+            api_code="version_conflict",
         ) from error
 
 
@@ -208,7 +224,22 @@ def _check_name_free(
     if exclude_id is not None:
         query = query.where(RegisterValue.id != exclude_id)
     if db.scalar(query.limit(1)) is not None:
-        raise RegisterValueError(_("Diesen Namen gibt es in der Liste schon."), 409)
+        raise RegisterValueError(
+            _("Diesen Namen gibt es in der Liste schon."), 409, "name", api_code="already_exists"
+        )
+
+
+def _in_account(db: Session, group_id: uuid.UUID, account_id: uuid.UUID) -> bool:
+    """Tells whether a group belongs to an account; asks the database, not the session.
+
+    The session may know the group from before a move (#1226).
+
+    :param db: Database session.
+    :param group_id: The group.
+    :param account_id: The account.
+    :return: ``False`` also for an unknown group.
+    """
+    return db.scalar(select(Group.account_id).where(Group.id == group_id)) == account_id
 
 
 def _check_links(
@@ -222,6 +253,8 @@ def _check_links(
 ) -> None:
     """Checks the group and the role a value points at.
 
+    The group stays in its account from here on, so the answer holds until the commit (#1226).
+
     :param db: Database session.
     :param account_id: The club.
     :param kind: The list of the value.
@@ -234,18 +267,22 @@ def _check_links(
         other than function, 404 for a group or role of another account, 403 for a role of a
         group in which the user lacks ``gruppe.rollen``.
     """
+    if group_id is not None or role_id is not None:
+        stay_in_account(db, account_id)
     if group_id is not None:
         if kind != ValueKind.AREA:
-            raise RegisterValueError(_("Nur ein Bereich kann auf eine Gruppe zeigen."), 422)
-        group = db.get(Group, group_id)
-        if group is None or group.account_id != account_id:
+            raise RegisterValueError(
+                _("Nur ein Bereich kann auf eine Gruppe zeigen."), 422, "group_id"
+            )
+        if not _in_account(db, group_id, account_id):
             raise RegisterValueError("", 404)
     if role_id is not None:
         if kind != ValueKind.FUNCTION:
-            raise RegisterValueError(_("Nur eine Funktion kann auf eine Rolle zeigen."), 422)
+            raise RegisterValueError(
+                _("Nur eine Funktion kann auf eine Rolle zeigen."), 422, "role_id"
+            )
         role = db.get(GroupRole, role_id)
-        owner = db.get(Group, role.group_id) if role is not None else None
-        if owner is None or owner.account_id != account_id:
+        if role is None or not _in_account(db, role.group_id, account_id):
             raise RegisterValueError("", 404)
         if ctx is not None and role_id != current_role_id and not can_link_role(db, ctx, role):
             raise RegisterValueError(
@@ -254,7 +291,20 @@ def _check_links(
                     "das Recht, Rollen und Rechte zu verwalten."
                 ),
                 403,
+                "role_id",
             )
+
+
+def _refuse_assistant_role(ctx: GroupContext | None) -> None:
+    """Keeps an assistant from linking or cutting the role of a function (#1048).
+
+    Everybody who holds the function would get or lose the role with it.
+
+    :param ctx: Group context of the request, ``None`` outside of one (seeds).
+    :raises HTTPException: 403 for a call through the MCP server.
+    """
+    if ctx is not None:
+        refuse_assistant(ctx, _("Das Ändern der Rolle einer Funktion"))
 
 
 def _relation_fields(
@@ -275,13 +325,49 @@ def _relation_fields(
             raise RegisterValueError(
                 _("Nur eine Beziehungsart hat einen Gegennamen und die Erziehungsberechtigung."),
                 422,
+                "reverse_name" if reverse else "guardian",
             )
         return "", False
     if len(reverse) > MAX_NAME:
         raise RegisterValueError(
-            _("Der Name darf höchstens %(max)d Zeichen lang sein.") % {"max": MAX_NAME}, 422
+            _("Der Name darf höchstens %(max)d Zeichen lang sein.") % {"max": MAX_NAME},
+            422,
+            "reverse_name",
         )
     return reverse, bool(guardian)
+
+
+def _association_name(kind: ValueKind, name: str | None) -> str:
+    """Checks the name an association uses for a function (#722).
+
+    :param kind: The list of the value.
+    :param name: Name as entered, ``None`` or empty when the association uses the same one.
+    :return: The trimmed name.
+    :raises RegisterValueError: 422 for a text that is too long, or on a value of another list.
+    """
+    cleaned = (name or "").strip()
+    if cleaned and kind != ValueKind.FUNCTION:
+        raise RegisterValueError(
+            _("Nur eine Funktion hat eine Verbandsbezeichnung."), 422, "association_name"
+        )
+    if len(cleaned) > MAX_NAME:
+        raise RegisterValueError(
+            _("Der Name darf höchstens %(max)d Zeichen lang sein.") % {"max": MAX_NAME},
+            422,
+            "association_name",
+        )
+    return cleaned
+
+
+def _check_meaning(kind: ValueKind, meaning: StatusMeaning | None) -> None:
+    """Keeps a meaning off everything but a status.
+
+    :param kind: The list of the value.
+    :param meaning: The meaning, ``None`` for none.
+    :raises RegisterValueError: 422 for a meaning on another list.
+    """
+    if meaning is not None and kind != ValueKind.STATUS:
+        raise RegisterValueError(_("Nur ein Status hat eine Bedeutung."), 422, "meaning")
 
 
 def create_value(
@@ -294,6 +380,9 @@ def create_value(
     role_id: uuid.UUID | None = None,
     reverse_name: str | None = None,
     guardian: bool = False,
+    meaning: StatusMeaning | None = None,
+    association_name: str | None = None,
+    by_name: bool = True,
     ctx: GroupContext | None = None,
 ) -> RegisterValue:
     """Adds a value at the end of its list.
@@ -307,14 +396,23 @@ def create_value(
     :param reverse_name: The name seen from the other side, only for ``relation``; empty when both
         sides carry the same name.
     :param guardian: Whether person A of the relation is guardian of B, only for ``relation``.
+    :param meaning: What a status means (#1066).
+    :param association_name: What the association calls a function, only for ``function`` (#722).
+    :param by_name: Whether a status without a meaning takes the one its name stands for, when it
+        is one Tutti starts with ("Ausgetreten"); ``False`` when somebody chose no meaning.
     :param ctx: Group context of the request, for the right to link the role.
     :return: The new value.
     :raises RegisterValueError: 409 for a name in use, 422 for a bad name or link, 404 for a group
         or role of another account, 403 for a role the user may not link.
+    :raises HTTPException: 403 for a role changed by an assistant.
     """
     cleaned = clean_name(name)
     _check_links(db, account_id, kind, group_id, role_id, ctx)
+    if role_id is not None:
+        _refuse_assistant_role(ctx)
     reverse = _relation_fields(kind, reverse_name, guardian)
+    _check_meaning(kind, meaning)
+    official = _association_name(kind, association_name)
     _check_name_free(db, account_id, kind, cleaned)
     last = db.scalar(
         select(func.max(RegisterValue.position)).where(
@@ -325,9 +423,11 @@ def create_value(
         account_id=account_id,
         kind=kind,
         name=cleaned,
+        meaning=default_meaning(kind, cleaned) if meaning is None and by_name else meaning,
         position=0 if last is None else last + 1,
         group_id=group_id,
         role_id=role_id,
+        association_name=official,
         reverse_name=reverse[0],
         guardian=reverse[1],
     )
@@ -342,21 +442,36 @@ def update_value(
     changes: dict[str, Any],
     ctx: GroupContext | None = None,
 ) -> RegisterValue:
-    """Changes a value: name, archived flag, group or role link, relation fields.
+    """Changes a value: name, archived flag, meaning, group or role link, relation fields.
 
     Only the keys of ``changes`` are touched, so ``group_id: None`` removes a link while a key left
-    out keeps it. Periods point at the id, so a new name shows everywhere at once.
+    out keeps it. Periods point at the id, so a new name shows everywhere at once. A new meaning
+    counts from now on for figures, honours and retention; it does not end what runs beside the
+    status, only entering a leaving does (#1066).
 
     :param db: Database session; flushed, not committed.
     :param value: The value to change.
     :param changes: Any of ``name``, ``archived``, ``group_id``, ``role_id``, ``reverse_name``,
-        ``guardian`` (the last two only for a relation kind).
+        ``guardian`` (the last two only for a relation kind), ``meaning`` (only for a status),
+        ``association_name`` (only for a function).
     :param ctx: Group context of the request, for the right to link a role. Setting or changing
         the role needs ``gruppe.rollen`` in its group, removing it does not.
     :return: The value.
     :raises RegisterValueError: 409 for a name in use, 422 for a bad name or link, 404 for a group
         or role of another account, 403 for a role the user may not link.
+    :raises HTTPException: 403 for a role changed by an assistant.
     """
+    held: set[uuid.UUID] = set()
+    moved = {
+        key: changes[key]
+        for key in ("group_id", "role_id")
+        if key in changes and changes[key] != getattr(value, key)
+    }
+    if moved:
+        # Before the value itself, whoever holds it gets another membership or role (#1213)
+        held = lock_groups_of_value(db, value, **moved)
+        if held:
+            db.expire(value)
     if "name" in changes:
         cleaned = clean_name(changes["name"] or "")
         _check_name_free(db, value.account_id, value.kind, cleaned, exclude_id=value.id)
@@ -370,23 +485,30 @@ def update_value(
         ctx,
         value.role_id,
     )
+    role_changed = "role_id" in changes and changes["role_id"] != value.role_id
+    if role_changed:
+        _refuse_assistant_role(ctx)
     if "reverse_name" in changes or "guardian" in changes:
         value.reverse_name, value.guardian = _relation_fields(
             value.kind,
             changes.get("reverse_name", value.reverse_name),
             changes.get("guardian", value.guardian),
         )
+    if "meaning" in changes:
+        _check_meaning(value.kind, changes["meaning"])
+        value.meaning = changes["meaning"]
+    if "association_name" in changes:
+        value.association_name = _association_name(value.kind, changes["association_name"])
     if "group_id" in changes:
         value.group_id = changes["group_id"]
-    role_changed = "role_id" in changes and changes["role_id"] != value.role_id
     if "role_id" in changes:
         value.role_id = changes["role_id"]
     if changes.get("archived") is not None:
         value.archived = changes["archived"]
     flush_checked(db)
-    if role_changed:
-        # Whoever holds the function gets the new role and loses the old one (#714)
-        sync_value_people(db, value)
+    if moved:
+        # Whoever holds the area or function belongs to the new group or has the new role now
+        sync_value_people(db, value, held=held)
     return value
 
 
@@ -405,8 +527,10 @@ def reorder_values(
     :raises RegisterValueError: 422 for an id named twice, 404 for an id that is no value of this
         list of the account.
     """
-    if len(set(ids)) != len(ids):
-        raise RegisterValueError(_("Ein Eintrag steht mehrfach in der Reihenfolge."), 422)
+    if (place := repeated_place(ids)) is not None:
+        raise RegisterValueError(
+            _("Ein Eintrag steht mehrfach in der Reihenfolge."), 422, f"ids.{place}"
+        )
     values = list(
         db.scalars(
             select(RegisterValue)
@@ -441,6 +565,7 @@ def delete_value(db: Session, value: RegisterValue) -> None:
             )
             % {"name": value.name, "count": used},
             409,
+            api_code="in_use",
         )
     db.delete(value)
     flush_checked(db)

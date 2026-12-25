@@ -1,0 +1,55 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Modules that run in one group of the account only, with their leading group and the modal that
+   moves one to another group (#691). Used by the page of the account and by the app administration.
+   Receives ``account``, ``groups``, ``leading`` (pairs of module and group) and, in the
+   administration, ``from_admin``. #}
+{% if leading %}
+<h2 class="nw-section">{{ _("Module für den ganzen Verein") }}</h2>
+<p class="nw-muted">{{ _("Diese Module gehören dem ganzen Verein und laufen in genau einer Gruppe. Deren Rollen entscheiden, wer sie sieht.") }}</p>
+<ul class="nw-list">
+  {% for module, leader in leading %}
+  {% set others = groups | rejectattr("id", "equalto", leader.id if leader else None) | list %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <strong>{{ module.label }}</strong>
+      <small>{% if leader %}{{ leader.name }}{% if module.key not in leader.enabled_modules %} · {{ _("ausgeschaltet") }}{% endif %}{% else %}{{ _("Noch in keiner Gruppe eingeschaltet") }}{% endif %}</small>
+    </span>
+    {% if others and account.state.value == "active" %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#leading-{{ module.key }}-modal">{{ _("Gruppe ändern…") if leader else _("Gruppe wählen…") }}</button>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% for module, leader in leading %}
+{% set others = groups | rejectattr("id", "equalto", leader.id if leader else None) | list %}
+{% if others and account.state.value == "active" %}
+<div class="modal fade" id="leading-{{ module.key }}-modal" tabindex="-1" aria-labelledby="leading-{{ module.key }}-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="/accounts/{{ account.id }}/modules/{{ module.key }}/group">
+      {% include "_csrf.html" %}
+      {% if from_admin %}<input type="hidden" name="from_admin" value="1">{% endif %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="leading-{{ module.key }}-title">{{ _("Gruppe für „%(module)s“", module=module.label) }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body nw-form align-content-start">
+        <div>
+          <label class="form-label" for="leading-{{ module.key }}-group">{{ _("Neue Gruppe") }}</label>
+          <select class="form-select" id="leading-{{ module.key }}-group" name="group" required>
+            {% for group in others %}<option value="{{ group.slug }}">{{ group.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% if leader %}
+        <div class="alert alert-warning mb-0" role="note">{{ _("In %(group)s wird das Modul ausgeschaltet, alle Daten bleiben erhalten. Zugriff haben danach nur noch Mitglieder der neuen Gruppe mit einer passenden Rolle.", group=leader.name) }}</div>
+        {% endif %}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-primary">{{ _("Gruppe ändern") if leader else _("Gruppe wählen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% endif %}

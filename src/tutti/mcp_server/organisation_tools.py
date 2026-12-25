@@ -28,6 +28,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
+from tutti.api.models import ListPlace
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import People, fold, member_person, person_fields
 from tutti.models import ProjectKind, TaskPriority, TaskStatus
 from tutti.modules.organisation.service import (
@@ -382,7 +384,9 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         event days, progress of the tasks and the next milestone. Current ones come first, by
         their next day."""
         params = {"q": query, "kind": ProjectKind(kind) if kind else None, "show": show}
-        projects = await call(ctx, group, "GET", f"{BASE}/projects", params)
+        projects = await read_all(
+            lambda page: call(ctx, group, "GET", f"{BASE}/projects", page), params
+        )
         return {"count": len(projects), "projects": projects}
 
     @server.tool(annotations=READ)
@@ -417,7 +421,7 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         """List the tasks still to do (open or in progress) of all projects that are not over,
         the next due first, with project, person, due day and whether they are overdue. Answers
         questions like "Who has overdue tasks?" or "What does Anna still have to do?"."""
-        tasks = await call(ctx, group, "GET", f"{BASE}/tasks")
+        tasks = await read_all(lambda page: call(ctx, group, "GET", f"{BASE}/tasks", page))
         found = filter_open_tasks(tasks, assignee, project, overdue)
         return {"count": len(found), "tasks": found}
 
@@ -517,7 +521,7 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
                 continue
             payload = TaskInput.model_validate(
                 {**body, "package_id": package_ids[fold(package_name)] if package_name else None}
-            ).model_dump(mode="json")
+            ).model_dump(mode="json", by_alias=True)
             try:
                 task = await call(ctx, group, "POST", f"{base}/tasks", body=payload)
             except ToolError as error:
@@ -583,7 +587,9 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         result = None
         if patch:
             try:
-                body = TaskPatch.model_validate(patch).model_dump(mode="json", exclude_unset=True)
+                body = TaskPatch.model_validate(patch).model_dump(
+                    mode="json", by_alias=True, exclude_unset=True
+                )
             except ValidationError as error:
                 raise ToolError(f"Ungültige Angaben: {error}") from error
             if set(body) == {"status"} and body["status"] == TaskStatus.DONE.value:
@@ -765,7 +771,7 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         assignee: AssigneeArg = None,
         assignee_membership_id: AssigneeIdArg = None,
         position: Annotated[
-            int | None, Field(ge=0, description="New place in the list, 0 is the first")
+            ListPlace | None, Field(ge=0, description="New place in the list, 0 is the first")
         ] = None,
     ) -> Any:
         """Change one checklist item directly: title, time, responsible person or its place in

@@ -3,7 +3,7 @@
 
 A deleted score set or setlist leaves a row here with the change number of its deletion, so an
 app that asks for the changes since its last sync learns that it is gone. Records expire after
-``CHANGES_RETENTION`` (see ``tutti.modules.noten.sync``); a cursor older than the newest
+``tutti.change_sync.CHANGES_RETENTION``; a cursor older than the newest
 expired record is refused and the app syncs in full.
 """
 

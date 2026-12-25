@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from tutti.background import BackgroundWorker, beat
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
@@ -596,6 +597,7 @@ class _Reporter:
         :param done: Files written so far.
         :param total: Files in all.
         """
+        beat()
         now = time.monotonic()
         if now - self.last < REPORT_INTERVAL and done < total:
             return
@@ -725,62 +727,31 @@ def purge_old_exports(db: Session, settings: Settings, now: datetime | None = No
     return len(old)
 
 
-class ExportWorker:
-    """Runs ``run_one`` in a loop on a daemon thread until stopped."""
+class ExportWorker(BackgroundWorker):
+    """Runs ``run_one`` as long as there are builds, then waits for the poll interval."""
 
-    def __init__(
-        self,
-        factory: sessionmaker[Session],
-        settings: Settings,
-        on_round: Callable[[], None] | None = None,
-    ) -> None:
+    name = "export-worker"
+
+    def __init__(self, factory: sessionmaker[Session], settings: Settings) -> None:
         """Prepares the worker; ``start`` begins the loop.
 
-        :param factory: Session factory of the app.
+        :param factory: Session factory of the process.
         :param settings: Settings with the poll interval (``IMPORT_POLL_SECONDS``).
-        :param on_round: Called after every round, the worker process keeps its heartbeat with it.
         """
+        super().__init__()
         self.factory = factory
         self.settings = settings
-        self.on_round = on_round
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="export-worker", daemon=True)
 
-    def start(self) -> None:
-        """Starts the thread."""
-        self._thread.start()
+    def pause_seconds(self) -> float:
+        """Waits ``IMPORT_POLL_SECONDS`` when the queue is empty.
 
-    def stop(self) -> None:
-        """Asks the loop to end and lets the job in progress finish.
-
-        Waits at most ``IMPORT_STOP_TIMEOUT_SECONDS`` like the import worker (#371). A build still
-        running then ends with the process; the queue restarts it after ``STALE_AFTER``.
+        :return: Seconds.
         """
-        self.request_stop()
-        self.wait(self.settings.import_stop_timeout_seconds)
+        return self.settings.import_poll_seconds
 
-    def request_stop(self) -> None:
-        """Lets the loop take no further job; the job in progress runs on."""
-        self._stop.set()
+    def run_round(self) -> bool:
+        """Builds one download.
 
-    def wait(self, timeout: float) -> bool:
-        """Waits for the loop to end, so ``stop_workers`` can stop it with the import threads.
-
-        :param timeout: Seconds to wait at most, a negative value does not wait.
-        :return: True when the loop has ended, False when a job is still running.
+        :return: ``True`` when there was one.
         """
-        self._thread.join(timeout=max(timeout, 0))
-        return not self._thread.is_alive()
-
-    def _loop(self) -> None:
-        """Builds jobs as long as there are any, then waits for the poll interval."""
-        while not self._stop.is_set():
-            try:
-                worked = run_one(self.factory, self.settings)
-            except Exception:  # noqa: BLE001 - a database hiccup must not kill the thread
-                logger.exception("Export worker could not reach the queue")
-                worked = False
-            if self.on_round:
-                self.on_round()
-            if not worked:
-                self._stop.wait(self.settings.import_poll_seconds)
+        return run_one(self.factory, self.settings)

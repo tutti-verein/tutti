@@ -9,16 +9,20 @@ The calendar itself is fetched without token from the link (``routes.calendar_fe
 """
 
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiUser
+from tutti.api.errors import refused_field
+from tutti.api.models import RequestModel, ResponseModel, Shown
 from tutti.calendar_feed.kinds import CalendarKind
 from tutti.calendar_feed.routes import require_enabled
 from tutti.calendar_feed.service import (
     CalendarKindError,
+    all_kinds,
     choose_kinds,
     delete_feed,
     feed_of,
@@ -30,12 +34,13 @@ from tutti.calendar_feed.service import (
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.i18n import _
+from tutti.input_limits import MAX_ENTRIES
 from tutti.models import CalendarFeed, User
 
 router = APIRouter(prefix="/api/v1/me/calendar", tags=["calendar"])
 
 
-class CalendarKindInfo(BaseModel):
+class CalendarKindInfo(ResponseModel):
     """One kind of entries the user can choose."""
 
     key: str = Field(description="Key of the kind, e.g. organisation.tasks")
@@ -43,7 +48,7 @@ class CalendarKindInfo(BaseModel):
     selected: bool = Field(description="Whether the feed shows it")
 
 
-class CalendarInfo(BaseModel):
+class CalendarInfo(ResponseModel):
     """State of the user's calendar subscription; never the link itself."""
 
     exists: bool = Field(description="Whether the user has a link")
@@ -61,18 +66,25 @@ class CalendarLink(CalendarInfo):
     webcal_url: str = Field(description="The same address as webcal://, opens the calendar app")
 
 
-class CalendarKindsInput(BaseModel):
+KindKeys = Annotated[
+    list[Annotated[str, Shown(one_of=lambda: [kind.key for kind in all_kinds()])]],
+    Shown(max_items=MAX_ENTRIES),
+]
+
+
+class CalendarKindsInput(RequestModel):
     """A choice of kinds."""
 
-    kinds: list[str] = Field(description="Keys of the chosen kinds, empty for none")
+    kinds: KindKeys = Field(description="Keys of the chosen kinds, empty for none")
 
 
-class CalendarLinkInput(BaseModel):
+class CalendarLinkInput(RequestModel):
     """Optional choice when making the link."""
 
-    kinds: list[str] | None = Field(
+    kinds: KindKeys | None = Field(
         default=None,
-        description="Keys of the kinds; left out: keep the choice, or tasks only for a new link",
+        description="Keys of the kinds; left out: keep the choice, or the default "
+        "kinds for a new link (own tasks, general meetings)",
     )
 
 
@@ -142,9 +154,7 @@ def create_calendar_link(
         feed, token = make_feed(db, user, offered, body.kinds if body else None)
     except CalendarKindError as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diese Auswahl gibt es nicht.")
-        ) from error
+        raise refused_field(error.field, _("Diese Auswahl gibt es nicht.")) from error
     db.commit()
     url = feed_url(request.app.state.settings, token)
     info = _info(feed, offered)
@@ -173,9 +183,7 @@ def set_calendar_kinds(
         choose_kinds(db, feed, offered, body.kinds)
     except CalendarKindError as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diese Auswahl gibt es nicht.")
-        ) from error
+        raise refused_field(error.field, _("Diese Auswahl gibt es nicht.")) from error
     db.commit()
     return _info(feed, offered)
 

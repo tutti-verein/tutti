@@ -313,6 +313,49 @@ def test_an_awarded_step_is_not_due_and_a_higher_one_hides_the_lower(env: Env) -
     assert association_due(env, 2015) == []
 
 
+@pytest.mark.parametrize("year", [1899, 2201])
+def test_the_year_of_an_awarded_honour_has_limits_too(env: Env, year: int) -> None:
+    """A year out of range was stored as it came when the honour was awarded already (#1233)."""
+    bronze = catalogue(env)["Verbandsehrennadel Bronze"]
+    anna = env.person("1", "Anna", "Treu")
+
+    answer = env.client.post(
+        f"{PEOPLE}/{anna.id}/honours",
+        json={
+            "honour_id": str(bronze.id),
+            "state": "awarded",
+            "awarded_on": "2011-05-01",
+            "year": year,
+        },
+        headers=env.headers,
+    )
+
+    assert answer.status_code == 422
+    assert [error["field"] for error in answer.json()["detail"]["errors"]] == ["year"]
+
+
+@pytest.mark.parametrize(("state", "status"), [("planned", 422), ("awarded", 201)])
+def test_only_an_award_lends_its_old_year(env: Env, state: str, status: int) -> None:
+    """The year of an award of 1850 is fine, a ceremony planned for 1850 is a mistake (#1233)."""
+    bronze = catalogue(env)["Verbandsehrennadel Bronze"]
+    anna = env.person("1", "Anna", "Treu")
+
+    answer = env.client.post(
+        f"{PEOPLE}/{anna.id}/honours",
+        json={
+            "honour_id": str(bronze.id),
+            "state": state,
+            "awarded_on": "1850-05-01",
+            "year": 1850,
+        },
+        headers=env.headers,
+    )
+
+    assert answer.status_code == status, answer.text
+    if status == 422:
+        assert [error["field"] for error in answer.json()["detail"]["errors"]] == ["year"]
+
+
 def test_a_planned_honour_is_not_due_but_listed_as_planned(env: Env) -> None:
     """Planning moves a pair from ``due`` to ``planned``; planning for one year hides it in all."""
     names = catalogue(env)
@@ -358,7 +401,7 @@ def test_planning_checks_all_pairs_first_and_changes_nothing_on_a_refusal(env: E
         f"{DUE}/plan", json={"year": 2015, "items": items}, headers=env.headers
     )
 
-    assert refused.status_code == 409 and "Anna Treu" in refused.json()["detail"]
+    assert refused.status_code == 409 and "Anna Treu" in refused.json()["detail"]["message"]
     assert env.db.scalars(select(RegisterPersonHonour)).all() == []
     twice = env.client.post(
         f"{DUE}/plan", json={"year": 2015, "items": items[:1] * 2}, headers=env.headers
@@ -462,7 +505,9 @@ def test_honours_of_a_person_are_entered_changed_and_removed(env: Env) -> None:
 
     assert env.client.delete(f"{path}/{entry['id']}", headers=env.headers).status_code == 204
     assert env.client.get(path, headers=env.headers).json() == []
-    events = env.db.scalars(select(ObjectEvent).where(ObjectEvent.object_id == anna.id)).all()
+    events = env.db.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == anna.id).order_by(ObjectEvent.seq)
+    ).all()
     texts = [e.data["honours"] for e in events if "honours" in e.data]
     assert texts[0][0] is None and bronze.name in texts[0][1]
     assert texts[-1][1] is None
@@ -641,7 +686,8 @@ def test_the_csv_shows_the_birth_date_only_with_the_consent(env: Env) -> None:
     bronze = names["Verbandsehrennadel Bronze"].name
     anna = env.person("1", "Anna", "Treu", birth_date=date(1970, 3, 4))
     berta = env.person("2", "Berta", "Still", birth_date=date(1971, 5, 6))
-    for person in (anna, berta):
+    sum_up = env.person("3", "=SUMME(A1)", "Treu")
+    for person in (anna, berta, sum_up):
         status(env, person, "Aktiv", date(2000, 1, 1), None)
     env.db.add(
         RegisterConsent(
@@ -660,6 +706,8 @@ def test_the_csv_shows_the_birth_date_only_with_the_consent(env: Env) -> None:
     by_name = {row[1]: row for row in rows[1:] if row[3] == bronze}
     assert by_name["Anna Treu"][2] == "04.03.1970"
     assert by_name["Berta Still"][2] == ""
+    # A spreadsheet would run the name as a formula (#1068)
+    assert "'=SUMME(A1) Treu" in by_name
     assert by_name["Anna Treu"][5] == "13,0" and by_name["Anna Treu"][6] == "01.01.2000"
 
 
@@ -721,7 +769,7 @@ def test_full_years_count_calendar_years(env: Env) -> None:
     assert due_names(env, 2031, silver) == []
     assert due_names(env, 2032, silver) == ["Berta Kalender"]
     anna_2026 = next(d for d in due(env, 2026)["due"] if d["person_name"] == "Anna Kalender")
-    assert anna_2026["years"] == 10 and anna_2026["years_exact"] == 10.0
+    assert anna_2026["years"] == 10 and anna_2026["years_exact"] == "10.0"
 
 
 def test_the_shown_years_never_reach_a_year_too_early(env: Env) -> None:

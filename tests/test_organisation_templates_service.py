@@ -7,14 +7,17 @@ JSON document of export and import, against the migrated test database.
 """
 
 import json
+import uuid
 from dataclasses import replace
 from datetime import date, time, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Connection, select
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_user
+from tests.factories import add_member, make_group, make_project, make_user
+from tests.helpers import count_queries
+from tutti.date_limits import any_day, last_day
 from tutti.models import (
     Group,
     Membership,
@@ -23,6 +26,8 @@ from tutti.models import (
     PlanningContactLink,
     PlanningMilestone,
     PlanningProject,
+    PlanningReservation,
+    PlanningShiftDay,
     PlanningTask,
     PlanningTemplateTask,
     ProjectKind,
@@ -35,11 +40,14 @@ from tutti.modules.organisation.blueprint import (
     Blueprint,
     ChecklistPlan,
     ItemPlan,
+    MilestonePlan,
+    PackagePlan,
     TaskPlan,
     check_blueprint,
     describe_offset,
     read_project,
     read_template,
+    write_project,
 )
 from tutti.modules.organisation.blueprint_doc import MAX_FILE_BYTES, read_file, write_file
 from tutti.modules.organisation.checklists import (
@@ -61,6 +69,7 @@ from tutti.modules.organisation.plan_templates import (
     project_from_template,
     save_as_template,
     shift_project,
+    shift_project_to,
     suggest_lead,
     suggest_people,
     template_in_group,
@@ -337,6 +346,132 @@ def test_copy_project_keeps_people_and_contacts(
     )
 
 
+def chain_plan(size: int) -> Blueprint:
+    """Builds the plan of a festival whose tasks each wait for the two before.
+
+    :param size: Number of packages, tasks, milestones and items.
+    :return: The plan.
+    """
+    keys = [str(n) for n in range(size)]
+    return Blueprint(
+        name="Fest",
+        event_days=1,
+        packages=[PackagePlan(key=f"p{key}", name=f"Paket {key}", role="Technik") for key in keys],
+        tasks=[
+            TaskPlan(
+                key=f"t{n}",
+                title=f"Aufgabe {n}",
+                package=f"p{n}",
+                role="Aufbau" if n % 2 else None,
+                due=n,
+                depends_on=[f"t{m}" for m in (n - 1, n - 2) if m >= 0],
+            )
+            for n in range(size)
+        ],
+        milestones=[
+            MilestonePlan(key=f"m{n}", name=f"Stein {n}", due=n, depends_on=[f"t{n}"])
+            for n in range(size)
+        ],
+        checklists=[
+            ChecklistPlan(
+                key="c",
+                name="Ablauf",
+                items=[
+                    ItemPlan(title="Runde", at_time=time(20 - n % 5), role=f"R{n}")
+                    for n in range(size)
+                ],
+            )
+        ],
+    )
+
+
+def test_a_big_project_is_written_at_once(
+    db_session: Session, db_connection: Connection, group: Group
+) -> None:
+    """A long plan takes as many queries as a short one and arrives in its order (#1055)."""
+    counts = []
+    for size in (3, 40):
+        plan = check_blueprint(chain_plan(size))
+        with count_queries(db_connection) as seen:
+            project = write_project(db_session, group, plan, f"Fest {size}", DAY, Assignment())
+        counts.append(len(seen))
+
+    assert counts[0] == counts[1]
+    again = read_project(db_session, project)
+    names = {entry.key: entry.title for entry in again.tasks}
+    assert [names[key] for key in again.tasks[7].depends_on] == ["Aufgabe 6", "Aufgabe 5"]
+    assert [entry.title for entry in again.tasks] == [f"Aufgabe {n}" for n in range(40)]
+    assert [entry.role for entry in again.tasks[:3]] == [None, "Aufbau", None]
+    assert [entry.role for entry in again.packages] == ["Technik"] * 40
+    assert [names[entry.depends_on[0]] for entry in again.milestones][:2] == [
+        "Aufgabe 0",
+        "Aufgabe 1",
+    ]
+    # Items of one title keep the function that belongs to their time
+    items = again.checklists[0].items
+    assert [item.at_time for item in items] == sorted(item.at_time for item in items)
+    assert [item.role for item in items if item.at_time == time(20)][:3] == ["R0", "R5", "R10"]
+    numbers = list(
+        db_session.scalars(
+            select(PlanningTask.change_seq).where(PlanningTask.project_id == project.id)
+        )
+    )
+    assert len(set(numbers)) == 40 and min(numbers) > 0
+
+
+def test_a_copy_reads_its_members_at_once(
+    db_session: Session, db_connection: Connection, group: Group
+) -> None:
+    """A copy that keeps everyone takes as many queries for thirty members as for two (#1055)."""
+    counts = []
+    for size in (2, 30):
+        people = [
+            Person(
+                membership_id=add_member(
+                    db_session, group, make_user(db_session, f"Mitglied {size}-{n}"), Role.MEMBER
+                ).id
+            )
+            for n in range(size)
+        ]
+        plan = check_blueprint(
+            Blueprint(
+                name="Fest",
+                event_days=1,
+                packages=[
+                    PackagePlan(key=f"p{n}", name=f"Paket {n}", person=person)
+                    for n, person in enumerate(people)
+                ],
+                tasks=[
+                    TaskPlan(key=f"t{n}", title=f"Aufgabe {n}", person=person)
+                    for n, person in enumerate(people)
+                ],
+                checklists=[
+                    ChecklistPlan(
+                        key="c",
+                        name="Liste",
+                        items=[
+                            ItemPlan(title=f"Punkt {n}", person=p) for n, p in enumerate(people)
+                        ],
+                    )
+                ],
+            )
+        )
+        # As in a new request, where no member is loaded yet
+        db_session.expire_all()
+        with count_queries(db_connection) as seen:
+            project = write_project(
+                db_session, group, plan, f"Fest {size}", DAY, Assignment(keep_people=True)
+            )
+        counts.append(len(seen))
+        found = read_project(db_session, project)
+        for entries in (found.packages, found.tasks, found.checklists[0].items):
+            assert [entry.person.membership_id for entry in entries] == [
+                person.membership_id for person in people
+            ]
+
+    assert counts[0] == counts[1]
+
+
 def test_copy_needs_an_anchor_day(db_session: Session, group: Group, member: Membership) -> None:
     """Without a new day nothing is copied."""
     old = festival(db_session, group, member)
@@ -371,6 +506,209 @@ def test_shift_project_moves_every_day(
     assert event.data["days"] == 7
     with pytest.raises(PlanningError):
         shift_project(db_session, project, 0)
+
+
+def test_a_project_without_a_day_cannot_move_to_one(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """Somebody took the day away meanwhile: the message fits page and API, no field name in it."""
+    project = festival(db_session, group, member)
+    project.event_starts_on = project.event_ends_on = None
+    project.starts_on = project.ends_on = None
+    project.kind = ProjectKind.PROJECT
+    db_session.flush()
+
+    with pytest.raises(PlanningError, match="keinen Tag") as refused:
+        shift_project_to(db_session, project, DAY)
+
+    assert refused.value.field == "anchor"
+    assert "days" not in str(refused.value)
+
+
+@pytest.mark.parametrize("what", ["task", "milestone", "reservation", "shift day"])
+def test_a_mistyped_year_is_told_when_moving(
+    db_session: Session, group: Group, member: Membership, what: str
+) -> None:
+    """An entry stored in the year 9999 cannot move any further: a message, no crash (#1057)."""
+    project = festival(db_session, group, member)
+    last = date(9999, 12, 31)
+    if what == "task":
+        with any_day():
+            create_task(db_session, group, project, TaskValues(title="Zelt", due_on=last))
+    elif what == "milestone":
+        with any_day():
+            create_milestone(db_session, group, project, MilestoneValues(name="Zelt", due_on=last))
+    elif what == "reservation":
+        db_session.add(
+            PlanningReservation(
+                group_id=group.id,
+                project_id=project.id,
+                kind="item",
+                object_id=uuid.uuid4(),
+                starts_on=last,
+                ends_on=last,
+            )
+        )
+    else:
+        db_session.add(PlanningShiftDay(group_id=group.id, project_id=project.id, day=last))
+    db_session.flush()
+
+    with pytest.raises(PlanningError, match="31.12.9999"):
+        shift_project(db_session, project, 7)
+
+
+@pytest.mark.parametrize("what", ["task", "milestone", "package", "shift day", "end"])
+def test_a_copy_names_the_entry_with_the_mistyped_year(
+    db_session: Session, group: Group, member: Membership, what: str
+) -> None:
+    """The message names the entry to look at, not only the new day (#1057)."""
+    project = festival(db_session, group, member)
+    last = date(9999, 12, 31)
+    name = "Zelt"
+    if what == "task":
+        with any_day():
+            create_task(db_session, group, project, TaskValues(title=name, due_on=last))
+    elif what == "milestone":
+        with any_day():
+            create_milestone(db_session, group, project, MilestoneValues(name=name, due_on=last))
+    elif what == "package":
+        with any_day():
+            create_package(
+                db_session, group, project, PackageValues(name=name, starts_on=last, ends_on=last)
+            )
+    elif what == "shift day":
+        db_session.add(
+            PlanningShiftDay(group_id=group.id, project_id=project.id, day=last, title=name)
+        )
+    else:
+        name = "Ende der Planung"
+        project.ends_on = last
+    db_session.flush()
+
+    with pytest.raises(PlanningError, match=f"„{name}“ liegt vom 05.07.2027 aus") as copied:
+        copy_project(db_session, group, project, "Sommerfest", date(2027, 7, 5))
+
+    assert copied.value.field == "anchor"
+
+
+def test_moving_by_days_keeps_every_day_in_its_limits(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """A fine day must not leave what a date field takes, wherever it stands (#1183)."""
+    project = festival(db_session, group, member)
+    create_task(
+        db_session, group, project, TaskValues(title="Nachweis", due_on=last_day() - timedelta(5))
+    )
+
+    with pytest.raises(PlanningError, match="Bitte prüfe das Jahr") as by_days:
+        shift_project(db_session, project, 7)
+    db_session.refresh(project)
+    with pytest.raises(PlanningError, match="Bitte prüfe das Jahr") as to_day:
+        shift_project_to(db_session, project, project.event_starts_on + timedelta(days=7))
+
+    assert (by_days.value.field, to_day.value.field) == ("days", "anchor")
+
+
+def test_an_old_slip_moves_along_and_is_copied(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """A typing error from before the rule holds up neither the move nor the copy (#1183)."""
+    project = festival(db_session, group, member)
+    with any_day():
+        task = create_task(
+            db_session, group, project, TaskValues(title="Zelt", due_on=date(26, 7, 1))
+        )
+
+    shift_project(db_session, project, 7)
+    assert (project.event_starts_on, task.due_on) == (DAY + timedelta(days=7), date(26, 7, 8))
+
+    copy = copy_project(db_session, group, project, "Sommerfest", DAY + timedelta(days=371))
+    copied = db_session.scalars(
+        select(PlanningTask).where(PlanningTask.project_id == copy.id, PlanningTask.title == "Zelt")
+    ).one()
+    assert copied.due_on == date(26, 7, 8) + timedelta(days=364)
+
+
+def test_a_copy_keeps_its_days_in_their_limits(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """A good new day whose entries lie after the last possible one is refused (#1183)."""
+    project = festival(db_session, group, member)
+
+    with pytest.raises(PlanningError, match="Bitte prüfe das Jahr") as refused:
+        copy_project(db_session, group, project, "Sommerfest", last_day())
+
+    assert refused.value.field == "anchor"
+
+
+def test_a_slip_in_the_old_anchor_does_not_move_fine_days(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """Counted from 0026 fine days of 2026 would land in 4027; a lone wrong day is fine (#1183)."""
+    project = festival(db_session, group, member)
+    slip = DAY.replace(year=26)
+    project.event_starts_on = project.event_ends_on = slip
+    db_session.flush()
+
+    with pytest.raises(PlanningError, match="im bisherigen Projekt") as refused:
+        copy_project(db_session, group, project, "Sommerfest", DAY + timedelta(days=364))
+    assert refused.value.field == "anchor"
+
+    lone = make_project(db_session, group, "Ausflug", event_starts_on=DAY)
+    lone.event_starts_on = slip
+    db_session.flush()
+    copy = copy_project(db_session, group, lone, "Ausflug", DAY + timedelta(days=364))
+    assert copy.event_starts_on == DAY + timedelta(days=364)
+
+
+@pytest.mark.parametrize("what", ["task", "shift day"])
+def test_a_fine_day_far_from_the_anchor_stays_in_its_limits(
+    db_session: Session, group: Group, member: Membership, what: str
+) -> None:
+    """The distance alone does not make an old slip of an entry (#1183)."""
+    project = festival(db_session, group, member)
+    far = last_day() - timedelta(days=5)
+    if what == "task":
+        create_task(db_session, group, project, TaskValues(title="Vertrag", due_on=far))
+    else:
+        db_session.add(PlanningShiftDay(group_id=group.id, project_id=project.id, day=far))
+        db_session.flush()
+
+    with pytest.raises(PlanningError, match="im bisherigen Projekt") as refused:
+        copy_project(db_session, group, project, "Sommerfest", DAY + timedelta(days=364))
+
+    assert refused.value.field == "anchor"
+
+
+def test_an_old_slip_of_the_shift_plan_is_copied(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """Parts with days of their own follow the same rule as tasks (#1183)."""
+    project = festival(db_session, group, member)
+    slip = DAY.replace(year=26)
+    db_session.add(PlanningShiftDay(group_id=group.id, project_id=project.id, day=slip))
+    db_session.flush()
+
+    copy = copy_project(db_session, group, project, "Sommerfest", DAY + timedelta(days=364))
+
+    copied = db_session.scalars(
+        select(PlanningShiftDay.day).where(PlanningShiftDay.project_id == copy.id)
+    ).all()
+    assert copied == [slip + timedelta(days=364)]
+
+
+def test_an_anchor_in_the_last_year_is_told(
+    db_session: Session, group: Group, member: Membership
+) -> None:
+    """A copy or preview whose entries lie after the last day there is gets a message (#1057)."""
+    project = festival(db_session, group, member)
+
+    with pytest.raises(PlanningError) as copied:
+        copy_project(db_session, group, project, "Sommerfest", date(9999, 12, 31))
+    with pytest.raises(PlanningError):
+        plan_preview(read_project(db_session, project), date(9999, 12, 31))
+
+    assert copied.value.field == "anchor"
 
 
 def test_a_project_without_anchor_cannot_become_a_template(
@@ -543,9 +881,9 @@ def test_a_long_chain_of_dependencies_is_checked_quickly() -> None:
         )
         for index in range(1000)
     ]
-    started = clock.perf_counter()
+    started = clock.process_time()
     check_blueprint(Blueprint(name="Kette", tasks=chain))
-    assert clock.perf_counter() - started < 1.0
+    assert clock.process_time() - started < 1.0
     chain[0] = replace(chain[0], depends_on=["t999"])
     with pytest.raises(PlanningError, match="im Kreis"):
         check_blueprint(Blueprint(name="Kreis", tasks=chain))

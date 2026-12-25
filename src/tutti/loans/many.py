@@ -37,6 +37,7 @@ from tutti.loans.service import (
     LoanError,
     _check_dates,
     _clean,
+    check_issue_days,
     chosen_recipient,
     companions_of,
     issue_loan,
@@ -64,17 +65,17 @@ class SharedDataError(LoanError):
     """Wrong shared data of an issue, with the form field it belongs to.
 
     :param message: German message.
-    :param field: Field of the page: ``recipient``, ``contact``, ``issued_on`` or ``due_on``.
+    :param field: Field of the request: ``recipient``, ``membership_id``, ``contact``,
+        ``issued_on`` or ``due_on``.
     """
 
     def __init__(self, message: str, field: str) -> None:
         """Keeps the message and the field.
 
         :param message: German message.
-        :param field: Field of the page.
+        :param field: Field of the request.
         """
-        super().__init__(message)
-        self.field = field
+        super().__init__(message, field)
 
 
 def at_field[T](field: str, check: Callable[[], T]) -> T:
@@ -83,12 +84,12 @@ def at_field[T](field: str, check: Callable[[], T]) -> T:
     :param field: Field of the page.
     :param check: The check; raises ``LoanError``.
     :return: What the check returns.
-    :raises SharedDataError: When the check fails.
+    :raises SharedDataError: When the check fails; a field the error names itself wins.
     """
     try:
         return check()
     except LoanError as error:
-        raise SharedDataError(str(error), field) from error
+        raise SharedDataError(str(error), error.field or field) from error
 
 
 @dataclass(frozen=True)
@@ -115,12 +116,14 @@ class SkippedLine:
     :param reason: German reason.
     :param reserved: Whether a reservation (#453) kept it back that the user may override; the
         page then offers to issue anyway.
+    :param field: Field of its line that is refused, ``object_id`` for the object itself.
     """
 
     object_id: uuid.UUID
     label: str
     reason: str
     reserved: bool = False
+    field: str = "object_id"
 
 
 @dataclass
@@ -286,13 +289,14 @@ def issue_many(
         wrong dates. Nothing is written then.
     """
     if not lines:
-        raise LoanError(_(NOTHING_CHOSEN))
+        raise LoanError(_(NOTHING_CHOSEN), "items")
     if len(lines) > MAX_MANY:
-        raise LoanError(_(TOO_MANY).format(max=MAX_MANY))
+        raise LoanError(_(TOO_MANY).format(max=MAX_MANY), "items")
     # The shared data first: a mistake there is one for the form, not one per object
     at_field("recipient", lambda: chosen_recipient(db, ctx.group, recipient, membership_id))
-    at_field("contact", lambda: _clean(contact, N_("Der Kontakt")))
+    at_field("contact", lambda: _clean(contact, N_("Der Kontakt"), "contact"))
     day = issued_on or today()
+    at_field("due_on", lambda: check_issue_days(day, due_on))
     at_field("due_on", lambda: _check_dates(day, due_on))
     conditions: dict[uuid.UUID, str | None] = {}
     quantities: dict[uuid.UUID, int] = {}
@@ -351,7 +355,9 @@ def issue_many(
             )
             return None
         except LoanError as error:
-            result.skipped.append(SkippedLine(object_id, label, str(error)))
+            result.skipped.append(
+                SkippedLine(object_id, label, str(error), field=error.field or "object_id")
+            )
             return None
 
     for object_id in known:

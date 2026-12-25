@@ -1,0 +1,52 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Imported statements (#696; imports_page in bank_routes.py). Receives ``result`` (bank_imports.ImportPage), ``money_rows``
+   (money accounts a statement can be for), ``path``, ``base``, ``can_write`` and ``labels``. One dialog serves every row
+   (dialog-fill.js). #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_bank_macros.html" import import_dialog with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/bank">{{ _("Bankabgleich") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Eingelesene Auszüge") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Eingelesene Auszüge") }}</h1>
+    <p>{{ _("Jede Datei bleibt als Beleg erhalten.") }}</p>
+  </div>
+  {% if can_write and money_rows %}<div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#bank-import"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Kontoauszug einlesen") }}</button></div>{% endif %}
+</div>
+{% if result.rows %}
+<ul class="nw-list">
+  {% for row in result.rows %}
+  {% set item = row.bank_import %}
+  <li class="nw-row nw-setup-row">
+    <div class="nw-grow">
+      <a class="fw-semibold" href="{{ base }}/bank?status=all&import={{ item.id }}">{{ item.money_account.name }}, {{ item.starts_on|date_de }} – {{ item.ends_on|date_de }}</a>
+      <small>{{ ngettext("%(num)s neuer Umsatz", "%(num)s neue Umsätze", item.transaction_count - item.duplicate_count) }}{% if item.duplicate_count %} · {{ ngettext("%(num)s schon bekannt", "%(num)s schon bekannt", item.duplicate_count) }}{% endif %}{% if item.ignored_count %} · {{ ngettext("%(num)s Zeile übersprungen", "%(num)s Zeilen übersprungen", item.ignored_count) }}{% endif %}{% if row.open_count %} · {{ ngettext("%(num)s offen", "%(num)s offen", row.open_count) }}{% endif %}{% if row.expense_count %} · {{ ngettext("%(num)s Auslage erstattet", "%(num)s Auslagen erstattet", row.expense_count) }}{% endif %}</small>
+      {% if item.closing_balance is not none %}<small>{% if item.opening_balance is not none %}{{ _("Kontostand von %(first)s auf %(last)s", first=item.opening_balance|money_grouped, last=item.closing_balance|money_grouped) }}{% else %}{{ _("Kontostand %(last)s", last=item.closing_balance|money_grouped) }}{% endif %}</small>{% endif %}
+      <small>{{ labels.BANK_FORMATS[item.file_format] }} · {{ item.document.filename }} · {{ item.created_at|datetime_de }}</small>
+      {% if row.gap %}<small><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> {{ _("Die Umsätze der Datei erklären %(amount)s zwischen den beiden Kontoständen nicht. Vermutlich fehlen welche.", amount=row.gap|abs|money_grouped) }}</small>{% endif %}
+    </div>
+    <div class="nw-setup-row-actions">
+      <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}/documents/{{ item.document_id }}/file?download=1" aria-label="{{ _("%(name)s herunterladen", name=item.document.filename) }}" title="{{ _("Herunterladen") }}"><i class="bi bi-download" aria-hidden="true"></i></a>
+      {% if can_write and not row.assigned_count %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#import-delete-modal" data-action="{{ path }}/{{ item.id }}/delete" data-texts="{{ {'name': item.document.filename}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=item.document.filename) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, "") }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-files" aria-hidden="true"></i>
+  <strong>{{ _("Noch kein Auszug eingelesen.") }}</strong>
+  <p>{{ _("Lade ihn im Onlinebanking als CAMT.053 oder CSV herunter und lies ihn hier ein.") }}</p>
+</div>
+{% endif %}
+{% if can_write %}
+{% if money_rows %}{{ import_dialog(money_rows) }}{% endif %}
+{% call dialog("import-delete-modal", _("Kontoauszug löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diesen Auszug mit seinen Umsätzen und seiner Datei wirklich löschen?") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% endif %}
+{% endblock %}

@@ -23,11 +23,13 @@ key to ``NULL``; the CHECKs only demand "not both", never "exactly one".
 
 The status of a meeting runs ``planned``, ``running``, ``review``, ``signing`` (#756: the minutes
 wait for signatures), ``final`` and ``cancelled``. On finalising, ``snapshot`` keeps what came
-from living objects (appointments, birthdays, attendance, state of tasks), as played setlists do.
+from living objects (appointments, attendance, state of tasks), as played setlists do; birthdays
+only in minutes closed before #1112.
 ``committee_signatures`` (#756, #772) holds the signatures of a meeting: who signed in which role,
 on whose device (``signed_by_id``), drawn or confirmed, and the checksum of the snapshot signed;
 a revoked signature stays with its reason. ``committee_meeting_versions`` (#756) keeps the closed
-snapshot of minutes that were opened again.
+snapshot of minutes that were opened again. ``committee_stored_ids`` (#1118) tells which object an
+id in imported minutes means.
 
 Topics (``committee_topics``) live across meetings; items refer to them. Decisions and tasks hang
 at a meeting and an item; a task has several people (``committee_task_assignees``, with the mark
@@ -762,8 +764,10 @@ class CommitteeMeeting(CommitteeRulesColumns, CommitteeAssemblyColumns, Base):
     finalised_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-    # Written on finalising: appointments, birthdays, attendance and state of tasks as they were
-    snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Written on finalising: appointments, attendance and state of tasks as they were. It can be
+    # large, so it is only read where it is used (#1090): whoever needs it for several meetings
+    # loads it with them (``undefer``), otherwise there is one query per meeting
+    snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
     # Minutes of a meeting from before Tutti, taken over (#603)
     imported: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # General meeting (#755): day the invitation was published, people entitled to vote who were
@@ -1287,8 +1291,14 @@ class CommitteeSignature(Base):
     kind: Mapped[SignatureKind] = mapped_column(string_enum(SignatureKind))
     drawing: Mapped[str | None] = mapped_column(Text)
     snapshot_sha256: Mapped[str] = mapped_column(String(64))
+    # Who signed, written once when it is given: name, membership and accounts as plain text. The
+    # links above go when the person leaves or the account is deleted, these stay (#1086)
+    signer_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    signer_membership_ref: Mapped[str | None] = mapped_column(String(36))
+    signer_account_ref: Mapped[str | None] = mapped_column(String(36))
+    device_account_ref: Mapped[str | None] = mapped_column(String(36))
     # Checksum over the fields of the signature itself (role, person, account, device, kind,
-    # drawing, time, snapshot checksum), written when it is given; ``verify`` compares it (#756)
+    # drawing, time, snapshot checksum), see ``signature_checksum``; ``verify`` compares it (#756)
     fields_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="")
     signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1424,6 +1434,26 @@ class CommitteeSyncDeletion(Base):
     deleted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True
     )
+
+
+class CommitteeStoredId(Base):
+    """What an id in imported minutes means in this installation (#1118).
+
+    The snapshot of closed minutes names items, topics, decisions and tasks by id, and its checksum
+    covers those ids. An imported object gets a new id, the snapshot keeps the old one. Only ids
+    that a snapshot of the group names have a row. ``object_id`` is ``None`` for something
+    confidential that is gone: whoever may not read confidential items must not see it.
+    """
+
+    __tablename__ = "committee_stored_ids"
+    __table_args__ = (Index("ix_committee_stored_ids_object_id", "object_id"),)
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    stored_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    # No foreign key: it names a row of one of four tables and outlives it
+    object_id: Mapped[uuid.UUID | None]
 
 
 class CommitteeBylaw(Base):

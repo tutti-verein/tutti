@@ -21,7 +21,7 @@ from tests.factories import (
     make_setlist,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import count_queries, log_in
 from tests.test_score_files import instrument_named, make_pdf
 from tutti.config import Settings
 from tutti.models import (
@@ -278,6 +278,7 @@ def test_api_folder_and_downloads(
     assert folder["page_count"] == 2
     assert part["label"] == "Trompete in B 2"
     assert single.status_code == 200 and single.headers["content-type"] == "application/pdf"
+    assert part["sha256"] == hashlib.sha256(single.content).hexdigest()
     assert len(PdfReader(io.BytesIO(merged.content)).pages) == 2
     assert zipfile.ZipFile(io.BytesIO(zipped.content)).namelist() == [
         "01_A-1_Marsch_Trompete in B 2.pdf"
@@ -310,3 +311,31 @@ def test_folder_follows_the_tuning_and_combined_parts_of_the_profile(
 
     assert "Trompete in Es 1+2" in es_page and "Trompete in B 2" not in es_page
     assert "Trompete in Es 1+2" in any_page and "Trompete in B 2" in any_page
+
+
+def test_the_folder_asks_for_all_files_at_once(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    trumpeter: User,
+    setlist: Setlist,
+) -> None:
+    """More pieces do not mean more queries (#1084)."""
+    log_in(client, trumpeter, settings)
+
+    def queries() -> int:
+        """Counts what the page of the folder reads."""
+        db_session.expire_all()
+        with count_queries(db_session.get_bind()) as statements:
+            assert client.get(f"/g/beispiel/folder/{setlist.id}").status_code == 200
+        return len(statements)
+
+    queries()  # the first visit reads a little more
+    before = queries()
+    for number in range(5):
+        score_set = make_score_set(db_session, group, f"Stück {number}")
+        add_piece_entry(db_session, setlist, score_set)
+        add_part(db_session, settings, score_set, "Trompete", 1, pages=1)
+
+    assert queries() == before

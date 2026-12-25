@@ -1,0 +1,164 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a donation (#700; donation_routes.py). Receives ``form`` (donation_form.DonationForm), ``donation`` (None for a
+   new one), ``transaction`` (credit of the bank that is booked with it: amount, day and kind are fixed), ``donors``,
+   ``new_donor`` (value for somebody new), ``people`` (register), ``entries`` (income it can belong to), ``ledgers`` and
+   ``centers`` (only with a transaction), ``limits``, ``donor_limits``, ``errors``, ``choose_again`` (a file
+   was sent with the refused form), ``today``, ``path``, ``base`` and ``labels``. static/js/donation-form.js hides what does not apply. #}
+{% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, file_again, refusals %}
+{% from "buchhaltung/_expense_macros.html" import center_options with context %}
+{% from "buchhaltung/_setup_macros.html" import options with context %}
+{% from "buchhaltung/_donation_macros.html" import donor_fields with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/donation-form.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set name = donation.donor.name if donation else "" %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs">{% if transaction %}<li class="breadcrumb-item"><a href="{{ base }}/bank">{{ _("Bankabgleich") }}</a></li><li class="breadcrumb-item"><a href="{{ base }}/bank/transactions/{{ transaction.id }}">{{ _("Umsatz") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Spende") }}</li>{% else %}<li class="breadcrumb-item"><a href="{{ path }}">{{ _("Spenden") }}</a></li>{% if donation %}<li class="breadcrumb-item"><a href="{{ path }}/{{ donation.id }}">{{ name }}</a></li>{% endif %}<li class="breadcrumb-item active" aria-current="page">{{ _("Bearbeiten") if donation else _("Neu") }}</li>{% endif %}</ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{% if donation %}{{ _("Spende bearbeiten") }}{% elif transaction %}{{ _("Als Spende buchen") }}{% else %}{{ _("Spende eintragen") }}{% endif %}</h1>
+    {% if transaction %}<p>{{ _("Der Geldeingang wird gleich gebucht und dem Umsatz zugeordnet.") }}</p>{% endif %}
+  </div>
+</div>
+{{ refusals(errors, besides=errors if outdated else ()) }}
+{% with stored_url=(path ~ "/" ~ donation.id ~ "/edit") if donation else "" %}{% include "buchhaltung/_outdated.html" %}{% endwith %}
+{{ file_again(choose_again) }}
+<form method="post" action="{{ path }}{% if donation %}/{{ donation.id }}{% endif %}" enctype="multipart/form-data" class="nw-form" data-donation-form data-nw-no-retry>
+  {% include "_csrf.html" %}
+  {% if donation %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
+  {% if transaction %}
+  <input type="hidden" name="transaction" value="{{ transaction.id }}">
+  <dl class="nw-facts">
+    <div><dt>{{ _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ transaction.amount|money_grouped }}</dd></div>
+    <div><dt>{{ _("Eingegangen am") }}</dt><dd>{{ transaction.booked_on|date_de }}</dd></div>
+    {% if transaction.counterparty %}<div><dt>{{ _("Von wem") }}</dt><dd>{{ transaction.counterparty }}</dd></div>{% endif %}
+    {% if transaction.purpose %}<div class="nw-facts-wide"><dt>{{ _("Verwendungszweck") }}</dt><dd>{{ transaction.purpose }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Spender") }}</legend>
+    <div>
+      <label class="form-label" for="donation-donor">{{ _("Wer hat gespendet?") }}</label>
+      <select {{ field_attrs(errors, "donor_id", "form-select") }} id="donation-donor" name="donor_id" required data-donor>
+        <option value="">{{ _("Bitte wählen") }}</option>
+        <option value="{{ new_donor }}"{% if form.donor_id == new_donor %} selected{% endif %}>{{ _("Neuer Spender …") }}</option>
+        {% for each in donors %}<option value="{{ each.id }}"{% if each.id|string == form.donor_id %} selected{% endif %}>{{ each.name }}{% if each.city %}, {{ each.city }}{% endif %}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, "donor_id") }}
+      <div class="mt-3" data-new-donor="{{ new_donor }}">{{ donor_fields() }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Spende") }}</legend>
+    <div class="row g-3">
+      {% if not transaction %}
+      <div class="col-12">
+        <div class="nw-outcome-choices nw-direction-choices" role="radiogroup" aria-label="{{ _("Art") }}">
+          {% for value, text in labels.DONATION_KINDS.items() %}
+          <input type="radio" class="btn-check" name="kind" id="kind-{{ value.value }}" value="{{ value.value }}"{% if form.kind == value.value %} checked{% endif %}>
+          <label class="btn btn-outline-secondary" for="kind-{{ value.value }}">{{ text }}</label>
+          {% endfor %}
+        </div>
+        <div class="form-text" data-kind="expense_waiver">{{ _("Zum Beispiel ein Honorar oder eine Fahrt, auf deren Bezahlung jemand verzichtet. Der Anspruch muss vorher vereinbart sein und der Verein müsste ihn bezahlen können.") }}</div>
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="donation-amount"><span data-kind="money expense_waiver">{{ _("Betrag in Euro") }}</span><span data-kind="in_kind">{{ _("Wert in Euro") }}</span></label>
+        <input {{ field_attrs(errors, "amount") }} id="donation-amount" name="amount" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.amount }}" required>
+        {{ field_error(errors, "amount") }}
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="donation-day">{{ _("Gespendet am") }}</label>
+        <input {{ field_attrs(errors, "donated_on") }} type="date" id="donation-day" name="donated_on" value="{{ form.donated_on }}" max="{{ today }}" required>
+        {{ field_error(errors, "donated_on") }}
+      </div>
+      {% endif %}
+      <div class="col-12">
+        <label class="form-label" for="donation-purpose">{{ _("Wofür (optional)") }}</label>
+        <input {{ field_attrs(errors, "purpose", help="donation-purpose-help") }} id="donation-purpose" name="purpose" maxlength="{{ limits.purpose }}" autocomplete="off" value="{{ form.purpose }}" placeholder="{{ _("z. B. Jugendarbeit") }}">
+        {{ field_error(errors, "purpose") }}
+        <div class="form-text" id="donation-purpose-help">{{ _("Nur für euch, es steht nicht auf der Bestätigung.") }}</div>
+      </div>
+      {% if transaction %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-ledger">{{ _("Sachkonto") }}</label>
+        <select {{ field_attrs(errors, "ledger_account_id", "form-select") }} id="donation-ledger" name="ledger_account_id" required>
+          <option value="">{{ _("Bitte wählen") }}</option>
+          {% for each in ledgers %}<option value="{{ each.id }}"{% if each.id|string == form.ledger_account_id %} selected{% endif %}>{{ each.number }} {{ each.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "ledger_account_id") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-center">{{ _("Gruppe oder Projekt (optional)") }}</label>
+        <select {{ field_attrs(errors, "cost_center_id", "form-select") }} id="donation-center" name="cost_center_id">{{ center_options(centers, form.cost_center_id, _("Keine")) }}</select>
+        {{ field_error(errors, "cost_center_id") }}
+      </div>
+      {% else %}
+      <div class="col-12" data-kind="money">
+        <label class="form-label" for="donation-entry">{{ _("Buchung") }}</label>
+        <select {{ field_attrs(errors, "entry_id", "form-select", help="donation-entry-help") }} id="donation-entry" name="entry_id">
+          <option value="">{{ _("Noch keine") }}</option>
+          {% for each in entries %}<option value="{{ each.id }}"{% if each.id|string == form.entry_id %} selected{% endif %}>{{ each.booked_on|date_de }} · {{ each.amount|money_grouped }} · {{ each.counterparty or each.text or each.display_number or _("Entwurf") }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "entry_id") }}
+        <div class="form-text" id="donation-entry-help">{{ _("Eine Geldspende lässt sich erst bestätigen, wenn ihr Eingang gebucht ist.") }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+
+  {% if not transaction %}
+  <fieldset class="nw-card" data-kind="in_kind">
+    <legend>{{ _("Die Sache") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="donation-description">{{ _("Genaue Bezeichnung") }}</label>
+        <input {{ field_attrs(errors, "description") }} id="donation-description" name="description" maxlength="{{ limits.description }}" autocomplete="off" value="{{ form.description }}" placeholder="{{ _("z. B. Tuba in B, Messing lackiert, mit Koffer") }}">
+        {{ field_error(errors, "description") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-age">{{ _("Alter") }}</label>
+        <input {{ field_attrs(errors, "age") }} id="donation-age" name="age" maxlength="{{ limits.age }}" autocomplete="off" value="{{ form.age }}" placeholder="{{ _("z. B. 6 Jahre") }}">
+        {{ field_error(errors, "age") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-condition">{{ _("Zustand") }}</label>
+        <input {{ field_attrs(errors, "condition") }} id="donation-condition" name="condition" maxlength="{{ limits.condition }}" autocomplete="off" value="{{ form.condition }}" placeholder="{{ _("z. B. gut, spielbereit") }}">
+        {{ field_error(errors, "condition") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-price">{{ _("Damaliger Kaufpreis in Euro (optional)") }}</label>
+        <input {{ field_attrs(errors, "purchase_price") }} id="donation-price" name="purchase_price" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.purchase_price }}">
+        {{ field_error(errors, "purchase_price") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="donation-origin">{{ _("Woher stammt sie?") }}</label>
+        <select {{ field_attrs(errors, "origin", "form-select", help="donation-origin-help") }} id="donation-origin" name="origin">
+          <option value="">{{ _("Bitte wählen") }}</option>
+          {% for value, text in labels.DONATION_ORIGINS.items() %}<option value="{{ value.value }}"{% if form.origin == value.value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "origin") }}
+        <div class="form-text" id="donation-origin-help">{{ _("Frag den Spender. Aus einem Betrieb zählt der Wert, mit dem er sie entnommen hat.") }}</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="donation-valuation">{{ _("Wie wurde der Wert ermittelt?") }}</label>
+        <textarea {{ field_attrs(errors, "valuation") }} id="donation-valuation" name="valuation" rows="2" maxlength="{{ limits.valuation }}" placeholder="{{ _("z. B. Kaufpreis laut Rechnung, abzüglich 6 von 20 Jahren Nutzung") }}">{{ form.valuation }}</textarea>
+        {{ field_error(errors, "valuation") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="donation-document">{{ _("Rechnung oder Gutachten (optional)") }}</label>
+        {% if form.document_id %}<input type="hidden" name="document_id" value="{{ form.document_id }}">{% endif %}
+        <input {{ field_attrs(errors, "receipt", help="donation-document-help") }} type="file" id="donation-document" name="document" accept="application/pdf,image/jpeg,image/png">
+        {{ field_error(errors, "receipt") }}
+        <div class="form-text" id="donation-document-help">{% if donation and donation.document %}{{ _("Bisher: %(name)s. Wähle nur dann eine Datei, wenn du ihn ersetzen willst.", name=donation.document.filename) }}{% else %}{{ _("PDF, JPEG oder PNG, höchstens 10 MB. Der Verein muss den Nachweis über den Wert aufbewahren.") }}{% endif %}</div>
+      </div>
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{% if transaction %}{{ base }}/bank/transactions/{{ transaction.id }}{% else %}{{ path }}{% if donation %}/{{ donation.id }}{% endif %}{% endif %}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Buchen") if transaction else _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

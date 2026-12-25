@@ -132,12 +132,14 @@ COVERED: dict[str, str] = {
     "GET /demo": "GET /demo/users",
     "GET /g/{slug}/admin/export/allgemein": "GET /export/{module}",
     "GET /g/{slug}/admin/export/ausschuss": "GET /export/{module}",
+    "GET /g/{slug}/admin/export/buchhaltung": "GET /export/{module}",
     "GET /g/{slug}/admin/export/import": "GET /export/{module}",
     "GET /g/{slug}/admin/export/inventar": "GET /export/{module}",
     "GET /g/{slug}/admin/export/noten": "GET /export/{module}",
     "GET /g/{slug}/admin/export/organisation": "GET /export/{module}",
     "GET /g/{slug}/admin/export/allgemein/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
     "GET /g/{slug}/admin/export/ausschuss/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
+    "GET /g/{slug}/admin/export/buchhaltung/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
     "GET /g/{slug}/admin/export/import/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
     "GET /g/{slug}/admin/export/inventar/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
     "GET /g/{slug}/admin/export/noten/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
@@ -195,6 +197,14 @@ COVERED: dict[str, str] = {
     "GET /g/{slug}/organisation/contacts/{contact_id}": "GET /organisation/contacts/{contact_id}",
     "GET /g/{slug}/organisation/documents/{document_id}/file": "GET /organisation/documents/{document_id}/file",
     "GET /g/{slug}/organisation/documents/{document_id}/preview": "GET /organisation/documents/{document_id}/preview",
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}": "GET /organisation/cash-registers/{cash_register_id}",
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/files/{cash_file_id}": "GET /organisation/cash-registers/{cash_register_id}/files/{cash_file_id}",
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/history": "GET /organisation/cash-registers/{cash_register_id}/events",
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/sheet.pdf": "GET /organisation/cash-registers/{cash_register_id}/sheet",
+    "GET /g/{slug}/organisation/projects/{project_id}/cash": "GET /organisation/projects/{project_id}/cash-registers",
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks": "GET /organisation/projects/{project_id}/drinks",
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks/sheet.pdf": "GET /organisation/projects/{project_id}/drinks/sheet",
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks/history": "GET /organisation/projects/{project_id}/drinks/events",
     "GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/file": "GET /organisation/feedback/{feedback_id}/photos/{photo_id}/file",
     "GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/preview": "GET /organisation/feedback/{feedback_id}/photos/{photo_id}/preview",
     "GET /g/{slug}/organisation/helper-requests/{helper_request_id}": "GET /organisation/helper-requests/{helper_request_id}",
@@ -270,9 +280,74 @@ COVERED: dict[str, str] = {
     "GET /g/{slug}/admin/export/mitglieder/{module_export_id}/download": "GET /export/{module}/{module_export_id}/download",
     "GET /g/{slug}/organisation/helpers/register": "GET /organisation/helpers/register-candidates",
     "GET /g/{slug}/register": "GET /register/upcoming",
+    "GET /g/{slug}/accounting": "GET /accounting/overview",
+    "GET /g/{slug}/accounting/search": "GET /accounting/search",
+    "GET /g/{slug}/accounting/entries": "GET /accounting/entries",
+    "GET /g/{slug}/accounting/entries/{accounting_entry_id}": "GET /accounting/entries/{accounting_entry_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/entries/{accounting_entry_id}/history": "GET /accounting/entries/{accounting_entry_id}/events",  # noqa: E501
+    "GET /g/{slug}/accounting/locking": "GET /accounting/locking",
+    "GET /g/{slug}/accounting/locking/log": "GET /accounting/audit-log",
+    "GET /g/{slug}/accounting/money-accounts/{money_account_id}": "GET /accounting/money-accounts/{money_account_id}/ledger",  # noqa: E501
+    "GET /g/{slug}/accounting/documents": "GET /accounting/documents",
+    "GET /g/{slug}/accounting/documents/{accounting_document_id}": "GET /accounting/documents/{accounting_document_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/documents/{accounting_document_id}/file": "GET /accounting/documents/{accounting_document_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/documents/{accounting_document_id}/history": "GET /accounting/documents/{accounting_document_id}/events",  # noqa: E501
+    "GET /g/{slug}/accounting/setup": "GET /accounting/setup/settings",
+    "GET /g/{slug}/accounting/setup/ledger-accounts": "GET /accounting/setup/ledger-accounts",
+    "GET /g/{slug}/accounting/setup/money-accounts": "GET /accounting/setup/money-accounts",
+    "GET /g/{slug}/accounting/setup/cost-centers": "GET /accounting/setup/cost-centers",
+    "GET /g/{slug}/accounting/setup/recurring-entries": "GET /accounting/setup/recurring-entries",
+    "GET /g/{slug}/accounting/setup/recurring-entries/{recurring_entry_id}": "GET /accounting/setup/recurring-entries/{recurring_entry_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/bank": "GET /accounting/bank-transactions",
+    "GET /g/{slug}/accounting/bank/transactions/{bank_transaction_id}": "GET /accounting/bank-transactions/{bank_transaction_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/bank/imports": "GET /accounting/bank-imports",
+    "GET /g/{slug}/accounting/proposals": "GET /accounting/proposals",
+    "GET /g/{slug}/accounting/proposals/{accounting_proposal_id}": "GET /accounting/proposals/{accounting_proposal_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/my-expenses": "GET /accounting/my-expenses",
+    "GET /g/{slug}/accounting/my-expenses/drafts/{accounting_expense_draft_id}": "GET /accounting/my-expenses/drafts/{accounting_expense_draft_id}",
+    "GET /g/{slug}/accounting/my-expenses/drafts/{accounting_expense_draft_id}/file": "GET /accounting/my-expenses/drafts/{accounting_expense_draft_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}": "GET /accounting/my-expenses/{accounting_expense_claim_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}/file": "GET /accounting/my-expenses/{accounting_expense_claim_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/expenses": "GET /accounting/expenses",
+    "GET /g/{slug}/accounting/expenses/{accounting_expense_claim_id}": "GET /accounting/expenses/{accounting_expense_claim_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/file": "GET /accounting/expenses/{accounting_expense_claim_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/history": "GET /accounting/expenses/{accounting_expense_claim_id}/events",  # noqa: E501
+    "GET /g/{slug}/accounting/expense-payments/{accounting_expense_payment_id}/file": "GET /accounting/expense-payments/{accounting_expense_payment_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/reports/budget": "GET /accounting/reports/budget",
+    "GET /g/{slug}/accounting/reports/budget/export": "GET /accounting/reports/budget/export",
+    "GET /g/{slug}/accounting/reports/annual": "GET /accounting/reports/annual",
+    "GET /g/{slug}/accounting/reports/annual/export": "GET /accounting/reports/annual/export",
+    "GET /g/{slug}/accounting/reports/spheres": "GET /accounting/reports/spheres",
+    "GET /g/{slug}/accounting/reports/spheres/export": "GET /accounting/reports/spheres/export",
+    "GET /g/{slug}/accounting/setup/budget": "GET /accounting/setup/fiscal-years/{fiscal_year_id}/budget",  # noqa: E501
+    "GET /g/{slug}/accounting/setup/ledger-groups": "GET /accounting/setup/ledger-groups",
+    "GET /g/{slug}/accounting/audit": "GET /accounting/audits",
+    "GET /g/{slug}/accounting/audit/{accounting_audit_id}": "GET /accounting/audits/{accounting_audit_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/audit/{accounting_audit_id}/entries": "GET /accounting/audits/{accounting_audit_id}/entries",  # noqa: E501
+    "GET /g/{slug}/accounting/audit/{accounting_audit_id}/report": "GET /accounting/audits/{accounting_audit_id}/report",  # noqa: E501
+    "GET /g/{slug}/accounting/audit/{accounting_audit_id}/receipts": "GET /accounting/audits/{accounting_audit_id}/receipts",  # noqa: E501
+    "GET /g/{slug}/accounting/donations": "GET /accounting/donations",
+    "GET /g/{slug}/accounting/donations/{accounting_donation_id}": "GET /accounting/donations/{accounting_donation_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/donations/{accounting_donation_id}/history": "GET /accounting/donations/{accounting_donation_id}/events",  # noqa: E501
+    "GET /g/{slug}/accounting/donation-receipts": "GET /accounting/donation-receipts",
+    "GET /g/{slug}/accounting/donation-receipts/{accounting_donation_receipt_id}": "GET /accounting/donation-receipts/{accounting_donation_receipt_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/donation-receipts/{accounting_donation_receipt_id}/file": "GET /accounting/donation-receipts/{accounting_donation_receipt_id}/file",  # noqa: E501
+    "GET /g/{slug}/accounting/donation-receipts/print": "GET /accounting/donation-receipts/file",
+    "GET /g/{slug}/accounting/donors": "GET /accounting/donors",
+    "GET /g/{slug}/accounting/donors/{accounting_donor_id}": "GET /accounting/donors/{accounting_donor_id}",  # noqa: E501
+    "GET /g/{slug}/accounting/setup/donations": "GET /accounting/setup/donations",
+    "GET /g/{slug}/accounting/setup/donations/signature": "GET /accounting/setup/donations/signature",  # noqa: E501
+    "GET /g/{slug}/accounting/setup/donations/sample": "GET /accounting/setup/donations/sample",
+    "GET /g/{slug}/accounting/setup/bank-rules": "GET /accounting/setup/bank-rules",
+    "GET /g/{slug}/accounting/setup/fiscal-years": "GET /accounting/setup/fiscal-years",
+    "GET /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}": "GET /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances",  # noqa: E501
     "GET /g/{slug}/register/bank-log": "GET /register/bank-log",
     "GET /g/{slug}/register/changes": "GET /register/changes",
+    "GET /g/{slug}/register/fee-charges": "GET /register/fee-charges",
     "GET /g/{slug}/register/fee-kinds": "GET /register/fee-kinds",
+    "GET /g/{slug}/register/fee-runs": "GET /register/fee-runs",
+    "GET /g/{slug}/register/fee-runs/{fee_run_id}": "GET /register/fee-runs/{fee_run_id}",
+    "GET /g/{slug}/register/fee-runs/{fee_run_id}/file": "GET /register/fee-runs/{fee_run_id}/file",
     "GET /g/{slug}/register/fields": "GET /register/fields",
     "GET /g/{slug}/register/honour-catalog": "GET /register/honour-catalog",
     "GET /g/{slug}/register/honours": "GET /register/honours/due",
@@ -288,11 +363,13 @@ COVERED: dict[str, str] = {
     "GET /g/{slug}/register/me/photo": "GET /register/me/photo",
     "GET /g/{slug}/register/people": "GET /register/people",
     "GET /g/{slug}/register/people/{person_id}": "GET /register/people/{person_id}",
+    "GET /g/{slug}/register/people/{person_id}/erasure": "GET /register/people/{person_id}/erasure",
     "GET /g/{slug}/register/people/{person_id}/history": "GET /register/people/{person_id}/events",
     "GET /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate": "GET /register/people/{person_id}/honours/{honour_entry_id}/certificate",
     "GET /g/{slug}/register/people/{person_id}/photo": "GET /register/people/{person_id}/photo",
     "GET /g/{slug}/register/people/{person_id}/qualifications/{qualification_entry_id}/proof": "GET /register/people/{person_id}/qualifications/{qualification_entry_id}/proof",
     "GET /g/{slug}/register/privacy": "GET /register/privacy",
+    "GET /g/{slug}/register/privacy/{person_id}/erasure": "GET /register/people/{person_id}/erasure",
     "GET /g/{slug}/register/qualifications": "GET /register/qualifications",
     "GET /g/{slug}/register/values": "GET /register/values",
 }
@@ -306,9 +383,22 @@ EXCEPTIONS: dict[str, str] = {
     "GET /g/{slug}/admin/forscore": REASONS["FORM"],
     "GET /g/{slug}/admin/members/{membership_id}/remove": REASONS["FORM"],
     "GET /g/{slug}/admin/stock-import": REASONS["FORM"],
+    "GET /g/{slug}/accounting/entries/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/bank/mapping": REASONS["FORM"],
+    "GET /g/{slug}/accounting/my-expenses/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/accounting/donations/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/donations/{accounting_donation_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/accounting/donors/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/donors/{accounting_donor_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/accounting/expenses/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/expenses/{accounting_expense_claim_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/accounting/setup/recurring-entries/new": REASONS["FORM"],
+    "GET /g/{slug}/accounting/entries/{accounting_entry_id}/edit": REASONS["FORM"],
     "GET /g/{slug}/inventory/categories/new": REASONS["FORM"],
     "GET /g/{slug}/inventory/categories/{category_id}": REASONS["FORM"],
     "GET /g/{slug}/inventory/import": REASONS["FORM"],
+    "GET /g/{slug}/register/import": REASONS["FORM"],
     "GET /g/{slug}/inventory/scan": REASONS["FORM"],
     "GET /g/{slug}/inventory/{type_path}/new": REASONS["FORM"],
     "GET /g/{slug}/inventory/{type_path}/{item_id}/edit": REASONS["FORM"],
@@ -328,6 +418,17 @@ EXCEPTIONS: dict[str, str] = {
     "GET /g/{slug}/organisation/checklists/{checklist_id}/edit": REASONS["FORM"],
     "GET /g/{slug}/organisation/contacts/new": REASONS["FORM"],
     "GET /g/{slug}/organisation/contacts/{contact_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/organisation/projects/{project_id}/cash/new": REASONS["FORM"],
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks/articles/new": REASONS["FORM"],
+    "GET /g/{slug}/organisation/drink-articles/{drink_article_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks/deliveries/new": REASONS["FORM"],
+    "GET /g/{slug}/organisation/drink-deliveries/{drink_delivery_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/organisation/projects/{project_id}/drinks/rest": REASONS["FORM"],
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/edit": REASONS["FORM"],
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/counts/new": REASONS["FORM"],
+    "GET /g/{slug}/organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}/edit": REASONS[
+        "FORM"
+    ],
     "GET /g/{slug}/organisation/feedback/{feedback_id}/apply": REASONS["FORM"],
     "GET /g/{slug}/organisation/feedback/{feedback_id}/edit": REASONS["FORM"],
     "GET /g/{slug}/organisation/helpers/import": REASONS["FORM"],

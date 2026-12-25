@@ -12,6 +12,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -31,6 +32,7 @@ from tests.test_mcp_server import (
 )
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.mcp_server import paging
 from tutti.models import (
     BylawKind,
     CommitteeAppointment,
@@ -138,6 +140,30 @@ def test_appointments_and_birthdays(
         assert "Keine Änderung" in error_text(nothing)
 
 
+def test_all_birthdays_are_read(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The API gives the birthdays in pages, the tools find the last one as well (#1275)."""
+    member(db_session, committee_group(db_session), extra_roles=("committee",))
+    monkeypatch.setattr(paging, "MAX_PER_PAGE", 1)
+    first, second = today().isoformat(), (today() + timedelta(days=40)).isoformat()
+    with mcp_client(app, settings, db_session, idp) as client:
+        for name, day in (("Anna Beispiel", first), ("Bernd Muster", second)):
+            data = {"name": name, "day": day, "age": 60}
+            run(client, idp, "create_committee_birthday", {**GROUP, "data": data, "dry_run": False})
+        listed = run(client, idp, "list_committee_birthdays", GROUP)
+        later = run(client, idp, "list_committee_birthdays", {**GROUP, "from_day": second})
+        birthday = {**GROUP, "birthday_id": listed["birthdays"][1]["id"]}
+        gone = run(client, idp, "delete_committee_birthday", birthday)
+    assert [row["name"] for row in listed["birthdays"]] == ["Anna Beispiel", "Bernd Muster"]
+    assert [row["name"] for row in later["birthdays"]] == ["Bernd Muster"]
+    assert gone["would_delete"]["name"] == "Bernd Muster"
+
+
 def test_decisions_tasks_and_items(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
@@ -236,7 +262,7 @@ def test_project_links_and_handover(
         made = run(client, idp, "link_item_to_project", {**link, "dry_run": False})
         link_id = made["link"]["id"]
         twice = call_tool(client, token(idp), "link_item_to_project", link)
-        assert "422" in error_text(twice)
+        assert "409" in error_text(twice)
         assert run(client, idp, "list_item_links", item)["count"] == 1
 
         status = run(client, idp, "get_item_project_status", {**item, "link_id": link_id})
@@ -285,7 +311,7 @@ def test_project_links_and_handover(
         again = call_tool(
             client, token(idp), "hand_over_committee_task", {**hand, "dry_run": False}
         )
-        assert "422" in error_text(again)
+        assert "409" in error_text(again)
 
 
 def test_topics_documents_and_overview(
@@ -489,17 +515,17 @@ def test_delete_bylaw_and_draft(
             "delete_bylaw_version",
             {**GROUP, "bylaw": "Satzung", "version_id": str(in_force.id), "dry_run": False},
         )
-        assert "422" in error_text(refused)
+        assert "409" in error_text(refused)
         refused = call_tool(
             client, token(idp), "delete_bylaw", {**GROUP, "bylaw": "Satzung", "dry_run": False}
         )
-        assert "422" in error_text(refused)
+        assert "409" in error_text(refused)
         for tool, arguments in (
             ("delete_bylaw_version", {"bylaw": "Satzung", "version_id": str(in_force.id)}),
             ("delete_bylaw", {"bylaw": "Satzung"}),
         ):
             predicted = call_tool(client, token(idp), tool, {**GROUP, **arguments})
-            assert "422" in error_text(predicted), tool
+            assert "409" in error_text(predicted), tool
 
         dry = run(client, idp, "delete_bylaw", {**GROUP, "bylaw": str(fees.id)})
         assert dry["would_delete"]["title"] == "Beitragsordnung"

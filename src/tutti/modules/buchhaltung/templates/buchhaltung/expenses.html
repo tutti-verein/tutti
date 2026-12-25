@@ -1,0 +1,158 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Auslagen" for the treasurer (#699; expenses_page in expense_routes.py): what members paid for the club, in tabs. The
+   tab "Zu zahlen" also makes payment files for the online banking and lists those that are on their way. Who only gives
+   the second approval sees no tabs, just what waits for it. Receives ``result`` (expenses.ClaimPage), ``tab``, ``tabs``,
+   ``counts``, ``q``, ``query``, ``payments`` (expense_payments.PaymentRow), ``payable_from`` (bank accounts with an
+   IBAN), ``today``, ``last_day``, ``path``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_expense_macros.html" import state with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% set paying = can_write and tab == "pay" and payable_from %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/expense-pay.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Auslagen") }}</h1>
+    <p>{{ _("Was Mitglieder für den Verein bezahlt haben und zurückbekommen.") if tabs else _("Diese Auslagen brauchen wegen ihrer Höhe noch deine Freigabe.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    <a class="btn {{ 'btn-outline-secondary' if paying else 'btn-primary' }}" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Auslage eintragen") }}</a>
+    {% if paying %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#payment-new"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> {{ _("Zahlungsdatei erstellen") }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if tabs %}
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  {% for key, text in (("open", _("Offen (%(count)s)", count=counts.open)), ("pay", _("Zu zahlen (%(count)s)", count=counts.pay)), ("done", _("Erledigt")), ("all", _("Alle"))) %}
+  <li class="nav-item"><a class="nav-link{% if tab == key %} active{% endif %}" href="{{ path }}?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ text }}</a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if tab in ("done", "all") %}
+<form class="nw-filters mb-3" method="get" action="{{ path }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="expenses-q">{{ _("Suche nach Mitglied, Zweck oder Nummer") }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="expenses-q" name="q" value="{{ q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+    </div>
+  </div>
+</form>
+{% endif %}
+{% if payments %}
+<section class="nw-section" aria-labelledby="payments-heading">
+  <h2 id="payments-heading">{{ _("Zahlungsdateien") }}</h2>
+  <p>{{ _("Lade die Datei im Onlinebanking hoch und gib sie dort frei. Liest du später den Kontoauszug ein, werden die Auslagen von selbst als erstattet gebucht.") }}</p>
+  <ul class="nw-list">
+    {% for row in payments %}
+    {% set payment = row.payment %}
+    {% set name = _("Zahlung vom %(day)s", day=payment.execute_on|date_de) %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ name }}</strong>
+        <small>{{ ngettext("%(num)s Auslage", "%(num)s Auslagen", row.count) }} · {{ payment.money_account.name }} · {{ payment.reference }}</small>
+        {% if row.settled %}<small>{{ ngettext("%(num)s davon ist schon erstattet.", "%(num)s davon sind schon erstattet.", row.settled) }}</small>{% endif %}
+      </div>
+      <span class="nw-num nw-amount">{{ row.amount|money_grouped }}</span>
+      {% if can_write %}
+      <div class="nw-setup-row-actions">
+        <a class="btn btn-primary" href="{{ base }}/expense-payments/{{ payment.id }}/file" aria-label="{{ _("%(name)s herunterladen", name=name) }}"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Herunterladen") }}</a>
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#payment-book" data-action="{{ base }}/expense-payments/{{ payment.id }}/book" data-values="{{ {'paid_on': payment.execute_on|string if payment.execute_on <= today else today|string}|tojson|forceescape }}" data-texts="{{ {'name': name}|tojson|forceescape }}" aria-label="{{ _("%(name)s als bezahlt eintragen", name=name) }}">{{ _("Bezahlt") }}</button>
+        <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#payment-cancel" data-action="{{ base }}/expense-payments/{{ payment.id }}/cancel" data-texts="{{ {'name': name}|tojson|forceescape }}" aria-label="{{ _("%(name)s verwerfen", name=name) }}" title="{{ _("Verwerfen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if tab == "pay" and can_write and result.rows and not payable_from %}
+<div class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Für eine Zahlungsdatei braucht mindestens ein Bankkonto eine IBAN. Überweist du von Hand, trägst du das bei der Auslage ein.") }}</div>
+{% endif %}
+{% if result.rows %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Auslage", "%(num)s Auslagen", result.total) }} · {{ result.amount|money_grouped }}</p>
+<ul class="nw-list">
+  {% for row in result.rows %}
+  {% set claim = row.claim %}
+  {% set payable = paying and claim.status.value == "approved" and claim.iban_token %}
+  <li{% if paying %} class="nw-list-pick"{% endif %}>
+    {% if paying %}<label class="nw-list-pick-box">{% if payable %}<input class="form-check-input" type="checkbox" name="claim_id" value="{{ claim.id }}" form="payment-form" checked data-pay-amount="{{ claim.amount }}" aria-label="{{ _("%(name)s überweisen", name=claim.label) }}">{% endif %}</label>{% endif %}
+    <a href="{{ path }}/{{ claim.id }}">
+      <span class="nw-grow">
+        <strong>{{ claim.purpose }}</strong>
+        <small>{{ claim.member_name }} · {{ claim.label }} · {{ claim.spent_on|date_de }}</small>
+        <span class="nw-list-badges nw-list-badges-below">
+          {{ state(claim) }}
+          {% if claim.donate and claim.status.value != "donated" %}<span class="nw-badge nw-badge-muted">{{ _("als Spende") }}</span>{% endif %}
+          {% if claim.status.value == "approved" and not claim.iban_token %}<span class="nw-badge nw-badge-warn">{{ _("ohne IBAN") }}</span>{% endif %}
+          {% if claim.status.value == "submitted" and claim.answer %}<span class="nw-badge nw-badge-muted">{{ _("beantwortet") }}</span>{% endif %}
+        </span>
+      </span>
+      <span class="nw-num nw-amount">{{ claim.amount|money_grouped }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-receipt" aria-hidden="true"></i>
+  <strong>{% if q %}{{ _("Keine Auslagen gefunden.") }}{% elif tab == "open" %}{{ _("Nichts offen.") }}{% elif tab == "pay" %}{{ _("Nichts zu zahlen.") }}{% else %}{{ _("Noch keine Auslagen.") }}{% endif %}</strong>
+  <p>{% if q %}{{ _("Probiere einen anderen Suchbegriff.") }}{% elif tab == "pay" %}{{ _("Hier steht, was freigegeben ist und noch überwiesen werden muss.") }}{% else %}{{ _("Mitglieder reichen ihre Belege unter „Meine Auslagen“ ein.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if paying %}
+<div class="modal fade" id="payment-new" tabindex="-1" aria-labelledby="payment-new-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" id="payment-form" method="post" action="{{ base }}/expense-payments">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="payment-new-title">{{ _("Zahlungsdatei erstellen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Die Datei (SEPA, pain.001) lädst du im Onlinebanking hoch, dort gibst du sie frei. Tutti überweist nichts selbst.") }}</p>
+        <p class="fw-semibold" data-pay-sum data-none="{{ _("Keine Auslage ausgewählt. Hake sie in der Liste an.") }}" data-one="{{ _("Eine Auslage, zusammen {sum}") }}" data-many="{{ _("{count} Auslagen, zusammen {sum}") }}"></p>
+        <label class="form-label" for="payment-money">{{ _("Von Bankkonto") }}</label>
+        <select class="form-select" id="payment-money" name="money_account_id">{% for money in payable_from %}<option value="{{ money.id }}">{{ money.name }}{% if money.iban_hint %} ({{ money.iban_hint }}){% endif %}</option>{% endfor %}</select>
+        <label class="form-label mt-3" for="payment-day">{{ _("Ausführen am") }}</label>
+        <input class="form-control" type="date" id="payment-day" name="execute_on" value="{{ today }}" min="{{ today }}" max="{{ last_day }}" required>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" data-pay-submit>{{ _("Erstellen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% if can_write and payments %}
+{% call dialog("payment-book", _("Als bezahlt eintragen"), _("Eintragen"), fill=true) %}
+<p>{{ _("Nur nötig, wenn du keine Kontoauszüge einliest. Jede Auslage bekommt eine Buchung als Entwurf.") }}</p>
+<p class="fw-semibold" data-text="name"></p>
+<label class="form-label" for="payment-paid">{{ _("Abgebucht am") }}</label>
+<input class="form-control" type="date" id="payment-paid" name="paid_on" max="{{ today }}" required>
+{% endcall %}
+{% call dialog("payment-cancel", _("Zahlungsdatei verwerfen"), _("Verwerfen"), fill=true, danger=true) %}
+<p class="fw-semibold" data-text="name"></p>
+<p>{{ _("Die Auslagen warten danach wieder auf ihre Zahlung. Hast du die Datei schon freigegeben, würden sie doppelt überwiesen.") }}</p>
+<p class="mb-0">{{ _("Gib die Datei danach nicht mehr frei.") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

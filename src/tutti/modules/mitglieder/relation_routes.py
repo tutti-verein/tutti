@@ -95,6 +95,7 @@ def add_relation_route(
             other = service.create_external(
                 db,
                 ctx,
+                person,
                 new_first_name,
                 new_last_name,
                 contact_kind=new_contact_kind.strip(),
@@ -110,12 +111,14 @@ def add_relation_route(
         if error.status == 404:
             # A person, kind or relation of another club looks like one that does not exist
             raise not_found() from error
-        flash(request, str(error) or _("Diese Auswahl gibt es nicht."), "danger", field=error.field)
+        # One select of the form holds both, the kind and its side
+        field = "kind" if error.field in ("kind_id", "label") else error.field
+        flash(request, str(error) or _("Diese Auswahl gibt es nicht."), "danger", field=field)
         return redirect_to(f"{target}#beziehungen")
     except RegisterPersonError as error:
-        # The new external person was refused: a missing name or a bad contact
+        # The new external person was refused, for example a bad contact
         db.rollback()
-        field = "new_contact_value" if new_contact_value.strip() else "new_first_name"
+        field = f"new_{error.field}" if error.field else None
         flash(request, str(error) or _("Diese Auswahl gibt es nicht."), "danger", field=field)
         return redirect_to(f"{target}#beziehungen")
     db.commit()

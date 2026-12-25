@@ -6,6 +6,7 @@
    helpers with a link to their list (#542, requests.html), only with organisation.helfer. The button "Feedback" (#620,
    feedback.html) is always in the head, with the number of new entries for whoever evaluates them. #}
 {% extends "group_base.html" %}
+{% set page_title = project.name %}
 {% from "_back.html" import back_link %}
 {% block scripts %}{% if can_write %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
@@ -505,6 +506,79 @@
 {% endif %}
 
 {% include "organisation/_project_records.html" %}
+
+{# Cash registers of the event (#698), only for those who may see one; what they brought is on their own page #}
+{% if cash_registers or can_cash %}
+<section class="nw-section" id="kassen" aria-labelledby="cash-heading">
+  <h2 id="cash-heading">{{ _("Kassen") }}</h2>
+  <a class="nw-card nw-timeline-link" href="{{ base }}/cash">
+    <i class="bi bi-cash-coin" aria-hidden="true"></i>
+    <span class="nw-grow"><strong>{% if cash_registers %}{{ ngettext("%(num)s Kasse", "%(num)s Kassen", cash_registers|length) }}, {{ _("%(count)s abgeschlossen", count=cash_registers|selectattr("closed_at")|list|length) }}{% else %}{{ _("Kassen einrichten") }}{% endif %}</strong><small class="d-block nw-muted">{{ _("Wechselgeld, Zählen am Handy, Ausgaben mit Beleg und Kassenabrechnung als PDF.") }}</small></span>
+    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+  </a>
+</section>
+{% endif %}
+
+{# Drinks by consumption (#1005): prices and income, so only with organisation.kasse #}
+{% if can_cash %}
+<section class="nw-section" id="getraenke" aria-labelledby="drinks-heading">
+  <h2 id="drinks-heading">{{ _("Getränke") }}</h2>
+  <a class="nw-card nw-timeline-link" href="{{ base }}/drinks">
+    <i class="bi bi-cup-straw" aria-hidden="true"></i>
+    <span class="nw-grow"><strong>{% if drink_articles %}{{ ngettext("%(num)s Artikel", "%(num)s Artikel", drink_articles) }}{% else %}{{ _("Getränke abrechnen") }}{% endif %}</strong><small class="d-block nw-muted">{{ _("Lieferungen, Rückgabe und Rest, Vergleich der Soll-Einnahmen mit den Kassen.") }}</small></span>
+    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+  </a>
+</section>
+{% endif %}
+
+{# Plan and actual as sums (#701), for who may see them in the group that leads the books; never an entry #}
+{% if budget %}
+<section class="nw-section" id="budget" aria-labelledby="budget-heading">
+  <h2 id="budget-heading">{{ _("Budget") }}</h2>
+    <dl class="nw-facts nw-facts-compact">
+      {% for name, planned, actual, waiting in [
+        (_("Einnahmen"), budget.planned_income, budget.income, budget.open_income),
+        (pgettext("money", "Ausgaben"), budget.planned_expenses, budget.expenses, budget.open_expenses),
+        (_("Differenz"), budget.planned_result, budget.result, 0),
+      ] %}
+      <div><dt>{{ name }}</dt><dd><span class="text-nowrap fw-semibold">{{ actual|money_grouped }}</span>{% if planned is not none %}<small class="d-block nw-muted fw-normal text-nowrap">{{ _("Plan %(planned)s", planned=planned|money_grouped) }}</small>{% endif %}{% if waiting %}<small class="d-block nw-muted fw-normal">{{ _("dazu %(amount)s noch nicht gebucht", amount=waiting|money_grouped) }}</small>{% endif %}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if budget.planned_expenses is not none %}
+    {% set rest = budget.planned_expenses - budget.expenses %}
+    <p class="mt-3 mb-0">{% if rest >= 0 %}<i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Von den geplanten Ausgaben sind noch %(amount)s übrig.", amount=rest|money_grouped) }}{% else %}<i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Ausgaben liegen %(amount)s über dem Plan.", amount=(-rest)|money_grouped) }}{% endif %}</p>
+    {% elif not budget_url %}<p class="form-text mt-3 mb-0">{{ _("Für dieses Projekt ist noch nichts geplant.") }}</p>{% endif %}
+    {% if budget_url %}<div class="nw-actions mt-3"><a class="btn btn-outline-secondary" href="{{ budget_url }}"><i class="bi bi-bullseye" aria-hidden="true"></i> {{ _("Budget planen") }}</a></div>{% endif %}
+</section>
+{% endif %}
+
+{# Project as a cost center of the bookkeeping (#693). ``costs`` is None while no group of the club keeps the books #}
+{% if costs is not none and (can_write or costs.code) %}
+<section class="nw-section" id="kostenstelle" aria-labelledby="costs-heading">
+  <h2 id="costs-heading">{{ _("Buchhaltung") }}</h2>
+  <div class="nw-card">
+    {% if costs.code %}
+    <p class="{{ 'mb-3' if can_write else 'mb-0' }}">{{ _("Das Projekt ist eine Kostenstelle, Einnahmen und Ausgaben lassen sich ihm zuordnen.") }} {{ _("Kürzel:") }} <span class="nw-num fw-semibold">{{ costs.code }}</span></p>
+    {% else %}
+    <p class="mb-3">{{ _("Als Kostenstelle lassen sich Einnahmen und Ausgaben diesem Projekt zuordnen. Lohnt sich für Feste und größere Vorhaben.") }}</p>
+    {% endif %}
+    {% if can_write %}
+    <form method="post" action="{{ base }}/cost-center">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="tracked" value="{{ 'false' if costs.code else 'true' }}">
+      <div class="nw-actions">
+        {% if costs.code %}
+        <button class="btn btn-outline-secondary" aria-describedby="costs-help"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Nicht mehr als Kostenstelle führen") }}</button>
+        {% else %}
+        <button class="btn btn-outline-secondary"><i class="bi bi-calculator" aria-hidden="true"></i> {{ _("In der Buchhaltung als Kostenstelle führen") }}</button>
+        {% endif %}
+      </div>
+      {% if costs.code %}<p class="form-text mb-0 mt-2" id="costs-help">{{ _("Schon Gebuchtes bleibt dem Projekt zugeordnet.") }}</p>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 
 {# Schedule as Gantt chart (#446) on a page of its own, it needs the whole width #}
 <section class="nw-section" id="zeitplan" aria-labelledby="timeline-heading">

@@ -26,6 +26,7 @@ from tests.test_ausschuss_meetings_api import (  # noqa: F401 - fixtures of the 
     writer,
 )
 from tests.test_ausschuss_sync import deleted_of, ids, pull, settle
+from tutti.change_sync import Cursor
 from tutti.models import (
     BylawKind,
     BylawStatus,
@@ -280,12 +281,13 @@ def test_without_the_right_to_read_the_regulations_nothing_of_them_travels(
     db_session.delete(bylaw)
     db_session.commit()
 
-    without = changes_since(db_session, group, cursor, 100, with_bylaws=False)
-    with_right = changes_since(db_session, group, cursor, 100)
+    view = Cursor.decode(cursor).view
+    without = changes_since(db_session, group, view, cursor, 100, with_bylaws=False)
+    with_right = changes_since(db_session, group, view, cursor, 100)
 
     assert without.deleted == [] and "bylaw_version" not in without.changed
     assert [kind for kind, _id in with_right.deleted] == ["bylaw_version"]
-    full = changes_since(db_session, group, None, 100, with_bylaws=False)
+    full = changes_since(db_session, group, view, None, 100, with_bylaws=False)
     assert "bylaw_version" not in full.changed
 
 

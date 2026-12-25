@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One account in the app administration: name, state, groups, owners and exports. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ account.name }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,21 +10,22 @@
     <p><a href="/admin/accounts"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Konten") }}</a></p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" action="/admin/accounts/{{ account.id }}/rename" class="nw-card nw-inline">
+<form method="post" action="/admin/accounts/{{ account.id }}/rename" class="nw-card nw-inline" data-nw-no-retry>
   {% include "_csrf.html" %}
-  <div class="nw-grow"><label class="form-label" for="rename">{{ _("Name") }}</label><input class="form-control" id="rename" name="name" value="{{ account.name }}" maxlength="80" required></div>
+  <div class="nw-grow"><label class="form-label" for="rename">{{ _("Name") }}</label><input {{ field_attrs(errors, "name") }} id="rename" name="name" value="{{ typed.get("name", account.name) }}" maxlength="80" required>{{ field_error(errors, "name") }}</div>
   <button class="btn btn-outline-secondary align-self-end">{{ _("Umbenennen") }}</button>
 </form>
 
-<form method="post" action="/admin/accounts/{{ account.id }}/state" class="nw-card nw-inline nw-section">
+<form method="post" action="/admin/accounts/{{ account.id }}/state" class="nw-card nw-inline nw-section" data-nw-no-retry>
   {% include "_csrf.html" %}
   <div class="nw-grow">
     <label class="form-label" for="state">{{ pgettext("account", "Zustand") }}</label>
-    <select class="form-select" id="state" name="state">
+    <select {{ field_attrs(errors, "state", "form-select") }} id="state" name="state">
       {% for state in STATES %}<option value="{{ state.value }}" {{ "selected" if state == account.state }}>{{ STATE_LABELS[state] }}</option>{% endfor %}
     </select>
+    {{ field_error(errors, "state") }}
     <div class="form-text">{{ _("„Nur lesen“ sperrt das Schreiben in allen Gruppen des Kontos, Lesen und Export gehen weiter. „Zur Löschung“ blendet die Gruppen aus.") }}</div>
   </div>
   <button class="btn btn-outline-secondary align-self-end">{{ _("Zustand setzen") }}</button>
@@ -34,17 +36,20 @@
   {% for group in groups %}<li class="nw-row"><span class="nw-grow"><strong>{{ group.name }}</strong><small>{{ group.slug }}</small></span></li>{% else %}<li class="nw-row">{{ _("Keine Gruppen.") }}</li>{% endfor %}
 </ul>
 {% if other_groups %}
-<form method="post" action="/admin/accounts/{{ account.id }}/groups" class="nw-card nw-inline">
+<form method="post" action="/admin/accounts/{{ account.id }}/groups" class="nw-card nw-inline" data-nw-no-retry>
   {% include "_csrf.html" %}
   <div class="nw-grow">
     <label class="form-label" for="group-id">{{ _("Gruppe zuordnen") }}</label>
-    <select class="form-select" id="group-id" name="group_id">
-      {% for group in other_groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}
+    <select {{ field_attrs(errors, "group_id", "form-select") }} id="group-id" name="group_id">
+      {% for group in other_groups %}<option value="{{ group.id }}"{% if group.id|string == typed.group_id %} selected{% endif %}>{{ group.name }}</option>{% endfor %}
     </select>
+    {{ field_error(errors, "group_id") }}
   </div>
   <button class="btn btn-outline-secondary align-self-end">{{ _("Zuordnen") }}</button>
 </form>
 {% endif %}
+
+{% with from_admin = true %}{% include "_leading_groups.html" %}{% endwith %}
 
 <h2 class="nw-section">{{ _("Besitzer") }}</h2>
 <ul class="nw-list">
@@ -55,28 +60,30 @@
   </li>
   {% endfor %}
 </ul>
-<form method="post" action="/admin/accounts/{{ account.id }}/owners" class="nw-card nw-inline">
+<form method="post" action="/admin/accounts/{{ account.id }}/owners" class="nw-card nw-inline" data-nw-no-retry>
   {% include "_csrf.html" %}
-  <div class="nw-grow"><label class="form-label" for="owner-email">{{ _("E-Mail des neuen Besitzers") }}</label><input class="form-control" id="owner-email" name="email" type="email" required></div>
+  <div class="nw-grow"><label class="form-label" for="owner-email">{{ _("E-Mail des neuen Besitzers") }}</label><input {{ field_attrs(errors, "email") }} id="owner-email" name="email" type="email" value="{{ typed.email }}" required>{{ field_error(errors, "email") }}</div>
   <button class="btn btn-outline-secondary align-self-end">{{ _("Hinzufügen") }}</button>
 </form>
 
 <h2 class="nw-section">{{ _("Kontingent") }}</h2>
 {% include "_usage.html" %}
-<form method="post" action="/admin/accounts/{{ account.id }}/quota" class="nw-card nw-form">
+<form method="post" action="/admin/accounts/{{ account.id }}/quota" class="nw-card nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <div>
     <label class="form-label" for="quota-profile">{{ _("Profil") }}</label>
-    <select class="form-select" id="quota-profile" name="profile">
+    <select {{ field_attrs(errors, "profile", "form-select") }} id="quota-profile" name="profile">
       <option value="">{{ _("ohne Profil (unbegrenzt)") }}</option>
-      {% for profile in profiles %}<option value="{{ profile.id }}" {{ "selected" if account.quota_profile_id == profile.id }}>{{ profile.name }}</option>{% endfor %}
+      {% for profile in profiles %}<option value="{{ profile.id }}" {{ "selected" if profile.id|string == typed.get("profile", account.quota_profile_id|string) }}>{{ profile.name }}</option>{% endfor %}
     </select>
+    {{ field_error(errors, "profile") }}
   </div>
   <p class="form-text">{{ _("Einzelne Grenzen überschreiben das Profil. Leer lassen übernimmt das Profil.") }}</p>
   {% for metric, field in PROFILE_FIELDS.items() %}
   <div>
     <label class="form-label" for="override-{{ metric.value }}">{{ METRIC_LABELS[metric] }}{% if metric.value == "storage" %} ({{ _("GB") }}){% endif %}</label>
-    <input class="form-control" id="override-{{ metric.value }}" name="override_{{ metric.value }}" inputmode="decimal" value="{{ display_limit((account.quota_overrides or {}).get(metric.value), metric) }}">
+    <input {{ field_attrs(errors, "override_" ~ metric.value) }} id="override-{{ metric.value }}" name="override_{{ metric.value }}" inputmode="decimal" value="{{ typed.get("override_" ~ metric.value, display_limit((account.quota_overrides or {}).get(metric.value), metric)) }}">
+    {{ field_error(errors, "override_" ~ metric.value) }}
   </div>
   {% endfor %}
   <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Kontingent speichern") }}</button></div>
@@ -84,15 +91,62 @@
 
 {% include "_account_exports.html" %}
 
+{# Data the law wants kept (#695): what and how long, and the switch that allows deleting it anyway #}
+{% if retentions %}
+<h2 class="nw-section">{{ _("Aufbewahrung") }}</h2>
+<div class="nw-card">
+  <p>{{ _("Dieses Konto enthält Daten, die aufbewahrt werden müssen. Solange lässt es sich nicht löschen, und Tutti lässt sich nicht zurücksetzen.") }}</p>
+  <ul>
+    {% for retention in retentions %}<li>{{ _("%(reason)s, bis %(day)s", reason=retention.reason, day=retention.until|date_de) }}</li>{% endfor %}
+  </ul>
+  {% if account.retention_lifted_at %}
+  <div class="alert alert-warning" role="status"><i class="bi bi-unlock" aria-hidden="true"></i> {{ _("Die Löschsperre ist seit %(moment)s aufgehoben.", moment=account.retention_lifted_at|datetime_de) }}</div>
+  <form method="post" action="/admin/accounts/{{ account.id }}/retention" class="nw-actions">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="lifted" value="false">
+    <button class="btn btn-outline-secondary">{{ _("Löschsperre wieder einsetzen") }}</button>
+  </form>
+  {% else %}
+  <div class="nw-actions"><button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#retention-modal">{{ _("Löschsperre aufheben") }}</button></div>
+  {% endif %}
+</div>
+{% if not account.retention_lifted_at %}
+<div class="modal fade" id="retention-modal" tabindex="-1" aria-labelledby="retention-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/admin/accounts/{{ account.id }}/retention" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="lifted" value="true">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="retention-title">{{ _("Löschsperre aufheben") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Buchungen und Belege müssen zehn Jahre aufbewahrt werden. Hebe die Sperre nur auf, wenn der Verein sie an anderer Stelle vollständig aufbewahrt, z. B. als Export.") }}</p>
+        <p>{{ _("Das Aufheben löscht noch nichts. Es steht mit deinem Namen im Protokoll der Buchhaltung.") }}</p>
+        <label class="form-label" for="retention-confirm">{% trans name=account.name %}Zum Bestätigen den Namen des Kontos eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
+        <input {{ field_attrs(errors, "retention_confirm") }} id="retention-confirm" name="confirm_name" autocomplete="off" required>
+        {{ field_error(errors, "retention_confirm") }}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschsperre aufheben") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+
 {# Danger zone: only for accounts in state "deletion" that are not the last account. #}
 {% if deletable %}
 <h2 class="nw-section">{{ _("Konto endgültig löschen") }}</h2>
-<form method="post" action="/admin/accounts/{{ account.id }}/delete" class="nw-card nw-form" data-confirm="{{ _("Konto „%(name)s“ mit allen Gruppen und Daten endgültig löschen?", name=account.name) }}">
+<form method="post" action="/admin/accounts/{{ account.id }}/delete" class="nw-card nw-form" data-confirm="{{ _("Konto „%(name)s“ mit allen Gruppen und Daten endgültig löschen?", name=account.name) }}" data-nw-no-retry>
   {% include "_csrf.html" %}
   <p>{{ _("Alles an diesem Konto wird dauerhaft entfernt: alle Gruppen mit Noten, Setlists, Importen, Inventar, Dateien, Statistiken und Exporten. Das lässt sich nicht rückgängig machen. Sicherungen behalten die Daten, bis ihre Aufbewahrungsfrist abgelaufen ist.") }}</p>
   <div>
     <label class="form-label" for="confirm-name">{% trans name=account.name %}Zum Bestätigen den Namen des Kontos eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
-    <input class="form-control" id="confirm-name" name="confirm_name" autocomplete="off" required>
+    <input {{ field_attrs(errors, "confirm_name") }} id="confirm-name" name="confirm_name" autocomplete="off" required>
+    {{ field_error(errors, "confirm_name") }}
   </div>
   <div class="nw-actions"><button class="btn btn-danger">{{ _("Endgültig löschen") }}</button></div>
 </form>

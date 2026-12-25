@@ -423,9 +423,18 @@ def test_the_template_routes_refuse_wrong_rules(
         headers=maintainer,
         json={"rules": {"signature_lines": ["kassier"]}},
     )
+    empty = [
+        client.patch(f"{BASE}/templates/{template.id}", headers=maintainer, json=body).status_code
+        for body in (
+            {"rules": {"online_counts": None}},
+            {"assembly": {"kind": None}},
+            {"assembly": {"extraordinary": None}},
+        )
+    ]
 
     assert too_big.status_code == 422
     assert unknown.status_code == 422
+    assert empty == [422, 422, 422]
     db_session.refresh(template)
     assert (template.quorum_numerator, template.quorum_denominator) == (1, 2)
 
@@ -604,7 +613,7 @@ def test_a_decision_notes_the_deciding_vote_and_checks_it(
     assert created.json()["casting_vote"] == {"used": True, "result": "accepted"}
     assert without_result.status_code == 422
     assert cleared.json()["casting_vote"] == {"used": False, "result": None}
-    book = client.get(f"{BASE}/decisions", headers=maintainer).json()
+    book = client.get(f"{BASE}/decisions", headers=maintainer).json()["items"]
     assert book[0]["casting_vote"] == {"used": False, "result": None}
 
 

@@ -11,6 +11,7 @@ All people are invented.
 # ruff: noqa: F811
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -190,6 +191,28 @@ def test_switch_ends_the_running_period_the_day_before(
     assert len(periods_of(db_session, RegisterStatusPeriod, anna)) == 2
 
 
+def test_a_late_exit_is_refused_at_its_field(
+    client: TestClient, db_session: Session, group: Group, settings: Settings
+) -> None:
+    """The dialog opens again with the day to enter, the later status stays (#1049)."""
+    login(db_session, group, client, settings, "mitglieder")
+    anna = person(db_session, group, "1", "Anna", "Beispiel")
+    active = value(db_session, group, ValueKind.STATUS, "Aktiv")
+    left = value(db_session, group, ValueKind.STATUS, "Ausgetreten")
+    db_session.add(
+        RegisterStatusPeriod(person_id=anna.id, value_id=active.id, valid_from=date(2005, 1, 1))
+    )
+    db_session.commit()
+    path = f"{LIST}/{anna.id}/periods/status"
+    for target, day, field in ((path, "valid_from", "valid_to"), (f"{path}/switch", "on", "on")):
+        post(client, target, {"value_id": str(left.id), day: "2000-01-01"})
+        text = client.get(f"{LIST}/{anna.id}").text
+        assert "31.12.2004" in text and f'data-field="{field}"' in text
+        assert "data-nw-refused" in text
+    (row,) = periods_of(db_session, RegisterStatusPeriod, anna)
+    assert row.value_id == active.id and row.valid_to is None
+
+
 def test_edit_and_delete_period(
     client: TestClient, db_session: Session, group: Group, settings: Settings
 ) -> None:
@@ -355,6 +378,22 @@ def test_bulk_refusals_and_status_kind(
     )
     (row,) = periods_of(db_session, RegisterStatusPeriod, anna)
     assert row.valid_from == date(2024, 1, 1) and row.value_id == active.id
+
+
+@pytest.mark.parametrize("action", ["assign", "end"])
+def test_a_wrong_year_for_several_people_stands_at_the_day(
+    client: TestClient, db_session: Session, group: Group, settings: Settings, action: str
+) -> None:
+    """The dialog has one day for both actions, the service a start and an end (#1183)."""
+    login(db_session, group, client, settings, "mitglieder")
+    anna = person(db_session, group, "1", "Anna", "Beispiel")
+    active = value(db_session, group, ValueKind.STATUS, "Aktiv")
+    data = {"kind": "status", "status_value": str(active.id), "person_id": [str(anna.id)]}
+    post(client, BULK, {**data, "action": action, "day": "0026-01-01"})
+
+    text = client.get(LIST).text
+    assert "Bitte prüfe das Jahr." in text and 'data-field="day"' in text
+    assert periods_of(db_session, RegisterStatusPeriod, anna) == []
 
 
 def test_rights_module_switch_and_foreign_club(

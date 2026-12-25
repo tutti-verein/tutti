@@ -15,8 +15,8 @@ DOCS = Path(__file__).resolve().parent.parent / "docs" / "api"
 SCHEMA = json.loads((DOCS / "openapi-v1.json").read_text(encoding="utf-8"))
 ENDPOINTS = (DOCS / "endpunkte.md").read_text(encoding="utf-8")
 MODELS = (DOCS / "modelle.md").read_text(encoding="utf-8")
-# Documented in the README as the general error format, not as models of their own
-GENERIC_MODELS = {"HTTPValidationError", "ValidationError"}
+# Every endpoint can answer with it, so none has to name it
+GENERIC_MODELS = {"ErrorOut"}
 
 
 def sections(text: str, level: str) -> dict[str, str]:
@@ -61,6 +61,19 @@ def test_every_endpoint_is_in_the_overview_table(method: str, path: str) -> None
     assert f"| `{method} {short}` |" in ENDPOINTS
 
 
+def test_the_schema_names_no_endpoint_that_does_not_exist() -> None:
+    """A description that says "see `GET /…`" names a route of the API (#1065)."""
+    known = {(method, re.sub(r"\{[^}]*\}", "{}", path)) for method, path in operations()}
+    unknown = []
+    schema = json.dumps(SCHEMA, ensure_ascii=False)
+    for method, path in re.findall(r"`(GET|POST|PUT|PATCH|DELETE) …?(/[^\s`?]+)", schema):
+        short = re.sub(r"\{[^}]*\}", "{}", path).rstrip("/")
+        if not any(verb == method and full.endswith(short) for verb, full in known):
+            unknown.append(f"{method} {path}")
+
+    assert unknown == []
+
+
 def test_the_docs_describe_no_endpoint_that_does_not_exist() -> None:
     real = {f"{method} {path}" for method, path in operations()}
     documented = {h for h in sections(ENDPOINTS, "###") if re.match(r"^[A-Z]+ /api/", h)}
@@ -68,16 +81,29 @@ def test_the_docs_describe_no_endpoint_that_does_not_exist() -> None:
     assert documented <= real, f"Gibt es nicht mehr: {sorted(documented - real)}"
 
 
+def upload_forms() -> set[str]:
+    """Names of the models that are the form of an upload.
+
+    Their fields stand at the endpoint, not in a section of their own.
+
+    :return: Schema names that a request body uses as a form.
+    """
+    return {
+        content["schema"]["$ref"].rsplit("/", 1)[1]
+        for methods in SCHEMA["paths"].values()
+        for operation in methods.values()
+        for kind, content in operation.get("requestBody", {}).get("content", {}).items()
+        if kind == "multipart/form-data" and "$ref" in content["schema"]
+    }
+
+
 def schema_models() -> list[str]:
     """Names of the models and enums that need their own section.
 
-    :return: Schema names without the generic error models and the multipart bodies.
+    :return: Schema names without the forms of the uploads.
     """
-    return [
-        name
-        for name in SCHEMA["components"]["schemas"]
-        if name not in GENERIC_MODELS and not name.startswith("Body_")
-    ]
+    forms = upload_forms()
+    return [name for name in SCHEMA["components"]["schemas"] if name not in forms]
 
 
 def model_text(name: str, seen: frozenset[str] = frozenset()) -> str:
@@ -111,9 +137,11 @@ def test_the_docs_describe_no_model_that_does_not_exist() -> None:
     assert documented <= set(SCHEMA["components"]["schemas"])
 
 
-@pytest.mark.parametrize(
-    "name", [n for n in SCHEMA["components"]["schemas"] if n.startswith("Body_")]
-)
+def test_the_uploads_are_known_as_forms() -> None:
+    assert len(upload_forms()) > 30
+
+
+@pytest.mark.parametrize("name", sorted(upload_forms()))
 def test_form_fields_are_documented_at_their_endpoint(name: str) -> None:
     for field in SCHEMA["components"]["schemas"][name]["properties"]:
         assert f"`{field}`" in ENDPOINTS, f"Formularfeld {field} ({name}) fehlt in endpunkte.md"
@@ -133,14 +161,13 @@ def test_query_parameters_are_documented_at_their_endpoint() -> None:
 
 def test_every_response_model_is_linked_from_its_endpoint() -> None:
     headings = sections(ENDPOINTS, "###")
+    forms = upload_forms()
     for path, methods in SCHEMA["paths"].items():
         for method, operation in methods.items():
             text = headings.get(f"{method.upper()} {path}", "")
             used = {k: v for k, v in operation.items() if k in ("requestBody", "responses")}
             referenced = set(re.findall(r"#/components/schemas/(\w+)", json.dumps(used)))
-            for name in referenced - GENERIC_MODELS:
-                if name.startswith("Body_"):
-                    continue
+            for name in referenced - GENERIC_MODELS - forms:
                 assert name in text, f"{method.upper()} {path} nennt {name} nicht"
 
 

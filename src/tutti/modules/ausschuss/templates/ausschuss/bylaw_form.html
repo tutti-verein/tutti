@@ -2,7 +2,7 @@
 {# Content of the shared dialog of a version (#752, show_form in bylaw_routes.py), loaded by htmx into
    ``#bylaw-modal-dialog``. Receives ``form`` (section, paragraph, paste, adopt, force or label), ``page`` (the version),
    ``has_content``, ``stamp`` (state of the outline, sent back with every change) and what the form needs: ``pos``/``index`` with ``number``, ``heading``, ``text`` (changing; without ``pos``
-   or ``index`` adding), ``section_number``, ``label``, ``today`` and ``decisions`` (id, number, day, text). #}
+   or ``index`` adding), ``place`` (what the form is for, sent back and shown when it is refused), ``section_number``, ``label``, ``today`` and ``decisions`` (id, number, day, text). #}
 {% macro head(title) %}
 <div class="modal-header">
   <h2 class="modal-title fs-5" id="bylaw-modal-title">{{ title }}</h2>
@@ -20,6 +20,7 @@
 <form class="modal-content" method="post" action="{{ page }}/sections{% if pos is defined and pos is not none %}/{{ pos }}{% endif %}">
   {% include "_csrf.html" %}
   <input type="hidden" name="stamp" value="{{ stamp }}">
+  <input type="hidden" name="place" value="{{ place }}">
   {{ head(_("Paragraph bearbeiten") if pos is defined else _("Paragraph hinzufügen")) }}
   <div class="modal-body">
     <div class="mb-3">
@@ -39,6 +40,7 @@
 <form class="modal-content" method="post" action="{{ page }}/sections/{{ pos }}/paragraphs{% if index is defined %}/{{ index }}{% endif %}">
   {% include "_csrf.html" %}
   <input type="hidden" name="stamp" value="{{ stamp }}">
+  <input type="hidden" name="place" value="{{ place }}">
   {{ head(_("Absatz in § %(number)s", number=section_number)) }}
   <div class="modal-body">
     <div class="mb-3">

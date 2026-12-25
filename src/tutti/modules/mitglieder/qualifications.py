@@ -40,8 +40,10 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.amounts import plain_amount
+from tutti.attachment_files import AttachmentFileError, prepare_file
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.date_limits import check_days
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import file_store
 from tutti.history.service import record_event
@@ -56,10 +58,8 @@ from tutti.models import (
     RegisterValue,
     ValueKind,
 )
-from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
 from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.honours import LEFT_STATUSES
-from tutti.modules.mitglieder.register import running_on
+from tutti.modules.mitglieder.register import LEFT, running_on
 from tutti.quotas.usage import book, ensure_room
 
 # Longest remark and teacher instruments text, the proof size and the people one list shows
@@ -91,17 +91,21 @@ _WARNING_STATES = frozenset({QualificationState.EXPIRING, QualificationState.EXP
 class RegisterQualificationError(ValueError):
     """A change of a qualification or teacher data that is refused; the message is for the user."""
 
-    def __init__(self, message: str, status: int, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown entry or value), ``403`` (hourly rate without the fees
             right), ``409`` (archived qualification) or ``422`` (wrong input).
         :param field: Form field of the web dialog the message belongs to, ``None`` when unknown.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -177,9 +181,9 @@ def _lead_key(entry: RegisterPersonQualification) -> tuple[date, date]:
     """Orders the entries of one person and qualification: the leading one sorts last.
 
     :param entry: The entry.
-    :return: The end day (open = latest possible) and the day it was earned.
+    :return: The end day (open = latest possible) and the day it was earned (unknown = earliest).
     """
-    return (entry.valid_to or date.max, entry.obtained_on)
+    return (entry.valid_to or date.max, entry.obtained_on or date.min)
 
 
 # ---- qualifications of a person -----------------------------------------------------------
@@ -233,7 +237,7 @@ def person_qualifications(
         key=lambda item: (
             item[0].kind.position,
             item[0].kind.name,
-            -item[0].entry.obtained_on.toordinal(),
+            -(item[0].entry.obtained_on or date.min).toordinal(),
         )
     )
     return found
@@ -269,27 +273,39 @@ def _check_remark(value: str | None) -> str:
     return text
 
 
-def _check_days(obtained_on: date | None, valid_to: date | None) -> date:
+def _field_error(message: str, field: str) -> RegisterQualificationError:
+    """Builds the refusal of a wrong input that names its field.
+
+    :param message: German text for the user.
+    :param field: Name of the field.
+    :return: The error, 422.
+    """
+    return RegisterQualificationError(message, 422, field)
+
+
+def _check_days(
+    obtained_on: date | None,
+    valid_to: date | None,
+    entry: RegisterPersonQualification | None = None,
+) -> None:
     """Checks the two days of an entry.
 
-    :param obtained_on: Day it was earned; required, not in the future.
+    :param obtained_on: Day it was earned, not in the future; ``None`` when nobody knows it (#722).
     :param valid_to: Last day it counts, ``None`` for no end.
-    :return: The day it was earned.
-    :raises RegisterQualificationError: 422 for a missing or odd day or an end before the start.
+    :param entry: The entry being changed, ``None`` for a new one.
+    :raises RegisterQualificationError: 422 for an odd day or an end before the start.
     """
+    check_days(_field_error, entry, obtained_on=obtained_on, valid_to=valid_to)
     if obtained_on is None:
-        raise RegisterQualificationError(_("Das Datum fehlt."), 422, "obtained_on")
+        return
     if obtained_on > today():
         raise RegisterQualificationError(
             _("Das Datum darf nicht in der Zukunft liegen."), 422, "obtained_on"
         )
-    if obtained_on.year < 1900:
-        raise RegisterQualificationError(_("Das Datum ist nicht möglich."), 422, "obtained_on")
     if valid_to is not None and valid_to < obtained_on:
         raise RegisterQualificationError(
             _("Das Ende darf nicht vor dem Datum liegen."), 422, "valid_to"
         )
-    return obtained_on
 
 
 def _describe(kind: RegisterValue, entry: RegisterPersonQualification) -> str:
@@ -297,9 +313,9 @@ def _describe(kind: RegisterValue, entry: RegisterPersonQualification) -> str:
 
     :param kind: Its value.
     :param entry: The entry.
-    :return: The name with the day and, when there is one, the end.
+    :return: The name with the day (``?`` when unknown) and, when there is one, the end.
     """
-    text = f"{kind.name} ({entry.obtained_on.strftime('%d.%m.%Y')}"
+    text = f"{kind.name} ({entry.obtained_on.strftime('%d.%m.%Y') if entry.obtained_on else '?'}"
     if entry.valid_to:
         text += f" – {entry.valid_to.strftime('%d.%m.%Y')}"
     return text + ")"
@@ -350,7 +366,7 @@ def add_entry(
     :param ctx: Group context of the request.
     :param person: The person.
     :param kind: The value; an archived one cannot be given.
-    :param obtained_on: Day it was earned or checked.
+    :param obtained_on: Day it was earned or checked, ``None`` when nobody knows it.
     :param valid_to: Last day it counts, ``None`` for no end.
     :param remark: Free remark.
     :return: The entry.
@@ -361,14 +377,14 @@ def add_entry(
         raise RegisterQualificationError("", 404)
     if kind.archived:
         raise RegisterQualificationError(
-            _("Diese Qualifikation ist archiviert."), 409, "kind_value_id"
+            _("Diese Qualifikation ist archiviert."), 409, "kind_value_id", api_code="archived"
         )
-    day = _check_days(obtained_on, valid_to)
+    _check_days(obtained_on, valid_to)
     entry = RegisterPersonQualification(
         account_id=person.account_id,
         person_id=person.id,
         kind_value_id=kind.id,
-        obtained_on=day,
+        obtained_on=obtained_on,
         valid_to=valid_to,
         remark=_check_remark(remark),
         created_by_id=ctx.user.id,
@@ -400,7 +416,8 @@ def update_entry(
     before = _describe(found.kind, entry)
     obtained_on = changes.get("obtained_on", entry.obtained_on)
     valid_to = changes.get("valid_to", entry.valid_to)
-    entry.obtained_on = _check_days(obtained_on, valid_to)
+    _check_days(obtained_on, valid_to, entry)
+    entry.obtained_on = obtained_on
     entry.valid_to = valid_to
     if "remark" in changes:
         entry.remark = _check_remark(changes["remark"])
@@ -486,12 +503,12 @@ def set_proof(
             _("Die Datei ist zu groß (höchstens %(size)d MB).")
             % {"size": MAX_PROOF_BYTES // (1024 * 1024)},
             422,
-            "proof",
+            "file",
         )
     try:
         prepared = prepare_file(content, AttachmentKind.DOCUMENT)
     except AttachmentFileError as error:
-        raise RegisterQualificationError(str(error), 422, "proof") from error
+        raise RegisterQualificationError(str(error), 422, "file") from error
     # Replacing a file by a smaller one needs no room, so a full storage never blocks that
     if not entry.proof_key or len(prepared.content) > entry.proof_size_bytes:
         ensure_room(db, settings, entry.account_id, QuotaMetric.STORAGE)
@@ -609,13 +626,17 @@ def _gone_people(db: Session, account_id: uuid.UUID, on: date) -> set[uuid.UUID]
     :param on: The day.
     :return: Ids of the people with a running status "Ausgetreten" or "Verstorben".
     """
-    rows = db.execute(
-        select(RegisterStatusPeriod.person_id, RegisterValue.name)
+    rows = db.scalars(
+        select(RegisterStatusPeriod.person_id)
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
-        .where(RegisterPerson.account_id == account_id, running_on(RegisterStatusPeriod, on))
+        .where(
+            RegisterPerson.account_id == account_id,
+            running_on(RegisterStatusPeriod, on),
+            RegisterValue.meaning.in_(LEFT),
+        )
     )
-    return {person_id for person_id, name in rows if name.casefold() in LEFT_STATUSES}
+    return set(rows)
 
 
 def list_qualifications(
@@ -673,6 +694,7 @@ def list_qualifications(
             row.person.last_name.casefold(),
             row.person.first_name.casefold(),
             row.kind.position,
+            row.entry.id,
         )
     )
     return rows

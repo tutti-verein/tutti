@@ -27,8 +27,10 @@ from tutti.history.views import render_history
 from tutti.i18n import _
 from tutti.models import PlanningPackage, PlanningProject, PlanningTask, TaskPriority, TaskStatus
 from tutti.modules.organisation.access import OrganisationWriteAccess
+from tutti.modules.organisation.history import task_history_kind
 from tutti.modules.organisation.milestones import dependency_choices, parse_ref, task_plans
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path, row_context
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import (
     MAX_NOTE,
     TASK_KIND,
@@ -67,7 +69,7 @@ router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 VIEWS = ("project", "overview", "mine")
 
 
-class PackageForm(BaseModel):
+class PackageForm(SeenForm):
     """Fields of the form of a work package, as text."""
 
     name: str = ""
@@ -78,11 +80,13 @@ class PackageForm(BaseModel):
     ends_on: str = ""
 
 
-class TaskForm(BaseModel):
+class TaskForm(SeenForm):
     """Fields of the form of a task, as text; ``status`` only when it is changed.
 
     ``depends_on`` is the whole list of what it waits for: no entry checked clears it.
     """
+
+    QUICK = ("status",)
 
     title: str = ""
     description: str = ""
@@ -516,7 +520,8 @@ def edit_package(
     :return: The page.
     """
     project = db.get(PlanningProject, package.project_id)
-    return render_package_form(request, ctx, db, project, package_form_of(package), package)
+    form = package_form_of(package).stamped()
+    return render_package_form(request, ctx, db, project, form, package)
 
 
 @router.post("/packages/{package_id}", response_model=None)
@@ -537,6 +542,7 @@ def update_package_route(
     :return: Redirect to the tasks of the project, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: package_form_of(package))
         update_package(db, ctx.group, package, package_values(form))
     except PlanningError as error:
         db.rollback()
@@ -711,7 +717,7 @@ def edit_task(
     :return: The page.
     """
     project = db.get(PlanningProject, task.project_id)
-    return render_task_form(request, ctx, db, project, task_form_of(db, task), task)
+    return render_task_form(request, ctx, db, project, task_form_of(db, task).stamped(), task)
 
 
 @router.post("/tasks/{task_id}", response_model=None)
@@ -732,6 +738,7 @@ def update_task_route(
     :return: Redirect to the task on the project page, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: task_form_of(db, task))
         update_task(db, ctx.group, task, task_values(form))
         if form.status:
             set_task_status(db, task, task_status(form.status), ctx.user)
@@ -822,7 +829,7 @@ def add_note_route(
         add_task_note(db, task, note)
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
     else:
         db.commit()
         flash(request, _("Notiz gespeichert."))
@@ -857,7 +864,7 @@ def task_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a task, newest first.
 
     :param request: Current request.
@@ -873,9 +880,10 @@ def task_history(
         request,
         db,
         ctx,
-        history_kind_for(ctx, TASK_KIND),
+        task_history_kind(db, ctx, task),
         task.id,
         url=f"/g/{ctx.group.slug}/organisation/tasks/{task.id}/history",
+        page_url=f"/g/{ctx.group.slug}/organisation/tasks/{task.id}/edit",
         event=event,
         page=page,
         per_page=per_page,

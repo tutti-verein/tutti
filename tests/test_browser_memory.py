@@ -5,7 +5,7 @@ Runs ``scripts/measure_browser_memory.py`` once: the app with demo data in a rea
 routes in one tab, 50 page changes and 50 htmx swaps of the list filter. The limits are those of
 ``docs/architektur/browser-speicher.md``; a breach is a bug. Needs Playwright (dependency group
 ``screenshots``), a Chromium and ``TEST_DATABASE_URL``; where one is missing the tests are
-skipped, as in the CI job. Run it locally with
+skipped, except in CI (job ``browser``), which has them. Run it locally with
 ``uv run --group screenshots pytest tests/test_browser_memory.py``.
 """
 

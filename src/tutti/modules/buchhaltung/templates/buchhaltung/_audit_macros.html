@@ -1,0 +1,21 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the audit share (#704). #}
+
+{# Where an entry stands in an audit; ``states`` are audit_texts.MARK_STATES #}
+{% macro mark_badges(mark, stale, states) %}
+{% set colors = {"open": "accent", "checked": "ok", "question": "warn", "answered": "accent", "finding": "danger"} %}
+{% if mark %}<span class="nw-badge nw-badge-{{ colors[mark.state.value] }}">{{ states[mark.state] }}</span>{% endif %}
+{% if stale %}<span class="nw-badge nw-badge-warn">{{ _("danach geändert") }}</span>{% endif %}
+{% endmacro %}
+
+{# What was said about an entry, the oldest first; ``kinds`` are audit_texts.NOTE_KINDS #}
+{% macro talk(notes, kinds) %}
+<ul class="nw-audit-talk">
+  {% for note in notes %}
+  <li>
+    <small class="nw-muted"><strong>{{ kinds[note.kind] }}</strong> · {{ note.by_name }} · {{ note.at|datetime_de }}</small>
+    {% if note.text %}<p>{{ note.text }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

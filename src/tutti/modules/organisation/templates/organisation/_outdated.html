@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The message of a form with a version after somebody else saved (seen_form.outdated, #1307), with the way to the stored
+   state: the edit page below the address the form was sent to. Include it right after the version.
+   Context: errors (``outdated`` holds the message). #}
+{% if errors.get("outdated") %}{% with errors={"form": errors["outdated"]} %}{% include "organisation/_seen.html" %}{% endwith %}{% endif %}

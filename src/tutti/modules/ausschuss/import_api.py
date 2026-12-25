@@ -12,28 +12,32 @@ original needs ``ausschuss.vertraulich``, so an assistant cannot set it either. 
 ``imports.py``.
 """
 
+import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, Request, UploadFile, status
 
-from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.attachment_files import AttachmentFileError, read_upload
+from tutti.date_limits import HISTORIC_DAY_RULE
 from tutti.db import DbSession
 from tutti.i18n import _
+from tutti.models import AttachmentKind
 from tutti.modules.ausschuss.access import (
-    CONFIDENTIAL,
     RELEASE,
     ApiCommitteeReleaseAccess,
-    ApiCommitteeWriteAccess,
+    ApiCommitteeUploadAccess,
+    hold_after_upload,
     refuse_assistant,
+    require_confidential,
 )
 from tutti.modules.ausschuss.api import not_found, refused
 from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError
-from tutti.modules.ausschuss.documents import read_upload
+from tutti.modules.ausschuss.documents import store_file
 from tutti.modules.ausschuss.imports import close_import, import_minutes
-from tutti.modules.ausschuss.meetings import MeetingValues
+from tutti.modules.ausschuss.meetings import MeetingValues, check_taken_over
 from tutti.modules.ausschuss.meetings_api import CommitteeMeetingOut, MeetingByPath, meeting_out
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
@@ -41,26 +45,13 @@ from tutti.ratelimit import enforce
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-def require_confidential(ctx: ApiGroupAccess, confidential: bool) -> None:
-    """Checks that only a caller with the right marks the original confidential.
-
-    :param ctx: Group context of the request.
-    :param confidential: The flag as sent.
-    :raises HTTPException: 403 when it is set without ``ausschuss.vertraulich``.
-    """
-    if confidential and not ctx.can(CONFIDENTIAL):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, _("Für vertrauliche Dokumente fehlt das Recht.")
-        )
-
-
 @router.post("/meetings/import", status_code=status.HTTP_201_CREATED)
 def import_minutes_api(
     request: Request,
-    ctx: ApiCommitteeWriteAccess,
+    ctx: ApiCommitteeUploadAccess,
     db: DbSession,
     file: Annotated[UploadFile, File()],
-    day: Annotated[date, Form()],
+    day: Annotated[date, Form(description=HISTORIC_DAY_RULE)],
     title: Annotated[str, Form(min_length=1, max_length=MAX_NAME)],
     confidential: Annotated[bool, Form()] = False,
 ) -> CommitteeMeetingOut:
@@ -87,14 +78,27 @@ def import_minutes_api(
     require_confidential(ctx, confidential)
     settings = request.app.state.settings
     try:
+        values = MeetingValues(day=day, title=title)
+        check_taken_over(values)
+        content = read_upload(file.file, settings)
+        stored = store_file(
+            db,
+            settings,
+            ctx.group.id,
+            uuid.uuid4(),
+            AttachmentKind.DOCUMENT,
+            content,
+            file.filename,
+        )
+        ctx = hold_after_upload(request, db, ctx)
+        require_confidential(ctx, confidential)
         meeting, _document = import_minutes(
             db,
             settings,
             ctx.group,
             ctx.user,
-            MeetingValues(day=day, title=title),
-            read_upload(file.file, settings),
-            file.filename,
+            values,
+            stored,
             confidential=confidential,
             close=ctx.can(RELEASE) and not ctx.assistant,
         )
@@ -103,7 +107,7 @@ def import_minutes_api(
         raise api_error(error) from error
     except AttachmentFileError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except CommitteeError as error:
         db.rollback()
         raise refused(error) from error

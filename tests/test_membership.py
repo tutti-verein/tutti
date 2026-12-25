@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for membership in the app: users wait after the first login, the board takes them in."""
 
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -199,7 +201,7 @@ def test_locked_account_takes_nobody_in(db_session: Session) -> None:
 
 
 def test_users_without_membership_hides_other_accounts(db_session: Session) -> None:
-    """Waiting users and members of the same account are listed, other tenants stay hidden."""
+    """Members of the same account are listed, other tenants and whoever may wait for them not."""
     group = make_group(db_session, "beispiel")
     sibling = make_group(db_session, "jugend")
     foreign = make_group(
@@ -207,14 +209,62 @@ def test_users_without_membership_hides_other_accounts(db_session: Session) -> N
     )
     for name, target in (("Drin", group), ("Geschwister", sibling), ("Fremd", foreign)):
         add_member(db_session, target, make_user(db_session, name))
-    make_user(db_session, "Wartet")
+    waiting = make_user(db_session, "Wartet")
+    waiting.email = "Wartet.Hier@example.org"
+    db_session.flush()
 
-    names = {user.display_name for user in users_without_membership(db_session, group)}
+    def names(**asked: Any) -> set[str]:
+        """Names of the offered users."""
+        return {user.display_name for user in users_without_membership(db_session, group, **asked)}
 
-    assert {"Geschwister", "Wartet"} <= names
-    assert "Drin" not in names
-    assert "Fremd" not in names
-    assert "Besitzer" in names
+    assert names() == {"Geschwister"}
+    assert names(email=" wartet.hier@EXAMPLE.org ") == {"Wartet"}
+    assert names(email="wartet.hier") == names(email="%") == set()
+    stranger = db_session.scalars(select(User).where(User.display_name == "Fremd")).one()
+    assert names(email=stranger.email or "-") == set()
+    assert {"Geschwister", "Wartet", "Besitzer"} <= names(sees_all=True)
+    assert not {"Drin", "Fremd"} & names(sees_all=True)
+
+
+def test_board_takes_in_a_waiting_user_by_address_when_there_are_several_clubs(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """The page asks for the address (#1125); the id alone takes nobody in."""
+    group = make_group(db_session, "beispiel")
+    second_account(db_session, make_user(db_session, "Besitzer"))
+    board = make_user(db_session)
+    add_member(db_session, group, board, Role.EDITOR)
+    newcomer = make_user(db_session, "Nora Neu")
+    newcomer.email = "nora@example.org"
+    db_session.commit()
+    log_in(client, board, settings)
+    page = "/g/beispiel/admin/members"
+
+    assert "Nora Neu" not in client.get(page).text
+    assert "wartet niemand" in client.get(f"{page}?email=nora@example.com").text
+    assert "Nora Neu" in client.get(f"{page}?email=nora@example.org").text
+    assert client.post(page, data={"user_id": str(newcomer.id)}).status_code == 404
+    assert not is_member(db_session, group, newcomer)
+    client.post(page, data={"user_id": str(newcomer.id), "email": "nora@example.org"})
+    assert is_member(db_session, group, newcomer)
+
+
+def test_app_admin_takes_in_a_waiting_user_from_the_list_with_several_clubs(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """The app admin knows every club, so the list stays and nobody asks for an address (#1125)."""
+    group = make_group(db_session, "beispiel")
+    second_account(db_session, make_user(db_session, "Besitzer"))
+    newcomer = make_user(db_session, "Nora Neu")
+    db_session.commit()
+    log_in(client, make_user(db_session, "Admina", is_admin=True), settings)
+    page = "/g/beispiel/admin/members"
+
+    shown = client.get(page).text
+    assert "Nora Neu" in shown
+    assert 'name="email"' not in shown
+    client.post(page, data={"user_id": str(newcomer.id)})
+    assert is_member(db_session, group, newcomer)
 
 
 def test_role_sent_twice_is_stored_once(

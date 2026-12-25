@@ -614,14 +614,21 @@ def test_api_label_pdf_for_item_ids(
 def test_api_label_answers_422_for_an_unknown_area_and_an_empty_selection(
     client: TestClient, db_session: Session, group: Group, api: dict[str, str]
 ) -> None:
-    """An unknown area and a selection without own items are 422."""
+    """An unknown area and a selection without own items are 422; ``q`` narrows the items."""
     api_member(db_session, group, Role.EDITOR)
 
     unknown = client.post(f"{API}/labels", json={"area": "raketen"}, headers=api)
     empty = client.post(f"{API}/labels", json={"area": "instrument"}, headers=api)
+    make_inventory_item(db_session, group, "Tuba")
+    found = client.post(f"{API}/labels", json={"q": "tuba"}, headers=api)
+    missed = client.post(f"{API}/labels", json={"q": "horn"}, headers=api)
+    old_name = client.post(f"{API}/labels", json={"query": "horn"}, headers=api)
 
     assert unknown.status_code == 422
     assert empty.status_code == 422
+    assert (found.status_code, missed.status_code) == (200, 422)
+    # The name before #1285 is refused, not passed over: that would print a label for everything
+    assert [each["field"] for each in old_name.json()["detail"]["errors"]] == ["query"]
 
 
 def test_api_label_answers_403_without_schreiben_and_404_for_outsiders(

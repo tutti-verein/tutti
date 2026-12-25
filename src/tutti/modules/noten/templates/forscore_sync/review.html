@@ -3,6 +3,7 @@
    the dry run. One form carries everything; the file itself travels compressed in the hidden field
    ``source`` and is never stored. Only works that need a decision get fields (see MAX_CHOICES in routes). #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% from "_back.html" import back_link %}
 {% block admin_title %}{{ _("forScore-Abgleich prüfen") }}{% endblock %}
 {% block admin_content %}
@@ -14,13 +15,12 @@
     <p>{% if is_setlist %}{{ _("Setlist-Export") }}{% else %}{{ _("Backup") }}{% endif %}: {{ ngettext("%(num)s PDF", "%(num)s PDFs", source.files | length) }}, {{ ngettext("%(num)s Setlist", "%(num)s Setlists", source.setlists | length) }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" action="{{ base }}/check">
+<form method="post" action="{{ base }}/check" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="source" value="{{ packed }}">
+  {% if seen %}<input type="hidden" name="seen" value="{{ seen }}">{% endif %}
 
   <section class="nw-card" aria-labelledby="choice-heading">
     <h2 class="nw-card-title" id="choice-heading">{{ _("Auswahl") }}</h2>

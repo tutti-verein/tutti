@@ -90,6 +90,18 @@ of the template the project came from; the changed template entry keeps where it
 makes creating an entry from the app idempotent, so an entry captured offline arrives once however
 often the app retries.
 
+Cash registers (#698): a project has registers (entrance, food, drinks), each with one or more
+kinds of income. Its money is counted note by note: the change at the start, what was taken out in
+between and the end. With the expenses paid out of it this gives the income of the register. Two
+people confirm it, at least one of whom had no part in counting; then it is closed, its
+sheet is stored as a PDF and the bookkeeping gets a proposal. Its files are ``planning_attachments``
+with ``cash_register_id``. Only who holds ``organisation.kasse`` or works at a register sees it.
+
+Drinks by consumption (#1005): the articles of a project with their prices, the deliveries, and
+what went back, stayed over, was given away or broke. From that follows what should have been taken
+in (``modules/organisation/drinks.py``), compared with the registers. Also behind
+``organisation.kasse``.
+
 Every table carries ``group_id``, so every row is loaded restricted to the group of the request.
 ``change_seq`` numbers changes for the offline sync of the app (#451, mapper events in
 ``modules/organisation/events.py``); a deleted object of a kind the app keeps offline leaves a
@@ -99,6 +111,7 @@ Every table carries ``group_id``, so every row is loaded restricted to the group
 
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -110,6 +123,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     Time,
@@ -117,8 +131,9 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from tutti.models.accounting import Sphere, TaxKey
 from tutti.models.base import Base, string_enum, utc_now
 from tutti.models.inventory import AttachmentKind
 
@@ -177,6 +192,7 @@ class PlanningProject(Base):
     __table_args__ = (
         Index("ix_planning_projects_group_id_status", "group_id", "status"),
         Index("ix_planning_projects_group_id_change_seq", "group_id", "change_seq"),
+        Index("ix_planning_projects_lead_membership_id", "lead_membership_id"),
         CheckConstraint(
             "ends_on IS NULL OR starts_on IS NULL OR ends_on >= starts_on", name="period"
         ),
@@ -244,6 +260,7 @@ class PlanningPackage(Base):
     __table_args__ = (
         Index("ix_planning_packages_project_id_position", "project_id", "position"),
         Index("ix_planning_packages_group_id_change_seq", "group_id", "change_seq"),
+        Index("ix_planning_packages_assignee_membership_id", "assignee_membership_id"),
         CheckConstraint(
             "ends_on IS NULL OR starts_on IS NULL OR ends_on >= starts_on", name="period"
         ),
@@ -558,6 +575,11 @@ class PlanningAttachment(Base):
     # only the safety net of a deletion past the service
     feedback_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("planning_feedback.id", ondelete="SET NULL", use_alter=True), index=True
+    )
+    # Cash register the file belongs to (#698), a receipt or the signed-off count sheet; it never
+    # shows among the documents (``documents.visible_to``), only on the pages of the register
+    cash_register_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE", use_alter=True), index=True
     )
     kind: Mapped[AttachmentKind] = mapped_column(string_enum(AttachmentKind))
     title: Mapped[str | None] = mapped_column(String(200))
@@ -878,6 +900,8 @@ class PlanningPerson(Base):
     __table_args__ = (
         Index("ix_planning_people_group_id_last_name", "group_id", "last_name"),
         Index("ix_planning_people_group_id_change_seq", "group_id", "change_seq"),
+        # The unique constraint below leads with the group, the end of a membership has only its id
+        Index("ix_planning_people_membership_id", "membership_id"),
         # A member is in the card index at most once
         UniqueConstraint("group_id", "membership_id"),
         # A person of the member records is a helper of a group at most once (#721)
@@ -906,6 +930,12 @@ class PlanningPerson(Base):
     register_person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_people.id", ondelete="SET NULL")
     )
+    # Person of the member records whose membership this card had when it ended or when the login
+    # was cut (#1152). Nothing is shown from there and several cards may name the same person: it
+    # only tells whose data these are when that person asks for them or has them erased
+    former_register_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_people.id", ondelete="SET NULL"), index=True
+    )
     # Archived people stay in old projects but are no longer offered for new requests
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -925,6 +955,7 @@ class PlanningRequest(Base):
     __table_args__ = (
         Index("ix_planning_requests_project_id_status", "project_id", "status"),
         Index("ix_planning_requests_person_id", "person_id"),
+        Index("ix_planning_requests_requested_by_membership_id", "requested_by_membership_id"),
         Index("ix_planning_requests_group_id_change_seq", "group_id", "change_seq"),
         # A person is asked once per project; anonymised rows (no person) do not collide
         UniqueConstraint("project_id", "person_id"),
@@ -1171,6 +1202,7 @@ class PlanningShiftRole(Base):
     __table_args__ = (
         Index("ix_planning_shift_roles_day_id", "day_id"),
         Index("ix_planning_shift_roles_person_id", "person_id"),
+        Index("ix_planning_shift_roles_membership_id", "membership_id"),
         Index("ix_planning_shift_roles_group_id_change_seq", "group_id", "change_seq"),
         CheckConstraint("kind <> 'lead' OR area_id IS NOT NULL", name="lead_has_area"),
         CheckConstraint("person_id IS NULL OR membership_id IS NULL", name="one_person"),
@@ -1566,6 +1598,276 @@ class PlanningFeedback(Base):
     change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
 
+class CashRegisterStatus(StrEnum):
+    """State of a cash register of an event (#698)."""
+
+    # Counts, expenses and the split may still change
+    OPEN = "open"
+    # Confirmed by two people, the values are fixed
+    CLOSED = "closed"
+
+
+class CashCountKind(StrEnum):
+    """What a count of a cash register stands for (#698)."""
+
+    # Change put into the register before it opens
+    FLOAT = "float"
+    # Money taken out in between, so that not too much lies in the register
+    SKIM = "skim"
+    # What lies in the register at the end
+    FINAL = "final"
+
+
+class PlanningCashRegister(Base):
+    """A cash register of an event (#698): entrance, food, drinks.
+
+    Ledger account, tax area and tax key of its lines and the money account are suggestions for the
+    bookkeeping of the club (``AccountingSource``); without the bookkeeping they stay empty.
+    ``version`` grows with every change, so nobody confirms figures they have not seen.
+    ``protocol_id`` is the PDF of the count the bookkeeping gets as its receipt.
+    """
+
+    __tablename__ = "planning_cash_registers"
+    __table_args__ = (
+        Index("ix_planning_cash_registers_group_id_change_seq", "group_id", "change_seq"),
+        Index("ix_planning_cash_registers_project_id_position", "project_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Area of the shift plan ("Essensstand"), optional
+    area_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_shift_areas.id", ondelete="SET NULL"), index=True
+    )
+    money_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounting_money_accounts.id", ondelete="SET NULL"), index=True
+    )
+    status: Mapped[CashRegisterStatus] = mapped_column(
+        string_enum(CashRegisterStatus),
+        default=CashRegisterStatus.OPEN,
+        server_default="open",
+    )
+    # What the split of the income rests on ("Strichliste am Stand"), printed on the sheet
+    split_basis: Mapped[str | None] = mapped_column(String(300))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    protocol_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_attachments.id", ondelete="SET NULL"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # Change number in the group for the sync of the app (#706), set by mapper events. Lines,
+    # counts, expenses and people travel with the register, a change of them raises ``version``
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    lines: Mapped[list["PlanningCashLine"]] = relationship(
+        order_by="PlanningCashLine.position", cascade="all, delete-orphan", passive_deletes=True
+    )
+    counts: Mapped[list["PlanningCashCount"]] = relationship(
+        order_by="PlanningCashCount.counted_at, PlanningCashCount.created_at",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    expenses: Mapped[list["PlanningCashExpense"]] = relationship(
+        order_by="PlanningCashExpense.created_at",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    people: Mapped[list["PlanningCashPerson"]] = relationship(
+        order_by="PlanningCashPerson.position", cascade="all, delete-orphan", passive_deletes=True
+    )
+    confirmations: Mapped[list["PlanningCashConfirmation"]] = relationship(
+        order_by="PlanningCashConfirmation.confirmed_at",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class PlanningCashLine(Base):
+    """A kind of income of a register, e.g. food and drinks with different tax (#698).
+
+    ``amount`` is its share of the income, entered when the register is closed; a single line gets
+    the whole income without anybody splitting it.
+    """
+
+    __tablename__ = "planning_cash_lines"
+    __table_args__ = (
+        Index("ix_planning_cash_lines_register_id_position", "register_id", "position"),
+        CheckConstraint("amount >= 0", name="amount_not_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    register_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(String(100))
+    ledger_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("accounting_ledger_accounts.id", ondelete="SET NULL"), index=True
+    )
+    sphere: Mapped[Sphere | None] = mapped_column(string_enum(Sphere))
+    tax_key: Mapped[TaxKey | None] = mapped_column(string_enum(TaxKey))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+
+class PlanningCashCount(Base):
+    """One count of a register: the change at the start, money taken out or the end (#698).
+
+    ``pieces`` holds how many of each note and coin were there, by their value in cents; it is
+    empty when only the sum was entered. The people who counted are ``PlanningCashPerson`` rows.
+    """
+
+    __tablename__ = "planning_cash_counts"
+    __table_args__ = (
+        Index("ix_planning_cash_counts_register_id_counted_at", "register_id", "counted_at"),
+        # Money may be taken out several times, the start and the end exist once
+        Index(
+            "uq_planning_cash_counts_register_id_kind",
+            "register_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("kind <> 'skim'"),
+        ),
+        UniqueConstraint(
+            "register_id", "client_id", name="uq_planning_cash_counts_register_id_client_id"
+        ),
+        CheckConstraint("amount >= 0", name="amount_not_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    register_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE")
+    )
+    # Id the app chose for a count made offline; sending it again changes nothing (#706)
+    client_id: Mapped[uuid.UUID | None] = mapped_column()
+    kind: Mapped[CashCountKind] = mapped_column(string_enum(CashCountKind))
+    pieces: Mapped[dict[str, int]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    counted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    people: Mapped[list["PlanningCashPerson"]] = relationship(
+        order_by="PlanningCashPerson.position", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class PlanningCashExpense(Base):
+    """Something paid out of a register, e.g. ice for the bar (#698)."""
+
+    __tablename__ = "planning_cash_expenses"
+    __table_args__ = (
+        Index("ix_planning_cash_expenses_register_id_created_at", "register_id", "created_at"),
+        UniqueConstraint(
+            "register_id", "client_id", name="uq_planning_cash_expenses_register_id_client_id"
+        ),
+        CheckConstraint("amount > 0", name="amount_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    register_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE")
+    )
+    # As at the counts
+    client_id: Mapped[uuid.UUID | None] = mapped_column()
+    text: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # Photo or PDF of the receipt
+    receipt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_attachments.id", ondelete="SET NULL"), index=True
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class PlanningCashPerson(Base):
+    """Somebody responsible for a register or somebody who counted it (#698).
+
+    A member or, for a helper without an account, only a name; the name stays when the member
+    leaves the group.
+    """
+
+    __tablename__ = "planning_cash_people"
+    __table_args__ = (
+        # Exactly one of the two: the register somebody is responsible for or the count
+        CheckConstraint("(register_id IS NULL) <> (count_id IS NULL)", name="one_parent"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    register_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE"), index=True
+    )
+    count_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_cash_counts.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class PlanningCashConfirmation(Base):
+    """A member confirms the figures of a register in the app (#698), at most once each."""
+
+    __tablename__ = "planning_cash_confirmations"
+    __table_args__ = (
+        UniqueConstraint(
+            "register_id", "user_id", name="uq_planning_cash_confirmations_register_id_user_id"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    register_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    # Whether they counted the money or entered or corrected a count (#1126); at least one of the
+    # two must not have
+    counted: Mapped[bool] = mapped_column(Boolean)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class PlanningSyncDeletion(Base):
     """A planning object deleted for the offline sync of the app (#451), with its change number.
 
@@ -1574,7 +1876,7 @@ class PlanningSyncDeletion(Base):
     of the shift plan and ``feedback`` (#620). Rows
     that go with the database cascade of their parent (the tasks of a deleted project, the items
     of a deleted checklist) leave no record: the app drops the contents of a deleted parent itself.
-    Records expire after ``sync.CHANGES_RETENTION`` and raise ``groups.change_floor``.
+    Records expire after ``change_sync.CHANGES_RETENTION`` and raise ``groups.change_floor``.
     """
 
     __tablename__ = "planning_sync_deletions"
@@ -1591,3 +1893,133 @@ class PlanningSyncDeletion(Base):
     deleted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True
     )
+
+
+class DrinkContainer(StrEnum):
+    """What the supplier delivers a drink in (#1005)."""
+
+    KEG = "keg"
+    CRATE = "crate"
+    BOTTLE = "bottle"
+
+
+class PlanningDrinkArticle(Base):
+    """A drink sold at an event, with what is left of it at the end (#1005).
+
+    ``portions`` is what one container gives (a keg of 50 litres 125 glasses of 0.4 litres); the
+    price is per portion, purchase price and deposit are per container. Whole containers go back
+    to the supplier (``returned``), everything else is counted in portions. The money is compared
+    with a cash register, one of its kinds of income (``line_id``) or an area of the shift plan.
+    """
+
+    __tablename__ = "planning_drink_articles"
+    __table_args__ = (
+        Index("ix_planning_drink_articles_project_id_position", "project_id", "position"),
+        CheckConstraint("portions > 0", name="portions_positive"),
+        CheckConstraint(
+            "price >= 0 AND purchase_price >= 0 AND deposit >= 0", name="prices_not_negative"
+        ),
+        CheckConstraint(
+            "returned >= 0 AND leftover >= 0 AND free >= 0 AND broken >= 0",
+            name="quantities_not_negative",
+        ),
+        CheckConstraint("register_id IS NULL OR area_id IS NULL", name="one_target"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    name: Mapped[str] = mapped_column(String(100))
+    container: Mapped[DrinkContainer] = mapped_column(string_enum(DrinkContainer))
+    portions: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    purchase_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    deposit: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    register_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_cash_registers.id", ondelete="SET NULL"), index=True
+    )
+    # One kind of income of that register, when it sells more than drinks
+    line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_cash_lines.id", ondelete="SET NULL"), index=True
+    )
+    area_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_shift_areas.id", ondelete="SET NULL"), index=True
+    )
+    # Full containers that went back
+    returned: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # In portions: left in opened containers, given away, and broken or spilled
+    leftover: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal(0), server_default=text("0")
+    )
+    free: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal(0), server_default=text("0")
+    )
+    broken: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal(0), server_default=text("0")
+    )
+    # Grows with every change, so nobody overwrites what somebody else counted meanwhile
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class PlanningDrinkDelivery(Base):
+    """A delivery of drinks to an event, usually one delivery note (#1005)."""
+
+    __tablename__ = "planning_drink_deliveries"
+    __table_args__ = (
+        Index("ix_planning_drink_deliveries_project_id_delivered_on", "project_id", "delivered_on"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    delivered_on: Mapped[date] = mapped_column(Date)
+    # Supplier, number of the delivery note
+    note: Mapped[str | None] = mapped_column(String(300))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    items: Mapped[list["PlanningDrinkDeliveryItem"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class PlanningDrinkDeliveryItem(Base):
+    """How many containers of a drink came with a delivery (#1005)."""
+
+    __tablename__ = "planning_drink_delivery_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "delivery_id",
+            "article_id",
+            name="uq_planning_drink_delivery_items_delivery_id_article_id",
+        ),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    delivery_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_drink_deliveries.id", ondelete="CASCADE")
+    )
+    article_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_drink_articles.id", ondelete="CASCADE"), index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer)

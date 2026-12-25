@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 from tutti.i18n import _
 from tutti.modules.ausschuss.bylaws import ParagraphInput, SectionInput
+from tutti.parts import is_number
 
 # Longest pasted text in characters
 MAX_PASTE = 500_000
@@ -187,7 +188,7 @@ def _check_numbers(sections: list[_Section], warnings: list[str]) -> None:
         if not section.paragraphs:
             warnings.append(_("§ {number} hat keinen Text.").format(number=section.number))
         numbers = [each.number for each in section.paragraphs if each.number]
-        plain = [int(each) for each in numbers if each.isdigit()]
+        plain = [int(each) for each in numbers if is_number(each)]
         for expected, found in enumerate(plain, start=1):
             if found != expected:
                 warnings.append(

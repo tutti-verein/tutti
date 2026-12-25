@@ -8,7 +8,7 @@ stays the same once closed. Groups, names and dates are invented.
 
 # ruff: noqa: F811
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +20,7 @@ from tests.factories import (
     make_committee_item,
     make_committee_meeting,
     make_committee_section,
+    make_committee_topic,
     make_rubric,
     make_template,
     make_user,
@@ -41,6 +42,7 @@ from tutti.models import (
     CommitteeSection,
     CommitteeTopic,
     Group,
+    ItemOutcome,
     MeetingStatus,
     Membership,
     TopicStatus,
@@ -48,7 +50,13 @@ from tutti.models import (
 from tutti.modules.ausschuss.common import CommitteeError, MeetingLocked, Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.loading import rubric_in_group
-from tutti.modules.ausschuss.meetings import MeetingValues, update_meeting
+from tutti.modules.ausschuss.meetings import (
+    MeetingValues,
+    close_meeting,
+    start_meeting,
+    submit_for_review,
+    update_meeting,
+)
 from tutti.modules.ausschuss.minutes import (
     ReleaseRequired,
     change_status,
@@ -285,10 +293,10 @@ def test_item_result_and_outcome_in_one_change_and_conflict_shows_both(
     assert saved.json()["outcome"] == "done"
     assert saved.json()["version"] >= 1
     assert stale.status_code == 409
-    body = stale.json()
-    assert body["current"]["result"] == "Zugestimmt"
-    assert body["submitted"] == {"result": "Mein Text"}
-    assert "detail" in body
+    detail = stale.json()["detail"]
+    assert detail["code"] == "version_conflict" and detail["message"]
+    assert detail["current"]["result"] == "Zugestimmt"
+    assert detail["submitted"] == {"result": "Mein Text"}
 
 
 def test_deferred_outcome_lands_in_the_topic_store(
@@ -318,17 +326,17 @@ def test_header_data_can_be_set_while_running(
         f"{BASE}/meetings/{meeting.id}",
         headers=writer,
         json={
-            "starts_at": "19:00",
-            "ends_at": "21:15",
+            "start_time": "19:00",
+            "end_time": "21:15",
             "chair_name": "Herr Vorsitz",
             "minutes_by_membership_id": str(member.id),
         },
     )
-    odd = client.patch(f"{BASE}/meetings/{meeting.id}", headers=writer, json={"ends_at": "21:07"})
+    odd = client.patch(f"{BASE}/meetings/{meeting.id}", headers=writer, json={"end_time": "21:07"})
 
     assert ok.json()["chair"]["name"] == "Herr Vorsitz"
     assert ok.json()["minutes_by"]["membership_id"] == str(member.id)
-    assert ok.json()["ends_at"] == "21:15"
+    assert ok.json()["end_time"] == "21:15"
     assert odd.status_code == 422
 
 
@@ -579,3 +587,30 @@ def test_closed_minutes_leave_out_everything_of_confidential_items(
     assert len(full["decisions"]) == 2
     assert len(full["links"]) == 2
     assert "Geheim" not in str(plain)
+
+
+def test_minutes_closed_late_leave_out_what_came_later(db_session: Session, group: Group) -> None:
+    """January closed in November: no task and no topic of the meetings after it (#1089)."""
+    old = make_committee_meeting(db_session, group, date(2026, 1, 14))
+    before = make_committee_meeting(db_session, group, date(2025, 12, 3))
+    after = make_committee_meeting(db_session, group, date(2026, 11, 11))
+    create_task(db_session, group, before, TaskValues(title="Aufgabe aus dem Dezember"))
+    create_task(db_session, group, after, TaskValues(title="Aufgabe aus dem November"))
+    early = make_committee_topic(db_session, group, "Thema aus dem Februar")
+    early.created_at = datetime(2026, 2, 1, 12, tzinfo=UTC)
+    late = make_committee_topic(db_session, group, "Thema aus dem Dezember 2026")
+    late.created_at = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    section = make_committee_section(db_session, group, old)
+    item = make_committee_item(db_session, group, section, "Vertagter Punkt")
+    item.outcome = ItemOutcome.DEFERRED
+    db_session.flush()
+    start_meeting(db_session, old)
+    submit_for_review(db_session, old)
+    close_meeting(db_session, old, make_user(db_session), require_signatures=False)
+    db_session.commit()
+
+    frozen = old.snapshot
+    assert [task["title"] for task in frozen["tasks"]] == ["Aufgabe aus dem Dezember"]
+    assert [topic["title"] for topic in frozen["wanted_topics"]] == ["Thema aus dem Februar"]
+    # The topic of the postponed item is written only now and still belongs here
+    assert [topic["title"] for topic in frozen["deferred_topics"]] == ["Vertagter Punkt"]

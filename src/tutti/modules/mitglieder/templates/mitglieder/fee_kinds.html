@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Fee kinds and creditor ID in the administration (kinds_page in fee_routes.py, #719). Receives ``kinds``, ``usage``
    (assignments per kind id), ``statuses`` (status values to suggest by), ``status_names``, ``base``, ``rhythm_labels``,
-   ``creditor_id`` and ``bank_available`` (the data encryption key is set). Forms are modals; a kind in use cannot be
+   ``club`` (RegisterSettings or none: creditor ID and account) and ``bank_available`` (the data encryption key is set). Forms are modals; a kind in use cannot be
    deleted, only archived. #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Beitragsarten") }}{% endblock %}
@@ -68,7 +68,7 @@
       {% if item.family %}<span class="nw-badge ms-1">{{ _("Familie") }}</span>{% endif %}
       {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
       <small class="d-block nw-muted">
-        {{ ("%.2f" | format(item.amount)).replace(".", ",") }} € · {{ rhythm_labels[item.rhythm] }}
+        {{ item.amount|money }} · {{ rhythm_labels[item.rhythm] }}
         · {% if usage.get(item.id) %}{{ ngettext("%(num)s Zuordnung", "%(num)s Zuordnungen", usage[item.id]) }}{% else %}{{ _("nicht zugeordnet") }}{% endif %}
         {% if item.suggest_max_age is not none %} · {{ _("bis %(age)s Jahre", age=item.suggest_max_age) }}{% endif %}
         {% if item.suggest_status_id %} · {{ status_names.get(item.suggest_status_id, "") }}{% endif %}
@@ -92,8 +92,20 @@
   <form method="post" action="{{ base }}/settings">
     {% include "_csrf.html" %}
     <label class="form-label" for="creditor-id">{{ _("Gläubiger-Identifikationsnummer") }}</label>
-    <input class="form-control" id="creditor-id" name="creditor_id" maxlength="40" value="{{ creditor_id }}" autocomplete="off" spellcheck="false" placeholder="DE98ZZZ09999999999">
+    <input class="form-control" id="creditor-id" name="creditor_id" maxlength="40" value="{{ club.creditor_id if club else '' }}" autocomplete="off" spellcheck="false" placeholder="DE98ZZZ09999999999">
     <div class="form-text">{{ _("Die Nummer des Vereins für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn der Verein keine Lastschrift nutzt.") }}</div>
+    <label class="form-label mt-3" for="club-iban">{{ _("IBAN des Vereins") }}</label>
+    <input class="form-control" id="club-iban" name="iban" maxlength="42" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="{{ club.iban_hint if club and club.iban_token else 'DE00 0000 0000 0000 0000 00' }}"{% if not bank_available %} disabled{% endif %}>
+    <div class="form-text">{% if club and club.iban_token %}{{ _("Gespeichert ist %(hint)s. Leer lassen, um die IBAN zu behalten.", hint=club.iban_hint) }}{% else %}{{ _("Auf dieses Konto schreibt die Bank die eingezogenen Beiträge gut. Die IBAN wird verschlüsselt gespeichert.") }}{% endif %}</div>
+    {% if club and club.iban_token %}
+    <div class="form-check mt-2">
+      <input class="form-check-input" type="checkbox" id="club-clear-iban" name="clear_iban" value="1">
+      <label class="form-check-label" for="club-clear-iban">{{ _("Gespeicherte IBAN entfernen") }}</label>
+    </div>
+    {% endif %}
+    <label class="form-label mt-3" for="club-holder">{{ _("Kontoinhaber") }}</label>
+    <input class="form-control" id="club-holder" name="account_holder" maxlength="100" value="{{ club.account_holder if club else '' }}" autocomplete="off">
+    <div class="form-text">{{ _("Leer lassen, wenn das Konto auf den Namen des Vereins läuft.") }}</div>
     <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
 </section>

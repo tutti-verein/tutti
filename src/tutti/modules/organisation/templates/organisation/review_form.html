@@ -3,6 +3,7 @@
    the loan terms; an empty text removes the review. "Nächstes Mal planen" (#448) shows it again. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
 {{ back_link(back, project.name) }}
 <div class="nw-page-head">
@@ -12,14 +13,16 @@
   </div>
 </div>
 
-<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+{{ refusals(errors, besides=("form",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% with stored_url=action %}{% include "organisation/_seen.html" %}{% endwith %}
   <fieldset class="nw-card">
     <legend>{{ _("Was lief gut, was ändert ihr beim nächsten Mal?") }}</legend>
     <label class="form-label" for="review">{{ _("Rückblick") }}</label>
-    <textarea class="form-control{% if errors.get('review') %} is-invalid{% endif %}" id="review" name="review" rows="14" maxlength="{{ max_text }}" aria-describedby="review_help{% if errors.get('review') %} review-error{% endif %}" placeholder="{{ _("# Lief gut\nAufbau mit acht Leuten war in zwei Stunden fertig.\n\n# Nächstes Mal\nMehr Becher bestellen.") }}">{{ values.review }}</textarea>
+    <textarea {{ field_attrs(errors, "review", help="review_help") }} id="review" name="review" rows="14" maxlength="{{ max_text }}" placeholder="{{ _("# Lief gut\nAufbau mit acht Leuten war in zwei Stunden fertig.\n\n# Nächstes Mal\nMehr Becher bestellen.") }}">{{ values.review }}</textarea>
     <div class="form-text" id="review_help">{{ _("Leerzeile = neuer Absatz. Eine Zeile mit „# “ am Anfang wird zur Überschrift. Ein leerer Text entfernt den Rückblick.") }}</div>
-    {% if errors.get("review") %}<div class="invalid-feedback" id="review-error">{{ errors["review"] }}</div>{% endif %}
+    {{ field_error(errors, "review") }}
   </fieldset>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>

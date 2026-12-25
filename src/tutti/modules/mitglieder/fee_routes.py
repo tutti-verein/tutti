@@ -2,7 +2,8 @@
 """Web routes of fee kinds, fees and bank data of the card index (#719).
 
 The page **Beitragsarten** in the administration (``/g/{slug}/register/fee-kinds``, setup right)
-lists the kinds the club charges with their use and holds the creditor identifier; kinds are
+lists the kinds the club charges with their use and holds the creditor identifier and the account
+of the club for direct debits; kinds are
 created, changed and deleted in dialogs. On the sheet of a person the section "Beiträge und
 Bankdaten" (fees right only) assigns fees (``…/people/{id}/fees``) and saves the bank data
 (``…/people/{id}/bank``). A refused entry goes back with a red toast and reopens its dialog
@@ -23,9 +24,10 @@ from tutti.clock import today
 from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import read_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
-from tutti.models import FeeRhythm, PaymentMethod, RegisterPerson, ValueKind
+from tutti.models import FeeRhythm, PaymentMethod, RegisterPerson, RegisterSettings, ValueKind
 from tutti.modules.mitglieder import fees as service
 from tutti.modules.mitglieder import values
 from tutti.modules.mitglieder.access import (
@@ -33,6 +35,8 @@ from tutti.modules.mitglieder.access import (
     RegisterSetupAccess,
     account_scope,
 )
+from tutti.modules.mitglieder.fee_charges import person_account
+from tutti.modules.mitglieder.fee_periods import period_label
 from tutti.modules.mitglieder.people import RegisterPersonError, find_person
 from tutti.templating import templates
 
@@ -55,6 +59,7 @@ MANDATE_LABELS = {
     service.MandateState.NONE: _l("kein Mandat"),
     service.MandateState.ACTIVE: _l("Mandat gültig"),
     service.MandateState.EXPIRED: _l("Mandat verfallen (36 Monate nicht benutzt)"),
+    service.MandateState.IBAN_CHANGED: _l("IBAN geändert, neues Mandat nötig"),
 }
 
 
@@ -69,8 +74,24 @@ def refuse(request: Request, error: service.RegisterFeeError, target: str) -> Re
     """
     if error.status == 404:
         raise not_found() from error
-    flash(request, str(error), "danger", field=error.field)
+    # The dialog asks for the member number of the payer, not for the id
+    field = "payer_number" if error.field == "payer_person_id" else error.field
+    flash(request, str(error), "danger", field=field)
     return redirect_to(target)
+
+
+def form_day(text: str, field: str) -> date:
+    """Reads a day from a form.
+
+    :param text: ISO date as a date field sends it.
+    :param field: Form field for the message.
+    :return: The day.
+    :raises RegisterFeeError: 422 for an empty field or no date.
+    """
+    return read_day(
+        text.strip(),
+        service.RegisterFeeError(_("Bitte ein gültiges Datum eingeben."), 422, field),
+    )
 
 
 def kinds_path(ctx: GroupAccess) -> str:
@@ -97,7 +118,7 @@ def sheet_path(ctx: GroupAccess, person_id: uuid.UUID) -> str:
 
 @kind_router.get("", response_class=HTMLResponse)
 def kinds_page(request: Request, ctx: RegisterSetupAccess, db: DbSession) -> HTMLResponse:
-    """Shows the fee kinds of the club with their use and the creditor identifier.
+    """Shows the fee kinds of the club with their use and what it needs for direct debits.
 
     :param request: Current request.
     :param ctx: Group context with ``mitglieder.einrichten``.
@@ -123,7 +144,8 @@ def kinds_page(request: Request, ctx: RegisterSetupAccess, db: DbSession) -> HTM
             "status_names": {value.id: value.name for value in statuses},
             "base": kinds_path(ctx),
             "rhythm_labels": RHYTHM_LABELS,
-            "creditor_id": service.creditor_id(db, account_id),
+            # Creditor identifier and account of the club, the IBAN only masked
+            "club": db.get(RegisterSettings, account_id),
             "bank_available": data_crypto.available(request.app.state.settings),
         },
     )
@@ -135,18 +157,30 @@ def save_settings_route(
     ctx: RegisterSetupAccess,
     db: DbSession,
     creditor_id: Annotated[str, Form(max_length=60)] = "",
+    iban: Annotated[str, Form()] = "",
+    clear_iban: Annotated[str, Form(max_length=4)] = "",
+    account_holder: Annotated[str, Form(max_length=300)] = "",
 ) -> RedirectResponse:
-    """Saves the creditor identifier of the club.
+    """Saves the creditor identifier and the account of the club; an empty IBAN keeps the stored.
 
     :param request: Current request.
     :param ctx: Group context with ``mitglieder.einrichten``.
     :param db: Database session of the request.
     :param creditor_id: As entered, empty removes it.
+    :param iban: A new IBAN, empty for the stored one.
+    :param clear_iban: Set to remove the stored IBAN.
+    :param account_holder: Holder of the account, empty for the name of the club.
     :return: Redirect to the page with a toast.
     """
     target = kinds_path(ctx)
     try:
         service.set_creditor_id(db, account_scope(ctx), creditor_id)
+        service.set_club_account(
+            db,
+            request.app.state.settings,
+            account_scope(ctx),
+            {"iban": iban, "clear_iban": bool(clear_iban), "account_holder": account_holder},
+        )
     except service.RegisterFeeError as error:
         db.rollback()
         return refuse(request, error, target)
@@ -468,10 +502,10 @@ def delete_fee_route(
     """
     person = load_person(ctx, db, person_id)
     try:
-        entry = service.find_fee(db, person, fee_id)
+        service.delete_fee(db, ctx, person, service.find_fee(db, person, fee_id))
     except service.RegisterFeeError as error:
-        return refuse(request, error, sheet_path(ctx, person.id))
-    service.delete_fee(db, ctx, person, entry)
+        db.rollback()
+        return refuse(request, error, sheet_path(ctx, person_id))
     db.commit()
     flash(request, _("Beitrag entfernt."))
     return redirect_to(sheet_path(ctx, person.id))
@@ -576,7 +610,7 @@ def fee_context(
     :param settings: Settings of the app (the data encryption key).
     :param person: The person of the sheet.
     :param today_: The day that counts as today, ``today()`` when left out.
-    :return: The values for ``_fee_section.html`` and ``_fee_dialogs.html``.
+    :return: The values for ``_fee_section.html``, ``_fee_account.html`` and ``_fee_dialogs.html``.
     """
     day = today_ or today()
     bank = service.get_bank(db, person)
@@ -596,5 +630,7 @@ def fee_context(
         "mandate_labels": MANDATE_LABELS,
         "method_labels": METHOD_LABELS,
         "rhythm_labels": RHYTHM_LABELS,
+        "fee_account": person_account(db, person),
+        "period_label": period_label,
         "today": day,
     }

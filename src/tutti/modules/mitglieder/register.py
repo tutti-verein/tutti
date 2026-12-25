@@ -10,10 +10,12 @@ lists that a club starts with. Nothing here commits; the caller owns the transac
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from datetime import date
+from typing import Any
 
-from sqlalchemy import ColumnElement, Select, exists, func, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
@@ -28,29 +30,38 @@ from tutti.models import (
     RegisterRelation,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
     ValueKind,
 )
 from tutti.modules.mitglieder import events  # noqa: F401  (registers the change numbers)
 
 # Default values per kind of a new card index, in the order shown (the first status is the
 # main status when several run at once). Areas are added per group, see ``ensure_default_values``.
-DEFAULT_STATUSES = (
-    "Aktiv",
-    "Passiv/Fördernd",
-    "Ehrenmitglied",
-    "Extern",
-    "Aushilfe",
-    "Gast",
-    "Ausgetreten",
-    "Verstorben",
-)
+# The statuses with what they mean; a club may rename them, the meaning stays (#1066)
+DEFAULT_STATUSES = {
+    "Aktiv": StatusMeaning.ACTIVE,
+    "Passiv/Fördernd": StatusMeaning.SUPPORTING,
+    "Ehrenmitglied": StatusMeaning.HONORARY,
+    "Extern": StatusMeaning.EXTERNAL,
+    "Aushilfe": StatusMeaning.HELPER,
+    "Gast": StatusMeaning.GUEST,
+    "Ausgetreten": StatusMeaning.LEFT,
+    "Verstorben": StatusMeaning.DECEASED,
+}
+_BY_NAME = {name.casefold(): meaning for name, meaning in DEFAULT_STATUSES.items()}
 # People who play or help without being a member of the club (#713): they get a record and a login
 # like members, but their time does not count towards the years of membership of the honours, so
-# a period of one of these statuses starts with ``counts_for_honours`` off unless said otherwise
-NON_MEMBER_STATUSES = ("Aushilfe", "Gast", "Extern")
-# The status of a person outside the club that is only in the card index as a relation of a member
-# (#716): not counted as a member, never gets a membership (those follow the areas)
-EXTERNAL_STATUS = "Extern"
+# a period of one of these statuses starts with ``counts_for_honours`` off unless said otherwise.
+# "Extern" is a person who is only in the card index as a relation of a member (#716): not counted
+# as a member, never gets a membership (those follow the areas)
+NON_MEMBER = (StatusMeaning.HELPER, StatusMeaning.GUEST, StatusMeaning.EXTERNAL)
+# Statuses that end the membership: everything else of the person ends with them (#724), their
+# time never counts for the honours and they do not keep a person "in"
+LEFT = (StatusMeaning.LEFT, StatusMeaning.DECEASED)
+# Statuses that are no membership
+OUTSIDE = NON_MEMBER + LEFT
+# How often the next free member number is tried when others take it at the same moment
+NUMBER_ATTEMPTS = 5
 # Age of full age; a person younger than this is a minor (#716)
 ADULT_AGE = 18
 # Relation kinds a new card index starts with: name (what person A is to B), the name seen from
@@ -63,6 +74,8 @@ DEFAULT_RELATIONS = (
     ("Kontoinhaber(in)", "Konto von", False),
 )
 DEFAULT_EXTRA_AREAS = ("Förderverein", "Pausiert")
+# Longest name of a value (column of ``RegisterValue.name``)
+MAX_VALUE_NAME = 120
 DEFAULT_FUNCTIONS = (
     "1. Vorsitzende(r)",
     "2. Vorsitzende(r)",
@@ -89,10 +102,24 @@ DEFAULT_QUALIFICATIONS = (
 _DIGITS = re.compile(r"\d+")
 
 
+def repeated_place(ids: Sequence[Hashable]) -> int | None:
+    """Finds the first entry of a list that stands there already, to name its place in a refusal.
+
+    :param ids: Ids, or pairs of them, as sent.
+    :return: Its place, counted from 0; ``None`` when nothing is repeated.
+    """
+    seen: set[Hashable] = set()
+    for place, each in enumerate(ids):
+        if each in seen:
+            return place
+        seen.add(each)
+    return None
+
+
 def validate_period(valid_from: date | None, valid_to: date | None) -> None:
     """Checks that an end day does not lie before the start day.
 
-    :param valid_from: Start day, ``None`` where a period has none (instruments).
+    :param valid_from: Start day, ``None`` when it is not known.
     :param valid_to: End day, ``None`` for a period that is still running.
     :raises ValueError: When both are set and the end lies before the start; the message is
         meant for the user.
@@ -106,7 +133,7 @@ def running_on(model: type, on: date):  # noqa: ANN202
 
     :param model: A period model with ``valid_from`` and ``valid_to``.
     :param on: The day.
-    :return: SQL condition; a missing start day (instruments) counts as "from the beginning".
+    :return: SQL condition; a missing start day counts as "from the beginning".
     """
     started = (model.valid_from.is_(None)) | (model.valid_from <= on)
     return started & (model.valid_to.is_(None) | (model.valid_to >= on))
@@ -210,7 +237,7 @@ def overlapping_status_periods(
     db: Session,
     person: RegisterPerson,
     value_id: uuid.UUID,
-    valid_from: date,
+    valid_from: date | None,
     valid_to: date | None,
     exclude_id: uuid.UUID | None = None,
 ) -> list[RegisterStatusPeriod]:
@@ -221,7 +248,7 @@ def overlapping_status_periods(
     :param db: Database session.
     :param person: The person.
     :param value_id: The status value of the period.
-    :param valid_from: Start day.
+    :param valid_from: Start day, ``None`` for "from the beginning".
     :param valid_to: End day, ``None`` for an open end.
     :param exclude_id: Period to leave out, the one being changed.
     :return: The overlapping periods, oldest first.
@@ -229,14 +256,20 @@ def overlapping_status_periods(
     query = select(RegisterStatusPeriod).where(
         RegisterStatusPeriod.person_id == person.id,
         RegisterStatusPeriod.value_id == value_id,
-        # Two periods overlap when each starts before the other ends; an open end never ends
-        RegisterStatusPeriod.valid_to.is_(None) | (RegisterStatusPeriod.valid_to >= valid_from),
     )
+    # Two periods overlap when each starts before the other ends; an open end never ends
+    if valid_from is not None:
+        query = query.where(
+            RegisterStatusPeriod.valid_to.is_(None) | (RegisterStatusPeriod.valid_to >= valid_from)
+        )
     if valid_to is not None:
-        query = query.where(RegisterStatusPeriod.valid_from <= valid_to)
+        query = query.where(
+            RegisterStatusPeriod.valid_from.is_(None)
+            | (RegisterStatusPeriod.valid_from <= valid_to)
+        )
     if exclude_id is not None:
         query = query.where(RegisterStatusPeriod.id != exclude_id)
-    return list(db.scalars(query.order_by(RegisterStatusPeriod.valid_from)))
+    return list(db.scalars(query.order_by(RegisterStatusPeriod.valid_from.asc().nulls_first())))
 
 
 def next_member_number(db: Session, account_id: uuid.UUID) -> str:
@@ -255,6 +288,58 @@ def next_member_number(db: Session, account_id: uuid.UUID) -> str:
     return str(largest + 1)
 
 
+def add_numbered_person(
+    db: Session, account_id: uuid.UUID, proposed: str | None = None, **data: Any
+) -> RegisterPerson:
+    """Writes a new person with the next free member number.
+
+    Two people added at the same moment both read the same next number. Nobody chose it, so the
+    one that comes second takes the number after it (#1071).
+
+    :param db: Database session; flushed, not committed.
+    :param account_id: The club.
+    :param proposed: The number to try first, for a caller that already knows the next one.
+    :param data: Columns of the person.
+    :return: The new person.
+    :raises IntegrityError: When the next number was taken time and again.
+    """
+    for attempt in range(1, NUMBER_ATTEMPTS + 1):
+        person = RegisterPerson(
+            id=uuid.uuid4(),
+            account_id=account_id,
+            member_number=proposed or next_member_number(db, account_id),
+            **data,
+        )
+        proposed = None
+        try:
+            with db.begin_nested():
+                db.add(person)
+            break
+        except IntegrityError:
+            if attempt == NUMBER_ATTEMPTS:
+                raise
+    return person
+
+
+def default_meaning(kind: ValueKind | str, name: str) -> StatusMeaning | None:
+    """Gives a value with one of the names Tutti starts with the meaning that belongs to it.
+
+    :param kind: The list of the value.
+    :param name: Its name, the case does not matter.
+    :return: The meaning, ``None`` for another name or another list than the statuses.
+    """
+    return _BY_NAME.get(name.casefold()) if kind == ValueKind.STATUS else None
+
+
+def meaning_not_in(meanings: Iterable[StatusMeaning]) -> ColumnElement[bool]:
+    """Builds the condition that a status means none of the given things.
+
+    :param meanings: What to leave out.
+    :return: Condition on ``RegisterValue``, true for a status without a meaning as well.
+    """
+    return or_(RegisterValue.meaning.is_(None), RegisterValue.meaning.not_in(tuple(meanings)))
+
+
 def ensure_default_values(db: Session, account: Account) -> None:
     """Creates the default values of a club for every kind whose list is still empty.
 
@@ -264,7 +349,7 @@ def ensure_default_values(db: Session, account: Account) -> None:
     groups: a group without an area of its own gets one on every call, so a group that joins the
     account later (or is imported after another) still shows up. Names are unique within a list:
     a second group of the same name becomes "Name (2)", a fixed area whose name a group has taken
-    is skipped.
+    is skipped. The name of a group is cut to the length of a value.
 
     :param db: Database session; flushed, not committed.
     :param account: The club.
@@ -288,9 +373,10 @@ def ensure_default_values(db: Session, account: Account) -> None:
     for group in groups:
         if group.id in linked:
             continue
-        name, copy = group.name, 2
+        name, copy = group.name[:MAX_VALUE_NAME], 2
         while name in used:
-            name = f"{group.name} ({copy})"
+            suffix = f" ({copy})"
+            name = group.name[: MAX_VALUE_NAME - len(suffix)] + suffix
             copy += 1
         used.add(name)
         db.add(
@@ -329,15 +415,15 @@ def ensure_non_member_statuses(db: Session, account: Account) -> None:
     """Adds the statuses "Aushilfe", "Gast" and "Extern" to a status list filled before (#713).
 
     ``ensure_default_values`` leaves a filled list alone; clubs that started before these
-    statuses existed ("Extern" came with #716) get them here, at the end of the list. A name
-    that exists in any case (also archived) is left alone. Called when a group switches the
+    statuses existed ("Extern" came with #716) get them here, at the end of the list. One that
+    exists under any name (also archived) is left alone. Called when a group switches the
     module on.
 
     :param db: Database session; flushed, not committed.
     :param account: The club.
     """
     rows = db.execute(
-        select(RegisterValue.name, RegisterValue.position).where(
+        select(RegisterValue.name, RegisterValue.position, RegisterValue.meaning).where(
             RegisterValue.account_id == account.id, RegisterValue.kind == ValueKind.STATUS
         )
     ).all()
@@ -345,13 +431,19 @@ def ensure_non_member_statuses(db: Session, account: Account) -> None:
         return
     have = {row.name.lower() for row in rows}
     position = max(row.position for row in rows) + 1
-    missing = tuple(name for name in NON_MEMBER_STATUSES if name.lower() not in have)
+    meant = {row.meaning for row in rows}
+    names = {meaning: name for name, meaning in DEFAULT_STATUSES.items()}
+    missing = [
+        names[meaning]
+        for meaning in NON_MEMBER
+        if meaning not in meant and names[meaning].lower() not in have
+    ]
     _add_values(db, account, ValueKind.STATUS, missing, start=position)
     db.flush()
 
 
 def _add_values(
-    db: Session, account: Account, kind: ValueKind, names: tuple[str, ...], start: int = 0
+    db: Session, account: Account, kind: ValueKind, names: Iterable[str], start: int = 0
 ) -> None:
     """Adds values of one kind in the given order.
 
@@ -362,7 +454,15 @@ def _add_values(
     :param start: Position of the first name.
     """
     for offset, name in enumerate(names):
-        db.add(RegisterValue(account_id=account.id, kind=kind, name=name, position=start + offset))
+        db.add(
+            RegisterValue(
+                account_id=account.id,
+                kind=kind,
+                name=name,
+                meaning=default_meaning(kind, name),
+                position=start + offset,
+            )
+        )
 
 
 def adult_cutoff(on: date) -> date:
@@ -449,13 +549,13 @@ def is_external(db: Session, person: RegisterPerson, on: date | None = None) -> 
     :param db: Database session.
     :param person: The person.
     :param on: The day, today when left out.
-    :return: ``True`` when the first running status is "Extern" (ignoring case).
+    :return: ``True`` when the first running status means a person outside the club.
     """
     status = main_status(db, person, on)
     if status is None:
         return False
-    name = db.scalar(select(RegisterValue.name).where(RegisterValue.id == status.value_id))
-    return (name or "").casefold() == EXTERNAL_STATUS.casefold()
+    value = db.get(RegisterValue, status.value_id)
+    return value is not None and value.meaning == StatusMeaning.EXTERNAL
 
 
 def external_people(day: date) -> Select[tuple[uuid.UUID]]:
@@ -472,7 +572,7 @@ def external_people(day: date) -> Select[tuple[uuid.UUID]]:
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .where(running_on(RegisterStatusPeriod, day))
         .group_by(RegisterStatusPeriod.person_id)
-        .having(func.bool_and(func.lower(RegisterValue.name) == EXTERNAL_STATUS.lower()))
+        .having(func.bool_and(~meaning_not_in([StatusMeaning.EXTERNAL])))
     )
 
 

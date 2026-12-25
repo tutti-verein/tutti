@@ -20,6 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from tutti.access import assistant_refusal
 from tutti.mcp_server.organisation_tools import CallApi
 from tutti.mcp_server.people import fold
 
@@ -141,6 +142,15 @@ def refuse(status: int, message: str) -> ToolError:
     return ToolError(f"Tutti antwortet {status}: {message}")
 
 
+def refuse_for_assistant(action: str) -> ToolError:
+    """Builds the 403 for what only a person does, when the dry run can tell already (#1124).
+
+    :param action: What was asked, translated and worded like in the API.
+    :return: The error to raise, with the message of the API.
+    """
+    return refuse(403, assistant_refusal(action))
+
+
 def dump(data: Any, *, only_set: bool = False) -> dict[str, Any]:
     """Turns the input model of a tool into the JSON body of the request.
 
@@ -149,7 +159,7 @@ def dump(data: Any, *, only_set: bool = False) -> dict[str, Any]:
         field left out stays and ``null`` clears it).
     :return: The body.
     """
-    return data.model_dump(mode="json", exclude_unset=only_set)
+    return data.model_dump(mode="json", by_alias=True, exclude_unset=only_set)
 
 
 def listed(name: str, rows: list[Any]) -> dict[str, Any]:

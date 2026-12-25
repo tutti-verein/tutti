@@ -51,8 +51,8 @@
       <span class="nw-badge {{ badge[row.state.value] }} ms-1">{{ state_labels[row.state] }}</span>
       <small class="d-block">{{ row.kind.name }}</small>
       <small class="d-block nw-muted">
-        {{ row.entry.obtained_on.strftime("%d.%m.%Y") }}
-        {% if row.entry.valid_to %}– {{ row.entry.valid_to.strftime("%d.%m.%Y") }}
+        {{ row.entry.obtained_on|date_de if row.entry.obtained_on else _("Datum unbekannt") }}
+        {% if row.entry.valid_to %}– {{ row.entry.valid_to|date_de }}
           {% if row.state.value == "expiring" %}· {{ ngettext("noch %(num)s Tag", "noch %(num)s Tage", row.days_left) }}{% elif row.state.value == "expired" %}· {{ ngettext("seit %(num)s Tag", "seit %(num)s Tagen", -row.days_left) }}{% endif %}
         {% else %}· {{ _("ohne Ablauf") }}{% endif %}
         {% if row.entry.remark %} · {{ row.entry.remark }}{% endif %}

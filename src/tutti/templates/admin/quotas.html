@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Quota profiles of the app administration: limits per counter and the modules a profile includes. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Kontingente") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -12,7 +13,7 @@
 {% if not quotas_enabled %}
 <div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans %}Die Grenzen gelten erst mit <code>QUOTAS_ENABLED=true</code>. Die Zähler laufen schon jetzt.{% endtrans %}</div>
 {% endif %}
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 <ul class="nw-list">
   {% for profile in profiles %}
   <li class="nw-row"><a class="nw-grow" href="/admin/quotas/{{ profile.id }}"><strong>{{ profile.name }}</strong>
@@ -21,10 +22,10 @@
   <li class="nw-row">{{ _("Noch keine Profile.") }}</li>
   {% endfor %}
 </ul>
-<form method="post" action="/admin/quotas" class="nw-card nw-form nw-section">
+<form method="post" action="/admin/quotas" class="nw-card nw-form nw-section" data-nw-no-retry>
   {% include "_csrf.html" %}
   <h2>{{ _("Neues Profil") }}</h2>
-  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input class="form-control" id="profile-name" name="name" required></div>
+  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input {{ field_attrs(errors, "name") }} id="profile-name" name="name" value="{{ typed.get("name", "") if typed }}" required>{{ field_error(errors, "name") }}</div>
   {% set profile = none %}
   {% include "admin/_quota_fields.html" %}
   <div class="nw-actions"><button class="btn btn-primary">{{ _("Profil anlegen") }}</button></div>

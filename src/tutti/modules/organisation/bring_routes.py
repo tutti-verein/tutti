@@ -23,7 +23,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
@@ -62,6 +62,7 @@ from tutti.modules.organisation.bring import (
 from tutti.modules.organisation.bring_slips import numbers_of, slip_templates
 from tutti.modules.organisation.helpers import people, person_rows
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import PlanningError
 from tutti.modules.organisation.shifts import DAY_KIND_LABELS, days
 from tutti.modules.organisation.task_routes import _time, _uuid
@@ -73,7 +74,7 @@ router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 CATEGORY_SUGGESTIONS = (N_("Kuchen"), N_("Torten"), N_("Salat"), N_("Brot"), N_("Fingerfood"))
 
 
-class CategoryForm(BaseModel):
+class CategoryForm(SeenForm):
     """Fields of a category, as text."""
 
     day_id: str = Field("", max_length=50)
@@ -85,7 +86,7 @@ class CategoryForm(BaseModel):
     drop_off_from: str = Field("", max_length=10)
 
 
-class PledgeForm(BaseModel):
+class PledgeForm(SeenForm):
     """Fields of a pledge, as text: a person of the card index or a name in free text."""
 
     person_id: str = Field("", max_length=50)
@@ -94,6 +95,39 @@ class PledgeForm(BaseModel):
     quantity: str = Field("1", max_length=10)
     hint: str = Field("", max_length=1000)
     tentative: bool = False
+
+
+def category_form_of(category: PlanningBringCategory) -> CategoryForm:
+    """Fills the form with the values of a category.
+
+    :param category: The object.
+    :return: The form.
+    """
+    return CategoryForm(
+        day_id=str(category.day_id),
+        name=category.name,
+        needed=str(category.needed),
+        position=str(category.position),
+        slip_template_id=str(category.slip_template_id or ""),
+        drop_off_place=category.drop_off_place or "",
+        drop_off_from=category.drop_off_from.strftime("%H:%M") if category.drop_off_from else "",
+    )
+
+
+def pledge_form_of(pledge: PlanningBringPledge) -> PledgeForm:
+    """Fills the form with the values of a pledge.
+
+    :param pledge: The object.
+    :return: The form.
+    """
+    return PledgeForm(
+        person_id=str(pledge.person_id or ""),
+        name=pledge.name or "",
+        variety=pledge.variety or "",
+        quantity=str(pledge.quantity),
+        hint=pledge.hint or "",
+        tentative=pledge.tentative,
+    )
 
 
 # --- Paths and loading --------------------------------------------------------------------------
@@ -459,18 +493,7 @@ def render_category(
             "can_helpers": can_helpers,
             "choices": _person_choices(db, ctx, project) if can_helpers else [],
             "pledge_values": pledge_form or PledgeForm(),
-            "category_values": category_form
-            or CategoryForm(
-                day_id=str(category.day_id),
-                name=category.name,
-                needed=str(category.needed),
-                position=str(category.position),
-                slip_template_id=str(category.slip_template_id or ""),
-                drop_off_place=category.drop_off_place or "",
-                drop_off_from=category.drop_off_from.strftime("%H:%M")
-                if category.drop_off_from
-                else "",
-            ),
+            "category_values": category_form or category_form_of(category).stamped(),
             "slip_templates": slip_choices if can_helpers else [],
             "slip_template": next(
                 (each for each in slip_choices if each.id == category.slip_template_id), None
@@ -523,6 +546,7 @@ def update_category_route(
     """
     project = _project(db, category.project_id)
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: category_form_of(category))
         update_category(db, ctx.group, project, category, _category_values(form))
     except PlanningError as error:
         db.rollback()
@@ -626,15 +650,7 @@ def render_pledge(
             "category": category,
             "entry": entry,
             "choices": _person_choices(db, ctx, project),
-            "values": form
-            or PledgeForm(
-                person_id=str(pledge.person_id or ""),
-                name=pledge.name or "",
-                variety=pledge.variety or "",
-                quantity=str(pledge.quantity),
-                hint=pledge.hint or "",
-                tentative=pledge.tentative,
-            ),
+            "values": form or pledge_form_of(pledge).stamped(),
             "errors": errors or {},
             "category_url": category_path(ctx, category.id),
             "org_base": org_path(ctx),
@@ -677,6 +693,7 @@ def update_pledge_route(
     :return: Redirect to the category, or the form with the message.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: pledge_form_of(pledge))
         update_pledge(db, ctx.group, pledge, _pledge_values(form))
     except PlanningError as error:
         db.rollback()

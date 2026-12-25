@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_score_set, make_user
 from tutti.access import GroupContext, all_permission_keys
+from tutti.clock import today
 from tutti.groups.accounts import create_account
 from tutti.history.anonymous import ANONYMOUS
 from tutti.loans.people import Recipient, person_loans, recipients
-from tutti.loans.service import LoanError, anonymise_object, issue_loan, recipient_suggestions
+from tutti.loans.service import LoanError, anonymise_objects, issue_loan, recipient_suggestions
 from tutti.models import Group, Loan, RecipientKind, RegisterPerson, Role
 from tutti.modules import switch_modules
 from tutti.modules.noten.loans import LOAN_KIND
@@ -97,6 +98,17 @@ def test_a_child_without_login_gets_an_object_by_id_and_by_name(
     ]
 
 
+def test_somebody_whose_data_were_erased_is_not_offered(db_session: Session, group: Group) -> None:
+    """The name stays as a chronicle, nothing new is written next to it (#1152)."""
+    person(db_session, group, "Lena", "Klein", "1").erased_on = today()
+    person(db_session, group, "Lena", "Gross", "2")
+    db_session.commit()
+
+    offered = recipient_suggestions(db_session, group, "lena", 10, True)
+
+    assert [each.value for each in offered] == ["Lena Gross"]
+
+
 def test_foreign_people_and_a_switched_off_module_are_refused(
     db_session: Session, group: Group
 ) -> None:
@@ -162,7 +174,7 @@ def test_names_are_removed_with_a_retired_object_and_same_names_stay_apart(
     db_session.commit()
 
     rows, total = recipients(db_session, ctx)
-    anonymise_object(db_session.connection(), LOAN_KIND.key, one.id)
+    anonymise_objects(db_session.connection(), LOAN_KIND.key, [one.id])
     db_session.expire_all()
     names = {loan.recipient_name for loan in db_session.query(Loan).filter_by(object_id=one.id)}
 

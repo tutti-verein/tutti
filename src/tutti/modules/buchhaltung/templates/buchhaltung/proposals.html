@@ -1,0 +1,87 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Vorschläge" (#697; proposals_page in proposal_routes.py): purchases and repairs of the other modules in four tabs.
+   Receives ``result`` (ProposalPage), ``views`` (proposal_list.ProposalView for each row), ``paid`` (payments that fit by
+   id), ``status`` (open, changed, accepted, rejected), ``counts`` (by status), ``year`` (fiscal year the dialog "Käufe nachholen" starts with) and
+   ``last_day``, ``max_reason``, ``path``, ``base``, ``can_write`` and ``labels``. One dialog serves every row
+   (dialog-fill.js). #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import signed, pager with context %}
+{% from "buchhaltung/_bank_macros.html" import who with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% from "buchhaltung/_proposal_macros.html" import facts_line, reject_fields with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Vorschläge") }}</h1>
+    <p>{{ _("Käufe, Reparaturen, abgerechnete Festkassen und freigegebene Auslagen warten hier darauf, dass du sie buchst.") }}</p>
+  </div>
+  {% if can_write and year %}<div class="nw-actions"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#proposal-catch-up"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Käufe nachholen") }}</button></div>{% endif %}
+</div>
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  {% for value, text in (("open", _("Offen (%(count)s)", count=counts.open)), ("changed", _("Geändert (%(count)s)", count=counts.changed)), ("accepted", _("Übernommen")), ("rejected", _("Abgelehnt"))) %}
+  <li class="nav-item"><a class="nav-link{% if status == value %} active{% endif %}" href="{{ path }}?status={{ value }}"{% if status == value %} aria-current="page"{% endif %}>{{ text }}</a></li>
+  {% endfor %}
+</ul>
+{% if views %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Vorschlag", "%(num)s Vorschläge", result.total) }}</p>
+<ul class="nw-list">
+  {% for view in views %}
+  {% set row = view.proposal %}
+  {% set payment = paid.get(row.id, [])|first %}
+  <li class="nw-row nw-setup-row" id="proposal-{{ row.id }}">
+    <div class="nw-grow">
+      <a class="fw-semibold" href="{{ path }}/{{ row.id }}">{{ row.text or _("Vorschlag") }}</a>
+      {% if row.status.value == "changed" %}<span class="nw-badge nw-badge-warn ms-1">{{ _("geändert") }}</span>{% endif %}
+      <small>{{ facts_line(view) }}</small>
+      {% if row.document %}<small><i class="bi bi-receipt" aria-hidden="true"></i> {{ row.document.filename }}</small>{% endif %}
+      {% if row.status.value == "changed" %}<small>{% if view.facts %}{{ _("Hat sich nach dem Buchen geändert.") }}{% else %}{{ _("Wurde nach dem Buchen gelöscht.") }}{% endif %}</small>
+      {% elif row.status.value == "rejected" %}<small>{{ _("Grund: %(reason)s", reason=row.reason) }}</small>
+      {% elif payment %}<small><i class="bi bi-bank" aria-hidden="true"></i> {{ labels.SUGGESTION_LEVELS[payment.level] }}: {{ who(payment.transaction) }} · {{ payment.transaction.booked_on|date_de }}</small>{% endif %}
+      {% if row.entry and row.status.value in ("accepted", "changed") %}<small><i class="bi bi-check-lg" aria-hidden="true"></i> <a href="{{ base }}/entries/{{ row.entry.id }}">{{ row.entry.display_number or _("Entwurf") }}</a></small>{% endif %}
+    </div>
+    <span class="nw-num nw-amount">{{ signed(row) }}</span>
+    {% if can_write and row.status.value == "open" %}
+    <div class="nw-setup-row-actions">
+      <a class="btn btn-primary" href="{{ base }}/entries/new?proposal={{ row.id }}{% if payment and payment.level != "possible" %}&transaction={{ payment.transaction.id }}{% endif %}" aria-label="{{ _("%(name)s buchen", name=row.text) }}">{{ _("Buchen") }}</a>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#proposal-reject" data-action="{{ path }}/{{ row.id }}/reject" data-values="{{ {'version': row.change_seq}|tojson|forceescape }}" data-texts="{{ {'name': row.text}|tojson|forceescape }}" aria-label="{{ _("%(name)s ablehnen", name=row.text) }}" title="{{ _("Ablehnen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </div>
+    {% elif can_write and row.status.value == "changed" %}
+    <div class="nw-setup-row-actions"><a class="btn btn-primary" href="{{ path }}/{{ row.id }}" aria-label="{{ _("Änderung an %(name)s ansehen", name=row.text) }}">{{ _("Ansehen") }}</a></div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, "status=" ~ status) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-inbox" aria-hidden="true"></i>
+  <strong>{% if status == "open" %}{{ _("Nichts offen.") }}{% elif status == "changed" %}{{ _("Nichts geändert.") }}{% elif status == "accepted" %}{{ _("Noch nichts übernommen.") }}{% else %}{{ _("Nichts abgelehnt.") }}{% endif %}</strong>
+  <p>{% if status == "open" %}{{ _("Sobald jemand einen Kauf mit Kosten und Kaufdatum einträgt oder eine Kasse abrechnet, steht das hier. Älteres holst du mit „Käufe nachholen“ dazu.") }}{% elif status == "changed" %}{{ _("Ändert jemand einen Kauf, den du schon gebucht hast, steht er hier.") }}{% elif status == "accepted" %}{{ _("Hier steht, was schon in den Büchern ist.") }}{% else %}{{ _("Was du ablehnst, steht hier mit seinem Grund.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if can_write %}
+{% call dialog("proposal-reject", _("Vorschlag ablehnen"), _("Ablehnen"), fill=true) %}
+<p><strong data-text="name"></strong></p>
+<input type="hidden" name="back" value="list">
+<input type="hidden" name="version">
+{{ reject_fields() }}
+{% endcall %}
+{% if year %}
+{% call dialog("proposal-catch-up", _("Käufe nachholen"), _("Nachholen"), action=path ~ "/catch-up") %}
+<p>{{ _("Sucht in allen Gruppen des Vereins nach Käufen, Reparaturen und Kassenabrechnungen in diesem Zeitraum, für die es noch keinen Vorschlag gibt. Gebucht wird dabei nichts.") }}</p>
+<div class="row g-3">
+  <div class="col-6">
+    <label class="form-label" for="catch-up-first">{{ _("Von") }}</label>
+    <input class="form-control" type="date" id="catch-up-first" name="first" value="{{ year.starts_on.isoformat() }}" required>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="catch-up-last">{{ _("Bis") }}</label>
+    <input class="form-control" type="date" id="catch-up-last" name="last" value="{{ last_day.isoformat() }}" required>
+  </div>
+</div>
+<div class="form-text">{{ _("Käufe in einem abgeschlossenen oder noch nicht angelegten Geschäftsjahr werden übersprungen.") }}</div>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

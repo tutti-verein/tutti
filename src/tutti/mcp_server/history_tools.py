@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tools of the MCP server for the history of setlists, projects, tasks and committee (#923).
+"""Tools of the MCP server for the history of setlists, projects, tasks, committee and books (#923).
 
 Two tools serve all of these objects: one reads the history, one adds a correction. The kind of
 object is an argument, so the list of tools stays short; the history of score sets, inventory
@@ -22,31 +22,41 @@ from pydantic import Field
 from tutti.mcp_server.inventory_common import done, plan
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 
-# Path of each kind of object below the group; the id is appended
+# Path of each kind of object below the group; the id is appended or stands for ``{id}``
 PATHS = {
     "setlist": "/setlists",
     "project": "/organisation/projects",
     "task": "/organisation/tasks",
+    "cash_register": "/organisation/cash-registers",
+    "drinks": "/organisation/projects/{id}/drinks",
     "meeting": "/committee/meetings",
     "rubric": "/committee/rubrics",
     "committee_template": "/committee/templates",
     "seat": "/committee/seats",
     "office": "/committee/offices",
+    "accounting_entry": "/accounting/entries",
+    "accounting_document": "/accounting/documents",
 }
 ObjectTypeArg = Annotated[
     Literal[
         "setlist",
         "project",
         "task",
+        "cash_register",
+        "drinks",
         "meeting",
         "rubric",
         "committee_template",
         "seat",
         "office",
+        "accounting_entry",
+        "accounting_document",
     ],
     Field(
-        description="Kind of object: setlist, project and task (of the organisation), meeting, "
-        "rubric, committee_template, seat and office (of the committee)"
+        description="Kind of object: setlist, project, task, cash_register and drinks (of the "
+        "organisation; drinks with the UUID of their project), meeting, rubric, "
+        "committee_template, seat and office (of the committee), "
+        "accounting_entry and accounting_document (entry and receipt of the bookkeeping)"
     ),
 ]
 ObjectIdArg = Annotated[uuid.UUID, Field(description="UUID of the object")]
@@ -63,7 +73,8 @@ def events_path(object_type: str, object_id: uuid.UUID) -> str:
     base = PATHS.get(object_type)
     if base is None:
         raise ToolError(f"Unbekannte Objektart {object_type!r}.")
-    return f"{base}/{object_id}/events"
+    path = base.format(id=object_id) if "{id}" in base else f"{base}/{object_id}"
+    return f"{path}/events"
 
 
 def register_history_tools(server: MCPServer, call: CallApi) -> None:
@@ -80,10 +91,10 @@ def register_history_tools(server: MCPServer, call: CallApi) -> None:
         object_id: ObjectIdArg,
         group: GroupArg = None,
         event: Annotated[str | None, Field(description="Only this event, e.g. correction")] = None,
-        page: Annotated[int, Field(ge=1, description="Page from 1, 25 events each")] = 1,
+        page: Annotated[int, Field(ge=1, description="Page from 1, 50 events each")] = 1,
     ) -> dict[str, Any]:
         """Read the history of a setlist, project, task or an object of the committee (meeting,
-        rubric, committee_template, seat, office), newest first, 25 events per page, each with
+        rubric, committee_template, seat, office), newest first, 50 events per page, each with
         what happened, who did it and when. Needs the right to read the history of that object;
         the history of score sets, items and requests has its own tools."""
         params: dict[str, Any] = {"page": page}

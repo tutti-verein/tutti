@@ -3,6 +3,7 @@
    ``name``, ``member_number``, ``club``, ``action`` (the path to post to) and optionally ``error`` (a refusal that
    names nobody) with ``refused`` (then the confirm button stays away). Only the POST links the login. #}
 {% extends "base.html" %}
+{% from "_field_error.html" import refusals %}
 {% block title %}{{ _("Zugangslink") }} · Tutti{% endblock %}
 {% block content %}
 <div class="nw-page-head">
@@ -10,9 +11,7 @@
     <h1>{{ _("Bist du %(name)s, Mitglied Nr. %(number)s bei %(club)s?", name=name or member_number, number=member_number, club=club) }}</h1>
   </div>
 </div>
-{% if error %}
-<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> {{ error }}</div>
-{% endif %}
+{{ refusals({"form": error}) }}
 <p>{{ _("Wenn du es bist, verbindest du dein Konto mit diesem Eintrag der Mitgliederverwaltung. Du kommst dann in die Gruppen deiner Bereiche.") }}</p>
 <form method="post" action="{{ action }}">
   {% include "_csrf.html" %}

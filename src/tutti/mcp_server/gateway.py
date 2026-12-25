@@ -14,6 +14,7 @@ state (``load_group_context``), the checks inside each route and the actor in th
 overrides exist only in this process; the app the users reach never accepts them.
 """
 
+import logging
 import re
 import uuid
 from collections.abc import Mapping
@@ -24,11 +25,13 @@ from typing import Annotated, Any
 import anyio
 import httpx2
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from sqlalchemy import Connection, Engine, event
+from sqlalchemy.exc import DBAPIError
 
 from tutti.access import (
     GroupContext,
     get_api_group_context,
-    get_api_group_context_for_leaving,
+    get_api_group_context_also_read_only,
     get_api_user,
     is_assistant_call,
     load_group_context,
@@ -36,8 +39,13 @@ from tutti.access import (
 from tutti.db import DbSession
 from tutti.models import User
 
+logger = logging.getLogger(__name__)
+
 # Member of the tool call being served; set by the gateway around each request to the API
 CURRENT_USER: ContextVar[uuid.UUID | None] = ContextVar("tutti_mcp_user", default=None)
+# Whether the access token of that member names an admin group; the flag in the database is that of
+# the last web login and does not count here (#1081)
+CURRENT_ADMIN: ContextVar[bool] = ContextVar("tutti_mcp_admin", default=False)
 API_PREFIX = "/api/v1/g/"
 ME_PATH = "/api/v1/me"
 # A path the tools may call: below a group, plain segments only. No "%": the transport decodes
@@ -72,6 +80,11 @@ INTERNAL_BASE_URL = "http://localhost"
 # Longest wait for one request to the API, in seconds; a slow export must not hang the tool. The
 # ASGI transport ignores the timeouts of httpx, so ``call`` sets this deadline itself
 API_TIMEOUT_SECONDS = 120
+# Longest single statement of the MCP server, in seconds. A synchronous route runs in a thread that
+# cannot be cancelled, so for it the deadline above ends nothing; Postgres ends the statement it
+# hangs in. Below the deadline, so the statement gives up first
+STATEMENT_TIMEOUT_SECONDS = 110
+QUERY_CANCELED = "57014"
 
 
 class GatewayError(Exception):
@@ -84,10 +97,12 @@ class McpUser:
 
     :param id: Id of the user in Tutti.
     :param display_name: Name of the user, as the history shows it.
+    :param is_admin: Whether the token names an admin group (``OIDC_ADMIN_GROUPS``).
     """
 
     id: uuid.UUID
     display_name: str
+    is_admin: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,6 +131,24 @@ class ApiAnswer:
         return self.status < 400
 
 
+def _limit_transaction(connection: Connection) -> None:
+    """Sets the longest statement for the transaction that begins.
+
+    :param connection: Connection that begins a transaction.
+    """
+    # LOCAL: ends with the transaction, so a pooler in front of Postgres hands it to nobody else
+    connection.exec_driver_sql(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_SECONDS}s'")
+
+
+def limit_statements(engine: Engine) -> None:
+    """Lets Postgres end every statement of an engine after ``STATEMENT_TIMEOUT_SECONDS``.
+
+    :param engine: Engine of the API inside the MCP server; a second call changes nothing.
+    """
+    if not event.contains(engine, "begin", _limit_transaction):
+        event.listen(engine, "begin", _limit_transaction)
+
+
 def install_overrides(app: FastAPI) -> None:
     """Lets the API of ``app`` take the member of the current tool call instead of a token.
 
@@ -133,6 +166,7 @@ def install_overrides(app: FastAPI) -> None:
         user = db.get(User, user_id) if user_id is not None else None
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+        user.decide_admin(CURRENT_ADMIN.get())
         return user
 
     def assistant_context(
@@ -154,7 +188,7 @@ def install_overrides(app: FastAPI) -> None:
         """
         return load_group_context(slug, user, db, request, assistant=True)
 
-    def assistant_leaving_context(
+    def assistant_context_also_read_only(
         request: Request, slug: str, user: Annotated[User, Depends(get_api_user)], db: DbSession
     ) -> GroupContext:
         """Like ``assistant_context`` for the route that works in a read-only account (#919).
@@ -170,7 +204,9 @@ def install_overrides(app: FastAPI) -> None:
 
     app.dependency_overrides[get_api_user] = current_user
     app.dependency_overrides[get_api_group_context] = assistant_context
-    app.dependency_overrides[get_api_group_context_for_leaving] = assistant_leaving_context
+    app.dependency_overrides[get_api_group_context_also_read_only] = (
+        assistant_context_also_read_only
+    )
     # ``GET /me`` has no group context: it lists the rights without the blocked ones as well
     app.dependency_overrides[is_assistant_call] = lambda: True
 
@@ -189,6 +225,21 @@ def check_path(path: str) -> str:
     if match is None or DOT_SEGMENTS & set(path.split("/")):
         raise GatewayError(f"Nur Pfade unter {API_PREFIX}<gruppe>/ ohne Query sind erlaubt.")
     return match.group("slug")
+
+
+def _too_late(verb: str, seconds: float) -> GatewayError:
+    """Builds the error for a request that took too long.
+
+    :param verb: HTTP method in capitals.
+    :param seconds: Limit that was reached.
+    :return: The error; for a writing request it says that the change may be stored all the same.
+    """
+    message = f"Tutti hat nicht innerhalb von {seconds} Sekunden geantwortet."
+    if verb != "GET":
+        message += (
+            " Die Änderung kann trotzdem gespeichert sein. Vor einem neuen Versuch nachsehen."
+        )
+    return GatewayError(message)
 
 
 class ApiGateway:
@@ -224,7 +275,7 @@ class ApiGateway:
         :param body: JSON body, ``None`` for none.
         :return: Status and body of the answer.
         :raises GatewayError: For a method or path the gateway does not send, or when the app
-            does not answer within ``API_TIMEOUT_SECONDS``.
+            does not answer in time (see ``_send``).
         """
         verb = method.upper()
         if verb not in METHODS:
@@ -238,6 +289,7 @@ class ApiGateway:
         method: str,
         path: str,
         body: Any = None,
+        params: Mapping[str, Any] | None = None,
     ) -> ApiAnswer:
         """Sends one request to a route of the member outside any group (``USER_ROUTES``).
 
@@ -245,6 +297,7 @@ class ApiGateway:
         :param method: HTTP method, one of ``METHODS``.
         :param path: Path such as ``/api/v1/me/calendar`` or ``/api/v1/accounts``.
         :param body: JSON body, ``None`` for none.
+        :param params: Query parameters; ``None`` values are left out.
         :return: Status and body of the answer.
         :raises GatewayError: For a method or path the gateway does not send, or on a timeout.
         """
@@ -253,14 +306,14 @@ class ApiGateway:
             raise GatewayError(f"Methode {method!r} ist nicht erlaubt.")
         if not any(verb == allowed and route.fullmatch(path) for allowed, route in USER_ROUTES):
             raise GatewayError("Diese Anfrage ist für Werkzeuge ohne Gruppe nicht erlaubt.")
-        return await self._send(user, verb, path, None, body)
+        return await self._send(user, verb, path, params, body)
 
     async def me(self, user: McpUser) -> ApiAnswer:
         """Reads ``/api/v1/me``: the groups of the member with role, permissions and modules.
 
         :param user: Member of the tool call.
         :return: Status and body of the answer.
-        :raises GatewayError: When the app does not answer within ``API_TIMEOUT_SECONDS``.
+        :raises GatewayError: When the app does not answer in time (see ``_send``).
         """
         return await self._send(user, "GET", ME_PATH, None, None)
 
@@ -274,25 +327,33 @@ class ApiGateway:
     ) -> ApiAnswer:
         """Hands one checked request to the app as the member.
 
+        The deadline ends the wait for an asynchronous route only. A synchronous one runs in a
+        thread until it is done; there ``limit_statements`` ends a statement that hangs.
+
         :param user: Member of the tool call.
         :param verb: HTTP method in capitals.
         :param path: Path of the API.
         :param params: Query parameters; ``None`` values are left out.
         :param body: JSON body, ``None`` for none.
         :return: Status and body of the answer.
-        :raises GatewayError: When the app does not answer within ``API_TIMEOUT_SECONDS``.
+        :raises GatewayError: When the app does not answer within ``API_TIMEOUT_SECONDS`` or a
+            statement takes longer than ``STATEMENT_TIMEOUT_SECONDS``.
         """
         query = {key: value for key, value in (params or {}).items() if value is not None}
         token = CURRENT_USER.set(user.id)
+        admin = CURRENT_ADMIN.set(user.is_admin)
         try:
-            # A synchronous route keeps running in its thread, but the tool answers
             with anyio.fail_after(API_TIMEOUT_SECONDS):
                 response = await self._http.request(verb, path, params=query, json=body)
         except TimeoutError as error:
-            raise GatewayError(
-                f"Tutti hat nicht innerhalb von {API_TIMEOUT_SECONDS} Sekunden geantwortet."
-            ) from error
+            raise _too_late(verb, API_TIMEOUT_SECONDS) from error
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) != QUERY_CANCELED:
+                raise
+            logger.warning("%s %s: a statement took too long and was ended", verb, path)
+            raise _too_late(verb, STATEMENT_TIMEOUT_SECONDS) from error
         finally:
+            CURRENT_ADMIN.reset(admin)
             CURRENT_USER.reset(token)
         content_type = response.headers.get("content-type", "").split(";")[0].strip()
         data = response.json() if content_type == "application/json" and response.content else None

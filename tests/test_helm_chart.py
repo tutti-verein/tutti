@@ -10,10 +10,18 @@ import re
 import runpy
 from pathlib import Path
 
+import pytest
 import yaml
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text as sql
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
+from tests.api_helpers import FakeIdp
+from tests.test_mcp_server import mcp_client
 from tutti.config import Settings
+from tutti.mcp_setup import MCP_PATH
 
 ROOT = Path(__file__).resolve().parent.parent
 CHART = ROOT / "deploy" / "helm" / "tutti"
@@ -79,6 +87,44 @@ def test_documented_secret_keys_are_settings_of_the_app() -> None:
     assert [key for key in keys if not _is_setting(key)] == []
 
 
+def test_every_secret_of_the_app_is_named_for_the_chart() -> None:
+    """values.yaml and the README name every secret of the app the web and worker pods read (#1098).
+
+    A new setting whose name ends like a secret has to be named in both.
+    """
+    secrets = {
+        name.upper()
+        for name in Settings.model_fields
+        if re.search(r"(_key|_secret|_password|_token|_previous)$", name)
+    }
+    assert {"DATA_ENCRYPTION_KEY", "SMTP_PASSWORD"} <= secrets
+    for path in (CHART / "values.yaml", ROOT / "deploy" / "helm" / "README.md"):
+        text = path.read_text()
+        assert sorted(name for name in secrets if name not in text) == [], path.name
+
+
+def test_worker_keeps_one_pod_and_keda_counts_both_queues(db_session: Session) -> None:
+    """No value scales the worker to zero, and KEDA counts imports and folders (#1098)."""
+    worker = yaml.safe_load((CHART / "values.yaml").read_text())["worker"]
+    checked = _define("tutti.validate").split("$pods := dict")[1].split("}}")[0]
+    names = re.findall(r'"(worker\.[\w.]+)"', checked)
+    assert names == ["worker.replicas", "worker.autoscaling.minReplicas", "worker.keda.minReplicas"]
+    assert {worker["replicas"], worker["autoscaling"]["minReplicas"]} == {1}
+    assert worker["keda"]["minReplicas"] == 1
+    query = worker["keda"]["postgresql"]["query"]
+    assert {"import_jobs", "folder_exports"} == set(re.findall(r"FROM (\w+)", query))
+    assert db_session.scalar(sql(query)) == 0
+
+
+def test_stop_timeout_in_the_chart_matches_the_app() -> None:
+    """The comments name the real waiting time, and Kubernetes waits longer than the worker."""
+    seconds = Settings.model_fields["import_stop_timeout_seconds"].default
+    values = (CHART / "values.yaml").read_text()
+    assert yaml.safe_load(values)["worker"]["terminationGracePeriodSeconds"] > seconds
+    for source in (values, (CHART / "templates" / "worker.yaml").read_text()):
+        assert f"up to {seconds:g} s" in source
+
+
 def test_smoke_script_imports_without_running() -> None:
     """The kind smoke test still imports its names from the app and does nothing on import."""
     namespace = runpy.run_path(
@@ -93,12 +139,12 @@ def test_chart_roles_exist_in_start_script() -> None:
     script = (ROOT / "scripts" / "start.sh").read_text()
     branches = set(re.findall(r"^\s+(\w+)\)$", script, re.M))
     roles = set()
-    for template in ("web.yaml", "worker.yaml", "migration-job.yaml"):
+    for template in ("web.yaml", "worker.yaml", "migration-job.yaml", "mcp.yaml"):
         text = (CHART / "templates" / template).read_text()
         found = re.findall(r'command: \["sh", "scripts/start\.sh", "(\w+)"\]', text)
         assert found, f"{template} starts no role"
         roles.update(found)
-    assert roles == {"web", "worker", "migrate"}
+    assert roles == {"web", "worker", "migrate", "mcp"}
     assert roles <= branches
 
 
@@ -109,6 +155,107 @@ def test_probe_paths_are_routes_of_the_app(client: TestClient) -> None:
     assert paths == {"/health/live", "/health/ready"}
     for path in paths:
         assert client.get(path).status_code == 200, path
+
+
+def _mcp_ingress_paths() -> list[str]:
+    """Returns the paths the Ingress hands to the MCP server (``tutti.mcpIngressPaths``).
+
+    :return: The path prefixes in template order.
+    """
+    return re.findall(r'"(/[^"]*)"', _define("tutti.mcpIngressPaths"))
+
+
+def test_mcp_ingress_paths_cover_the_sign_in(
+    app: FastAPI, settings: Settings, db_session: Session
+) -> None:
+    """A client finds the endpoint and the metadata a refused request names (#382)."""
+    paths = _mcp_ingress_paths()
+    assert MCP_PATH in paths
+    with mcp_client(app, settings, db_session, FakeIdp()) as mcp:
+        refused = mcp.post(MCP_PATH, json={})
+        assert refused.status_code == 401
+        metadata = re.search(
+            r'resource_metadata="https?://[^/"]+(/[^"]+)"', refused.headers["www-authenticate"]
+        ).group(1)
+        assert any(metadata.startswith(f"{path}/") for path in paths)
+        assert mcp.get(metadata).status_code == 200
+
+
+def test_mcp_ingress_paths_hide_no_route_of_the_app(client: TestClient) -> None:
+    """On the host of the app the paths of the MCP server belong to nothing else."""
+    for path in _mcp_ingress_paths():
+        for address in (path, f"{path}/x"):
+            assert client.get(address).status_code == 404, address
+
+
+def test_mcp_probes_restart_no_pod_while_the_database_is_away(
+    app: FastAPI, settings: Settings, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Readiness of mcp.yaml asks for the database, start and liveness do without it."""
+    text = (CHART / "templates" / "mcp.yaml").read_text()
+    probes = dict(re.findall(r"(\w+)Probe:\n\s+httpGet:\n\s+path: (/\S+)", text))
+    assert set(probes) == {"startup", "liveness", "readiness"}
+
+    def outage() -> Session:
+        """Stands in for the session factory while the database is away."""
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+    with mcp_client(app, settings, db_session, FakeIdp()) as mcp:
+        assert {mcp.get(path).status_code for path in probes.values()} == {200}
+        monkeypatch.setattr(app.state, "session_factory", outage)
+        assert mcp.get(probes["readiness"]).status_code == 503
+        assert mcp.get(probes["startup"]).status_code == 200
+        assert mcp.get(probes["liveness"]).status_code == 200
+
+
+def test_mcp_container_gets_no_client_secret() -> None:
+    """The MCP container empties OIDC_CLIENT_SECRET, as the Compose service does."""
+    text = (CHART / "templates" / "mcp.yaml").read_text()
+    assert re.search(r'- name: OIDC_CLIENT_SECRET\n\s+value: ""\n', text)
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
+    assert compose["services"]["mcp"]["environment"]["OIDC_CLIENT_SECRET"] == ""
+
+
+def test_mcp_values_used_by_the_templates_exist() -> None:
+    """Every ``.Values.mcp…`` of the templates is a value of the chart, so none renders empty."""
+    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    templates = [*(CHART / "templates").glob("*.yaml"), HELPERS, CHART / "templates" / "NOTES.txt"]
+    text = "\n".join(path.read_text() for path in templates)
+    used = set(re.findall(r"\.Values\.(mcp[\w.]*)", text))
+    assert {"mcp.enabled", "mcp.audience", "mcp.ingress.host"} <= used
+    for name in sorted(used):
+        value = values
+        for key in name.split("."):
+            assert isinstance(value, dict) and key in value, name
+            value = value[key]
+
+
+def test_mcp_setups_that_cannot_work_are_refused() -> None:
+    """With the MCP server on, the chart checks its audience and a volume every pod can mount."""
+    checks = _define("tutti.validate").split("{{- if .Values.mcp.enabled }}")[1]
+    checks = checks.split("$reserved")[0]
+    assert 'required "mcp.audience is required' in checks
+    assert "eq $audience .Values.oidc.clientId" in checks
+    assert '"OIDC_API_AUDIENCE"' in checks
+    assert '(ne .Values.persistence.accessMode "ReadWriteMany")' in checks
+    assert checks.count("{{- fail ") == 2
+    assert 'include "tutti.validate"' in (CHART / "templates" / "mcp.yaml").read_text()
+
+
+def test_mcp_variables_moved_out_of_config_are_named_in_the_readme() -> None:
+    """The README says where the MCP variables go that ``config`` refuses."""
+    readme = (ROOT / "deploy" / "helm" / "README.md").read_text()
+    for name in ("config.MCP_OIDC_AUDIENCE", "config.MCP_PUBLIC_URL"):
+        assert f"`{name}`" in readme, name
+    for name in ("mcp.audience", "mcp.publicUrl"):
+        assert f"`{name}`" in readme, name
+
+
+def test_mcp_server_is_off_by_default() -> None:
+    """Without a decision of the operator the chart installs no MCP server."""
+    mcp = yaml.safe_load((CHART / "values.yaml").read_text())["mcp"]
+    assert mcp["enabled"] is False
+    assert mcp["ingress"]["host"] == ""
 
 
 CNPG_MANIFESTS = [

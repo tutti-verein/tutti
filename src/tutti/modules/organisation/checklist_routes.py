@@ -46,6 +46,7 @@ from tutti.modules.organisation.checklists import (
     update_item,
 )
 from tutti.modules.organisation.routes import ProjectByPath, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import (
     CLOSED_STATUSES,
     Person,
@@ -68,14 +69,14 @@ router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 VIEWS = ("checklist", "mine")
 
 
-class ChecklistForm(BaseModel):
+class ChecklistForm(SeenForm):
     """Fields of the form of a checklist, as text."""
 
     name: str = ""
     package_id: str = ""
 
 
-class ItemForm(BaseModel):
+class ItemForm(SeenForm):
     """Fields of the form of a checklist item, as text."""
 
     title: str = ""
@@ -123,6 +124,15 @@ def item_values(form: ItemForm) -> ItemValues:
             name=form.assignee_name,
         ),
     )
+
+
+def checklist_form_of(checklist: PlanningChecklist) -> ChecklistForm:
+    """Fills the form with the values of a checklist.
+
+    :param checklist: The checklist.
+    :return: The form.
+    """
+    return ChecklistForm(name=checklist.name, package_id=str(checklist.package_id or ""))
 
 
 def item_form_of(item: PlanningChecklistItem) -> ItemForm:
@@ -449,7 +459,7 @@ def edit_checklist(
     :return: The page.
     """
     project = db.get(PlanningProject, checklist.project_id)
-    form = ChecklistForm(name=checklist.name, package_id=str(checklist.package_id or ""))
+    form = checklist_form_of(checklist).stamped()
     return render_checklist_form(request, ctx, db, project, form, checklist)
 
 
@@ -471,6 +481,7 @@ def update_checklist_route(
     :return: Redirect to the checklist, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: checklist_form_of(checklist))
         update_checklist(db, checklist, checklist_values(form))
     except PlanningError as error:
         db.rollback()
@@ -636,7 +647,7 @@ def edit_item(
     :param item: Item from the path.
     :return: The page.
     """
-    return render_item_form(request, ctx, db, item, item_form_of(item))
+    return render_item_form(request, ctx, db, item, item_form_of(item).stamped())
 
 
 @router.post("/checklist-items/{checklist_item_id}", response_model=None)
@@ -657,6 +668,7 @@ def update_item_route(
     :return: Redirect to the item in its list, or the form with the error.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: item_form_of(item))
         update_item(db, ctx.group, item, item_values(form))
     except PlanningError as error:
         db.rollback()

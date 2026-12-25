@@ -23,7 +23,7 @@ from tutti.models import (
     RegisterValue,
     ValueKind,
 )
-from tutti.modules.mitglieder.active_years import years_of
+from tutti.modules.mitglieder.active_years import anniversaries, counted_since, yearly_day, years_of
 
 
 def url(person: RegisterPerson, *parts: object) -> str:
@@ -51,6 +51,38 @@ def test_years_merge_overlaps_and_skip_gaps() -> None:
     assert result.total_days == 1096 + 365
     assert result.total_years == 4.0
     assert years_of([], date(2020, 1, 1)).since is None
+
+
+def test_a_membership_counts_from_before_the_break() -> None:
+    """Ten years, ten years away, back again: the new membership counts ten years more (#1069)."""
+    spans = [(date(2000, 3, 1), date(2010, 2, 28)), (date(2020, 6, 15), None)]
+    assert counted_since(spans, date(2025, 1, 1)) == date(2010, 6, 15)
+    assert counted_since(spans, date(2005, 1, 1)) == date(2000, 3, 1)
+    assert counted_since(spans, date(2015, 1, 1)) is None
+    # Years and days of the earlier time, 1 January to 10 March 2004
+    odd = [(date(2001, 1, 1), date(2004, 3, 10)), (date(2020, 6, 15), None)]
+    assert counted_since(odd, date(2025, 1, 1)) == date(2017, 4, 6)
+
+
+def test_anniversaries_leave_the_break_out() -> None:
+    """An anniversary falls on a day of the membership, by the time that counts (#1069)."""
+    spans = [(date(2000, 3, 1), date(2010, 2, 28)), (date(2020, 6, 15), None)]
+    decade = (date(2020, 1, 1), date(2030, 12, 31))
+    assert anniversaries(spans, *decade, 10) == [
+        (date(2020, 6, 15), 10),
+        (date(2030, 6, 15), 20),
+    ]
+    assert anniversaries(spans, date(2010, 1, 1), date(2019, 12, 31), 5) == []
+    # One that fell before the leaving within the same period is listed as well
+    left = [(date(2000, 3, 1), date(2010, 5, 31)), (date(2010, 9, 1), None)]
+    assert anniversaries(left, date(2010, 1, 1), date(2010, 12, 31), 10) == [(date(2010, 3, 1), 10)]
+    assert anniversaries([], *decade, 10) == []
+
+
+def test_a_leap_day_falls_on_the_28th() -> None:
+    """The start page, the lists and the committee agree on 29 February."""
+    assert yearly_day(date(2000, 2, 29), 2027) == date(2027, 2, 28)
+    assert yearly_day(date(2000, 2, 29), 2028) == date(2028, 2, 29)
 
 
 def test_sheet_shows_active_years_without_the_gap(env: Env) -> None:
@@ -87,7 +119,29 @@ def test_sheet_shows_active_years_without_the_gap(env: Env) -> None:
     assert years["since"] == "2000-01-01"
     # 10 years (3653 days) and 5 years (1826 days); the 5 years in between do not count
     assert years["total_days"] == 3653 + 1826
-    assert years["total_years"] == 15.0
+    assert years["total_years"] == "15.0"
+
+
+def test_the_sheet_takes_the_time_after_leaving_as_a_break(env: Env) -> None:
+    """A leaving status counts nothing, although its flag is on, and the change says the same."""
+    person = env.person("1", "Anna", "Beispiel")
+    active = env.value(ValueKind.STATUS, "Aktiv")
+    left = env.value(ValueKind.STATUS, "Ausgetreten")
+    env.db.add_all(
+        RegisterStatusPeriod(
+            person_id=person.id,
+            value_id=value.id,
+            valid_from=date(first, 1, 1),
+            valid_to=last and date(last, 12, 31),
+        )
+        for value, first, last in ((active, 2000, 2009), (left, 2010, None))
+    )
+    env.db.commit()
+    sheet = env.client.get(url(person), params={"on": "2024-06-01"}, headers=env.headers).json()
+    assert (sheet["active_years"]["since"], sheet["active_years"]["total_days"]) == (
+        "2000-01-01",
+        3653,
+    )
 
 
 def test_add_period_warns_about_overlap_and_saves(env: Env) -> None:
@@ -133,8 +187,38 @@ def test_period_checks(env: Env) -> None:
     active.archived = True
     env.db.commit()
     archived = {"value_id": str(active.id)}
-    assert post(url(person, "status"), json=archived, headers=env.headers).status_code == 422
+    assert post(url(person, "status"), json=archived, headers=env.headers).status_code == 409
     assert env.db.scalars(select(RegisterStatusPeriod)).all() == []
+
+
+def test_a_late_exit_answers_409_and_changes_nothing(env: Env) -> None:
+    """Every route that can enter a leaving refuses to delete what began after it (#1049)."""
+    person = env.person("1", "Anna", "Beispiel")
+    active, left = (env.value(ValueKind.STATUS, name) for name in ("Aktiv", "Ausgetreten"))
+    for start, end in (("1990-01-01", "1999-12-31"), ("2005-01-01", None)):
+        body = {"value_id": str(active.id), "valid_from": start, "valid_to": end}
+        made = env.client.post(url(person, "status"), json=body, headers=env.headers)
+        assert made.status_code == 201
+    late = {"value_id": str(left.id), "valid_from": "2000-01-01"}
+    switch = {"value_id": str(left.id), "on": "2000-01-01"}
+    period = made.json()["period"]["id"]
+    for answer in (
+        env.client.post(url(person, "status"), json=late, headers=env.headers),
+        env.client.post(url(person, "status", "switch"), json=switch, headers=env.headers),
+        env.client.patch(
+            url(person, "status", period),
+            json={"value_id": str(left.id), "valid_from": "1989-01-01"},
+            headers=env.headers,
+        ),
+    ):
+        assert answer.status_code == 409, answer.text
+        assert "Aktiv" in answer.json()["detail"]["message"]
+    env.db.expire_all()
+    rows = env.db.scalars(select(RegisterStatusPeriod)).all()
+    assert {(row.value_id, row.valid_from.year) for row in rows} == {
+        (active.id, 1990),
+        (active.id, 2005),
+    }
 
 
 def test_patch_reopen_and_delete(env: Env) -> None:
@@ -240,7 +324,7 @@ def test_switch_refusals_change_nothing(env: Env) -> None:
     same = env.client.post(
         switch, json={"value_id": str(active.id), "on": "2024-01-01"}, headers=env.headers
     )
-    assert same.status_code == 422
+    assert same.status_code == 409
     early = env.client.post(
         switch, json={"value_id": str(passive.id), "on": "2020-01-01"}, headers=env.headers
     )

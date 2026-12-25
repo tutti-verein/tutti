@@ -60,6 +60,7 @@ def test_noten_is_registered_with_its_routers() -> None:
         "organisation",
         "ausschuss",
         "mitglieder",
+        "buchhaltung",
     ]
     registered = {route.path for router in ALL_ROUTERS for route in iter_routes(router)}
     module_paths = {route.path for router in module_routers() for route in iter_routes(router)}

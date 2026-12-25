@@ -26,7 +26,7 @@ from tutti.i18n import _
 from tutti.models import CommitteeTask, CommitteeTaskStatus
 from tutti.modules.ausschuss.access import CONFIDENTIAL, CommitteeWriteAccess
 from tutti.modules.ausschuss.appointment_routes import back_to
-from tutti.modules.ausschuss.common import CommitteeError, Person
+from tutti.modules.ausschuss.common import CommitteeError, Person, lock_and_reread
 from tutti.modules.ausschuss.handover import HandoverForbidden, HandoverUnavailable, hand_over
 from tutti.modules.ausschuss.loading import appointment_in_group, item_in_group, task_in_group
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path
@@ -106,11 +106,11 @@ def assignees_from(form: TaskForm) -> tuple[AssigneeValues, ...]:
     unsure = form.tentative == "1"
     people: list[AssigneeValues] = []
     for value in form.member:
-        member_id = parse_uuid(value, "assignees", _("Dieses Mitglied gibt es nicht."))
+        member_id = parse_uuid(value, "member", _("Dieses Mitglied gibt es nicht."))
         if member_id is not None:
             people.append(AssigneeValues(Person(membership_id=member_id), unsure))
     for value in form.seat:
-        seat_id = parse_uuid(value, "assignees", _("Dieser Platz gehört nicht zur Besetzung."))
+        seat_id = parse_uuid(value, "seat", _("Dieser Platz gehört nicht zur Besetzung."))
         if seat_id is not None:
             people.append(AssigneeValues(seat_id=seat_id, tentative=unsure))
     for line in form.names.replace(";", "\n").replace(",", "\n").splitlines():
@@ -120,8 +120,21 @@ def assignees_from(form: TaskForm) -> tuple[AssigneeValues, ...]:
         if name:
             people.append(AssigneeValues(Person(name=name), mark))
     if len(people) > MAX_PEOPLE:
-        raise CommitteeError(_("Es sind zu viele Personen eingetragen."), "assignees")
+        raise CommitteeError(_("Es sind zu viele Personen eingetragen."), "names")
     return tuple(people)
+
+
+def person_fields(error: CommitteeError) -> dict[str, str]:
+    """Names the field of the dialog a refused person belongs to.
+
+    :param error: The refusal; the service counts the people, the dialog has three ways to choose.
+    :return: Name in the form by the name in the service, empty for a refusal about something else.
+    """
+    field = error.field or ""
+    if not field.startswith("assignees"):
+        return {}
+    ways = {"membership_id": "member", "seat_id": "seat"}
+    return {field: ways.get(field.rpartition(".")[2], "names")}
 
 
 def visible_item(db, ctx: GroupContext, value: str) -> uuid.UUID | None:
@@ -252,7 +265,7 @@ def create_task_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, person_fields(error))
     db.commit()
     flash(request, _("Aufgabe angelegt."))
     return redirect_to(target)
@@ -326,6 +339,7 @@ def update_task_route(
     """
     target = back_to(ctx, form.return_to, tasks_path(ctx))
     try:
+        lock_and_reread(db, task)
         values = task_values(db, ctx, form, task.item_id)
         update_task(db, ctx.group, task, values)
         if form.status:
@@ -334,9 +348,12 @@ def update_task_route(
             except ValueError:
                 raise CommitteeError(_("Diesen Status gibt es nicht."), "status") from None
             set_task_status(db, task, wanted, ctx.user)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, person_fields(error))
     db.commit()
     flash(request, _("Aufgabe gespeichert."))
     return redirect_to(target)
@@ -364,9 +381,12 @@ def set_task_status_route(
     try:
         wanted = CommitteeTaskStatus(form.status)
     except ValueError:
-        return refuse(request, CommitteeError(_("Diesen Status gibt es nicht.")), target)
+        return refuse(request, CommitteeError(_("Diesen Status gibt es nicht."), "status"), target)
     try:
         set_task_status(db, task, wanted, ctx.user)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         return refuse(request, error, target)
@@ -395,6 +415,9 @@ def delete_task_route(
     target = back_to(ctx, form.return_to, tasks_path(ctx))
     try:
         delete_task(db, task)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
         return refuse(request, error, target)
@@ -436,7 +459,7 @@ def hand_over_route(
         raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, {"project_id": "project"})
     db.commit()
     flash(request, _("Die Aufgabe ist an das Projekt übergeben."))
     return redirect_to(target)

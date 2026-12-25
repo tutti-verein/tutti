@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.display_text import shown
-from tutti.i18n import N_, _
+from tutti.i18n import N_, _, format_day, format_day_month
 from tutti.models import (
     Account,
     DownloadDaily,
@@ -319,8 +319,8 @@ def downloads_chart(per_day: list[tuple[date, int]], now: date) -> OverviewChart
     return OverviewChart(
         key="stats.downloads",
         title=_("Downloads je Tag"),
-        categories=tuple(day.strftime("%d.%m") for day in days),
-        details=tuple(day.strftime("%d.%m.%Y") for day in days),
+        categories=tuple(format_day_month(day) for day in days),
+        details=tuple(format_day(day) for day in days),
         series=(ChartSeries("Downloads", tuple(counts.get(day, 0) for day in days)),),
     )
 

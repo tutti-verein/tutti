@@ -185,4 +185,8 @@
     },
   });
   refresh();
+  // A save the server refused comes back with its changes, they are not stored yet
+  if (form.hasAttribute("data-unsaved")) {
+    markDirty();
+  }
 })();

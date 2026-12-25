@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Import assistant: upload form and the jobs of the group #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block title %}{{ _("PDF-Import") }} · {{ ctx.group.name }} · Tutti{% endblock %}
 {% block content %}
 <div class="nw-page-head">
@@ -10,10 +11,10 @@
     {% if ctx.can("noten.schreiben") %}<p>{{ _("Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit.") }}</p>{% endif %}
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
-<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card nw-inline">
+{# Every refusal of this page is about the chosen files #}
+{% set errors = {"files": error} %}
+{{ refusals(errors) }}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card nw-inline" data-nw-no-retry>
   {% include "_csrf.html" %}
   {% if target %}
   <input type="hidden" name="target_score_set_id" value="{{ target.id }}">
@@ -24,7 +25,8 @@
   {% endif %}
   <div class="nw-grow">
     <label class="form-label" for="files">{% if ctx.can("noten.schreiben") %}{{ _("PDF-Dateien oder forScore-Setlist") }}{% else %}{{ _("PDF-Dateien") }}{% endif %}</label>
-    <input class="form-control" type="file" id="files" name="files" accept="application/pdf,.pdf{% if ctx.can("noten.schreiben") %},.4ss{% endif %}" multiple required>
+    <input {{ field_attrs(errors, "files") }} type="file" id="files" name="files" accept="application/pdf,.pdf{% if ctx.can("noten.schreiben") %},.4ss{% endif %}" multiple required>
+    {{ field_error(errors, "files") }}
   </div>
   <button class="btn btn-primary align-self-end"><i class="bi bi-cloud-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
 </form>

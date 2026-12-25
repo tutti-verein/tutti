@@ -18,9 +18,12 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.api.schemas import AccentKey
 from tutti.mcp_server.core_tools import CallUser
 from tutti.mcp_server.instrument_tools import find_instrument
+from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.modules.noten.api import ScoreColumns
 
 PROFILE = "/profile"
 SETTING_FIELDS = (
@@ -62,7 +65,7 @@ def register_profile_tools(server: MCPServer, call: CallApi, call_user: CallUser
     async def update_my_settings(
         ctx: Context,
         accent: Annotated[
-            str | None, Field(description="Key of an accent color, left out: unchanged")
+            AccentKey | None, Field(description="Key of an accent color, left out: unchanged")
         ] = None,
         color_mode: Annotated[
             Literal["light", "dark", "system"] | None,
@@ -166,7 +169,7 @@ def register_profile_tools(server: MCPServer, call: CallApi, call_user: CallUser
         )
         return {"dry_run": False, "written": True, "entry": entry}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def remove_my_instrument(
         ctx: Context,
         entry_id: Annotated[
@@ -190,7 +193,7 @@ def register_profile_tools(server: MCPServer, call: CallApi, call_user: CallUser
     async def set_my_score_columns(
         ctx: Context,
         columns: Annotated[
-            list[str] | None,
+            ScoreColumns | None,
             Field(
                 description="Keys of the fields the score list shows next to the title; an "
                 "empty list shows the title only, null goes back to the default. Unknown keys "

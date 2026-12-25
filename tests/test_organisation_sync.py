@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the offline sync of the planning, GET /api/v1/g/{slug}/organisation/changes (#451).
+"""Tests for the offline sync of the planning, GET /api/v1/g/{slug}/organisation/sync (#451).
 
 Covers the full sync with pages, deltas after new, changed and deleted objects, the change numbers
 the mapper events of ``tutti.modules.organisation.events`` give to waiting tasks and to the contents
@@ -9,6 +9,7 @@ in the full sync and in deltas. Changes go through the services, as the routes m
 """
 
 import json
+from dataclasses import replace
 from datetime import date, time, timedelta
 
 import pytest
@@ -22,6 +23,7 @@ from tests.factories import add_member, make_group, make_project, make_task, mak
 from tests.test_inventar_attachments_routes import jpeg_bytes
 from tests.test_inventar_pages import member_with
 from tests.test_organisation_notes import pdf_bytes
+from tutti.change_sync import CHANGES_RETENTION, Cursor
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.roles import BOARD_KEY, standard_role
@@ -49,9 +51,9 @@ from tutti.modules.organisation.service import (
     delete_task,
     update_task,
 )
-from tutti.modules.organisation.sync import CHANGES_RETENTION, DELTA, Cursor, purge_deleted
+from tutti.modules.organisation.sync import purge_deleted
 
-URL = "/api/v1/g/stadt/organisation/changes"
+URL = "/api/v1/g/stadt/organisation/sync"
 DAY = date(2027, 6, 10)
 
 
@@ -344,7 +346,8 @@ def test_damaged_cursor_answers_410(client, db_session, group, planner, api, cur
 
 def test_cursor_from_the_future_answers_410(client, db_session, group, planner, api):
     """A cursor ahead of the counter of the group answers 410."""
-    expect_expired(client, api, Cursor(DELTA, 0, 10**9, group.rights_version).encode())
+    now = Cursor.decode(settle(client, api))
+    expect_expired(client, api, replace(now, seq=10**9).encode())
 
 
 def test_change_of_rights_expires_the_cursor(client, db_session, group, idp):
@@ -639,14 +642,14 @@ def test_full_sync_brings_the_shift_plan_with_names_only(client, db_session, gro
     assert ids(body, "shift_days") == {str(world["day"].id)}
     assert ids(body, "shift_areas") == {str(world["area"].id)}
     [shift] = body["shifts"]
-    assert shift["version"] == world["shift"].version and shift["ends_at"] == "18:00:00"
+    assert shift["version"] == world["shift"].version and shift["end_time"] == "18:00"
     places = {entry["id"]: entry for entry in body["shift_assignments"]}
     mine = places[str(world["place"].id)]
-    assert (mine["kind"], mine["name"], mine["tentative"], mine["starts_at"]) == (
+    assert (mine["kind"], mine["name"], mine["tentative"], mine["start_time"]) == (
         "person",
         "Erika Beispiel",
         True,
-        "15:00:00",
+        "15:00",
     )
     guests = places[str(world["guests"].id)]
     assert (guests["kind"], guests["name"], guests["places"]) == (
@@ -862,7 +865,7 @@ def test_a_new_display_name_or_a_member_leaving_brings_their_duties_again(
     body = pull(client, api, cursor)
     assert [(e["id"], e["name"]) for e in body["shift_roles"]] == [(str(duty.id), "Tom Beispiel")]
 
-    # A member leaving changes the rights of the group: the cursor expires, the full sync shows it
+    # A member leaving changes who belongs to the group: the cursor expires, the full sync shows it
     db_session.delete(member)
     db_session.commit()
     db_session.expire_all()

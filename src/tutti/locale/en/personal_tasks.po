@@ -47,9 +47,6 @@ msgstr "Meeting of {day}"
 msgid "Sitzung vom %(day)s"
 msgstr "Meeting of %(day)s"
 
-msgid "Der Status darf nicht leer sein."
-msgstr "The status must not be empty."
-
 msgid "Diesen Status setzt der Ausschuss."
 msgstr "The committee sets this status."
 

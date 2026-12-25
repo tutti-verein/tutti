@@ -1,0 +1,33 @@
+{{- /*
+SPDX-License-Identifier: AGPL-3.0-or-later
+Ingress of the MCP server on a host of its own (mcp.ingress.host). Without that host its paths
+stand in the Ingress of the app (ingress.yaml). TLS ends at the ingress controller.
+*/ -}}
+{{- if and .Values.mcp.enabled .Values.mcp.ingress.enabled .Values.mcp.ingress.host }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "tutti.fullname" . }}-mcp
+  labels:
+    {{- include "tutti.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+  {{- with .Values.mcp.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.mcp.ingress.className | default .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.mcp.ingress.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ $.Values.mcp.ingress.host | quote }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.mcp.ingress.host | quote }}
+      http:
+        paths:
+          {{- include "tutti.mcpIngressPaths" . | nindent 10 }}
+{{- end }}

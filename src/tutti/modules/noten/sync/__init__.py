@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Offline sync of the native app: change numbers per group and ``GET …/changes``.
+"""Offline sync of the native app: change numbers per group and ``GET …/sync``.
 
 Importing the package registers the mapper events, the module does that when it is loaded.
 """

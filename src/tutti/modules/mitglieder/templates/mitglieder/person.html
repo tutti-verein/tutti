@@ -8,7 +8,10 @@
 {% extends "group_base.html" %}
 {% block scripts %}<script src="{{ url_for('static', path='js/timeline-scroll.js') }}" defer></script>{% if can_write %}<script src="{{ url_for('static', path='js/register-contacts.js') }}" defer></script><script src="{{ url_for('static', path='js/register-periods.js') }}" defer></script><script src="{{ url_for('static', path='js/register-link.js') }}" defer></script><script src="{{ url_for('static', path='js/register-relations.js') }}" defer></script>{% endif %}{% endblock %}
 {# A day as text, empty for none #}
-{% macro day(value) %}{% if value %}{{ value.strftime("%d.%m.%Y") }}{% endif %}{% endmacro %}
+{% macro day(value) %}{% if value %}{{ value|date_de }}{% endif %}{% endmacro %}
+{# What the dialogs have to know about a leaving (#1224), nothing for other rows: whether it holds or is still to come, and
+   that fees ended with it. ``ended_fees`` has every leaving of the person. #}
+{% macro leaving_data(key, row) %}{% if key == "status" and row.id in ended_fees %}{% if not row.valid_to or row.valid_to >= today %} data-left{% endif %}{% if ended_fees[row.id] %} data-ended-fees="{{ ended_fees[row.id] }}"{% endif %}{% endif %}{% endmacro %}
 {# One history as a table (period_table of #712): from, to, value, status: counts for the honours / instruments: rank, remark;
    with ``can_write`` the buttons of the row open the dialogs of _period_dialogs.html. ``key`` is the history. #}
 {% macro period_table(key, rows) %}
@@ -30,8 +33,8 @@
     <tbody>
       {% for row in rows %}
       <tr{% if not row.current %} class="nw-muted"{% endif %}>
-        <td class="d-sm-none small">{{ day(row.valid_from) or "…" }}<br>{% if row.valid_to %}{{ day(row.valid_to) }}{% else %}<span class="nw-badge nw-badge-ok">{{ _("läuft") }}</span>{% endif %}</td>
-        <td class="d-none d-sm-table-cell text-nowrap">{{ day(row.valid_from) }}</td>
+        <td class="d-sm-none small">{{ day(row.valid_from) or _("unbekannt") }}<br>{% if row.valid_to %}{{ day(row.valid_to) }}{% else %}<span class="nw-badge nw-badge-ok">{{ _("läuft") }}</span>{% endif %}</td>
+        <td class="d-none d-sm-table-cell text-nowrap">{{ day(row.valid_from) or _("unbekannt") }}</td>
         <td class="d-none d-sm-table-cell text-nowrap">{% if row.valid_to %}{{ day(row.valid_to) }}{% else %}<span class="nw-badge nw-badge-ok">{{ _("läuft") }}</span>{% endif %}</td>
         <td><strong>{{ row.name }}</strong>{% if key == "functions" and row.value_id in function_roles %}{% for role_name, group_name in function_roles[row.value_id] %}<div class="nw-muted small">{{ _("gibt Rolle %(role)s in %(group)s", role=role_name, group=group_name) }}</div>{% endfor %}{% endif %}{# On a phone the columns that are hidden there move below the name #}
           <div class="d-sm-none nw-muted small">{% if key == "instruments" and row.rank %}{{ _("Rang") }} {{ row.rank }}{% endif %}{% if key == "status" %}{{ _("Zählt für Ehrungen") }}: {{ _("ja") if row.counts_for_honours else _("nein") }}{% endif %}{% if row.remark %}<div>{{ row.remark }}</div>{% endif %}</div></td>
@@ -41,8 +44,8 @@
         {% if can_write %}
         <td>
           <div class="nw-period-actions">
-            <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-{{ key }}-modal" data-mode="edit" data-title="{{ _('Eintrag bearbeiten') }}" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/edit" data-ref="{{ row.instrument_id if key == 'instruments' else row.value_id }}" data-from="{{ row.valid_from.isoformat() if row.valid_from else '' }}" data-to="{{ row.valid_to.isoformat() if row.valid_to else '' }}" data-remark="{{ row.remark }}" data-honours="{{ '1' if row.counts_for_honours else '' }}" data-rank="{{ row.rank if key == 'instruments' else '' }}" aria-label="{{ _('%(name)s bearbeiten', name=row.name) }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
-            <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-delete-modal" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/delete" data-name="{{ row.name }}" aria-label="{{ _('%(name)s löschen', name=row.name) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-{{ key }}-modal" data-mode="edit" data-title="{{ _('Eintrag bearbeiten') }}" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/edit" data-ref="{{ row.instrument_id if key == 'instruments' else row.value_id }}" data-from="{{ row.valid_from.isoformat() if row.valid_from else '' }}" data-to="{{ row.valid_to.isoformat() if row.valid_to else '' }}" data-remark="{{ row.remark }}" data-honours="{{ '1' if row.counts_for_honours else '' }}" data-rank="{{ row.rank if key == 'instruments' else '' }}"{{ leaving_data(key, row) }} aria-label="{{ _('%(name)s bearbeiten', name=row.name) }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#period-delete-modal" data-action="{{ base }}/{{ person.id }}/periods/{{ key }}/{{ row.id }}/delete" data-name="{{ row.name }}"{{ leaving_data(key, row) }} aria-label="{{ _('%(name)s löschen', name=row.name) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
           </div>
         </td>
         {% endif %}
@@ -74,7 +77,7 @@
 {% endmacro %}
 {% block content %}
 {% set address = [person.street, ((person.postal_code ~ " " ~ person.city) | trim), person.district, person.country] | select | join(", ") %}
-{% set birth = (person.birth_date.strftime("%d.%m.%Y") ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
+{% set birth = (person.birth_date|date_de ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
 <div class="nw-page-head">
   <div class="d-flex align-items-center gap-3">
     {# The photo of the card index or the profile picture (#716), else the initials like an avatar #}
@@ -87,7 +90,8 @@
       <h1>{{ name or person.member_number }}</h1>
       <p>{{ _("Mitglied Nr. %(number)s", number=person.member_number) }}{% if sheet.main_status %} · <span class="nw-badge nw-badge-accent">{{ sheet.main_status.name }}</span>{% endif %}{% if sheet.minor %} · <span class="nw-badge">{{ _("minderjährig") }}</span>{% endif %}</p>
       {% if photo and photo.source == "register" and not photo.consent %}<p class="nw-muted small"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Foto: keine Einwilligung, andere sehen es nicht") }}</p>{% endif %}
-      {% if sheet.active_years.since %}<p class="nw-muted">{{ _("aktiv seit %(date)s", date=sheet.active_years.since.strftime("%d.%m.%Y")) }} · {{ _("insgesamt %(years)s Jahre", years=format_number(sheet.active_years.total_years, 1)) }}</p>{% endif %}
+      {% if sheet.active_years.since %}<p class="nw-muted">{{ _("aktiv seit %(date)s", date=sheet.active_years.since|date_de) }} · {{ _("insgesamt %(years)s Jahre", years=format_number(sheet.active_years.total_years, 1)) }}</p>{% endif %}
+      {% if sheet.active_years.incomplete %}<p class="nw-muted small">{{ _("Mindestens ein Status hat keinen Beginn. Diese Zeit fehlt in den Jahren.") }}</p>{% endif %}
     </div>
   </div>
   <div class="nw-actions">
@@ -141,7 +145,7 @@
     {{ fact(_("Geburtsname"), person.birth_name) }}
     {{ fact(_("Geburtsort"), person.birth_place) }}
     {{ fact(_("Familienstand"), person.marital_status) }}
-    {{ fact(_("Hochzeitsdatum"), person.wedding_date.strftime("%d.%m.%Y") if person.wedding_date else "") }}
+    {{ fact(_("Hochzeitsdatum"), person.wedding_date|date_de if person.wedding_date else "") }}
     {{ fact(_("Beruf"), person.occupation) }}
     {{ fact(_("Anschrift"), address, true) }}
   </dl>
@@ -218,7 +222,7 @@
         <strong>{{ found.honour.name }}</strong>
         <span class="nw-badge {% if entry.state.value == 'planned' %}nw-badge-warn{% else %}nw-badge-accent{% endif %} ms-1">{{ honour_state_labels[entry.state] }}</span>
         <small class="d-block nw-muted">
-          {% if entry.state.value == "awarded" %}{{ entry.awarded_on.strftime("%d.%m.%Y") }}{% else %}{{ entry.year }}{% endif %}
+          {% if entry.state.value == "awarded" %}{{ entry.awarded_on|date_de }}{% else %}{{ entry.year }}{% endif %}
           {% if entry.occasion %} · {{ entry.occasion }}{% endif %}
           {% if entry.remark %} · {{ entry.remark }}{% endif %}
         </small>
@@ -258,7 +262,7 @@
         <strong>{{ found.kind.name }}</strong>
         {% if state.value != "valid" %}<span class="nw-badge {{ {'expiring': 'nw-badge-warn', 'expired': 'nw-badge-danger', 'superseded': 'nw-badge-muted'}[state.value] }} ms-1">{{ qualification_state_labels[state] }}</span>{% endif %}
         <small class="d-block nw-muted">
-          {{ entry.obtained_on.strftime("%d.%m.%Y") }}{% if entry.valid_to %} – {{ entry.valid_to.strftime("%d.%m.%Y") }}{% endif %}
+          {{ day(entry.obtained_on) or _("Datum unbekannt") }}{% if entry.valid_to %} – {{ day(entry.valid_to) }}{% endif %}
           {% if entry.remark %} · {{ entry.remark }}{% endif %}
         </small>
         {% if entry.proof_key %}<small class="d-block"><a href="{{ base }}/{{ person.id }}/qualifications/{{ entry.id }}/proof"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> {{ _("Nachweis") }}: {{ entry.proof_name }}</a></small>{% endif %}
@@ -292,8 +296,8 @@
   <dl class="nw-facts nw-facts-stacked">
     {{ fact(_("Unterrichtete Instrumente"), teacher.instruments) }}
     {{ fact(_("Schüler"), teacher.students | string if teacher.students is not none else "") }}
-    {{ fact(_("Wochenstunden"), ("%g" | format(teacher.weekly_hours)).replace(".", ",") if teacher.weekly_hours is not none else "") }}
-    {% if can_fees %}{{ fact(_("Stundensatz"), (("%.2f" | format(teacher.hourly_rate)).replace(".", ",") ~ " €") if teacher.hourly_rate is not none else "") }}{% endif %}
+    {{ fact(_("Wochenstunden"), format_number(teacher.weekly_hours) if teacher.weekly_hours is not none else "") }}
+    {% if can_fees %}{{ fact(_("Stundensatz"), teacher.hourly_rate|money if teacher.hourly_rate is not none else "") }}{% endif %}
     {{ fact(_("Bemerkung"), teacher.remark) }}
   </dl>
   {% else %}
@@ -307,6 +311,7 @@
 {# Fees and bank data (#719): only with the fees right #}
 {% if can_fees %}
 {% include "mitglieder/_fee_section.html" %}
+{% if fee_account %}{% include "mitglieder/_fee_account.html" %}{% endif %}
 {% endif %}
 
 {% if timeline %}

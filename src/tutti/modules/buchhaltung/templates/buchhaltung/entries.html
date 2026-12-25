@@ -1,0 +1,151 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Journal (#694; journal_page in entry_routes.py): filters, sums and the entries, a table from desktop width and a list
+   below. Receives ``result`` (journal.EntryPage), ``wanted`` (EntryFilter), ``years``, ``shown_year`` (id or "all"),
+   ``filters`` (the filters set), ``more`` (whether one of the folded ones is), ``query`` (encoded filter),
+   ``money_rows``, ``ledger_rows``, ``center_rows``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import signed, title, ledgers, badges, entry_list, pager with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% macro choose(name, label, all_label, options) %}
+<div class="col-6 col-md-4 col-lg-3">
+  <label class="form-label" for="entries-{{ name }}">{{ label }}</label>
+  <select class="form-select" id="entries-{{ name }}" name="{{ name }}">
+    <option value="">{{ all_label }}</option>
+    {% for value, text in options %}<option value="{{ value }}"{% if value|string == filters.get(name) %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchungen") }}</h1>
+    <p>{{ _("Alle Einnahmen, Ausgaben und Umbuchungen, die neuesten zuerst.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions"><a class="btn btn-primary" href="{{ base }}/entries/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Buchung erfassen") }}</a></div>
+  {% endif %}
+</div>
+
+<form class="nw-filters mb-3" method="get" action="{{ base }}/entries" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-lg nw-list-filter-search">
+      <label class="form-label" for="entries-q">{{ _("Suche nach Text, Name, Nummer oder Betrag") }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="entries-q" name="q" value="{{ filters.q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <label class="form-label" for="entries-year">{{ _("Geschäftsjahr") }}</label>
+      <select class="form-select" id="entries-year" name="year">
+        {% for row in years %}<option value="{{ row.id }}"{% if row.id|string == shown_year %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+        <option value="all"{% if shown_year == "all" %} selected{% endif %}>{{ _("Alle") }}</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <label class="form-label" for="entries-status">{{ _("Stand") }}</label>
+      <select class="form-select" id="entries-status" name="status">
+        <option value="">{{ _("Alle") }}</option>
+        {% for value, text in labels.ENTRY_STATUSES.items() %}<option value="{{ value.value }}"{% if value.value == filters.status %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4 col-lg-3">
+      <label class="form-label" for="entries-money">{{ _("Geldkonto") }}</label>
+      <select class="form-select" id="entries-money" name="money">
+        <option value="">{{ _("Alle") }}</option>
+        {% for row in money_rows %}<option value="{{ row.id }}"{% if row.id|string == filters.money %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <details class="nw-more-filters"{% if more %} open{% endif %}>
+    <summary>{{ _("Weitere Filter") }}</summary>
+    <div class="row g-2 align-items-end mt-0">
+      {% set ledger_options = [] %}{% for row in ledger_rows %}{% set _unused = ledger_options.append((row.id, row.number ~ " " ~ row.name)) %}{% endfor %}
+      {{ choose("ledger", _("Sachkonto"), _("Alle"), ledger_options) }}
+      {% set center_options = [] %}{% for row in center_rows %}{% set _unused = center_options.append((row.id, row.name)) %}{% endfor %}
+      {{ choose("center", _("Kostenstelle"), _("Alle"), center_options) }}
+      {% set sphere_options = [] %}{% for value, text in labels.SPHERES.items() %}{% set _unused = sphere_options.append((value.value, text)) %}{% endfor %}{% set _unused = sphere_options.append(("none", _("Ohne Bereich"))) %}
+      {{ choose("sphere", _("Bereich"), _("Alle"), sphere_options) }}
+      {% set direction_options = [] %}{% for value, text in labels.DIRECTIONS.items() %}{% set _unused = direction_options.append((value.value, text)) %}{% endfor %}
+      {{ choose("direction", _("Art"), _("Alle"), direction_options) }}
+      <div class="col-6 col-md-4 col-lg-3">
+        <label class="form-label" for="entries-from">{{ _("Von") }}</label>
+        <input class="form-control" type="date" id="entries-from" name="starts_on" value="{{ filters.starts_on }}">
+      </div>
+      <div class="col-6 col-md-4 col-lg-3">
+        <label class="form-label" for="entries-to">{{ _("Bis") }}</label>
+        <input class="form-control" type="date" id="entries-to" name="ends_on" value="{{ filters.ends_on }}">
+      </div>
+      <div class="col-12 nw-checks-inline">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="entries-without" name="without_document" value="1"{% if wanted.without_document %} checked{% endif %}>
+          <label class="form-check-label" for="entries-without">{{ _("Nur ohne Beleg") }}</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="entries-misfit" name="tax_misfit" value="1"{% if wanted.tax_misfit %} checked{% endif %}>
+          <label class="form-check-label" for="entries-misfit">{{ _("Nur mit unpassendem Steuerschlüssel") }}</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="entries-changeable" name="changeable" value="1"{% if wanted.changeable %} checked{% endif %}>
+          <label class="form-check-label" for="entries-changeable">{{ _("Nur noch änderbare") }}</label>
+        </div>
+      </div>
+    </div>
+  </details>
+  <div class="nw-list-filter-buttons">
+    <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+      <i class="bi bi-funnel" aria-hidden="true"></i>
+      <span data-list-filter-clean>{{ _("Filtern") }}</span>
+      <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+    </button>
+    {% if filters %}<a class="btn btn-outline-secondary" href="{{ base }}/entries"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+  </div>
+</form>
+
+{% if result.entries %}
+<dl class="nw-facts nw-facts-compact mb-3">
+  <div><dt>{{ _("Einnahmen") }}</dt><dd class="text-nowrap">{{ result.sums.income|money_grouped }}</dd></div>
+  <div><dt>{{ pgettext("money", "Ausgaben") }}</dt><dd class="text-nowrap">{{ result.sums.expenses|money_grouped }}</dd></div>
+  <div><dt>{{ _("Differenz") }}</dt><dd class="text-nowrap">{{ result.sums.difference|money_grouped }}</dd></div>
+</dl>
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", result.total) }}{% if not wanted.status %} · {{ _("Summen ohne Entwürfe") }}{% endif %}{% if wanted.ledger_account_id or wanted.cost_center_id or wanted.sphere or wanted.without_sphere %} · {{ _("Summen nur aus den passenden Zeilen") }}{% endif %}</p>
+<div class="nw-table d-none d-lg-block">
+  <table class="table table-hover mb-0">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("Datum") }}</th>
+        <th scope="col">{{ _("Nummer") }}</th>
+        <th scope="col">{{ _("Buchung") }}</th>
+        <th scope="col">{{ _("Sachkonto") }}</th>
+        <th scope="col">{{ _("Geldkonto") }}</th>
+        <th scope="col" class="text-end">{{ _("Betrag") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in result.entries %}
+      <tr>
+        <td class="nw-num">{{ entry.booked_on|date_de }}</td>
+        <td class="nw-num">{{ entry.display_number or "–" }}</td>
+        <td>
+          <a href="{{ base }}/entries/{{ entry.id }}">{{ title(entry) }}</a>
+          {% if entry.text and entry.counterparty %}<small class="d-block nw-muted">{{ entry.counterparty }}</small>{% endif %}
+          <span class="nw-list-badges nw-list-badges-below">{{ badges(entry) }}</span>
+        </td>
+        <td>{{ ledgers(entry) }}{% set centers = entry.lines|map(attribute="cost_center")|select|map(attribute="name")|unique|list %}{% if centers %}<small class="d-block nw-muted">{{ centers|join(", ") }}</small>{% endif %}</td>
+        <td>{{ entry.money_account.name }}</td>
+        <td class="nw-num nw-amount text-end">{{ signed(entry, wanted.money_account_id) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ entry_list(result.entries, wanted.money_account_id, "d-lg-none") }}
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-journal-text" aria-hidden="true"></i>
+  <strong>{{ _("Keine Buchungen gefunden.") if filters else _("Noch keine Buchungen.") }}</strong>
+  <p>{% if filters %}{{ _("Probiere einen anderen Zeitraum oder nimm einen Filter heraus.") }}{% else %}{{ _("Sobald in diesem Geschäftsjahr etwas gebucht ist, steht es hier.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,74 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Meine Auslagen" (#699; own_expenses_page in own_expense_routes.py): what the member handed in and where it stands.
+   Receives ``result`` (expenses.ClaimPage), ``drafts`` (not handed in yet, #707) with ``missing`` (what one still needs), ``kept`` (AccountingPayoutDetails or None), ``path`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_expense_macros.html" import state with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Meine Auslagen") }}</h1>
+    <p>{{ _("Du hast etwas für den Verein bezahlt? Reiche den Beleg ein und bekomme das Geld zurück.") }}</p>
+  </div>
+  <div class="nw-actions"><a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Auslage einreichen") }}</a></div>
+</div>
+{% if drafts %}
+<section class="nw-section" aria-labelledby="drafts-heading">
+  <h2 id="drafts-heading">{{ _("Entwürfe") }}</h2>
+  <p>{{ _("Noch nicht eingereicht, nur du siehst sie.") }}</p>
+  <ul class="nw-list">
+    {% for draft in drafts %}
+    {% set open = missing(draft) %}
+    <li>
+      <a href="{{ path }}/drafts/{{ draft.id }}">
+        <span class="nw-grow">
+          <strong>{{ draft.purpose or _("Ohne Zweck") }}</strong>
+          <small>{{ (draft.spent_on or draft.updated_at)|date_de }}</small>
+          <span class="nw-list-badges nw-list-badges-below">{% if "receipt" in open %}<span class="nw-badge nw-badge-warn">{{ _("Beleg fehlt") }}</span>{% elif open %}<span class="nw-badge nw-badge-muted">{{ _("Unvollständig") }}</span>{% else %}<span class="nw-badge nw-badge-accent">{{ _("Bereit zum Einreichen") }}</span>{% endif %}</span>
+        </span>
+        {% if draft.amount is not none %}<span class="nw-num nw-amount">{{ draft.amount|money_grouped }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if result.rows %}
+{% if drafts %}<section class="nw-section" aria-labelledby="claims-heading">
+<h2 id="claims-heading">{{ _("Eingereicht") }}</h2>{% endif %}
+<ul class="nw-list">
+  {% for row in result.rows %}
+  {% set claim = row.claim %}
+  <li>
+    <a href="{{ path }}/{{ claim.id }}">
+      <span class="nw-grow">
+        <strong>{{ claim.purpose }}</strong>
+        <small>{{ claim.label }} · {{ claim.spent_on|date_de }}</small>
+        <span class="nw-list-badges nw-list-badges-below">{{ state(claim) }}</span>
+      </span>
+      <span class="nw-num nw-amount">{{ claim.amount|money_grouped }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, "") }}
+{% if drafts %}</section>{% endif %}
+{% elif not drafts %}
+<div class="nw-empty">
+  <i class="bi bi-receipt" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Auslagen.") }}</strong>
+  <p>{{ _("Am Handy geht es am schnellsten: Beleg fotografieren, Betrag eintragen, fertig.") }}</p>
+</div>
+{% endif %}
+{% if kept %}
+<section class="nw-section" aria-labelledby="bank-heading">
+  <h2 id="bank-heading">{{ _("Gemerkte Bankverbindung") }}</h2>
+  <p>{{ _("Beim nächsten Einreichen schlagen wir sie wieder vor: %(iban)s, %(name)s.", iban=kept.iban_hint, name=kept.account_holder) }}</p>
+  <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#bank-forget"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Vergessen") }}</button>
+</section>
+{% call dialog("bank-forget", _("Bankverbindung vergessen"), _("Vergessen"), action=path ~ "/payout-details/forget", danger=true) %}
+<p class="mb-0">{{ _("Die gemerkte Bankverbindung wirklich löschen? Schon eingereichte Auslagen behalten ihre.") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

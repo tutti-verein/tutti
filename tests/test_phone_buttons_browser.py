@@ -4,7 +4,7 @@
 The text test in ``test_layout_css.py`` cannot see that a browser drops an invalid selector, so
 this one lays out a static page with Bootstrap and ``layout.css`` at phone and desktop width and
 compares the computed widths. It needs Playwright (dependency group ``screenshots``) and a
-Chromium; where either is missing the tests are skipped, as in the CI job, which has neither.
+Chromium; where either is missing the tests are skipped, except in CI (job ``browser``).
 Run it locally with ``uv run --group screenshots pytest tests/test_phone_buttons_browser.py``.
 """
 

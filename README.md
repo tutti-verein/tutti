@@ -5,9 +5,9 @@
 # Tutti: Vereinsverwaltung
 
 > [!WARNING]
-> **Alpha:** Tutti ist noch in Entwicklung, einige Funktionen fehlen noch. Oberfläche, API und Datenformat können sich zwischen zwei Releases ändern. Vor jedem Update [sichern](docs/sicherung-und-updates.md) und die Änderungen des Release lesen. Fehler und Wünsche bitte als Issue melden.
+> **Beta:** Alle geplanten Module sind da und werden noch erprobt, die Apps für iPhone, iPad und Android folgen. Die API unter `/api/v1` wird nur noch erweitert, Updates übernehmen vorhandene Daten. Oberfläche und Einstellungen können sich noch ändern. Vor jedem Update [sichern](docs/sicherung-und-updates.md) und die Änderungen des Release lesen. Fehler und Wünsche bitte als Issue melden.
 
-Tutti ist die selbst gehostete Vereinsverwaltung für Musikvereine. Noten, Setlists und Inventar eines Vereins liegen an einer Stelle, auf dem eigenen Server und ohne Tracking. Mitglieder finden ihre Stimmen im Browser, Apps für iPhone, iPad und Android sind in Vorbereitung. Der Vorstand verwaltet Gruppen, Rollen und Bestand.
+Tutti ist die selbst gehostete Vereinsverwaltung für Musikvereine. Noten, Setlists, Inventar, Mitglieder, Veranstaltungen, Sitzungen und Buchhaltung eines Vereins liegen an einer Stelle, auf dem eigenen Server und ohne Tracking. Mitglieder finden ihre Stimmen im Browser, Apps für iPhone, iPad und Android sind in Vorbereitung. Der Vorstand verwaltet Gruppen, Rollen und Bestand.
 
 **[Website](https://tutti-verein.app/)** · **[Dokumentation](https://tutti-verein.app/docs/)** · **[Selbst hosten](https://tutti-verein.app/selbst-hosten/)** · **[Neuigkeiten](https://tutti-verein.app/neuigkeiten/)**
 
@@ -22,8 +22,12 @@ Tutti ist die selbst gehostete Vereinsverwaltung für Musikvereine. Noten, Setli
 - **Meine Mappe:** die Stimmen der eigenen Instrumente einer Setlist als ein PDF
 - **Import:** PDFs hochladen, die Stimmen werden erkannt und zugeordnet, vorhandene Bestände kommen aus CSV oder Excel
 - **Inventar:** Instrumente, Bekleidung und Technik mit Etiketten, Ausgabe und Rückgabe per Scan, Wartung und Inventur
+- **Organisation:** Projekte und Veranstaltungen mit Aufgaben, Schichtplan, Helfern, Mitbringliste und Kassen
+- **Ausschuss:** Sitzungen mit Tagesordnung, Protokoll, Beschlüssen und Unterschriften, dazu Satzung und Wahlen
+- **Mitgliederverwaltung:** Stammblätter, Zeiträume, Beiträge mit SEPA-Lastschrift, Ehrungen und Jubiläen, Import vorhandener Listen, Auskunft und Löschfristen
+- **Buchhaltung:** Belege, Buchungen, Budgets, Auslagen, Spenden und Kassenprüfung nach Geschäftsjahren
 - **Kalender-Abo:** eigene Aufgaben, Schichten und Veranstaltungstage per geheimem Link in Apple, Google oder Outlook Kalender, abschaltbar mit `CALENDAR_FEEDS_ENABLED`
-- **Verein und Rechte:** mehrere Gruppen in einer Installation, Rollen wie Vorstand, Notenwart und Inventarwart, Anmeldung über den eigenen OIDC-Anbieter
+- **Verein und Rechte:** mehrere Gruppen in einer Installation, Rollen wie Vorstand, Notenwart, Mitgliederwart und Kassier, Anmeldung über den eigenen OIDC-Anbieter
 - **Apps:** eine dokumentierte JSON-API unter `/api/v1` für die nativen Apps, die in Vorbereitung sind
 
 Alle Funktionen stehen auf der [Website](https://tutti-verein.app/funktionen/), im Einzelnen in [docs/funktionen.md](docs/funktionen.md).

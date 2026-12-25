@@ -37,6 +37,10 @@ msgstr "Account “{name}” with {groups} deleted permanently."
 msgid "Gruppe zugeordnet."
 msgstr "Group assigned."
 
+#, python-format
+msgid "In der Gruppe ausgeschaltet, die Daten bleiben beim alten Konto: %(modules)s"
+msgstr "Switched off in the group, the data stays with the old account: %(modules)s"
+
 msgid "Besitzer hinzugefügt."
 msgstr "Owner added."
 
@@ -117,6 +121,9 @@ msgstr "Settings saved."
 
 msgid "Module gespeichert."
 msgstr "Modules saved."
+
+msgid "Noch eingeschaltet, obwohl das Konto es nicht mehr enthält: {modules}. Eine Partnergruppe hat davon noch etwas ausgegeben. Hat sie alles zurückgenommen, schaltet das nächste Speichern es aus."
+msgstr "Still switched on although the account no longer includes it: {modules}. A partner group still has something of it issued. Once it has taken everything back, saving again switches it off."
 
 msgid "Logo gespeichert."
 msgstr "Logo saved."
@@ -969,6 +976,15 @@ msgstr "No members yet."
 msgid "Nimm unten angemeldete Benutzer auf."
 msgstr "Add logged-in users below."
 
+msgid "In dieser Installation gibt es mehrere Vereine. Wer nach der ersten Anmeldung auf die Aufnahme wartet, erscheint hier deshalb erst, wenn du die genaue E-Mail-Adresse eingibst."
+msgstr "This installation has several clubs. Somebody who waits to be admitted after their first login therefore only appears here once you enter their exact e-mail address."
+
+msgid "E-Mail-Adresse der Person"
+msgstr "E-mail address of the person"
+
+msgid "Mit dieser Adresse wartet niemand. Die Person muss sich einmal angemeldet haben, und die Adresse muss die sein, die der Anbieter der Anmeldung nennt."
+msgstr "Nobody waits with this address. The person must have logged in once, and the address must be the one the login provider gives."
+
 msgid "Angemeldet, aber nicht in der Gruppe"
 msgstr "Logged in but not in the group"
 
@@ -1178,3 +1194,10 @@ msgstr "Synonyms"
 
 msgid "Noch keine Synonyme."
 msgstr "No synonyms yet."
+
+msgid "%(group)s: Das Druckdesign war ungültig, es gilt der Standard."
+msgstr "%(group)s: The print design was invalid, the default applies."
+
+#: admin/instruments.py
+msgid "Synonym"
+msgstr "Synonym"

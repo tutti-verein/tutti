@@ -17,12 +17,14 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
+from pydantic import Field
 
 from tutti.access import GroupContext
+from tutti.api.answers import UNCHANGED
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import CommitteeTask, CommitteeTaskStatus, SignatureRole
 from tutti.modules.ausschuss.access import ApiCommitteeOwnAccess, own_confidential_visible
 from tutti.modules.ausschuss.api import not_found, refused
@@ -30,11 +32,12 @@ from tutti.modules.ausschuss.common import MAX_TEXT, CommitteeError
 from tutti.modules.ausschuss.personal import my_open_tasks, my_recently_done
 from tutti.modules.ausschuss.signing import awaiting_signature
 from tutti.modules.ausschuss.tasks import OwnTask, own_task, tasks_of, update_own_task
+from tutti.responses import json_with_etag
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee/mine", tags=["committee"])
 
 
-class CommitteeMyTaskOut(BaseModel):
+class CommitteeMyTaskOut(ResponseModel):
     """A task of the member: nothing of the minutes besides the day of the meeting."""
 
     id: uuid.UUID
@@ -47,7 +50,7 @@ class CommitteeMyTaskOut(BaseModel):
     completed_at: datetime | None
 
 
-class CommitteeMyTasksOut(BaseModel):
+class CommitteeMyTasksOut(ResponseModel):
     """The tasks of the member."""
 
     open: list[CommitteeMyTaskOut] = Field(description="Open and in progress, the next due first")
@@ -56,10 +59,10 @@ class CommitteeMyTasksOut(BaseModel):
     )
 
 
-class CommitteeMyTaskPatch(BaseModel):
+class CommitteeMyTaskPatch(RequestModel):
     """What a member changes on their own task; only the fields sent change."""
 
-    status: CommitteeTaskStatus | None = Field(
+    status: Omittable[CommitteeTaskStatus] = Field(
         None,
         description="`open`, `in_progress` or `done`; `dropped` is for the committee (422). "
         "A task handed over to a project stays `done`",
@@ -67,7 +70,7 @@ class CommitteeMyTaskPatch(BaseModel):
     note: str | None = Field(None, max_length=MAX_TEXT, description="Markdown, `null` clears it")
 
 
-class CommitteeMySignatureOut(BaseModel):
+class CommitteeMySignatureOut(ResponseModel):
     """A signature asked of the member under minutes that wait for it (#756)."""
 
     meeting_id: uuid.UUID
@@ -136,20 +139,22 @@ def get_my_task(
 MyTaskByPath = Annotated[CommitteeTask, Depends(get_my_task)]
 
 
-@router.get("/tasks")
-def my_tasks_api(ctx: ApiCommitteeOwnAccess, db: DbSession) -> CommitteeMyTasksOut:
+@router.get("/tasks", response_model=CommitteeMyTasksOut, responses=UNCHANGED)
+def my_tasks_api(request: Request, ctx: ApiCommitteeOwnAccess, db: DbSession) -> Response:
     """Lists the member's own tasks from the minutes.
 
+    :param request: Current request, with `If-None-Match` when the app has an answer.
     :param ctx: Group context with `ausschuss.eigene`.
     :param db: Database session of the request.
     :return: Open tasks and those done in the last days.
     :raises HTTPException: 404 without membership.
     """
     require_member(ctx)
-    return CommitteeMyTasksOut(
+    answer = CommitteeMyTasksOut(
         open=[my_task_out(task) for task in my_open_tasks(db, ctx)],
         recently_done=[my_task_out(task) for task in my_recently_done(db, ctx)],
     )
+    return json_with_etag(request, answer)
 
 
 @router.patch("/tasks/{committee_task_id}")
@@ -171,10 +176,6 @@ def change_my_task_api(
         note that is too long, or `null` for the status.
     """
     sent = body.model_dump(exclude_unset=True)
-    if "status" in sent and sent["status"] is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Der Status darf nicht leer sein.")
-        )
     try:
         update_own_task(
             db,
@@ -206,14 +207,15 @@ def change_my_task_api(
     return my_task_out(found)
 
 
-@router.get("/signatures")
-def my_signatures_api(ctx: ApiCommitteeOwnAccess, db: DbSession) -> list[CommitteeMySignatureOut]:
+@router.get("/signatures", response_model=list[CommitteeMySignatureOut], responses=UNCHANGED)
+def my_signatures_api(request: Request, ctx: ApiCommitteeOwnAccess, db: DbSession) -> Response:
     """Lists the signatures asked of the member under minutes in `signing` (#756).
 
     The member's own lines, and for the keeper of the minutes the lines of people without an
     account while the group allows signing on the device. Nothing of the minutes besides the title
     and the day. Always empty for a call through the MCP server: an assistant never signs.
 
+    :param request: Current request, with `If-None-Match` when the app has an answer.
     :param ctx: Group context with `ausschuss.eigene`.
     :param db: Database session of the request.
     :return: The open lines, the latest meeting first.
@@ -221,8 +223,8 @@ def my_signatures_api(ctx: ApiCommitteeOwnAccess, db: DbSession) -> list[Committ
     """
     require_member(ctx)
     if ctx.assistant:
-        return []
-    return [
+        return json_with_etag(request, [])
+    answer = [
         CommitteeMySignatureOut(
             meeting_id=each.meeting.id,
             title=each.meeting.title,
@@ -234,3 +236,4 @@ def my_signatures_api(ctx: ApiCommitteeOwnAccess, db: DbSession) -> list[Committ
         )
         for each in awaiting_signature(db, ctx.group, ctx.user, ctx.membership)
     ]
+    return json_with_etag(request, answer)

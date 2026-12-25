@@ -8,24 +8,34 @@ always may see who has an object: without the permission of the loan kind, loan 
 their dates, recipient, contact, condition and note are left out.
 """
 
+import logging
+import traceback
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from fastapi import Request
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi import Request, status
+from fastapi.responses import RedirectResponse, Response
+from markupsafe import Markup
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.api.models import RequestModel, ResponseModel
+from tutti.api.paging import PageOut, PageQuery
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import EventPage, events_page
 from tutti.loans.terms import terms_scope_label
 from tutti.models import ObjectEvent
 from tutti.stored_text import in_source_language
 from tutti.templating import templates
+
+logger = logging.getLogger(__name__)
+
+PACKAGE_DIR = str(Path(__file__).parents[1])
 
 # Events written by tutti.loans; their details name the recipient
 LOAN_EVENTS = frozenset({"loaned", "extended", "returned", "written_off", "confirmed"})
@@ -50,6 +60,7 @@ class EventView:
     :param actor_name: Name of the actor at the time.
     :param data: Details, without recipient data for roles that may not lend.
     :param note: Note, empty for loan events of roles that may not lend.
+    :param details: The details as part of the page, only set by ``page_event``.
     """
 
     id: uuid.UUID
@@ -59,6 +70,7 @@ class EventView:
     actor_name: str | None
     data: dict[str, Any]
     note: str | None
+    details: Markup = Markup("")
 
 
 def may_see_recipients(ctx: GroupContext, kind: HistoryKind) -> bool:
@@ -96,7 +108,31 @@ def visible_event(entry: ObjectEvent, show_recipients: bool) -> EventView:
     )
 
 
-def shown_event(kind: HistoryKind, entry: EventView) -> EventView:
+def _log_unreadable(kind: HistoryKind, entry: EventView, error: Exception) -> None:
+    """Reports an entry whose details could not be shown, without any of its content.
+
+    The text of the error is left out as well: it may repeat a stored value, e.g. a name.
+
+    :param kind: Kind of the object.
+    :param entry: The event.
+    :param error: What went wrong.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    # The last place in the app or its templates says more than a line within a library
+    place = [each for each in frames if each.filename.startswith(PACKAGE_DIR)][-1]
+    logger.error(
+        "Details of history entry %s (%s, %s) left out: %s at %s:%s",
+        entry.id,
+        kind.key,
+        # An archive may bring any text as the event
+        entry.event if entry.event in kind.all_events() else "unknown event",
+        type(error).__name__,
+        place.filename,
+        place.lineno,
+    )
+
+
+def _described(kind: HistoryKind, entry: EventView) -> EventView | None:
     """Describes the details of an event in the language of the request (#581).
 
     Stored are keys and raw values, older events German labels; the module of the kind names its
@@ -104,15 +140,57 @@ def shown_event(kind: HistoryKind, entry: EventView) -> EventView:
 
     :param kind: Kind of the object.
     :param entry: The event as the role may see it.
-    :return: The event with shown details.
+    :return: The event with shown details; ``None`` if they have a form nobody can describe, e.g.
+        from an edited account archive (#1266).
     """
-    data = kind.shown_data(entry.event, entry.data)
-    if entry.event == "confirmed" and data.get("terms") is not None:
-        data["terms"] = terms_scope_label(data["terms"])
+    try:
+        data = kind.shown_data(entry.event, entry.data)
+        if entry.event == "confirmed" and data.get("terms") is not None:
+            data["terms"] = terms_scope_label(data["terms"])
+    except Exception as error:  # noqa: BLE001 - one odd entry must not hide the whole history
+        _log_unreadable(kind, entry, error)
+        return None
     return replace(entry, data=data)
 
 
-class EventOut(BaseModel):
+def shown_event(kind: HistoryKind, entry: EventView) -> EventView:
+    """Describes an event, one with details in an unexpected form without any details.
+
+    The stored details are not handed out instead, a module may hide some of them.
+
+    :param kind: Kind of the object.
+    :param entry: The event as the role may see it.
+    :return: The event with shown details.
+    """
+    return _described(kind, entry) or replace(entry, data={})
+
+
+def page_event(kind: HistoryKind, entry: EventView) -> EventView:
+    """Describes an event for the page and renders its details on their own.
+
+    This is the one place that keeps an entry in an unexpected form from breaking the page, for
+    every event of every module (#1266). Such an entry shows what happened, when, by whom and its
+    note.
+
+    :param kind: Kind of the object.
+    :param entry: The event as the role may see it.
+    :return: The event with shown and rendered details.
+    """
+    shown = _described(kind, entry)
+    if shown is None:
+        return replace(entry, data={})
+    try:
+        html = templates.get_template("_history_details.html").render(
+            kind=kind, entry=shown, data=shown.data
+        )
+    except Exception as error:  # noqa: BLE001 - one odd entry must not hide the whole history
+        _log_unreadable(kind, entry, error)
+        return replace(entry, data={})
+    # The template escapes every value itself
+    return replace(shown, details=Markup(html))
+
+
+class EventOut(ResponseModel):
     """One event in the history of an object."""
 
     id: uuid.UUID
@@ -123,21 +201,16 @@ class EventOut(BaseModel):
     actor_name: str | None = Field(description="Name of the actor at the time, stays for good")
     data: dict[str, Any] = Field(
         description="Details; for updated {'changes': {field: [old, new]}}, for files "
-        "{'files': [...]}, for loans recipient and dates"
+        "{'files': [...]}, for loans recipient and dates. Keys may be added, ignore unknown ones"
     )
     note: str | None
 
 
-class EventPageOut(BaseModel):
+class EventPageOut(PageOut[EventOut]):
     """One page of the history, newest first."""
 
-    items: list[EventOut]
-    total: int
-    page: int
-    pages: int
 
-
-class CorrectionInput(BaseModel):
+class CorrectionInput(RequestModel):
     """A correction to the history; earlier events stay as they are."""
 
     note: str = Field(min_length=1, max_length=2000)
@@ -171,19 +244,19 @@ def event_out(kind: HistoryKind, entry: ObjectEvent, show_recipients: bool) -> E
     )
 
 
-def event_page_out(page: EventPage, kind: HistoryKind, show_recipients: bool) -> EventPageOut:
+def event_page_out(
+    page: EventPage, paging: PageQuery, kind: HistoryKind, show_recipients: bool
+) -> EventPageOut:
     """Describes a page of the history for the API.
 
     :param page: The page.
+    :param paging: What was asked for.
     :param kind: Kind of the object.
     :param show_recipients: Whether recipient data of loan events stay (``may_see_recipients``).
     :return: The model.
     """
     return EventPageOut(
-        items=[event_out(kind, entry, show_recipients) for entry in page.events],
-        total=page.total,
-        page=page.page,
-        pages=page.pages,
+        **paging.of(page.events, page.total, lambda entry: event_out(kind, entry, show_recipients))
     )
 
 
@@ -195,12 +268,16 @@ def render_history(
     object_id: uuid.UUID,
     *,
     url: str,
+    page_url: str | None = None,
     event: str | None = None,
     page: int = 1,
     per_page: str = "",
     group_ids: Collection[uuid.UUID] | None = None,
-) -> HTMLResponse:
-    """Renders the partial "Verlauf" of an object, for htmx and for a first load.
+) -> Response:
+    """Renders the partial "Verlauf" of an object for htmx.
+
+    A browser that opens the address itself, e.g. "Älter" in a new tab, would show the bare part
+    without layout. It goes to the page of the object instead, down to its history (#1103).
 
     :param request: Current request.
     :param db: Database session.
@@ -208,14 +285,19 @@ def render_history(
     :param kind: Kind of the object.
     :param object_id: Id of the object.
     :param url: Path of the history route of the object, used for filter, pages and corrections.
+    :param page_url: Page that shows the history; ``None`` when it is ``url`` without its last
+        part ``/history``.
     :param event: Only this event.
     :param page: Page from 1.
     :param per_page: Events per page as sent by the form, one of ``WEB_PAGE_SIZES``; anything else
         gives ``WEB_PAGE_SIZE``.
     :param group_ids: Groups whose events are shown, see ``events_page``; ``None`` for the group of
         the request.
-    :return: The rendered part.
+    :return: The rendered part, a redirect to the page for a request that is not from htmx.
     """
+    if request.headers.get("HX-Request") != "true":
+        target = f"{page_url or url.removesuffix('/history')}#verlauf"
+        return RedirectResponse(target, status.HTTP_303_SEE_OTHER)
     events = kind.all_events()
     chosen = event if event in events else None
     # Compared as text, so no odd digits or huge numbers ever reach int()
@@ -234,7 +316,7 @@ def render_history(
     history = replace(
         history,
         events=[
-            shown_event(kind, visible_event(entry, show_recipients)) for entry in history.events
+            page_event(kind, visible_event(entry, show_recipients)) for entry in history.events
         ],
     )
     return templates.TemplateResponse(

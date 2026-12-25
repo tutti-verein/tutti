@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The reference catalog of the operator: pieces every group may use but none may change. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% block admin_title %}{{ _("Referenzkatalog") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,7 +10,7 @@
     <p>{{ _("Stücke, die jede Gruppe nutzen, aber keine ändern kann. Bearbeitet eine Gruppe ein Referenzstück, entsteht eine Kopie in ihrem Konto.") }} {{ ngettext("Es gibt %(num)s Stück.", "Es gibt %(num)s Stücke.", total) }}</p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 <form method="get" action="/admin/catalog" class="nw-inline" role="search">
   <input class="form-control" name="q" value="{{ q }}" placeholder="{{ _("Titel, Komponist …") }}" aria-label="{{ _("Suche im Referenzkatalog") }}">
   <button class="btn btn-outline-secondary">{{ _("Suchen") }}</button>
@@ -21,7 +22,7 @@
   <li class="nw-row">{{ _("Keine Stücke.") }}</li>
   {% endfor %}
 </ul>
-<form method="post" action="/admin/catalog" class="nw-card nw-form nw-section">
+<form method="post" action="/admin/catalog" class="nw-card nw-form nw-section" data-nw-no-retry>
   {% include "_csrf.html" %}
   <h2>{{ _("Neues Referenzstück") }}</h2>
   {% include "admin/_catalog_fields.html" %}

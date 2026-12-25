@@ -18,7 +18,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,33 @@ logger = logging.getLogger(__name__)
 
 # The migrations lie next to src/ in the repository and in the image (/app/alembic)
 MIGRATIONS = Path(__file__).resolve().parents[2] / "alembic"
+
+# Only one process migrates or rebuilds a database at a time; the number is arbitrary, no other
+# lock uses it
+MIGRATION_LOCK = 0x7475_7474_696D_6967
+# ``ALTER TABLE`` waits for running queries and everybody else then waits behind it. Better give up
+# (the transaction rolls back, the next start tries again) than hold up all readers for long.
+MIGRATION_LOCK_TIMEOUT = "15s"
+
+
+def take_migration_lock(connection: Connection) -> None:
+    """Waits until no other process migrates this database and keeps the others out (#1097).
+
+    :param connection: Connection in a transaction, the lock ends with it.
+    """
+    connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK})
+
+
+def begin_migration(connection: Connection) -> None:
+    """Prepares a transaction for migrations; the current revision must be read after this.
+
+    :param connection: Connection in a transaction, lock and timeout end with it.
+    """
+    take_migration_lock(connection)
+    # Not before: waiting for another migration may take as long as that one takes
+    connection.execute(
+        text("SELECT set_config('lock_timeout', :limit, true)"), {"limit": MIGRATION_LOCK_TIMEOUT}
+    )
 
 
 def _script() -> ScriptDirectory | None:
@@ -146,6 +173,8 @@ def rebuild_schema(engine: Engine, database_url: str) -> None:
     """
     config = _alembic_config(database_url)
     with engine.begin() as connection:
+        # Before anything is dropped, so a container that starts meanwhile waits for the result
+        take_migration_lock(connection)
         connection.execute(text("DROP SCHEMA public CASCADE"))
         connection.execute(text("CREATE SCHEMA public"))
         config.attributes["connection"] = connection

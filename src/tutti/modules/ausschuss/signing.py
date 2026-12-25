@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import N_, _
 from tutti.models import (
@@ -55,7 +56,7 @@ from tutti.modules.ausschuss.common import CommitteeError, lock_meeting, person_
 from tutti.modules.ausschuss.history import MEETING_KIND
 from tutti.modules.ausschuss.meetings import complete_signing
 from tutti.modules.ausschuss.quorum import SIGNATURE_ROLE_LABELS
-from tutti.modules.ausschuss.signature_checksum import signature_fields_checksum
+from tutti.modules.ausschuss.signature_checksum import is_unchanged, seal
 from tutti.modules.ausschuss.signature_drawing import checked_drawing
 from tutti.modules.ausschuss.snapshot import snapshot_checksum
 
@@ -441,7 +442,10 @@ def sign_minutes(
         )
     locked = lock_meeting(db, meeting.id)
     if locked.status != MeetingStatus.SIGNING or locked.snapshot is None:
-        raise SignatureConflict(_("Das Protokoll wartet nicht auf Unterschriften."), "status")
+        raise coded(
+            SignatureConflict(_("Das Protokoll wartet nicht auf Unterschriften."), "status"),
+            "closed",
+        )
     signer = next((each for each in required_signers(db, locked) if each.role == role), None)
     if signer is None:
         raise CommitteeError(_("Für diese Rolle ist keine Unterschrift vorgesehen."), "role")
@@ -449,11 +453,16 @@ def sign_minutes(
     if not may_sign_for(db, locked, signer, user, settings):
         raise SignatureForbidden(_("Du kannst nur für dich selbst unterschreiben."))
     if signer.signature is not None:
-        raise SignatureConflict(_("Diese Zeile ist schon unterschrieben."), "role")
+        raise coded(
+            SignatureConflict(_("Diese Zeile ist schon unterschrieben."), "role"), "already_done"
+        )
     if snapshot_checksum(locked.snapshot) != snapshot_sha256:
-        raise SignatureConflict(
-            _("Das Protokoll hat sich geändert. Bitte die aktuelle Fassung ansehen."),
-            "snapshot_sha256",
+        raise coded(
+            SignatureConflict(
+                _("Das Protokoll hat sich geändert. Bitte die aktuelle Fassung ansehen."),
+                "snapshot_sha256",
+            ),
+            "version_conflict",
         )
     path = _path_for(kind, drawing, settings)
     on_device = signer.user_id is None
@@ -471,7 +480,7 @@ def sign_minutes(
         snapshot_sha256=snapshot_sha256,
         signed_at=utc_now(),
     )
-    signature.fields_sha256 = signature_fields_checksum(signature)
+    seal(signature, signer.display_name)
     db.add(signature)
     db.flush()
     record_event(
@@ -534,7 +543,7 @@ def verify(db: Session, meeting: CommitteeMeeting) -> Verification:
         Check(
             each,
             each.snapshot_sha256 == current,
-            each.fields_sha256 == signature_fields_checksum(each),
+            is_unchanged(each),
         )
         for each in valid_signatures(db, meeting)
     ]

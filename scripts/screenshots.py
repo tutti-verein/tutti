@@ -22,6 +22,7 @@ Importing the module has no side effects, the tests read ``MOTIFS`` to compare i
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import os
 import re
@@ -277,6 +278,27 @@ MOTIFS = (
     Motif("register-ehrungen", f"/g/{GROUP}/register/honours", "handy"),
     Motif("register-geaenderte-daten", f"/g/{GROUP}/register/changes", "desktop"),
     Motif("register-geaenderte-daten", f"/g/{GROUP}/register/changes", "handy"),
+    # The books of the club (#691): start page, entries, bank matching, reports, plan, claims and
+    # donations as the treasurer sees them, "Meine Auslagen" as every member does
+    Motif("buchhaltung", f"/g/{GROUP}/accounting", "desktop"),
+    Motif("buchhaltung", f"/g/{GROUP}/accounting", "handy"),
+    Motif("buchhaltung-buchungen", f"/g/{GROUP}/accounting/entries", "desktop"),
+    # The filter fields fill a phone; their button goes under the fixed top bar, so the picture
+    # starts at the sums above the list
+    Motif(
+        "buchhaltung-buchungen",
+        f"/g/{GROUP}/accounting/entries",
+        "handy",
+        scroll_to="main button:has([data-list-filter-clean])",
+    ),
+    Motif("buchhaltung-bankabgleich", f"/g/{GROUP}/accounting/bank", "desktop"),
+    Motif("buchhaltung-auswertung", f"/g/{GROUP}/accounting/reports/annual", "desktop"),
+    Motif("buchhaltung-auswertung", f"/g/{GROUP}/accounting/reports/annual", "handy"),
+    Motif("buchhaltung-budget", f"/g/{GROUP}/accounting/reports/budget", "desktop"),
+    Motif("buchhaltung-auslagen", f"/g/{GROUP}/accounting/expenses", "desktop"),
+    Motif("buchhaltung-spenden", f"/g/{GROUP}/accounting/donations", "desktop"),
+    Motif("buchhaltung-meine-auslagen", f"/g/{GROUP}/accounting/my-expenses", "desktop"),
+    Motif("buchhaltung-meine-auslagen", f"/g/{GROUP}/accounting/my-expenses", "handy"),
     Motif("meine-aufgaben", f"/g/{GROUP}/mine/tasks", "desktop"),
     Motif("druckansicht", f"/g/{GROUP}/setlists/{{setlist}}/print", "desktop", ("hell",)),
     # Projects of the organisation module with progress and next milestone (#443)
@@ -311,6 +333,9 @@ PROJECT_NAME = "Sommerfest Beispielstadt"
 ITEM_NAME = "Tuba"
 # Demo person of the master sheet motif, with periods in every section (seed/mitglieder.py)
 PERSON_LAST_NAME = "Altmann"
+# Demo claims and the draft that belong to the demo user, one state each (seed/auslagen.py)
+OWN_CLAIMS = ("Notenständer für die Probe", "Getränke für den Probentag", "Leihgebühr Pauken")
+OWN_DRAFT = "Ventilöl"
 # Last year's festival, holds the demo feedback (see _feedback in src/tutti/seed/organisation.py)
 PREV_PROJECT_NAME = "Sommerfest (Vorjahr)"
 
@@ -372,15 +397,16 @@ def with_database(database_url: str, name: str) -> str:
 
 
 @contextlib.contextmanager
-def throwaway_database(server_url: str) -> Iterator[str]:
+def throwaway_database(server_url: str, name: str | None = None) -> Iterator[str]:
     """Creates an empty database and drops it again, also after an error.
 
     :param server_url: SQLAlchemy URL of a database on the server to use.
+    :param name: Name of the new database, one with the process id when left out.
     :return: Context manager yielding the URL of the new database.
     """
     from sqlalchemy import create_engine, text
 
-    name = f"tutti_shots_{os.getpid()}"
+    name = name or f"tutti_shots_{os.getpid()}"
     engine = create_engine(admin_url(server_url), isolation_level="AUTOCOMMIT")
     with engine.connect() as conn:
         conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
@@ -417,6 +443,9 @@ def app_environment(database_url: str, data_dir: Path, port: int) -> dict[str, s
         OIDC_CLIENT_SECRET="x",
         IMPORT_WORKER="false",
         STORAGE_BACKEND="local",
+        # With a key the demo claims have bank data and there is a payment file (#699). Fernet
+        # wants 32 bytes in URL-safe base64; the key dies with the database
+        DATA_ENCRYPTION_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         VALKEY_URL="",
         DEMO_MODE="false",
         METRICS_ENABLED="false",
@@ -493,11 +522,13 @@ def prepare_data(
         "from tests.helpers import sign_session\n"
         "from tutti.models import ChangeGroup, ConsentKind, ContactKind, RegisterConsent\n"
         "from tutti.models import RegisterContact, Sharing\n"
+        "from tutti.models import AccountingExpenseClaim, AccountingExpenseDraft\n"
         "from tutti.modules.mitglieder.changes import note_change\n"
         "from tutti.modules.mitglieder.register import next_member_number\n"
         "settings = get_settings()\n"
         "with Session(create_engine(settings.database_url)) as db:\n"
         f"    user = make_user(db, {USER_NAME!r})\n"
+        '    user.email = "max.mustermann@example.org"\n'
         f"    group = db.scalar(select(Group).where(Group.slug == {GROUP!r}))\n"
         '    member = add_member(db, group, user, Role.EDITOR, extra_roles=("board",))\n'
         # The demo user has a record of the card index, so "Meine Daten" (#715) shows a sheet; the
@@ -528,6 +559,16 @@ def prepare_data(
         "        PlanningTask.group_id == group.id,\n"
         "        PlanningTask.status == TaskStatus.OPEN).limit(2)):\n"
         "        task.assignee_membership_id, task.assignee_name = member.id, None\n"
+        "    db.commit()\n"
+        # "Meine Auslagen" shows what the demo user handed in and one claim not finished yet
+        "    for claim in db.scalars(select(AccountingExpenseClaim).where(\n"
+        "        AccountingExpenseClaim.account_id == group.account_id,\n"
+        f"        AccountingExpenseClaim.purpose.in_({OWN_CLAIMS!r}))):\n"
+        "        claim.user_id, claim.member_name = user.id, user.display_name\n"
+        "    draft = db.scalars(select(AccountingExpenseDraft).where(\n"
+        "        AccountingExpenseDraft.account_id == group.account_id,\n"
+        f"        AccountingExpenseDraft.purpose == {OWN_DRAFT!r})).one()\n"
+        "    draft.user_id = user.id\n"
         "    db.commit()\n"
         "    setlist = db.scalar(select(Setlist).where(Setlist.group_id == group.id,\n"
         f"        Setlist.name == {SETLIST_NAME!r}))\n"
@@ -594,7 +635,7 @@ def running_app(env: dict[str, str], port: int, run_dir: Path) -> Iterator[None]
     :param env: Environment from ``app_environment``.
     :param port: Port to listen on.
     :param run_dir: Empty working directory; the server log is written there.
-    :raise SystemExit: When the app exits early or does not answer within 60 seconds, with the end
+    :raise SystemExit: When the app exits early or does not answer within 180 seconds, with the end
         of its log.
     :return: Context manager that is active while the server runs.
     """
@@ -618,7 +659,8 @@ def running_app(env: dict[str, str], port: int, run_dir: Path) -> Iterator[None]
         stderr=subprocess.STDOUT,
     )
     try:
-        deadline = time.monotonic() + 60
+        # Generous for a machine that runs other tests too, there the start alone took over a minute
+        deadline = time.monotonic() + 180
         while True:
             if server.poll() is not None:
                 raise SystemExit(f"The app exited early:\n{tail(log_path.read_text())}")
@@ -808,8 +850,12 @@ def main(argv: list[str] | None = None) -> int:
             bigscore_id,
         ) = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
+            # Date fields follow the language of the browser, not the ``locale`` of the context
             browser = pw.chromium.launch(
-                executable_path=chromium, ignore_default_args=["--hide-scrollbars"]
+                executable_path=chromium,
+                args=["--lang=de-DE"],
+                env={**os.environ, "LANGUAGE": "de_DE", "LANG": "de_DE.UTF-8"},
+                ignore_default_args=["--hide-scrollbars"],
             )
             try:
                 for motif in motifs:

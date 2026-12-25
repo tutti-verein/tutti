@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.filestore import FileStore
-from tutti.i18n import _, format_day
+from tutti.i18n import _, format_day, format_number
 from tutti.labels.render import PT_PER_MM, wrap_all
 from tutti.loans.slip_render import (
     CONTENT_WIDTH,
@@ -101,8 +101,13 @@ def _span(row: PeriodRow) -> str:
     """Writes the time of a period.
 
     :param row: A status, area or function period.
-    :return: ``01.03.2010 – 31.12.2020`` or ``seit 01.03.2010`` for a running one.
+    :return: ``01.03.2010 – 31.12.2020`` or ``seit 01.03.2010`` for a running one, without a start
+        day ``bis 31.12.2020`` or ``Beginn unbekannt``.
     """
+    if row.valid_from is None:
+        if row.valid_to is None:
+            return _("Beginn unbekannt")
+        return _("bis {end}").format(end=format_day(row.valid_to))
     if row.valid_to is None:
         return _("seit {day}").format(day=format_day(row.valid_from))
     return f"{format_day(row.valid_from)} – {format_day(row.valid_to)}"
@@ -114,7 +119,7 @@ def _periods(rows: Sequence[PeriodRow]) -> tuple[tuple[str, str], ...]:
     :param rows: The periods of one kind.
     :return: One fact per period: its time as label and the name as text.
     """
-    ordered = sorted(rows, key=lambda row: (not row.current, row.valid_from), reverse=False)
+    ordered = sorted(rows, key=lambda row: (not row.current, row.valid_from or date.min))
     # The time is the label and the name the text: names of areas are long, the label column is not
     return tuple((_span(row), row.name) for row in ordered)
 
@@ -152,15 +157,13 @@ def page_for(sheet: PersonSheet, with_memo: bool) -> SheetPage:
     if address:
         data.append((_("Anschrift"), address))
     if sheet.active_years.since is not None:
-        data.append(
-            (
-                _("Aktiv"),
-                _("seit {day}, {years} Jahre").format(
-                    day=format_day(sheet.active_years.since),
-                    years=str(sheet.active_years.total_years).replace(".", ","),
-                ),
-            )
+        active = _("seit {day}, {years} Jahre").format(
+            day=format_day(sheet.active_years.since),
+            years=format_number(sheet.active_years.total_years, 1),
         )
+        if sheet.active_years.incomplete:
+            active += " " + _("(ohne Zeiten mit unbekanntem Beginn)")
+        data.append((_("Aktiv"), active))
     if person.remark:
         data.append((_("Bemerkung"), person.remark))
     contacts = tuple(

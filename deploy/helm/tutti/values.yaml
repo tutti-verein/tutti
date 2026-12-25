@@ -4,7 +4,7 @@
 # else through "config". Secrets never go here, they come from an existing Secret
 # (secrets.existingSecret).
 
-# Image of the app. One image serves web, worker and migration (scripts/start.sh <role>).
+# Image of the app. One image serves web, worker, MCP server and migration (scripts/start.sh <role>).
 image:
   repository: ghcr.io/tutti-verein/tutti
   # Rolling tag as in the example Compose; pin a release (YYYY.MM.N) for a real installation
@@ -28,8 +28,8 @@ oidc:
   issuer: ""
   clientId: ""
 
-# Where the files (PDFs, logos, attachments) live. Several web instances or a worker of its own
-# need storage every pod reaches: S3, or a volume with ReadWriteMany (persistence.existingClaim).
+# Where the files (PDFs, logos, attachments) live. Several web instances, a worker of its own or
+# the MCP server need storage every pod reaches: S3, or a volume with ReadWriteMany (persistence.existingClaim).
 storage:
   # s3 or local
   backend: s3
@@ -45,8 +45,8 @@ storage:
 persistence:
   # Name of an existing PersistentVolumeClaim
   existingClaim: ""
-  # Access mode of that claim. ReadWriteOnce allows one web instance and no worker pod, and
-  # updates then stop the old pod before the new one starts (a short interruption).
+  # Access mode of that claim. ReadWriteOnce allows one web instance, no worker pod and no MCP
+  # server (worker.enabled=false, mcp.enabled=false), and updates then stop the old pod before the new one starts (a short interruption).
   accessMode: ReadWriteOnce
 
 # Valkey as a shared cache for rate limits and permissions (VALKEY_URL), e.g.
@@ -66,14 +66,16 @@ database:
 # or Sealed Secrets). Every key becomes an environment variable of the same name. Expected:
 # SECRET_KEY, OIDC_CLIENT_SECRET, DATABASE_URL (unless database.existingSecret is set); as
 # needed S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, VALKEY_PASSWORD, METRICS_TOKEN,
-# IMPORT_VISION_API_KEY, SECRET_KEY_PREVIOUS.
+# IMPORT_VISION_API_KEY, SMTP_PASSWORD, DATA_ENCRYPTION_KEY (without it no bank details can be
+# stored) and, while a key is being changed, SECRET_KEY_PREVIOUS, DATA_ENCRYPTION_KEY_PREVIOUS.
 secrets:
   existingSecret: ""
 
 # Further environment variables of the app, name: value (strings), e.g.
 #   TZ: Europe/Berlin
 #   OIDC_ADMIN_GROUPS: tutti-admins
-# Set by the chart and refused here: DATABASE_URL (a secret), BASE_URL, OIDC_PROVIDER, OIDC_ISSUER, OIDC_CLIENT_ID,
+# Set by the chart and refused here: DATABASE_URL (a secret), BASE_URL, OIDC_PROVIDER, OIDC_ISSUER,
+# OIDC_CLIENT_ID, MCP_OIDC_AUDIENCE, MCP_PUBLIC_URL,
 # STORAGE_BACKEND, S3_*, VALKEY_URL, MIGRATE_ON_START, IMPORT_WORKER, IMPORT_WORKER_THREADS,
 # METRICS_ENABLED, DATA_DIR.
 config: {}
@@ -106,8 +108,9 @@ web:
   affinity: {}
   podAnnotations: {}
 
-# Import worker as pods of their own (python -m tutti.worker). Disabled, the web instances run the
-# import thread themselves (IMPORT_WORKER=true), then keep web.replicas at one or use S3.
+# Worker as pods of their own (python -m tutti.worker): imports, large folders, reminders, mails and
+# the hourly run over the card index. At least one pod. Disabled, the web instances do all of it
+# themselves (IMPORT_WORKER=true), then keep web.replicas at one or use S3.
 worker:
   enabled: true
   replicas: 1
@@ -119,9 +122,9 @@ worker:
       memory: 512Mi
     limits:
       memory: 2Gi
-  # Time Kubernetes gives the pod after SIGTERM. The worker itself waits about 10 s for a running
-  # import; a job cut off is taken up again by another worker after five minutes without a sign of
-  # life, at most three times
+  # Time Kubernetes gives the pod after SIGTERM. The worker itself waits up to 25 s
+  # (IMPORT_STOP_TIMEOUT_SECONDS, raise both together) for a running import; a job cut off is taken
+  # up again by another worker after five minutes without a sign of life, at most three times
   terminationGracePeriodSeconds: 30
   # CPU-based autoscaling, not together with keda
   autoscaling:
@@ -132,6 +135,7 @@ worker:
   # Scaling by the length of the queue with KEDA (needs KEDA in the cluster)
   keda:
     enabled: false
+    # Not 0: reminders, mails and the sync of the card index run in the worker too (#1096)
     minReplicas: 1
     maxReplicas: 4
     # Waiting jobs per worker pod
@@ -146,7 +150,10 @@ worker:
       # The KEDA operator connects from its own namespace, so a database in the cluster needs
       # the full name of its Service, not just "db".
       connectionKey: KEDA_POSTGRES_CONNECTION
-      query: SELECT count(*) FROM import_jobs WHERE status = 'queued'
+      # Waiting imports and large folders, the two queues of the worker
+      query: >-
+        SELECT (SELECT count(*) FROM import_jobs WHERE status = 'queued')
+        + (SELECT count(*) FROM folder_exports WHERE status = 'queued')
     prometheus:
       serverAddress: ""
       # Every instance reports the same count from the database, hence max() and not sum()
@@ -159,8 +166,50 @@ worker:
   affinity: {}
   podAnnotations: {}
 
+# MCP server for AI assistants (scripts/start.sh mcp, docs/mcp.md) as pods of its own. Members log in
+# at the OIDC provider, so it needs a client of its own there and no further secret. The other MCP_*
+# variables go into "config" as needed: MCP_OIDC_SCOPES, MCP_OIDC_ISSUER, and for the profile page
+# MCP_OIDC_CLIENT_ID, MCP_ASSISTANTS and MCP_GATEWAY_URL.
+mcp:
+  enabled: false
+  # aud of the access tokens for the server (MCP_OIDC_AUDIENCE), required. Depending on the provider
+  # the address of the server or the id of its client, never oidc.clientId
+  audience: ""
+  # Address clients call (MCP_PUBLIC_URL). Empty takes baseUrl + /mcp, or ingress.host below with
+  # /mcp. Behind a gateway inside the cluster its internal address, http://<service>:8000/mcp (the
+  # notes of the installation name it)
+  publicUrl: ""
+  # Several instances share the rate limits only with valkey.url
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  ingress:
+    # Without a host the paths /mcp and /.well-known/oauth-protected-resource join the Ingress of
+    # the app (needs ingress.enabled). false when only a gateway inside the cluster calls the server
+    enabled: true
+    # Host of its own, e.g. mcp.example.org; creates a second Ingress
+    host: ""
+    # The rest only counts with a host of its own. Empty className takes ingress.className
+    className: ""
+    annotations: {}
+    tlsSecretName: ""
+  # Keeps at least one instance during node drains (only with more than one instance)
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  # Spreads the instances over nodes where possible
+  spreadOverNodes: true
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
 # Migration as a Helm hook (pre-install, pre-upgrade) before the new pods start. Disabled, the web
-# instances migrate on start (MIGRATE_ON_START=true), only safe with one instance.
+# instances migrate on start (MIGRATE_ON_START=true), one after another.
 migration:
   enabled: true
   # Seconds the job may run before it counts as failed

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # Shape of an area or tile key (lower case, digits, hyphen, underscore); anything else is not stored
+MAX_KEY_LENGTH = 40
 KEY_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 # Upper limits that keep the stored value small: areas with tiles, tiles per area, hidden tiles
 MAX_AREAS = 50
@@ -31,6 +32,15 @@ MAX_HIDDEN = 500
 
 class InvalidOverviewPrefs(ValueError):
     """The submitted layout is malformed; the message is for the developer or the API client."""
+
+    def __init__(self, message: str, field: str) -> None:
+        """Stores the message and the field.
+
+        :param message: What is wrong.
+        :param field: ``tiles`` or ``hidden``, with the way to the key like ``tiles.music.2``.
+        """
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -97,21 +107,23 @@ def read_prefs(raw: object) -> OverviewPrefs:
     return OverviewPrefs(tiles, frozenset(_unique_keys(raw.get("hidden"))))
 
 
-def _checked_keys(values: Iterable[str], limit: int, what: str) -> list[str]:
+def _checked_keys(values: Iterable[str], limit: int, what: str, path: str) -> list[str]:
     """Validates a list of keys strictly for saving.
 
     :param values: Keys submitted by the client.
     :param limit: Maximum number of distinct keys.
     :param what: Name of the list for the error message.
+    :param path: Path of the list in the request.
     :return: The keys without duplicates, order kept.
     :raises InvalidOverviewPrefs: When a key is malformed or the list is too long.
     """
-    keys = list(dict.fromkeys(values))
-    for key in keys:
+    given = list(values)
+    for place, key in enumerate(given):
         if not _is_key(key):
-            raise InvalidOverviewPrefs(f"{what}: invalid key {key!r}")
+            raise InvalidOverviewPrefs(f"{what}: invalid key {key!r}", f"{path}.{place}")
+    keys = list(dict.fromkeys(given))
     if len(keys) > limit:
-        raise InvalidOverviewPrefs(f"{what}: more than {limit} entries")
+        raise InvalidOverviewPrefs(f"{what}: more than {limit} entries", path)
     return keys
 
 
@@ -128,15 +140,16 @@ def normalize_prefs(
     :raises InvalidOverviewPrefs: When a key is malformed or a list is too long.
     """
     if len(tiles) > MAX_AREAS:
-        raise InvalidOverviewPrefs(f"tiles: more than {MAX_AREAS} areas")
+        raise InvalidOverviewPrefs(f"tiles: more than {MAX_AREAS} areas", "tiles")
     checked_tiles: dict[str, list[str]] = {}
     for area, keys in tiles.items():
-        _checked_keys([area], 1, "tiles")
-        if ordered := _checked_keys(keys, MAX_TILES_PER_AREA, f"tiles[{area}]"):
+        if not _is_key(area):
+            raise InvalidOverviewPrefs(f"tiles: invalid key {area!r}", "tiles")
+        if ordered := _checked_keys(keys, MAX_TILES_PER_AREA, f"tiles[{area}]", f"tiles.{area}"):
             checked_tiles[area] = ordered
     return {
         "tiles": checked_tiles,
-        "hidden": sorted(_checked_keys(hidden, MAX_HIDDEN, "hidden")),
+        "hidden": sorted(_checked_keys(hidden, MAX_HIDDEN, "hidden", "hidden")),
     }
 
 

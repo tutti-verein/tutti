@@ -12,17 +12,19 @@ clubs and test IBANs with a valid check digit; no test calls ``today()`` at impo
 """
 
 # ruff: noqa: F811
+import uuid
 from datetime import date
 
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import select
 
+from tests.helpers import without_ids
 from tests.test_register_people_api import PEOPLE, Env, env  # noqa: F401
 from tutti import data_crypto
 from tutti.config import Settings
 from tutti.groups.roles import BOARD_KEY
-from tutti.models import ObjectEvent, RegisterBankAccount, RegisterPerson
+from tutti.models import ObjectEvent, RegisterBankAccount, RegisterPerson, RegisterPersonFee
 from tutti.modules.mitglieder import fees
 
 BASE = "/api/v1/g/beispiel/register"
@@ -67,6 +69,7 @@ def test_iban_check_digits_and_countries() -> None:
     assert fees.iban_hint(IBAN) == "DE•• •••• 3000"
     assert fees.add_months(date(2024, 1, 31), 1) == date(2024, 2, 29)
     assert fees.add_months(date(2026, 12, 15), 3) == date(2027, 3, 15)
+    assert fees.add_months(date(9998, 6, 1), 36) == date.max
     assert fees.valid_creditor_id("DE98ZZZ09999999999")
     assert not fees.valid_creditor_id("123")
 
@@ -105,6 +108,11 @@ def test_fee_kinds_are_created_changed_archived_and_deleted(env: Env) -> None:
         headers=env.headers,
     ).json()
     assert changed["amount"] == "35.50" and changed["suggest_max_age"] is None
+    # 0 is an age, not "no age" (#1071)
+    newborn = env.client.patch(
+        f"{KINDS}/{created['id']}", json={"suggest_max_age": 0}, headers=env.headers
+    ).json()
+    assert newborn["suggest_max_age"] == 0
 
     # The API sends numbers: three decimals are no thousands (#1013)
     for sent, stored in (("1.000", "1.00"), ("35.500", "35.50")):
@@ -152,6 +160,31 @@ def test_fee_kinds_are_created_changed_archived_and_deleted(env: Env) -> None:
     assert env.client.delete(f"{KINDS}/{spare['id']}", headers=env.headers).status_code == 204
 
 
+def test_somebody_whose_data_were_erased_pays_no_fee(env: Env) -> None:
+    """The number stays as a chronicle, but the person cannot be chosen any more (#1152)."""
+    gone, ben = env.person("1", "Anna", "Treu"), env.person("2", "Ben", "Treu")
+    gone.erased_on = date(2026, 1, 1)
+    env.db.commit()
+    standard = kind(env, "Familie", "60", family=True)
+    env.give(BOARD_KEY)
+
+    path = f"{PEOPLE}/{ben.id}/fees"
+    body = {"fee_kind_id": standard["id"], "valid_from": "2026-01-01"}
+    payer = {"payer_person_id": str(gone.id)}
+
+    refused = env.client.post(path, json={**body, **payer}, headers=env.headers)
+
+    assert refused.status_code == 422 and "gelöscht" in refused.text
+    # Whoever paid before the erasure does not hold up another change of the fee
+    added = env.client.post(path, json=body, headers=env.headers).json()
+    env.db.get_one(RegisterPersonFee, uuid.UUID(added["id"])).payer_person_id = gone.id
+    env.db.commit()
+    changed = env.client.patch(
+        f"{path}/{added['id']}", json={**payer, "remark": "Neu"}, headers=env.headers
+    )
+    assert changed.status_code == 200
+
+
 def test_fees_of_a_person_with_own_amount_exempt_and_family_payer(env: Env) -> None:
     """The amount is the own one, 0 when exempt; a family fee names the payer; bad days are 422."""
     anna = env.person("1", "Anna", "Treu")
@@ -174,6 +207,11 @@ def test_fees_of_a_person_with_own_amount_exempt_and_family_payer(env: Env) -> N
         f"{path}/{added['id']}", json={"amount": "20"}, headers=env.headers
     ).json()
     assert own["amount"] == "20.00" and own["own_amount"] == "20.00"
+    reset = env.client.patch(
+        f"{path}/{added['id']}", json={"amount": None}, headers=env.headers
+    ).json()
+    assert reset["amount"] == "60.00" and reset["own_amount"] is None
+    env.client.patch(f"{path}/{added['id']}", json={"amount": "20"}, headers=env.headers)
     free = env.client.patch(
         f"{path}/{added['id']}", json={"exempt": True}, headers=env.headers
     ).json()
@@ -245,11 +283,11 @@ def test_the_iban_is_stored_encrypted_shown_masked_and_never_logged(
     assert (
         "Bankdaten geändert" in logged
         and IBAN not in logged
-        and "3000" not in logged
+        and "3000" not in without_ids(logged)
         and "Treu" not in logged.replace("Anna", "")
     )
-    cleared = env.client.patch(path, json={"clear_iban": True}, headers=env.headers).json()
-    assert cleared["has_iban"] is False and cleared["iban_hint"] == ""
+    cleared = env.client.patch(path, json={"iban": None}, headers=env.headers).json()
+    assert cleared["has_iban"] is False and cleared["iban_hint"] is None
     assert env.client.delete(path, headers=env.headers).status_code == 204
     assert env.client.delete(path, headers=env.headers).status_code == 404
 
@@ -416,9 +454,7 @@ def test_review_rules_archived_kind_clear_without_key_no_noise_and_long_iban(
     assert too_long.status_code == 422 and "1111" not in too_long.text
 
     settings.data_encryption_key = SecretStr("")
-    cleared = env.client.patch(
-        f"{PEOPLE}/{anna.id}/bank", json={"clear_iban": True}, headers=env.headers
-    )
+    cleared = env.client.patch(f"{PEOPLE}/{anna.id}/bank", json={"iban": None}, headers=env.headers)
     assert cleared.status_code == 200 and cleared.json()["has_iban"] is False
 
 

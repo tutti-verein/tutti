@@ -1,8 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One person of the card index of helpers (#542), only with organisation.helfer: contact data, circle, affiliation,
    note and the projects of the last years with the answer, the shifts promised and, once the shift plan exists
-   (#541), the shifts assigned. Deleting anonymises the requests in old projects; a person nobody asked for the
-   retention years shows the suggestion to delete. Context: row (PersonRow), person, projects (PersonProject), stale,
+   (#541), the shifts assigned. Deleting anonymises the requests in old projects; a person nobody asked or planned in for
+   the retention years shows the suggestion to delete. Context: row (PersonRow), person, projects (PersonProject), stale,
    years, status_labels, base, org_base. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
@@ -26,7 +26,7 @@
 </div>
 
 {% if stale %}
-<p class="alert alert-warning" role="status"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ ngettext("Seit über %(num)s Jahr nicht mehr angefragt.", "Seit über %(num)s Jahren nicht mehr angefragt.", years) }} {{ _("Wird die Person nicht mehr gefragt, lösche sie unten aus der Kartei.") }}</p>
+<p class="alert alert-warning" role="status"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ ngettext("Seit über %(num)s Jahr weder angefragt noch eingeplant.", "Seit über %(num)s Jahren weder angefragt noch eingeplant.", years) }} {{ _("Wird die Person nicht mehr gefragt, lösche sie unten aus der Kartei.") }}</p>
 {% endif %}
 
 <dl class="nw-facts">

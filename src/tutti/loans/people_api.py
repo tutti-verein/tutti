@@ -19,9 +19,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.history.anonymous import api_recipient
 from tutti.loans.api import LoanOut, row_out
@@ -34,7 +36,7 @@ from tutti.loans.people import (
     recipients,
 )
 from tutti.loans.routes import require_some_kind
-from tutti.loans.service import PAGE_SIZE, loan_in_group
+from tutti.loans.service import loan_in_group
 from tutti.loans.statement_routes import anchor_person, statement_response
 from tutti.models import Loan, Membership, RecipientKind
 
@@ -70,7 +72,7 @@ ApiMemberOfPath = Annotated[Membership, Depends(api_member_of_path)]
 ApiAnchorOfPath = Annotated[Loan, Depends(api_anchor_of_path)]
 
 
-class RecipientOut(BaseModel):
+class RecipientOut(ResponseModel):
     """A person loans of the group went to."""
 
     kind: RecipientKind = Field(
@@ -100,14 +102,11 @@ class PersonOut(RecipientOut):
     )
 
 
-class PersonPage(BaseModel):
+class PersonPage(PageOut[PersonOut]):
     """One page of people with open loans, by name."""
 
-    items: list[PersonOut]
-    total: int
 
-
-class PersonLoansOut(BaseModel):
+class PersonLoansOut(ResponseModel):
     """The open loans of one person, in the kinds the user may lend."""
 
     person: RecipientOut
@@ -170,26 +169,29 @@ def person_answer(db: DbSession, ctx: GroupContext, person: Recipient) -> Person
 def list_people(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[str | None, Query(max_length=200, description="Part of the name")] = None,
     overdue: Annotated[bool, Query(description="Only people with an overdue loan")] = False,
-    limit: Annotated[int, Query(ge=1, le=200)] = PAGE_SIZE,
-    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PersonPage:
     """Lists everyone who has open loans of the group, with counts.
 
     :param ctx: Group context of the API request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: Only people whose name contains this text.
     :param overdue: Only people with an overdue loan.
-    :param limit: Rows per page.
-    :param offset: Rows to skip.
     :return: The page and the number of all matching people.
     """
     require_some_kind(ctx)
     rows, total = recipients(
-        db, ctx, q=(q or "").strip() or None, overdue=overdue, limit=limit, offset=offset
+        db,
+        ctx,
+        q=(q or "").strip() or None,
+        overdue=overdue,
+        limit=paging.per_page,
+        offset=paging.offset,
     )
-    return PersonPage(items=[person_out(row) for row in rows], total=total)
+    return PersonPage(**paging.of(rows, total, person_out))
 
 
 @router.get("/members/{membership_id}")

@@ -10,19 +10,27 @@ the comparison on the request list), the rights (``organisation.schichten`` to c
 read names only, another group 404) and the same through the API.
 """
 
-from datetime import date, time, timedelta
+import re
+import uuid
+from collections.abc import Collection
+from datetime import date, datetime, time, timedelta
+from types import ModuleType
 
 import pymupdf
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_user
-from tests.helpers import log_in
+from tests.helpers import count_queries, log_in
+from tests.markup import refused_fields
+from tutti import change_seq
+from tutti.access import GroupContext
 from tutti.config import Settings
+from tutti.date_limits import any_day
 from tutti.models import (
     Group,
     GroupRole,
@@ -31,11 +39,13 @@ from tutti.models import (
     PlanningProject,
     PlanningShift,
     PlanningShiftAssignment,
+    ProjectStatus,
     Role,
     RolePermission,
     ShiftDayKind,
     ShiftRoleKind,
 )
+from tutti.modules.organisation import plan_templates, shifts
 from tutti.modules.organisation.blueprint import Assignment
 from tutti.modules.organisation.helpers import (
     PersonValues,
@@ -65,6 +75,8 @@ from tutti.modules.organisation.shifts import (
     create_role,
     create_shift,
     delete_day,
+    my_duties,
+    overlaps_elsewhere,
     people_duties,
     remove_assignment,
     shift_plan,
@@ -349,6 +361,367 @@ def test_night_shift_overlaps_the_next_morning(
     rows = {row.name: row for row in people_duties(shift_plan(db_session, group, project))}
     # 02:00–04:00 overlaps both "bis Schluss" (until 03:00) and 03:00–05:00
     assert len(rows["Leo Beispiel"].overlaps) == 3
+
+
+def test_a_shift_in_another_open_project_warns(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """Assigning names the double booking of an open project (#1058) and still goes through."""
+    mia = person(db_session, group, "Muster")
+    names = {"Abbau": "planning", "Vorjahr": "done", "Abgesagt": "cancelled"}
+    for name, status in names.items():
+        other = make_project(db_session, group, name, event_starts_on=FEST, status=status)
+        day = create_day(db_session, group, other, DayValues(FEST))
+        area = create_area(db_session, group, other, AreaValues("Zelt"))
+        shift = create_shift(
+            db_session, group, other, ShiftValues(area.id, day.id, time(12), time(16))
+        )
+        add_assignment(db_session, group, shift, AssignmentValues(person_id=mia.id))
+    db_session.commit()
+    shifter = join(db_session, group, "Sina Schicht")
+    only(db_session, group, shifter, "organisation.lesen", "organisation.schichten")
+    log_in(client, shifter.user, settings)
+    path = f"{ORG}/shifts/{plan.morning.id}/assignments"
+
+    page = client.post(path, data={"person_id": str(mia.id)})
+
+    assert "überschneidet sich mit: Zelt 03.07. 12:00–16:00 (Abbau)." in page.text
+    assert "Vorjahr" not in page.text and "Abgesagt" not in page.text
+    in_place = client.post(
+        f"{ORG}/shifts/{plan.evening.id}/assignments",
+        data={"person_id": str(mia.id)},
+        headers={"HX-Request": "true"},
+    )
+    assert "Überschneidung mit" in in_place.text
+    assert "Kasse 10:00–14:00, Zelt 12:00–16:00 (Abbau, " in in_place.text
+    # Without reading the projects nobody assigns, so no name of one gets out
+    only(db_session, group, shifter, "organisation.schichten")
+    assert client.post(path, data={"person_id": str(mia.id)}).status_code == 403
+
+
+def test_a_night_shift_of_another_project_warns_the_next_morning(
+    db_session: Session, group: Group, project: PlanningProject, plan: Plan
+) -> None:
+    """The day before and after count too; placeholders and other people never warn."""
+    mia = person(db_session, group, "Muster")
+    leo = person(db_session, group, "Beispiel", "Leo")
+    other = make_project(db_session, group, "Vorabend", event_starts_on=FEST)
+    area = create_area(db_session, group, other, AreaValues("Bar"))
+    before = create_day(db_session, group, other, DayValues(FEST - timedelta(days=1)))
+    night = create_shift(
+        db_session, group, other, ShiftValues(area.id, before.id, time(20), until_close=True)
+    )
+    early = create_shift(
+        db_session, group, project, ShiftValues(plan.kasse.id, plan.fest.id, time(2), time(6))
+    )
+    later = create_shift(
+        db_session, group, project, ShiftValues(plan.kasse.id, plan.fest.id, time(3), time(6))
+    )
+
+    def put(shift: PlanningShift, values: AssignmentValues) -> list[str | None]:
+        """Assigns and gives the names of the projects of the overlapping shifts.
+
+        :param shift: The shift.
+        :param values: Who is assigned.
+        :return: The names.
+        """
+        added = add_assignment(db_session, group, shift, values)
+        of = db_session.get_one(PlanningProject, shift.project_id)
+        rows = people_duties(shift_plan(db_session, group, of))
+        found = overlaps_elsewhere(db_session, of, rows)
+        return [each.project_name for each in found.get(added.id, [])]
+
+    assert put(night, AssignmentValues(person_id=mia.id)) == []
+    assert put(early, AssignmentValues(person_id=mia.id)) == ["Vorabend"]
+    assert put(later, AssignmentValues(person_id=mia.id)) == []
+    assert put(early, AssignmentValues(person_id=leo.id)) == []
+    assert put(early, AssignmentValues(placeholder="Jugend")) == []
+    # Seen from the other project the shift of the next day counts as well
+    assert put(night, AssignmentValues(person_id=leo.id)) == [project.name]
+
+
+def assign_elsewhere(
+    db: Session,
+    group: Group,
+    name: str,
+    who: PlanningPerson,
+    status: str = "planning",
+    tentative: bool = False,
+) -> PlanningProject:
+    """Puts a person into a shift from 12:00 to 16:00 of a project of their own.
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the project.
+    :param name: Name of the project.
+    :param who: The person.
+    :param status: Status of the project.
+    :param tentative: Whether the person is only pencilled in.
+    :return: The project.
+    """
+    other = make_project(db, group, name, event_starts_on=FEST, status=status)
+    day = create_day(db, group, other, DayValues(FEST))
+    area = create_area(db, group, other, AreaValues("Zelt"))
+    shift = create_shift(db, group, other, ShiftValues(area.id, day.id, time(12), time(16)))
+    add_assignment(db, group, shift, AssignmentValues(person_id=who.id, tentative=tentative))
+    db.commit()
+    return other
+
+
+def test_the_people_view_names_overlaps_with_other_projects(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+) -> None:
+    """Page and API name the shift of the other open project, with its place in time (#1182)."""
+    mia = person(db_session, group, "Muster")
+    leo = person(db_session, group, "Beispiel", "Leo")
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=mia.id))
+    add_assignment(db_session, group, plan.build, AssignmentValues(person_id=mia.id))
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=leo.id))
+    other = assign_elsewhere(db_session, group, "Abbau", mia)
+    assign_elsewhere(db_session, group, "Vorjahr", mia, "done")
+    assign_elsewhere(db_session, group, "Abgesagt", mia, "cancelled")
+    reader = api_member(db_session, group, Role.MEMBER)
+    only(db_session, group, reader, "organisation.lesen")
+    headers = bearer(idp.token())
+    path = f"{API}/projects/{project.id}/shift-plan/people"
+
+    rows = {row["name"]: row for row in client.get(path, headers=headers).json()}
+
+    build, morning = rows["Mia Muster"]["duties"]
+    assert build["overlaps_elsewhere"] == []
+    [found] = morning["overlaps_elsewhere"]
+    assert found.pop("shift_id")
+    assert found == {
+        "project_id": str(other.id),
+        "project_name": "Abbau",
+        "day": FEST.isoformat(),
+        "title": "Zelt",
+        "time_text": "12:00–16:00",
+        "tentative": False,
+    }
+    # The mark for shifts of the same plan keeps its meaning
+    assert morning["overlaps"] is False
+    assert rows["Leo Beispiel"]["duties"][0]["overlaps_elsewhere"] == []
+    filtered = client.get(path, params={"overlaps": True}, headers=headers).json()
+    assert [row["name"] for row in filtered] == ["Mia Muster"]
+
+    log_in(client, reader.user, settings)
+    page = client.get(f"{ORG}/projects/{project.id}/shifts/people?overlaps=1")
+    assert "Mia Muster" in page.text and "Leo Beispiel" not in page.text
+    assert "Überschneidung mit" in page.text and "Zelt, 03.07." in page.text
+    assert f'{ORG}/projects/{other.id}/shifts?day={FEST.isoformat()}">Abbau</a>' in page.text
+    assert "Vorjahr" not in page.text and "Abgesagt" not in page.text
+
+
+def test_an_overlap_with_a_tentative_shift_elsewhere_says_so(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    idp: FakeIdp,
+) -> None:
+    """A shift the person is only pencilled in for is no reason to plan anew (#1260)."""
+    mia = person(db_session, group, "Muster")
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=mia.id))
+    assign_elsewhere(db_session, group, "Abbau", mia)
+    assign_elsewhere(db_session, group, "Probe", mia, tentative=True)
+    reader = api_member(db_session, group, Role.MEMBER)
+    only(db_session, group, reader, "organisation.lesen")
+
+    [row] = client.get(
+        f"{API}/projects/{project.id}/shift-plan/people", headers=bearer(idp.token())
+    ).json()
+
+    found = {
+        each["project_name"]: each["tentative"] for each in row["duties"][0]["overlaps_elsewhere"]
+    }
+    assert found == {"Abbau": False, "Probe": True}
+
+
+def test_the_shifts_elsewhere_are_known_before_assigning(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    idp: FakeIdp,
+) -> None:
+    """The API names the shifts of people who are not in the plan yet, with their span (#1257)."""
+    mia = person(db_session, group, "Muster")
+    leo = person(db_session, group, "Beispiel", "Leo")
+    ida = person(db_session, group, "Frei", "Ida")
+    other = assign_elsewhere(db_session, group, "Abbau", mia)
+    assign_elsewhere(db_session, group, "Vorjahr", mia, "done")
+    assign_elsewhere(db_session, group, "Abgesagt", mia, "cancelled")
+    # Until close with an own start past midnight, and a day far from the plan
+    bar = create_area(db_session, group, other, AreaValues("Bar"))
+    for day in (FEST + timedelta(days=1), FEST + timedelta(days=9)):
+        on = create_day(db_session, group, other, DayValues(day))
+        night = create_shift(
+            db_session, group, other, ShiftValues(bar.id, on.id, time(20), until_close=True)
+        )
+        add_assignment(
+            db_session, group, night, AssignmentValues(person_id=leo.id, starts_at=time(1))
+        )
+    foreign = make_group(db_session, "fremd")
+    namesake = person(db_session, foreign, "Muster")
+    abroad = assign_elsewhere(db_session, foreign, "Fremdes Fest", namesake)
+    reader = api_member(db_session, group, Role.MEMBER)
+    only(db_session, group, reader, "organisation.lesen")
+    headers = bearer(idp.token())
+    path = f"{API}/projects/{project.id}/shift-plan/elsewhere"
+    ids = [str(each) for each in (leo.id, mia.id, ida.id, namesake.id, uuid.uuid4(), mia.id)]
+
+    found = client.get(path, params={"person_ids": ids}, headers=headers)
+
+    assert found.status_code == 200
+    rows = found.json()
+    assert all(row.pop("shift_id") for row in rows)
+    named = {"project_id": str(other.id), "project_name": "Abbau", "tentative": False}
+    assert rows == [
+        {
+            **named,
+            "person_id": str(leo.id),
+            "day": "2027-07-04",
+            "title": "Bar",
+            "time_text": "01:00–Schluss",
+            "starts_on": "2027-07-05",
+            "start_time": "01:00",
+            "ends_on": "2027-07-05",
+            "end_time": "03:00",
+        },
+        {
+            **named,
+            "person_id": str(mia.id),
+            "day": "2027-07-03",
+            "title": "Zelt",
+            "time_text": "12:00–16:00",
+            "starts_on": "2027-07-03",
+            "start_time": "12:00",
+            "ends_on": "2027-07-03",
+            "end_time": "16:00",
+        },
+    ]
+    # A project of another group does not exist here, and nobody asks for the whole card index
+    strange = f"{API}/projects/{abroad.id}/shift-plan/elsewhere"
+    assert client.get(strange, params={"person_ids": ids}, headers=headers).status_code == 404
+    assert client.get(path, headers=headers).status_code == 422
+    many = [str(uuid.uuid4()) for _ in range(101)]
+    assert client.get(path, params={"person_ids": many}, headers=headers).status_code == 422
+
+
+def test_nobody_without_reading_learns_of_another_project(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+) -> None:
+    """Without ``organisation.lesen`` page and API give nothing, not even the name (#1182)."""
+    mia = person(db_session, group, "Muster")
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=mia.id))
+    assign_elsewhere(db_session, group, "Geheimes Fest", mia)
+    shifter = api_member(db_session, group, Role.MEMBER)
+    only(db_session, group, shifter, "organisation.schichten")
+
+    answer = client.get(
+        f"{API}/projects/{project.id}/shift-plan/people", headers=bearer(idp.token())
+    )
+    assert answer.status_code == 403 and "Geheimes Fest" not in answer.text
+    ahead = client.get(
+        f"{API}/projects/{project.id}/shift-plan/elsewhere",
+        params={"person_ids": str(mia.id)},
+        headers=bearer(idp.token()),
+    )
+    assert ahead.status_code == 403 and "Geheimes Fest" not in ahead.text
+    log_in(client, shifter.user, settings)
+    page = client.get(f"{ORG}/projects/{project.id}/shifts/people")
+    assert page.status_code == 403 and "Geheimes Fest" not in page.text
+
+
+def test_overlaps_never_look_into_another_group(
+    db_session: Session, group: Group, project: PlanningProject, plan: Plan
+) -> None:
+    """A person of the same name in another group never counts (#1182)."""
+    mia = person(db_session, group, "Muster")
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=mia.id))
+    foreign = make_group(db_session, "fremd")
+    namesake = person(db_session, foreign, "Muster")
+    assign_elsewhere(db_session, foreign, "Fremdes Fest", namesake)
+
+    assert shifts.plan_people(db_session, group, project).elsewhere == {}
+
+
+def test_more_people_need_no_more_queries(
+    db_session: Session, group: Group, project: PlanningProject, plan: Plan
+) -> None:
+    """The overlaps with other projects come in one query, however many people help (#1182)."""
+
+    def reads() -> int:
+        """Counts the queries of the people view.
+
+        :return: Number of queries.
+        """
+        db_session.expire_all()
+        assert project.id and group.id
+        with count_queries(db_session.get_bind()) as statements:
+            found = shifts.plan_people(db_session, group, project)
+            ahead = shifts.shifts_elsewhere(
+                db_session, project, [row.person_id for row in found.rows if row.person_id]
+            )
+        assert len(found.elsewhere) == len(ahead) == len(found.rows)
+        return len(statements)
+
+    first = person(db_session, group, "Muster")
+    add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=first.id))
+    assign_elsewhere(db_session, group, "Fest 0", first)
+    few = reads()
+    for number in range(1, 6):
+        more = person(db_session, group, f"Muster {number}")
+        add_assignment(db_session, group, plan.morning, AssignmentValues(person_id=more.id))
+        assign_elsewhere(db_session, group, f"Fest {number}", more)
+
+    assert reads() == few
+
+
+@pytest.mark.parametrize("day", [date.min, date.max])
+def test_assigning_at_the_end_of_the_calendar(
+    db_session: Session, group: Group, client: TestClient, settings: Settings, day: date
+) -> None:
+    """A mistyped year from before #1183 has no day before or after it; the warning still works."""
+    mia = person(db_session, group, "Muster")
+    log_in(client, join(db_session, group, "Ella", Role.EDITOR).user, settings)
+    paths = []
+    for name in ("Sommerfest", "Abbau"):
+        with any_day():
+            other = make_project(db_session, group, name, event_starts_on=day)
+            on = create_day(db_session, group, other, DayValues(day))
+        area = create_area(db_session, group, other, AreaValues("Bar"))
+        for values in (
+            ShiftValues(area.id, on.id, time(20), until_close=True),
+            ShiftValues(area.id, on.id, time(21), time(2)),
+        ):
+            shift = create_shift(db_session, group, other, values)
+            paths.append(f"{ORG}/shifts/{shift.id}/assignments")
+    db_session.commit()
+
+    answers = [client.post(path, data={"person_id": str(mia.id)}) for path in paths]
+
+    assert [answer.status_code for answer in answers] == [200] * 4
+    assert "(Sommerfest)" in answers[-1].text
 
 
 def test_own_time_until_close_and_changed_shifts(
@@ -803,6 +1176,19 @@ def test_mine_and_request_comparison(
     # FEST lies ahead of the clock, so the shift counts as coming
     mine = client.get(f"{ORG}/mine")
     assert mine.status_code == 200 and "Kasse" in mine.text and "10:00–14:00" in mine.text
+    assert "Überschneidung" not in mine.text
+
+    second = make_project(db_session, group, "Abbau", event_starts_on=FEST)
+    day = create_day(db_session, group, second, DayValues(FEST))
+    area = create_area(db_session, group, second, AreaValues("Zelt"))
+    for start in (12, 18):
+        shift = create_shift(
+            db_session, group, second, ShiftValues(area.id, day.id, time(start), time(start + 2))
+        )
+        add_assignment(db_session, group, shift, AssignmentValues(person_id=own.id))
+    db_session.commit()
+    # Kasse 10–14 and Zelt 12–14 overlap across the projects (#1058), Zelt 18–20 does not
+    assert client.get(f"{ORG}/mine").text.count("Überschneidung") == 2
 
     editor = join(db_session, group, "Ella Orga", Role.EDITOR)
     log_in(client, editor.user, settings)
@@ -845,7 +1231,7 @@ def test_api_plan_and_changes(
         json={
             "day_id": day.json()["id"],
             "area_id": area.json()["id"],
-            "starts_at": "09:00",
+            "start_time": "09:00",
             "until_close": True,
             "needed": 2,
         },
@@ -867,7 +1253,7 @@ def test_api_plan_and_changes(
     assert stale.status_code == 409
     bad = client.post(
         f"{API}/projects/{project.id}/shift-plan/shifts",
-        json={"day_id": day.json()["id"], "area_id": area.json()["id"], "starts_at": "09:10"},
+        json={"day_id": day.json()["id"], "area_id": area.json()["id"], "start_time": "09:10"},
         headers=headers,
     )
     assert bad.status_code == 422
@@ -915,6 +1301,181 @@ def test_api_plan_and_changes(
         client.delete(f"{API}/shift-areas/{area.json()['id']}", headers=headers).status_code == 204
     )
     assert client.delete(f"{API}/shift-days/{day.json()['id']}", headers=headers).status_code == 204
+
+
+@pytest.fixture
+def gone(
+    db_session: Session, group: Group, plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> PlanningShiftAssignment:
+    """Fills a place whose shift somebody else deletes just before the next request locks it.
+
+    :param db_session: Database session.
+    :param group: The group.
+    :param plan: The small plan.
+    :param monkeypatch: Slips the deletion in where the service takes the lock.
+    :return: The place, in the shift ``plan.morning``.
+    """
+    place = add_assignment(
+        db_session, group, plan.morning, AssignmentValues(placeholder="Nachbarverein")
+    )
+    db_session.commit()
+    shift_id = plan.morning.id
+
+    def deleted_first(db: Session, group_ids: list) -> None:
+        """Deletes the shift as another connection would, past the objects of this session.
+
+        :param db: Session of the request.
+        :param group_ids: The groups to lock.
+        """
+        db.connection().execute(delete(PlanningShift).where(PlanningShift.id == shift_id))
+
+    monkeypatch.setattr(shifts, "lock_groups", deleted_first)
+    return place
+
+
+@pytest.mark.parametrize("what", ["change", "delete", "fill", "change place", "free place"])
+def test_pages_answer_404_for_a_shift_deleted_meanwhile(
+    db_session: Session,
+    group: Group,
+    plan: Plan,
+    gone: PlanningShiftAssignment,
+    client: TestClient,
+    settings: Settings,
+    what: str,
+) -> None:
+    """The shift is there when the page loads it and gone when it is locked (#1057)."""
+    log_in(client, join(db_session, group, "Ella", Role.EDITOR).user, settings)
+    shift = f"{ORG}/shifts/{plan.morning.id}"
+    place = f"{ORG}/shift-assignments/{gone.id}"
+    times = {"starts_at": "10:00", "ends_at": "14:00"}
+    ids = {"area_id": str(plan.kasse.id), "day_id": str(plan.fest.id)}
+    path, data = {
+        "change": (shift, {**ids, **times}),
+        "delete": (f"{shift}/delete", {}),
+        "fill": (f"{shift}/assignments", {"placeholder": "Jugend"}),
+        "change place": (place, {"placeholder": "Nachbarverein", "places": "2"}),
+        "free place": (f"{place}/delete", {}),
+    }[what]
+
+    assert client.post(path, data=data).status_code == 404
+
+
+@pytest.mark.parametrize("what", ["change", "delete", "fill", "change place", "free place"])
+def test_api_answers_404_for_a_shift_deleted_meanwhile(
+    db_session: Session,
+    group: Group,
+    plan: Plan,
+    gone: PlanningShiftAssignment,
+    client: TestClient,
+    idp: FakeIdp,
+    what: str,
+) -> None:
+    """The same through the API (#1057)."""
+    api_member(db_session, group, Role.EDITOR)
+    shift = f"{API}/shifts/{plan.morning.id}"
+    place = f"{API}/shift-assignments/{gone.id}"
+    method, path, body = {
+        "change": ("PATCH", shift, {"needed": 3}),
+        "delete": ("DELETE", shift, None),
+        "fill": ("POST", f"{shift}/assignments", {"placeholder": "Jugend"}),
+        "change place": ("PATCH", place, {"places": 2}),
+        "free place": ("DELETE", place, None),
+    }[what]
+
+    answer = client.request(method, path, json=body, headers=bearer(idp.token()))
+
+    assert answer.status_code == 404
+
+
+def delete_first(
+    monkeypatch: pytest.MonkeyPatch, table: type, row_id: uuid.UUID, *modules: ModuleType
+) -> None:
+    """Lets somebody else delete a row just before the next request gets the lock of the group.
+
+    :param monkeypatch: Slips the deletion in where the lock is taken.
+    :param table: Table of the row.
+    :param row_id: Id of the row.
+    :param modules: Modules that lock the group themselves; every flush does it anyway.
+    """
+
+    def deleted(db: Session, group_ids: Collection[uuid.UUID]) -> None:
+        """Deletes the row as another connection would, past the objects of this session.
+
+        :param db: Session of the request.
+        :param group_ids: The groups to lock.
+        """
+        with db.no_autoflush:
+            db.connection().execute(delete(table).where(table.id == row_id))
+
+    for module in (change_seq, *modules):
+        monkeypatch.setattr(module, "lock_groups", deleted)
+
+
+@pytest.mark.parametrize("api", [False, True], ids=["web", "api"])
+@pytest.mark.parametrize("what", ["day", "area"])
+def test_a_day_or_area_deleted_meanwhile_is_not_found(
+    db_session: Session,
+    group: Group,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    api: bool,
+) -> None:
+    """The day or area is there when the request loads it and gone when it is written (#1181)."""
+    row = plan.fest if what == "day" else plan.kasse
+    path = f"shift-{what}s/{row.id}"
+    new = {"day": FEST.isoformat(), "title": "Aufbau"} if what == "day" else {"name": "Kaffee"}
+    if api:
+        api_member(db_session, group, Role.EDITOR)
+    else:
+        log_in(client, join(db_session, group, "Ella", Role.EDITOR).user, settings)
+    delete_first(monkeypatch, type(row), row.id, shifts)
+
+    if api:
+        answer = client.patch(f"{API}/{path}", json=new, headers=bearer(idp.token()))
+    else:
+        answer = client.post(f"{ORG}/{path}", data=new)
+
+    assert answer.status_code == 404
+
+
+@pytest.mark.parametrize("what", ["shift-days", "shift-areas", "notes", "shift"])
+@pytest.mark.parametrize("api", [False, True], ids=["web", "api"])
+def test_a_project_deleted_meanwhile_is_not_found(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    api: bool,
+) -> None:
+    """Somebody deletes the project while something is added to it or it is moved (#1181)."""
+    new = {
+        "shift-days": {"day": FEST.isoformat()},
+        "shift-areas": {"name": "Kaffee"},
+        "notes": {"title": "Zelt"},
+        "shift": {"anchor": (FEST + timedelta(days=7)).isoformat()},
+    }[what]
+    path = f"projects/{project.id}/{what}"
+    if api:
+        api_member(db_session, group, Role.EDITOR)
+    else:
+        log_in(client, join(db_session, group, "Ella", Role.EDITOR).user, settings)
+    delete_first(monkeypatch, PlanningProject, project.id, shifts, plan_templates)
+
+    if api:
+        answer = client.post(f"{API}/{path}", json=new, headers=bearer(idp.token()))
+        assert answer.json()["detail"]["code"] == "not_found"
+    else:
+        answer = client.post(f"{ORG}/{path}", data=new)
+
+    assert answer.status_code == 404
 
 
 def test_api_rights(
@@ -983,6 +1544,32 @@ def test_assigning_opens_a_modal_that_loads_its_form(
     assert "hx-post" not in page and 'action="' in page and "Mia Muster" in page
 
 
+def test_a_refused_assignment_names_its_field(
+    db_session: Session, group: Group, plan: Plan, client: TestClient, settings: Settings
+) -> None:
+    """The message stands at the field, the rest of the form stays as entered (#1264)."""
+    editor = join(db_session, group, "Ella Orga", Role.EDITOR)
+    log_in(client, editor.user, settings)
+    path = f"{ORG}/shifts/{plan.morning.id}/assignments"
+    sent = {"version": str(plan.morning.version), "starts_at": "09:15", "tentative": "true"}
+
+    nobody = client.post(path, data=sent, headers={"HX-Request": "true"}).text
+    places = client.post(
+        path, data={**sent, "placeholder": "Jugend", "places": "0"}, headers={"HX-Request": "true"}
+    ).text
+    page = client.post(path, data=sent)
+
+    message = "Bitte eine Person oder einen Platzhalter wählen."
+    assert refused_fields(nobody) == {"person_id": message}
+    assert 'name="starts_at" value="09:15"' in nobody
+    assert re.search(r'name="tentative" value="true" checked', nobody)
+    assert list(refused_fields(places)) == ["places"]
+    assert 'value="Jugend"' in places
+    # Without htmx the page of the cell comes back the same way
+    assert page.status_code == 422 and refused_fields(page.text) == {"person_id": message}
+    assert 'name="starts_at" value="09:15"' in page.text
+
+
 def test_stale_version_in_the_modal_shows_note_and_fresh_cell(
     db_session: Session,
     group: Group,
@@ -1004,3 +1591,106 @@ def test_stale_version_in_the_modal_shows_note_and_fresh_cell(
 
     assert f'id="shift-edit-{plan.morning.id}"' in stale and "inzwischen" in stale
     assert f'id="shift-{plan.morning.id}"' in stale and 'hx-swap-oob="true"' in stale
+
+
+def test_a_refused_place_keeps_what_was_typed(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """The fresh form of the shift holds the typed values, saving again fills the place."""
+    log_in(client, join(db_session, group, "Ella Orga", Role.EDITOR).user, settings)
+    mia = person(db_session, group, "Muster")
+    url = f"{ORG}/shifts/{plan.morning.id}/assignments"
+    typed = {"placeholder": "Brassband Musterhausen", "places": "3", "tentative": "true"}
+    typed |= {"starts_at": "10:15", "ends_at": "11:45", "person_id": str(mia.id)}
+
+    page = client.post(
+        url, data=typed | {"version": "99"}, headers={"HX-Request": "true"}
+    ).text.split('class="nw-shift-add"')[1]
+
+    for name in ("placeholder", "places", "starts_at", "ends_at"):
+        assert re.search(rf'name="{name}"[^>]* value="{typed[name]}"', page), name
+    assert re.search(r'name="tentative"[^>]* checked', page)
+    assert f'<option value="{mia.id}" selected>' in page
+    version = re.search(r'name="version" value="(\d+)"', page)
+    assert version is not None
+    del typed["person_id"]
+    done = client.post(url, data=typed | {"version": version[1]}, headers={"HX-Request": "true"})
+    assert "Brassband Musterhausen" in done.text and 'value="10:15"' in done.text
+    # The same without htmx: the note, what was typed and the version of now
+    outdated = client.post(url, data=typed | {"version": "99"})
+    assert outdated.status_code == 422 and "inzwischen" in outdated.text
+    assert 'value="Brassband Musterhausen"' in outdated.text and 'value="99"' not in outdated.text
+    # Once it is saved the form is empty again
+    assert 'value="Brassband' not in done.text.split('class="nw-shift-add"')[1]
+
+
+def test_an_outdated_shift_form_says_what_saving_does(
+    db_session: Session,
+    group: Group,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """The typed values stay with a way to the stored ones, saving again replaces those."""
+    log_in(client, join(db_session, group, "Ella Orga", Role.EDITOR).user, settings)
+    url = f"{ORG}/shifts/{plan.morning.id}"
+    fields = re.compile(r'name="version" value="(\d+)"')
+    old = fields.search(client.get(f"{url}/edit").text)
+    assert old is not None
+    form = {"area_id": str(plan.kasse.id), "day_id": str(plan.morning.day_id)}
+    form |= {"starts_at": "10:00", "ends_at": "12:00", "needed": "2", "version": old[1]}
+    client.post(url, data=form | {"label": "Fremd"})
+
+    page = client.post(url, data=form | {"label": "Eigen"}).text
+    assert "Deine Eingaben stehen noch da" in page and 'value="Eigen"' in page
+    assert page.count("Deine Eingaben stehen noch da") == 1
+    assert f'href="{url}/edit"' in page and "ist neu geladen" not in page
+    new = fields.search(page)
+    assert new is not None and new[1] != old[1]
+    client.post(url, data=form | {"label": "Eigen", "version": new[1]})
+    db_session.expire_all()
+    assert plan.morning.label == "Eigen"
+
+
+def test_a_night_shift_stays_until_it_ends(
+    db_session: Session, group: Group, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It shows after midnight, the calendar looks a month back, also at finished events (#1054)."""
+    fest = date(2027, 7, 3)
+    member = add_member(db_session, group, make_user(db_session, "Mia"), Role.EDITOR)
+    project = make_project(db_session, group, "Fest", event_starts_on=fest)
+    day = create_day(db_session, group, project, DayValues(fest))
+    area = create_area(db_session, group, project, AreaValues("Bar"))
+    helper = create_person(db_session, group, PersonValues(last_name="Muster"))
+    helper.membership_id = member.id
+    for start, end in ((time(18), time(21)), (time(22), time(4)), (time(21), None)):
+        shift = create_shift(
+            db_session, group, project, ShiftValues(area.id, day.id, start, end, end is None)
+        )
+        add_assignment(db_session, group, shift, AssignmentValues(helper.id))
+    ctx = GroupContext(group, member.user, member, frozenset())
+
+    def seen(moment: datetime, back: timedelta = timedelta(0)) -> list[str]:
+        """Lists the start hours the member sees at a moment.
+
+        :param moment: Local time.
+        :param back: How far to look back.
+        :return: Hours of the shifts.
+        """
+        monkeypatch.setattr(shifts, "now", lambda: moment.astimezone())
+        monkeypatch.setattr(shifts, "today", moment.date)
+        return [entry.duty.time_text[:2] for entry in my_duties(db_session, ctx, back)]
+
+    assert seen(datetime(2027, 7, 3, 23)) == ["18", "21", "22"]
+    assert seen(datetime(2027, 7, 4, 0, 30)) == ["21", "22"]
+    assert "22" not in seen(datetime(2027, 7, 4, 4))
+    assert seen(datetime(2027, 7, 4, 12)) == []
+    project.status, project.closed_on = ProjectStatus.DONE, fest
+    month = timedelta(days=31)
+    assert seen(datetime(2027, 7, 20), month) == ["18", "21", "22"]
+    assert seen(datetime(2027, 8, 4), month) == []

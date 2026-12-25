@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from tutti.db import DbSession
@@ -23,7 +23,7 @@ from tutti.i18n import _, ngettext
 from tutti.models import CommitteeRubric
 from tutti.modules.ausschuss.access import CommitteeTemplatesAccess
 from tutti.modules.ausschuss.common import CommitteeError
-from tutti.modules.ausschuss.history import RUBRIC_KIND
+from tutti.modules.ausschuss.history import RUBRIC_KIND, rubric_history_kind
 from tutti.modules.ausschuss.loading import rubric_in_group
 from tutti.modules.ausschuss.responsibles import rubric_responsibles_of, set_rubric_responsibles
 from tutti.modules.ausschuss.rubrics import (
@@ -295,7 +295,7 @@ def rubric_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a rubric, newest first.
 
     :param request: Current request.
@@ -311,9 +311,10 @@ def rubric_history(
         request,
         db,
         ctx,
-        history_kind_for(ctx, RUBRIC_KIND),
+        rubric_history_kind(db, ctx),
         rubric.id,
         url=f"{rubrics_page(ctx)}/{rubric.id}/history",
+        page_url=f"{rubrics_page(ctx)}?history={rubric.id}",
         event=event,
         page=page,
         per_page=per_page,

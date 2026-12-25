@@ -232,8 +232,8 @@ msgstr "Leave empty to keep the deceased for the club chronicle."
 msgid "Name, Nummer, Ehrungen und Zeiträume als Chronik behalten"
 msgstr "Keep name, number, honours and periods as a chronicle"
 
-msgid "Ohne Haken wird die ganze Person gelöscht, sofern kein anderes Modul auf sie verweist."
-msgstr "Without the tick the whole person is deleted, unless another module refers to them."
+msgid "Ohne Haken wird die ganze Person gelöscht."
+msgstr "Without the tick the whole person is deleted."
 
 msgid "Nr. %(num)s"
 msgstr "No. %(num)s"
@@ -246,6 +246,24 @@ msgstr "Erase data"
 
 msgid "Zurzeit ist bei keiner Person die Aufbewahrungsfrist abgelaufen."
 msgstr "No retention period is over at the moment."
+
+msgid "Tag des Austritts oder Todes unbekannt"
+msgstr "Date of leaving or death unknown"
+
+msgid "Ohne diesen Tag läuft keine Frist, und die Daten bleiben dauerhaft gespeichert."
+msgstr "Without this date no period runs, and the data stay for good."
+
+msgid "Trage den Tag auf dem Stammblatt nach, notfalls einen geschätzten."
+msgstr "Enter the date on the master sheet, an estimated one if need be."
+
+msgid "Den Tag kann auf dem Stammblatt nachtragen, wer Mitglieder bearbeiten darf, notfalls einen geschätzten."
+msgstr "Whoever may edit members can enter the date on the master sheet, an estimated one if need be."
+
+msgid "Danach läuft die Frist, und sobald sie abgelaufen ist, erscheint die Person oben zum Löschen."
+msgstr "Then the period runs, and once it is over the person appears above for erasure."
+
+msgid "Stammblatt von %(name)s"
+msgstr "Master sheet of %(name)s"
 
 msgid "Daten von %(name)s löschen?"
 msgstr "Erase the data of %(name)s?"
@@ -330,6 +348,12 @@ msgstr "First direct debit"
 
 msgid "Letzte Lastschrift"
 msgstr "Last direct debit"
+
+msgid "Letztes Mandat, Referenz"
+msgstr "Last mandate, reference"
+
+msgid "Letztes Mandat vom"
+msgstr "Last mandate of"
 
 msgid "Empfang bestätigt am"
 msgstr "Receipt confirmed on"
@@ -443,3 +467,6 @@ msgstr "SEPA mandate expires"
 
 msgid "Ø Alter"
 msgstr "Ø age"
+
+msgid "Das Jahr muss zwischen {first} und {last} liegen."
+msgstr "The year must be between {first} and {last}."

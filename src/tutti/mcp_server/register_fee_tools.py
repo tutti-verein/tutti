@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tools of the MCP server for fees and bank data of the member records (#719).
 
-The fee kinds and the creditor ID of the club (read for every reader of the group, change with
-``mitglieder.einrichten``), the fees of a person and the bank data of a person (both only with
-``mitglieder.beitraege``). The IBAN is never returned and the assistant cannot set it: it would pass
-through the model, so it is typed on the sheet of the person. Everything else of the bank data
-(payment method, holder, mandate days) can be read and changed. People and kinds are named by UUID
-or by name as the lists show them. Every tool goes through the API of the group (``call`` of
-``tools.py``), so the rights of the member apply, and every writing tool answers a plan unless the
-assistant passes ``dry_run=false``.
+The fee kinds and the creditor ID of the club (read with ``mitglieder.beitraege`` or
+``mitglieder.einrichten``, change with ``mitglieder.einrichten``), the fees of a person and the bank
+data of a person (both only with ``mitglieder.beitraege``). The IBAN is never returned and the
+assistant cannot set it: it would pass through the model, so it is typed on the sheet of the person.
+Everything else of the bank data (payment method, holder, mandate days) can be read and changed;
+removing the bank data is locked for the assistant and has no tool (#1078). People and kinds are
+named by UUID or by name as the lists show them. Every tool goes through the API of the group
+(``call`` of ``tools.py``), so the rights of the member apply, and every writing tool answers a plan
+unless the assistant passes ``dry_run=false``.
 
 As in ``tools.py`` the docstring of each tool is its description for the assistant and has no
 ``:param`` lines; the parameters are described in the ``Field`` of each argument.
@@ -16,6 +17,7 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 
 import uuid
 from datetime import date
+from functools import partial
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -24,10 +26,10 @@ from pydantic import Field
 from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.register_common import PEOPLE, find_person_id
 
 BASE = "/register"
 KINDS = f"{BASE}/fee-kinds"
-PEOPLE = f"{BASE}/people"
 PersonArg = Annotated[str, Field(description="UUID, member number or name")]
 KindArg = Annotated[str, Field(description="UUID of the fee kind or its name")]
 Amount = Annotated[str, Field(pattern=r"^\d{1,5}(\.\d{1,2})?$", description="Euros, e.g. 30.00")]
@@ -43,29 +45,7 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
     :param call: Sends one request to the API of a group as the member of the tool call.
     """
 
-    async def person_id(ctx: Context, group: str | None, wanted: str) -> str:
-        """Finds a person by UUID, member number or name through the people list.
-
-        :param ctx: Context of the tool call.
-        :param group: Slug or ``None``.
-        :param wanted: UUID, exact member number or exact name.
-        :return: The id of the person.
-        :raises ToolError: 404 for nobody, 409 for several.
-        """
-        text = wanted.strip()
-        if is_uuid(text):
-            return str(uuid.UUID(text))
-        page = await call(ctx, group, "GET", PEOPLE, {"q": text, "per_page": 10})
-        found = [
-            r
-            for r in page["people"]
-            if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
-        ]
-        if not found:
-            raise not_found(f"Die Person „{wanted}“")
-        if len(found) > 1:
-            raise refuse(409, f"„{wanted}“ passt auf mehrere Personen, gib die UUID an.")
-        return found[0]["id"]
+    person_id = partial(find_person_id, call)
 
     async def kind_row(ctx: Context, group: str | None, wanted: str) -> dict[str, Any]:
         """Finds a fee kind of the club by UUID or name.
@@ -112,8 +92,9 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
 
     @server.tool(annotations=READ)
     async def list_register_fee_kinds(ctx: Context, group: GroupArg = None) -> Any:
-        """List the fee kinds of the club (needs mitglieder.lesen): name, amount, rhythm, due
-        day, suggestion by age or status, whether it is a family fee, archived or not."""
+        """List the fee kinds of the club (needs mitglieder.beitraege or mitglieder.einrichten):
+        name, amount, rhythm, due day, suggestion by age or status, whether it is a family fee,
+        archived or not."""
         rows = await call(ctx, group, "GET", KINDS)
         return {"count": len(rows), "fee_kinds": rows}
 
@@ -192,23 +173,32 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
 
     @server.tool(annotations=READ)
     async def get_register_fee_settings(ctx: Context, group: GroupArg = None) -> Any:
-        """Read the creditor ID of the club for direct debits and whether the data encryption key is
-        set on the server (needs mitglieder.beitraege or mitglieder.einrichten)."""
+        """Read what the club needs for direct debits (needs mitglieder.beitraege or
+        mitglieder.einrichten): creditor ID, holder of the account, whether its IBAN is there (only
+        the masked hint) and whether the data encryption key is set on the server."""
         return await call(ctx, group, "GET", f"{BASE}/fee-settings")
 
     @server.tool(annotations=WRITE)
     async def update_register_fee_settings(
         ctx: Context,
         creditor_id: Annotated[
-            str,
+            str | None,
             Field(max_length=40, description="Creditor ID like DE98ZZZ09999999999, empty removes"),
-        ],
+        ] = None,
+        account_holder: Annotated[
+            str | None,
+            Field(max_length=100, description="Holder of the club's account, empty removes"),
+        ] = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Set the creditor ID of the club (needs mitglieder.einrichten). With dry_run=true
-        (default) it only says what would be set."""
-        body = {"creditor_id": creditor_id}
+        """Set the creditor ID of the club or the holder of its account (needs
+        mitglieder.einrichten); what you leave out stays. The IBAN is typed in Tutti. With
+        dry_run=true (default) it only says what would be set."""
+        wanted = {"creditor_id": creditor_id, "account_holder": account_holder}
+        body = {name: value for name, value in wanted.items() if value is not None}
+        if not body:
+            raise refuse(422, "Es ist nichts zu ändern.")
         if dry_run:
             return plan(would_set=body)
         return done(settings=await call(ctx, group, "PATCH", f"{BASE}/fee-settings", body=body))
@@ -349,16 +339,3 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             return plan(person_id=pid, would_change=body)
         return done(bank=await call(ctx, group, "PATCH", f"{PEOPLE}/{pid}/bank", body=body))
-
-    @server.tool(annotations=DELETE)
-    async def delete_register_person_bank(
-        ctx: Context, person: PersonArg, group: GroupArg = None, dry_run: DryRunArg = True
-    ) -> dict[str, Any]:
-        """Remove all bank data of a person including the stored IBAN (needs
-        mitglieder.beitraege). With dry_run=true (default) it only shows what is stored."""
-        pid = await person_id(ctx, group, person)
-        found = await call(ctx, group, "GET", f"{PEOPLE}/{pid}/bank")
-        if dry_run:
-            return plan(person_id=pid, would_delete=found)
-        await call(ctx, group, "DELETE", f"{PEOPLE}/{pid}/bank")
-        return done(deleted=found)

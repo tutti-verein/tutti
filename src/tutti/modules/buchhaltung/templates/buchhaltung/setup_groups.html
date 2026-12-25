@@ -1,0 +1,64 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Groups of ledger accounts for budget and reports (#701; groups_page in budget_setup_routes.py). Receives ``sections``:
+   side and its groups with their use. One dialog serves every row (dialog-fill.js), the arrows move a group by one. #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog, options with context %}
+{% block admin_title %}{{ _("Kontengruppen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% macro move(group, place, icon, label, off) %}
+<form method="post" action="{{ base }}/ledger-groups/{{ group.id }}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="position" value="{{ place }}">
+  <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ label }}" title="{{ label }}"{% if off %} disabled{% endif %}><i class="bi bi-{{ icon }}" aria-hidden="true"></i></button>
+</form>
+{% endmacro %}
+{% block admin_content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/ledger-accounts">{{ _("Kontenplan") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Kontengruppen") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kontengruppen") }}</h1>
+    <p>{{ _("Eine Kontengruppe fasst Sachkonten zusammen. Im Budget lässt sich für sie ein gemeinsamer Betrag planen, und der Bericht zeigt sie in dieser Reihenfolge.") }}</p>
+  </div>
+  {% if can_edit %}<div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#group-modal" data-action="{{ base }}/ledger-groups" data-heading="{{ _("Kontengruppe anlegen") }}" data-parts="new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kontengruppe anlegen") }}</button></div>{% endif %}
+</div>
+{% for side, rows in sections %}
+<section class="nw-section" aria-labelledby="groups-{{ side.value }}">
+  <h2 id="groups-{{ side.value }}">{{ labels.SIDES[side] }}</h2>
+  <ul class="nw-list">
+    {% for row in rows %}
+    {% set item = row.group %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <span class="nw-inline-strong">{{ item.name }}</span>
+        <small class="d-block nw-muted">{{ ngettext("%(num)s Konto", "%(num)s Konten", row.ledgers) }}{% if row.budget_lines %} · {{ ngettext("%(num)s Planwert", "%(num)s Planwerte", row.budget_lines) }}{% endif %}</small>
+      </div>
+      {% if can_edit %}
+      <div class="nw-setup-row-actions">
+        {{ move(item, loop.index - 1, "arrow-up", _("%(name)s nach oben", name=item.name), loop.first) }}
+        {{ move(item, loop.index + 1, "arrow-down", _("%(name)s nach unten", name=item.name), loop.last) }}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#group-modal" data-action="{{ base }}/ledger-groups/{{ item.id }}" data-heading="{{ _("Kontengruppe umbenennen") }}" data-values="{{ {'name': item.name}|tojson|forceescape }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        {% if not row.budget_lines %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#group-delete-modal" data-action="{{ base }}/ledger-groups/{{ item.id }}/delete" data-texts="{{ {'name': item.name}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% else %}
+    <li class="nw-row"><span class="nw-muted">{{ _("Noch keine.") }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if can_edit %}
+{% call dialog("group-modal", _("Kontengruppe anlegen"), _("Speichern"), fill=true) %}
+<label class="form-label" for="group-name">{{ _("Name") }}</label>
+<input class="form-control" id="group-name" name="name" maxlength="100" autocomplete="off" required autofocus>
+<div data-part="new" hidden>
+  <label class="form-label mt-3" for="group-direction">{{ _("Für") }}</label>
+  <select class="form-select" id="group-direction" name="direction" aria-describedby="group-direction-help" disabled>{{ options(labels.SIDES) }}</select>
+  <div class="form-text" id="group-direction-help">{{ _("Lässt sich später nicht ändern.") }}</div>
+</div>
+{% endcall %}
+{% call dialog("group-delete-modal", _("Kontengruppe löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diese Kontengruppe wirklich löschen? Ihre Konten bleiben, dann ohne Gruppe.") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% endif %}
+{% endblock %}

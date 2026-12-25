@@ -29,6 +29,7 @@ from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import read_optional_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.history.service import add_correction, history_kind_for
 from tutti.history.views import render_history
@@ -41,6 +42,7 @@ from tutti.models import (
     ProjectStatus,
 )
 from tutti.modules.organisation.access import (
+    CASH,
     HELPERS,
     OWN,
     SHIFTS,
@@ -49,14 +51,17 @@ from tutti.modules.organisation.access import (
     OrganisationWriteAccess,
 )
 from tutti.modules.organisation.bring import bring_summary
+from tutti.modules.organisation.cash import registers_of
 from tutti.modules.organisation.checklists import checklists
 from tutti.modules.organisation.checklists import progress_of as checklist_progress
 from tutti.modules.organisation.committee_links import committee_places
 from tutti.modules.organisation.contacts import contacts, may_see_details, project_links
 from tutti.modules.organisation.documents import KIND_LABELS, documents, task_titles
+from tutti.modules.organisation.drink_copies import articles_of
 from tutti.modules.organisation.feedback import count_feedback, may_evaluate
 from tutti.modules.organisation.gantt import gantt, legend
 from tutti.modules.organisation.helpers import request_figures
+from tutti.modules.organisation.history import project_history_kind
 from tutti.modules.organisation.milestones import MILESTONE_STATE_LABELS, project_milestones
 from tutti.modules.organisation.mine import MINE_PATH, my_open_tasks
 from tutti.modules.organisation.module_links import (
@@ -67,6 +72,7 @@ from tutti.modules.organisation.module_links import (
 )
 from tutti.modules.organisation.notes import notes, review_of
 from tutti.modules.organisation.plan_templates import template_in_group
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import (
     CLOSED_STATUSES,
     MAX_NOTE,
@@ -95,6 +101,7 @@ from tutti.modules.organisation.service import (
 from tutti.modules.organisation.shifts import DAY_KIND_LABELS, shift_summary
 from tutti.modules.organisation.tasks import task_board, task_filter
 from tutti.modules.organisation.timeline import TimelineRow, overview
+from tutti.project_links.service import budget_access, project_costs
 from tutti.stats.overview import overview_charts, overview_figures
 from tutti.templating import templates
 
@@ -106,8 +113,10 @@ START_PAGE_PROJECTS = 5
 START_PAGE_TASKS = 5
 
 
-class ProjectForm(BaseModel):
+class ProjectForm(SeenForm):
     """Fields of the form of a project, as text; ``to_values`` checks and converts them."""
+
+    QUICK = ("status", "closed_on")
 
     name: str = ""
     kind: str = ProjectKind.EVENT.value
@@ -138,13 +147,7 @@ def _day(value: str, field: str) -> date | None:
     :return: The day, ``None`` for an empty input.
     :raises PlanningError: for a text that is no day.
     """
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise PlanningError(_("Bitte ein gültiges Datum eingeben."), field) from None
+    return read_optional_day(value, PlanningError(_("Bitte ein gültiges Datum eingeben."), field))
 
 
 def _choice[T: (ProjectKind, ProjectStatus)](kind: type[T], value: str, field: str) -> T:
@@ -542,6 +545,14 @@ def show_project(
             # Where the committee dealt with the project (#772); None while the committee is off or
             # not readable for the member, the section is left out then
             "committee_places": committee_places(db, ctx, project),
+            # Cash registers (#698): all with organisation.kasse, else those the member works at
+            "cash_registers": registers_of(db, ctx, project),
+            "can_cash": ctx.can(CASH),
+            # Articles of the drinks (#1005), shown with the same right
+            "drink_articles": len(articles_of(db, project)) if ctx.can(CASH) else 0,
+            # Whether the project is a cost center (#693); None while no group keeps the books
+            "costs": _cost_center(db, ctx, project),
+            **_budget(db, ctx, project),
             "milestone_state_labels": {
                 key.value: label for key, label in MILESTONE_STATE_LABELS.items()
             },
@@ -552,6 +563,36 @@ def show_project(
             **row_context(ctx),
         },
     )
+
+
+def _cost_center(
+    db: DbSession, ctx: GroupAccess, project: PlanningProject
+) -> dict[str, str | None] | None:
+    """Reads whether the project is a cost center of the bookkeeping (#693).
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param project: The project.
+    :return: ``code`` of the cost center, ``None`` in it without one; ``None`` instead of the whole
+        while no group of the club has the bookkeeping on.
+    """
+    costs = project_costs(db, ctx.group)
+    return {"code": costs.code(db, project)} if costs is not None else None
+
+
+def _budget(db: DbSession, ctx: GroupAccess, project: PlanningProject) -> dict[str, object]:
+    """Reads what the project was planned to cost and what it costs (#701).
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param project: The project.
+    :return: ``budget`` with the sums and ``budget_url`` with the page to plan them; ``None`` as
+        the budget while the member may not see it or the project is no cost center.
+    """
+    access = budget_access(db, ctx)
+    if access is None:
+        return {"budget": None, "budget_url": ""}
+    return {"budget": access.costs.budget(db, project), "budget_url": access.plan_url}
 
 
 def _origin(db: DbSession, ctx: GroupAccess, project: PlanningProject) -> PlanningProject | None:
@@ -600,7 +641,7 @@ def edit_project(
     :param project: Project from the path.
     :return: The page.
     """
-    return render_form(request, ctx, db, form_of(project), project)
+    return render_form(request, ctx, db, form_of(project).stamped(), project)
 
 
 @router.post("/projects/{project_id}", response_model=None)
@@ -621,6 +662,7 @@ def update_project_route(
     :return: Redirect to the project page, or the form with the error at its field.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: form_of(project))
         update_project(db, ctx.group, project, to_values(form))
     except PlanningError as error:
         db.rollback()
@@ -660,7 +702,7 @@ def project_status_route(
         )
     except PlanningError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(project_path(ctx, project))
     db.commit()
     flash(request, _("Status: {status}.").format(status=PROJECT_STATUS_LABELS[project.status]))
@@ -681,10 +723,17 @@ def delete_project_route(
     :param ctx: Group context with ``organisation.schreiben``.
     :param db: Database session of the request.
     :param project: Project from the path.
-    :return: Redirect to the list.
+    :return: Redirect to the list, back to the project when it has cash registers and the member
+        may not delete them (#698).
     """
     name = project.name
-    delete_project(db, project, file_store(request.app.state.settings))
+    store = file_store(request.app.state.settings)
+    try:
+        delete_project(db, project, store, with_cash=ctx.can(CASH))
+    except PermissionError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(project_path(ctx, project))
     db.commit()
     flash(request, _("Projekt „{name}“ gelöscht.").format(name=name))
     return redirect_to(f"/g/{ctx.group.slug}/organisation/projects")
@@ -699,7 +748,7 @@ def project_history(
     event: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
     per_page: Annotated[str, Query(max_length=8)] = "",
-) -> HTMLResponse:
+) -> Response:
     """Returns the part "Verlauf" of a project, newest first.
 
     :param request: Current request.
@@ -715,7 +764,7 @@ def project_history(
         request,
         db,
         ctx,
-        history_kind_for(ctx, PROJECT_KIND),
+        project_history_kind(db, ctx, project),
         project.id,
         url=f"{project_path(ctx, project)}/history",
         event=event,

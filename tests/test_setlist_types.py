@@ -26,7 +26,6 @@ from tests.factories import (
 )
 from tests.helpers import log_in
 from tutti.config import Settings
-from tutti.groups.account_import import _import_setlist_types, _import_setlists
 from tutti.models import Group, Role, Setlist, SetlistKind, SetlistType, User
 from tutti.modules.noten.setlists import types as types_module
 from tutti.modules.noten.setlists.types import (
@@ -40,6 +39,7 @@ from tutti.modules.noten.setlists.types import (
     setlist_types,
     type_for_group,
 )
+from tutti.modules.noten.transfer import _import_setlist_types, _import_setlists
 
 API = "/api/v1/g/beispiel"
 
@@ -302,7 +302,7 @@ def test_api_shows_and_takes_the_type(
     # A change without type keeps the current one
     changed = client.put(
         f"{API}/setlists/{parade.json()['id']}",
-        json={"name": "B2", "kind": "event"},
+        json={"name": "B2", "kind": "event", "version": parade.json()["version"]},
         headers=headers,
     )
     assert changed.json()["type_name"] == "Umzug"

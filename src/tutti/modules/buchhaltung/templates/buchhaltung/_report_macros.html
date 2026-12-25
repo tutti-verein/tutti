@@ -1,0 +1,54 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the reports of a fiscal year share (#703). They read ``report``, ``years`` and ``base`` of the page. #}
+
+{# The two reports are tabs of one menu entry; the chosen year goes along #}
+{% macro tabs(current) %}
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  {% for key, text in (("annual", _("Kassenbericht")), ("spheres", _("Nach Bereichen (EÜR)"))) %}
+  <li class="nav-item"><a class="nav-link{% if key == current %} active{% endif %}" href="{{ base }}/reports/{{ key }}{% if report %}?year={{ report.year.id }}{% endif %}"{% if key == current %} aria-current="page"{% endif %}>{{ text }}</a></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# Download buttons. ``key`` is the report, ``query`` starts with & or is empty #}
+{% macro downloads(key, query="") %}
+{% set path = base ~ "/reports/" ~ key ~ "/export?year=" ~ report.year.id ~ query %}
+<div class="btn-group" role="group" aria-label="{{ _("Bericht exportieren") }}">
+  <a class="btn btn-outline-secondary" href="{{ path }}&format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</a>
+  <a class="btn btn-outline-secondary" href="{{ path }}&format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</a>
+</div>
+<a class="btn btn-primary" href="{{ path }}&format=pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</a>
+{% endmacro %}
+
+{# The filter with the fiscal year; more fields come from the caller #}
+{% macro filters(key) %}
+<form class="nw-filters mb-3" method="get" action="{{ base }}/reports/{{ key }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="report-year">{{ _("Geschäftsjahr") }}</label>
+      <select class="form-select" id="report-year" name="year">{% for row in years %}<option value="{{ row.id }}"{% if row.id == report.year.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}</select>
+    </div>
+    {{ caller() }}
+  </div>
+  <div class="nw-list-filter-buttons">
+    <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+      <i class="bi bi-funnel" aria-hidden="true"></i>
+      <span data-list-filter-clean>{{ _("Anzeigen") }}</span>
+      <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+    </button>
+  </div>
+</form>
+{% endmacro %}
+
+{# Period, whether the year is closed, and drafts that do not count #}
+{% macro period() %}
+<p class="nw-count">{{ _("%(start)s bis %(end)s", start=report.year.starts_on|date_de, end=report.year.ends_on|date_de) }}{% if report.provisional %} · <span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ pgettext("report", "vorläufig") }}</span>{% endif %}{% if report.drafts %} · <a href="{{ base }}/entries?status=draft&year=all">{{ drafts_text(report.drafts) }}</a>{% endif %}</p>
+{% endmacro %}
+
+{% macro no_year() %}
+<div class="nw-empty">
+  <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Geschäftsjahre.") }}</strong>
+  <p>{{ _("Sobald die Buchhaltung eingerichtet ist, stehen hier die Auswertungen.") }}</p>
+</div>
+{% endmacro %}

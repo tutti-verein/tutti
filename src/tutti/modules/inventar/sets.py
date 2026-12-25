@@ -19,13 +19,16 @@ once (``add_parts``); both follow the rules of ``check_part``.
 
 import uuid
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 
 from sqlalchemy import ColumnElement, and_, exists, false, func, select
 from sqlalchemy.orm import Session, aliased
 
+from tutti.db import read_again
+from tutti.error_codes import coded
 from tutti.i18n import N_, _
+from tutti.loans.many import SkippedLine
 from tutti.models import Group, InventoryItem
+from tutti.modules.inventar.events import lock_items
 from tutti.modules.inventar.service import InventoryConflict, InventoryError
 from tutti.modules.inventar.sharing import ItemFilters, VisibleItem, items_by_id, search_items
 
@@ -89,15 +92,6 @@ def has_parts(db: Session, item_id: uuid.UUID) -> bool:
     )
 
 
-def _lock(db: Session, group_id: uuid.UUID) -> None:
-    """Serialises changes to the sets of a group, so two at once cannot build a second level.
-
-    :param db: Database session.
-    :param group_id: The primary group.
-    """
-    db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
-
-
 def check_part(db: Session, parent: InventoryItem, part: InventoryItem) -> None:
     """Checks the rules for making an item a part of a set, without changing anything.
 
@@ -126,16 +120,22 @@ def check_part(db: Session, parent: InventoryItem, part: InventoryItem) -> None:
             PART_FIELD,
         )
     if part.parent_id == parent.id:
-        raise InventoryError(
-            _("{number} gehört schon zu diesem Satz.").format(number=part.number), PART_FIELD
+        raise coded(
+            InventoryError(
+                _("{number} gehört schon zu diesem Satz.").format(number=part.number), PART_FIELD
+            ),
+            "already_exists",
         )
     if part.parent_id is not None:
         other = db.get(InventoryItem, part.parent_id)
-        raise InventoryConflict(
-            _("{number} gehört schon zum Satz {other}. Nimm es dort zuerst heraus.").format(
-                number=part.number, other=other.number if other else ""
+        raise coded(
+            InventoryConflict(
+                _("{number} gehört schon zum Satz {other}. Nimm es dort zuerst heraus.").format(
+                    number=part.number, other=other.number if other else ""
+                ),
+                PART_FIELD,
             ),
-            PART_FIELD,
+            "already_exists",
         )
     if has_parts(db, part.id):
         raise InventoryError(
@@ -146,8 +146,11 @@ def check_part(db: Session, parent: InventoryItem, part: InventoryItem) -> None:
         if item.quantity != 1:
             raise InventoryError(_(ONLY_SINGLE).format(number=item.number), PART_FIELD)
         if item.retired_on is not None:
-            raise InventoryError(
-                _("{number} ist ausgesondert.").format(number=item.number), PART_FIELD
+            raise coded(
+                InventoryError(
+                    _("{number} ist ausgesondert.").format(number=item.number), PART_FIELD
+                ),
+                "conflict",
             )
 
 
@@ -160,28 +163,16 @@ def add_part(db: Session, parent: InventoryItem, part: InventoryItem) -> Invento
     :return: The part.
     :raises InventoryError: see ``check_part``; ``InventoryConflict`` when the item is a part
         of another set already.
+    :raises ObjectDeletedError: when one of them was deleted meanwhile.
     """
-    _lock(db, parent.group_id)
-    db.refresh(parent)
-    db.refresh(part)
+    # One change of a set at a time in a group, so two at once cannot build a second level
+    lock_items(db, [parent.id, part.id], [parent.group_id])
+    read_again(db, parent)
+    read_again(db, part)
     check_part(db, parent, part)
     part.parent_id = parent.id
     db.flush()
     return part
-
-
-@dataclass(frozen=True)
-class PartProblem:
-    """One item ``add_parts`` refused.
-
-    :param item_id: Id as sent.
-    :param label: Inventory number, empty for an id the group does not have.
-    :param error: German reason.
-    """
-
-    item_id: uuid.UUID
-    label: str
-    error: str
 
 
 class PartsRefused(InventoryError):
@@ -190,7 +181,7 @@ class PartsRefused(InventoryError):
     :param problems: Every refused item, in the order of the request.
     """
 
-    def __init__(self, problems: list[PartProblem]) -> None:
+    def __init__(self, problems: list[SkippedLine]) -> None:
         super().__init__(_("Nicht alle Gegenstände können Teil des Satzes werden."), "item_ids")
         self.problems = problems
 
@@ -210,12 +201,13 @@ def add_parts(
     :raises PartsRefused: with a message for every id that is unknown (also in another group)
         or refused by ``check_part``; for an empty list at ``item_ids`` as plain
         ``InventoryError``.
+    :raises ObjectDeletedError: when the main item was deleted meanwhile.
     """
     ids = list(dict.fromkeys(item_ids))
     if not ids:
         raise InventoryError(_("Bitte mindestens einen Gegenstand angeben."), "item_ids")
-    _lock(db, parent.group_id)
-    db.refresh(parent)
+    lock_items(db, [parent.id, *ids], [parent.group_id])
+    read_again(db, parent)
     found = {
         item.id: item
         for item in db.scalars(
@@ -224,19 +216,19 @@ def add_parts(
             )
         )
     }
-    refused: list[PartProblem] = []
+    refused: list[SkippedLine] = []
     for item_id in ids:
         part = found.get(item_id)
         if part is None:
             refused.append(
-                PartProblem(item_id, "", _("Diesen Gegenstand gibt es in dieser Gruppe nicht."))
+                SkippedLine(item_id, "", _("Diesen Gegenstand gibt es in dieser Gruppe nicht."))
             )
             continue
-        db.refresh(part)
+        read_again(db, part)
         try:
             check_part(db, parent, part)
         except InventoryError as error:
-            refused.append(PartProblem(item_id, part.number, str(error)))
+            refused.append(SkippedLine(item_id, part.number, str(error)))
     if refused:
         raise PartsRefused(refused)
     for part in found.values():
@@ -367,7 +359,12 @@ def set_parent(
         raise InventoryError(
             _("Diesen Hauptgegenstand gibt es in dieser Gruppe nicht."), "parent_id"
         )
-    return add_part(db, parent, item)
+    try:
+        return add_part(db, parent, item)
+    except InventoryError as error:
+        # The page types the number of the part, the API names the main item instead
+        error.field = "parent_id"
+        raise
 
 
 def visible_parent_ids(

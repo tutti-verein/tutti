@@ -173,9 +173,6 @@ msgstr "{kind} (deleted)"
 msgid "Alles von diesem Schein ist schon zurück."
 msgstr "Everything on this slip has been returned already."
 
-msgid "Bitte ein gültiges Datum angeben."
-msgstr "Enter a valid date."
-
 msgid "Den Rücknahmebeleg gibt es unter „Zurückgegeben“."
 msgstr "The return receipt is under “Returned”."
 
@@ -785,3 +782,45 @@ msgstr "lend"
 
 msgid "Anonymisiert"
 msgstr "Anonymized"
+
+msgid "Nichts gespeichert, bei diesen Objekten geht es nicht."
+msgstr "Nothing saved, this does not work for these objects."
+
+msgid "Das gibt es nicht mehr."
+msgstr "This no longer exists."
+
+msgid "Löschen geht erst, wenn alles zurück oder als verloren ausgebucht ist."
+msgstr "Deleting only works once everything is back or written off as lost."
+
+msgid "Eine der Gruppen hat das Modul ausgeschaltet und muss es dafür wieder einschalten."
+msgstr "One of the groups has switched the module off and has to switch it on again for that."
+
+msgid "Statt des Namens steht dort „Gelöschte Person“, der Kontakt wird geleert."
+msgstr "Instead of the name it says \"Deleted person\", the contact is emptied."
+
+msgid "%(object)s, ausgegeben am %(day)s"
+msgstr "%(object)s, issued on %(day)s"
+
+msgid "%(count)s offene Ausleihe"
+msgid_plural "%(count)s offene Ausleihen"
+msgstr[0] "%(count)s open loan"
+msgstr[1] "%(count)s open loans"
+
+msgid "%(count)s zurückgegebene Ausleihe"
+msgid_plural "%(count)s zurückgegebene Ausleihen"
+msgstr[0] "%(count)s returned loan"
+msgstr[1] "%(count)s returned loans"
+
+msgid "%(count)s Ausleihe mit gleichem Namen"
+msgid_plural "%(count)s Ausleihen mit gleichem Namen"
+msgstr[0] "%(count)s loan with the same name"
+msgstr[1] "%(count)s loans with the same name"
+
+msgid "Der Name ist gleich, eine Verbindung zur Mitgliederkartei gibt es nicht. Diese Ausleihen werden nicht automatisch geändert, bitte selbst prüfen."
+msgstr "The name is the same, there is no link to the member records. These loans are not changed automatically, please check them yourself."
+
+msgid "Die Ausgabe kann nicht in der Zukunft liegen."
+msgstr "The issue cannot be in the future."
+
+msgid "Die Rückgabe kann nicht in der Zukunft liegen."
+msgstr "The return cannot be in the future."

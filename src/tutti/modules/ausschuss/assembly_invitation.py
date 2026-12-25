@@ -10,7 +10,7 @@ say the same. Nothing confidential is ever in it, whoever asks.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, time, timedelta
+from datetime import date, time
 
 from sqlalchemy.orm import Session
 
@@ -106,11 +106,6 @@ def invitation_of(db: Session, group_name: str, meeting: CommitteeMeeting) -> In
         bylaw = db.get(CommitteeBylaw, version.bylaw_id) if version else None
         if version is not None and bylaw is not None:
             announcements.append(Announcement(bylaw.title, version.label or _("Entwurf")))
-    deadline = (
-        meeting.day - timedelta(days=meeting.motion_days)
-        if meeting.motion_days is not None
-        else None
-    )
     return Invitation(
         group_name=group_name,
         title=meeting.title,
@@ -122,7 +117,7 @@ def invitation_of(db: Session, group_name: str, meeting: CommitteeMeeting) -> In
         online_url=meeting.online_url,
         notice_form=meeting.notice_form,
         published_on=meeting.published_on,
-        motion_deadline=deadline,
+        motion_deadline=assembly.deadline(meeting, meeting.motion_days),
         sections=[
             (each.name, [item.title for item in each.items]) for each in member_agenda(db, meeting)
         ],

@@ -11,19 +11,23 @@ A project of another group answers 404, a value that breaks a rule 422 with a Ge
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal, refused_field
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.history.api import add_event_routes
 from tutti.i18n import _
 from tutti.models import PlanningMilestone, PlanningProject, ProjectKind, ProjectStatus
-from tutti.modules.organisation.access import ApiOrganisationWriteAccess
+from tutti.modules.organisation.access import CASH, ApiOrganisationWriteAccess
 from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
     MAX_NAME,
@@ -46,7 +50,7 @@ from tutti.modules.organisation.service import (
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class ProgressOut(BaseModel):
+class ProgressOut(ResponseModel):
     """How far the tasks of a project are; dropped tasks do not count."""
 
     done: int = Field(description="Finished tasks")
@@ -55,16 +59,16 @@ class ProgressOut(BaseModel):
     percent: int = Field(description="Share of finished tasks in whole percent, 0 without tasks")
 
 
-class MilestoneBriefOut(BaseModel):
+class MilestoneBriefOut(ResponseModel):
     """The next milestone of a project."""
 
     id: uuid.UUID
     name: str
     due_on: date
-    due_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    due_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
 
 
-class ProjectOut(BaseModel):
+class ProjectOut(ResponseModel):
     """A project or an event of the group."""
 
     id: uuid.UUID
@@ -95,14 +99,18 @@ class ProjectOut(BaseModel):
     )
 
 
-class MemberChoiceOut(BaseModel):
+class ProjectPage(PageOut[ProjectOut]):
+    """One page of the projects."""
+
+
+class MemberChoiceOut(ResponseModel):
     """A member of the group who can be made responsible for something (#455)."""
 
     membership_id: uuid.UUID = Field(description="Membership in the group")
     name: str = Field(description="Display name of the member")
 
 
-class ProjectInput(BaseModel):
+class ProjectInput(RequestModel):
     """A new project."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -126,18 +134,18 @@ class ProjectInput(BaseModel):
     )
 
 
-class ProjectPatch(BaseModel):
+class ProjectPatch(RequestModel):
     """Changes to a project; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    kind: ProjectKind | None = None
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    kind: Omittable[ProjectKind] = None
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     location: str | None = Field(None, max_length=MAX_NAME)
     starts_on: date | None = None
     ends_on: date | None = None
     event_starts_on: date | None = None
     event_ends_on: date | None = None
-    status: ProjectStatus | None = Field(
+    status: Omittable[ProjectStatus] = Field(
         None, description="`done` or `cancelled` finishes or cancels the project"
     )
     closed_on: date | None = Field(
@@ -149,13 +157,25 @@ class ProjectPatch(BaseModel):
     lead_name: str | None = Field(None, max_length=MAX_NAME)
 
 
-def unprocessable(error: PlanningError) -> HTTPException:
+# People of a plan: the services and forms have one field for a member or a name, a request two.
+# The name is limited by the model, so what a service refuses is the member
+PERSON_FIELDS = {
+    "lead": "lead_membership_id",
+    "assignee": "assignee_membership_id",
+    "requested_by": "requested_by_membership_id",
+}
+
+
+def unprocessable(error: PlanningError, names: Mapping[str, str] = PERSON_FIELDS) -> HTTPException:
     """Turns a rejected value into the answer of the API.
 
     :param error: Error of the service, with a German message.
+    :param names: Fields of the request by their name in the service, where the two differ.
     :return: 422 with the message.
     """
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
+    if error.field is not None:
+        error.field = names.get(error.field, error.field)
+    return refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
 
 
 def project_out(
@@ -192,7 +212,7 @@ def project_out(
             id=milestone.id,
             name=milestone.name,
             due_on=milestone.due_on,
-            due_time=milestone.due_time.strftime("%H:%M") if milestone.due_time else None,
+            due_time=milestone.due_time,
         )
         if milestone
         else None,
@@ -252,21 +272,23 @@ def list_members_api(ctx: ApiOrganisationWriteAccess, db: DbSession) -> list[Mem
 def list_projects(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[str, Query(max_length=200, description="Search in name, place, description")] = "",
     kind: Annotated[ProjectKind | None, Query(description="Only events or only projects")] = None,
     show: Annotated[
-        str,
+        Annotated[str, Shown(one_of=lambda: STATUS_FILTERS)],
         Query(
             max_length=16,
             description="Empty: not over yet; `closed`: finished and cancelled; `all`; or one "
             "status",
         ),
     ] = "",
-) -> list[ProjectOut]:
+) -> ProjectPage:
     """Lists the projects of the group: current ones by their next day, then closed ones.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: Search in name, place and description, ignoring case and accents.
     :param kind: Only events or only projects.
     :param show: Status filter.
@@ -274,11 +296,11 @@ def list_projects(
     :raises HTTPException: 422 for an unknown status filter.
     """
     if show not in STATUS_FILTERS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Filter gibt es nicht.")
-        )
+        raise refused_field("show", _("Diesen Filter gibt es nicht."))
     rows = project_rows(db, ctx.group, text=q, kind=kind, show=show)
-    return [project_out(row.project, row.progress, row.next_milestone) for row in rows]
+    return ProjectPage(
+        **paging.cut(rows, lambda row: project_out(row.project, row.progress, row.next_milestone))
+    )
 
 
 @router.post("/projects", status_code=status.HTTP_201_CREATED)
@@ -342,12 +364,6 @@ def update_project_api(
     :raises HTTPException: 422 for a value that breaks a rule or an empty required field.
     """
     sent = body.model_fields_set
-    for required in ("name", "kind", "status"):
-        if required in sent and getattr(body, required) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {field} braucht einen Wert.").format(field=required),
-            )
 
     def pick(field: str) -> object:
         """Takes a sent field, else the stored value.
@@ -399,8 +415,15 @@ def delete_project_api(
     :param db: Database session of the request.
     :param project: Project from the path.
     :return: Empty answer.
+    :raises HTTPException: 403 when the project has cash registers and the member may not delete
+        them (#698), and through the MCP server when one of them is closed (#1124).
     """
-    delete_project(db, project, file_store(request.app.state.settings))
+    store = file_store(request.app.state.settings)
+    try:
+        delete_project(db, project, store, with_cash=ctx.can(CASH), assistant=ctx.assistant)
+    except PermissionError as error:
+        db.rollback()
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from None
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

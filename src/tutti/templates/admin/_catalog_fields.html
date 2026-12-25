@@ -1,8 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Fields of a reference piece; ``piece`` fills them when editing. #}
-<div><label class="form-label" for="title">{{ _("Titel") }}</label><input class="form-control" id="title" name="title" value="{{ piece.title if piece else '' }}" required></div>
-<div><label class="form-label" for="composer">{{ _("Komponist") }}</label><input class="form-control" id="composer" name="composer" value="{{ (piece.composer or '') if piece else '' }}"></div>
-<div><label class="form-label" for="arranger">{{ _("Arrangeur") }}</label><input class="form-control" id="arranger" name="arranger" value="{{ (piece.arranger or '') if piece else '' }}"></div>
-<div><label class="form-label" for="publisher">{{ _("Verlag") }}</label><input class="form-control" id="publisher" name="publisher" value="{{ (piece.publisher or '') if piece else '' }}"></div>
-<div><label class="form-label" for="genre">{{ _("Genre") }}</label><input class="form-control" id="genre" name="genre" value="{{ (piece.genre or '') if piece else '' }}"></div>
-<div><label class="form-label" for="gema_work_number">{{ _("GEMA-Werknummer") }}</label><input class="form-control" id="gema_work_number" name="gema_work_number" value="{{ (piece.gema_work_number or '') if piece else '' }}"></div>
+{# Fields of a reference piece; ``piece`` fills them when editing, ``typed`` after the form
+   was refused. #}
+{% from "_field_error.html" import field_attrs, field_error %}
+<div><label class="form-label" for="title">{{ _("Titel") }}</label><input {{ field_attrs(errors, "title") }} id="title" name="title" value="{{ typed.get("title", piece.title if piece) or "" }}" required>{{ field_error(errors, "title") }}</div>
+<div><label class="form-label" for="composer">{{ _("Komponist") }}</label><input {{ field_attrs(errors, "composer") }} id="composer" name="composer" value="{{ typed.get("composer", piece.composer if piece) or "" }}">{{ field_error(errors, "composer") }}</div>
+<div><label class="form-label" for="arranger">{{ _("Arrangeur") }}</label><input {{ field_attrs(errors, "arranger") }} id="arranger" name="arranger" value="{{ typed.get("arranger", piece.arranger if piece) or "" }}">{{ field_error(errors, "arranger") }}</div>
+<div><label class="form-label" for="publisher">{{ _("Verlag") }}</label><input {{ field_attrs(errors, "publisher") }} id="publisher" name="publisher" value="{{ typed.get("publisher", piece.publisher if piece) or "" }}">{{ field_error(errors, "publisher") }}</div>
+<div><label class="form-label" for="genre">{{ _("Genre") }}</label><input {{ field_attrs(errors, "genre") }} id="genre" name="genre" value="{{ typed.get("genre", piece.genre if piece) or "" }}">{{ field_error(errors, "genre") }}</div>
+<div><label class="form-label" for="gema_work_number">{{ _("GEMA-Werknummer") }}</label><input {{ field_attrs(errors, "gema_work_number") }} id="gema_work_number" name="gema_work_number" value="{{ typed.get("gema_work_number", piece.gema_work_number if piece) or "" }}">{{ field_error(errors, "gema_work_number") }}</div>

@@ -142,3 +142,9 @@ msgstr "Adopted, but not in force yet. This version does not apply yet."
 
 msgid "Abgelöste Fassung – diese Fassung gilt nicht mehr."
 msgstr "Superseded version – this version no longer applies."
+
+msgid "Diese Fassung gilt erst ab %(day)s."
+msgstr "This version applies from %(day)s."
+
+msgid "ab %(day)s gilt: %(name)s"
+msgstr "from %(day)s: %(name)s"

@@ -15,7 +15,8 @@ import csv
 import html
 import io
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from time import tzset
 
 import pytest
 from fastapi import FastAPI
@@ -26,8 +27,11 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
+from tests.test_organisation_shifts import delete_first
+from tutti.clock import today
 from tutti.config import Settings
+from tutti.filestore import file_store
 from tutti.models import (
     Group,
     GroupRole,
@@ -40,6 +44,13 @@ from tutti.models import (
     RolePermission,
 )
 from tutti.models.history import ObjectEvent as HistoryEvent
+from tutti.modules.organisation import helpers, seen_form
+from tutti.modules.organisation.bring import (
+    CategoryValues,
+    PledgeValues,
+    add_pledge,
+    create_category,
+)
 from tutti.modules.organisation.helper_export import render
 from tutti.modules.organisation.helper_import import analyze, apply_import, suggest_mapping
 from tutti.modules.organisation.helpers import (
@@ -56,6 +67,8 @@ from tutti.modules.organisation.helpers import (
     copy_parts,
     create_person,
     delete_person,
+    delete_request,
+    is_stale,
     people,
     people_total,
     project_requests,
@@ -73,8 +86,21 @@ from tutti.modules.organisation.list_filter import (
     ListFilter,
 )
 from tutti.modules.organisation.plan_templates import copy_project
-from tutti.modules.organisation.service import PlanningError
+from tutti.modules.organisation.service import PlanningError, delete_project
+from tutti.modules.organisation.shifts import (
+    AreaValues,
+    AssignmentValues,
+    DayValues,
+    RoleValues,
+    ShiftValues,
+    add_assignment,
+    create_area,
+    create_day,
+    create_role,
+    create_shift,
+)
 from tutti.table_import import parse_table
+from tutti.value_lists import MAX_VALUES
 
 ORG = "/g/beispiel/organisation"
 API = "/api/v1/g/beispiel/organisation"
@@ -247,7 +273,9 @@ def test_requests_record_history_and_asker(
     )
     db_session.commit()
 
-    events = db_session.scalars(select(HistoryEvent).where(HistoryEvent.kind == REQUEST_KIND)).all()
+    events = db_session.scalars(
+        select(HistoryEvent).where(HistoryEvent.kind == REQUEST_KIND).order_by(HistoryEvent.seq)
+    ).all()
     assert len(project_requests(db_session, group, project)) == 1
     assert request.requested_by_name == "Anna Frager" and request.requested_on is not None
     assert {event.event for event in events} >= {"created", "status"}
@@ -350,7 +378,7 @@ def test_deleting_a_person_anonymises_requests(
     assert request.status == RequestStatus.YES and request.shifts == 2
     assert project_requests(db_session, group, project)[0].name == "Person gelöscht"
     events = db_session.scalars(
-        select(HistoryEvent).where(HistoryEvent.object_id == request.id)
+        select(HistoryEvent).where(HistoryEvent.object_id == request.id).order_by(HistoryEvent.seq)
     ).all()
     assert "anonymised" in {event.event for event in events}
     assert all("Wanda" not in str(event.data) for event in events)
@@ -395,6 +423,68 @@ def test_stale_people_are_suggested_after_the_retention_years(
         set_retention_years(db_session, group, 0)
 
 
+def test_who_helps_without_a_request_is_not_suggested(
+    db_session: Session, group: Group, project: PlanningProject
+) -> None:
+    """Shifts, duties and pledges of the last years count, older ones do not (#1058)."""
+    names = ("Schicht", "Dienst", "Mitglied", "Kuchen", "Früher", "Nie")
+    found = {name: person(db_session, group, name) for name in names}
+    for each in found.values():
+        each.created_at = each.created_at - timedelta(days=9 * 365)
+    member = join(db_session, group, "Max Mitglied")
+    found["Mitglied"].membership_id = member.id
+    long_ago = today() - timedelta(days=8 * 365)
+    # Asked long ago and helping since: the later day counts
+    asked = add_requests(db_session, group, project, [found["Schicht"].id])[0]
+    asked.requested_on = long_ago
+    area = create_area(db_session, group, project, AreaValues("Kasse"))
+    for day, helper in ((today() - timedelta(days=365), "Schicht"), (long_ago, "Früher")):
+        planned = create_day(db_session, group, project, DayValues(day))
+        shift = create_shift(
+            db_session, group, project, ShiftValues(area.id, planned.id, time(10), time(12))
+        )
+        add_assignment(db_session, group, shift, AssignmentValues(person_id=found[helper].id))
+    recent = create_day(db_session, group, project, DayValues(today()))
+    for values in (
+        RoleValues(recent.id, area_id=area.id, person_id=found["Dienst"].id),
+        RoleValues(recent.id, area_id=area.id, membership_id=member.id),
+    ):
+        create_role(db_session, group, project, values)
+    cakes = create_category(db_session, group, project, CategoryValues(recent.id, "Kuchen", 5))
+    add_pledge(db_session, group, cakes, PledgeValues(person_id=found["Kuchen"].id))
+    db_session.commit()
+
+    stale = people(db_session, group, PeopleFilter(stale=True))
+
+    assert {row.person.last_name for row in stale} == {"Früher", "Nie"}
+
+
+def test_the_day_of_an_entry_is_the_local_one(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry or request made after midnight counts for the new day, not the one in UTC."""
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    tzset()
+    try:
+        moment = datetime(2020, 6, 30, 22, 30, tzinfo=UTC)
+        new = person(db_session, group, "Neu")
+        listed = person(db_session, group, "Gelistet")
+        request = add_requests(db_session, group, project, [listed.id])[0]
+        new.created_at = request.created_at = moment
+        db_session.commit()
+        rows = {row.person.last_name: row for row in people(db_session, group)}
+
+        assert rows["Gelistet"].last_asked == date(2020, 7, 1)
+        assert not is_stale(rows["Neu"], date(2020, 7, 1))
+        assert is_stale(rows["Neu"], date(2020, 7, 2))
+    finally:
+        monkeypatch.undo()
+        tzset()
+
+
 def test_import_detects_duplicates_and_new_circles(
     db_session: Session, group: Group, project: PlanningProject
 ) -> None:
@@ -424,6 +514,63 @@ def test_import_detects_duplicates_and_new_circles(
     assert statuses == {"Mia Muster": RequestStatus.YES, "Tom Test": RequestStatus.NO}
 
 
+def test_import_keeps_what_the_form_would_refuse_in_the_note(
+    db_session: Session, group: Group
+) -> None:
+    """A phone number with a remark costs neither the valid email nor the number (#1053)."""
+    content = (
+        b"Vorname;Nachname;Telefon;E-Mail;Kommentar\n"
+        b"Tom;Test;0171 123 (abends);tom@example.org;Grillt\n"
+        b"Uta;Test;0123 456;uta(at)example.org;\n"
+    )
+    table = parse_table("helfer.csv", content)
+
+    report = analyze(db_session, group, table, suggest_mapping(table.headers), None)
+    outcome = apply_import(db_session, group, report)
+
+    people = {
+        each.first_name: (each.phone, each.email, each.note)
+        for each in db_session.scalars(select(PlanningPerson))
+    }
+    assert people == {
+        "Tom": (None, "tom@example.org", "Grillt\nTelefon: 0171 123 (abends)"),
+        "Uta": ("0123 456", None, "E-Mail: uta(at)example.org"),
+    }
+    assert all("Notiz" in row.messages[0] for row in report.rows)
+    assert (outcome.created, outcome.skipped) == (2, 2)
+
+
+def test_import_with_a_full_list_of_circles(db_session: Session, group: Group) -> None:
+    """The person is taken without the circle that finds no place, the dry run says so."""
+    known = circles(db_session, group)
+    set_circles(db_session, group, known + [f"Kreis {n}" for n in range(MAX_VALUES - len(known))])
+    table = parse_table("helfer.csv", b"Nachname;Status\nTest;Neuer\nMuster;Kreis 1\n")
+
+    report = analyze(db_session, group, table, suggest_mapping(table.headers), None)
+    apply_import(db_session, group, report)
+
+    assert report.new_circles == [] and "voll" in report.rows[0].messages[0]
+    people = {each.last_name: each.circle for each in db_session.scalars(select(PlanningPerson))}
+    assert people == {"Test": None, "Muster": "Kreis 1"}
+
+
+def test_deleting_a_project_takes_the_history_of_its_requests(
+    db_session: Session, settings: Settings, group: Group, project: PlanningProject
+) -> None:
+    """Also of a request that was taken off the list before; other projects keep theirs (#1056)."""
+    helper = person(db_session, group, "Muster", "Mia")
+    other = make_project(db_session, group, "Herbstfest")
+    for each in (project, other):
+        add_requests(db_session, group, each, [helper.id])
+    gone = person(db_session, group, "Weg", "Willi")
+    delete_request(db_session, add_requests(db_session, group, project, [gone.id])[0])
+
+    delete_project(db_session, project, file_store(settings))
+
+    left = db_session.scalars(select(HistoryEvent).where(HistoryEvent.kind == REQUEST_KIND)).all()
+    assert [event.data["project"] for event in left] == [str(other.id)]
+
+
 def test_export_as_csv_and_excel(
     db_session: Session, group: Group, project: PlanningProject
 ) -> None:
@@ -444,6 +591,40 @@ def test_export_as_csv_and_excel(
 
 
 # --- Pages ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("api", [False, True], ids=["web", "api"])
+def test_a_note_about_a_person_deleted_meanwhile_is_refused(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    idp: FakeIdp,
+    monkeypatch: pytest.MonkeyPatch,
+    api: bool,
+) -> None:
+    """The person goes between loading the request and saving it: nothing about them stays."""
+    helper = create_person(db_session, group, PersonValues("Probe", "Paul"))
+    request = add_requests(db_session, group, project, [helper.id])[0]
+    db_session.commit()
+    if api:
+        api_member(db_session, group, Role.EDITOR)
+    else:
+        log_in(client, join(db_session, group, "Ella Orga", Role.EDITOR).user, settings)
+    delete_first(monkeypatch, PlanningPerson, helper.id, helpers, seen_form)
+
+    path, note = f"helper-requests/{request.id}", "Erst nach der Operation"
+    if api:
+        answer = client.patch(f"{API}/{path}", json={"note": note}, headers=bearer(idp.token()))
+        assert answer.status_code == 422
+    else:
+        answer = client.post(f"{ORG}/{path}", data={"status": "open", "note": note, "seen": "x"})
+        assert "Diese Person gibt es in der Kartei nicht." in answer.text
+
+    db_session.rollback()
+    db_session.refresh(request)
+    assert request.note is None
 
 
 def test_pages_of_the_card_index_and_requests(
@@ -476,7 +657,7 @@ def test_pages_of_the_card_index_and_requests(
     project_page = client.get(f"{ORG}/projects/{project.id}")
     detail = client.get(f"{ORG}/helpers/{helper.id}")
     request_page = client.get(f"{ORG}/helper-requests/{request.id}")
-    history = client.get(f"{ORG}/helper-requests/{request.id}/history")
+    history = client.get(f"{ORG}/helper-requests/{request.id}/history", headers=HTMX)
     export = client.get(f"{ORG}/projects/{project.id}/requests/export", params={"format": "csv"})
     settings_page = client.get(f"{ORG}/helpers/settings")
     members_page = client.get(f"{ORG}/helpers/members")
@@ -665,14 +846,14 @@ def test_api_card_index_and_requests(
 
     assert created.status_code == 201 and created.json()["phone"] == "0123"
     assert bad.status_code == 422 and emptied.status_code == 422
-    assert [each["name"] for each in listed.json()] == ["Anke Api"]
+    assert [each["name"] for each in listed.json()["items"]] == ["Anke Api"]
     assert changed.json()["note"] == "Kuchen" and changed.json()["phone"] == "0123"
     assert settings_read.json() == {"circles": list(DEFAULT_CIRCLES), "retention_years": 3}
     assert settings_changed.json()["retention_years"] == 5
     assert asked.status_code == 201 and asked.json()[0]["requested_by_name"] == "Api User"
     assert answered.json()["status"] == "yes" and answered.json()["shifts"] == 2
     assert [each["id"] for each in mine.json()] == [request_id]
-    assert projects.json()[0]["project_name"] == "Sommerfest Beispielstadt"
+    assert projects.json()["items"][0]["project_name"] == "Sommerfest Beispielstadt"
     assert events.status_code == 200 and events.json()["total"] >= 2
     assert corrected.status_code == 201
     assert export.status_code == 200 and export.content[:2] == b"PK"

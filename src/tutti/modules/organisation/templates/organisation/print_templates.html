@@ -4,9 +4,11 @@
    #608) shows up here without a change to this file. Below, for organisation.vorlagen, the slip templates of the list to
    bring (#608): name, heading, number of ingredients and how many categories use each, with links to change them, to
    add one and to create the example "Kuchen". The info sheet sections show only with organisation.schichten.
-   Context: ctx, sections (kind, texts; empty without organisation.schichten), placeholders, max_text, error (kind key,
-   message) or none, base, can_templates, slip_templates (row, ingredients), slip_usage (categories by template id). #}
+   Context: ctx, sections (kind, form with the texts, error (PlanningError) or none; empty without
+   organisation.schichten), placeholders, max_text, base, can_templates, slip_templates (row, ingredients), slip_usage
+   (categories by template id). #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Druckvorlagen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -20,13 +22,16 @@
 <section class="nw-section" id="{{ kind.key }}">
   <h2>{{ kind.label }}</h2>
   <p class="nw-muted">{{ kind.description }}</p>
-  {% if error and error[0] == kind.key %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error[1] }}</p>{% endif %}
-  <form method="post" action="{{ base }}/{{ kind.key }}" class="nw-form">
+  {% set errors = errors_at(section.error) %}
+  {{ refusals(errors, besides=("form",)) }}
+  <form method="post" action="{{ base }}/{{ kind.key }}#{{ kind.key }}" class="nw-form" data-nw-no-retry>
     {% include "_csrf.html" %}
+    {% with values=section.form, stored_url=base ~ "#" ~ kind.key %}{% include "organisation/_seen.html" %}{% endwith %}
     {% for field in kind.fields %}
     <div class="nw-card">
       <label class="form-label" for="{{ kind.key }}-{{ field.key }}">{{ field.label }}</label>
-      <textarea class="form-control" id="{{ kind.key }}-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}"{% if field.help %} aria-describedby="{{ kind.key }}-{{ field.key }}-help"{% endif %}>{{ section.texts.get(field.key) or "" }}</textarea>
+      <textarea {{ field_attrs(errors, field.key, help=kind.key ~ "-" ~ field.key ~ "-help" if field.help else "") }} id="{{ kind.key }}-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}">{{ section.form.texts.get(field.key) or "" }}</textarea>
+      {{ field_error(errors, field.key) }}
       {% if field.help %}<p class="form-text mb-0" id="{{ kind.key }}-{{ field.key }}-help">{{ field.help }}</p>{% endif %}
     </div>
     {% endfor %}

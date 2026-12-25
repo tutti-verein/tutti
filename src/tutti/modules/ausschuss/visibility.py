@@ -13,11 +13,23 @@ filter. A topic has a flag of its own.
 """
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import date
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Text,
+    and_,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    true,
+    union_all,
+)
 from sqlalchemy.orm import Session, aliased
 
 from tutti.models import (
@@ -29,11 +41,13 @@ from tutti.models import (
     CommitteeItemLink,
     CommitteeMeeting,
     CommitteeSection,
+    CommitteeStoredId,
     CommitteeTask,
     CommitteeTaskStatus,
     CommitteeTopic,
     Group,
     MeetingStatus,
+    ObjectEvent,
     TopicStatus,
 )
 
@@ -420,8 +434,6 @@ def visible_topics(
     rubric_id: uuid.UUID | None = None,
     wanted_from: date | None = None,
     wanted_before: date | None = None,
-    limit: int | None = None,
-    offset: int = 0,
 ) -> list[CommitteeTopic]:
     """Lists the topics of the topic store a reader may see.
 
@@ -435,8 +447,6 @@ def visible_topics(
     :param rubric_id: Only topics of this rubric.
     :param wanted_from: Only topics wanted for this day or later (topics without a wish drop out).
     :param wanted_before: Only topics wanted for a day before this one (like ``wanted_from``).
-    :param limit: Most topics to return, all when left out.
-    :param offset: Topics to skip, for paging with ``limit``.
     :return: Topics by wanted day (those without one last), then creation.
     """
     query = select(CommitteeTopic).where(CommitteeTopic.group_id == group.id)
@@ -456,8 +466,6 @@ def visible_topics(
         CommitteeTopic.created_at,
         CommitteeTopic.id,
     )
-    if limit is not None:
-        query = query.limit(limit).offset(offset)
     return list(db.scalars(query))
 
 
@@ -534,65 +542,111 @@ def topic_items(
     return [(item, section, meeting) for item, section, meeting in rows]
 
 
-def confidential_object_ids(db: Session, group: Group) -> set[uuid.UUID]:
+def confidential_object_ids(db: Session, group_id: uuid.UUID) -> set[uuid.UUID]:
     """Collects the ids whose history a reader without the right must not see.
 
-    For the history pages: items, topics and the decisions and tasks of items flagged
-    confidential. Deleted objects are not listed; their ``deleted`` event holds the title of an
-    item that was confidential, so the history kinds of these objects need the right as a whole
-    (``history.py``).
+    For the history pages and stored snapshots: items, topics and the decisions and tasks of
+    items flagged confidential. What was confidential when it was deleted counts too: stored
+    minutes still name it, and its ``deleted`` event says so (all but items since #1087). Imported
+    minutes name the ids of the installation they come from, those are among the ids too (#1118).
 
     :param db: Database session.
-    :param group: The group.
+    :param group_id: The group.
     :return: Ids of confidential items, topics, decisions and tasks.
     """
-    ids: set[uuid.UUID] = set()
+    # history.py reads this module through quorum.py and events.py
+    from tutti.modules.ausschuss.history import DECISION_KIND, ITEM_KIND, TASK_KIND, TOPIC_KIND
+
     confidential_items = select(CommitteeItem.id).where(
-        CommitteeItem.group_id == group.id, CommitteeItem.confidential.is_(True)
+        CommitteeItem.group_id == group_id, CommitteeItem.confidential.is_(True)
     )
-    ids.update(db.scalars(confidential_items))
-    ids.update(
-        db.scalars(
-            select(CommitteeTopic.id).where(
-                CommitteeTopic.group_id == group.id, CommitteeTopic.confidential.is_(True)
-            )
-        )
+    # One query, the sync asks for it on every page with closed minutes
+    ids = union_all(
+        select(ObjectEvent.object_id).where(
+            ObjectEvent.group_id == group_id,
+            ObjectEvent.kind.in_((ITEM_KIND, TOPIC_KIND, DECISION_KIND, TASK_KIND)),
+            ObjectEvent.event == "deleted",
+            ObjectEvent.data.contains({"confidential": True}),
+        ),
+        confidential_items,
+        select(CommitteeTopic.id).where(
+            CommitteeTopic.group_id == group_id, CommitteeTopic.confidential.is_(True)
+        ),
+        select(CommitteeDecision.id).where(
+            CommitteeDecision.group_id == group_id,
+            CommitteeDecision.item_id.in_(confidential_items),
+        ),
+        select(CommitteeTask.id).where(
+            CommitteeTask.group_id == group_id, CommitteeTask.item_id.in_(confidential_items)
+        ),
+    ).cte("confidential")
+    stored = select(CommitteeStoredId.stored_id).where(
+        CommitteeStoredId.group_id == group_id,
+        or_(
+            CommitteeStoredId.object_id.is_(None),
+            CommitteeStoredId.object_id.in_(select(ids.c[0])),
+        ),
     )
-    ids.update(
-        db.scalars(
-            select(CommitteeDecision.id).where(
-                CommitteeDecision.group_id == group.id,
-                CommitteeDecision.item_id.in_(confidential_items),
-            )
-        )
-    )
-    ids.update(
-        db.scalars(
-            select(CommitteeTask.id).where(
-                CommitteeTask.group_id == group.id, CommitteeTask.item_id.in_(confidential_items)
-            )
-        )
-    )
-    return ids
+    return set(db.scalars(union_all(select(ids.c[0]), stored)))
 
 
-def visible_snapshot(snapshot: dict[str, Any] | None, can_confidential: bool) -> dict[str, Any]:
+def snapshot_names(object_ids: Iterable[uuid.UUID]) -> ColumnElement[bool]:
+    """Builds the condition for meetings whose stored minutes name one of some objects.
+
+    :param object_ids: Ids of items, topics, decisions or tasks.
+    :return: Condition on ``CommitteeMeeting``; minutes that are not closed never meet it. Imported
+        minutes meet it when they name the object by its former id (#1118).
+    """
+    wanted = list(object_ids)
+    text = cast(CommitteeMeeting.snapshot, Text)
+    imported = exists().where(
+        CommitteeStoredId.group_id == CommitteeMeeting.group_id,
+        CommitteeStoredId.object_id.in_(wanted),
+        text.contains(cast(CommitteeStoredId.stored_id, Text)),
+    )
+    return or_(imported, *(text.contains(str(object_id)) for object_id in wanted))
+
+
+def stored_names(db: Session, group_id: uuid.UUID, object_id: uuid.UUID) -> set[str]:
+    """Lists the ids by which stored minutes of a group may name an object.
+
+    :param db: Database session.
+    :param group_id: The group.
+    :param object_id: Id of an item, topic, decision or task.
+    :return: Its id and, for an imported object, its former ones, as text.
+    """
+    former = db.scalars(
+        select(CommitteeStoredId.stored_id).where(
+            CommitteeStoredId.group_id == group_id, CommitteeStoredId.object_id == object_id
+        )
+    )
+    return {str(object_id), *(str(each) for each in former)}
+
+
+def visible_snapshot(
+    snapshot: dict[str, Any] | None,
+    can_confidential: bool,
+    confidential_now: Collection[uuid.UUID] = (),
+) -> dict[str, Any]:
     """Takes the confidential entries out of the snapshot of a closed meeting for a reader.
 
     The snapshot keeps them (its checksum covers them); every list entry that carries
-    ``"confidential": true`` is left out here.
+    ``"confidential": true`` is left out here, and so is one that became confidential since, or
+    hangs at an item or decision that did (#1087).
 
     :param snapshot: ``CommitteeMeeting.snapshot``, ``None`` before the meeting was closed.
     :param can_confidential: Whether the reader holds the right for confidential items.
+    :param confidential_now: Ids of what is confidential today, ``confidential_object_ids``.
     :return: A copy without confidential entries; the unchanged copy for a reader with the right.
     """
     if not snapshot:
         return {}
     if can_confidential:
         return dict(snapshot)
+    hidden = {str(each) for each in confidential_now}
     return {
         key: (
-            [entry for entry in value if not _is_confidential(entry)]
+            [entry for entry in value if not _is_confidential(entry, hidden)]
             if isinstance(value, list)
             else value
         )
@@ -618,7 +672,8 @@ def current_topics(
     :param lists: ``deferred_topics`` and ``wanted_topics`` of a snapshot or document.
     :param can_confidential: Whether the reader holds the right for confidential items.
     :return: One list per input list with the entries whose topic is there and visible now, in
-        their order; entries without a readable ``id`` are dropped as they cannot be checked.
+        their order; entries without a readable ``id`` are dropped as they cannot be checked. An
+        entry of imported minutes carries the ``id`` the topic has here (#1118).
     """
     parsed: list[list[tuple[dict[str, Any], uuid.UUID | None]]] = []
     wanted: set[uuid.UUID] = set()
@@ -633,24 +688,40 @@ def current_topics(
                 wanted.add(topic_id)
             row.append((entry, topic_id))
         parsed.append(row)
-    visible: set[uuid.UUID] = set()
+    visible: dict[uuid.UUID | None, uuid.UUID] = {}
     if wanted:
-        visible = set(
-            db.scalars(
-                select(CommitteeTopic.id).where(
-                    CommitteeTopic.id.in_(wanted),
-                    CommitteeTopic.group_id == group_id,
-                    true() if can_confidential else CommitteeTopic.confidential.is_(False),
-                )
-            )
+        readable = (
+            CommitteeTopic.group_id == group_id,
+            true() if can_confidential else CommitteeTopic.confidential.is_(False),
         )
-    return [[entry for entry, topic_id in row if topic_id in visible] for row in parsed]
+        named = union_all(
+            select(CommitteeTopic.id.label("stored_id"), CommitteeTopic.id.label("topic_id")).where(
+                CommitteeTopic.id.in_(wanted), *readable
+            ),
+            select(CommitteeStoredId.stored_id, CommitteeTopic.id)
+            .join(CommitteeTopic, CommitteeTopic.id == CommitteeStoredId.object_id)
+            .where(
+                CommitteeStoredId.group_id == group_id,
+                CommitteeStoredId.stored_id.in_(wanted),
+                *readable,
+            ),
+        )
+        visible = {row.stored_id: row.topic_id for row in db.execute(named)}
+    return [
+        [{**entry, "id": str(visible[topic_id])} for entry, topic_id in row if topic_id in visible]
+        for row in parsed
+    ]
 
 
-def _is_confidential(entry: Any) -> bool:
-    """Tells whether an entry of a snapshot list is flagged confidential.
+def _is_confidential(entry: Any, hidden: Collection[str]) -> bool:
+    """Tells whether an entry of a snapshot list is confidential, then or today.
 
     :param entry: Entry of a list in the snapshot.
-    :return: ``True`` for a mapping with ``confidential`` set.
+    :param hidden: Ids of what is confidential today.
+    :return: ``True`` for a mapping with ``confidential`` set, or one that is or belongs to
+        something of ``hidden``.
     """
-    return isinstance(entry, dict) and bool(entry.get("confidential"))
+    return isinstance(entry, dict) and (
+        bool(entry.get("confidential"))
+        or any(str(entry.get(key)) in hidden for key in ("id", "item_id", "decision_id"))
+    )

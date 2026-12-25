@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.display_text import shown_unit
+from tutti.forms import errors_at
 from tutti.i18n import _
 from tutti.models import InventoryCategory, InventoryItem, ItemCondition
 from tutti.modules.inventar.checks import intervals_of, kinds_of, months_label
@@ -43,7 +44,13 @@ from tutti.modules.inventar.field_values import (
 )
 from tutti.modules.inventar.service import InventoryError, ItemValues
 from tutti.modules.inventar.types import ITEM_TYPES, ItemField, ItemType
-from tutti.purchase import PurchaseError, format_cost, parse_cost, parse_day, parse_purchase
+from tutti.purchase import (
+    PurchaseError,
+    format_cost,
+    parse_cost,
+    parse_day,
+    parse_purchase,
+)
 from tutti.value_lists import (
     LOCATION,
     MANUFACTURER,
@@ -473,21 +480,18 @@ def _uuid(value: str, field: str, message: str) -> uuid.UUID | None:
         raise InventoryError(message, field=field) from None
 
 
-def form_day(value: str, field: str, label: str) -> date | None:
+def form_day(value: str, field: str) -> date | None:
     """Reads a day as ``YYYY-MM-DD`` or ``DD.MM.YYYY``.
 
     :param value: The value sent.
-    :param field: Name of the field for the message.
-    :param label: German name of the field.
+    :param field: Name of the field the message belongs to.
     :return: The day, ``None`` when empty.
     :raises InventoryError: for no valid day.
     """
     try:
         return parse_day(value)
     except PurchaseError:
-        raise InventoryError(
-            _("Bitte für „{label}“ ein gültiges Datum angeben.").format(label=label), field
-        ) from None
+        raise InventoryError(_("Bitte ein gültiges Datum eingeben."), field) from None
 
 
 def parse_interval(value: str) -> int | None:
@@ -533,7 +537,7 @@ def read_form(form: BaseModel, area: ItemType) -> ItemValues:
             _("Den Wiederbeschaffungswert bitte als Betrag angeben, zum Beispiel 1.200,00."),
             field="replacement_value",
         ) from None
-    last_checked_on = form_day(values["last_checked_on"], "last_checked_on", _("Letzte Prüfung"))
+    last_checked_on = form_day(values["last_checked_on"], "last_checked_on")
     if last_checked_on is not None and last_checked_on > today():
         raise InventoryError(_("Die letzte Prüfung liegt in der Zukunft."), field="last_checked_on")
     try:
@@ -544,7 +548,7 @@ def read_form(form: BaseModel, area: ItemType) -> ItemValues:
             values["purchase_cost"],
         )
     except PurchaseError as error:
-        raise InventoryError(str(error), field="purchase") from None
+        raise InventoryError(str(error), field=error.field) from None
     return ItemValues(
         name=values["name"],
         number=values["number"],
@@ -632,13 +636,13 @@ def form_of(item: InventoryItem) -> BaseModel:
     )
 
 
-def form_field(error: InventoryError) -> str:
-    """Names the form field an error belongs to.
+def form_errors(error: InventoryError | None) -> dict[str, str]:
+    """Sorts an error under the field of the form it belongs to (``tutti.forms.errors_at``).
 
-    :param error: Error of the service or of ``read_form``.
-    :return: Field name as in the form (``details.size`` becomes ``detail_size``), empty for an
-        error about the whole entry.
+    :param error: Error of the service or of ``read_form``, ``None`` for none.
+    :return: The message by the name of its field in the form (``details.size`` is
+        ``detail_size`` there), ``form`` for an error about the whole entry.
     """
-    if error.field is None:
-        return ""
-    return error.field.replace("details.", "detail_", 1)
+    if error is None or error.field is None:
+        return errors_at(error)
+    return errors_at(error, {error.field: error.field.replace("details.", "detail_", 1)})

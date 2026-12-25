@@ -63,7 +63,7 @@ class Person:
     :param name: First and last name.
     :param honour: Name of the honour.
     :param joined: First day of membership, ``None`` when unknown.
-    :param years: Years the rule counts on the day of reckoning, one decimal.
+    :param years: Years the rule counts on the day of reckoning as text (``DueEntry.years_text``).
     :param instruments: Names of the instruments, main instrument first.
     :param functions: Functions with their time, e.g. ``Kassier (2010 – 2018)``, oldest first.
     """
@@ -71,7 +71,7 @@ class Person:
     name: str
     honour: str
     joined: date | None
-    years: float
+    years: str
     instruments: tuple[str, ...] = ()
     functions: tuple[str, ...] = ()
 
@@ -108,13 +108,15 @@ class Sheet:
         return _("Laudatio-Spickzettel {year}").format(year=self.year)
 
 
-def _span(start: date, end: date | None) -> str:
+def _span(start: date | None, end: date | None) -> str:
     """Writes the time of a function as years.
 
-    :param start: First day.
+    :param start: First day, ``None`` when it is not known.
     :param end: Last day, ``None`` while it runs.
-    :return: ``2010 – 2018`` or ``seit 2019``.
+    :return: ``2010 – 2018`` or ``seit 2019``, without a start ``bis 2018`` or nothing.
     """
+    if start is None:
+        return _("bis {end}").format(end=end.year) if end is not None else ""
     if end is None:
         return _("seit {year}").format(year=start.year)
     return f"{start.year} – {end.year}" if end.year != start.year else str(start.year)
@@ -158,13 +160,14 @@ def load_sheet(
             .join(RegisterValue, RegisterValue.id == RegisterFunctionPeriod.value_id)
             .where(RegisterFunctionPeriod.person_id.in_(ids))
         ):
-            functions[person_id].append((start, f"{name} ({_span(start, end)})"))
+            span = _span(start, end)
+            functions[person_id].append((start or date.min, f"{name} ({span})" if span else name))
     people = tuple(
         Person(
             name=display_name(entry.person),
             honour=entry.honour.name,
             joined=entry.joined,
-            years=entry.years_display,
+            years=entry.years_text,
             instruments=tuple(instruments.get(entry.person.id, ())),
             functions=tuple(text for _start, text in sorted(functions.get(entry.person.id, ())))[
                 :MAX_FUNCTIONS
@@ -191,7 +194,7 @@ def _facts(person: Person) -> list[tuple[str, str]]:
     facts = [
         (_("Ehrung"), person.honour),
         (_("Eintritt"), format_day(person.joined) if person.joined else ""),
-        (_("Jahre"), f"{person.years:.1f}".replace(".", ",")),
+        (_("Jahre"), person.years),
         (_("Instrumente"), ", ".join(person.instruments)),
         (_("Funktionen"), "; ".join(person.functions)),
     ]

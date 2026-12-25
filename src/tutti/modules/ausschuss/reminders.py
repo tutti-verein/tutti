@@ -21,7 +21,6 @@ the installation (``DEFAULT_LANGUAGE``), as accounts hold no language of their o
 """
 
 import logging
-import threading
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -33,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import all_permission_keys, permissions_of
+from tutti.background import BackgroundWorker
 from tutti.clock import to_local
 from tutti.config import Settings
 from tutti.i18n import _, format_day, reset_language, set_language
@@ -499,50 +499,35 @@ def _claim(db: Session, reminder: Reminder) -> bool:
     return True
 
 
-class ReminderWorker:
-    """Runs ``send_reminders`` every ``POLL_SECONDS`` on a daemon thread until stopped."""
+class ReminderWorker(BackgroundWorker):
+    """Runs ``send_reminders`` every ``POLL_SECONDS``."""
+
+    name = "committee-reminders"
 
     def __init__(
         self, factory: Callable[[], AbstractContextManager[Session]], settings: Settings
     ) -> None:
         """Prepares the worker; ``start`` begins the loop.
 
-        :param factory: Session factory of the app.
+        :param factory: Session factory of the process.
         :param settings: Settings with the relay.
         """
+        super().__init__()
         self.factory = factory
         self.settings = settings
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="committee-reminders", daemon=True)
 
-    def start(self) -> None:
-        """Starts the thread."""
-        self._thread.start()
+    def pause_seconds(self) -> float:
+        """Waits ``POLL_SECONDS`` between the rounds.
 
-    def stop(self) -> None:
-        """Ends the loop after the round in progress."""
-        self._stop.set()
-        self._thread.join(timeout=self.settings.import_stop_timeout_seconds)
-
-    def request_stop(self) -> None:
-        """Lets the loop end without waiting; the round in progress runs on."""
-        self._stop.set()
-
-    def wait(self, timeout: float) -> bool:
-        """Waits for the loop to end, so ``stop_workers`` can stop it with the import threads.
-
-        :param timeout: Seconds to wait at most.
-        :return: ``True`` when the loop has ended.
+        :return: Seconds.
         """
-        self._thread.join(timeout=max(timeout, 0))
-        return not self._thread.is_alive()
+        return POLL_SECONDS
 
-    def _loop(self) -> None:
-        """Sends what is due, then waits; a failed round is logged and tried again."""
-        while not self._stop.is_set():
-            try:
-                with self.factory() as db:
-                    send_reminders(db, self.settings, utc_now())
-            except Exception:  # noqa: BLE001 - a database hiccup must not kill the thread
-                logger.exception("Committee reminders failed")
-            self._stop.wait(POLL_SECONDS)
+    def run_round(self) -> bool:
+        """Sends what is due.
+
+        :return: ``False``, the next round comes after the pause.
+        """
+        with self.factory() as db:
+            send_reminders(db, self.settings, utc_now())
+        return False

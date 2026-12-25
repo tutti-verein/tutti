@@ -21,12 +21,15 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.db import lock_row
+from tutti.error_codes import coded
+from tutti.groups.account_lock import stay_in_account
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import (
@@ -34,6 +37,7 @@ from tutti.models import (
     RegisterRelation,
     RegisterStatusPeriod,
     RegisterValue,
+    StatusMeaning,
     ValueKind,
 )
 from tutti.modules.mitglieder.access import account_scope
@@ -44,7 +48,10 @@ from tutti.modules.mitglieder.people import (
     display_name,
     find_person,
 )
-from tutti.modules.mitglieder.register import EXTERNAL_STATUS, running_on
+from tutti.modules.mitglieder.register import running_on
+
+# Name of the status for people outside the club when a club has none yet
+EXTERNAL_NAME = "Extern"
 
 # Which name of a kind a sheet shows for the other person: the name (the other person is A) or
 # the reverse name (the other person is B)
@@ -57,17 +64,21 @@ MAX_RELATIONS = 100
 class RelationError(ValueError):
     """A change of a relation that is refused; the message is meant for the user."""
 
-    def __init__(self, message: str, status: int, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown person, relation or kind), ``409`` (relation exists) or
             ``422`` (wrong input).
-        :param field: Form field of the dialog the message belongs to, ``None`` when unknown.
+        :param field: Field of the request the message belongs to, ``None`` when it is about none.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -152,13 +163,13 @@ def _external_ids(db: Session, person_ids: Iterable[uuid.UUID], on: date) -> set
     if not ids:
         return set()
     rows = db.execute(
-        select(RegisterStatusPeriod.person_id, RegisterValue.name)
+        select(RegisterStatusPeriod.person_id, RegisterValue.meaning)
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .where(RegisterStatusPeriod.person_id.in_(ids), running_on(RegisterStatusPeriod, on))
     )
     seen: dict[uuid.UUID, list[bool]] = {}
-    for person_id, name in rows:
-        seen.setdefault(person_id, []).append(name.casefold() == EXTERNAL_STATUS.casefold())
+    for person_id, meaning in rows:
+        seen.setdefault(person_id, []).append(meaning == StatusMeaning.EXTERNAL)
     return {person_id for person_id, flags in seen.items() if all(flags)}
 
 
@@ -230,7 +241,10 @@ def _kind(db: Session, account_id: uuid.UUID, kind_id: uuid.UUID) -> RegisterVal
     if kind is None or kind.account_id != account_id or kind.kind != ValueKind.RELATION:
         raise RelationError("", 404)
     if kind.archived:
-        raise RelationError(_("Diese Beziehungsart ist archiviert."), 422, field="kind")
+        raise coded(
+            RelationError(_("Diese Beziehungsart ist archiviert."), 422, field="kind_id"),
+            "archived",
+        )
     return kind
 
 
@@ -256,7 +270,7 @@ def add_relation(
         too many relations, 404 for another club's person or kind, 409 when the relation exists.
     """
     if side not in SIDES:
-        raise RelationError(_("Unbekannte Seite der Beziehung."), 422)
+        raise RelationError(_("Unbekannte Seite der Beziehung."), 422, field="label")
     if other.account_id != person.account_id:
         raise RelationError("", 404)
     if other.id == person.id:
@@ -284,11 +298,16 @@ def add_relation(
         )
     )
     if taken is not None:
-        raise RelationError(_("Diese Beziehung gibt es schon."), 409, field="other_id")
+        raise RelationError(
+            _("Diese Beziehung gibt es schon."), 409, field="other_id", api_code="already_exists"
+        )
     count = len(list_relations(db, person))
     if count >= MAX_RELATIONS:
-        raise RelationError(
-            _("Höchstens %(max)d Beziehungen je Person.") % {"max": MAX_RELATIONS}, 422
+        raise coded(
+            RelationError(
+                _("Höchstens %(max)d Beziehungen je Person.") % {"max": MAX_RELATIONS}, 422
+            ),
+            "limit_reached",
         )
     relation = RegisterRelation(
         account_id=person.account_id,
@@ -301,7 +320,9 @@ def add_relation(
         with db.begin_nested():
             db.add(relation)
     except IntegrityError as error:
-        raise RelationError(_("Diese Beziehung gibt es schon."), 409) from error
+        raise RelationError(
+            _("Diese Beziehung gibt es schon."), 409, field="other_id", api_code="already_exists"
+        ) from error
     _record(db, ctx, person, other)
     return relation
 
@@ -348,84 +369,100 @@ def _record(db: Session, ctx: GroupContext, person: RegisterPerson, other: Regis
 
 
 def ensure_external_status(db: Session, account_id: uuid.UUID) -> RegisterValue:
-    """Finds the status "Extern" of the club, adding it at the end of the list when it is missing.
+    """Finds the status of the club for people who are no members, adding one when it is missing.
+
+    Only the meaning counts (#1066): a status that is called "Extern" but means something else
+    would make a parent a member. Then the new one gets a free name such as "Extern (2)".
 
     :param db: Database session; flushed when a value is added.
     :param account_id: The club.
     :return: The value (also an archived one is returned: what the club made of it stays).
     """
-    rows = list(
+    statuses = list(
         db.scalars(
             select(RegisterValue)
-            .where(
-                RegisterValue.account_id == account_id,
-                RegisterValue.kind == ValueKind.STATUS,
-                func.lower(RegisterValue.name) == EXTERNAL_STATUS.lower(),
-            )
-            .limit(1)
+            .where(RegisterValue.account_id == account_id, RegisterValue.kind == ValueKind.STATUS)
+            .order_by(RegisterValue.archived, RegisterValue.position)
         )
     )
-    if rows:
-        return rows[0]
-    last = db.scalar(
-        select(func.max(RegisterValue.position)).where(
-            RegisterValue.account_id == account_id, RegisterValue.kind == ValueKind.STATUS
-        )
-    )
+    for status in statuses:
+        if status.meaning == StatusMeaning.EXTERNAL:
+            return status
+    taken = {status.name.lower() for status in statuses}
+    name = EXTERNAL_NAME
+    number = 2
+    while name.lower() in taken:
+        name = f"{EXTERNAL_NAME} ({number})"
+        number += 1
     value = RegisterValue(
         account_id=account_id,
         kind=ValueKind.STATUS,
-        name=EXTERNAL_STATUS,
-        position=0 if last is None else last + 1,
+        name=name,
+        meaning=StatusMeaning.EXTERNAL,
+        position=max((status.position + 1 for status in statuses), default=0),
     )
     db.add(value)
     db.flush()
     return value
 
 
+# What ``create_external`` calls the fields of ``create_person``; a refused status is nothing the
+# caller has chosen
+EXTERNAL_FIELDS = {
+    "first_name": "first_name",
+    "last_name": "last_name",
+    "contacts.0.kind": "contact_kind",
+    "contacts.0.value": "contact_value",
+}
+
+
 def create_external(
     db: Session,
     ctx: GroupContext,
+    person: RegisterPerson,
     first_name: str,
     last_name: str,
     *,
     contact_kind: str = "",
     contact_value: str = "",
 ) -> RegisterPerson:
-    """Creates a person outside the club with the status "Extern" and an optional contact.
+    """Creates a person outside the club with the status "Extern", for a relation of a person.
 
     The person gets no membership and counts in no figure of members (``register.member_count``).
     The status period starts today without counting for the honours.
 
     :param db: Database session; flushed, not committed.
     :param ctx: Group context of the request.
+    :param person: The person the new one is related to. Locked first: the relation refers to them
+        once the new person has the account (#1247).
     :param first_name: First name.
     :param last_name: Last name; one of the two names is needed.
     :param contact_kind: ``phone``, ``mobile``, ``fax`` or ``email`` of the one contact, empty for
         none.
     :param contact_value: The number or address, empty for none.
     :return: The new person.
-    :raises RegisterPersonError: 422 for a missing name or a bad contact.
+    :raises RegisterPersonError: 422 for a missing name or a bad contact, its field is the name of
+        the parameter.
+    :raises ObjectDeletedError: when somebody deleted the person meanwhile.
     """
+    stay_in_account(db, person.account_id)
+    lock_row(db, person)
     status = ensure_external_status(db, account_scope(ctx))
     contacts = []
     if contact_value.strip():
         contacts.append({"kind": contact_kind or "phone", "value": contact_value})
-    person = create_person(
-        db,
-        ctx,
-        {"first_name": first_name, "last_name": last_name},
-        contacts=contacts,
-        initial_status_id=status.id,
-        confirm_duplicate=True,
-    )
-    period = db.scalar(
-        select(RegisterStatusPeriod).where(RegisterStatusPeriod.person_id == person.id)
-    )
-    if period is not None:
-        period.counts_for_honours = False
-        db.flush()
-    return person
+    try:
+        return create_person(
+            db,
+            ctx,
+            {"first_name": first_name, "last_name": last_name},
+            contacts=contacts,
+            initial_status_id=status.id,
+            confirm_duplicate=True,
+        )
+    except RegisterPersonError as error:
+        error.field = EXTERNAL_FIELDS.get(error.field or "")
+        raise
 
 
 def find_other(db: Session, ctx: GroupContext, other_id: uuid.UUID) -> RegisterPerson:
@@ -448,6 +485,8 @@ def search_people(
 ) -> list[RegisterPerson]:
     """Finds people of the club by name or member number, for the choice in the modal.
 
+    Somebody whose data were erased is not offered (#1152).
+
     :param db: Database session.
     :param account_id: The club.
     :param text: Words that must all appear in a name or the number.
@@ -459,7 +498,9 @@ def search_people(
     if not words:
         return []
     query = select(RegisterPerson).where(
-        RegisterPerson.account_id == account_id, RegisterPerson.id != exclude_id
+        RegisterPerson.account_id == account_id,
+        RegisterPerson.id != exclude_id,
+        RegisterPerson.erased_on.is_(None),
     )
     for word in words:
         escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

@@ -1,0 +1,407 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the import of the member records and what belongs to it (#722).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Dafür fehlt dir das Recht, Beiträge und Bankdaten zu sehen."
+msgstr "You lack the right to see fees and bank details."
+
+msgid "Kontakt oder Mandat fehlt"
+msgstr "Contact or mandate missing"
+
+msgid "Ohne Kontaktdaten"
+msgstr "Without contact details"
+
+msgid "Lastschrift ohne Mandat"
+msgstr "Direct debit without a mandate"
+
+msgid "Verbandsbezeichnung (optional)"
+msgstr "Name used by the association (optional)"
+
+msgid "Wie der Verband die Funktion nennt, wenn sie bei euch anders heißt."
+msgstr "What the association calls the function when you use another name."
+
+msgid "Beim Verband: %(name)s"
+msgstr "At the association: %(name)s"
+
+msgid "Nur eine Funktion hat eine Verbandsbezeichnung."
+msgstr "Only a function has a name used by the association."
+
+msgid "Das Bild ist zu groß, erlaubt sind {max} MB."
+msgstr "The picture is too large, {max} MB are allowed."
+
+msgid "Aus einer Liste übernommen"
+msgstr "Taken over from a list"
+
+msgid "Die Angaben für den Import stimmen nicht: {where} {reason}"
+msgstr "The details for the import are not right: {where} {reason}"
+
+msgid "Inzwischen hat sich in der Kartei etwas geändert. Bitte neu prüfen."
+msgstr "The member records have changed in the meantime. Please check again."
+
+msgid "Die Daten dieser Person wurden gelöscht (Datenschutz)."
+msgstr "The data of this person were erased (data protection)."
+
+msgid "Die Zeile hat keinen Namen."
+msgstr "The row has no name."
+
+msgid "Mehrere Personen haben diesen Namen."
+msgstr "Several people have this name."
+
+msgid "Dieser Name steht mehrmals in der Liste."
+msgstr "This name appears several times in the list."
+
+msgid "Diesen Namen gibt es schon mit einer anderen Mitgliedsnummer."
+msgstr "This name already exists with another member number."
+
+msgid "Zu diesem Namen ist noch eine Frage offen."
+msgstr "A question about this name is still open."
+
+msgid "Die Daten einer Person mit diesem Namen wurden gelöscht (Datenschutz)."
+msgstr "The data of a person with this name were erased (data protection)."
+
+msgid "Es gibt einen ähnlichen Namen."
+msgstr "There is a similar name."
+
+msgid "Diese Mitgliedsnummer gehört zu einem anderen Namen."
+msgstr "This member number belongs to another name."
+
+msgid "geboren am {day}"
+msgstr "born on {day}"
+
+msgid "Die Datei lässt sich nicht lesen."
+msgstr "The file cannot be read."
+
+msgid "Das ist keine lesbare ZIP-Datei."
+msgstr "This is not a readable ZIP file."
+
+msgid "Höchstens {max} Fotos auf einmal."
+msgstr "At most {max} photos at once."
+
+msgid "Kein Bild (JPEG, PNG oder WebP)."
+msgstr "Not a picture (JPEG, PNG or WebP)."
+
+msgid "Es gibt keine Person mit dieser Mitgliedsnummer."
+msgstr "There is no person with this member number."
+
+msgid "„{cell}“ in „{header}“ ist kein Datum (TT.MM.JJJJ)."
+msgstr "“{cell}” in “{header}” is not a date (DD.MM.YYYY)."
+
+msgid "„{cell}“ ist keine gültige E-Mail-Adresse."
+msgstr "“{cell}” is not a valid e-mail address."
+
+msgid "{sheet}, Zeile {line}"
+msgstr "{sheet}, row {line}"
+
+msgid "Status seit (Spaltenname ist der Status)"
+msgstr "Status since (the column name is the status)"
+
+msgid "Bereich seit (Spaltenname ist der Bereich)"
+msgstr "Area since (the column name is the area)"
+
+msgid "Funktion seit (Spaltenname ist die Funktion)"
+msgstr "Function since (the column name is the function)"
+
+msgid "Die Dateien haben zusammen mehr als {max} Blätter."
+msgstr "Together the files have more than {max} sheets."
+
+msgid "„{name}“ hat ein Datum in der Zukunft ({day}) und wird nicht übernommen."
+msgstr "\"{name}\" has a day in the future ({day}) and is not taken over."
+
+msgid "Der Nachname fehlt."
+msgstr "The last name is missing."
+
+msgid "Es sind zu viele Namen, um alle auf ähnliche Schreibweisen zu vergleichen. Achte auf doppelte Personen oder importiere weniger Listen auf einmal."
+msgstr "There are too many names to compare all of them for similar spellings. Look out for people who appear twice or import fewer lists at once."
+
+msgid "Nicht übernommene Spalten"
+msgstr "Columns that are not taken over"
+
+msgid "Verbandsbezeichnung der Funktion"
+msgstr "Name of the function used by the association"
+
+msgid "Seit (gehört zur Spalte davor)"
+msgstr "Since (belongs to the column before)"
+
+msgid "Seit der letzten Prüfung hat sich etwas geändert. Sieh dir den Bericht noch einmal an und übernimm ihn dann."
+msgstr "Something has changed since the last check. Look at the report once more and then apply it."
+
+msgid "Der Import passt nicht mehr zur Kartei, es wurde nichts übernommen. Prüfe den Bericht neu."
+msgstr "The import no longer matches the member records, nothing was taken over. Check the report again."
+
+msgid "%(num)s Foto übernommen."
+msgid_plural "%(num)s Fotos übernommen."
+msgstr[0] "%(num)s photo taken over."
+msgstr[1] "%(num)s photos taken over."
+
+msgid "%(num)s Person behält ihr Foto."
+msgid_plural "%(num)s Personen behalten ihr Foto."
+msgstr[0] "%(num)s person keeps their photo."
+msgstr[1] "%(num)s people keep their photos."
+
+msgid "Aus Import vom {day}"
+msgstr "From the import of {day}"
+
+msgid "%(num)s Wert angelegt"
+msgid_plural "%(num)s Werte angelegt"
+msgstr[0] "%(num)s value created"
+msgstr[1] "%(num)s values created"
+
+msgid "{name} seit {day}"
+msgstr "{name} since {day}"
+
+msgid "Höchstens {max} Dateien auf einmal."
+msgstr "At most {max} files at once."
+
+msgid "Datei {n}"
+msgstr "File {n}"
+
+msgid "Wähle mindestens eine Datei."
+msgstr "Choose at least one file."
+
+msgid "Die Dateien haben zusammen mehr als {max} Zeilen."
+msgstr "Together the files have more than {max} rows."
+
+msgid "Nicht im Instrumentenkatalog. Ordne es zu, sonst bleibt es weg."
+msgstr "Not in the instrument catalogue. Assign it, otherwise it is left out."
+
+msgid "Dieser Wert ist in der Werteliste archiviert."
+msgstr "This value is archived in the value list."
+
+msgid "Mit dieser Funktion ist die Rolle „{role}“ verbunden, die du nicht vergeben darfst. Sie wird nicht übernommen."
+msgstr "This function is linked to the role “{role}”, which you may not assign. It is not taken over."
+
+msgid "{field} ist zu lang und wurde gekürzt."
+msgstr "{field} is too long and was shortened."
+
+msgid "{field}: „{first}“, in {source} steht „{other}“."
+msgstr "{field}: “{first}”, {source} has “{other}”."
+
+msgid "{field} bleibt „{old}“, in der Datei steht „{new}“."
+msgstr "{field} stays “{old}”, the file has “{new}”."
+
+msgid "Nicht übernommen"
+msgstr "Not taken over"
+
+msgid "Alles andere ist gespeichert. Trage das Folgende von Hand nach, wenn du es brauchst."
+msgstr "Everything else is saved. Enter the following by hand if you need it."
+
+msgid "Weiterer Import"
+msgstr "Another import"
+
+msgid "Import abgeschlossen"
+msgstr "Import finished"
+
+msgid "Namen zuordnen"
+msgstr "Assign names"
+
+msgid "So heißt es in den Listen, das wird es in Tutti. Tutti merkt sich die Zuordnung für den nächsten Import."
+msgstr "This is the name in the lists and what it becomes in Tutti. Tutti remembers the assignment for the next import."
+
+msgid "+ neu anlegen"
+msgstr "+ create new"
+
+msgid "Verbandsbezeichnung: %(name)s"
+msgstr "Name used by the association: %(name)s"
+
+msgid "Ein Bereich lässt sich nach dem Import unter „Wertelisten“ mit einer Gruppe verbinden. Dann sind seine Mitglieder auch Mitglieder der Gruppe, sobald sie einen Zugang haben."
+msgstr "After the import, an area can be linked to a group under “Value lists”. Its members are then members of the group too, as soon as they have a login."
+
+msgid "weggelassen"
+msgstr "left out"
+
+msgid "Anreden"
+msgstr "Salutations"
+
+msgid "Die Meldung an den Verband liest das Geschlecht aus „Frau“ und „Herr“. Tutti schlägt nur vor, übernommen wird, was du auswählst."
+msgstr "The report to the association reads the gender from “Frau” and “Herr”. Tutti only makes a suggestion; what you select is taken over."
+
+msgid "unverändert übernehmen"
+msgstr "take over unchanged"
+
+msgid "(Vorschlag)"
+msgstr "(suggestion)"
+
+msgid "leer lassen"
+msgstr "leave empty"
+
+msgid "Abweichende Daten in Tutti mit denen aus den Listen überschreiben"
+msgstr "Overwrite differing data in Tutti with those from the lists"
+
+msgid "Mit Hinweisen"
+msgstr "With notes"
+
+msgid "Weggelassen"
+msgstr "Left out"
+
+msgid "Zeilen, die zu niemandem gehören"
+msgstr "Rows that belong to nobody"
+
+msgid "Aus diesen Listen entsteht nichts Neues."
+msgstr "These lists add nothing new."
+
+msgid "%(num)s Person übernehmen"
+msgid_plural "%(num)s Personen übernehmen"
+msgstr[0] "Take over %(num)s person"
+msgstr[1] "Take over %(num)s people"
+
+msgid "Andere Dateien wählen"
+msgstr "Choose other files"
+
+msgid "weglassen"
+msgstr "leave out"
+
+msgid "%(num)s Liste"
+msgid_plural "%(num)s Listen"
+msgstr[0] "%(num)s list"
+msgstr[1] "%(num)s lists"
+
+msgid "%(count)s weggelassen"
+msgstr "%(count)s left out"
+
+msgid "%(num)s offene Frage"
+msgid_plural "%(num)s offene Fragen"
+msgstr[0] "%(num)s open question"
+msgstr[1] "%(num)s open questions"
+
+msgid "Wer ist das?"
+msgstr "Who is this?"
+
+msgid "Diese Zeilen lassen sich nicht sicher zuordnen. Offene Zeilen werden nicht übernommen."
+msgstr "These rows cannot be assigned with certainty. Open rows are not taken over."
+
+msgid "Neue Person anlegen"
+msgstr "Create a new person"
+
+msgid "Zeile weglassen"
+msgstr "Leave out the row"
+
+msgid "Dir fehlt das Recht „Mitglieder anlegen und ändern“. Der Import braucht es, weil er Personen anlegt."
+msgstr "You lack the right “Create and change members”. The import needs it because it creates people."
+
+msgid "CSV- oder Excel-Dateien (.csv, .xlsx)"
+msgstr "CSV or Excel files (.csv, .xlsx)"
+
+msgid "Aus Commusic: die Listen der aktiven und fördernden Mitglieder, die Liste der Bereiche, die Funktionen und die Instrumente, jeweils als CSV."
+msgstr "From Commusic: the lists of active and supporting members, the list of areas, the functions and the instruments, each as CSV."
+
+msgid "Wer schon in der Kartei ist, wird erkannt und nicht doppelt angelegt. Dieselben Listen noch einmal ändern nichts."
+msgstr "People who are already in the member records are recognised and not created twice. The same lists once more change nothing."
+
+msgid "Höchstens %(files)s Dateien mit zusammen %(rows)s Zeilen."
+msgstr "At most %(files)s files with %(rows)s rows together."
+
+msgid "Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Dateien werden nicht gespeichert."
+msgstr "In the next step you check the assignment. Nothing is taken over before you confirm, and the files are not stored."
+
+msgid "Listen prüfen"
+msgstr "Check the lists"
+
+msgid "ZIP-Datei mit Fotos"
+msgstr "ZIP file with photos"
+
+msgid "Mitglieder importieren"
+msgstr "Import members"
+
+msgid "Jedes Bild heißt wie die Mitgliedsnummer, zum Beispiel 12.jpg. Importiere deshalb zuerst die Listen."
+msgstr "Each picture is named after the member number, for example 12.jpg. Therefore import the lists first."
+
+msgid "Höchstens %(max)s Bilder (JPEG, PNG oder WebP). Tutti speichert sie verkleinert."
+msgstr "At most %(max)s pictures (JPEG, PNG or WebP). Tutti stores them in a smaller size."
+
+msgid "Andere Mitglieder sehen ein Foto nur mit der Einwilligung der Person."
+msgstr "Other members see a photo only with the person's consent."
+
+msgid "Vorhandene Fotos ersetzen"
+msgstr "Replace existing photos"
+
+msgid "Fotos übernehmen"
+msgstr "Take over photos"
+
+msgid "Übernimm die Mitglieder aus Commusic oder einem anderen Programm. Lade alle Listen auf einmal hoch, Tutti führt sie zu einer Person je Mitglied zusammen."
+msgstr "Take over the members from Commusic or another program. Upload all lists at once, Tutti merges them into one person per member."
+
+msgid "„{status}“ beendet alles, was für diese Person danach noch läuft, auch ihre Mitgliedschaft in den Gruppen."
+msgstr "“{status}” ends everything that still runs for this person after it, including their membership in the groups."
+
+msgid "„{status}“ bleibt weg, weil in Tutti ein Status, ein Bereich oder eine Funktion noch läuft oder erst danach endet."
+msgstr "“{status}” is left out because a status, an area or a function in Tutti still runs or ends only after it."
+
+msgid "Die Mitgliedsnummer {number} hat schon jemand anderes, die Person bekommt die nächste freie."
+msgstr "Somebody else already has the member number {number}, the person gets the next free one."
+
+msgid "„{cell}“ in „{header}“ wird nicht übernommen."
+msgstr "“{cell}” in “{header}” is not taken over."
+
+msgid "„{cell}“ in „{header}“ gehört zu keinem Eintrag und wird nicht übernommen."
+msgstr "“{cell}” in “{header}” belongs to no entry and is not taken over."
+
+msgid "„{cell}“ in „{header}“ ist nicht eindeutig, „{name}“ wird nicht übernommen."
+msgstr "“{cell}” in “{header}” is not clear, “{name}” is not taken over."
+
+msgid "„{name}“ endete am {day} und wird nicht übernommen."
+msgstr "“{name}” ended on {day} and is not taken over."
+
+msgid "„{name}“ endet am {day}. Das Ende wird nicht übernommen, trage es nach."
+msgstr "“{name}” ends on {day}. The end is not taken over, please add it later."
+
+msgid "Bis (gehört zur Spalte davor)"
+msgstr "Until (belongs to the column before)"
+
+msgid "Nicht in der Werteliste. Ordne es zu, sonst bleibt es weg."
+msgstr "Not in the value list. Assign it, otherwise it is left out."
+
+msgid "Eine offene Frage betrifft vielleicht diese Person."
+msgstr "An open question may be about this person."
+
+msgid "Kein Status zugeordnet, die Person kommt ohne in die Kartei."
+msgstr "No status assigned, the person is added without one."
+
+msgid "Der Vorname fehlt."
+msgstr "The first name is missing."
+
+msgid "Personen ohne Angabe"
+msgstr "People without any information"
+
+msgid "ohne Status"
+msgstr "no status"
+
+msgid "{names} wird nicht übernommen, dagegen spricht: {reasons}."
+msgstr "{names} is not taken over because of: {reasons}."
+
+msgid "„{name}“ steht in den Listen auch seit {days}. In Tutti bleibt es, wie es ist."
+msgstr "The lists also have “{name}” since {days}. It stays as it is in Tutti."
+
+msgid "„{status}“ bleibt weg, weil danach „{name}“ begonnen hat."
+msgstr "“{status}” is left out because “{name}” began after it."
+
+msgid "„{name}“ bis {day} ({source})"
+msgstr "“{name}” until {day} ({source})"
+
+msgid "„{cell}“ bei „{name}“ ({source})"
+msgstr "“{cell}” for “{name}” ({source})"
+
+msgid "„{name}“ hat in den Listen mehrere Tage: {days}. Übernommen wird der erste."
+msgstr "“{name}” has several days in the lists: {days}. The first one is taken over."
+
+msgid "ohne Tag"
+msgstr "without a day"
+
+msgid "„{name}“ {day} ({source})"
+msgstr "“{name}” {day} ({source})"
+
+msgid "„{name}“ ist noch nicht zugeordnet ({source})"
+msgstr "“{name}” is not assigned yet ({source})"
+
+msgid "in Tutti steht „{name}“"
+msgstr "“{name}” in Tutti"
+
+msgid "„{name}“ seit {day}"
+msgstr "“{name}” since {day}"
+
+msgid "Bitte prüfen, ob beides stimmt: „{left}“ {day}, „{died}“ {died_on}."
+msgstr "Please check that both are right: “{left}” {day}, “{died}” {died_on}."

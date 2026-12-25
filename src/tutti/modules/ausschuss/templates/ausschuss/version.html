@@ -3,6 +3,7 @@
    ``version`` (the stored version), ``document`` (its snapshot as ``minutes.document_of_snapshot`` returns it, without
    confidential items for a reader without the right), ``base`` and the label maps. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Frühere Fassung") ~ ": " ~ meeting.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_signing.html" import snapshot_read %}
 {% block content %}

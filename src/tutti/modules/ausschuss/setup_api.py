@@ -2,31 +2,32 @@
 """JSON routes for the setup of the committee below ``/api/v1/g/{slug}/committee`` (#593).
 
 ``rubrics``: ``GET|POST …/rubrics``, ``GET|PATCH|DELETE …/rubrics/{rubric_id}``,
-``POST …/rubrics/order`` (sort) and ``POST …/rubrics/defaults`` (add the usual rubrics that are
+``PUT …/rubrics/order`` (sort) and ``POST …/rubrics/defaults`` (add the usual rubrics that are
 missing). ``templates``: ``GET|POST …/templates``,
 ``GET|PATCH|DELETE …/templates/{committee_template_id}`` and
 ``POST …/templates/{committee_template_id}/copy``. ``seats`` (the line-up):
-``GET|POST …/seats``, ``GET|PATCH|DELETE …/seats/{seat_id}`` and ``POST …/seats/order``.
+``GET|POST …/seats``, ``GET|PATCH|DELETE …/seats/{seat_id}`` and ``PUT …/seats/order``.
 
 Reading needs the read permission of the module (checked by the registry), everything that
 changes needs ``ausschuss.vorlagen`` (403 without). An object of another group answers 404, a
 value that breaks a rule 422 with a German message, a rubric that is still used cannot be
-deleted (422, archive it). The line-up grants no rights.
+deleted (409, archive it). The line-up grants no rights.
 """
 
 import uuid
 from dataclasses import replace
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel, Shown
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
 from tutti.history.api import add_event_routes
-from tutti.i18n import _
 from tutti.models import (
     CommitteeOffice,
     CommitteeRubric,
@@ -41,6 +42,7 @@ from tutti.modules.ausschuss.access import TEMPLATES, ApiCommitteeTemplatesAcces
 from tutti.modules.ausschuss.api import CommitteeResponsibleOut, responsibles_out, unprocessable
 from tutti.modules.ausschuss.assembly_rules import AssemblyRules, assembly_rules_of
 from tutti.modules.ausschuss.assembly_rules_api import (
+    ASSEMBLY_NAMES,
     AssemblyRulesInput,
     AssemblyRulesOut,
     assembly_rules_out,
@@ -51,6 +53,7 @@ from tutti.modules.ausschuss.history import RUBRIC_KIND, SEAT_KIND, TEMPLATE_KIN
 from tutti.modules.ausschuss.loading import rubric_in_group, seat_in_group, template_in_group
 from tutti.modules.ausschuss.quorum import Rules, rules_of
 from tutti.modules.ausschuss.quorum_api import (
+    RULES_NAMES,
     CommitteeRulesInput,
     CommitteeRulesOut,
     merged_rules,
@@ -85,6 +88,7 @@ from tutti.modules.ausschuss.seats import (
     update_seat,
 )
 from tutti.modules.ausschuss.templates import (
+    BLOCKS,
     MAX_SECTIONS,
     SectionValues,
     TemplateValues,
@@ -102,7 +106,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Rubrics --------------------------------------------------------------------------------
 
 
-class RubricOut(BaseModel):
+class RubricOut(ResponseModel):
     """A rubric of the agenda."""
 
     id: uuid.UUID
@@ -121,18 +125,18 @@ class RubricOut(BaseModel):
     updated_at: datetime
 
 
-class RubricInput(BaseModel):
+class RubricInput(RequestModel):
     """A new rubric."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
 
 
-class RubricPatch(BaseModel):
+class RubricPatch(RequestModel):
     """Changes to a rubric; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    archived: bool | None = None
-    responsible_ids: list[uuid.UUID] | None = Field(
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    archived: Omittable[bool] = None
+    responsible_ids: Omittable[list[uuid.UUID]] = Field(
         None,
         max_length=MAX_RESPONSIBLES,
         description="Members of the group responsible for the rubric and all its topics (#842); "
@@ -140,7 +144,7 @@ class RubricPatch(BaseModel):
     )
 
 
-class CommitteeOrderInput(BaseModel):
+class CommitteeOrderInput(RequestModel):
     """Ids in the wanted order; what is not listed follows in its old order."""
 
     ids: list[uuid.UUID] = Field(max_length=500)
@@ -234,7 +238,7 @@ def create_rubric_api(
     return rubrics_out(db, [rubric_row(db, rubric)])[0]
 
 
-@router.post("/rubrics/order")
+@router.put("/rubrics/order")
 def order_rubrics_api(
     body: CommitteeOrderInput, ctx: ApiCommitteeTemplatesAccess, db: DbSession
 ) -> list[RubricOut]:
@@ -258,7 +262,7 @@ def order_rubrics_api(
     return rubrics_out(db, rubric_rows(db, ctx.group))
 
 
-@router.post("/rubrics/defaults")
+@router.post("/rubrics/defaults", status_code=status.HTTP_201_CREATED)
 def create_default_rubrics_api(ctx: ApiCommitteeTemplatesAccess, db: DbSession) -> list[RubricOut]:
     """Adds the usual rubrics of a club that the group does not have yet.
 
@@ -299,24 +303,16 @@ def update_rubric_api(
     :raises HTTPException: 422 for an empty or taken name.
     """
     sent = body.model_fields_set
-    if (
-        ("name" in sent and body.name is None)
-        or ("archived" in sent and body.archived is None)
-        or ("responsible_ids" in sent and body.responsible_ids is None)
-    ):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Feld braucht einen Wert.")
-        )
     try:
         if "name" in sent:
             rename_rubric(db, ctx.group, rubric, body.name)
-        if "archived" in sent and body.archived is not None:
+        if "archived" in sent:
             set_rubric_archived(db, rubric, body.archived)
-        if "responsible_ids" in sent and body.responsible_ids is not None:
+        if "responsible_ids" in sent:
             set_rubric_responsibles(db, ctx.group, rubric, body.responsible_ids)
     except CommitteeError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, {"membership_id": "responsible_ids"}) from None
     db.commit()
     return rubrics_out(db, [rubric_row(db, rubric)])[0]
 
@@ -345,11 +341,11 @@ def delete_rubric_api(
 # --- Templates ------------------------------------------------------------------------------
 
 
-class CommitteeTemplateSectionIn(BaseModel):
+class CommitteeTemplateSectionIn(RequestModel):
     """A rubric in a template."""
 
     rubric_id: uuid.UUID
-    blocks: list[str] = Field(
+    blocks: list[Annotated[str, Shown(one_of=lambda: BLOCKS)]] = Field(
         default_factory=list,
         max_length=10,
         description="Building blocks: `appointments` (dates and invitations), `birthdays`",
@@ -359,7 +355,7 @@ class CommitteeTemplateSectionIn(BaseModel):
     )
 
 
-class CommitteeTemplateSectionOut(BaseModel):
+class CommitteeTemplateSectionOut(ResponseModel):
     """A rubric of a template with its place."""
 
     id: uuid.UUID
@@ -370,15 +366,19 @@ class CommitteeTemplateSectionOut(BaseModel):
     preset: str | None
 
 
-class CommitteeTemplateOut(BaseModel):
+class CommitteeTemplateOut(ResponseModel):
     """A template with its rubrics in order."""
 
     id: uuid.UUID
     name: str
     title: str | None = Field(description="Title a meeting made from it starts with")
     location: str | None
-    starts_at: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
-    ends_at: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`, on a quarter of an hour"
+    )
     is_default: bool = Field(description="At most one template of a group is the default")
     rules: CommitteeRulesOut = Field(
         description="Rules of procedure (#754): quorum, majority, deciding vote, lines to sign; "
@@ -393,14 +393,18 @@ class CommitteeTemplateOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeTemplateInput(BaseModel):
+class CommitteeTemplateInput(RequestModel):
     """A new template."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
     title: str | None = Field(None, max_length=MAX_NAME)
     location: str | None = Field(None, max_length=MAX_NAME)
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
     is_default: bool = Field(False, description="Make it the default, taking it from another")
     rules: CommitteeRulesInput | None = Field(
         None, description="Rules of procedure; fields left out take their default"
@@ -415,29 +419,37 @@ class CommitteeTemplateInput(BaseModel):
     )
 
 
-class CommitteeTemplatePatch(BaseModel):
+class CommitteeTemplatePatch(RequestModel):
     """Changes to a template; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     title: str | None = Field(None, max_length=MAX_NAME)
     location: str | None = Field(None, max_length=MAX_NAME)
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    is_default: bool | None = Field(
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    is_default: Omittable[bool] = Field(
         None, description="`true` takes the mark from the old default, `false` leaves none"
     )
-    rules: CommitteeRulesInput | None = Field(
+    rules: Omittable[CommitteeRulesInput] = Field(
         None, description="Rules of procedure; only the fields sent change"
     )
-    assembly: AssemblyRulesInput | None = Field(
+    assembly: Omittable[AssemblyRulesInput] = Field(
         None, description="Kind and rules of a general meeting (#755); only the fields sent change"
     )
-    sections: list[CommitteeTemplateSectionIn] | None = Field(
+    sections: Omittable[list[CommitteeTemplateSectionIn]] = Field(
         None, max_length=MAX_SECTIONS, description="Replaces the rubrics, in this order"
     )
 
 
-class CommitteeTemplateCopyInput(BaseModel):
+# What the services check for a template and a meeting stands in two objects of the request
+TEMPLATE_NAMES = RULES_NAMES | ASSEMBLY_NAMES
+
+
+class CommitteeTemplateCopyInput(RequestModel):
     """Name of the copy of a template."""
 
     name: str | None = Field(None, max_length=MAX_NAME, description="Default: `<name> (Kopie)`")
@@ -455,8 +467,8 @@ def template_out(db: DbSession, template: CommitteeTemplate) -> CommitteeTemplat
         name=template.name,
         title=template.title,
         location=template.location,
-        starts_at=template.starts_at.strftime("%H:%M") if template.starts_at else None,
-        ends_at=template.ends_at.strftime("%H:%M") if template.ends_at else None,
+        starts_at=template.starts_at,
+        ends_at=template.ends_at,
         is_default=template.is_default,
         rules=rules_out(rules_of(template)),
         assembly=assembly_rules_out(assembly_rules_of(template)),
@@ -553,7 +565,7 @@ def create_template_api(
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except CommitteeError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, TEMPLATE_NAMES) from None
     db.commit()
     return template_out(db, template)
 
@@ -589,10 +601,6 @@ def update_template_api(
     :raises HTTPException: 404 for a rubric of another group, 422 for a value that breaks a rule.
     """
     sent = body.model_fields_set
-    if ("name" in sent and body.name is None) or ("is_default" in sent and body.is_default is None):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Feld braucht einen Wert.")
-        )
     current = {
         name: getattr(body if name in sent else template, name)
         for name in ("name", "title", "location", "starts_at", "ends_at", "is_default")
@@ -610,7 +618,7 @@ def update_template_api(
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except CommitteeError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, TEMPLATE_NAMES) from None
     db.commit()
     return template_out(db, template)
 
@@ -659,7 +667,11 @@ def delete_template_api(
 # --- Seats ----------------------------------------------------------------------------------
 
 
-class SeatOut(BaseModel):
+# What a request calls the days, by their columns and form fields (#1285)
+SEAT_REQUEST_NAMES = {"active_from": "starts_on", "active_to": "ends_on"}
+
+
+class SeatOut(ResponseModel):
     """A seat of the line-up."""
 
     id: uuid.UUID
@@ -676,8 +688,8 @@ class SeatOut(BaseModel):
     elected_on: date | None = Field(description="Day of the election or appointment")
     elected_until: date | None = Field(description="End of the term")
     position: int = Field(description="Place in the order, counted from 0")
-    active_from: date | None
-    active_to: date | None = Field(description="Last day; empty while the seat is held")
+    starts_on: date | None = Field(description="First day; empty when nobody noted it")
+    ends_on: date | None = Field(description="Last day; empty while the seat is held")
     current: bool = Field(description="`false` once the last day lies in the past")
     lacks_read: bool | None = Field(
         description=(
@@ -689,7 +701,7 @@ class SeatOut(BaseModel):
     updated_at: datetime
 
 
-class SeatInput(BaseModel):
+class SeatInput(RequestModel):
     """A new seat: a member or a name."""
 
     membership_id: uuid.UUID | None = Field(None, description="Member of the group; wins over name")
@@ -698,29 +710,29 @@ class SeatInput(BaseModel):
     function: str | None = Field(
         None, max_length=MAX_NAME, description="Empty takes the office name"
     )
-    active_from: date | None = None
-    active_to: date | None = None
+    starts_on: HistoricDay | None = None
+    ends_on: HistoricDay | None = None
     office_id: uuid.UUID | None = None
-    elected_on: date | None = None
-    elected_until: date | None = Field(
+    elected_on: HistoricDay | None = None
+    elected_until: HistoricDay | None = Field(
         None, description="Empty with an office and `elected_on` is suggested from its term"
     )
     kind: SeatKind = SeatKind.ELECTED
 
 
-class SeatPatch(BaseModel):
-    """Changes to a seat; only the fields sent change (step down with `active_to`)."""
+class SeatPatch(RequestModel):
+    """Changes to a seat; only the fields sent change (step down with `ends_on`)."""
 
     membership_id: uuid.UUID | None = None
     name: str | None = Field(None, max_length=MAX_NAME)
     short_name: str | None = Field(None, max_length=MAX_SHORT_NAME)
     function: str | None = Field(None, max_length=MAX_NAME)
-    active_from: date | None = None
-    active_to: date | None = None
+    starts_on: HistoricDay | None = None
+    ends_on: HistoricDay | None = None
     office_id: uuid.UUID | None = None
-    elected_on: date | None = None
-    elected_until: date | None = None
-    kind: SeatKind | None = None
+    elected_on: HistoricDay | None = None
+    elected_until: HistoricDay | None = None
+    kind: Omittable[SeatKind] = None
 
 
 def _seat_out(db: DbSession, seat: CommitteeSeat, lacking: set[uuid.UUID] | None) -> SeatOut:
@@ -744,8 +756,8 @@ def _seat_out(db: DbSession, seat: CommitteeSeat, lacking: set[uuid.UUID] | None
         elected_on=seat.elected_on,
         elected_until=seat.elected_until,
         position=seat.position,
-        active_from=seat.active_from,
-        active_to=seat.active_to,
+        starts_on=seat.active_from,
+        ends_on=seat.active_to,
         current=is_current(seat),
         lacks_read=(seat.id in lacking) if lacking is not None and seat.membership_id else None,
         created_at=seat.created_at,
@@ -821,8 +833,8 @@ def create_seat_api(
         person=Person(body.membership_id, body.name),
         short_name=body.short_name,
         function=body.function,
-        active_from=body.active_from,
-        active_to=body.active_to,
+        active_from=body.starts_on,
+        active_to=body.ends_on,
         office_id=body.office_id,
         elected_on=body.elected_on,
         elected_until=body.elected_until,
@@ -832,12 +844,12 @@ def create_seat_api(
         seat = create_seat(db, ctx.group, values)
     except CommitteeError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, SEAT_REQUEST_NAMES) from None
     db.commit()
     return _seat_out(db, seat, _lacking(request, db, ctx))
 
 
-@router.post("/seats/order")
+@router.put("/seats/order")
 def order_seats_api(
     body: CommitteeOrderInput, request: Request, ctx: ApiCommitteeTemplatesAccess, db: DbSession
 ) -> list[SeatOut]:
@@ -910,7 +922,7 @@ def update_seat_api(
     db: DbSession,
     seat: SeatByPath,
 ) -> SeatOut:
-    """Changes a seat; only the fields sent change. Sending `active_to` lets somebody step down.
+    """Changes a seat; only the fields sent change. Sending `ends_on` lets somebody step down.
 
     Sending `membership_id` or `name` replaces the person: only the one sent counts, so a seat
     changes from a member to a name by sending `name` and `membership_id: null`.
@@ -933,13 +945,13 @@ def update_seat_api(
         person = Person(seat.membership_id, seat.name)
     values = SeatValues(
         person=person,
+        active_from=body.starts_on if "starts_on" in sent else seat.active_from,
+        active_to=body.ends_on if "ends_on" in sent else seat.active_to,
         **{
             name: getattr(body if name in sent else seat, name)
             for name in (
                 "short_name",
                 "function",
-                "active_from",
-                "active_to",
                 "office_id",
                 "elected_on",
                 "elected_until",
@@ -947,14 +959,12 @@ def update_seat_api(
             )
         },
     )
-    if values.kind is None:
-        values = replace(values, kind=seat.kind)
     values = _function_follows_office(db, ctx.group, seat, values, sent)
     try:
         update_seat(db, ctx.group, seat, values)
     except CommitteeError as error:
         db.rollback()
-        raise unprocessable(error) from None
+        raise unprocessable(error, SEAT_REQUEST_NAMES) from None
     db.commit()
     return _seat_out(db, seat, _lacking(request, db, ctx))
 

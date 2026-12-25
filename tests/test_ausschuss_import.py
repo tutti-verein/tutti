@@ -133,7 +133,7 @@ def test_a_releaser_takes_over_minutes_in_one_step(
     """With the right to release the meeting is final at once; the number of items is empty."""
     body = import_call(client, releaser_headers).json()
     assert body["status"] == "final" and body["imported"] is True and body["sections"] == []
-    listed = client.get(f"{API}/meetings", headers=releaser_headers).json()
+    listed = client.get(f"{API}/meetings", headers=releaser_headers).json()["items"]
     assert [entry["imported"] for entry in listed] == [True]
 
 
@@ -161,7 +161,7 @@ def test_a_wrong_file_is_refused(client: TestClient, writer_headers: dict[str, s
         files={"file": ("x.pdf", b"not a pdf", "application/pdf")},
     )
     assert answer.status_code == 422
-    assert client.get(f"{API}/meetings", headers=writer_headers).json() == []
+    assert client.get(f"{API}/meetings", headers=writer_headers).json()["items"] == []
 
 
 def test_a_confidential_original_needs_the_right_and_is_hidden_without_it(
@@ -369,10 +369,10 @@ def test_the_api_closes_and_a_writer_without_release_is_refused(
     path = f"{API}/meetings/{created.json()['id']}"
     assert client.post(f"{path}/import-close", headers=writer_headers).status_code == 403
     refused = client.post(f"{path}/status", headers=releaser_headers, json={"status": "final"})
-    assert refused.status_code == 422
+    assert refused.status_code == 409
     closed = client.post(f"{path}/import-close", headers=releaser_headers)
     assert closed.status_code == 200 and closed.json()["status"] == "final"
-    assert client.post(f"{path}/import-close", headers=releaser_headers).status_code == 422
+    assert client.post(f"{path}/import-close", headers=releaser_headers).status_code == 409
 
 
 def test_a_day_ahead_is_only_refused_for_imported_meetings(
@@ -595,7 +595,7 @@ def test_a_task_of_taken_over_minutes_cannot_be_reopened(
     reopened = client.patch(
         f"{API}/tasks/{task.id}", headers=writer_headers, json={"status": "open"}
     )
-    assert reopened.status_code == 422
+    assert reopened.status_code == 409
     set_task_status(db_session, task, CommitteeTaskStatus.DROPPED, user)
     assert task.status == CommitteeTaskStatus.DROPPED
 
@@ -610,7 +610,7 @@ def test_own_tasks_of_taken_over_minutes_stay_out_of_for_me(
     listed = client.get(f"{API}/mine/tasks", headers=headers).json()
     assert listed["open"] == [] and listed["recently_done"] == []
     reopened = client.patch(f"{API}/mine/tasks/{task.id}", headers=headers, json={"status": "open"})
-    assert reopened.status_code in (404, 422)
+    assert reopened.status_code in (404, 409)
 
 
 # --- Fixtures ---------------------------------------------------------------------------------

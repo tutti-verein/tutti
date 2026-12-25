@@ -1,0 +1,83 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A donation receipt (#700; receipt_page in donation_receipt_routes.py) with its PDF. Receives ``receipt``,
+   ``replaced_by``, ``mail_blocked`` (why it cannot be mailed), ``unbooked`` (confirmed donations whose entry is gone),
+   ``max_reason``, ``path``, ``base``, ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% set page_title = receipt.label %}
+{% from "buchhaltung/_donation_macros.html" import gift_name with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block content %}
+{% set own = path ~ "/" ~ receipt.id %}
+{% set valid = not receipt.cancelled_at %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}?year={{ receipt.year }}">{{ _("Zuwendungsbestätigungen") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ receipt.label }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ receipt.label }}</h1>
+    <p>{{ receipt.donor_name }} · {{ receipt.amount|money_grouped }}</p>
+    <span class="nw-list-badges nw-list-badges-below">{% if valid %}<span class="nw-badge nw-badge-ok">{{ _("gültig") }}</span>{% else %}<span class="nw-badge nw-badge-danger">{{ _("storniert") }}</span>{% endif %}</span>
+  </div>
+  <div class="nw-actions">
+    {% if can_write and valid %}
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#receipt-cancel"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Stornieren") }}</button>
+    {% if not mail_blocked %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#receipt-mail"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("Per E-Mail schicken") }}</button>{% endif %}
+    {% endif %}
+    <a class="btn btn-primary" href="{{ own }}/file?download=true"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Herunterladen") }}</a>
+  </div>
+</div>
+{% if not valid %}
+<div class="alert alert-danger" role="status">
+  <p class="mb-0"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Storniert am %(day)s: %(reason)s", day=receipt.cancelled_at|date_de, reason=receipt.cancel_reason) }}</p>
+  {% for each in replaced_by %}<p class="mb-0">{{ _("Ersetzt durch") }} <a class="alert-link" href="{{ path }}/{{ each.id }}">{{ each.label }}</a></p>{% endfor %}
+</div>
+<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Hat der Spender sie schon bekommen, sag ihm Bescheid und lass sie dir zurückgeben. Für Angaben, die nicht stimmen, haftet der Verein.") }}</div>
+{% elif unbooked %}
+<div class="alert alert-danger" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Buchung einer bestätigten Spende wurde storniert oder fehlt.") }} {% for each in unbooked %}<a class="alert-link" href="{{ base }}/donations/{{ each.id }}">{{ each.donated_on|date_de }}, {{ each.amount|money_grouped }}</a>{% if not loop.last %}; {% endif %}{% endfor %}</div>
+{% elif not receipt.machine_made %}
+<div class="alert alert-info" role="status"><i class="bi bi-pen" aria-hidden="true"></i> {{ _("Drucke sie aus und unterschreibe sie, erst dann gilt sie. Eine Kopie musst du nicht ablegen, Tutti bewahrt sie auf.") }}</div>
+{% endif %}
+{% if valid and receipt.mail_state.value == "failed" %}<div class="alert alert-danger" role="status"><i class="bi bi-envelope-exclamation" aria-hidden="true"></i> {{ _("Die E-Mail an %(address)s ließ sich nicht zustellen. Prüfe die Adresse und schick sie noch einmal.", address=receipt.mail_to) }}</div>{% endif %}
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Vorlage") }}</dt><dd>{{ labels.RECEIPT_KINDS[receipt.kind] }}</dd></div>
+  <div><dt>{{ _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ receipt.amount|money_grouped }}</dd></div>
+  <div class="nw-facts-wide"><dt>{{ _("Ausgestellt für") }}</dt><dd><a href="{{ base }}/donors/{{ receipt.donor_id }}">{{ receipt.donor_name }}</a>, {{ receipt.donor_street }}, {{ receipt.donor_postal_code }} {{ receipt.donor_city }}{% if receipt.donor_country %}, {{ receipt.donor_country }}{% endif %}</dd></div>
+  <div><dt>{{ _("Ausgestellt") }}</dt><dd>{{ receipt.issued_on|date_de }}{% if receipt.issued_by_name %} {{ _("von %(name)s", name=receipt.issued_by_name) }}{% endif %}</dd></div>
+  {% if receipt.replaces %}<div><dt>{{ _("Ersetzt") }}</dt><dd><a href="{{ path }}/{{ receipt.replaces_id }}">{{ receipt.replaces.label }}</a></dd></div>{% endif %}
+  {% if receipt.mail_state.value != "none" %}<div><dt>{{ _("E-Mail") }}</dt><dd>{{ labels.RECEIPT_MAILS[receipt.mail_state] }}{% if receipt.mail_to %}, {{ receipt.mail_to }}{% endif %}{% if receipt.mailed_at %}, {{ receipt.mailed_at|datetime_de }}{% endif %}</dd></div>
+  {% elif valid and mail_blocked and receipt.machine_made %}<div><dt>{{ _("E-Mail") }}</dt><dd>{{ mail_blocked }}</dd></div>{% endif %}
+</dl>
+<section class="nw-section" aria-labelledby="gifts-heading">
+  <h2 id="gifts-heading">{{ _("Bestätigte Spenden") if valid else _("Spenden") }}</h2>
+  <ul class="nw-list">
+    {% for donation in receipt.donations %}
+    <li>
+      <a href="{{ base }}/donations/{{ donation.id }}">
+        <span class="nw-grow"><strong>{{ gift_name(donation) }}</strong><small>{{ donation.donated_on|date_de }} · {{ labels.DONATION_KINDS[donation.kind] }}</small></span>
+        <span class="nw-num nw-amount">{{ donation.amount|money_grouped }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="nw-section" aria-labelledby="pdf-heading">
+  <h2 id="pdf-heading">{{ _("Vorschau") }}</h2>
+  <iframe class="nw-receipt-frame d-none d-md-block" src="{{ own }}/file" title="{{ _("Vorschau von %(name)s", name=receipt.label) }}" loading="lazy"></iframe>
+  <a class="btn btn-outline-secondary mt-2" href="{{ own }}/file" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _("PDF öffnen") }}</a>
+</section>
+
+{% if can_write and valid %}
+{% call dialog("receipt-cancel", _("Bestätigung stornieren"), _("Stornieren"), action=own ~ "/cancel") %}
+<p>{{ _("Sie behält ihre Nummer und bleibt mit dem Grund in der Liste. Die Spenden kannst du danach ändern und neu bestätigen.") }}</p>
+{% if receipt.mail_state.value == "sent" %}<p>{{ _("Der Spender hat sie schon per E-Mail bekommen. Sag ihm, dass sie nicht mehr gilt.") }}</p>{% endif %}
+<label class="form-label" for="cancel-reason">{{ _("Grund") }}</label>
+<input class="form-control" id="cancel-reason" name="reason" maxlength="{{ max_reason }}" autocomplete="off" placeholder="{{ _("z. B. falsche Anschrift") }}" required>
+{% endcall %}
+{% if not mail_blocked %}
+{% call dialog("receipt-mail", _("Per E-Mail schicken"), _("Schicken"), action=own ~ "/mail") %}
+<label class="form-label" for="mail-address">{{ _("E-Mail-Adresse") }}</label>
+<input class="form-control" type="email" id="mail-address" name="email" maxlength="254" autocomplete="off" value="{{ receipt.mail_to or receipt.donor.email }}" required>
+<div class="form-text">{{ _("Die Bestätigung geht als PDF im Anhang hinaus.") }}</div>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -27,8 +27,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
-from tutti.i18n import _
+from tutti.i18n import _, format_day
 from tutti.models import (
     FieldKind,
     FieldVisibility,
@@ -37,12 +39,15 @@ from tutti.models import (
     RegisterPerson,
 )
 from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.register import repeated_place
 
 # Longest name and value, number of fields per club, and options per choice field
 MAX_NAME = 120
 MAX_VALUE = 500
 MAX_FIELDS = 50
 MAX_CHOICES = 50
+# Start of the name of a refused value, followed by the id of its field
+VALUES_KEY = "values."
 # Spellings of yes and no a client may send for a yes/no field
 _YES = {"1", "true", "yes", "ja", "on", "y"}
 _NO = {"0", "false", "no", "nein", "off", "n"}
@@ -51,17 +56,22 @@ _NO = {"0", "false", "no", "nein", "off", "n"}
 class RegisterFieldError(ValueError):
     """A change of a custom field or value that is refused; the message is meant for the user."""
 
-    def __init__(self, message: str, status: int, field: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: int, field: str | None = None, *, api_code: str = ""
+    ) -> None:
         """Stores the message and the HTTP status the API answers with.
 
         :param message: German text for the user, empty for a plain 404.
         :param status: ``404`` (unknown field or person), ``409`` (name taken, choice in use) or
             ``422`` (wrong input).
-        :param field: Form field of the web dialog the message belongs to, ``None`` when unknown.
+        :param field: Field of the request the message belongs to, a value of a person as
+            ``values.<id>``; ``None`` when it is about none.
+        :param api_code: Code for an app (``api/errors.py``), empty for the one of the status.
         """
         super().__init__(message)
         self.status = status
         self.field = field
+        self.api_code = api_code
 
 
 @dataclass(frozen=True)
@@ -78,7 +88,7 @@ class FieldValueRow:
 
     :param field: The field.
     :param value: Stored notation, ``None`` while the person has no value.
-    :param display: The value as text for a page (yes/no as "ja"/"nein", dates as ``DD.MM.YYYY``).
+    :param display: The value as text for a page (yes/no as "ja"/"nein", dates like the language).
     """
 
     field: RegisterField
@@ -178,7 +188,9 @@ def _clean_name(db: Session, account_id: uuid.UUID, name: str, exclude: uuid.UUI
     if exclude is not None:
         query = query.where(RegisterField.id != exclude)
     if db.scalar(query.limit(1)) is not None:
-        raise RegisterFieldError(_("Dieses Feld gibt es schon."), 409, "name")
+        raise RegisterFieldError(
+            _("Dieses Feld gibt es schon."), 409, "name", api_code="already_exists"
+        )
     return cleaned
 
 
@@ -194,7 +206,7 @@ def clean_choices(kind: FieldKind, choices: Sequence[str]) -> list[str]:
     if kind != FieldKind.CHOICE:
         return []
     cleaned: list[str] = []
-    for entry in choices:
+    for place, entry in enumerate(choices):
         option = entry.strip()
         if not option:
             continue
@@ -202,11 +214,13 @@ def clean_choices(kind: FieldKind, choices: Sequence[str]) -> list[str]:
             raise RegisterFieldError(
                 _("Eine Auswahl ist zu lang (höchstens %(max)d Zeichen).") % {"max": MAX_NAME},
                 422,
-                "choices",
+                f"choices.{place}",
             )
         if option.lower() in {each.lower() for each in cleaned}:
             raise RegisterFieldError(
-                _("Die Auswahl „%(name)s“ steht doppelt.") % {"name": option}, 422, "choices"
+                _("Die Auswahl „%(name)s“ steht doppelt.") % {"name": option},
+                422,
+                f"choices.{place}",
             )
         cleaned.append(option)
     if not cleaned:
@@ -250,8 +264,11 @@ def create_field(
         .where(RegisterField.account_id == account_id)
     )
     if (count or 0) >= MAX_FIELDS:
-        raise RegisterFieldError(
-            _("Höchstens %(max)d eigene Felder.") % {"max": MAX_FIELDS}, 422, "name"
+        raise coded(
+            RegisterFieldError(
+                _("Höchstens %(max)d eigene Felder.") % {"max": MAX_FIELDS}, 422, "name"
+            ),
+            "limit_reached",
         )
     field = RegisterField(
         account_id=account_id,
@@ -265,7 +282,9 @@ def create_field(
         with db.begin_nested():
             db.add(field)
     except IntegrityError as error:
-        raise RegisterFieldError(_("Dieses Feld gibt es schon."), 409, "name") from error
+        raise RegisterFieldError(
+            _("Dieses Feld gibt es schon."), 409, "name", api_code="already_exists"
+        ) from error
     return field
 
 
@@ -304,13 +323,16 @@ def update_field(db: Session, field: RegisterField, changes: Mapping[str, Any]) 
                     _("Eine entfernte Option wird noch benutzt (%(num)d Werte).") % {"num": used},
                     409,
                     "choices",
+                    api_code="in_use",
                 )
         field.choices = options
     try:
         with db.begin_nested():
             db.flush()
     except IntegrityError as error:
-        raise RegisterFieldError(_("Dieses Feld gibt es schon."), 409, "name") from error
+        raise RegisterFieldError(
+            _("Dieses Feld gibt es schon."), 409, "name", api_code="already_exists"
+        ) from error
     return field
 
 
@@ -342,8 +364,10 @@ def reorder_fields(db: Session, account_id: uuid.UUID, ids: Sequence[uuid.UUID])
     """
     current = list_fields(db, account_id, include_restricted=True)
     known = {field.id: field for field in current}
-    if len(set(ids)) != len(ids):
-        raise RegisterFieldError(_("Ein Feld steht doppelt in der Reihenfolge."), 422)
+    if (place := repeated_place(ids)) is not None:
+        raise RegisterFieldError(
+            _("Ein Feld steht doppelt in der Reihenfolge."), 422, f"ids.{place}"
+        )
     if any(each not in known for each in ids):
         raise RegisterFieldError("", 404)
     ordered = [known[each] for each in ids] + [f for f in current if f.id not in set(ids)]
@@ -359,8 +383,10 @@ def normalise(field: RegisterField, raw: Any) -> str | None:
     :param raw: The value as entered: text, a number, a date, a bool; ``None`` or blank text
         means "no value".
     :return: The stored notation, ``None`` for "no value".
-    :raises RegisterFieldError: 422 for a value that does not fit the kind or is too long.
+    :raises RegisterFieldError: 422 for a value that does not fit the kind or is too long, with
+        ``values.<id>`` as its field.
     """
+    wrong = f"{VALUES_KEY}{field.id}"
     if raw is None:
         return None
     if isinstance(raw, bool):
@@ -375,6 +401,7 @@ def normalise(field: RegisterField, raw: Any) -> str | None:
             _("%(field)s ist zu lang (höchstens %(max)d Zeichen).")
             % {"field": field.name, "max": MAX_VALUE},
             422,
+            wrong,
         )
     if field.kind == FieldKind.NUMBER:
         try:
@@ -382,21 +409,25 @@ def normalise(field: RegisterField, raw: Any) -> str | None:
         except InvalidOperation:
             number = None
         if number is None or not number.is_finite() or abs(number) >= Decimal(10) ** 12:
-            raise RegisterFieldError(_("%(field)s braucht eine Zahl.") % {"field": field.name}, 422)
+            raise RegisterFieldError(
+                _("%(field)s braucht eine Zahl.") % {"field": field.name}, 422, wrong
+            )
         return format(number.normalize(), "f")
     if field.kind == FieldKind.DATE:
         try:
             return date.fromisoformat(text).isoformat()
         except ValueError:
             raise RegisterFieldError(
-                _("%(field)s braucht ein Datum.") % {"field": field.name}, 422
+                _("%(field)s braucht ein Datum.") % {"field": field.name}, 422, wrong
             ) from None
     if field.kind == FieldKind.BOOL:
         if text.lower() in _YES:
             return "1"
         if text.lower() in _NO:
             return "0"
-        raise RegisterFieldError(_("%(field)s braucht ja oder nein.") % {"field": field.name}, 422)
+        raise RegisterFieldError(
+            _("%(field)s braucht ja oder nein.") % {"field": field.name}, 422, wrong
+        )
     if field.kind == FieldKind.CHOICE:
         for option in field.choices:
             if option.lower() == text.lower():
@@ -405,6 +436,7 @@ def normalise(field: RegisterField, raw: Any) -> str | None:
             _("%(field)s kennt die Auswahl „%(value)s“ nicht.")
             % {"field": field.name, "value": text},
             422,
+            wrong,
         )
     return text
 
@@ -414,15 +446,15 @@ def display_value(field: RegisterField, stored: str | None) -> str:
 
     :param field: The field.
     :param stored: Stored notation or ``None``.
-    :return: Yes/no as "ja"/"nein", a date as ``DD.MM.YYYY``, anything else as stored; empty for
-        none.
+    :return: Yes/no as "ja"/"nein", a date the way the language writes it, anything else as
+        stored; empty for none.
     """
     if not stored:
         return ""
     if field.kind == FieldKind.BOOL:
         return str(_("ja") if stored == "1" else _("nein"))
     if field.kind == FieldKind.DATE:
-        return date.fromisoformat(stored).strftime("%d.%m.%Y")
+        return format_day(date.fromisoformat(stored))
     return stored
 
 
@@ -464,6 +496,27 @@ def set_field_value(db: Session, person: RegisterPerson, field: RegisterField, r
     return True
 
 
+def _check_value(field: RegisterField, raw: Any, stored: str | None) -> None:
+    """Checks a new value of a field without writing it.
+
+    :param field: The field.
+    :param raw: The value as entered, see ``normalise``.
+    :param stored: What the person has now; an unchanged day is never refused.
+    :raises RegisterFieldError: 422 for a value that does not fit or a day of a year that cannot be
+        meant.
+    """
+    value = normalise(field, raw)
+    if field.kind == FieldKind.DATE and value is not None and value != stored:
+        # Historic: only the club knows what its own field is about, e.g. a day long ago
+        check_days(
+            lambda text, _name: RegisterFieldError(
+                f"{field.name}: {text}", 422, f"{VALUES_KEY}{field.id}"
+            ),
+            historic=True,
+            value=date.fromisoformat(value),
+        )
+
+
 def set_values(
     db: Session,
     ctx: GroupContext,
@@ -479,7 +532,8 @@ def set_values(
     :param person: The person.
     :param values: New value by field id; ``None`` or blank empties a value, fields left out stay.
     :return: How many values changed.
-    :raises RegisterFieldError: 404 for a field of another club, 422 for a value that does not fit.
+    :raises RegisterFieldError: 404 for a field of another club, 422 for a value that does not fit,
+        with ``values.<id>`` as its field like in the request of the API.
     """
     found = {
         field.id: field
@@ -491,8 +545,17 @@ def set_values(
     }
     if len(found) != len(values):
         raise RegisterFieldError("", 404)
+    current = {
+        row.field_id: row.value
+        for row in db.scalars(
+            select(RegisterFieldValue).where(
+                RegisterFieldValue.person_id == person.id,
+                RegisterFieldValue.field_id.in_(list(values)),
+            )
+        )
+    }
     for field_id, raw in values.items():
-        normalise(found[field_id], raw)
+        _check_value(found[field_id], raw, current.get(field_id))
     changed = sum(
         set_field_value(db, person, found[field_id], raw) for field_id, raw in values.items()
     )
@@ -520,23 +583,50 @@ def sheet_values(
         fields with the visibility ``bearbeiten``.
     :return: One row per visible field in order; ``value`` is ``None`` without a stored value.
     """
-    fields = list_fields(db, person.account_id, include_restricted=include_restricted)
-    stored = (
-        dict(
-            db.execute(
-                select(RegisterFieldValue.field_id, RegisterFieldValue.value).where(
-                    RegisterFieldValue.person_id == person.id,
-                    RegisterFieldValue.field_id.in_([f.id for f in fields]),
-                )
-            ).all()
-        )
-        if fields
-        else {}
+    rows = sheet_values_of(
+        db, person.account_id, [person.id], include_restricted=include_restricted
     )
-    return [
-        FieldValueRow(field, stored.get(field.id), display_value(field, stored.get(field.id)))
-        for field in fields
-    ]
+    return rows[person.id]
+
+
+def sheet_values_of(
+    db: Session,
+    account_id: uuid.UUID,
+    person_ids: Sequence[uuid.UUID],
+    *,
+    include_restricted: bool,
+) -> dict[uuid.UUID, list[FieldValueRow]]:
+    """Lists the fields of several people of a club like ``sheet_values``, with two queries.
+
+    :param db: Database session.
+    :param account_id: The club, all people belong to it.
+    :param person_ids: The people.
+    :param include_restricted: As in ``sheet_values``.
+    :return: Per person one row per visible field in order.
+    """
+    fields = list_fields(db, account_id, include_restricted=include_restricted)
+    stored: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
+    if fields:
+        for person_id, field_id, value in db.execute(
+            select(
+                RegisterFieldValue.person_id, RegisterFieldValue.field_id, RegisterFieldValue.value
+            ).where(
+                RegisterFieldValue.person_id.in_(person_ids),
+                RegisterFieldValue.field_id.in_([f.id for f in fields]),
+            )
+        ):
+            stored[person_id, field_id] = value
+    return {
+        person_id: [
+            FieldValueRow(
+                field,
+                stored.get((person_id, field.id)),
+                display_value(field, stored.get((person_id, field.id))),
+            )
+            for field in fields
+        ]
+        for person_id in person_ids
+    }
 
 
 def filter_clause(field: RegisterField, raw: Any) -> ColumnElement[bool]:
@@ -551,7 +641,7 @@ def filter_clause(field: RegisterField, raw: Any) -> ColumnElement[bool]:
     """
     wanted = normalise(field, raw)
     if wanted is None:
-        raise RegisterFieldError(_("Zum Filtern fehlt der Wert."), 422)
+        raise RegisterFieldError(_("Zum Filtern fehlt der Wert."), 422, "field_value")
     base = (
         RegisterFieldValue.person_id == RegisterPerson.id,
         RegisterFieldValue.field_id == field.id,

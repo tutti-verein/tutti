@@ -41,8 +41,7 @@ from tutti.modules.ausschuss.decisions import (
     DecisionRow,
     decision_number,
     list_decisions,
-    replaces_of,
-    visible_decision,
+    visible_links,
 )
 from tutti.modules.ausschuss.handover import (
     HandoverForbidden,
@@ -348,7 +347,7 @@ def decision_views(
     can_confidential = ctx.can(CONFIDENTIAL)
     base = base or f"/g/{ctx.group.slug}/committee"
     decisions = [row.decision for row in rows]
-    earlier = replaces_of(db, decisions)
+    links_of = visible_links(db, decisions, can_confidential)
     meetings = {
         meeting.id: meeting
         for meeting in db.scalars(
@@ -360,13 +359,9 @@ def decision_views(
     views = []
     for row in rows:
         decision = row.decision
-        replaces = [
-            each
-            for each in earlier.get(decision.id, [])
-            if visible_decision(db, each.id, can_confidential) is not None
-        ]
+        replaces = links_of[decision.id].replaces
+        replaced_by = links_of[decision.id].replaced_by
         meeting = meetings[decision.meeting_id]
-        replaced_by = visible_decision(db, decision.replaced_by_id, can_confidential)
         views.append(
             DecisionView(
                 decision=decision,
@@ -399,14 +394,16 @@ def earlier_decisions(db: Session, ctx: GroupContext) -> list[EarlierDecision]:
     :param ctx: Group context of the reader.
     :return: At most ``MAX_CANDIDATES`` of them; confidential ones only with the right.
     """
-    rows = list_decisions(db, ctx.group, ctx.can(CONFIDENTIAL), numbered_only=True)
+    rows = list_decisions(
+        db, ctx.group, ctx.can(CONFIDENTIAL), numbered_only=True, limit=MAX_CANDIDATES
+    )
     return [
         EarlierDecision(
             row.decision.id,
             f"{decision_number(row.decision)}: {row.decision.text.strip()[:80]}",
             row.decision.replaced_by_id,
         )
-        for row in rows[:MAX_CANDIDATES]
+        for row in rows
     ]
 
 

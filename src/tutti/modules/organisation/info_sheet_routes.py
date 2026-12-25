@@ -23,18 +23,19 @@ group answers 404, phone numbers of the card index never reach a page or a sheet
 """
 
 import uuid
-from datetime import date
+from collections.abc import Mapping
 from typing import Annotated
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import SubmittedForm, day_or_none
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import PlanningProject
@@ -81,6 +82,7 @@ from tutti.modules.organisation.print_templates import (
     set_group_texts,
 )
 from tutti.modules.organisation.routes import ProjectByPath, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import MAX_NAME, PlanningError
 from tutti.modules.organisation.shift_routes import org_path, plan_path
 from tutti.modules.organisation.shifts import areas, days
@@ -95,7 +97,7 @@ router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 SCOPES = ("all", "changed", "selected", "day", "area")
 
 
-class SheetForm(BaseModel):
+class SheetForm(SeenForm):
     """Fields of the info sheet of a project, as text; checkboxes are sent only when ticked."""
 
     intro: str = Field("", max_length=MAX_TEXT * 2)
@@ -111,6 +113,21 @@ class SheetForm(BaseModel):
     show_tentative: str = Field("", max_length=5)
 
 
+class TextsForm(SeenForm):
+    """Default texts of one kind of printed sheet by the key of their field."""
+
+    texts: dict[str, str] = {}
+
+
+def texts_form_of(texts: Mapping[str, str | None]) -> TextsForm:
+    """Fills the form with the default texts of a kind of sheet.
+
+    :param texts: Text by field, as stored.
+    :return: The form.
+    """
+    return TextsForm(texts={key: text or "" for key, text in texts.items()})
+
+
 def sheet_path(ctx: GroupContext, project_id: uuid.UUID) -> str:
     """Builds the path of the info sheet of a project.
 
@@ -119,6 +136,27 @@ def sheet_path(ctx: GroupContext, project_id: uuid.UUID) -> str:
     :return: ``/g/<slug>/organisation/projects/<id>/info-sheet``.
     """
     return f"{org_path(ctx)}/projects/{project_id}/info-sheet"
+
+
+def sheet_form_of(values: SheetValues) -> SheetForm:
+    """Fills the form with values, the inverse of ``_values_of``.
+
+    :param values: The values.
+    :return: The form.
+    """
+    return SheetForm(
+        intro=values.intro or "",
+        plan_note=values.plan_note or "",
+        work_note=values.work_note or "",
+        closing=values.closing or "",
+        contact_name=values.contact_name or "",
+        contact_phone=values.contact_phone or "",
+        image_id=str(values.image_id or ""),
+        show_setup_days="1" if values.show_setup_days else "",
+        show_team="1" if values.show_team else "",
+        show_pledges="1" if values.show_pledges else "",
+        show_tentative="1" if values.show_tentative else "",
+    )
 
 
 def _values_of(form: SheetForm) -> SheetValues:
@@ -153,31 +191,26 @@ def render_templates(
     request: Request,
     ctx: GroupContext,
     db: DbSession,
-    sent: dict[str, dict[str, str | None]] | None = None,
-    error: tuple[str, str] | None = None,
+    sent: tuple[str, TextsForm] | None = None,
+    error: PlanningError | None = None,
 ) -> HTMLResponse:
     """Renders the page "Druckvorlagen": texts per kind of sheet and the slip templates.
 
     :param request: Current request.
     :param ctx: Group context with ``organisation.schichten`` or ``organisation.vorlagen``.
     :param db: Database session.
-    :param sent: Texts of a kind as sent, shown again with the message.
-    :param error: Kind and message of a refused save.
+    :param sent: Key of a kind with its texts as sent, shown again with the message.
+    :param error: Why they were refused.
     :return: The page, status 422 with a message.
     """
     can_shifts = ctx.can(SHIFTS)
     can_templates = ctx.can(TEMPLATES)
-    sections = (
-        [
-            {
-                "kind": kind,
-                "texts": (sent or {}).get(kind.key) or group_texts(db, ctx.group, kind.key),
-            }
-            for kind in PRINT_KINDS
-        ]
-        if can_shifts
-        else []
-    )
+    sections = []
+    for kind in PRINT_KINDS if can_shifts else ():
+        form, refused = texts_form_of(group_texts(db, ctx.group, kind.key)).stamped(), None
+        if sent is not None and sent[0] == kind.key:
+            form, refused = sent[1], error
+        sections.append({"kind": kind, "form": form, "error": refused})
     slips = slip_templates(db, ctx.group) if can_templates else []
     return templates.TemplateResponse(
         request,
@@ -187,7 +220,6 @@ def render_templates(
             "sections": sections,
             "placeholders": PLACEHOLDERS,
             "max_text": MAX_TEXT,
-            "error": error,
             "base": f"{org_path(ctx)}/print-templates",
             "can_templates": can_templates,
             "slip_templates": [
@@ -214,15 +246,20 @@ def print_templates_page(
 
 
 @router.post("/print-templates/{print_kind}", response_model=None)
-async def save_print_templates(
-    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, print_kind: str
+def save_print_templates(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    print_kind: str,
+    form: SubmittedForm,
 ) -> Response:
     """Saves the default texts of one kind of sheet.
 
-    :param request: Current request; the form holds the texts by key.
+    :param request: Current request.
     :param ctx: Group context with ``organisation.schichten``.
     :param db: Database session.
     :param print_kind: Key of the kind (``PRINT_KINDS``).
+    :param form: The texts by key.
     :return: Redirect to the page, or the page with the message.
     :raises HTTPException: 404 for an unknown kind.
     """
@@ -230,13 +267,22 @@ async def save_print_templates(
         kind = kind_of(print_kind)
     except LookupError:
         raise not_found() from None
-    form = await request.form()
-    texts = {each.key: str(form.get(each.key) or "") for each in kind.fields}
+    sent = TextsForm(
+        texts={each.key: str(form.get(each.key) or "") for each in kind.fields},
+        # Cut to what this app writes, a longer text is none of ours and counts as another state
+        seen=str(form.get("seen") or "")[:40],
+    )
     try:
-        set_group_texts(db, ctx.group, kind.key, texts)
+        refuse_stale(
+            db,
+            ctx.group.id,
+            sent,
+            lambda: texts_form_of(group_texts(db, ctx.group, kind.key)),
+        )
+        set_group_texts(db, ctx.group, kind.key, sent.texts)
     except PlanningError as error:
         db.rollback()
-        return render_templates(request, ctx, db, {kind.key: texts}, (kind.key, str(error)))  # type: ignore[dict-item]
+        return render_templates(request, ctx, db, (kind.key, sent), error)
     db.commit()
     flash(request, _("Druckvorlage gespeichert."))
     return redirect_to(f"{org_path(ctx)}/print-templates#{kind.key}")
@@ -272,7 +318,7 @@ def render_sheet(
     ctx: OrganisationShiftsAccess,
     db: DbSession,
     project: PlanningProject,
-    values: SheetValues | None = None,
+    form: SheetForm | None = None,
     error: PlanningError | None = None,
 ) -> HTMLResponse:
     """Renders the setup of the info sheet of a project.
@@ -281,10 +327,11 @@ def render_sheet(
     :param ctx: Group context with ``organisation.schichten``.
     :param db: Database session.
     :param project: The project.
-    :param values: Values as sent, shown again with the message.
+    :param form: The form as sent, shown again with the message.
     :param error: The refused value.
     :return: The page, status 422 with a message.
     """
+    values = _values_of(form) if form else sheet_values(db, ctx.group, project)
     row = sheet_row(db, project)
     stamp = row.updated_at.timestamp() if row is not None else 0
     return templates.TemplateResponse(
@@ -293,7 +340,8 @@ def render_sheet(
         {
             "ctx": ctx,
             "project": project,
-            "values": values or sheet_values(db, ctx.group, project),
+            "values": values,
+            "seen_form": form or sheet_form_of(values).stamped(),
             "own": row is not None,
             "fields": INFO_SHEET_KIND.fields,
             "placeholders": PLACEHOLDERS,
@@ -346,10 +394,16 @@ def save_info_sheet(
     """
     values = _values_of(form)
     try:
+        refuse_stale(
+            db,
+            ctx.group.id,
+            form,
+            lambda: sheet_form_of(sheet_values(db, ctx.group, project)),
+        )
         save_sheet(db, ctx.group, project, values)
     except PlanningError as error:
         db.rollback()
-        return render_sheet(request, ctx, db, project, values, error)
+        return render_sheet(request, ctx, db, project, form, error)
     db.commit()
     flash(request, _("Infozettel gespeichert."))
     return redirect_to(sheet_path(ctx, project.id))
@@ -433,18 +487,6 @@ def info_sheet_preview(
 # --- Printing -----------------------------------------------------------------------------------
 
 
-def _day(value: str) -> date | None:
-    """Reads a day of the query.
-
-    :param value: ``YYYY-MM-DD`` or empty.
-    :return: The day, ``None`` for none or nonsense.
-    """
-    try:
-        return date.fromisoformat(value) if value else None
-    except ValueError:
-        return None
-
-
 def _area(value: str) -> uuid.UUID | None:
     """Reads an area of the query.
 
@@ -482,7 +524,7 @@ def picked(
     if scope == "selected" or (person and scope in ("", "all")):
         return choose(sheets, keys=person)
     if scope == "day":
-        return choose(sheets, day=_day(day)) if _day(day) else []
+        return choose(sheets, day=day_or_none(day)) if day_or_none(day) else []
     if scope == "area":
         return choose(sheets, area_id=_area(area)) if _area(area) else []
     return choose(sheets)

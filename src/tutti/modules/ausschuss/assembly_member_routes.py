@@ -23,11 +23,10 @@ from tutti.modules.ausschuss.access import READ, BylawReadAccess
 from tutti.modules.ausschuss.assembly_document_routes import pdf_answer, text_answer
 from tutti.modules.ausschuss.assembly_member_api import (
     listed_assemblies,
-    may_see_agenda,
     member_agenda,
     member_minutes,
-    visible_to_member,
 )
+from tutti.modules.ausschuss.assembly_rules import may_see_agenda, visible_to_member
 from tutti.modules.ausschuss.loading import meeting_in_group
 from tutti.modules.ausschuss.pdf import PdfOptions, pdf_response
 from tutti.modules.ausschuss.pdf_render import MINUTES

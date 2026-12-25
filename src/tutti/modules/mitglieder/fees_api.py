@@ -3,10 +3,10 @@
 
 Four routers. The **fee kinds** (``/fee-kinds``) are what the club charges; they are listed with
 the fees right or the setup right and created, changed and deleted with ``mitglieder.einrichten``.
-The **settings** (``/fee-settings``) hold the creditor identifier of the club and say whether the
-bank data are unlocked (``DATA_ENCRYPTION_KEY`` set). The **fees of a person**
-(``/people/{id}/fees``)
-and the **bank data of a person** (``/people/{id}/bank``) need ``mitglieder.beitraege`` for every
+The **settings** (``/fee-settings``) hold the creditor identifier and the account of the club for
+direct debits and say whether the bank data are unlocked (``DATA_ENCRYPTION_KEY`` set). The
+**fees of a person** (``/people/{id}/fees``) and the **bank data of a person**
+(``/people/{id}/bank``) need ``mitglieder.beitraege`` for every
 call, also for reading: ``mitglieder.lesen`` sees none of it. The IBAN is never returned, only a
 masked hint; it can only be set or removed. A person or object of another club answers 404, bad
 input 422, a taken name or reference, a fee kind in use and locked bank data 409.
@@ -15,15 +15,26 @@ input 422, a taken name or reference, a fee kind in use and locked bank data 409
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti import data_crypto
-from tutti.access import ApiGroupAccess
+from tutti.access import ApiGroupAccess, refuse_assistant
+from tutti.api.errors import refusal
+from tutti.api.models import (
+    BlankText,
+    Omittable,
+    OptionalText,
+    RequestModel,
+    ResponseModel,
+    Shown,
+    iban_changes,
+)
 from tutti.db import DbSession
-from tutti.models import PaymentMethod, RegisterFeeKind, RegisterPerson
+from tutti.i18n import _
+from tutti.models import PaymentMethod, RegisterFeeKind, RegisterPerson, RegisterSettings
 from tutti.models.register import FeeRhythm
 from tutti.modules.mitglieder import bank_log
 from tutti.modules.mitglieder import fees as service
@@ -46,7 +57,7 @@ bank_router = APIRouter(
 )
 
 
-class FeeKindOut(BaseModel):
+class FeeKindOut(ResponseModel):
     """A fee kind of the club."""
 
     id: uuid.UUID
@@ -62,7 +73,7 @@ class FeeKindOut(BaseModel):
     in_use: int = Field(description="How many fees of people use the kind")
 
 
-class FeeKindIn(BaseModel):
+class FeeKindIn(RequestModel):
     """A fee kind to create."""
 
     name: str = Field(min_length=1, max_length=service.MAX_NAME)
@@ -75,36 +86,53 @@ class FeeKindIn(BaseModel):
     family: bool = False
 
 
-class FeeKindPatch(BaseModel):
+class FeeKindPatch(RequestModel):
     """Changes of a fee kind; fields left out stay."""
 
-    name: str | None = Field(None, min_length=1, max_length=service.MAX_NAME)
-    amount: Decimal | None = Field(None, ge=0, le=service.MAX_AMOUNT, decimal_places=2)
-    rhythm: FeeRhythm | None = None
-    due_month: int | None = Field(None, ge=1, le=12)
-    due_day: int | None = Field(None, ge=1, le=28)
+    name: Omittable[str] = Field(None, min_length=1, max_length=service.MAX_NAME)
+    amount: Omittable[Decimal] = Field(None, ge=0, le=service.MAX_AMOUNT, decimal_places=2)
+    rhythm: Omittable[FeeRhythm] = None
+    due_month: Omittable[int] = Field(None, ge=1, le=12)
+    due_day: Omittable[int] = Field(None, ge=1, le=28)
     suggest_max_age: int | None = Field(None, ge=0, le=120, description="`null` removes it")
     suggest_status_id: uuid.UUID | None = Field(None, description="`null` removes it")
-    family: bool | None = None
-    archived: bool | None = Field(None, description="An archived kind cannot be assigned")
+    family: Omittable[bool] = None
+    archived: Omittable[bool] = Field(None, description="An archived kind cannot be assigned")
 
 
-class FeeSettingsOut(BaseModel):
+class FeeSettingsOut(ResponseModel):
     """Settings of the fees of the club."""
 
-    creditor_id: str = Field(description="Creditor identifier for direct debits, empty when unset")
+    creditor_id: OptionalText = Field(
+        description="Creditor identifier for direct debits, `null` when unset"
+    )
+    has_iban: bool = Field(description="Whether the account for the credit is stored")
+    iban_hint: OptionalText = Field(
+        description="Country and last four digits of it, for example `DE•• •••• 3000`"
+    )
+    account_holder: OptionalText = Field(
+        description="Holder of that account, `null` for the name of the club"
+    )
     data_encryption_available: bool = Field(
         description="`false` while `DATA_ENCRYPTION_KEY` is not set: IBANs cannot be stored or read"
     )
 
 
-class FeeSettingsPatch(BaseModel):
+class FeeSettingsPatch(RequestModel):
     """Changes of the settings; fields left out stay."""
 
-    creditor_id: str | None = Field(None, max_length=40, description="Empty removes it")
+    creditor_id: BlankText = Field(None, max_length=40, description="Empty removes it")
+    iban: Annotated[str, Shown(max_length=service.MAX_IBAN)] | None = Field(
+        None,
+        description="Account of the club the direct debits are credited to, stored encrypted; "
+        "`null` removes it. `409` while `DATA_ENCRYPTION_KEY` is not set",
+    )
+    account_holder: BlankText = Field(
+        None, max_length=service.MAX_NAME, description="Empty for the name of the club"
+    )
 
 
-class PersonFeeOut(BaseModel):
+class PersonFeeOut(ResponseModel):
     """A fee of a person."""
 
     id: uuid.UUID
@@ -121,11 +149,11 @@ class PersonFeeOut(BaseModel):
     )
     exempt: bool
     payer_person_id: uuid.UUID | None = Field(description="Who pays for a family fee")
-    payer_name: str = ""
-    remark: str
+    payer_name: OptionalText = Field(None, description="Name of who pays for a family fee")
+    remark: OptionalText
 
 
-class PersonFeeIn(BaseModel):
+class PersonFeeIn(RequestModel):
     """A fee to assign to a person."""
 
     fee_kind_id: uuid.UUID
@@ -137,21 +165,21 @@ class PersonFeeIn(BaseModel):
     remark: str | None = Field(None, max_length=service.MAX_REMARK)
 
 
-class PersonFeePatch(BaseModel):
+class PersonFeePatch(RequestModel):
     """Changes of a fee of a person; fields left out stay."""
 
-    fee_kind_id: uuid.UUID | None = None
-    valid_from: date | None = None
+    fee_kind_id: Omittable[uuid.UUID] = None
+    valid_from: Omittable[date] = None
     valid_to: date | None = Field(None, description="`null` removes the end")
     amount: Decimal | None = Field(
         None, ge=0, le=service.MAX_AMOUNT, decimal_places=2, description="`null` uses the kind's"
     )
-    exempt: bool | None = None
+    exempt: Omittable[bool] = None
     payer_person_id: uuid.UUID | None = Field(None, description="`null` removes it")
-    remark: str | None = Field(None, max_length=service.MAX_REMARK)
+    remark: BlankText = Field(None, max_length=service.MAX_REMARK)
 
 
-class BankOut(BaseModel):
+class BankOut(ResponseModel):
     """The bank data of a person; the IBAN is only shown masked."""
 
     exists: bool = Field(description="`false` when nothing is stored for the person")
@@ -160,31 +188,34 @@ class BankOut(BaseModel):
     )
     payment_method: PaymentMethod
     has_iban: bool
-    iban_hint: str = Field(description="Country and last four digits, for example `DE•• •••• 3000`")
-    bic: str
-    holder_name: str
+    iban_hint: OptionalText = Field(
+        description="Country and last four digits, for example `DE•• •••• 3000`"
+    )
+    bic: OptionalText
+    holder_name: OptionalText
     holder_person_id: uuid.UUID | None
     mandate_reference: str | None
     mandate_date: date | None
     mandate_first_used: date | None
     mandate_last_used: date | None
     mandate_state: service.MandateState = Field(
-        description="`none`, `active` or `expired` (36 months without use)"
+        description="`none`, `active`, `expired` (36 months without use) or `iban_changed` "
+        "(signed for another account; nothing is collected before the reference or the day of "
+        "the mandate is renewed)"
     )
 
 
-class BankPatch(BaseModel):
+class BankPatch(RequestModel):
     """Changes of the bank data; fields left out stay."""
 
-    payment_method: PaymentMethod | None = None
-    iban: str | None = Field(
+    payment_method: Omittable[PaymentMethod] = None
+    iban: Annotated[str, Shown(max_length=service.MAX_IBAN)] | None = Field(
         None,
-        description="A new IBAN, checked and stored encrypted; empty leaves the stored one. "
+        description="A new IBAN, checked and stored encrypted; `null` removes it. "
         "`409` while `DATA_ENCRYPTION_KEY` is not set",
     )
-    clear_iban: bool | None = Field(None, description="Removes the stored IBAN")
-    bic: str | None = Field(None, max_length=20)
-    holder_name: str | None = Field(None, max_length=service.MAX_NAME)
+    bic: BlankText = Field(None, max_length=20)
+    holder_name: BlankText = Field(None, max_length=service.MAX_NAME)
     holder_person_id: uuid.UUID | None = Field(None, description="`null` removes it")
     mandate_reference: str | None = Field(
         None, max_length=35, description="Empty: made from the member number once a day is set"
@@ -200,7 +231,7 @@ def refuse(error: service.RegisterFeeError | RegisterPersonError) -> HTTPExcepti
     :param error: The error of a service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def get_person(ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID) -> RegisterPerson:
@@ -416,6 +447,24 @@ def delete_kind(ctx: ApiRegisterSetupAccess, db: DbSession, fee_kind_id: uuid.UU
 # ---- settings ------------------------------------------------------------------------------
 
 
+def settings_out(request: Request, db: DbSession, ctx: ApiGroupAccess) -> FeeSettingsOut:
+    """Builds the answer for the settings.
+
+    :param request: Current request.
+    :param db: Database session.
+    :param ctx: Group context.
+    :return: The settings, the IBAN only masked.
+    """
+    row = db.get(RegisterSettings, account_scope(ctx))
+    return FeeSettingsOut(
+        creditor_id=row.creditor_id if row else "",
+        has_iban=bool(row and row.iban_token),
+        iban_hint=row.iban_hint if row else "",
+        account_holder=row.account_holder if row else "",
+        data_encryption_available=data_crypto.available(request.app.state.settings),
+    )
+
+
 @settings_router.get("", response_model=FeeSettingsOut)
 def get_settings(request: Request, ctx: ApiGroupAccess, db: DbSession) -> FeeSettingsOut:
     """Reads the settings of the fees.
@@ -423,15 +472,12 @@ def get_settings(request: Request, ctx: ApiGroupAccess, db: DbSession) -> FeeSet
     :param request: Current request.
     :param ctx: Group context; the fees or the setup right is needed.
     :param db: Database session.
-    :return: The creditor identifier and whether the bank data are unlocked.
+    :return: Creditor identifier, account of the club and whether the bank data are unlocked.
     :raises HTTPException: 403 without ``mitglieder.beitraege`` and ``mitglieder.einrichten``.
     """
     if not (ctx.can(FEES) or ctx.can(SETUP)):
         raise HTTPException(status.HTTP_403_FORBIDDEN)
-    return FeeSettingsOut(
-        creditor_id=service.creditor_id(db, account_scope(ctx)),
-        data_encryption_available=data_crypto.available(request.app.state.settings),
-    )
+    return settings_out(request, db, ctx)
 
 
 @settings_router.patch("", response_model=FeeSettingsOut)
@@ -445,19 +491,22 @@ def patch_settings(
     :param db: Database session.
     :param body: The changes.
     :return: The settings.
-    :raises HTTPException: 422 for a creditor identifier of the wrong shape.
+    :raises HTTPException: 403 for an IBAN sent by an assistant, 409 while the bank data are
+        locked, 422 for a creditor identifier or IBAN of the wrong shape.
     """
+    if "iban" in body.model_fields_set:
+        refuse_assistant(ctx, _("Das Eintragen von Bankdaten"))
     try:
         if body.creditor_id is not None:
             service.set_creditor_id(db, account_scope(ctx), body.creditor_id)
+        account = iban_changes(body.model_dump(exclude_unset=True, exclude={"creditor_id"}))
+        if account:
+            service.set_club_account(db, request.app.state.settings, account_scope(ctx), account)
     except service.RegisterFeeError as error:
         db.rollback()
         raise refuse(error) from error
     db.commit()
-    return FeeSettingsOut(
-        creditor_id=service.creditor_id(db, account_scope(ctx)),
-        data_encryption_available=data_crypto.available(request.app.state.settings),
-    )
+    return settings_out(request, db, ctx)
 
 
 # ---- fees of a person ----------------------------------------------------------------------
@@ -546,10 +595,10 @@ def delete_person_fee(
     """
     person = get_person(ctx, db, person_id)
     try:
-        entry = service.find_fee(db, person, fee_id)
+        service.delete_fee(db, ctx, person, service.find_fee(db, person, fee_id))
     except service.RegisterFeeError as error:
+        db.rollback()
         raise refuse(error) from error
-    service.delete_fee(db, ctx, person, entry)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -594,9 +643,12 @@ def patch_bank(
     :param person_id: Id of the person.
     :param body: The changes.
     :return: The bank data, the IBAN masked.
-    :raises HTTPException: 404, 409 for locked bank data or a taken reference, 422 for an
-        invalid IBAN, BIC or day.
+    :raises HTTPException: 403 for an IBAN sent by an assistant, 404, 409 for locked bank data or
+        a taken reference, 422 for an invalid IBAN, BIC or day.
     """
+    # Where money comes from is entered by a person, as in the accounting module (#1078)
+    if "iban" in body.model_fields_set:
+        refuse_assistant(ctx, _("Das Eintragen von Bankdaten"))
     person = get_person(ctx, db, person_id)
     try:
         row = service.set_bank(
@@ -604,7 +656,7 @@ def patch_bank(
             request.app.state.settings,
             ctx,
             person,
-            body.model_dump(exclude_unset=True, mode="json"),
+            iban_changes(body.model_dump(exclude_unset=True, mode="json")),
         )
     except service.RegisterFeeError as error:
         db.rollback()
@@ -621,8 +673,10 @@ def delete_bank(ctx: ApiRegisterFeesAccess, db: DbSession, person_id: uuid.UUID)
     :param db: Database session.
     :param person_id: Id of the person.
     :return: Empty answer.
-    :raises HTTPException: 404 for an unknown person or one without bank data.
+    :raises HTTPException: 403 through the MCP server (#1078), 404 for an unknown person or one
+        without bank data.
     """
+    refuse_assistant(ctx, _("Das Löschen von Bankdaten"))
     person = get_person(ctx, db, person_id)
     if not service.delete_bank(db, ctx, person):
         raise HTTPException(status.HTTP_404_NOT_FOUND)

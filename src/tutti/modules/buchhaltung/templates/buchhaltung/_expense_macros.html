@@ -1,0 +1,41 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of expense claims share (#699); import it ``with context``. #}
+
+{# Where the claim stands #}
+{% macro state(claim) %}<span class="nw-badge nw-badge-{{ labels.EXPENSE_BADGES[claim.status] }}">{{ labels.EXPENSE_STATUSES[claim.status] }}</span>{% endmacro %}
+
+{# Options of the select "Gruppe oder Projekt" over ``centers`` (kind to cost centers) #}
+{% macro center_options(centers, chosen, empty, hidden=()) %}
+<option value="">{{ empty }}</option>
+{% for kind, rows in centers.items() %}
+<optgroup label="{{ labels.CENTER_KINDS[kind] }}">
+  {% for row in rows %}<option value="{{ row.id }}"{% if row.id|string == chosen %} selected{% endif %}>{{ _("Vom Kassier zugeordnet") if row.id in hidden else row.name }}</option>{% endfor %}
+</optgroup>
+{% endfor %}
+{% endmacro %}
+
+{# The receipt: a PDF shows in a frame from tablet width on, phones open it in the viewer of the device #}
+{% macro receipt(claim, url) %}
+<section class="nw-section" aria-labelledby="receipt-heading">
+  <h2 id="receipt-heading">{{ _("Beleg") }}</h2>
+  {% if claim.content_type == "application/pdf" %}
+  <iframe class="nw-receipt-frame d-none d-md-block" src="{{ url }}" title="{{ _("Vorschau von %(name)s", name=claim.filename) }}" loading="lazy"></iframe>
+  <a class="btn btn-outline-secondary mt-2" href="{{ url }}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _("PDF öffnen") }}</a>
+  {% else %}
+  <a href="{{ url }}" target="_blank" rel="noopener"><img class="nw-receipt-image" src="{{ url }}" alt="{{ _("Vorschau von %(name)s", name=claim.filename) }}" loading="lazy"></a>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{# Question and answer of the last round, and why a claim was rejected #}
+{% macro talk(claim) %}
+{% if claim.question %}
+<section class="nw-section" aria-labelledby="question-heading">
+  <h2 id="question-heading">{{ _("Rückfrage") }}</h2>
+  <dl class="nw-facts">
+    <div class="nw-facts-wide"><dt>{{ _("Frage") }}</dt><dd>{{ claim.question }}</dd></div>
+    <div class="nw-facts-wide"><dt>{{ _("Antwort") }}</dt><dd>{{ claim.answer or _("noch keine") }}</dd></div>
+  </dl>
+</section>
+{% endif %}
+{% endmacro %}

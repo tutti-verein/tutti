@@ -57,6 +57,8 @@ NOTHING_OPEN = N_("Gerade ist nichts ausgeliehen, es gibt keinen Gesamtschein.")
 class StatementError(ValueError):
     """The combined slip cannot be made, with a German message (nothing is open)."""
 
+    api_code = "nothing_open"
+
 
 @dataclass(frozen=True)
 class StatementLine:

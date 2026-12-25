@@ -342,6 +342,18 @@ def test_changing_the_mapping_checks_again(
     assert "1 neu" in page
 
 
+def test_a_column_that_is_no_number_counts_as_not_chosen(
+    client: TestClient, settings: Settings, editor: User
+) -> None:
+    """ "²" passes ``str.isdigit`` but is no number; the form never sends it (#1085)."""
+    log_in(client, editor, settings)
+    fields = form_of(upload(client, CSV).text)
+
+    response = client.post(f"{BASE}/check", data={"table": fields["table"], "map_title": "²"})
+
+    assert response.status_code == 400 and "Titel" in response.text
+
+
 def test_missing_title_mapping_shows_an_error(
     client: TestClient, settings: Settings, editor: User
 ) -> None:
@@ -359,6 +371,9 @@ def test_tampered_table_is_refused(client: TestClient, settings: Settings, edito
     response = client.post(f"{BASE}/confirm", data={"table": "{kaputt", "map_title": "0"})
 
     assert response.status_code == 400 and "lade die Datei neu hoch" in response.text
+    form = {"table": "{kaputt", "map_title": "0"}
+    english = client.post(f"{BASE}/confirm", data=form, headers={"Accept-Language": "en"})
+    assert english.status_code == 400 and "Please upload the file again" in english.text
 
 
 def test_bad_upload_shows_the_form_with_a_message(
@@ -473,7 +488,7 @@ def test_api_rejects_bad_mappings(
         headers=api_headers,
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 def test_api_rejects_unreadable_files(
@@ -485,7 +500,7 @@ def test_api_rejects_unreadable_files(
         headers=api_headers,
     )
 
-    assert response.status_code == 400 and "Excel" in response.json()["detail"]
+    assert response.status_code == 422 and "Excel" in response.json()["detail"]["message"]
 
 
 def test_parse_table_drops_formatted_empty_columns_on_the_right() -> None:

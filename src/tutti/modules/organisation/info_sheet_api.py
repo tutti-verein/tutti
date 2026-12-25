@@ -27,13 +27,16 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import ANSWER_CONFIG, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.input_limits import MAX_ENTRIES
 from tutti.models import PlanningPerson
 from tutti.modules.organisation.access import ApiOrganisationShiftsAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
+from tutti.modules.organisation.contacts import MAX_PHONE
 from tutti.modules.organisation.info_sheet_pdf import document_for, pdf_file_name
 from tutti.modules.organisation.info_sheets import (
     SheetValues,
@@ -57,22 +60,32 @@ from tutti.modules.organisation.print_templates import (
     reset_group_texts,
     set_group_texts,
 )
-from tutti.modules.organisation.service import PlanningError
+from tutti.modules.organisation.service import MAX_NAME, PlanningError
 from tutti.print_sheets import SheetFormat
 from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class InfoSheetFields(BaseModel):
+# A text of several lines, checked when it is saved
+SheetText = Annotated[str, Shown(max_length=MAX_TEXT)]
+
+
+class InfoSheetFields(RequestModel):
     """Texts, picture, contact and switches of an info sheet."""
 
-    intro: str | None = Field(None, description="Greeting at the top of the front; placeholders")
-    plan_note: str | None = Field(None, description="„Zum Einteilungsplan“; placeholders")
-    work_note: str | None = Field(None, description="Set-up, tear-down and food; placeholders")
-    closing: str | None = Field(None, description="Thanks and sender; placeholders")
-    contact_name: str | None = Field(None, description="Whom to ask, under „Fragen?“")
-    contact_phone: str | None = Field(
+    intro: SheetText | None = Field(
+        None, description="Greeting at the top of the front; placeholders"
+    )
+    plan_note: SheetText | None = Field(None, description="„Zum Einteilungsplan“; placeholders")
+    work_note: SheetText | None = Field(
+        None, description="Set-up, tear-down and food; placeholders"
+    )
+    closing: SheetText | None = Field(None, description="Thanks and sender; placeholders")
+    contact_name: Annotated[str, Shown(max_length=MAX_NAME)] | None = Field(
+        None, description="Whom to ask, under „Fragen?“"
+    )
+    contact_phone: Annotated[str, Shown(max_length=MAX_PHONE)] | None = Field(
         None, description="Phone number of the contact, the only one on the sheet"
     )
     image_id: uuid.UUID | None = Field(None, description="A photo of the project's documents")
@@ -84,6 +97,8 @@ class InfoSheetFields(BaseModel):
 
 class InfoSheetOut(InfoSheetFields):
     """The info sheet of a project."""
+
+    model_config = ANSWER_CONFIG
 
     project_id: uuid.UUID
     own: bool = Field(description="`false` while the project uses the default texts of the group")
@@ -158,7 +173,7 @@ def reset_info_sheet_api(
     return sheet_out(db, ctx, project)
 
 
-class PrintTextFieldOut(BaseModel):
+class PrintTextFieldOut(ResponseModel):
     """One text of a kind of sheet."""
 
     key: str = Field(description="Key of the text, as in `PUT …/print-templates/{print_kind}`")
@@ -167,7 +182,7 @@ class PrintTextFieldOut(BaseModel):
     value: str | None = Field(description="Text in force; `null` when saved empty (left out)")
 
 
-class PrintTemplateOut(BaseModel):
+class PrintTemplateOut(ResponseModel):
     """The default texts of a group for one kind of sheet."""
 
     key: str = Field(description="Key of the kind, e.g. `info_sheet`")
@@ -178,11 +193,12 @@ class PrintTemplateOut(BaseModel):
     fields: list[PrintTextFieldOut]
 
 
-class PrintTemplateIn(BaseModel):
+class PrintTemplateIn(RequestModel):
     """Texts to save for a kind of sheet."""
 
-    texts: dict[str, str | None] = Field(
-        description="Text by key; keys left out are saved empty, unknown keys are ignored"
+    texts: dict[str, SheetText | None] = Field(
+        max_length=MAX_ENTRIES,
+        description="Text by key; keys left out are saved empty, unknown keys are ignored",
     )
 
 
@@ -257,7 +273,8 @@ def put_print_template(
         set_group_texts(db, ctx.group, kind.key, body.texts)
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from error
+        names = {each.key: f"texts.{each.key}" for each in kind.fields}
+        raise unprocessable(error, names) from error
     db.commit()
     return print_template_out(db, ctx, kind)
 

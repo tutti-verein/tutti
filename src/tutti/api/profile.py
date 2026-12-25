@@ -11,12 +11,13 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from tutti import preferences
 from tutti.access import ApiMemberAccess
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.models import Instrument, MemberInstrument, Membership
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH
@@ -25,7 +26,7 @@ from tutti.preferences import UnknownInstrumentError
 router = APIRouter(prefix="/api/v1/g/{slug}/profile", tags=["api"])
 
 
-class StartGroupIn(BaseModel):
+class StartGroupIn(RequestModel):
     """Choice of the start group."""
 
     start: bool = Field(
@@ -34,17 +35,17 @@ class StartGroupIn(BaseModel):
     )
 
 
-class StartGroupOut(BaseModel):
+class StartGroupOut(ResponseModel):
     """The start group after the change."""
 
     start: bool = Field(description="Whether this group is the start group now")
 
 
-class OwnInstrumentIn(BaseModel):
+class OwnInstrumentIn(RequestModel):
     """An instrument the member plays."""
 
     instrument_id: uuid.UUID = Field(
-        description="Id of an instrument, see `GET /api/v1/instruments`"
+        description="Id of an instrument, see `GET /profile/instruments/options`"
     )
     tuning: str | None = Field(
         None,
@@ -58,7 +59,7 @@ class OwnInstrumentIn(BaseModel):
     )
 
 
-class OwnInstrumentOut(BaseModel):
+class OwnInstrumentOut(ResponseModel):
     """An instrument entry of the own profile."""
 
     id: uuid.UUID
@@ -83,7 +84,7 @@ class OwnInstrumentOut(BaseModel):
         )
 
 
-class InstrumentOptionOut(BaseModel):
+class InstrumentOptionOut(ResponseModel):
     """An instrument a member can add to the own profile."""
 
     id: uuid.UUID

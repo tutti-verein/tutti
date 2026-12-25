@@ -27,6 +27,7 @@ from tutti.models import (
 from tutti.modules.ausschuss.access import CONFIDENTIAL, RELEASE
 from tutti.modules.ausschuss.common import person_label
 from tutti.modules.ausschuss.minutes import document_of_snapshot
+from tutti.modules.ausschuss.signature_checksum import shown_name
 from tutti.modules.ausschuss.signature_drawing import drawing_bounds, safe_drawing
 from tutti.modules.ausschuss.signing import (
     Check,
@@ -171,7 +172,7 @@ def signature_shown(
     return SignatureShown(
         signature=signature,
         label=signature.role_label or role_label(meeting, signature.role.value),
-        person=person_label(db, signature.membership_id, signature.name) or "",
+        person=person_label(db, signature.membership_id, shown_name(signature)) or "",
         drawing=path,
         box=view_box(path) if path else "",
         drawn=signature.kind == SignatureKind.DRAWN,
@@ -257,8 +258,9 @@ def signing_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> S
     ]
     signed, required = signing_progress(db, meeting)
     snapshot = meeting.snapshot or {}
+    document = document_of_snapshot(db, meeting.group_id, snapshot, ctx.can(CONFIDENTIAL))
     return SigningPage(
-        document=document_of_snapshot(db, meeting.group_id, snapshot, ctx.can(CONFIDENTIAL)),
+        document=document,
         checksum=snapshot_checksum(snapshot) if snapshot else "",
         rows=rows,
         settings=settings,
@@ -270,7 +272,8 @@ def signing_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> S
         can_release=ctx.can(RELEASE),
         keeper=person_label(db, meeting.minutes_by_membership_id, meeting.minutes_by_name) or "",
         confidential_left_out=not ctx.can(CONFIDENTIAL)
-        and any(item.get("confidential") for item in snapshot.get("items", [])),
+        and sum(len(section["items"]) for section in document["sections"])
+        < len(snapshot.get("items", [])),
     )
 
 

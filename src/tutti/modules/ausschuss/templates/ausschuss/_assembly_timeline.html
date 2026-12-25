@@ -2,11 +2,12 @@
 {# Card "Zeitleiste" of a general meeting (#755): the latest day to publish the invitation, the end of the period for
    motions, the day of the meeting, the warnings and the motions. Included by meeting.html and answered by
    ``publish_route`` in assembly_routes.py as an htmx fragment, so the root element keeps its id. Receives ``meeting``,
-   ``assembly`` (assembly_views.AssemblyPage), ``base`` (path of the meeting), ``committee_base`` and ``problem`` (message of a refused entry,
-   optional). Warnings only inform, nothing is blocked. #}
+   ``assembly`` (assembly_views.AssemblyPage), ``base`` (path of the meeting), ``committee_base``, ``errors`` (messages of a refused entry)
+   and ``typed`` (its day), both optional. Warnings only inform, nothing is blocked. #}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 <section class="nw-section" id="assembly-timeline" aria-labelledby="timeline-heading">
   <h2 id="timeline-heading"><span id="zeitleiste">{{ _("Zeitleiste") }}</span></h2>
-  {% if problem %}<div class="alert alert-danger" role="alert">{{ problem }}</div>{% endif %}
+  {{ refusals(errors) }}
   <ol class="nw-list">
     {% for step in assembly.steps %}
     <li class="nw-row">
@@ -27,11 +28,12 @@
   {% endfor %}
 
   {% if assembly.can_write and assembly.editable %}
-  <form method="post" action="{{ base }}/assembly/publish" class="row g-2 align-items-end mt-3" hx-post="{{ base }}/assembly/publish" hx-target="#assembly-timeline" hx-swap="outerHTML">
+  <form method="post" action="{{ base }}/assembly/publish" class="row g-2 align-items-end mt-3" hx-post="{{ base }}/assembly/publish" hx-target="#assembly-timeline" hx-swap="outerHTML" data-nw-no-retry>
     {% include "_csrf.html" %}
     <div class="col-12 col-sm-auto">
       <label class="form-label" for="published-on">{{ _("Veröffentlicht am") }}</label>
-      <input class="form-control" type="date" id="published-on" name="published_on" value="{{ meeting.published_on.isoformat() if meeting.published_on else "" }}" max="{{ meeting.day.isoformat() }}">
+      <input {{ field_attrs(errors, "published_on") }} type="date" id="published-on" name="published_on" value="{{ typed if errors else (meeting.published_on.isoformat() if meeting.published_on else "") }}" max="{{ meeting.day.isoformat() }}">
+      {{ field_error(errors, "published_on") }}
     </div>
     <div class="col-12 col-sm-auto">
       <button class="btn btn-outline-secondary w-100" type="submit"><i class="bi bi-megaphone" aria-hidden="true"></i> {{ _("Speichern") }}</button>

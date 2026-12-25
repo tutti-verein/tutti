@@ -272,6 +272,29 @@ def test_restore_services_only_run_with_their_profile() -> None:
     assert "restore-check-data:/var/lib/postgresql" in services["restore-check-db"]["volumes"]
 
 
+def test_restore_check_runs_the_postgres_of_the_database() -> None:
+    """Both compose files default to the same Postgres, or the check fails on a good backup.
+
+    The restore script writes into the directory of the major, so its default has to follow.
+    """
+    main = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["db"]["image"]
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    major = re.search(r":-(\d+)-", main).group(1)
+
+    assert services["restore-check-db"]["image"] == main
+    assert services["walg-restore"]["environment"]["PG_MAJOR"] == (
+        f"${{WALG_RESTORE_PG_MAJOR:-{major}}}"
+    )
+
+
+def test_restore_check_gets_the_keys_of_the_encrypted_values() -> None:
+    """Without the keys the check could not tell whether they open the backup (#1095)."""
+    environment = yaml.safe_load(COMPOSE.read_text())["services"]["restore-check"]["environment"]
+
+    assert environment["DATA_ENCRYPTION_KEY"] == "${DATA_ENCRYPTION_KEY:-}"
+    assert environment["DATA_ENCRYPTION_KEY_PREVIOUS"] == "${DATA_ENCRYPTION_KEY_PREVIOUS:-}"
+
+
 @pytest.mark.parametrize(
     "name", ["walg-install", "walg-backup", "walg-restore", "restore-check-db", "restore-check"]
 )

@@ -284,3 +284,42 @@ def test_areas_list_and_foreign_people_and_the_cut(
     assert {row[0] for row in areas.rows} == {"Ohne Bereich"}
     assert not any("FREMD" in cell or "Fremd" in cell for row in phone.rows for cell in row)
     assert len(cut.rows) == 1 and "ersten 1 Personen" in cut.note
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "birthdays?first=9999-12-01",
+        "birthdays?first=9998-01-01",
+        "birthdays?on=9999-12-31",
+        "anniversaries?first=9998-01-01",
+        "anniversaries.csv?on=9999-12-31",
+        "birthdays?first=0001-01-01",
+    ],
+)
+def test_a_year_out_of_reach_is_refused(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, query: str
+) -> None:
+    """A period needs a year people live in (#1071)."""
+    keeper = make_user(db_session, "Warti")
+    add_member(db_session, group, keeper, Role.EDITOR)
+    db_session.commit()
+    log_in(client, keeper, settings)
+
+    answer = client.get(f"{LISTS}/{query}")
+
+    assert answer.status_code == 422
+    assert "zwischen 1900 und 2200" in answer.text
+
+
+def test_the_last_year_allowed_has_a_full_list(db_session: Session, group: Group) -> None:
+    """The edge of the range is not cut, and a list without a period takes any day."""
+    born = date(2150, 3, 1)
+    person(db_session, group, "Spaet", "1", born=born, consent=True)
+
+    table = build(
+        db_session, group, lists.BIRTHDAYS, first=date(2200, 1, 1), last=date(9999, 12, 31)
+    )
+
+    assert len(table.rows) == 3
+    assert build(db_session, group, lists.ADDRESS, first=date(9999, 1, 1)).rows

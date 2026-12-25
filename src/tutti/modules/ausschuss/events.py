@@ -36,6 +36,12 @@ app has to learn about them:
   display name of the member as free text before the database empties the link, and the
   meetings, topics and tasks that show it are renumbered.
 
+Numbering locks the group row, and whoever leaves the group holds it already before their name
+goes into the meetings and tasks. Every change therefore locks the group first and its own rows
+afterwards (``tutti.change_seq.lock_groups_before_flush``); the other way round two requests would
+wait for each other (#1188). Code that locks rows itself (``with_for_update``, bulk ``update()``)
+calls ``tutti.change_seq.lock_groups`` before it.
+
 Rows must be written through the session (the services); bulk ``update()`` and ``delete()``
 statements fire no events. Importing this module registers the events.
 """
@@ -44,7 +50,7 @@ import uuid
 
 from sqlalchemy import Connection, event, inspect, select, update
 
-from tutti.change_seq import has_changes, next_change
+from tutti.change_seq import has_changes, lock_groups_before_flush, next_change
 from tutti.models import (
     CommitteeAppointment,
     CommitteeAttendance,
@@ -69,8 +75,8 @@ from tutti.models import (
     Membership,
     User,
 )
-from tutti.models.base import utc_now
-from tutti.modules.ausschuss.visibility import SYNCED_BYLAW_STATUSES
+from tutti.models.base import Base, utc_now
+from tutti.modules.ausschuss.visibility import SYNCED_BYLAW_STATUSES, snapshot_names
 
 # Kinds of objects the offline sync delivers, in the order of a full sync: parents before children
 MEETING = "meeting"
@@ -97,6 +103,8 @@ KIND_OF = {table: kind for kind, table in SYNC_KINDS.items()}
 
 # Tables whose rows carry a change number
 NUMBERED = tuple(SYNC_KINDS.values())
+
+lock_groups_before_flush("committee_")
 
 
 def mark_changed(connection: Connection, table: type, object_id: uuid.UUID) -> None:
@@ -449,7 +457,8 @@ def _confidentiality_changed(mapper, connection, target) -> None:  # noqa: ANN00
     record for everybody, an item with the records of its decisions, tasks and documents: the
     flag of the item holds for them (``visibility.py``) but changes none of their rows. One that
     becomes public is numbered again, an item with its decisions, tasks and documents, so they
-    reach the apps as changes.
+    reach the apps as changes. The closed minutes that name it travel again with either flip,
+    without it or with it (#1087).
 
     :param mapper: Mapper of ``CommitteeItem`` or ``CommitteeTopic``.
     :param connection: Connection of the flush.
@@ -459,6 +468,7 @@ def _confidentiality_changed(mapper, connection, target) -> None:  # noqa: ANN00
         return
     if target.confidential:
         _record(connection, type(target), target.group_id, target.id)
+    _mark_minutes_naming(connection, target)
     if not isinstance(target, CommitteeItem):
         return
     for table in ITEM_CHILDREN:
@@ -509,6 +519,25 @@ def _moved_to_confidential(mapper, connection, target) -> None:  # noqa: ANN001
     if old_ids and _item_confidential(connection, old_ids[0]):
         return
     _record(connection, type(target), target.group_id, target.id)
+    _mark_minutes_naming(connection, target)
+
+
+def _mark_minutes_naming(connection: Connection, target: Base) -> None:
+    """Numbers the meetings whose closed minutes name an object.
+
+    :param connection: Connection of the flush.
+    :param target: Item, topic, decision, task or document; an item counts with its decisions and
+        tasks, which other minutes may name without it.
+    """
+    ids = [target.id]
+    if isinstance(target, CommitteeItem):
+        for table in (CommitteeDecision, CommitteeTask):
+            ids += connection.execute(select(table.id).where(table.item_id == target.id)).scalars()
+    _mark_all_where(
+        connection,
+        CommitteeMeeting,
+        (CommitteeMeeting.group_id == target.group_id) & snapshot_names(ids),
+    )
 
 
 def _item_confidential(connection: Connection, item_id: uuid.UUID) -> bool:
@@ -569,6 +598,13 @@ def _member_left(mapper, connection, target: Membership) -> None:  # noqa: ANN00
             .where(link_column == target.id)
             .values({link: None, name_column: name[:200]})
         )
+        if table is CommitteeSignature:
+            # The line keeps the name it was signed with, the checksum is made of it
+            connection.execute(
+                update(table)
+                .where(table.id.in_(rows), table.signer_name != "")
+                .values(name=table.signer_name)
+            )
         for row_id in rows:
             if table is CommitteeAttendance:
                 owner = connection.execute(

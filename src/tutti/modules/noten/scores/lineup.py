@@ -25,7 +25,10 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.db import read_again
 from tutti.i18n import _, ngettext
+from tutti.input_limits import check_count
 from tutti.models import (
     Instrument,
     InstrumentSection,
@@ -49,6 +52,8 @@ from tutti.parts import (
 )
 
 MAX_PART_COUNT = 99
+# Most lines of a lineup; every instrument counts once per tuning (#1233)
+MAX_LINES = 500
 
 # From this many lineup rows on the overview groups them by register section and offers the
 # filter (#904). Up to 11 rows stay a flat list, which a normal set (about nine rows) fits.
@@ -56,7 +61,15 @@ SECTION_THRESHOLD = 12
 
 
 class LineupError(ValueError):
-    """The lineup is invalid; the message is German and meant for the editor."""
+    """The lineup is invalid; the message is German and meant for the editor.
+
+    :param message: Translated text.
+    :param field: Name of the field, empty when it is about none.
+    """
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def parts_from_count(count: int) -> list[str]:
@@ -464,11 +477,14 @@ def refresh_status(db: Session, score_set: ScoreSet) -> None:
         db.commit()
 
 
-def _check_line(line: LineupInput, instrument: Instrument) -> tuple[str | None, list[str]]:
+def _check_line(
+    line: LineupInput, instrument: Instrument, path: str
+) -> tuple[str | None, list[str]]:
     """Checks tuning and parts of one wanted line.
 
     :param line: The wanted line.
     :param instrument: Its instrument.
+    :param path: Place of the line in the request, like ``lines.2``.
     :return: Tuning and parts as stored: none for a score, parts once each in part order.
     :raises LineupError: for a tuning or part that is too long, or more than 99 parts.
     """
@@ -476,21 +492,40 @@ def _check_line(line: LineupInput, instrument: Instrument) -> tuple[str | None, 
         return None, []
     try:
         tuning = clean_tuning(line.tuning)
-        parts: list[str] = []
+    except PartError as error:
+        raise LineupError(str(error), f"{path}.tuning") from None
+    parts: list[str] = []
+    try:
         for raw in line.parts:
             part = clean_part(raw)
             if part is not None and part.lower() not in {p.lower() for p in parts}:
                 parts.append(part)
     except PartError as error:
-        raise LineupError(str(error)) from None
+        raise LineupError(str(error), f"{path}.parts") from None
     if len(parts) > MAX_PART_COUNT:
         raise LineupError(
-            _("Eine Zeile der Besetzung hat höchstens {max} Stimmen.").format(max=MAX_PART_COUNT)
+            _("Eine Zeile der Besetzung hat höchstens {max} Stimmen.").format(max=MAX_PART_COUNT),
+            f"{path}.parts",
         )
     # One part called "1" is the same as one unnamed part
     if parts == ["1"]:
         parts = []
     return tuning, sorted(parts, key=part_sort_key)
+
+
+def lock_lineup(db: Session, score_set: ScoreSet) -> None:
+    """Lets one change of a lineup after the other through and reads it as it is by then (#1300).
+
+    Call it before the new lines are put together from the stored ones or from the files, or the
+    later of two changes writes back what it read before the first one.
+
+    :param db: Database session; everything loaded is read anew, the lock ends with its transaction.
+    :param score_set: Score set of the group.
+    :raises ObjectDeletedError: When somebody deleted it meanwhile; answers a request with 404.
+    """
+    lock_groups(db, [score_set.group_id])
+    db.expire_all()
+    read_again(db, score_set)
 
 
 def set_lineup(db: Session, score_set: ScoreSet, wanted: Iterable[LineupInput]) -> None:
@@ -502,25 +537,31 @@ def set_lineup(db: Session, score_set: ScoreSet, wanted: Iterable[LineupInput]) 
     :param score_set: Score set of the editor's group.
     :param wanted: The new lines. An instrument may appear once per tuning.
     :raises LineupError: For an unknown instrument, an instrument and tuning twice, a tuning or
-        part that is too long or more than 99 parts in a line.
+        part that is too long, more than 99 parts in a line or more than ``MAX_LINES`` lines.
     """
     wanted = list(wanted)
+    check_count("lines", len(wanted), MAX_LINES, refuse=LineupError)
     ids = {line.instrument_id for line in wanted}
     instruments = {i.id: i for i in db.scalars(select(Instrument).where(Instrument.id.in_(ids)))}
     lines: list[ScoreSetLineupEntry] = []
     seen: set[tuple[uuid.UUID, str]] = set()
-    for line in wanted:
+    for place, line in enumerate(wanted):
+        path = f"lines.{place}"
         instrument = instruments.get(line.instrument_id)
         if instrument is None:
-            raise LineupError(_("Das Instrument gibt es nicht."))
-        tuning, parts = _check_line(line, instrument)
+            raise LineupError(_("Das Instrument gibt es nicht."), f"{path}.instrument_id")
+        tuning, parts = _check_line(line, instrument, path)
         key = (instrument.id, (tuning or "").lower())
         if key in seen:
             raise LineupError(
-                _("Jedes Instrument darf je Stimmung nur einmal in der Besetzung stehen.")
+                _("Jedes Instrument darf je Stimmung nur einmal in der Besetzung stehen."),
+                f"{path}.instrument_id",
             )
         seen.add(key)
         lines.append(ScoreSetLineupEntry(instrument_id=instrument.id, tuning=tuning, parts=parts))
+    # One save after the other, each on the lines that are stored by then
+    lock_groups(db, [score_set.group_id])
+    db.expire(score_set, ["lineup"])
     score_set.lineup.clear()
     db.flush()  # the unique key must not see old and new rows of an instrument together
     score_set.lineup.extend(lines)

@@ -48,7 +48,8 @@ Befunde zu den Verdächtigen aus #767:
 - **Listener und Observer nach einem Tausch:** Jedes Skript in `static/js/` hängt seine Listener am Dokument
   oder an Elementen der geladenen Seite; Skripte, die getauschte Teile brauchen, binden sie über `htmx:afterSwap`
   neu. Kein Wachstum in der Messung.
-- **PDF-Ansicht:** Es gibt keine eingebettete PDF-Ansicht, PDFs öffnet der Browser in einem eigenen Tab.
+- **PDF-Ansicht:** Eingebettet ist ein PDF nur auf der Seite eines Belegs der Buchhaltung (#694, ein `iframe` mit
+  `loading="lazy"`, erst ab Tablet-Breite). Alle anderen PDFs öffnet der Browser in einem eigenen Tab.
 - **Bilder:** Listen und Detailseiten laden die Vorschaubilder (`preview`) mit `loading="lazy"`, die nicht
   verzögerten Bilder sind Logo und QR-Codes (klein).
 - **Große DOM-Bäume:** Der Notensatz mit vielen Stimmen ist mit rund 23 000 Knoten die größte Seite
@@ -134,8 +135,8 @@ nachgestellt, nach 30 Seitenwechseln lag der Tab bei unter 420 MB.
 JS-Heap unter 50 MB, unter 40 000 DOM-Knoten, unter 800 Listenern und Renderer unter 300 MB; nach 50
 Seitenwechseln wächst der Heap um weniger als 5 MB, nach 50 Tauschen wachsen Heap um weniger als 5 MB,
 Listener um höchstens 20 und DOM-Knoten um höchstens 200. Eine Überschreitung ist ein Fehler, kein Grund,
-die Grenze zu heben. Die CI installiert die Gruppe `screenshots` nicht, der Test läuft dort nicht; er läuft
-lokal und vor jedem PR, der Skripte in `static/js/` oder große Seiten ändert.
+die Grenze zu heben. Der Test läuft in der CI im Job `browser` (#1106), dazu lokal vor jedem PR, der Skripte in
+`static/js/` oder große Seiten ändert.
 
 ## Regel für Skripte
 

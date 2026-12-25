@@ -40,6 +40,7 @@ from tutti.modules.ausschuss.pdf import (
     minutes_pdf,
     pdf_filename,
 )
+from tutti.modules.ausschuss.seats import SeatValues, create_seat
 from tutti.modules.ausschuss.tasks import AssigneeValues, TaskValues, create_task
 
 WEB = "/g/beispiel/committee/meetings"
@@ -542,3 +543,23 @@ def test_markdown_of_a_preparation_is_drawn_with_lists_quotes_code_and_links(
     assert "```" not in text and "[Angebot online]" not in text
     # On paper a link shows its address after the text
     assert "Angebot online (https://example.org/angebot)" in text
+
+
+def test_the_agenda_names_the_line_up_of_the_meeting_day(
+    db_session: Session, settings: Settings, group: Group, plain_ctx
+) -> None:
+    """The agenda of 2015 opened today does not say that today's committee was invited (#1088)."""
+    meeting = make_committee_meeting(db_session, group, date(2015, 5, 12))
+    for name, period in (
+        ("Damals Dabei", {"active_to": date(2018, 1, 1)}),
+        ("Heute Neu", {"active_from": date(2024, 1, 1)}),
+    ):
+        create_seat(db_session, group, SeatValues(Person(name=name), **period))
+    db_session.commit()
+
+    content, _name = agenda_pdf(
+        db_session, plain_ctx, meeting, confidential=False, settings=settings
+    )
+
+    text = text_of(content)
+    assert "Damals Dabei" in text and "Heute Neu" not in text

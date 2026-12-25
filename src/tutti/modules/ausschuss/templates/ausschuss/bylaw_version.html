@@ -1,12 +1,13 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# One version of a regulation (#752, show_version in bylaw_routes.py). Receives ``bylaw``, ``version``, ``outline``
+{# One version of a regulation (#752, show_version in bylaw_routes.py). Receives ``bylaw``, ``version``, ``status`` (what it counts as today), ``outline``
    (bylaws.SectionView), ``editable`` (a draft), ``decision`` and ``decision_number`` (the decision that adopted it, or none),
    ``kind_labels``, ``status_labels``, ``bylaw_url``, ``page``, ``pdf_url`` (the PDF of this version) and ``stamp`` (state of the outline, a hidden field of every change). Only a draft shows the buttons to change it. Their forms
-   come into one shared dialog by htmx (``…/form/{kind}``), the dialog is the only modal of the page (#760). #}
+   come into one shared dialog by htmx (``…/form/{kind}``), the dialog is the only modal of the page (#760). After a refusal ``error``,
+   ``typed`` and ``correctable`` bring back what was typed (#1314, _bylaw_refused.html). #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ bylaw.title }}{% endblock %}
-{% macro load(kind, classes, icon, text, query="") %}
-<button type="button" class="{{ classes }}" data-bs-toggle="modal" data-bs-target="#bylaw-modal" hx-get="{{ page }}/form/{{ kind }}{{ query }}" hx-target="#bylaw-modal-dialog" hx-swap="innerHTML"><i class="bi bi-{{ icon }}" aria-hidden="true"></i>{% if text %} {{ text }}{% endif %}</button>
+{% macro load(kind, classes, icon, text, query="", label="") %}
+<button type="button" class="{{ classes }}" data-bs-toggle="modal" data-bs-target="#bylaw-modal" hx-get="{{ page }}/form/{{ kind }}{{ query }}" hx-target="#bylaw-modal-dialog" hx-swap="innerHTML"{% if label %} aria-label="{{ label }}" title="{{ label }}"{% endif %}><i class="bi bi-{{ icon }}" aria-hidden="true"></i>{% if text %} {{ text }}{% endif %}</button>
 {% endmacro %}
 {% macro move_form(action, direction, label, icon) %}
 <form method="post" action="{{ action }}">
@@ -20,7 +21,7 @@
 <div class="nw-page-head">
   <div>
     <h1>{{ bylaw.title }}: {{ version.label or _("Fassung ohne Namen") }}
-      <span class="nw-badge {% if version.status.value == 'in_force' %}nw-badge-ok{% elif version.status.value == 'draft' %}nw-badge-warn{% elif version.status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[version.status] }}</span></h1>
+      <span class="nw-badge {% if status.value == 'in_force' %}nw-badge-ok{% elif status.value == 'draft' %}nw-badge-warn{% elif status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[status] }}</span></h1>
     <p><a href="{{ bylaw_url }}">{{ _("Alle Fassungen") }}</a></p>
   </div>
   <div class="nw-actions">
@@ -45,6 +46,7 @@
 <p class="nw-muted">{{ _("Diese Fassung ist nicht mehr zu bearbeiten. Für Änderungen legst du bei der Ordnung eine neue Fassung an.") }}</p>
 {% endif %}
 
+{% if typed %}{% include "ausschuss/_bylaw_refused.html" %}{% endif %}
 <section class="nw-section" aria-labelledby="outline-heading">
   <h2 id="outline-heading">{{ _("Gliederung") }}</h2>
   {% if outline %}
@@ -58,7 +60,7 @@
         <div class="nw-setup-row-actions">
           {% if loop.first %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/move", "up", _("§ %(number)s nach oben", number=section.number), "arrow-up") }}{% endif %}
           {% if loop.last %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/move", "down", _("§ %(number)s nach unten", number=section.number), "arrow-down") }}{% endif %}
-          {{ load("section", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos) }}
+          {{ load("section", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos, _("§ %(number)s bearbeiten", number=section.number)) }}
           <form method="post" action="{{ page }}/sections/{{ pos }}/delete" data-confirm="{{ _("§ %(number)s mit allen Absätzen entfernen?", number=section.number) }}">
             {% include "_csrf.html" %}
             <input type="hidden" name="stamp" value="{{ stamp }}">
@@ -79,7 +81,7 @@
           <div class="nw-setup-row-actions">
             {% if loop.first %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/paragraphs/" ~ index ~ "/move", "up", _("Absatz nach oben"), "arrow-up") }}{% endif %}
             {% if loop.last %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/paragraphs/" ~ index ~ "/move", "down", _("Absatz nach unten"), "arrow-down") }}{% endif %}
-            {{ load("paragraph", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos ~ "&index=" ~ index) }}
+            {{ load("paragraph", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos ~ "&index=" ~ index, _("Absatz bearbeiten")) }}
             <form method="post" action="{{ page }}/sections/{{ pos }}/paragraphs/{{ index }}/delete" data-confirm="{{ _("Diesen Absatz entfernen?") }}">
               {% include "_csrf.html" %}
               <input type="hidden" name="stamp" value="{{ stamp }}">

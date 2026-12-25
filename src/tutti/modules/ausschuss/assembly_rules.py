@@ -4,15 +4,18 @@
 ``AssemblyRules`` are what a template says ("Mitgliederversammlung": fourteen days notice in the
 gazette, motions seven days before) and what a meeting copies when it is made: ``apply_assembly``
 writes them, so a later change of the template leaves old meetings as they were, like the rules of
-procedure of ``quorum.py``. This file is the light half of the feature, imported by ``meetings`` and
-``templates``; the logic that needs offices, regulations and decisions is ``assembly.py``.
+procedure of ``quorum.py``. ``visible_to_member`` is the one rule from when on a member outside the
+committee knows of a general meeting (pages, API and calendar subscription). This file is the light
+half of the feature, imported by ``meetings`` and ``templates``; the logic that needs offices,
+regulations and decisions is ``assembly.py``.
 """
 
 from dataclasses import dataclass
 from typing import Any
 
+from tutti.clock import today
 from tutti.i18n import _
-from tutti.models import MeetingKind
+from tutti.models import CommitteeMeeting, MeetingKind, MeetingStatus
 from tutti.modules.ausschuss.common import CommitteeError, text_or_none
 
 # Longest period the CHECK of the tables allows, in days
@@ -91,4 +94,32 @@ def checked_assembly(rules: AssemblyRules) -> AssemblyRules:
         notice_form=form,
         motion_days=rules.motion_days,
         extraordinary=rules.extraordinary,
+    )
+
+
+def may_see_agenda(meeting: CommitteeMeeting, can_read: bool) -> bool:
+    """Tells whether the agenda of a meeting is open to the reader.
+
+    :param meeting: The meeting.
+    :param can_read: Whether the reader holds ``ausschuss.lesen``.
+    :return: ``True`` for a reader of the committee, else once ``published_on`` has come.
+    """
+    if can_read:
+        return True
+    return meeting.published_on is not None and meeting.published_on <= today()
+
+
+def visible_to_member(meeting: CommitteeMeeting, can_read: bool) -> bool:
+    """Tells whether a general meeting is open to the reader at all.
+
+    :param meeting: The meeting.
+    :param can_read: Whether the reader holds ``ausschuss.lesen``.
+    :return: ``True`` for a general meeting that is not cancelled and, for a reader without
+        ``ausschuss.lesen``, whose invitation was published or whose minutes are closed. Sittings
+        of the committee are never visible.
+    """
+    return (
+        meeting.kind == MeetingKind.GENERAL_ASSEMBLY
+        and meeting.status != MeetingStatus.CANCELLED
+        and (can_read or may_see_agenda(meeting, False) or meeting.status == MeetingStatus.FINAL)
     )

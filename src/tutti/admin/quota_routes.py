@@ -14,13 +14,16 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
+from starlette.datastructures import FormData
 
 from tutti.access import AdminUser
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.forms import SubmittedForm, errors_at
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
-from tutti.models import Account, QuotaMetric, QuotaProfile
+from tutti.input_limits import InputLimitError
+from tutti.models import QuotaMetric, QuotaProfile
 from tutti.modules import MODULES
 from tutti.quotas import profiles
 from tutti.quotas.entitlements import PROFILE_FIELDS
@@ -61,7 +64,10 @@ def limits_of_form(form: Mapping[str, Any]) -> dict[QuotaMetric, int | None]:
     :return: Limit per counter as stored, ``None`` for an empty field.
     :raises InvalidLimitError: for a field that holds no usable number.
     """
-    return {metric: parse_limit(str(form.get(metric.value, "")), metric) for metric in QuotaMetric}
+    return {
+        metric: parse_limit(str(form.get(metric.value, "")), metric, metric.value)
+        for metric in QuotaMetric
+    }
 
 
 def get_profile(profile_id: uuid.UUID, user: AdminUser, db: DbSession) -> QuotaProfile:
@@ -83,14 +89,19 @@ ProfileByPath = Annotated[QuotaProfile, Depends(get_profile)]
 
 
 def render_list(
-    request: Request, user: AdminUser, db: DbSession, error: str | None = None
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    errors: dict[str, str] | None = None,
+    typed: FormData | None = None,
 ) -> HTMLResponse:
     """Renders the profile list with the form for a new profile.
 
     :param request: Current request.
     :param user: Logged-in app admin.
     :param db: Database session of the request.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: The refused form; what it had in its fields stays there.
     :return: Rendered page.
     """
     profiles = db.scalars(select(QuotaProfile).order_by(QuotaProfile.name)).all()
@@ -105,9 +116,10 @@ def render_list(
             "display_limit": display_limit,
             "PROFILE_FIELDS": PROFILE_FIELDS,
             "quotas_enabled": request.app.state.settings.quotas_enabled,
-            "error": error,
+            "errors": errors,
+            "typed": typed,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -124,15 +136,15 @@ def quotas_page(request: Request, user: AdminUser, db: DbSession) -> HTMLRespons
 
 
 @router.post("/quotas")
-async def add_profile(request: Request, user: AdminUser, db: DbSession) -> Response:
+def add_profile(request: Request, user: AdminUser, db: DbSession, form: SubmittedForm) -> Response:
     """Creates a quota profile.
 
-    :param request: Current request with the form.
+    :param request: Current request.
     :param user: Logged-in app admin.
     :param db: Database session of the request.
+    :param form: The form.
     :return: Redirect to the list, or the list with an error.
     """
-    form = await request.form()
     profile = QuotaProfile(name="")
     try:
         profiles.save_profile(
@@ -142,22 +154,27 @@ async def add_profile(request: Request, user: AdminUser, db: DbSession) -> Respo
             limits_of_form(form),
             [str(key) for key in form.getlist("modules")],
         )
-    except (InvalidLimitError, QuotaProfileError) as error:
-        return render_list(request, user, db, str(error))
+    except (InvalidLimitError, QuotaProfileError, InputLimitError) as error:
+        return render_list(request, user, db, errors_at(error), form)
     db.commit()
     flash(request, _("Profil angelegt."))
     return redirect_to("/admin/quotas")
 
 
 def render_edit(
-    request: Request, user: AdminUser, profile: QuotaProfile, error: str | None
+    request: Request,
+    user: AdminUser,
+    profile: QuotaProfile,
+    errors: dict[str, str] | None,
+    typed: FormData | None = None,
 ) -> HTMLResponse:
     """Renders the form of one profile.
 
     :param request: Current request.
     :param user: Logged-in app admin.
     :param profile: Profile to edit.
-    :param error: Message shown above the form, the status is then 400.
+    :param errors: Messages by field (``errors_at``), the status is then 400.
+    :param typed: The refused form; what it had in its fields stays there.
     :return: Rendered form.
     """
     return templates.TemplateResponse(
@@ -170,9 +187,10 @@ def render_edit(
             "MODULES": MODULES,
             "display_limit": display_limit,
             "PROFILE_FIELDS": PROFILE_FIELDS,
-            "error": error,
+            "errors": errors,
+            "typed": typed,
         },
-        status_code=400 if error else 200,
+        status_code=400 if errors else 200,
     )
 
 
@@ -189,20 +207,24 @@ def profile_page(request: Request, user: AdminUser, profile: ProfileByPath) -> H
 
 
 @router.post("/quotas/{profile_id}")
-async def save_profile(
-    request: Request, user: AdminUser, profile: ProfileByPath, db: DbSession
+def save_profile(
+    request: Request,
+    user: AdminUser,
+    profile: ProfileByPath,
+    db: DbSession,
+    form: SubmittedForm,
 ) -> Response:
     """Saves a profile; accounts that use it get the new limits at once.
 
-    :param request: Current request with the form.
+    :param request: Current request.
     :param user: Logged-in app admin.
     :param profile: Profile from the path.
     :param db: Database session of the request.
+    :param form: The form.
     :return: Redirect to the list, or the form with an error.
     """
-    form = await request.form()
     if not str(form.get("name", "")).strip():
-        return render_edit(request, user, profile, _(profiles.NAME_REQUIRED))
+        return render_edit(request, user, profile, {"name": _(profiles.NAME_REQUIRED)}, form)
     try:
         profiles.save_profile(
             db,
@@ -211,11 +233,9 @@ async def save_profile(
             limits_of_form(form),
             [str(key) for key in form.getlist("modules")],
         )
-    except InvalidLimitError as error:
+    except (InvalidLimitError, QuotaProfileError, InputLimitError) as error:
         db.rollback()
-        return render_list(request, user, db, str(error))
-    except QuotaProfileError as error:
-        return render_list(request, user, db, str(error))
+        return render_edit(request, user, profile, errors_at(error), form)
     db.commit()
     flash(request, _("Profil gespeichert."))
     return redirect_to("/admin/quotas")
@@ -237,44 +257,3 @@ def delete_profile(
     db.commit()
     flash(request, _("Profil gelöscht."))
     return redirect_to("/admin/quotas")
-
-
-@router.post("/accounts/{account_id}/quota")
-async def set_account_quota(
-    request: Request, user: AdminUser, account_id: uuid.UUID, db: DbSession
-) -> Response:
-    """Assigns a profile to an account and sets its own limits.
-
-    :param request: Current request with the form.
-    :param user: Logged-in app admin.
-    :param account_id: Account from the path.
-    :param db: Database session of the request.
-    :return: Redirect to the account.
-    :raises HTTPException: 404 for an unknown account or profile.
-    """
-    account = db.get(Account, account_id)
-    if account is None:
-        raise not_found()
-    form = await request.form()
-    profile_id = str(form.get("profile", ""))
-    profile = None
-    if profile_id:
-        try:
-            profile = db.get(QuotaProfile, uuid.UUID(profile_id))
-        except ValueError:
-            profile = None
-        if profile is None:
-            raise not_found()
-    overrides: dict[QuotaMetric, int] = {}
-    try:
-        for metric in QuotaMetric:
-            value = parse_limit(str(form.get(f"override_{metric.value}", "")), metric)
-            if value is not None:
-                overrides[metric] = value
-        profiles.set_account_quota(db, account, profile, overrides)
-    except InvalidLimitError as error:
-        flash(request, str(error), "danger")
-        return redirect_to(f"/admin/accounts/{account.id}")
-    db.commit()
-    flash(request, _("Kontingent gespeichert."))
-    return redirect_to(f"/admin/accounts/{account.id}")

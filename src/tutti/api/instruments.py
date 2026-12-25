@@ -12,29 +12,35 @@ The list belongs to the whole installation. Two sets of routes maintain it with 
 * ``/api/v1/admin/instruments``: the app admin of the installation. The same steps plus renaming
   and deleting; synonyms are the standard ones that count in every account.
 
-Errors of the shared functions (name taken, tuning in the name, instrument in use) answer 400 with
-the German text, an unknown instrument or synonym 404.
+A name that is taken or an instrument in use is a 409, a tuning in the name a 422, an unknown
+instrument or synonym a 404.
 """
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Response, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiAdminUser
 from tutti.admin import instruments
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
 from tutti.groups.accounts import accounts_visible
+from tutti.i18n import _
+from tutti.input_limits import MAX_IDS, MAX_NAME_LENGTH
 from tutti.models import Instrument, InstrumentSection, InstrumentSynonym
 from tutti.modules import ApiInstrumentsAccess
+
+# Name or spelling of an instrument; the functions behind the routes check it (#1233)
+Name = Annotated[str, Shown(max_length=MAX_NAME_LENGTH)]
 
 router = APIRouter(prefix="/api/v1/g/{slug}/instruments", tags=["groups"])
 admin_router = APIRouter(prefix="/api/v1/admin/instruments", tags=["admin"])
 
 
-class InstrumentSynonymOut(BaseModel):
+class InstrumentSynonymOut(ResponseModel):
     """A spelling of an instrument the import assistant recognises (#920)."""
 
     id: uuid.UUID
@@ -45,17 +51,17 @@ class InstrumentSynonymOut(BaseModel):
     )
 
 
-class InstrumentOut(BaseModel):
+class InstrumentOut(ResponseModel):
     """An instrument of the shared list with the synonyms that count for the caller (#920)."""
 
     id: uuid.UUID
     name: str
     section: InstrumentSection
-    sort_order: int = Field(description="Place in the list, ascending")
+    position: int = Field(description="Place in the list, ascending")
     synonyms: list[InstrumentSynonymOut]
 
 
-class InstrumentListOut(BaseModel):
+class InstrumentListOut(ResponseModel):
     """The shared instrument list in score order (#920)."""
 
     instruments: list[InstrumentOut]
@@ -65,45 +71,47 @@ class InstrumentListOut(BaseModel):
     )
 
 
-class InstrumentCreateIn(BaseModel):
+class InstrumentCreateIn(RequestModel):
     """A new instrument (#920)."""
 
-    name: str = Field(min_length=1, description="Name without tuning, unique ignoring case")
+    name: Name = Field(min_length=1, description="Name without tuning, unique ignoring case")
     section: InstrumentSection = Field(
         default=InstrumentSection.SONSTIGES, description="Register of the instrument"
     )
-    after: str = Field(
+    after: Annotated[str, Shown(max_length=36)] = Field(
         default="",
         description="Place: empty for after the last instrument of the register, `start` for the "
         "top, otherwise the id of the instrument it follows (404 for an unknown one)",
     )
 
 
-class InstrumentOrderIn(BaseModel):
+class InstrumentOrderIn(RequestModel):
     """The new order of the list (#920)."""
 
-    ids: list[uuid.UUID] = Field(
+    ids: Annotated[list[uuid.UUID], Shown(max_items=MAX_IDS)] = Field(
         description="Instrument ids first to last; instruments left out follow in their order"
     )
 
 
-class InstrumentMoveIn(BaseModel):
+class InstrumentMoveIn(RequestModel):
     """One step in the list (#920)."""
 
     direction: Literal["up", "down"]
 
 
-class InstrumentSectionIn(BaseModel):
+class InstrumentSectionIn(RequestModel):
     """A new register for an instrument (#920)."""
 
     section: InstrumentSection
 
 
-class InstrumentUpdateIn(BaseModel):
+class InstrumentUpdateIn(RequestModel):
     """Changes of an instrument by the app admin; at least one field (#920)."""
 
-    name: str | None = Field(default=None, min_length=1, description="New name, without tuning")
-    section: InstrumentSection | None = Field(default=None, description="New register")
+    name: Omittable[Name] = Field(
+        default=None, min_length=1, description="New name, without tuning"
+    )
+    section: Omittable[InstrumentSection] = Field(default=None, description="New register")
 
     @model_validator(mode="after")
     def at_least_one(self) -> "InstrumentUpdateIn":
@@ -113,14 +121,14 @@ class InstrumentUpdateIn(BaseModel):
         :raises ValueError: When neither ``name`` nor ``section`` is sent (answers 422).
         """
         if self.name is None and self.section is None:
-            raise ValueError("name oder section ist nötig")
+            raise ValueError(_("name oder section ist nötig"))
         return self
 
 
-class SynonymIn(BaseModel):
+class SynonymIn(RequestModel):
     """A new spelling for an instrument (#920)."""
 
-    synonym: str = Field(min_length=1, description="Spelling, unique within its scope")
+    synonym: Name = Field(min_length=1, description="Spelling, unique within its scope")
 
 
 def instrument_out(instrument: Instrument, account_id: uuid.UUID | None) -> InstrumentOut:
@@ -134,7 +142,7 @@ def instrument_out(instrument: Instrument, account_id: uuid.UUID | None) -> Inst
         id=instrument.id,
         name=instrument.name,
         section=instrument.section,
-        sort_order=instrument.sort_order,
+        position=instrument.sort_order,
         synonyms=[
             InstrumentSynonymOut(
                 id=item.id,
@@ -211,8 +219,8 @@ def post_instrument(
     :param ctx: Group context of a member who maintains the instruments.
     :param db: Database session of the request.
     :return: The new instrument.
-    :raises HTTPException: 403 with several accounts, 400 for a name that exists or carries a
-        tuning, 404 for an unknown ``after``.
+    :raises HTTPException: 403 with several accounts, 409 for a name that exists, 422 for one that
+        carries a tuning, 404 for an unknown ``after``.
     """
     instruments.refuse_shared_list(db)
     created = instruments.add_instrument(db, body.name, body.section, body.after)
@@ -229,7 +237,7 @@ def put_instrument_order(
     :param ctx: Group context of a member who maintains the instruments.
     :param db: Database session of the request.
     :return: The list in its new order.
-    :raises HTTPException: 403 with several accounts, 400 for an unknown or repeated id.
+    :raises HTTPException: 403 with several accounts, 422 for an unknown or repeated id.
     """
     instruments.refuse_shared_list(db)
     instruments.reorder_instruments(db, body.ids)
@@ -292,7 +300,7 @@ def post_synonym(
     :param instrument: Instrument from the path.
     :param db: Database session of the request.
     :return: The instrument with its synonyms.
-    :raises HTTPException: 400 when the spelling is taken, 404 for an unknown instrument.
+    :raises HTTPException: 409 when the spelling is taken, 404 for an unknown instrument.
     """
     instruments.add_synonym(db, instrument, body.synonym, ctx.group.account_id)
     return instrument_out(reload(db, instrument), ctx.group.account_id)
@@ -338,8 +346,8 @@ def post_admin_instrument(
     :param _user: App admin of the token.
     :param db: Database session of the request.
     :return: The new instrument.
-    :raises HTTPException: 400 for a name that exists or carries a tuning, 404 for an unknown
-        ``after``.
+    :raises HTTPException: 409 for a name that exists, 422 for one that carries a tuning, 404 for
+        an unknown ``after``.
     """
     return instrument_out(instruments.add_instrument(db, body.name, body.section, body.after), None)
 
@@ -354,7 +362,7 @@ def put_admin_instrument_order(
     :param _user: App admin of the token.
     :param db: Database session of the request.
     :return: The list in its new order.
-    :raises HTTPException: 400 for an unknown or repeated id.
+    :raises HTTPException: 422 for an unknown or repeated id.
     """
     instruments.reorder_instruments(db, body.ids)
     return list_out(db, None, True)
@@ -394,8 +402,8 @@ def patch_admin_instrument(
     :param instrument: Instrument from the path.
     :param db: Database session of the request.
     :return: The instrument.
-    :raises HTTPException: 400 when the new name exists or carries a tuning, 404 for an unknown
-        instrument.
+    :raises HTTPException: 409 when the new name exists, 422 when it carries a tuning, 404 for an
+        unknown instrument.
     """
     if body.name is not None:
         instruments.rename_instrument(db, instrument, body.name)
@@ -414,7 +422,7 @@ def delete_admin_instrument(
     :param instrument: Instrument from the path.
     :param db: Database session of the request.
     :return: Empty answer.
-    :raises HTTPException: 400 while the instrument is in use, 404 for an unknown one.
+    :raises HTTPException: 409 while the instrument is in use, 404 for an unknown one.
     """
     instruments.delete_instrument(db, instrument)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -434,7 +442,7 @@ def post_admin_synonym(
     :param instrument: Instrument from the path.
     :param db: Database session of the request.
     :return: The instrument with its standard synonyms.
-    :raises HTTPException: 400 when the spelling is taken anywhere, 404 for an unknown instrument.
+    :raises HTTPException: 409 when the spelling is taken anywhere, 404 for an unknown instrument.
     """
     instruments.add_synonym(db, instrument, body.synonym, None)
     return instrument_out(reload(db, instrument), None)

@@ -1,0 +1,155 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Drinks of an event by consumption (#1005, drink_routes.drinks_page), with organisation.kasse: what the articles should
+   have brought beside what the cash registers took in, the articles with their quantities and the deliveries. An article,
+   a delivery and the rest at the end have forms of their own. The figures of an article that cannot be right
+   (``problem``) say so in their row. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Getränke") ~ " · " ~ project.name %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro difference(row) %}
+{% if row.difference is none %}<span class="nw-muted">{{ missing(row) }}</span>
+{% else %}<span class="nw-cash-amount">{% if row.difference > 0 %}+{% endif %}{{ row.difference|money_grouped }}{% if row.percent is not none %} <span class="nw-badge {{ 'nw-badge-warn' if row.percent|abs >= 10 else 'nw-badge-ok' }}">{% if row.percent > 0 %}+{% endif %}{{ percent(row.percent) }}</span>{% endif %}</span>{% endif %}
+{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Getränke") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  {% if drinks.rows %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/sheet.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Getränkeabrechnung") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/deliveries/new"><i class="bi bi-truck" aria-hidden="true"></i> {{ _("Lieferung eintragen") }}</a>
+    <a class="btn btn-primary" href="{{ base }}/rest"><i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ _("Rückgabe und Rest") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if drinks.rows %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Soll-Einnahmen") }}</dt><dd class="text-nowrap">{{ drinks.expected|money_grouped }}</dd></div>
+  {% if drinks.cost is not none %}<div><dt>{{ _("Wareneinsatz") if drinks.cost_complete else _("Wareneinsatz (unvollständig)") }}</dt><dd class="text-nowrap">{{ drinks.cost|money_grouped }}</dd></div>{% endif %}
+  {% if drinks.deposit %}<div><dt>{{ _("Pfand für Leergut") }}</dt><dd class="text-nowrap">{{ drinks.deposit|money_grouped }}</dd></div>{% endif %}
+</dl>
+
+<section class="nw-section" id="vergleich" aria-labelledby="comparison-heading">
+  <h2 id="comparison-heading">{{ _("Vergleich mit den Kassen") }}</h2>
+  {% if drinks.comparisons %}
+  <ul class="nw-list">
+    {% for row in drinks.comparisons %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ row.label }}</strong>
+        <small class="d-block nw-muted">{{ _("Soll %(amount)s", amount=row.expected|money_grouped) }}{% if row.actual is not none %} · {{ _("Ist %(amount)s", amount=row.actual|money_grouped) }}{% endif %}{% if row.provisional and row.actual is not none %} · {{ _("Kasse noch offen") }}{% endif %}</small>
+      </span>
+      {{ difference(row) }}
+    </li>
+    {% endfor %}
+    {% if drinks.comparisons|length > 1 %}
+    {% set total = drinks.total %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ total.label }}</strong>
+        <small class="d-block nw-muted">{{ _("Soll %(amount)s", amount=total.expected|money_grouped) }}{% if total.actual is not none %} · {{ _("Ist %(amount)s", amount=total.actual|money_grouped) }}{% endif %}</small>
+      </span>
+      {{ difference(total) }}
+    </li>
+    {% endif %}
+  </ul>
+  {% endif %}
+  {% if drinks.unassigned %}
+  <p class="nw-muted mt-2 mb-0">{% if drinks.comparisons %}{{ _("Weitere %(amount)s Soll gehören zu Artikeln ohne Kasse und werden nicht verglichen.", amount=drinks.unassigned|money_grouped) }}{% else %}{{ _("Noch ist kein Artikel einer Kasse zugeordnet. Wähle beim Artikel aus, an welcher Kasse er verkauft wird, dann steht hier die Differenz.") }}{% endif %}</p>
+  {% elif not drinks.comparisons %}
+  <p class="nw-muted mb-0">{{ _("Der Vergleich steht hier, sobald Artikel einer Kasse zugeordnet und geliefert sind.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="nw-section" id="artikel" aria-labelledby="articles-heading">
+  <div class="nw-section-head">
+    <h2 id="articles-heading">{{ _("Artikel") }}</h2>
+    <div class="nw-actions">
+      <a class="btn {{ 'btn-outline-secondary' if drinks.rows else 'btn-primary' }}" href="{{ base }}/articles/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Artikel") }}</a>
+    </div>
+  </div>
+  {% if drinks.rows %}
+  <ul class="nw-list">
+    {% for row in drinks.rows %}
+    {% set article = row.article %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ article.name }}</strong>
+        <small class="d-block nw-muted">{{ _("%(container)s mit %(portions)s Portionen zu %(price)s", container=container_labels[article.container], portions=number(article.portions), price=article.price|money_grouped) }}{% if targets.get(article.id) %} · {{ targets[article.id] }}{% endif %}</small>
+        {% if row.delivered or article.returned %}
+        <small class="d-block">{{ _("%(delivered)s geliefert, %(returned)s voll zurück", delivered=row.delivered, returned=article.returned) }} · {{ _("%(used)s Portionen verbraucht", used=number(row.used)) }}{% if article.free or article.broken %}, {{ _("davon %(free)s frei oder Bruch", free=number(article.free + article.broken)) }}{% endif %}</small>
+        {% else %}
+        <small class="d-block nw-muted">{{ _("noch nicht geliefert") }}</small>
+        {% endif %}
+        {% if row.problem %}<small class="d-block text-danger"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ problem(row) }}</small>{% endif %}
+      </span>
+      {% if row.delivered %}<span class="nw-cash-amount">{{ row.expected|money_grouped }}</span>{% endif %}
+      <span class="nw-setup-row-actions">
+        <a class="btn btn-outline-secondary nw-icon-btn" href="{{ articles_url }}/{{ article.id }}/edit" aria-label="{{ _("„%(name)s“ ändern", name=article.name) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+        <form method="post" action="{{ articles_url }}/{{ article.id }}/delete" data-confirm="{{ _("Artikel „%(name)s“ mit allen Mengen löschen?", name=article.name) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ article.version }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("„%(name)s“ löschen", name=article.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-cup-straw" aria-hidden="true"></i>
+    <p>{{ _("Noch keine Artikel. Lege an, was verkauft wird, zum Beispiel „Bier 0,5 l“ in der Kiste mit 20 Flaschen, oder übernimm die Liste vom letzten Fest.") }}</p>
+  </div>
+  {% endif %}
+  {% if sources %}
+  <form class="nw-card mt-3" method="post" action="{{ base }}/copy">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="source">{{ _("Artikel aus einem anderen Projekt übernehmen") }}</label>
+    <div class="d-flex flex-wrap gap-2">
+      <select class="form-select w-auto mw-100" id="source" name="source" aria-describedby="source-hint">
+        {% for id, name, count in sources %}<option value="{{ id }}">{{ name }} ({{ count }})</option>{% endfor %}
+      </select>
+      <button class="btn btn-outline-secondary">{{ _("Übernehmen") }}</button>
+    </div>
+    <small class="form-text" id="source-hint">{{ _("Übernimmt Namen, Gebinde und Preise, keine Mengen. Was es hier schon gibt, bleibt unverändert.") }}</small>
+  </form>
+  {% endif %}
+</section>
+
+{% if drinks.rows %}
+<section class="nw-section" id="lieferungen" aria-labelledby="deliveries-heading">
+  <h2 id="deliveries-heading">{{ _("Lieferungen") }}</h2>
+  {% if drinks.deliveries %}
+  <ul class="nw-list">
+    {% for delivery in drinks.deliveries %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ delivery.delivered_on|date_de }}</strong>{% if delivery.note %} <span class="nw-muted">{{ delivery.note }}</span>{% endif %}
+        <small class="d-block nw-muted">{% for row in drinks.rows if came[delivery.id].get(row.article.id) %}{{ came[delivery.id][row.article.id] }} × {{ row.article.name }}{{ ", " if not loop.last }}{% endfor %}</small>
+      </span>
+      <span class="nw-setup-row-actions">
+        <a class="btn btn-outline-secondary nw-icon-btn" href="{{ deliveries_url }}/{{ delivery.id }}/edit" aria-label="{{ _("Lieferung vom %(day)s ändern", day=delivery.delivered_on|date_de) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+        <form method="post" action="{{ deliveries_url }}/{{ delivery.id }}/delete" data-confirm="{{ _("Lieferung vom %(day)s löschen?", day=delivery.delivered_on|date_de) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ delivery.version }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Lieferung vom %(day)s löschen", day=delivery.delivered_on|date_de) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Lieferung. Trage jede einzeln ein, auch eine Nachlieferung während des Fests.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endblock %}

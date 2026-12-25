@@ -11,7 +11,7 @@ the version in force. Who may print is who may read: drafts and adopted versions
 """
 
 import io
-from datetime import date
+from datetime import date, timedelta
 
 import pymupdf
 import pytest
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import make_group
 from tests.test_ausschuss_bylaws_read import BASE, SECRET, Statute, group, pdf_text, reader, statute
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import (
@@ -79,19 +80,19 @@ def make_version(
     :param outline: Its sections.
     :return: The version.
     """
-    version = bylaws.create_version(db, bylaw, None, "Fassung 2027")
+    version = bylaws.create_version(db, bylaw, None, "Fassung 2025")
     bylaws.replace_outline(db, version, outline)
     if status != BylawStatus.DRAFT:
         bylaws.adopt_version(
-            db, version, adopted_on=date(2027, 3, 4), adopted_by="Jahresversammlung"
+            db, version, adopted_on=date(2025, 3, 4), adopted_by="Jahresversammlung"
         )
     if status in (BylawStatus.IN_FORCE, BylawStatus.SUPERSEDED):
-        bylaws.put_in_force(db, version, in_force_from=date(2027, 4, 1))
+        bylaws.put_in_force(db, version, in_force_from=date(2025, 4, 1))
     if status == BylawStatus.SUPERSEDED:
-        later = bylaws.create_version(db, bylaw, None, "Fassung 2029")
+        later = bylaws.create_version(db, bylaw, None, "Fassung 2026")
         bylaws.replace_outline(db, later, outline)
-        bylaws.adopt_version(db, later, adopted_on=date(2029, 3, 1), adopted_by="Jahresversammlung")
-        bylaws.put_in_force(db, later, in_force_from=date(2029, 4, 1))
+        bylaws.adopt_version(db, later, adopted_on=date(2026, 3, 1), adopted_by="Jahresversammlung")
+        bylaws.put_in_force(db, later, in_force_from=date(2026, 4, 1))
     db.commit()
     db.refresh(version)
     return version
@@ -155,7 +156,7 @@ def test_pdf_for_every_status_and_kind(
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
     assert "Der Verein heißt Stadtkapelle." in text
-    assert "Fassung 2027" in text
+    assert "Fassung 2025" in text
     assert text.count(TITLES[kind]) >= 2
     assert "Seite 1 von 1" in text
     marker = MARKERS[status]
@@ -167,10 +168,10 @@ def test_pdf_for_every_status_and_kind(
     if status == BylawStatus.DRAFT:
         assert "Beschlossen am" not in text
     else:
-        assert "Beschlossen am" in text and "04.03.2027" in text
+        assert "Beschlossen am" in text and "04.03.2025" in text
         assert "Beschlossen von" in text and "Jahresversammlung" in text
     if status in (BylawStatus.IN_FORCE, BylawStatus.SUPERSEDED):
-        assert "In Kraft ab" in text and "01.04.2027" in text
+        assert "In Kraft ab" in text and "01.04.2025" in text
     else:
         assert "In Kraft ab" not in text
 
@@ -192,6 +193,22 @@ def test_marked_versions_carry_the_watermark(
     assert "ABGELÖST" in seen[BylawStatus.SUPERSEDED]
     assert "ENTWURF" not in seen[BylawStatus.IN_FORCE]
     assert "ABGELÖST" not in seen[BylawStatus.IN_FORCE]
+
+
+def test_a_version_in_force_from_a_later_day_is_marked_until_then(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The band follows the day (#1088): entered as in force, but it only applies from tomorrow."""
+    reader(client, settings, db_session, group, "Pia", TEMPLATES)
+    bylaw = bylaws.create_bylaw(db_session, group, BylawKind.STATUTE, "Satzung")
+    version = make_version(db_session, bylaw, BylawStatus.ADOPTED, short_outline())
+    bylaws.put_in_force(db_session, version, in_force_from=today() + timedelta(days=1))
+    db_session.commit()
+
+    text = flat(client.get(f"{BASE}/{bylaw.id}/versions/{version.id}.pdf").content)
+
+    assert MARKERS[BylawStatus.ADOPTED] in text
+    assert "Abgelöste Fassung" not in text
 
 
 def test_pdf_takes_the_colour_of_the_group_for_the_title(
@@ -338,16 +355,15 @@ def test_current_pdf_draws_the_version_in_force(
 def test_current_pdf_is_404_without_a_version_in_force(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """A regulation with only a superseded version answers 404 on ``current.pdf``."""
+    """Before the first day of a regulation ``current.pdf`` is 404, its version can be read."""
     bylaw = bylaws.create_bylaw(db_session, group, BylawKind.FEES, "Beitragsordnung")
-    old = make_version(db_session, bylaw, BylawStatus.SUPERSEDED, short_outline())
-    newer = bylaws.list_versions(db_session, bylaw, (BylawStatus.IN_FORCE,))[0]
-    newer.status = BylawStatus.SUPERSEDED
+    first = make_version(db_session, bylaw, BylawStatus.ADOPTED, short_outline())
+    bylaws.put_in_force(db_session, first, in_force_from=today() + timedelta(days=1))
     db_session.commit()
     reader(client, settings, db_session, group, "Lena", SATZUNG)
 
     assert client.get(f"{BASE}/{bylaw.id}/current.pdf").status_code == 404
-    assert client.get(f"{BASE}/{bylaw.id}/versions/{old.id}.pdf").status_code == 200
+    assert client.get(f"{BASE}/{bylaw.id}/versions/{first.id}.pdf").status_code == 200
 
 
 def test_pdf_permissions_follow_reading(

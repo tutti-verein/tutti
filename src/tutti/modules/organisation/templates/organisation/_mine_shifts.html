@@ -1,8 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Shifts and duties of a section of "Meine Aufgaben" (#541): ``section.entries`` are ``shifts.MyDuty``s from today on,
-   each with day, area or duty, time and project, "vorläufig" marked. Read only: the organisers decide who works
-   when, nobody enters themselves. The link leads to the day of the plan. Below the list one link per project to the
-   own info sheet as PDF (#607, mine_routes.my_info_sheet). #}
+{# Shifts and duties of a section of "Meine Aufgaben" (#541): ``section.entries`` are ``shifts.MyDuty``s that are not over,
+   each with day, area or duty, time and project, "vorläufig" marked, and shifts that overlap, also of two projects
+   (#1058). Read only: the organisers decide who works when, nobody enters themselves. The link leads to the day of the
+   plan. Below the list one link per project to the own info sheet as PDF (#607, mine_routes.my_info_sheet). #}
 <ul class="nw-list">
   {% for entry in section.entries %}
   {% set duty = entry.duty %}
@@ -12,6 +12,7 @@
       <span class="nw-grow">
         <strong>{{ duty.day.day|date_de }} · {{ duty.title }}{% if duty.time_text %} · {{ duty.time_text }}{% endif %}</strong>
         {% if duty.assignment and duty.assignment.tentative %} <span class="nw-badge nw-badge-warn">{{ _("vorläufig") }}</span>{% endif %}
+        {% if entry.overlaps %} <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Überschneidung") }}</span>{% endif %}
         <small class="d-block nw-muted">{{ entry.project.name }}</small>
       </span>
       <i class="bi bi-chevron-right" aria-hidden="true"></i>

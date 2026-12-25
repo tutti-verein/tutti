@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, list_values, make_group, make_inventory_item, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tests.test_inventar_pages import member_with
 from tutti.config import Settings
 from tutti.history.service import ANONYMOUS, events_page, record_event
@@ -349,6 +349,7 @@ def test_deleting_an_item_removes_the_name_from_the_loaned_event(
         recipient="Erika Muster",
         membership_id=None,
         issued_on=date(2026, 1, 1),
+        returned_on=date(2026, 2, 1),
     )
     db_session.commit()
 
@@ -396,7 +397,7 @@ def test_web_history_part_renders_for_the_inventarwart(
     item = make_inventory_item(db_session, group, "Tuba")
     log_in(client, keeper, settings)
 
-    response = client.get(f"{WEB}/{item.id}/history")
+    response = client.get(f"{WEB}/{item.id}/history", headers=HTMX)
 
     assert response.status_code == 200
     assert "Angelegt" in response.text
@@ -419,7 +420,7 @@ def test_web_history_shows_costs_the_german_way_with_one_arrow(
             "replacement_value": "1500",
         },
     )
-    response = client.get(f"{WEB}/{item.id}/history", params={"event": "updated"})
+    response = client.get(f"{WEB}/{item.id}/history", params={"event": "updated"}, headers=HTMX)
 
     assert events_of(db_session, item.id, "updated")[0].data["changes"] == {
         "replacement_value": [None, "1500.00"],
@@ -436,7 +437,7 @@ def test_web_history_is_forbidden_without_inventar_schreiben(
     item = make_inventory_item(db_session, group, "Tuba")
     log_in(client, member, settings)
 
-    read = client.get(f"{WEB}/{item.id}/history")
+    read = client.get(f"{WEB}/{item.id}/history", headers=HTMX)
     write = client.post(f"{WEB}/{item.id}/history", data={"note": "x"})
 
     assert (read.status_code, write.status_code) == (403, 403)
@@ -451,7 +452,7 @@ def test_web_history_is_hidden_from_non_members(
     outsider = make_user(db_session, "Fritz Fremd")
     log_in(client, outsider, settings)
 
-    response = client.get(f"{WEB}/{item.id}/history")
+    response = client.get(f"{WEB}/{item.id}/history", headers=HTMX)
 
     assert response.status_code == 404
 
@@ -473,7 +474,7 @@ def test_web_history_of_a_shared_item_is_404_and_detail_has_no_placeholder(
     log_in(client, jana, settings)
     youth_item = f"/g/jugend/inventory/instruments/{item.id}"
 
-    history = client.get(f"{youth_item}/history")
+    history = client.get(f"{youth_item}/history", headers=HTMX)
     correction = client.post(f"{youth_item}/history", data={"note": "x"})
     detail = client.get(youth_item)
 
@@ -530,7 +531,7 @@ def test_api_lists_the_created_event(
 
     body = client.get(f"{API}/{item.id}/events", headers=auth(idp, keeper)).json()
 
-    assert (body["total"], body["page"], body["pages"]) == (1, 1, 1)
+    assert (body["total"], body["page"], body["per_page"]) == (1, 1, 50)
     assert body["items"][0]["event"] == "created"
     assert body["items"][0]["data"]["name"] == "Tuba"
 
@@ -760,7 +761,7 @@ def test_counted_events_with_values_that_are_no_text_still_show(
     record_item_events(db_session, group, item, "counted", data)
     log_in(client, keeper, settings)
 
-    page = client.get(f"{WEB}/{item.id}/history", params={"event": "counted"})
+    page = client.get(f"{WEB}/{item.id}/history", params={"event": "counted"}, headers=HTMX)
     api = client.get(
         f"{API}/{item.id}/events", params={"event": "counted"}, headers=auth(idp, keeper)
     )

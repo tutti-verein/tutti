@@ -16,6 +16,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.date_limits import check_days
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import (
@@ -32,10 +34,17 @@ from tutti.modules.ausschuss.common import (
     CommitteeError,
     Person,
     changes_of,
+    deleted_flag,
+    lock_and_reread,
     required_text,
     resolve_person,
     text_or_none,
     values_of,
+)
+from tutti.modules.ausschuss.confidentiality import (
+    lock_affected,
+    make_topic_confidential,
+    open_closed_items,
 )
 from tutti.modules.ausschuss.history import TOPIC_FIELDS, TOPIC_KIND
 from tutti.modules.ausschuss.loading import rubric_in_group
@@ -60,6 +69,8 @@ class TopicValues:
     :param received_on: Day the motion came in; left out on a motion, today (it decides whether a
         motion is late, ``assembly.timeline``).
     :param motion_by: Who put the motion, as text.
+    :param of_meeting: Whether ``wanted_for`` is the day of a meeting that was chosen, so nobody
+        entered it and it may have any year (#1183).
     """
 
     title: str
@@ -71,6 +82,7 @@ class TopicValues:
     is_motion: bool = False
     received_on: date | None = None
     motion_by: str | None = None
+    of_meeting: bool = False
 
 
 def month_bounds(day: date) -> tuple[date, date]:
@@ -112,8 +124,6 @@ def list_topics(
     statuses: tuple[TopicStatus, ...] | None = None,
     rubric_id: uuid.UUID | None = None,
     wanted_month: date | None = None,
-    limit: int | None = None,
-    offset: int = 0,
 ) -> list[CommitteeTopic]:
     """Lists the topics of the store a reader may see, with filters.
 
@@ -124,8 +134,6 @@ def list_topics(
     :param statuses: Only topics in these statuses; without, every topic that is not ``done``.
     :param rubric_id: Only topics of this rubric.
     :param wanted_month: Only topics noted for the month of this day (see ``month_bounds``).
-    :param limit: Most topics to return, all when left out.
-    :param offset: Topics to skip, for paging with ``limit``.
     :return: Topics by wanted day (those without one last), then creation.
     """
     first, after = month_bounds(wanted_month) if wanted_month is not None else (None, None)
@@ -137,8 +145,6 @@ def list_topics(
         rubric_id=rubric_id,
         wanted_from=first,
         wanted_before=after,
-        limit=limit,
-        offset=offset,
     )
 
 
@@ -152,6 +158,9 @@ def _apply_topic(db: Session, group: Group, topic: CommitteeTopic, values: Topic
     :raises CommitteeError: when a value breaks a rule.
     :raises LookupError: when the rubric is not one of the group.
     """
+    # Whoever chose a meeting did not enter its day, old minutes may lie before 1900
+    wanted = None if values.of_meeting else values.wanted_for
+    check_days(CommitteeError, topic, wanted_for=wanted, received_on=values.received_on)
     topic.title = required_text(values.title, "title", _("Der Titel"))
     topic.description = text_or_none(
         values.description, "description", _("Die Beschreibung"), MAX_TEXT
@@ -160,7 +169,7 @@ def _apply_topic(db: Session, group: Group, topic: CommitteeTopic, values: Topic
         rubric_in_group(db, group, values.rubric_id)
     topic.rubric_id = values.rubric_id
     topic.requested_by_membership_id, topic.requested_by_name = resolve_person(
-        db, group, values.requested_by, "requested_by"
+        db, group, values.requested_by, "requested_by_"
     )
     topic.wanted_for = values.wanted_for
     topic.confidential = values.confidential
@@ -208,6 +217,9 @@ def update_topic(
     :return: The topic, flushed.
     :raises CommitteeError: when a value breaks a rule.
     """
+    flipped = values.confidential != topic.confidential
+    if flipped:
+        lock_affected(db, group.id, topic_id=topic.id)
     before = values_of(topic, TOPIC_FIELDS)
     _apply_topic(db, group, topic, values)
     db.flush()
@@ -221,6 +233,10 @@ def update_topic(
             event="updated",
             data={"changes": changes},
         )
+    if flipped and topic.confidential:
+        make_topic_confidential(db, topic.id)
+    elif flipped:
+        open_closed_items(db, topic.id)
     return topic
 
 
@@ -234,6 +250,7 @@ def set_topic_status(db: Session, topic: CommitteeTopic, status: TopicStatus) ->
     :param topic: The topic.
     :param status: ``requested`` or ``done``.
     :return: The topic, flushed.
+    :raises LookupError: when the topic was deleted in the meantime.
     :raises CommitteeError: for ``scheduled`` or ``deferred``, and for a topic that is
         ``scheduled`` (it sits on an agenda; taking its item off or closing the meeting moves it).
     """
@@ -241,10 +258,14 @@ def set_topic_status(db: Session, topic: CommitteeTopic, status: TopicStatus) ->
         raise CommitteeError(
             _("Ein Thema wird über die Tagesordnung eingeplant oder zurückgestellt."), "status"
         )
+    lock_and_reread(db, topic)
     if topic.status == TopicStatus.SCHEDULED:
-        raise CommitteeError(
-            _("Ein eingeplantes Thema lässt sich nicht von Hand ändern."),
-            "status",
+        raise coded(
+            CommitteeError(
+                _("Ein eingeplantes Thema lässt sich nicht von Hand ändern."),
+                "status",
+            ),
+            "conflict",
         )
     change_topic_status(db, topic, status)
     return topic
@@ -280,14 +301,16 @@ def delete_topic(db: Session, topic: CommitteeTopic) -> None:
 
     :param db: Database session, the caller commits.
     :param topic: The topic.
+    :raises LookupError: when it was deleted in the meantime.
     """
+    lock_and_reread(db, topic)
     record_event(
         db,
         group_id=topic.group_id,
         kind=TOPIC_KIND,
         object_id=topic.id,
         event="deleted",
-        data={"title": topic.title},
+        data={"title": topic.title, **deleted_flag(topic.confidential)},
     )
     db.delete(topic)
     db.flush()

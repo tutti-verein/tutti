@@ -5,6 +5,7 @@ The filters show times in the zone of ``TZ`` (``tutti.clock``); a test that need
 itself, CI runs in UTC.
 """
 
+import re
 import time
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -99,3 +100,35 @@ def test_modal_retry_script_exists_and_every_page_loads_it_after_confirm() -> No
     assert (root / "static/js/modal-retry.js").is_file()
     assert "js/modal-retry.js" in base
     assert base.index("js/confirm.js") < base.index("js/modal-retry.js")
+
+
+@pytest.mark.parametrize(
+    ("template", "action", "attribute"),
+    [
+        ("mitglieder/templates/mitglieder/_access_section.html", "/revoke", "data-confirm"),
+        ("noten/templates/scores/_parts.html", "score_file.id }}/delete", "data-confirm"),
+        ("noten/templates/scores/detail.html", "/delete", "data-confirm"),
+        ("noten/templates/setlists/detail.html", "/share/revoke", "data-confirm"),
+        ("mitglieder/templates/mitglieder/access_link.html", "/sheet.pdf", "data-nw-download"),
+    ],
+)
+def test_forms_ask_before_deleting_and_mark_downloads(
+    template: str, action: str, attribute: str
+) -> None:
+    """Deleting and revoking asks first (#1102); a form that loads a file is not locked (#1101)."""
+    source = (Path(__file__).parent.parent / "src/tutti/modules" / template).read_text()
+    forms = re.findall(r"<form\b(?:[^>{]|\{\{.*?\}\}|\{%.*?%\})*>", source)
+    found = [form for form in forms if f'{action}"' in form]
+
+    assert found, "the form is gone, adapt the list"
+    assert all(attribute in form for form in found)
+
+
+def test_every_page_carries_the_texts_and_reasons_of_failed_requests() -> None:
+    """``toasts.js`` (#1101) finds its texts in the region and the reason on the error page."""
+    root = Path(__file__).parent.parent / "src/tutti/templates"
+    region = (root / "layout/_toasts.html").read_text()
+
+    for name in ("save", "load", "offline"):
+        assert f"data-error-{name}=" in region
+    assert "data-nw-reason=" in (root / "error.html").read_text()

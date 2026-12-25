@@ -9,6 +9,8 @@ the Excel import, the account export and import, and the demo seed. Groups and n
 (Beispielstadt, Musterhausen).
 """
 
+import re
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -280,7 +282,7 @@ def test_form_offers_selects_and_no_free_text(
     page = client.get(f"{LIST}/new").text
 
     for name in ("manufacturer", "model", "location", "purchase_shop"):
-        assert f'<select class="form-select" id="{name}" name="{name}"' in page
+        assert re.search(rf'<select class="form-select"[^>]* id="{name}" name="{name}"', page)
         assert f'<input class="form-control" id="{name}"' not in page
     maker_select = page.split('name="manufacturer"', 1)[1].split("</select>", 1)[0]
     assert f'<option value="{MAKER}"' in maker_select
@@ -403,6 +405,13 @@ def test_creating_an_item_takes_listed_values_and_refuses_others(
     shop = client.post(LIST, data=form(purchase_shop="Fremdladen"))
     assert shop.status_code == 400
     assert 'id="purchase_shop-error"' in shop.text
+    # What is wrong with the other purchase fields stands at them too (#1260, #1264)
+    for day in ("2999-01-01", "0026-01-01"):
+        page = client.post(LIST, data=form(purchase_date=day))
+        assert page.status_code == 400
+        assert page.text.count('class="alert alert-danger"') == 1
+        field = page.text.index('name="purchase_date"')
+        assert field < page.text.index('id="purchase_date-error"')
 
 
 @pytest.mark.usefixtures("lists")
@@ -708,15 +717,16 @@ def test_items_api_refuses_values_outside_the_lists_with_422(
     headers = auth(idp, keeper)
     body = {"area": "instrument", "name": "Horn"}
 
-    for extra in (
-        {"manufacturer": "Fremdfabrik"},
-        {"location": "Dachboden"},
-        {"purchase": {"purchase_shop": "Fremdladen"}},
-        {"manufacturer": MAKER, "model": "KL-20"},
+    for extra, field in (
+        ({"manufacturer": "Fremdfabrik"}, "manufacturer"),
+        ({"location": "Dachboden"}, "location"),
+        ({"purchase": {"purchase_shop": "Fremdladen"}}, "purchase.purchase_shop"),
+        ({"manufacturer": MAKER, "model": "KL-20"}, "model"),
     ):
         refused = client.post(f"{API}/items", json=body | extra, headers=headers)
         assert refused.status_code == 422, extra
         assert "steht nicht in der Liste" in refused.text
+        assert [error["field"] for error in refused.json()["detail"]["errors"]] == [field]
     created = client.post(
         f"{API}/items",
         json=body

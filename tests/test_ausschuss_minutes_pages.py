@@ -35,10 +35,12 @@ from tutti.models import (
     MeetingStatus,
 )
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, RELEASE, WRITE
+from tutti.modules.ausschuss.birthdays import BirthdayValues, create_birthday
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.items import save_result
 from tutti.modules.ausschuss.meetings import add_section
 from tutti.modules.ausschuss.responsibles import set_topic_responsibles
+from tutti.modules.ausschuss.snapshot import build_snapshot, closing_snapshot
 from tutti.modules.ausschuss.tasks import TaskValues, create_task
 
 BASE = "/g/beispiel/committee/meetings"
@@ -385,6 +387,28 @@ def test_close_with_next_meeting_and_reopen_needs_a_reason(
     assert db_session.get(CommitteeMeeting, meeting.id).status == MeetingStatus.REVIEW
 
 
+def test_a_wrong_year_of_the_next_meeting_stands_at_its_field(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, meeting
+) -> None:
+    """The dialog to close the minutes calls the day differently from the service (#1183)."""
+    sign_in(client, settings, db_session, group, READ, WRITE, RELEASE)
+    meeting.status = MeetingStatus.REVIEW
+    db_session.commit()
+
+    for day, message in (
+        ("0026-06-09", "Die nächste Sitzung muss nach dieser liegen."),
+        ("2526-06-09", "Bitte prüfe das Jahr."),
+    ):
+        page = client.post(
+            f"{BASE}/{meeting.id}/minutes/status",
+            data={"status": "final", "next_meeting": "1", "next_day": day},
+        ).text
+        assert message in page and 'data-field="next_day"' in page, day
+        assert 'name="next_day"' in page
+    db_session.expire_all()
+    assert db_session.get(CommitteeMeeting, meeting.id).status == MeetingStatus.REVIEW
+
+
 def test_closing_needs_the_right(
     client: TestClient,
     settings: Settings,
@@ -659,3 +683,31 @@ def test_save_and_continue_skips_confidential_items_and_hides_their_responsibles
     assert str(secret.id) not in answer.headers["location"]
     assert answer.headers["location"].endswith(f"#item-{items[1].id}")
     assert "Zuständig: Person" not in client.get(f"{BASE}/{meeting.id}/minutes").text
+
+
+@pytest.mark.parametrize("closed_before", [False, True])
+def test_closed_minutes_show_birthdays_only_when_their_snapshot_holds_them(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    meeting,
+    closed_before: bool,
+) -> None:
+    """The block and a section made only of it are gone; minutes closed before #1112 keep both."""
+    sign_in(client, settings, db_session, group, READ)
+    add_section(db_session, group, meeting, name="Gratulationen", blocks=("birthdays",))
+    create_birthday(db_session, group, BirthdayValues(name="Hanna Muster", day=date(2027, 5, 14)))
+    db_session.commit()
+    open_page = client.get(f"{BASE}/{meeting.id}/minutes").text
+    assert "Gratulationen" in open_page and "Hanna Muster" in open_page
+
+    freeze = build_snapshot if closed_before else closing_snapshot
+    meeting.snapshot = freeze(db_session, meeting)
+    meeting.status = MeetingStatus.FINAL
+    db_session.commit()
+
+    pages = [client.get(f"{BASE}/{meeting.id}{tail}").text for tail in ("/minutes", "")]
+    assert [("Hanna Muster" in page) for page in pages] == [closed_before] * 2
+    assert not any("Keine Geburtstage" in page for page in pages)
+    assert [("Gratulationen" in page) for page in pages] == [closed_before] * 2

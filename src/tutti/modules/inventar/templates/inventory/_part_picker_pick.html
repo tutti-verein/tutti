@@ -2,6 +2,7 @@
 {# The lists of the part picker (#631): refused items of the last try, the items ticked so far and the
    candidates of this page with their pager. Swapped alone by htmx on every filter or page change
    (hx-target part-picker-pick). Ticked boxes are named item_ids and sit inside the POST form. #}
+{% from "_field_error.html" import refusals %}
 {% set base = "?q=" ~ (q|urlencode) ~ "&in=" ~ filter_area ~ "&category=" ~ (category_id or "") %}
 {% macro row(v, checked) %}
 <li class="nw-row">
@@ -14,12 +15,12 @@
   </label>
 </li>
 {% endmacro %}
-{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{{ refusals({"form": error}) }}
 {% if problems %}
 <div class="alert alert-danger" role="alert">
   <p class="mb-1">{{ _("Nicht alle Gegenstände können Teil des Satzes werden. Es wurde nichts hinzugefügt.") }}</p>
   <ul class="mb-0">
-    {% for problem in problems %}<li>{{ problem.label or problem.item_id }}: {{ problem.error }}</li>{% endfor %}
+    {% for problem in problems %}<li>{{ problem.label or problem.object_id }}: {{ problem.reason }}</li>{% endfor %}
   </ul>
 </div>
 {% endif %}

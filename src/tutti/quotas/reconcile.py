@@ -5,25 +5,34 @@ Bookings follow the rows that cause them, but a crash between file and row, a de
 database (a whole group removed) or a bug can let a counter drift. This job recomputes the storage
 counter (score files, inventory attachments, project documents, documents of committee meetings,
 running imports, logos and fonts of the groups, pictures of the slip templates of the list to
-bring, photos and certificates of the member records) from what really exists and books the
-difference. Members and groups are counted from the tables whenever they are asked for, the
-monthly counters are only ever booked. A difference is logged, so drift gets noticed instead of
-hidden.
+bring, photos and certificates of the member records, own receipts of the books) from what really
+exists and books the difference. Members and groups are counted from the tables whenever they are
+asked for, the monthly counters are only ever booked. A difference is logged, so drift gets noticed
+instead of hidden.
 """
 
 import logging
-import threading
+import random
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.api.idempotency import purge_expired_keys
+from tutti.background import BackgroundWorker
+from tutti.clock import now
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, purge_local_files
 from tutti.models import (
     Account,
+    AccountingAudit,
+    AccountingDocument,
+    AccountingDonationReceipt,
+    AccountingExpenseClaim,
+    AccountingExpenseDraft,
     CommitteeDocument,
     Group,
     ImportJob,
@@ -43,7 +52,10 @@ from tutti.stats.daily import snapshot_all
 
 logger = logging.getLogger(__name__)
 
-RECONCILE_INTERVAL_SECONDS = 24 * 60 * 60
+# Local hour of the nightly run, when hardly anybody works; an hour after the reset of a demo
+NIGHT_HOUR = 4
+# Instances spread their runs over this time
+NIGHT_SPREAD_SECONDS = 20 * 60
 
 
 def asset_bytes(store: FileStore, group: Group) -> int:
@@ -91,7 +103,8 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
     :param account_id: The account.
     :return: Bytes of score files, receipts, inventory attachments, project documents (#449),
         documents of committee meetings (#592), running imports, logos, fonts and pictures of
-        slip templates (#608), photos (#716) and certificates (#717) of the member records.
+        slip templates (#608), photos (#716) and certificates (#717) of the member records
+        and the receipts the books keep themselves (#692).
     """
     files = db.scalar(
         select(func.coalesce(func.sum(ScoreFile.size_bytes), 0))
@@ -151,9 +164,38 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
             RegisterPersonQualification.account_id == account_id
         )
     )
+    # A receipt that refers to a file of another module is counted there
+    accounting = db.scalar(
+        select(func.coalesce(func.sum(AccountingDocument.size), 0)).where(
+            AccountingDocument.account_id == account_id,
+            AccountingDocument.storage_key.is_not(None),
+        )
+    )
+    expenses = db.scalar(
+        select(func.coalesce(func.sum(AccountingExpenseClaim.size), 0)).where(
+            AccountingExpenseClaim.account_id == account_id
+        )
+    )
+    drafts = db.scalar(
+        select(func.coalesce(func.sum(AccountingExpenseDraft.size), 0)).where(
+            AccountingExpenseDraft.account_id == account_id
+        )
+    )
+    donation_receipts = db.scalar(
+        select(func.coalesce(func.sum(AccountingDonationReceipt.size), 0)).where(
+            AccountingDonationReceipt.account_id == account_id
+        )
+    )
+    audit_reports = db.scalar(
+        select(func.coalesce(func.sum(AccountingAudit.size), 0)).where(
+            AccountingAudit.account_id == account_id
+        )
+    )
     groups = db.scalars(select(Group).where(Group.account_id == account_id)).all()
     return (
-        int(files)
+        int(donation_receipts)
+        + int(audit_reports)
+        + int(files)
         + int(receipts)
         + int(imports)
         + int(attachments)
@@ -162,6 +204,9 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         + int(photos)
         + int(certificates)
         + int(proofs)
+        + int(accounting)
+        + int(expenses)
+        + int(drafts)
         + sum(asset_bytes(store, group) for group in groups)
         + sum(slip_picture_bytes(db, store, group) for group in groups)
     )
@@ -229,45 +274,95 @@ def run_housekeeping(
             logger.exception("Housekeeping of module %s failed", module.key)
 
 
-def start_reconcile_worker(
-    session_factory: Callable[[], AbstractContextManager[Session]], settings: Settings
-) -> Callable[[], None]:
-    """Starts a thread that reconciles the counters and writes the statistics at start and daily.
+def seconds_until_night(moment: datetime) -> float:
+    """Returns how long it is until the next nightly run.
 
-    Before that it runs the nightly cleanup of the modules (``run_housekeeping``); afterwards it
-    clears old local files (S3 read cache, staging) of this instance.
-
-    :param session_factory: Factory for the session of each run.
-    :param settings: Settings naming the file store and the data directory.
-    :return: Function that stops the thread.
+    :param moment: Now, in the local time zone.
+    :return: Seconds until the next ``NIGHT_HOUR`` of the local clock.
     """
-    stop = threading.Event()
+    night = datetime.combine(moment.date(), time(NIGHT_HOUR))
+    if moment.replace(tzinfo=None) >= night:
+        night += timedelta(days=1)
+    # astimezone() takes the offset of that night, which differs when the clocks change before it
+    return (night.astimezone() - moment).total_seconds()
 
-    def run() -> None:
-        """Reconciles until stopped; a failed run is logged and tried again the next day."""
-        while not stop.is_set():
-            run_housekeeping(session_factory, settings)
+
+class ReconcileWorker(BackgroundWorker):
+    """Reconciles the counters and writes the statistics at start and every night (#1096).
+
+    Before that it runs the nightly cleanup of the modules (``run_housekeeping``) and removes the
+    stored answers of API requests that nobody can send again any more (#1061); afterwards it
+    clears old local files (S3 read cache, staging) of this instance.
+    """
+
+    name = "quota-reconcile"
+
+    def __init__(
+        self, factory: Callable[[], AbstractContextManager[Session]], settings: Settings
+    ) -> None:
+        """Prepares the worker; ``start`` begins the loop.
+
+        :param factory: Factory for the session of each step.
+        :param settings: Settings naming the file store and the data directory.
+        """
+        super().__init__()
+        self.factory = factory
+        self.settings = settings
+
+    def pause_seconds(self) -> float:
+        """Waits until the coming night.
+
+        Several instances do not start in the same second, each adds up to ``NIGHT_SPREAD_SECONDS``.
+
+        :return: Seconds.
+        """
+        return seconds_until_night(now()) + random.uniform(0, NIGHT_SPREAD_SECONDS)  # noqa: S311
+
+    def run_round(self) -> bool:
+        """Runs the steps; a failed one is logged, tried again the next night and stops no other.
+
+        :return: ``False``, the next round comes in the night.
+        """
+        steps: tuple[tuple[str, Callable[[], None]], ...] = (
+            ("Housekeeping", lambda: run_housekeeping(self.factory, self.settings)),
+            ("Removing the keys of repeated API requests", self._purge_keys),
+            ("Removing expired exports", self._purge_exports),
+            ("Quota reconciliation", self._reconcile),
+            ("Writing the statistics", self._snapshot),
+            ("Clearing local files", lambda: purge_local_files(self.settings)),
+        )
+        for label, step in steps:
+            if self.stopping:
+                break
             try:
-                with session_factory() as db:
-                    reconcile_all(db, file_store(settings))
-            except Exception:
-                logger.exception("Quota reconciliation failed")
-            try:
-                with session_factory() as db:
-                    snapshot_all(db)
-            except Exception:
-                logger.exception("Writing the statistics failed")
-            try:
-                purge_local_files(settings)
-            except Exception:
-                logger.exception("Clearing local files failed")
-            stop.wait(RECONCILE_INTERVAL_SECONDS)
+                step()
+            except Exception:  # noqa: BLE001 - one step must not keep the others from running
+                logger.exception("%s failed", label)
+            self.beat()
+        return False
 
-    thread = threading.Thread(target=run, name="quota-reconcile", daemon=True)
-    thread.start()
+    def _purge_keys(self) -> None:
+        """Removes the stored answers of API requests that nobody can send again any more."""
+        with self.factory() as db:
+            purge_expired_keys(db, limit=None)
+            db.commit()
 
-    def stop_worker() -> None:
-        """Stops the thread."""
-        stop.set()
+    def _purge_exports(self) -> None:
+        """Deletes the archives nobody can download any more and notes interrupted exports."""
+        # Imported here: the exports know every module, this file is loaded before them
+        from tutti.groups.account_export import fail_stale_exports, purge_expired
 
-    return stop_worker
+        with self.factory() as db:
+            fail_stale_exports(db, self.settings)
+            purge_expired(db, self.settings)
+            db.commit()
+
+    def _reconcile(self) -> None:
+        """Compares the storage counters with the files and tables."""
+        with self.factory() as db:
+            reconcile_all(db, file_store(self.settings))
+
+    def _snapshot(self) -> None:
+        """Writes the figures of the day."""
+        with self.factory() as db:
+            snapshot_all(db)

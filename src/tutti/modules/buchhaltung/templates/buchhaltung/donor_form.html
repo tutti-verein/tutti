@@ -1,0 +1,31 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a donor (#700; donor_routes.py). Receives ``form`` (donation_form.DonorForm), ``donor`` (None for a new one),
+   ``people`` (persons of the register who are no donor yet, empty without the right to read it), ``donor_limits``,
+   ``errors``, ``path`` and ``base``. #}
+{% extends "group_base.html" %}
+{% from "_field_error.html" import refusals %}
+{% from "buchhaltung/_donation_macros.html" import donor_fields with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/donation-form.js') }}" defer></script>{% endblock %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ path }}">{{ _("Spender") }}</a></li>{% if donor %}<li class="breadcrumb-item"><a href="{{ path }}/{{ donor.id }}">{{ donor.name }}</a></li>{% endif %}<li class="breadcrumb-item active" aria-current="page">{{ _("Bearbeiten") if donor else _("Neu") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Spender bearbeiten") if donor else _("Spender eintragen") }}</h1>
+    <p>{{ _("Schon ausgestellte Bestätigungen behalten Name und Anschrift von damals.") if donor else _("Eine Bestätigung braucht Name und vollständige Anschrift.") }}</p>
+  </div>
+</div>
+{{ refusals(errors, besides=errors if outdated else ()) }}
+{% with stored_url=(path ~ "/" ~ donor.id ~ "/edit") if donor else "" %}{% include "buchhaltung/_outdated.html" %}{% endwith %}
+<form class="nw-form" method="post" action="{{ path }}{% if donor %}/{{ donor.id }}{% endif %}" data-donation-form data-nw-no-retry>
+  {% include "_csrf.html" %}
+  {% if donor %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Spender") }}</legend>
+    {{ donor_fields(donor if donor and donor.person_id else none) }}
+  </fieldset>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ path }}{% if donor %}/{{ donor.id }}{% endif %}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

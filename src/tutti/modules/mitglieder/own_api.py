@@ -3,10 +3,11 @@
 
 A personal router of the module (``ModuleSpec.load_personal_api_routers``): the registry only checks
 that the group has the module on, every route needs ``mitglieder.selbst`` and no read permission.
-``GET`` returns the own record without the memo, ``PATCH`` changes the address and the consents;
-the contacts have routes of their own (add, change, delete), so has the photo (``/photo``: read,
-upload, delete, #716; the keeper gets the notice "Foto"). Name, birth data, periods, status,
-functions, memo and bank data cannot be changed here: the body refuses unknown fields with 422.
+``GET`` returns the own record without the memo and with the own bank data masked (#1240, never on
+the sheet of a minor), ``PATCH`` changes the address and the consents; the contacts have routes of
+their own (add, change, delete), so has the photo (``/photo``: read, upload, delete, #716; the
+keeper gets the notice "Foto"). Name, birth data, periods, status, functions, memo and bank data
+cannot be changed here: the body refuses unknown fields with 422.
 The record is the one linked to the login of the token; without one every route answers 404, and
 so does a contact of somebody else. A guardian reaches the minor children without a login of
 their own below ``/me/people/{person_id}`` with the same routes (``GET /me/people`` lists them);
@@ -16,20 +17,38 @@ anybody not maintained answers 404. Each change leaves a notice for the keeper
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.api.answers import JPEG, PNG, WEBP, file_answer
+from tutti.api.models import (
+    ANSWER_CONFIG,
+    BlankText,
+    Omittable,
+    OptionalText,
+    RequestModel,
+    ResponseModel,
+)
 from tutti.clock import today
 from tutti.db import DbSession
-from tutti.models import ContactKind, ContactScope, RegisterContact, RegisterPerson, Sharing
+from tutti.models import (
+    ContactKind,
+    ContactScope,
+    PaymentMethod,
+    RegisterContact,
+    RegisterPerson,
+    Sharing,
+)
 from tutti.modules.mitglieder import own as service
 from tutti.modules.mitglieder import photos
 from tutti.modules.mitglieder.access import ApiRegisterOwnAccess, account_scope
 from tutti.modules.mitglieder.consent_models import ConsentChanges, ConsentOut, consents_out
+from tutti.modules.mitglieder.fees import MandateState
 from tutti.modules.mitglieder.fields_api import FieldValueOut, value_out
 from tutti.modules.mitglieder.mounting import mount
 from tutti.modules.mitglieder.people import RegisterPersonError, display_name, person_sheet
@@ -53,7 +72,7 @@ router = APIRouter(tags=["register"])
 BASE = "/api/v1/g/{slug}/register/me"
 
 
-class MaintainedOut(BaseModel):
+class MaintainedOut(ResponseModel):
     """A record the caller keeps up to date: their own or a minor child's (#716)."""
 
     id: uuid.UUID = Field(description="Id of the person, also in `…/register/me/people/{id}`")
@@ -66,61 +85,74 @@ class MaintainedOut(BaseModel):
 class OwnContactOut(ContactIn):
     """A contact of the own record; the id addresses it in the routes below."""
 
+    model_config = ANSWER_CONFIG
+
     id: uuid.UUID
     position: int = Field(description="Place in the list, the first is 0")
 
 
-class OwnContactPatch(BaseModel):
+class OwnContactPatch(RequestModel):
     """Changes of a contact; fields left out stay."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    kind: ContactKind | None = None
-    scope: ContactScope | None = None
-    value: str | None = Field(None, max_length=255)
-    remark: str | None = Field(None, max_length=255)
-    sharing: Sharing | None = None
+    kind: Omittable[ContactKind] = None
+    scope: Omittable[ContactScope] = None
+    value: Omittable[str] = Field(None, max_length=255)
+    remark: BlankText = Field(None, max_length=255)
+    sharing: Omittable[Sharing] = None
 
 
-class OwnPatch(BaseModel):
+class OwnPatch(RequestModel):
     """What a member may change on their own sheet: the address and the consents.
 
     Any other field, such as a name, the birth date, the memo or the status, is refused with 422.
     A text of `null` empties the field.
     """
 
-    model_config = ConfigDict(extra="forbid")
-
-    street: str | None = Field(None, max_length=200)
-    postal_code: str | None = Field(None, max_length=32)
-    city: str | None = Field(None, max_length=120)
-    district: str | None = Field(None, max_length=120)
-    country: str | None = Field(None, max_length=120)
-    consents: ConsentChanges | None = Field(
+    street: BlankText = Field(None, max_length=200)
+    postal_code: BlankText = Field(None, max_length=32)
+    city: BlankText = Field(None, max_length=120)
+    district: BlankText = Field(None, max_length=120)
+    country: BlankText = Field(None, max_length=120)
+    consents: Omittable[ConsentChanges] = Field(
         None, description="Consents to give or withdraw; those left out stay"
     )
 
 
-class OwnRegisterOut(BaseModel):
+class OwnBankOut(ResponseModel):
+    """The own bank data, read only; the fields mean the same as in `BankOut`."""
+
+    payment_method: PaymentMethod
+    iban_hint: OptionalText = Field(
+        description="Country and last four digits, for example `DE•• •••• 3000`, `null` without "
+        "an IBAN"
+    )
+    holder_name: OptionalText
+    mandate_date: date | None = Field(description="Day the SEPA mandate was signed")
+    mandate_state: MandateState = Field(
+        description="`none`, `active` or `expired` (36 months without use)"
+    )
+
+
+class OwnRegisterOut(ResponseModel):
     """The own master sheet: everything of the record except the memo."""
 
     id: uuid.UUID
     member_number: str
-    salutation: str
-    first_name: str
-    last_name: str
-    birth_name: str
+    salutation: OptionalText
+    first_name: OptionalText
+    last_name: OptionalText
+    birth_name: OptionalText
     birth_date: date | None
-    birth_place: str
-    marital_status: str
+    birth_place: OptionalText
+    marital_status: OptionalText
     wedding_date: date | None
-    occupation: str
-    street: str
-    postal_code: str
-    city: str
-    district: str
-    country: str
-    remark: str
+    occupation: OptionalText
+    street: OptionalText
+    postal_code: OptionalText
+    city: OptionalText
+    district: OptionalText
+    country: OptionalText
+    remark: OptionalText
     gema_free: bool
     age: int | None = Field(description="Full years today")
     main_status: ValueRefOut | None
@@ -139,9 +171,9 @@ class OwnRegisterOut(BaseModel):
     areas: list[PeriodOut] = Field(description="All areas, newest start first")
     functions: list[PeriodOut] = Field(description="All functions, newest start first")
     instruments: list[PersonInstrumentOut]
-    bank: list[str] = Field(
-        description="Bank data of the member, masked like `DE…7158`; empty until the bank data "
-        "exist (#719)"
+    bank: OwnBankOut | None = Field(
+        description="Your bank data, the IBAN only masked; `null` when nothing is stored and "
+        "always on the sheet of a minor, also for the minor themselves"
     )
     created_at: datetime
     updated_at: datetime
@@ -198,6 +230,15 @@ def contact_out(contact: RegisterContact) -> OwnContactOut:
     )
 
 
+def own_bank_out(bank: service.OwnBank | None) -> OwnBankOut | None:
+    """Builds the answer for the own bank data.
+
+    :param bank: The masked data, ``None`` for none.
+    :return: The API model, ``None`` for none.
+    """
+    return None if bank is None else OwnBankOut(**vars(bank))
+
+
 def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegisterOut:
     """Builds the answer for the own sheet.
 
@@ -207,7 +248,7 @@ def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegist
     :return: The API model; no memo.
     """
     sheet = person_sheet(db, account_scope(ctx), person.id, today())
-    own = service.own_sheet(db, person)
+    own = service.own_sheet(db, ctx.user, person)
     return OwnRegisterOut(
         id=person.id,
         member_number=person.member_number,
@@ -232,7 +273,8 @@ def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegist
         active_years=ActiveYearsOut(
             since=sheet.active_years.since,
             total_days=sheet.active_years.total_days,
-            total_years=sheet.active_years.total_years,
+            total_years=Decimal(str(sheet.active_years.total_years)),
+            incomplete=sheet.active_years.incomplete,
         ),
         contacts=[contact_out(c) for c in own.contacts],
         consents=consents_out(own.consents),
@@ -242,14 +284,14 @@ def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegist
         areas=[PeriodOut(**vars(row)) for row in sheet.areas],
         functions=[PeriodOut(**vars(row)) for row in sheet.functions],
         instruments=[PersonInstrumentOut(**vars(row)) for row in sheet.instruments],
-        bank=own.bank_rows,
+        bank=own_bank_out(own.bank),
         created_at=person.created_at,
         updated_at=person.updated_at,
     )
 
 
 @router.get(f"{BASE}/people", response_model=list[MaintainedOut])
-def get_people(ctx: ApiRegisterOwnAccess, db: DbSession) -> list[MaintainedOut]:
+def get_my_people(ctx: ApiRegisterOwnAccess, db: DbSession) -> list[MaintainedOut]:
     """Lists the people the caller maintains: their own entry and the minor children of whom they
     are guardian.
 
@@ -314,7 +356,7 @@ def patch_me(
 
 
 @inner.post("/contacts", response_model=OwnContactOut, status_code=status.HTTP_201_CREATED)
-def post_contact(
+def post_my_contact(
     ctx: ApiRegisterOwnAccess, db: DbSession, person: OwnPerson, body: ContactIn
 ) -> OwnContactOut:
     """Adds a contact to the own record.
@@ -351,7 +393,7 @@ def own_contact(db: Session, person: RegisterPerson, own_contact_id: uuid.UUID) 
 
 
 @inner.patch("/contacts/{own_contact_id}", response_model=OwnContactOut)
-def patch_contact(
+def patch_my_contact(
     ctx: ApiRegisterOwnAccess,
     db: DbSession,
     person: OwnPerson,
@@ -374,7 +416,7 @@ def patch_contact(
             ctx,
             person,
             contact,
-            {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None},
+            body.model_dump(exclude_unset=True),
         )
     except RegisterPersonError as error:
         db.rollback()
@@ -384,7 +426,7 @@ def patch_contact(
 
 
 @inner.delete("/contacts/{own_contact_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_contact(
+def delete_my_contact(
     ctx: ApiRegisterOwnAccess, db: DbSession, person: OwnPerson, own_contact_id: uuid.UUID
 ) -> Response:
     """Deletes a contact of the own record.
@@ -400,8 +442,12 @@ def delete_contact(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@inner.get("/photo", response_class=Response, responses={200: {"content": {"image/*": {}}}})
-def get_photo(
+@inner.get(
+    "/photo",
+    response_class=Response,
+    responses=file_answer(PNG, JPEG, WEBP, ranges=True, etag=True),
+)
+def get_my_photo(
     request: Request, ctx: ApiRegisterOwnAccess, db: DbSession, person: OwnPerson
 ) -> Response:
     """Sends the own picture: the photo of the card index, else the profile picture.
@@ -423,7 +469,7 @@ def get_photo(
 
 
 @inner.post("/photo", response_model=PhotoOut, status_code=status.HTTP_201_CREATED)
-def post_photo(
+def post_my_photo(
     request: Request,
     ctx: ApiRegisterOwnAccess,
     db: DbSession,
@@ -448,7 +494,7 @@ def post_photo(
 
 
 @inner.delete("/photo", status_code=status.HTTP_204_NO_CONTENT)
-def delete_photo(
+def delete_my_photo(
     request: Request, ctx: ApiRegisterOwnAccess, db: DbSession, person: OwnPerson
 ) -> Response:
     """Removes the own photo of the card index; the keeper gets the notice "Foto".

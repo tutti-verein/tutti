@@ -8,6 +8,7 @@ group). The rights come from the routes of the API: a member without ``organisat
 or ``organisation.helfer`` answers 403.
 """
 
+import uuid
 from datetime import date
 
 import pytest
@@ -152,6 +153,9 @@ def test_unmerge_lists_the_entry_on_its_own_again(client, db_session, group, pro
     assert response.json()["id"] == second["id"]
     assert {each["id"] for each in listed} == {target["id"], second["id"]}
     assert again["merged"] == []
+    path = f"{BASE}/projects/{project.id}/feedback"
+    of_nobody = client.get(path, headers=planner, params={"author_id": str(uuid.uuid4())}).json()
+    assert of_nobody == []
 
 
 def test_unmerge_of_an_entry_that_is_not_merged_changes_nothing(
@@ -363,7 +367,7 @@ def test_a_second_import_finds_everybody_and_writes_nothing(client, db_session, 
 
 
 def test_import_takes_a_mapping_by_header_name(client, db_session, group, planner):
-    """``mapping`` names columns by index or header; an unknown column answers 400."""
+    """``mapping`` names columns by index or header; an unknown column answers 422."""
     lines = ("Familienname,Rufname", "Muster,Mia")
     named = client.post(
         f"{BASE}/helpers/import",
@@ -384,7 +388,7 @@ def test_import_takes_a_mapping_by_header_name(client, db_session, group, planne
     assert named.status_code == 200, named.text
     assert named.json()["mapping"] == {"last_name": 0, "first_name": 1}
     assert named.json()["rows"][0]["name"] == "Mia Muster"
-    assert broken.status_code == 400 and not_json.status_code == 400
+    assert broken.status_code == 422 and not_json.status_code == 422
 
 
 def test_import_without_a_name_column_answers_422(client, db_session, group, planner):
@@ -400,7 +404,7 @@ def test_import_without_a_name_column_answers_422(client, db_session, group, pla
 
 
 def test_import_of_a_foreign_project_and_a_wrong_file(client, db_session, group, planner):
-    """A project of another group answers 404, a file that is no table 400."""
+    """A project of another group answers 404, a file that is no table 422."""
     other = make_group(db_session, "anderswo", "Brassband Musterhausen")
     foreign = make_project(db_session, other, "Fremdes Fest", event_starts_on=PAST)
 
@@ -417,7 +421,7 @@ def test_import_of_a_foreign_project_and_a_wrong_file(client, db_session, group,
     )
 
     assert refused.status_code == 404
-    assert unreadable.status_code == 400
+    assert unreadable.status_code == 422
 
 
 def test_import_needs_the_helper_right(client, db_session, group, idp):

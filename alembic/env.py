@@ -13,8 +13,9 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 
-from tutti.db import make_engine
+from tutti.db import make_engine, wait_for_database
 from tutti.models import Base
+from tutti.schema import begin_migration
 
 config = context.config
 if config.config_file_name is not None:
@@ -47,6 +48,9 @@ def run_migrations() -> None:
     ``read_database_url`` and opens the transaction itself. With one (``schema.rebuild_schema``)
     it uses that connection and joins its open transaction, so the caller commits or rolls back
     the migrations together with what it did before.
+
+    Of several processes that start at once the first one migrates, the others wait for it and then
+    find nothing left to do (#1097).
     """
     shared = config.attributes.get("connection")
     if shared is not None:
@@ -57,9 +61,11 @@ def run_migrations() -> None:
         return
     # Same connect timeout and keepalives as the app (#142)
     engine = make_engine(read_database_url(), poolclass=pool.NullPool)
+    wait_for_database(engine)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=Base.metadata, compare_type=True)
         with context.begin_transaction():
+            begin_migration(connection)
             context.run_migrations()
 
 

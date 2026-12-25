@@ -559,8 +559,8 @@ def test_api_documents(
     changed = client.patch(
         f"{API}/documents/{body['id']}", json={"task_id": str(task.id)}, headers=headers
     )
-    file = client.get(body["file_url"], headers=headers)
-    preview = client.get(body["preview_url"], headers=headers)
+    file = client.get(body["file_path"], headers=headers)
+    preview = client.get(body["preview_path"], headers=headers)
     broken = client.post(
         f"{API}/projects/{project.id}/documents",
         data={"kind": "document"},
@@ -620,8 +620,10 @@ def test_api_contacts_hide_details_from_members(
         headers=headers,
     )
 
-    assert listed.json()[0]["phone"] is None and listed.json()[0]["details"] is False
-    assert listed.json()[0]["company"] == "Muster GmbH"
+    assert (
+        listed.json()["items"][0]["phone"] is None and listed.json()["items"][0]["details"] is False
+    )
+    assert listed.json()["items"][0]["company"] == "Muster GmbH"
     assert linked.json()[0]["role"] == "Liefert Getränke"
     assert linked.json()[0]["contact"]["phone"] is None
     assert created.status_code == 403 and link.status_code == 403
@@ -659,7 +661,7 @@ def test_api_contacts_for_editors(
     assert created.status_code == 201 and created.json()["note"] == "Bis Mai"
     assert bad.status_code == 422
     assert changed.json()["phone"] == "0123" and changed.json()["email"] == "amt@example.org"
-    assert [each["name"] for each in searched.json()] == ["Ordnungsamt"]
+    assert [each["name"] for each in searched.json()["items"]] == ["Ordnungsamt"]
     assert linked.status_code == 201 and linked.json()["contact"]["details"] is True
     assert role.json()["role"] == "Auflagen"
     assert deleted.status_code == 204

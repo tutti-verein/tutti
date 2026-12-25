@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import (
     add_heading_entry,
     add_member,
@@ -27,6 +27,7 @@ from tutti.models import (
     Instrument,
     MemberInstrument,
     Membership,
+    Piece,
     Role,
     ScoreFile,
     ScoreFileRole,
@@ -189,12 +190,12 @@ def test_detail_lists_parts_in_score_order_and_marks_own_ones(
     body = client.get(f"{BASE}/scores/{score_set.id}", headers=auth(idp, member)).json()
 
     labels = [(f["label"], f["own"]) for f in body["files"]]
-    fields = {f["label"]: (f["tuning"], f["part"], f["part_number"]) for f in body["files"]}
+    fields = {f["label"]: (f["tuning"], f["part"]) for f in body["files"]}
     assert sorted(labels) == sorted(
         [("Horn in F", False), ("Trompete in B 1", True), ("Trompete in B 2", True)]
     )
-    assert fields["Trompete in B 2"] == ("B", "2", 2)
-    assert fields["Horn in F"] == ("F", None, None)
+    assert fields["Trompete in B 2"] == ("B", "2")
+    assert fields["Horn in F"] == ("F", None)
     assert body["files"][0]["filename"].startswith("A-1_Marsch_")
 
 
@@ -274,6 +275,50 @@ def test_module_switched_off_answers_404(
 # --- writing score sets ----------------------------------------------------------------------
 
 
+def test_too_long_duration_is_refused(
+    client: TestClient, idp: FakeIdp, group: Group, editor: User
+) -> None:
+    """A duration the database cannot hold is a wrong value and no error of the server (#1085)."""
+    response = client.post(
+        f"{BASE}/scores",
+        json={"title": "Alte Kameraden", "duration_seconds": 2**31},
+        headers=auth(idp, editor),
+    )
+
+    assert response.status_code == 422
+
+
+def test_duration_ends_at_999_minutes(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group, editor: User
+) -> None:
+    """More than the form shows is refused at the field; what is stored may go back (#1222)."""
+    headers = auth(idp, editor)
+    body = {"title": "Alte Kameraden", "duration_seconds": 59_999}
+    created = client.post(f"{BASE}/scores", json=body, headers=headers)
+    assert (created.status_code, created.json()["piece"]["duration_seconds"]) == (201, 59_999)
+    url = f"{BASE}/scores/{created.json()['id']}"
+
+    text = "Die Dauer darf höchstens 999:59 Minuten betragen."
+    longer = body | {"duration_seconds": 60_000}
+    for answer in (
+        client.post(f"{BASE}/scores", json=longer, headers=headers),
+        client.put(url, json=longer | seen(client, url, headers), headers=headers),
+    ):
+        assert answer.status_code == 422
+        assert answer.json()["detail"]["errors"] == [{"field": "duration_seconds", "message": text}]
+
+    piece = db_session.scalars(select(Piece).where(Piece.title == "Alte Kameraden")).one()
+    piece.duration_seconds = 60_000
+    db_session.commit()
+    other = longer | {"title": "Neuer Titel"}
+    saved = client.put(url, json=other | seen(client, url, headers), headers=headers)
+    assert saved.status_code == 200, saved.text
+    stored = saved.json()["piece"]
+    assert (stored["title"], stored["duration_seconds"]) == ("Neuer Titel", 60_000)
+    again = other | {"duration_seconds": 60_001} | seen(client, url, headers)
+    assert client.put(url, json=again, headers=headers).status_code == 422
+
+
 def test_editor_creates_updates_and_deletes_a_score_set(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, editor: User
 ) -> None:
@@ -293,7 +338,12 @@ def test_editor_creates_updates_and_deletes_a_score_set(
     score_set_id = created.json()["id"]
     updated = client.put(
         f"{BASE}/scores/{score_set_id}",
-        json={"title": "Alte Kameraden", "composer": "", "status": "incomplete"},
+        json={
+            "title": "Alte Kameraden",
+            "composer": "",
+            "status": "incomplete",
+            "version": created.json()["version"],
+        },
         headers=headers,
     )
     deleted = client.delete(f"{BASE}/scores/{score_set_id}", headers=headers)
@@ -321,7 +371,7 @@ def test_create_without_title_and_with_taken_archive_number_is_refused(
 
     assert no_title.status_code == 422
     assert taken.status_code == 409
-    assert "Archivnummer" in taken.json()["detail"]
+    assert "Archivnummer" in taken.json()["detail"]["message"]
 
 
 def test_existing_piece_is_reused(
@@ -361,7 +411,7 @@ def test_score_set_on_a_setlist_cannot_be_deleted(
     response = client.delete(f"{BASE}/scores/{score_set.id}", headers=auth(idp, editor))
 
     assert response.status_code == 409
-    assert "Konzert" in response.json()["detail"]
+    assert "Konzert" in response.json()["detail"]["message"]
 
 
 def test_upload_and_delete_a_part(
@@ -402,7 +452,7 @@ def test_upload_and_delete_a_part(
 
     assert uploaded.status_code == 201
     assert (uploaded.json()["label"], uploaded.json()["page_count"]) == ("Horn in F 2", 3)
-    assert again.status_code == invalid.status_code == 400
+    assert (again.status_code, invalid.status_code) == (409, 422)
     assert len(stored) == 1
     assert deleted.status_code == 204
     assert list(directory.glob("*.pdf")) == []
@@ -448,7 +498,7 @@ def test_setlist_list_and_detail_with_rows(
     add_piece_entry(db_session, setlist, first)
     add_piece_entry(db_session, setlist, make_score_set(db_session, group, "Walzer"))
 
-    listing = client.get(f"{BASE}/setlists", headers=auth(idp, member)).json()
+    listing = client.get(f"{BASE}/setlists", headers=auth(idp, member)).json()["items"]
     detail = client.get(f"{BASE}/setlists/{setlist.id}", headers=auth(idp, member)).json()
 
     assert [s["name"] for s in listing] == ["Frühjahrskonzert"]
@@ -493,7 +543,11 @@ def test_editor_builds_a_setlist_and_plays_it(
     setlist_id = created.json()["id"]
     kept = client.put(
         f"{BASE}/setlists/{setlist_id}",
-        json={"name": "Weihnachtskonzert", "kind": "event"},
+        json={
+            "name": "Weihnachtskonzert",
+            "kind": "event",
+            "version": created.json()["version"],
+        },
         headers=headers,
     )
     played = client.post(f"{BASE}/setlists/{setlist_id}/played", headers=headers)
@@ -518,11 +572,12 @@ def test_played_setlist_is_read_only_until_reopened(
     score_set.piece.title = "Umbenannt"
     db_session.commit()
 
-    refused = client.put(f"{BASE}/setlists/{setlist.id}", json=body, headers=headers)
+    url = f"{BASE}/setlists/{setlist.id}"
+    refused = client.put(url, json={**body, **seen(client, url, headers)}, headers=headers)
     again = client.post(f"{BASE}/setlists/{setlist.id}/played", headers=headers)
     snapshot = client.get(f"{BASE}/setlists/{setlist.id}", headers=headers).json()
     reopened = client.post(f"{BASE}/setlists/{setlist.id}/reopen", headers=headers)
-    changed = client.put(f"{BASE}/setlists/{setlist.id}", json=body, headers=headers)
+    changed = client.put(url, json={**body, **seen(client, url, headers)}, headers=headers)
 
     assert refused.status_code == again.status_code == 409
     assert snapshot["rows"][0]["title"] == "Marsch"  # the frozen state, not the new title
@@ -540,17 +595,19 @@ def test_invalid_entries_change_nothing(
     add_piece_entry(db_session, setlist, own)
     headers = auth(idp, editor)
 
+    known = seen(client, f"{BASE}/setlists/{setlist.id}", headers)
+
     def put(entries: list[dict]) -> int:
         return client.put(
             f"{BASE}/setlists/{setlist.id}",
-            json={"name": "X", "kind": "event", "entries": entries},
+            json={"name": "X", "kind": "event", "entries": entries, **known},
             headers=headers,
         ).status_code
 
-    assert put([{"kind": "piece", "score_set_id": str(foreign.id)}]) == 400
-    assert put([{"kind": "piece", "score_set_id": str(uuid.uuid4())}]) == 400
-    assert put([{"kind": "piece"}]) == 400
-    assert put([{"kind": "heading", "text": " "}]) == 400
+    assert put([{"kind": "piece", "score_set_id": str(foreign.id)}]) == 422
+    assert put([{"kind": "piece", "score_set_id": str(uuid.uuid4())}]) == 422
+    assert put([{"kind": "piece"}]) == 422
+    assert put([{"kind": "heading", "text": " "}]) == 422
     rows = client.get(f"{BASE}/setlists/{setlist.id}", headers=headers).json()["rows"]
     assert [r["title"] for r in rows] == ["Eigen"]
 
@@ -588,42 +645,43 @@ def test_invalid_entries_on_create_leave_no_setlist(
         headers=auth(idp, editor),
     )
 
-    assert response.status_code == 400
-    assert client.get(f"{BASE}/setlists", headers=auth(idp, editor)).json() == []
+    assert response.status_code == 422
+    assert client.get(f"{BASE}/setlists", headers=auth(idp, editor)).json()["items"] == []
 
 
-def test_api_upload_accepts_the_legacy_part_number(
+def test_api_upload_answers_with_part_and_label(
     client: TestClient,
     idp: FakeIdp,
     db_session: Session,
     group: Group,
     editor: User,
 ) -> None:
-    """`part_number` of older clients becomes the part, the new fields come back."""
+    """The part is text; the answer shows it with the finished label."""
     score_set = make_score_set(db_session, group, "Marsch")
     horn = instrument_named(db_session, "Horn")
 
     uploaded = client.post(
         f"{BASE}/scores/{score_set.id}/files",
-        data={"instrument_id": str(horn.id), "part_number": "3"},
+        data={"instrument_id": str(horn.id), "part": "3"},
         files={"file": ("x.pdf", make_pdf(1), "application/pdf")},
         headers=auth(idp, editor),
     )
 
     assert uploaded.status_code == 201
     body = uploaded.json()
-    assert (body["part"], body["part_number"], body["tuning"]) == ("3", 3, None)
+    assert (body["part"], body["tuning"]) == ("3", None)
+    assert "part_number" not in body
     assert body["label"] == "Horn 3"
 
 
-def test_api_part_number_is_empty_for_words_and_combined_parts(
+def test_api_upload_takes_words_and_combined_parts(
     client: TestClient,
     idp: FakeIdp,
     db_session: Session,
     group: Group,
     editor: User,
 ) -> None:
-    """Parts like "Solo" and "1+2" have no `part_number`."""
+    """Parts like "Solo" and "1+2" come back as they were sent."""
     score_set = make_score_set(db_session, group, "Marsch")
     horn = instrument_named(db_session, "Horn")
     answers = []
@@ -637,7 +695,4 @@ def test_api_part_number_is_empty_for_words_and_combined_parts(
             ).json()
         )
 
-    assert [(a["part"], a["part_number"], a["tuning"]) for a in answers] == [
-        ("Solo", None, "Es"),
-        ("1+2", None, "Es"),
-    ]
+    assert [(a["part"], a["tuning"]) for a in answers] == [("Solo", "Es"), ("1+2", "Es")]

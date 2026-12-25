@@ -8,6 +8,7 @@ the API surface as 403, a day finds the version that applied. Groups and texts a
 """
 
 # ruff: noqa: F811
+from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from tests.api_helpers import FakeIdp
 from tests.test_ausschuss_bylaws import statute_in_force
 from tests.test_mcp_committee_tools import committee_group, entries, run
 from tests.test_mcp_server import (
+    all_tools,
     call_tool,
     error_text,
     idp,  # noqa: F401
@@ -25,6 +27,7 @@ from tests.test_mcp_server import (
     member,
     token,
 )
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import BylawKind, CommitteeBylaw, CommitteeBylawVersion
 from tutti.modules.ausschuss import bylaws
@@ -102,17 +105,21 @@ def test_dry_runs_write_nothing_and_real_runs_do(
             client,
             idp,
             "create_bylaw",
-            {**GROUP, "kind": "youth", "title": "Jugendordnung", "dry_run": False},
+            {**GROUP, "kind": "youth", "title": "Jugendordnung", "sort": 7, "dry_run": False},
         )
         assert made["written"] is True and made["bylaw"]["title"] == "Jugendordnung"
+        youth = db_session.scalars(
+            select(CommitteeBylaw).where(CommitteeBylaw.title == "Jugendordnung")
+        ).one()
+        assert youth.sort == 7
 
         dry = run(
             client,
             idp,
             "update_bylaw",
-            {**GROUP, "bylaw": "Jugendordnung", "title": "Jugendregeln"},
+            {**GROUP, "bylaw": "Jugendordnung", "title": "Jugendregeln", "sort": 3},
         )
-        assert dry["would_change"] == {"title": "Jugendregeln"}
+        assert dry["would_change"] == {"title": "Jugendregeln", "sort": 3}
         db_session.expire_all()
         assert (
             db_session.scalars(
@@ -124,8 +131,16 @@ def test_dry_runs_write_nothing_and_real_runs_do(
             client,
             idp,
             "update_bylaw",
-            {**GROUP, "bylaw": "Jugendordnung", "title": "Jugendregeln", "dry_run": False},
+            {
+                **GROUP,
+                "bylaw": "Jugendordnung",
+                "title": "Jugendregeln",
+                "sort": 3,
+                "dry_run": False,
+            },
         )
+        db_session.expire_all()
+        assert (youth.title, youth.sort) == ("Jugendregeln", 3)
 
         no_draft = call_tool(
             client,
@@ -251,10 +266,9 @@ def test_bylaw_tools_are_listed(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
     """The tools are offered, reading ones read only, and name Satzung in the description."""
-    from tests.test_mcp_server import rpc
 
     with mcp_client(app, settings, db_session, idp) as client:
-        tools = {tool["name"]: tool for tool in rpc(client, token(idp), "tools/list", {})["tools"]}
+        tools = {tool["name"]: tool for tool in all_tools(client, db_session, idp)}
     for name in ("list_bylaws", "get_bylaw", "parse_bylaw_text", "diff_bylaw_versions"):
         assert tools[name]["annotations"]["readOnlyHint"] is True
     for name in (
@@ -284,5 +298,32 @@ def test_a_dry_run_on_a_version_in_force_reports_the_error(
             {**GROUP, "bylaw": str(bylaw.id), "version_id": str(first.id), "label": "X"},
         )
         got = run(client, idp, "get_bylaw", {**GROUP, "bylaw": str(bylaw.id)})
-    assert "422" in error_text(dry) and "nur ein Entwurf" in error_text(dry)
+    assert "409" in error_text(dry) and "nur ein Entwurf" in error_text(dry)
     assert got["bylaw"]["id"] == str(bylaw.id)
+
+
+def test_a_draft_is_compared_with_the_version_it_copies(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """While a version of a later day waits, it is the base of the draft, not the one of today."""
+    group = committee_group(db_session)
+    member(db_session, group, extra_roles=("committee",))
+    bylaw, first = statute_in_force(db_session, group)
+    coming = bylaws.create_version(db_session, bylaw, None, "Nächstes Jahr")
+    bylaws.adopt_version(db_session, coming, adopted_on=today(), adopted_by="Versammlung")
+    bylaws.put_in_force(db_session, coming, in_force_from=today() + timedelta(days=60))
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as client:
+        got = run(client, idp, "get_bylaw", {**GROUP, "bylaw": "statute"})
+        plan = run(client, idp, "create_bylaw_version", {**GROUP, "bylaw": "statute"})
+        run(
+            client,
+            idp,
+            "create_bylaw_version",
+            {**GROUP, "bylaw": "statute", "dry_run": False},
+        )
+        diff = run(client, idp, "diff_bylaw_versions", {**GROUP, "bylaw": "statute"})
+
+    assert got["bylaw"]["in_force_version_id"] == str(first.id)
+    assert plan["copies"] == str(coming.id)
+    assert diff["from"]["id"] == str(coming.id)

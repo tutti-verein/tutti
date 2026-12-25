@@ -1,0 +1,385 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the entries, receipts and the ledger of the bookkeeping (#694).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Buchungen"
+msgstr "Bookings"
+
+msgid "„%(name)s“ gibt es schon als „%(other)s“, vielleicht doppelt hochgeladen."
+msgstr "“%(name)s” already exists as “%(other)s”, maybe it was uploaded twice."
+
+msgid "Bitte wähle eine Datei aus."
+msgstr "Please choose a file."
+
+msgid "Beleg hochgeladen."
+msgid_plural "%(num)s Belege hochgeladen."
+msgstr[0] "Receipt uploaded."
+msgstr[1] "%(num)s receipts uploaded."
+
+msgid "Dieser Beleg gehört zu einer festgeschriebenen Buchung und bleibt, wie er ist."
+msgstr "This receipt belongs to a locked booking and stays as it is."
+
+msgid "Eine Buchung hat höchstens %(max)s Belege."
+msgstr "A booking has at most %(max)s receipts."
+
+msgid "Ohne Beleg braucht die Buchung eine Begründung, z. B. „Steht auf dem Kontoauszug“."
+msgstr "Without a receipt the booking needs a reason, e.g. “It is on the bank statement”."
+
+msgid "Bitte gib in jeder Zeile einen Betrag ein, höchstens eine darf leer bleiben."
+msgstr "Please enter an amount in every line, at most one may stay empty."
+
+msgid "Für die Zeile ohne Betrag bleibt nichts übrig."
+msgstr "Nothing is left for the line without an amount."
+
+msgid "Gebucht als %(number)s."
+msgstr "Posted as %(number)s."
+
+msgid "Entwurf gespeichert."
+msgstr "Draft saved."
+
+msgid "Diese Buchung lässt sich nicht mehr ändern."
+msgstr "This booking cannot be changed any more."
+
+msgid "Gebucht."
+msgstr "Posted."
+
+msgid "Begründung ohne Beleg"
+msgstr "Reason without a receipt"
+
+msgid "Einnahme"
+msgstr "Income"
+
+msgid "Umbuchung"
+msgstr "Transfer"
+
+msgid "gebucht"
+msgstr "posted"
+
+msgid "Quittung"
+msgstr "Till receipt"
+
+msgid "Kontoauszug"
+msgstr "Bank statement"
+
+msgid "Zählprotokoll"
+msgstr "Cash count"
+
+msgid "Spende"
+msgstr "Donation"
+
+msgid "und %(num)s weitere Zeile"
+msgid_plural "und %(num)s weitere Zeilen"
+msgstr[0] "and %(num)s more line"
+msgstr[1] "and %(num)s more lines"
+
+msgid "noch kein Sachkonto"
+msgstr "no ledger account yet"
+
+msgid "Storno"
+msgstr "Reversal"
+
+msgid "ohne Beleg"
+msgstr "no receipt"
+
+msgid "Foto aufnehmen"
+msgstr "Take a photo"
+
+msgid "PDF, JPEG oder PNG, höchstens 10 MB je Datei."
+msgstr "PDF, JPEG or PNG, at most 10 MB per file."
+
+msgid "Steht auf dem Kontoauszug"
+msgstr "It is on the bank statement"
+
+msgid "Umbuchung zwischen eigenen Konten"
+msgstr "Transfer between own accounts"
+
+msgid "Beleg verloren"
+msgstr "Receipt lost"
+
+msgid "Es wurde kein Beleg ausgestellt"
+msgstr "No receipt was issued"
+
+msgid "Buchung erfassen"
+msgstr "Add booking"
+
+msgid "Genau diese Datei gibt es noch einmal:"
+msgstr "Exactly this file exists once more:"
+
+msgid "Dieser Beleg wartet noch auf seine Buchung."
+msgstr "This receipt is still waiting for its booking."
+
+msgid "Vorschau von %(name)s"
+msgstr "Preview of %(name)s"
+
+msgid "PDF öffnen"
+msgstr "Open PDF"
+
+msgid "Beleg bearbeiten"
+msgstr "Edit receipt"
+
+msgid "Beleg löschen"
+msgstr "Delete receipt"
+
+msgid "„%(name)s“ wirklich löschen? Die Datei ist danach weg."
+msgstr "Really delete “%(name)s”? The file is gone afterwards."
+
+msgid "Rechnungen, Quittungen und Kontoauszüge. Lade sie gleich hoch und buche sie später."
+msgstr "Invoices, till receipts and bank statements. Upload them right away and post them later."
+
+msgid "Alle Belege"
+msgstr "All receipts"
+
+msgid "Belegeingang (%(count)s)"
+msgstr "Inbox (%(count)s)"
+
+msgid "Suche nach Datei, Aussteller oder Betrag"
+msgstr "Search for file, issuer or amount"
+
+msgid "%(num)s Beleg"
+msgid_plural "%(num)s Belege"
+msgstr[0] "%(num)s receipt"
+msgstr[1] "%(num)s receipts"
+
+msgid "ohne Buchung"
+msgstr "no booking"
+
+msgid "Keine Belege gefunden."
+msgstr "No receipts found."
+
+msgid "Der Belegeingang ist leer."
+msgstr "The inbox is empty."
+
+msgid "Noch keine Belege."
+msgstr "No receipts yet."
+
+msgid "Probiere einen anderen Suchbegriff oder eine andere Art."
+msgstr "Try another search term or another kind."
+
+msgid "Alle Belege gehören zu einer Buchung."
+msgstr "Every receipt belongs to a booking."
+
+msgid "Am Handy geht es am schnellsten: Beleg fotografieren, hochladen, fertig."
+msgstr "It is quickest on the phone: take a photo of the receipt, upload it, done."
+
+msgid "Differenz"
+msgstr "Difference"
+
+msgid "Summen ohne Entwürfe"
+msgstr "Totals without drafts"
+
+msgid "Summen nur aus den passenden Zeilen"
+msgstr "Totals of the matching lines only"
+
+msgid "Keine Buchungen gefunden."
+msgstr "No bookings found."
+
+msgid "Probiere einen anderen Zeitraum oder nimm einen Filter heraus."
+msgstr "Try another period or remove a filter."
+
+msgid "Sobald in diesem Geschäftsjahr etwas gebucht ist, steht es hier."
+msgstr "As soon as something is posted in this fiscal year, it is listed here."
+
+msgid "Alle Einnahmen, Ausgaben und Umbuchungen, die neuesten zuerst."
+msgstr "All income, expenses and transfers, the newest first."
+
+msgid "Suche nach Text, Name, Nummer oder Betrag"
+msgstr "Search for text, name, number or amount"
+
+msgid "Geschäftsjahr"
+msgstr "Fiscal year"
+
+msgid "Weitere Filter"
+msgstr "More filters"
+
+msgid "Sachkonto"
+msgstr "Ledger account"
+
+msgid "Kostenstelle"
+msgstr "Cost center"
+
+msgid "Nur ohne Beleg"
+msgstr "Only without a receipt"
+
+msgid "Nur mit unpassendem Steuerschlüssel"
+msgstr "Only with a tax key that does not fit"
+
+msgid "Noch kein Beleg."
+msgstr "No receipt yet."
+
+msgid "Die Buchung bekommt die nächste Nummer ihres Geschäftsjahres. Löschen geht danach nicht mehr, ändern schon, bis sie festgeschrieben ist."
+msgstr "The booking gets the next number of its fiscal year. Afterwards it cannot be deleted, but it can be changed until it is locked."
+
+msgid "Warum gibt es keinen Beleg?"
+msgstr "Why is there no receipt?"
+
+msgid "Diesen Entwurf wirklich löschen? Seine Belege bleiben im Belegeingang."
+msgstr "Really delete this draft? Its receipts stay in the inbox."
+
+msgid "Belegnummer %(number)s"
+msgstr "Document number %(number)s"
+
+msgid "festgeschrieben"
+msgstr "locked"
+
+msgid "Buchen"
+msgstr "Post"
+
+msgid "Bezahlt am"
+msgstr "Paid on"
+
+msgid "Von Geldkonto"
+msgstr "From money account"
+
+msgid "An Geldkonto"
+msgstr "To money account"
+
+msgid "Von wem"
+msgstr "From whom"
+
+msgid "An wen"
+msgstr "To whom"
+
+msgid "Eigene Belegnummer"
+msgstr "Own receipt number"
+
+msgid "Wofür"
+msgstr "What for"
+
+msgid "Steuer"
+msgstr "Tax"
+
+msgid "Netto"
+msgstr "Net"
+
+msgid "Steuerbetrag"
+msgstr "Tax amount"
+
+msgid "Netto %(net)s, Steuer %(tax)s"
+msgstr "Net %(net)s, tax %(tax)s"
+
+msgid "Es fehlt noch, wofür das Geld war. Vor dem Buchen braucht es mindestens ein Sachkonto."
+msgstr "It is not yet known what the money was for. Before posting, at least one ledger account is needed."
+
+msgid "Begründung ohne Beleg:"
+msgstr "Reason without a receipt:"
+
+msgid "aus dem Belegeingang"
+msgstr "from the inbox"
+
+msgid "%(name)s ansehen"
+msgstr "View %(name)s"
+
+msgid "Kein Beleg? Warum nicht"
+msgstr "No receipt? Why not"
+
+msgid "Zahlung"
+msgstr "Payment"
+
+msgid "Von wem oder an wen"
+msgstr "From whom or to whom"
+
+msgid "Rechnungsnummer und Leistungsdatum"
+msgstr "Invoice number and date of service"
+
+msgid "Nur, wenn es vom Belegdatum abweicht. Es entscheidet über die Umsatzsteuer."
+msgstr "Only if it differs from the date of the receipt. It decides about the VAT."
+
+msgid "Aufteilen"
+msgstr "Split"
+
+msgid "Entwurf speichern"
+msgstr "Save draft"
+
+msgid "Steuer, Bereich und Text"
+msgstr "Tax, sphere and text"
+
+msgid "Steuerschlüssel"
+msgstr "Tax key"
+
+msgid "Wie beim Sachkonto üblich"
+msgstr "As usual for the ledger account"
+
+msgid "Text der Zeile"
+msgstr "Text of the line"
+
+msgid "Buchung bearbeiten"
+msgstr "Edit booking"
+
+msgid "Diese Buchung ist schon gebucht. Jede Änderung steht danach im Verlauf."
+msgstr "This booking has already been posted. Every change is shown in the history afterwards."
+
+msgid "Es gibt noch kein Geldkonto."
+msgstr "There is no money account yet."
+
+msgid "Üblich: {name}"
+msgstr "Usual: {name}"
+
+msgid "Netto {net}, Steuer {tax}"
+msgstr "Net {net}, tax {tax}"
+
+msgid "dazu {tax} Steuer, die der Verein selbst schuldet"
+msgstr "plus {tax} tax that the club owes itself"
+
+msgid "Rest: {amount}"
+msgstr "Rest: {amount}"
+
+msgid "Noch {amount} aufzuteilen"
+msgstr "{amount} still to split"
+
+msgid "Die Aufteilung geht auf."
+msgstr "The split adds up."
+
+msgid "Der Zeitraum, für den ihr abrechnet. Den ersten Monat legst du unter „Allgemein“ fest."
+msgstr "The period you account for. Set its first month under “General”."
+
+msgid "Zu erledigen"
+msgstr "To do"
+
+msgid "Belege ohne Buchung"
+msgstr "Receipts without a booking"
+
+msgid "Entwürfe"
+msgstr "Drafts"
+
+msgid "Buchungen ohne Beleg"
+msgstr "Bookings without a receipt"
+
+msgid "Zusammen"
+msgstr "Total"
+
+msgid "Anfangsbestand %(day)s"
+msgstr "Opening balance %(day)s"
+
+msgid "Endbestand %(name)s"
+msgstr "Closing balance %(name)s"
+
+msgid "Der Anfangsbestand ist noch nicht eingetragen, gerechnet wird mit dem Endbestand des Vorjahres oder null."
+msgstr "The opening balance has not been entered yet, the closing balance of the year before or zero is used."
+
+msgid "%(num)s Entwurf ist hier noch nicht enthalten."
+msgid_plural "%(num)s Entwürfe sind hier noch nicht enthalten."
+msgstr[0] "%(num)s draft is not included here yet."
+msgstr[1] "%(num)s drafts are not included here yet."
+
+msgid "In diesem Geschäftsjahr ist auf diesem Geldkonto nichts gebucht."
+msgstr "Nothing is posted on this money account in this fiscal year."
+
+msgid "Noch kein Geschäftsjahr."
+msgstr "No fiscal year yet."
+
+msgid "Lege zuerst ein Geschäftsjahr an, dann zeigt diese Seite den Bestand."
+msgstr "Create a fiscal year first, then this page shows the balance."
+
+msgid "Alle Buchungen mit Suche, Filtern und Summen."
+msgstr "All bookings with search, filters and totals."
+
+msgid "Rechnungen und Kassenbons hochladen und zuordnen."
+msgstr "Upload invoices and receipts and match them to bookings."
+
+msgid "Das Datum %(day)s liegt in der Zukunft. Im Bestand zählt die Buchung erst dann."
+msgstr "The date %(day)s is in the future. The booking only counts in the balance from then on."

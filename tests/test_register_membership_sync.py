@@ -32,6 +32,7 @@ from tutti.groups.membership import MemberAddError
 from tutti.groups.membership import add_member as take_in
 from tutti.groups.role_admin import Actor
 from tutti.groups.roles import standard_role
+from tutti.input_limits import MAX_NAME_LENGTH
 from tutti.models import (
     Instrument,
     MemberInstrument,
@@ -59,6 +60,7 @@ from tutti.modules.mitglieder.membership_sync import (
 )
 from tutti.modules.mitglieder.register import current_statuses, ensure_non_member_statuses
 from tutti.modules.mitglieder.sync_worker import run_round
+from tutti.modules.mitglieder.values import update_value
 
 
 def day() -> date:
@@ -176,6 +178,23 @@ def test_an_area_of_a_group_without_the_module_makes_no_member(db_session: Sessi
 
     assert not sync_person(db_session, person).changed
     assert membership_of(db_session, frei, user) is None
+
+
+def test_groups_with_long_names_get_an_area_each(db_session: Session) -> None:
+    """A group may have a longer name than an area, so the module can still be switched on."""
+    first, second = make_club(db_session, "kapelle", "jugend", module=False)
+    first.name = second.name = "K" * MAX_NAME_LENGTH
+    db_session.commit()
+
+    switch_modules(db_session, first, {"mitglieder"})
+    db_session.commit()
+
+    areas = db_session.scalars(
+        select(RegisterValue).where(
+            RegisterValue.account_id == first.account_id, RegisterValue.group_id.is_not(None)
+        )
+    ).all()
+    assert {area.name for area in areas} == {"K" * 120, "K" * 116 + " (2)"}
 
 
 def test_running_instruments_become_member_instruments_once(db_session: Session) -> None:
@@ -627,3 +646,29 @@ def test_member_instruments_stay_untouched_by_the_enable_hook(db_session: Sessio
     assert [
         entry.instrument_id for entry in membership_of(db_session, group, user).instruments
     ] == [instrument.id]
+
+
+def test_pointing_an_area_at_another_group_moves_its_members(db_session: Session) -> None:
+    """The memberships follow at once, not only with the next round or login (#1071)."""
+    kapelle, jugend = make_club(db_session, "kapelle", "jugend")
+    user, by_hand = make_user(db_session, "Erika Muster"), make_user(db_session, "Hans Beispiel")
+    person = make_person(db_session, kapelle.account, "1", user=user)
+    give_area(db_session, person, kapelle, day() - timedelta(days=3))
+    other = make_person(db_session, kapelle.account, "2", user=by_hand)
+    give_area(db_session, other, kapelle, day() - timedelta(days=3))
+    add_member(db_session, kapelle, by_hand)
+    sync_person(db_session, person)
+    db_session.commit()
+    area = area_of(db_session, kapelle)
+
+    update_value(db_session, area, {"group_id": jugend.id})
+
+    assert membership_of(db_session, kapelle, user) is None
+    assert membership_of(db_session, jugend, user).source == MembershipSource.REGISTER
+    # Whom the board took in stays
+    assert membership_of(db_session, kapelle, by_hand).source == MembershipSource.MANUAL
+    assert membership_of(db_session, jugend, by_hand).source == MembershipSource.REGISTER
+
+    update_value(db_session, area, {"group_id": None})
+
+    assert membership_of(db_session, jugend, user) is None

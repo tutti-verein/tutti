@@ -1,0 +1,513 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the fee runs (#720): preparing and closing a run, the file for the bank, returned
+# debits, charged fees, payments and the fee account on the master sheet.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Mitgliedsbeiträge"
+msgstr "Membership fees"
+
+msgid "Beitragslauf öffnen"
+msgstr "Open fee run"
+
+msgid "Beiträge berechnen, per Lastschrift einziehen, Zahlungen eintragen."
+msgstr "Charge fees, collect them by direct debit, record payments."
+
+msgid "Beitragsforderungen"
+msgstr "Fee charges"
+
+msgid "Zahlt jemand anderes"
+msgstr "Paid by somebody else"
+
+msgid "Lastschriften"
+msgstr "Direct debits"
+
+msgid "Eingezogen am"
+msgstr "Collected on"
+
+msgid "Zurückgenommen am"
+msgstr "Taken back on"
+
+msgid "Rücklastschrift am"
+msgstr "Returned on"
+
+msgid "Gebühr der Bank"
+msgstr "Fee of the bank"
+
+msgid "Beitragslauf"
+msgstr "Fee run"
+
+msgid "Zahlung eingetragen."
+msgstr "Payment recorded."
+
+msgid "{count} Zahlungen eingetragen."
+msgstr "{count} payments recorded."
+
+msgid "Der Beitrag ist wieder offen."
+msgstr "The fee is open again."
+
+msgid "Der nächste Beitragslauf zieht den Betrag ein."
+msgstr "The next fee run collects the amount."
+
+msgid "Der Betrag wird nicht mehr eingezogen."
+msgstr "The amount is no longer collected."
+
+msgid "Mit diesem Umsatz sind schon andere Beiträge bezahlt."
+msgstr "This transaction already pays other fees."
+
+msgid "Der Umsatz hat einen anderen Betrag als die gewählten Beiträge."
+msgstr "The transaction has a different amount than the selected fees."
+
+msgid "Bitte wähle mindestens einen Beitrag."
+msgstr "Please select at least one fee."
+
+msgid "Lastschriften entstehen nur durch einen Beitragslauf."
+msgstr "Direct debits only come from a fee run."
+
+msgid "Der Beitrag ist schon bezahlt."
+msgstr "The fee is paid already."
+
+msgid "Der Beitrag wurde eingezogen. Trage beim Lauf eine Rücklastschrift ein."
+msgstr "The fee was collected. Record a returned debit at the run."
+
+msgid "Wer hier zahlt, hat keine Lastschrift als Zahlungsart."
+msgstr "The payer does not pay by direct debit."
+
+msgid "Diese Lastschrift ist schon zurückgegeben."
+msgstr "This direct debit came back already."
+
+msgid "Die Rückgabe liegt vor dem Abschluss des Laufs."
+msgstr "The return is before the day the run was closed."
+
+msgid "Bitte die Gebühr der Bank eintragen."
+msgstr "Please enter the fee of the bank."
+
+msgid "Der Grund ist zu lang."
+msgstr "The reason is too long."
+
+msgid "Rücklastschriftgebühr"
+msgstr "Fee for a returned debit"
+
+msgid "Beiträge {year}"
+msgstr "Fees {year}"
+
+msgid "Beitragslauf abgeschlossen. Lade die Datei jetzt im Onlinebanking hoch."
+msgstr "Fee run closed. Now upload the file in your online banking."
+
+msgid "Beitragslauf abgeschlossen."
+msgstr "Fee run closed."
+
+msgid "Beitragslauf zurückgenommen."
+msgstr "Fee run taken back."
+
+msgid "Rücklastschrift eingetragen."
+msgstr "Returned debit recorded."
+
+msgid "zurückgenommen"
+msgstr "taken back"
+
+msgid "Erstlastschrift"
+msgstr "First debit"
+
+msgid "Folgelastschrift"
+msgstr "Recurrent debit"
+
+msgid "IBAN fehlt"
+msgstr "IBAN missing"
+
+msgid "Konto außerhalb des Europäischen Wirtschaftsraums"
+msgstr "Account outside the European Economic Area"
+
+msgid "Mandat fehlt"
+msgstr "Mandate missing"
+
+msgid "Mandat verfallen"
+msgstr "Mandate expired"
+
+msgid "verstorben"
+msgstr "deceased"
+
+msgid "zahlt nicht mehr per Lastschrift"
+msgstr "no longer pays by direct debit"
+
+msgid "am Fälligkeitstag nicht mehr Mitglied"
+msgstr "no longer a member on the due day"
+
+msgid "Ein Lauf umfasst höchstens ein Jahr."
+msgstr "A run covers a year at most."
+
+msgid "Vor der Fälligkeit darf nichts eingezogen werden. Wähle einen späteren Tag."
+msgstr "Nothing may be collected before it is due. Choose a later day."
+
+msgid "Bitte wähle mindestens eine Beitragsart."
+msgstr "Please choose at least one fee kind."
+
+msgid "Der Lauf ist abgeschlossen und lässt sich nicht mehr ändern."
+msgstr "The run is closed and can no longer be changed."
+
+msgid "In diesem Zeitraum ist kein Beitrag offen."
+msgstr "No fee is open in this period."
+
+msgid "Die Gläubiger-ID des Vereins fehlt. Trage sie bei den Beitragsarten ein."
+msgstr "The creditor identifier of the club is missing. Enter it with the fee kinds."
+
+msgid "Das Konto des Vereins für die Gutschrift fehlt. Trage es bei den Beitragsarten ein."
+msgstr "The account of the club for the credit is missing. Enter it with the fee kinds."
+
+msgid "Die Bank braucht die Datei mindestens einen Bankarbeitstag vor dem Einzug. Wähle einen späteren Tag."
+msgstr "The bank needs the file at least one bank working day before the collection. Choose a later day."
+
+msgid "Der Einzug liegt höchstens 90 Tage in der Zukunft."
+msgstr "The collection is at most 90 days ahead."
+
+msgid "An Wochenenden und Bankfeiertagen wird nichts eingezogen. Wähle einen anderen Tag."
+msgstr "Nothing is collected at weekends and on bank holidays. Choose another day."
+
+msgid "Seit der Vorschau hat sich etwas geändert. Prüfe den Lauf noch einmal."
+msgstr "Something changed since the preview. Check the run again."
+
+msgid "Ein Teil der Beiträge ist inzwischen berechnet. Prüfe den Lauf noch einmal."
+msgstr "Some of the fees have been charged meanwhile. Check the run again."
+
+msgid "Zu diesem Lauf gibt es keine Datei für die Bank."
+msgstr "This run has no file for the bank."
+
+msgid "Nur ein abgeschlossener Lauf lässt sich zurücknehmen."
+msgstr "Only a closed run can be taken back."
+
+msgid "Die Bank hat diesen Lauf schon ausgeführt. Trage Rücklastschriften einzeln ein."
+msgstr "The bank already carried out this run. Record returned debits one by one."
+
+msgid "Das Abschließen eines Beitragslaufs"
+msgstr "Closing a fee run"
+
+msgid "Das Zurücknehmen eines Beitragslaufs"
+msgstr "Taking back a fee run"
+
+msgid "Das Herunterladen einer Lastschriftdatei"
+msgstr "Downloading a direct debit file"
+
+msgid "bezahlt %(sum)s"
+msgstr "paid %(sum)s"
+
+msgid "offen %(sum)s"
+msgstr "open %(sum)s"
+
+msgid "fällig am %(day)s"
+msgstr "due on %(day)s"
+
+msgid "für %(name)s"
+msgstr "for %(name)s"
+
+msgid "Lastschrift zum %(day)s"
+msgstr "direct debit on %(day)s"
+
+msgid "bezahlt am %(day)s"
+msgstr "paid on %(day)s"
+
+msgid "Beitragskonto"
+msgstr "Fee account"
+
+msgid "In der Liste anzeigen"
+msgstr "Show in the list"
+
+msgid "Fällig von"
+msgstr "Due from"
+
+msgid "bis (Stichtag)"
+msgstr "to (key date)"
+
+msgid "Berechnet wird, was in diesen Tagen fällig ist und noch nicht berechnet wurde."
+msgstr "Charges what is due on these days and has not been charged yet."
+
+msgid "Einzug am"
+msgstr "Collection on"
+
+msgid "Ein Bankarbeitstag, frühestens am %(day)s. Kündige den Mitgliedern den Einzug mindestens %(count)s Tage vorher an, wenn ihr nichts anderes vereinbart habt."
+msgstr "A bank working day, %(day)s at the earliest. Announce the collection to the members at least %(count)s days before, unless you agreed on something else."
+
+msgid "Beitragsläufe"
+msgstr "Fee runs"
+
+msgid "Berechnete Beiträge"
+msgstr "Charged fees"
+
+msgid "hat die Lastschriftdatei eines Beitragslaufs geladen"
+msgstr "downloaded the direct debit file of a fee run"
+
+msgid "%(name)s nicht einziehen"
+msgstr "Do not collect %(name)s"
+
+msgid "%(name)s beim nächsten Lauf einziehen"
+msgstr "Collect %(name)s with the next run"
+
+msgid "Nicht einziehen"
+msgstr "Do not collect"
+
+msgid "Einziehen"
+msgstr "Collect"
+
+msgid "Zahlung von %(name)s zurücknehmen"
+msgstr "Take back the payment of %(name)s"
+
+msgid "Zahlung zurücknehmen"
+msgstr "Take back payment"
+
+msgid "Keine Beiträge gefunden."
+msgstr "No fees found."
+
+msgid "Noch keine Beiträge."
+msgstr "No fees yet."
+
+msgid "Probiere einen anderen Suchbegriff oder Stand."
+msgstr "Try another search term or state."
+
+msgid "Hier steht, was ein abgeschlossener Beitragslauf berechnet hat."
+msgstr "This is where the charges of a closed fee run appear."
+
+msgid "Kein Beitrag ausgewählt. Hake ihn in der Liste an."
+msgstr "No fee selected. Tick it in the list."
+
+msgid "Ein Beitrag, zusammen {sum}"
+msgstr "One fee, {sum} in total"
+
+msgid "{count} Beiträge, zusammen {sum}"
+msgstr "{count} fees, {sum} in total"
+
+msgid "Der Beitrag ist danach wieder offen."
+msgstr "The fee is open again afterwards."
+
+msgid "Was die Mitglieder nach den abgeschlossenen Beitragsläufen schulden oder bezahlt haben."
+msgstr "What the members owe or paid according to the closed fee runs."
+
+msgid "Zahlung eintragen"
+msgstr "Record payment"
+
+msgid "Nur aus dem Beitragslauf"
+msgstr "Only from the fee run"
+
+msgid "Suche nach Name oder Mitgliedsnummer"
+msgstr "Search by name or member number"
+
+msgid "Betrag und Name oder Mitgliedsnummer passen. Sieh kurz nach, bevor du den Umsatz übernimmst."
+msgstr "Amount and name or member number fit. Have a quick look before you accept the transaction."
+
+msgid "bezahlt für %(name)s:"
+msgstr "pays for %(name)s:"
+
+msgid "Umsatz für %(name)s übernehmen"
+msgstr "Accept the transaction for %(name)s"
+
+msgid "%(num)s Beitrag"
+msgid_plural "%(num)s Beiträge"
+msgstr[0] "%(num)s fee"
+msgstr[1] "%(num)s fees"
+
+msgid "wird beim nächsten Lauf eingezogen"
+msgstr "collected with the next run"
+
+msgid "Leer lassen, wenn das Konto auf den Namen des Vereins läuft."
+msgstr "Leave empty when the account is in the name of the club."
+
+msgid "IBAN des Vereins"
+msgstr "IBAN of the club"
+
+msgid "Gespeichert ist %(hint)s. Leer lassen, um die IBAN zu behalten."
+msgstr "%(hint)s is stored. Leave empty to keep the IBAN."
+
+msgid "Auf dieses Konto schreibt die Bank die eingezogenen Beiträge gut. Die IBAN wird verschlüsselt gespeichert."
+msgstr "The bank credits the collected fees to this account. The IBAN is stored encrypted."
+
+msgid "Datei herunterladen"
+msgstr "Download file"
+
+msgid "Lade die Datei im Onlinebanking hoch und gib sie dort frei, spätestens am letzten Bankarbeitstag vor dem %(day)s. Lade sie nur einmal hoch."
+msgstr "Upload the file in your online banking and release it there, on the last bank working day before %(day)s at the latest. Upload it only once."
+
+msgid "Berechnet"
+msgstr "Charged"
+
+msgid "Kennung der Datei"
+msgstr "Reference of the file"
+
+msgid "Zurückgenommen"
+msgstr "Taken back"
+
+msgid "Mandat %(reference)s"
+msgstr "Mandate %(reference)s"
+
+msgid "zurück am %(day)s"
+msgstr "returned on %(day)s"
+
+msgid "Rücklastschrift von %(name)s eintragen"
+msgstr "Record the returned debit of %(name)s"
+
+msgid "Rücklastschrift"
+msgstr "Returned debit"
+
+msgid "Beitragslauf zurücknehmen"
+msgstr "Take back fee run"
+
+msgid "Nur wenn die Bank die Datei nicht ausgeführt hat, zum Beispiel weil sie abgelehnt oder nie hochgeladen wurde. Die Beiträge gelten danach als nicht berechnet, ein neuer Lauf zieht sie ein."
+msgstr "Only when the bank did not carry out the file, for example because it was refused or never uploaded. The fees then count as not charged, and a new run collects them."
+
+msgid "Hast du die Datei schon freigegeben, würde sonst doppelt eingezogen."
+msgstr "If you already released the file, the fees would be collected twice."
+
+msgid "Rücklastschrift eintragen"
+msgstr "Record returned debit"
+
+msgid "Grund laut Bank (optional)"
+msgstr "Reason given by the bank (optional)"
+
+msgid "Gebühr der Bank in € (optional)"
+msgstr "Fee of the bank in € (optional)"
+
+msgid "Gebühr dem Mitglied berechnen"
+msgstr "Charge the fee to the member"
+
+msgid "Beim nächsten Lauf erneut einziehen"
+msgstr "Collect again with the next run"
+
+msgid "Beitragslauf abschließen"
+msgstr "Close fee run"
+
+msgid "Danach lässt sich der Lauf nicht mehr ändern."
+msgstr "The run can no longer be changed afterwards."
+
+msgid "%(num)s Lastschrift über %(sum)s zum %(day)s"
+msgid_plural "%(num)s Lastschriften über zusammen %(sum)s zum %(day)s"
+msgstr[0] "%(num)s direct debit of %(sum)s on %(day)s"
+msgstr[1] "%(num)s direct debits, %(sum)s in total, on %(day)s"
+
+msgid "%(num)s Mitglied zahlt %(sum)s auf anderem Weg"
+msgid_plural "%(num)s Mitglieder zahlen zusammen %(sum)s auf anderem Weg"
+msgstr[0] "%(num)s member pays %(sum)s in another way"
+msgstr[1] "%(num)s members pay %(sum)s in total in another way"
+
+msgid "Tutti erstellt die Datei für die Bank (SEPA, pain.008). Eingezogen wird erst, wenn du sie im Onlinebanking hochlädst und freigibst."
+msgstr "Tutti makes the file for the bank (SEPA, pain.008). Nothing is collected before you upload and release it in your online banking."
+
+msgid "offen seit %(day)s"
+msgstr "open since %(day)s"
+
+msgid "Für diesen Zeitraum ist schon „%(name)s“ berechnet."
+msgstr "“%(name)s” is already charged for this period."
+
+msgid "%(name)s wieder aufnehmen"
+msgstr "Take %(name)s back in"
+
+msgid "%(name)s ausnehmen"
+msgstr "Leave out %(name)s"
+
+msgid "Ausnehmen"
+msgstr "Leave out"
+
+msgid "Vorschau: Noch ist nichts berechnet und nichts eingezogen."
+msgstr "Preview: nothing is charged or collected yet."
+
+msgid "So lässt sich der Lauf noch nicht abschließen:"
+msgstr "The run cannot be closed yet:"
+
+msgid "Angaben des Vereins für Lastschriften"
+msgstr "Details of the club for direct debits"
+
+msgid "Bis zum Einzug sind es weniger als %(count)s Tage. So lange vorher müssen die Mitglieder davon wissen, wenn ihr keine kürzere Frist vereinbart habt."
+msgstr "The collection is less than %(count)s days away. The members have to know that long before, unless you agreed on a shorter period."
+
+msgid "Bleiben offen"
+msgstr "Stay open"
+
+msgid "Diese Beiträge werden berechnet, aber nicht eingezogen. Fehlt nur das Mandat oder die IBAN, trag sie auf dem Stammblatt nach. Nach einer neuen IBAN trägst du dort das neue Mandat ein."
+msgstr "These fees are charged but not collected. If only the mandate or the IBAN is missing, add it on the master sheet. After a new IBAN you enter the new mandate there."
+
+msgid "Ausgenommen"
+msgstr "Left out"
+
+msgid "Für sie wird in diesem Lauf nichts berechnet. Der nächste Lauf bietet die Beiträge wieder an."
+msgstr "This run charges nothing for them. The next run offers the fees again."
+
+msgid "Nicht berechnet"
+msgstr "Not charged"
+
+msgid "Beitragslauf bearbeiten"
+msgstr "Edit fee run"
+
+msgid "Der Entwurf „%(name)s“ wird gelöscht. Berechnet oder eingezogen wurde damit noch nichts."
+msgstr "The draft “%(name)s” will be deleted. It has not charged or collected anything yet."
+
+msgid "Fällige Beiträge berechnen, per Lastschrift einziehen und offene Beiträge verfolgen."
+msgstr "Charge the fees that are due, collect them by direct debit and keep track of open ones."
+
+msgid "Beitragslauf vorbereiten"
+msgstr "Prepare fee run"
+
+msgid "fällig %(first)s bis %(last)s"
+msgstr "due %(first)s to %(last)s"
+
+msgid "Einzug am %(day)s"
+msgstr "collection on %(day)s"
+
+msgid "Noch kein Beitragslauf."
+msgstr "No fee run yet."
+
+msgid "Ein Beitragslauf sammelt, was fällig ist, und erstellt die Lastschriftdatei für eure Bank. Vor dem Abschließen siehst du alles in einer Vorschau."
+msgstr "A fee run gathers what is due and makes the direct debit file for your bank. You see everything in a preview before you close it."
+
+msgid "Lege zuerst Beitragsarten an und ordne sie den Mitgliedern zu."
+msgstr "First create fee kinds and assign them to the members."
+
+msgid "Zu den Beitragsarten"
+msgstr "Go to the fee kinds"
+
+msgid "Es gibt noch keine Beitragsarten. Wer die Mitgliederverwaltung einrichtet, legt sie in der Verwaltung an."
+msgstr "There are no fee kinds yet. Whoever sets up the member records creates them in the administration."
+
+msgid "Vorschau anzeigen"
+msgstr "Show preview"
+
+msgid "Die Dateien für die Bank ziehen nicht mit um, damit niemand sie zweimal einreicht: {titles}. Reiche sie von der alten Installation aus ein oder nimm den Lauf hier zurück."
+msgstr "The files for the bank do not move along, so that nobody submits them twice: {titles}. Submit them from the old installation or take the run back here."
+
+msgid "Die Gläubiger-Identifikationsnummer hat sich geändert. Bestätige, dass die Mandate auch dafür gelten."
+msgstr "The creditor identifier has changed. Confirm that the mandates also hold for the new one."
+
+msgid "Der Tag des Einzugs ist erreicht. Bestätige, dass die Bank nichts eingezogen hat, sonst zieht der nächste Lauf doppelt ein."
+msgstr "The day of the collection has come. Confirm that the bank collected nothing, otherwise the next run collects twice."
+
+msgid "IBAN geändert, neues Mandat nötig"
+msgstr "IBAN changed, new mandate needed"
+
+msgid "Der Tag des Einzugs ist erreicht. Ich habe auf dem Kontoauszug geprüft, dass die Bank nichts eingezogen hat."
+msgstr "The day of the collection has come. I checked on the bank statement that the bank collected nothing."
+
+msgid "Die Mandate gelten auch für die neue Gläubiger-Identifikationsnummer."
+msgstr "The mandates also hold for the new creditor identifier."
+
+msgid "Eure Gläubiger-Identifikationsnummer hat sich seit dem letzten Einzug geändert. Mandate gelten für die Nummer, die darauf steht. Kläre mit eurer Bank, ob ihr neue Mandate braucht, sonst kommen die Lastschriften zurück."
+msgstr "Your creditor identifier has changed since the last collection. A mandate holds for the number written on it. Ask your bank whether you need new mandates, otherwise the direct debits come back."
+
+msgid "Der Tag des Einzugs kommt erst noch. Bestätige, dass die Bank diese Lastschrift abgelehnt hat, sonst zieht der nächste Lauf doppelt ein."
+msgstr "The day of the collection is still ahead. Confirm that the bank refused this direct debit, otherwise the next run collects twice."
+
+msgid "Nächster Einzug"
+msgstr "Next collection"
+
+msgid "Die Bank hat diese Lastschrift abgelehnt und zieht sie am %(day)s nicht mehr ein."
+msgstr "The bank refused this direct debit and will not collect it on %(day)s any more."
+
+msgid "Wer nicht mehr Mitglied ist, zahlt nichts. Beende die Zuordnung auf dem Stammblatt, wenn sie nicht mehr gilt."
+msgstr "Whoever is no longer a member pays nothing. End the assignment on the master sheet when it no longer applies."
+
+msgid "Ein Familienbeitrag wird für jede Familie nur einmal berechnet. Trag bei allen, die dazugehören, dieselbe Person als Zahler ein. Gehören sie nicht zusammen, braucht jede Familie einen eigenen Zahler."
+msgstr "A family fee is charged only once per family. Enter the same person as payer for everybody who belongs to it. If they do not belong together, each family needs a payer of its own."
+
+msgid "Für die Familie zahlt schon %(other)s."
+msgstr "%(other)s already pays for the family."
+
+msgid "Zahler ist %(payer)s. Für einen Teil der Familie zahlt aber schon %(other)s."
+msgstr "The payer is %(payer)s. But %(other)s already pays for part of the family."

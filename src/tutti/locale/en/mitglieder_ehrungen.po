@@ -97,3 +97,9 @@ msgstr "The person holds this honour already."
 
 msgid "Die Datei ist zu groß (höchstens %(size)d MB)."
 msgstr "The file is too large (at most %(size)d MB)."
+
+msgid "mind. %(years)s"
+msgstr "at least %(years)s"
+
+msgid "Mindestens, ein Beginn ist unbekannt"
+msgstr "At least, one start is not known"

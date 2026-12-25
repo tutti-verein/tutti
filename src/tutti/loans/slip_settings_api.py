@@ -13,9 +13,10 @@ stored as sent; the slip prints that line only while ``signatures`` is on, which
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext, RequireApiRight
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.loans.slip_settings import (
     SlipSettings,
@@ -32,7 +33,7 @@ SlipSettingsAccess = Annotated[
 ]
 
 
-class SlipSettingsOut(BaseModel):
+class SlipSettingsOut(ResponseModel):
     """The lines to sign on the slip of a group."""
 
     signatures: bool = Field(
@@ -47,7 +48,7 @@ class SlipSettingsOut(BaseModel):
     editable: bool = Field(description="Whether the caller may change the settings")
 
 
-class SlipSettingsIn(BaseModel):
+class SlipSettingsIn(RequestModel):
     """New switches of the lines to sign; both are sent."""
 
     signatures: bool = Field(

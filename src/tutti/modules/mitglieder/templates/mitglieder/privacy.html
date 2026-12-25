@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Retention and erasure in the administration (privacy_page in privacy_routes.py, #724). Receives ``base``,
-   ``retention`` (erasure.Retention) and ``due`` (pairs of an erasure.DueEntry and the name of the person). Erasing
-   opens a modal per person; the settings are a plain form. #}
+   ``retention`` (erasure.Retention), ``due`` (pairs of an erasure.DueEntry and the name of the person), ``undated``
+   (pairs of an erasure.Leaver without a day and the name, #1256) and ``can_write`` (may change people). Erasing opens
+   a modal per person; the settings are a plain form. The sheet needs only the read right, which the page needs too. #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Datenschutz") }}{% endblock %}
 {% block admin_content %}
@@ -30,7 +31,7 @@
     <div class="form-check mt-3">
       <input class="form-check-input" type="checkbox" id="keep-chronicle" name="keep_chronicle" value="1"{% if retention.keep_chronicle %} checked{% endif %}>
       <label class="form-check-label" for="keep-chronicle">{{ _("Name, Nummer, Ehrungen und Zeiträume als Chronik behalten") }}</label>
-      <div class="form-text">{{ _("Ohne Haken wird die ganze Person gelöscht, sofern kein anderes Modul auf sie verweist.") }}</div>
+      <div class="form-text">{{ _("Ohne Haken wird die ganze Person gelöscht.") }}</div>
     </div>
     <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
@@ -61,6 +62,26 @@
   {% endif %}
 </section>
 
+{% if undated %}
+<section class="nw-section" aria-labelledby="undated-heading">
+  <h2 id="undated-heading">{{ _("Tag des Austritts oder Todes unbekannt") }}</h2>
+  <p>{{ _("Ohne diesen Tag läuft keine Frist, und die Daten bleiben dauerhaft gespeichert.") }} {% if can_write %}{{ _("Trage den Tag auf dem Stammblatt nach, notfalls einen geschätzten.") }}{% else %}{{ _("Den Tag kann auf dem Stammblatt nachtragen, wer Mitglieder bearbeiten darf, notfalls einen geschätzten.") }}{% endif %} {{ _("Danach läuft die Frist, und sobald sie abgelaufen ist, erscheint die Person oben zum Löschen.") }}</p>
+  <ul class="nw-list">
+    {% for leaver, name in undated %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ name or leaver.person.member_number }}</strong>
+        <small class="d-block nw-muted">{{ _("Nr. %(num)s", num=leaver.person.member_number) }} · {{ leaver.status }}</small>
+      </div>
+      <div class="nw-setup-row-actions">
+        <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/people/{{ leaver.person.id }}#status" aria-label="{{ _('Stammblatt von %(name)s', name=name or leaver.person.member_number) }}"><i class="bi bi-person" aria-hidden="true"></i> {{ _("Stammblatt") }}</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% for entry, name in due %}
 <div class="modal fade" id="erase-{{ entry.person.id }}" tabindex="-1" aria-labelledby="erase-title-{{ entry.person.id }}" aria-hidden="true">
   <div class="modal-dialog modal-fullscreen-sm-down">
@@ -70,14 +91,9 @@
         <h2 class="modal-title fs-5" id="erase-title-{{ entry.person.id }}">{{ _("Daten von %(name)s löschen?", name=name or entry.person.member_number) }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
       </div>
-      <div class="modal-body">
-        <p>{{ _("Kontaktdaten, Bankdaten, Geburtsdaten, Anschrift, Notizen, Foto, eigene Felder, Beziehungen, Einwilligungen und Qualifikationen werden entfernt, auch aus dem Verlauf. Das lässt sich nicht rückgängig machen.") }}</p>
-        <p class="mb-0">{{ _("Beitragsbuchungen bleiben in der Buchhaltung bis zu deren Frist.") }}</p>
-      </div>
-      <div class="modal-footer nw-actions">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
-        <button type="submit" class="btn btn-danger">{{ _("Daten löschen") }}</button>
-      </div>
+      {% with check_url = base ~ "/" ~ entry.person.id ~ "/erasure", person = entry.person, erasing = true, findings = none %}
+      {% include "mitglieder/_erasure_part.html" %}
+      {% endwith %}
     </form>
   </div>
 </div>

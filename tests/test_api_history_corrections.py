@@ -131,6 +131,7 @@ def test_a_blank_note_is_refused(
     answer = client.post(url(template, ids), json={"note": "   "}, headers=admin(idp))
 
     assert answer.status_code == 422
+    assert [error["field"] for error in answer.json()["detail"]["errors"]] == ["note"]
 
 
 @pytest.mark.parametrize(("template", "kind"), OBJECTS, ids=[kind for _, kind in OBJECTS])

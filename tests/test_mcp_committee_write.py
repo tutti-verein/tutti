@@ -31,6 +31,7 @@ from tests.factories import (
 )
 from tests.test_mcp_committee_tools import api, committee_group, run
 from tests.test_mcp_server import (
+    all_tools,
     call_tool,
     error_text,
     idp,  # noqa: F401
@@ -182,7 +183,7 @@ def test_write_tools_and_prompts_are_listed(
 ) -> None:
     """The writing tools are offered as writing, with the dry run in the description."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
         prompts = rpc(test_client, token(idp), "prompts/list", {})["prompts"]
         meeting = rpc(
             test_client,
@@ -499,7 +500,9 @@ def test_a_newer_version_is_reported_as_a_conflict() -> None:
     ) -> Any:
         """Answers the reads with the sample data and refuses the first PATCH with a 409."""
         if method == "GET":
-            return [] if path.endswith(("/decisions", "/tasks", "/seats")) else meeting
+            if path.endswith(("/decisions", "/tasks")):
+                return {"items": [], "total": 0, "page": 1, "per_page": 200}
+            return [] if path.endswith("/seats") else meeting
         writes.append((method, path))
         if path.endswith("/i1"):
             raise ToolError("Tutti antwortet 409: Der Punkt wurde inzwischen geändert.")
@@ -678,7 +681,7 @@ def test_plan_meeting_asks_for_an_unclear_chair_and_refuses_unknown_templates(
             test_client,
             idp,
             "plan_meeting",
-            {"day": next_day(), "starts_at": "18:10", "dry_run": False},
+            {"day": next_day(), "start_time": "18:10", "dry_run": False},
         )
     assert "Welches Mitglied" in question["question"]
     assert "Monatssitzung" in error_text(unknown)

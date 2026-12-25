@@ -27,9 +27,11 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import RequestModel, ResponseModel, Shown
+from tutti.api.versions import SeenNumber
 from tutti.db import DbSession
 from tutti.models import CommitteeDecisionLink, CommitteeItemLink
 from tutti.modules.ausschuss.access import ApiCommitteeWriteAccess
@@ -67,13 +69,13 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Answers and inputs ---------------------------------------------------------------------
 
 
-class CommitteeProjectLinkInput(BaseModel):
+class CommitteeProjectLinkInput(RequestModel):
     """The project to link."""
 
     project_id: uuid.UUID = Field(description="Project of the organisation in the group")
 
 
-class CommitteeProjectStatusOut(BaseModel):
+class CommitteeProjectStatusOut(ResponseModel):
     """The state of a linked project now, to look at before taking it over."""
 
     link_id: uuid.UUID
@@ -84,19 +86,22 @@ class CommitteeProjectStatusOut(BaseModel):
     stand: ProjectStandOut | None
 
 
-class CommitteeProjectAdoptInput(BaseModel):
+PartName = Annotated[str, Shown(one_of=lambda: PARTS)]
+
+
+class CommitteeProjectAdoptInput(RequestModel):
     """What to take over from the state of a project."""
 
-    parts: list[str] | None = Field(
+    parts: Annotated[list[PartName], Shown(max_items=len(PARTS))] | None = Field(
         None,
         description=f"Parts to write down: {', '.join(PARTS)}; left out, all of them",
     )
-    version: int | None = Field(
+    version: SeenNumber | None = Field(
         None, description="Version of the item the caller saw; another one answers 409"
     )
 
 
-class CommitteeProjectAdoptOut(BaseModel):
+class CommitteeProjectAdoptOut(ResponseModel):
     """The item with the text taken over and the link with the kept state."""
 
     item: CommitteeItemOut

@@ -5,19 +5,22 @@ Tutti knows no dates of birth and no supporting members, so a birthday is entere
 every anniversary, without a year of birth (decision of the issue): name, day, the age that is
 turned, the kind of membership, the amount of the gift, whether a serenade is wanted, who goes
 and whether it is done. The rows hold data of third persons: ``purge_old_birthdays`` deletes
-them ``RETENTION`` after their day (nightly housekeeping of the module). Closed minutes keep what
-they showed in their snapshot. There is no history of birthdays, so no name outlives the
-retention. Writing needs ``ausschuss.schreiben`` (the callers check it).
+them ``RETENTION`` after their day (nightly housekeeping of the module). Closing the minutes
+leaves them out (#1112); only minutes closed before that hold what they showed. There is no
+history of birthdays, so no name outlives the retention. Writing needs ``ausschuss.schreiben``
+(the callers check it).
 """
 
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, extract, func, select
 from sqlalchemy.orm import Session
 
+from tutti.date_limits import check_days
 from tutti.i18n import _, _l
 from tutti.models import CommitteeBirthday, CommitteeMeeting, Group, MeetingStatus, Serenade
 from tutti.modules.ausschuss.common import (
@@ -35,6 +38,8 @@ MEMBER_KINDS = {
     SUPPORTING: _l("Fördernd"),
     HONORARY: _l("Ehrenmitglied"),
 }
+# The same keys as a type for the API
+MemberKind = Literal["active", "supporting", "honorary"]
 # Words older entries and imports used for the kinds
 _LEGACY_KINDS = {
     "aktiv": ACTIVE,
@@ -105,6 +110,7 @@ def _apply_birthday(birthday: CommitteeBirthday, values: BirthdayValues) -> None
     :param values: Entered values.
     :raises CommitteeError: when a value breaks a rule.
     """
+    check_days(CommitteeError, birthday, day=values.day)
     birthday.name = required_text(values.name, "name", _("Der Name"))
     birthday.day = values.day
     if values.age is not None and not 0 <= values.age <= MAX_AGE:
@@ -171,8 +177,28 @@ def values_from(birthday: CommitteeBirthday) -> BirthdayValues:
     )
 
 
+def of_person(name: str, born: date) -> ColumnElement[bool]:
+    """Selects the birthdays of a person of the card index, whom nothing links to the entry.
+
+    Name and day both have to match, so a namesake with another birthday stays out.
+
+    :param name: First and last name, in any case.
+    :param born: Day of birth.
+    :return: Condition on ``CommitteeBirthday``.
+    """
+    days = [born.day]
+    if (born.month, born.day) == (2, 29):
+        # In other years the birthday is kept on the day before
+        days.append(28)
+    return and_(
+        func.lower(CommitteeBirthday.name) == name.lower(),
+        extract("month", CommitteeBirthday.day) == born.month,
+        extract("day", CommitteeBirthday.day).in_(days),
+    )
+
+
 def delete_birthday(db: Session, birthday: CommitteeBirthday) -> None:
-    """Deletes a birthday; closed minutes keep it in their snapshot.
+    """Deletes a birthday; minutes closed before #1112 keep it in their snapshot.
 
     :param db: Database session, the caller commits.
     :param birthday: The birthday.

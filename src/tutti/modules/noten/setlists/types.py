@@ -15,6 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.error_codes import coded
 from tutti.i18n import _
 from tutti.models import Group, Setlist, SetlistType
 
@@ -27,7 +29,15 @@ DEFAULT_NAMES_EN = ("Concert", "Rehearsal", "Parade")
 
 
 class SetlistTypeError(ValueError):
-    """A setlist type cannot be created, renamed or deleted; the message is meant for the user."""
+    """A setlist type cannot be created, renamed or deleted; the message is meant for the user.
+
+    :param message: Translated text.
+    :param field: Name of the field, ``None`` when it is about the type itself.
+    """
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def clean_name(name: str) -> str:
@@ -39,10 +49,11 @@ def clean_name(name: str) -> str:
     """
     cleaned = re.sub(r"\s+", " ", name).strip()
     if not cleaned:
-        raise SetlistTypeError(_("Der Name darf nicht leer sein."))
+        raise SetlistTypeError(_("Der Name darf nicht leer sein."), "name")
     if len(cleaned) > MAX_NAME_LENGTH:
         raise SetlistTypeError(
-            _("Der Name darf höchstens %(count)s Zeichen haben.") % {"count": MAX_NAME_LENGTH}
+            _("Der Name darf höchstens %(count)s Zeichen haben.") % {"count": MAX_NAME_LENGTH},
+            "name",
         )
     return cleaned
 
@@ -142,8 +153,12 @@ def _check_free(db: Session, group: Group, name: str, own: SetlistType | None = 
     """
     for other in _ordered(db, group):
         if other is not own and other.name.casefold() == name.casefold():
-            raise SetlistTypeError(
-                _("Es gibt schon einen Typ „%(name)s“.") % {"name": other.name},
+            raise coded(
+                SetlistTypeError(
+                    _("Es gibt schon einen Typ „%(name)s“.") % {"name": other.name},
+                    "name",
+                ),
+                "already_exists",
             )
 
 
@@ -203,7 +218,7 @@ def move_type(db: Session, setlist_type: SetlistType, direction: str) -> None:
     :raises SetlistTypeError: When the direction is something else.
     """
     if direction not in ("up", "down"):
-        raise SetlistTypeError(_("Unbekannte Richtung."))
+        raise SetlistTypeError(_("Unbekannte Richtung."), "direction")
     group = db.get(Group, setlist_type.group_id)
     ordered = _ordered(db, group)
     index = ordered.index(setlist_type)
@@ -224,9 +239,22 @@ def set_type_order(db: Session, group: Group, type_ids: Sequence[uuid.UUID]) -> 
     ordered = _ordered(db, group)
     by_id = {item.id: item for item in ordered}
     if any(type_id not in by_id for type_id in type_ids):
-        raise SetlistTypeError(_("Unbekannter Typ."))
+        raise SetlistTypeError(_("Unbekannter Typ."), "position")
     named = list(dict.fromkeys(by_id[type_id] for type_id in type_ids))
     _renumber(db, named + [item for item in ordered if item not in named])
+
+
+def place_type(db: Session, group: Group, setlist_type: SetlistType, position: int) -> None:
+    """Moves a type to a place of the list; a place past the end means last.
+
+    :param db: Database session; flushed, the caller commits.
+    :param group: The group.
+    :param setlist_type: Type to move.
+    :param position: Wanted place, counted from 0.
+    """
+    others = [item.id for item in setlist_types(db, group) if item.id != setlist_type.id]
+    others.insert(min(position, len(others)), setlist_type.id)
+    set_type_order(db, group, others)
 
 
 def setlist_count(db: Session, setlist_type: SetlistType) -> int:
@@ -252,19 +280,24 @@ def delete_type(db: Session, setlist_type: SetlistType) -> None:
     :raises SetlistTypeError: When setlists still use it, or it is the last type of the group
         (a group without types would get the defaults back on the next use).
     """
+    # The group first, as whoever makes a setlist of this type: counted after it (#1085)
+    lock_groups(db, [setlist_type.group_id])
     group = db.get(Group, setlist_type.group_id)
     used = setlist_count(db, setlist_type)
     if used:
-        raise SetlistTypeError(
-            _(
-                "Der Typ „%(name)s“ wird noch von %(count)s Setlists benutzt. "
-                "Ändere zuerst deren Typ."
-            )
-            % {"name": setlist_type.name, "count": used}
+        raise coded(
+            SetlistTypeError(
+                _(
+                    "Der Typ „%(name)s“ wird noch von %(count)s Setlists benutzt. "
+                    "Ändere zuerst deren Typ."
+                )
+                % {"name": setlist_type.name, "count": used}
+            ),
+            "in_use",
         )
     remaining = [item for item in _ordered(db, group) if item is not setlist_type]
     if not remaining:
-        raise SetlistTypeError(_("Der letzte Typ kann nicht gelöscht werden."))
+        raise coded(SetlistTypeError(_("Der letzte Typ kann nicht gelöscht werden.")), "in_use")
     db.delete(setlist_type)
     db.flush()
     _renumber(db, remaining)

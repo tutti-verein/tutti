@@ -16,10 +16,12 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
+from tutti.models import DecisionResult
 from tutti.modules.organisation.api import ProjectByPath
 from tutti.modules.organisation.committee_links import committee_of
 from tutti.project_links.kinds import ProjectDiscussion
@@ -27,16 +29,16 @@ from tutti.project_links.kinds import ProjectDiscussion
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class ProjectDecisionOut(BaseModel):
+class ProjectDecisionOut(ResponseModel):
     """A decision of the committee linked to the project."""
 
     id: uuid.UUID
     number: str | None = Field(description="`2026-007`, `null` while its minutes are open")
     text: str = Field(description="The beginning of the decision")
-    result: str = Field(description="`accepted` or `rejected`")
+    result: DecisionResult = Field(description="`accepted` or `rejected`")
 
 
-class ProjectDiscussionOut(BaseModel):
+class ProjectDiscussionOut(ResponseModel):
     """One place in the minutes where the project was dealt with."""
 
     meeting_id: uuid.UUID

@@ -754,7 +754,9 @@ def test_api_free_fields_are_written_and_unknown_keys_are_422(
     assert kept.json()["free_fields"] == ["colour"]
     both = client.patch(url, json={"free_fields": ["colour", "size"]}, headers=headers)
     assert both.json()["free_fields"] == ["size", "colour"]
-    cleared = client.patch(url, json={"free_fields": None}, headers=headers)
+    refused = client.patch(url, json={"free_fields": None}, headers=headers)
+    assert refused.status_code == 422
+    cleared = client.patch(url, json={"free_fields": []}, headers=headers)
     assert cleared.status_code == 200
     assert cleared.json()["free_fields"] == []
 
@@ -800,7 +802,7 @@ def test_api_refuses_a_colour_outside_the_list_without_free_colour(
     )
 
     assert refused.status_code == 422
-    assert "Farbe" in refused.json()["detail"]
+    assert "Farbe" in refused.json()["detail"]["message"]
     assert listed.status_code == 201
     assert freed.status_code == 201
 

@@ -23,16 +23,21 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import BinaryIO
 
 from pypdf import PageObject, PdfReader, PdfWriter
 from pypdf.generic import DictionaryObject, NameObject
 from sqlalchemy import func, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import ObjectDeletedError
 
 from tutti.config import Settings
+from tutti.error_codes import coded
 from tutti.filestore import FileStore, file_store, staging_path
+from tutti.forscore.metadata import MAX_TEXT_LENGTH
 from tutti.i18n import _
+from tutti.input_limits import check_count, check_text
 from tutti.models import (
     Group,
     ImportJob,
@@ -46,27 +51,51 @@ from tutti.models import (
     ScoreSetStatus,
 )
 from tutti.modules.importer.forscore import apply_piece_metadata, place_in_setlist
-from tutti.modules.importer.service import delete_job, job_pdf, lock_job
-from tutti.modules.noten.catalog.service import piece_for_group
+from tutti.modules.importer.service import import_key, job_pdf, lock_job
+from tutti.modules.noten.catalog.service import (
+    SCORE_SET_TEXTS,
+    lock_groups_of_pieces,
+    piece_for_group,
+)
 from tutti.modules.noten.scores.lineup import (
     LineupError,
     lineup_from_files,
+    lock_lineup,
     merge_lineup_from_files,
     refresh_status,
     set_lineup,
 )
 from tutti.modules.noten.scores.service import role_for_instrument
 from tutti.parts import PartError, clean_part, clean_tuning
+from tutti.pieces import PIECE_TEXTS
 from tutti.stats.daily import bump
 from tutti.storage import score_file_key
 
 logger = logging.getLogger(__name__)
 
 MAX_SYNONYM_LENGTH = 60
+# Most parts of one confirmation, more than any score brings
+MAX_PARTS = 1000
+# Longest PDF the schema of the API names; the pages of the import itself are the real limit
+MAX_PAGES = 10_000
 
 
 class ConfirmError(ValueError):
-    """The confirmation cannot be done; the message is German and meant for the editor."""
+    """The confirmation cannot be done; the message is German and meant for the editor.
+
+    :param message: Translated text.
+    :param field: Name of the field, empty when it is about none.
+    """
+
+    def __init__(self, message: str, field: str = "") -> None:
+        super().__init__(message)
+        self.field = field
+
+
+class ImportGoneError(ConfirmError):
+    """The import was confirmed or deleted by somebody else meanwhile."""
+
+    api_code = "already_done"
 
 
 @dataclass(frozen=True)
@@ -119,30 +148,43 @@ def check_parts(db: Session, job: ImportJob, parts: list[PartInput]) -> dict[uui
     :param parts: Parts of the confirmation.
     :return: The instruments of the kept parts by id.
     :raises ConfirmError: For a missing instrument, a bad page, a too long part or tuning, a page
-        used twice or no part at all.
+        used twice, too many parts or no part at all.
     """
-    kept = [part for part in parts if not part.discard]
+    check_count("parts", len(parts), MAX_PARTS, refuse=ConfirmError)
+    # With their place among all parts sent, for the name of a refused field
+    kept = [(place, part) for place, part in enumerate(parts) if not part.discard]
     if not kept:
-        raise ConfirmError(_("Es bleibt keine Stimme übrig. Wähle mindestens eine aus."))
-    ids = {part.instrument_id for part in kept if part.instrument_id}
+        raise ConfirmError(_("Es bleibt keine Stimme übrig. Wähle mindestens eine aus."), "parts")
+    ids = {part.instrument_id for _place, part in kept if part.instrument_id}
     instruments = {i.id: i for i in db.scalars(select(Instrument).where(Instrument.id.in_(ids)))}
     used: set[int] = set()
-    for part in kept:
+    for place, part in kept:
+        path = f"parts.{place}"
         if part.instrument_id is None or part.instrument_id not in instruments:
-            raise ConfirmError(_("Bitte wähle für jede Stimme ein Instrument oder verwirf sie."))
+            raise ConfirmError(
+                _("Bitte wähle für jede Stimme ein Instrument oder verwirf sie."),
+                f"{path}.instrument_id",
+            )
         if not part.pages:
-            raise ConfirmError(_("Eine Stimme hat keine Seiten. Verwirf sie oder weise Seiten zu."))
+            raise ConfirmError(
+                _("Eine Stimme hat keine Seiten. Verwirf sie oder weise Seiten zu."),
+                f"{path}.pages",
+            )
         for page in part.pages:
             if not 1 <= page <= job.page_count:
-                raise ConfirmError(_("Seite {page} gibt es im PDF nicht.").format(page=page))
+                raise ConfirmError(
+                    _("Seite {page} gibt es im PDF nicht.").format(page=page), f"{path}.pages"
+                )
             if page in used:
-                raise ConfirmError(_("Seite {page} steht in zwei Stimmen.").format(page=page))
+                raise ConfirmError(
+                    _("Seite {page} steht in zwei Stimmen.").format(page=page), f"{path}.pages"
+                )
             used.add(page)
-        try:
-            clean_part(part.part)
-            clean_tuning(part.tuning)
-        except PartError as error:
-            raise ConfirmError(str(error)) from None
+        for name, clean in (("part", clean_part), ("tuning", clean_tuning)):
+            try:
+                clean(getattr(part, name))
+            except PartError as error:
+                raise ConfirmError(str(error), f"{path}.{name}") from None
     return instruments
 
 
@@ -153,7 +195,7 @@ def resolve_score_set(db: Session, job: ImportJob, data: ConfirmInput) -> ScoreS
     :param job: The job, its group owns the score set.
     :param data: The confirmation.
     :return: An existing score set of the group, or a new one added to the session.
-    :raises ConfirmError: For an unknown score set or piece, or a missing title.
+    :raises ConfirmError: For an unknown score set or piece, a missing title or a too long text.
     """
     if data.target_score_set_id:
         score_set = db.scalar(
@@ -162,22 +204,34 @@ def resolve_score_set(db: Session, job: ImportJob, data: ConfirmInput) -> ScoreS
             )
         )
         if score_set is None:
-            raise ConfirmError(_("Der gewählte Notensatz gehört nicht zu dieser Gruppe."))
+            raise ConfirmError(
+                _("Der gewählte Notensatz gehört nicht zu dieser Gruppe."), "target_score_set_id"
+            )
         return score_set
     group = db.get(Group, job.group_id)
     piece = piece_for_group(db, group, data.piece_id)
     if data.piece_id and piece is None:
-        raise ConfirmError(_("Das gewählte Stück gibt es nicht mehr."))
+        raise ConfirmError(_("Das gewählte Stück gibt es nicht mehr."), "piece_id")
     if piece is None:
         title = data.title.strip()
         if not title:
-            raise ConfirmError(_("Bitte gib einen Titel an."))
+            raise ConfirmError(_("Bitte gib einen Titel an."), "title")
+        for name in ("title", "composer", "arranger"):
+            value = getattr(data, name)
+            check_text(name, _(PIECE_TEXTS[name]), value, MAX_TEXT_LENGTH, refuse=ConfirmError)
         piece = Piece(
             account_id=group.account_id,
             title=title,
             composer=(data.composer or "").strip() or None,
             arranger=(data.arranger or "").strip() or None,
         )
+    check_text(
+        "archive_number",
+        _(SCORE_SET_TEXTS["archive_number"]),
+        data.archive_number,
+        MAX_TEXT_LENGTH,
+        refuse=ConfirmError,
+    )
     score_set = ScoreSet(
         group_id=job.group_id,
         piece=piece,
@@ -244,10 +298,13 @@ def unescape_name(raw: bytes) -> str:
     return decoded.decode("latin-1")
 
 
-def cut_pages(source: Path, pages: list[int], target: Path) -> tuple[str, int, int]:
+def cut_pages(source: BinaryIO, pages: list[int], target: Path) -> tuple[str, int, int]:
     """Writes the given pages of a PDF into a new PDF in page order.
 
-    :param source: The uploaded PDF.
+    The reader takes from the open file only what the pages need. One for each part, because a
+    reader keeps every object it read, for a large scan that would be the whole file.
+
+    :param source: The uploaded PDF, opened for reading.
     :param pages: 1-based pages to keep.
     :param target: File to write.
     :return: Checksum, size in bytes and number of pages of the new file.
@@ -261,8 +318,9 @@ def cut_pages(source: Path, pages: list[int], target: Path) -> tuple[str, int, i
         writer.add_page(original)
     with target.open("wb") as handle:
         writer.write(handle)
-    content = target.read_bytes()
-    return hashlib.sha256(content).hexdigest(), len(content), len(pages)
+    with target.open("rb") as handle:
+        checksum = hashlib.file_digest(handle, "sha256").hexdigest()
+    return checksum, target.stat().st_size, len(pages)
 
 
 def count_review(
@@ -365,14 +423,23 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
     :return: The score set that got the parts.
     :raises ConfirmError: When the input is invalid or an archive number is taken; nothing is
         saved then.
+    :raises ImportGoneError: When the import was confirmed or deleted meanwhile, or somebody deleted
+        the score set right after it was saved; the import is done then.
     """
     if job.status != ImportJobStatus.DONE:
-        raise ConfirmError(_("Der Import ist noch nicht fertig."))
+        raise coded(ConfirmError(_("Der Import ist noch nicht fertig.")), "running")
     # The lock keeps the nightly cleanup (``purge_old_jobs``) and a manual delete away from the
     # PDF while it is cut; one that got here first leaves no row behind
     if lock_job(db, job) is None:
-        raise ConfirmError(_("Der Import wurde inzwischen gelöscht."))
+        raise ImportGoneError(_("Der Import wurde inzwischen bestätigt oder gelöscht."))
     instruments = check_parts(db, job, data.parts)
+    if job.source_metadata:
+        # The forScore fields may change a piece that other groups play as well (#1085)
+        target = select(ScoreSet.piece_id).where(
+            ScoreSet.id == data.target_score_set_id, ScoreSet.group_id == job.group_id
+        )
+        chosen = [data.piece_id] if data.piece_id else []
+        lock_groups_of_pieces(db, job.group_id, target if data.target_score_set_id else chosen)
     score_set = resolve_score_set(db, job, data)
     is_new = not data.target_score_set_id
     try:
@@ -380,7 +447,10 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         db.flush()
     except IntegrityError as error:
         db.rollback()
-        raise ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben.")) from error
+        raise coded(
+            ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben."), "archive_number"),
+            "already_exists",
+        ) from error
 
     store = file_store(settings)
     existing = set(
@@ -393,7 +463,7 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
     staged: list[Path] = []
     try:
         cut = []
-        with job_pdf(settings, job) as source:
+        with job_pdf(settings, job) as path, path.open("rb") as source:
             for part in kept:
                 target = staging_path(settings, ".pdf")
                 staged.append(target)
@@ -428,11 +498,18 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         # forScore jobs (#390) bring the fields of the piece and a place in a draft setlist
         apply_piece_metadata(score_set.piece, job.source_metadata, account_id)
         place_in_setlist(db, job, score_set)
+        # In the same transaction: whoever waits for the lock then finds the import gone instead of
+        # confirming it a second time
+        uploads = import_key(job.group_id, job.id)
+        db.delete(job)
         db.commit()
     except IntegrityError as error:
         db.rollback()
         _remove(store, written)
-        raise ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben.")) from error
+        raise coded(
+            ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben."), "archive_number"),
+            "already_exists",
+        ) from error
     except Exception:
         db.rollback()
         _remove(store, written)
@@ -440,16 +517,48 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
     finally:
         for target in staged:
             target.unlink(missing_ok=True)
-    new_ids = [f.id for f in added]
     try:
-        complete_lineup(db, score_set, new_ids, is_new=is_new)
-    except LineupError:
-        # The files are saved already: a lineup that does not fit must not end in an error page
-        logger.warning("Lineup of score set %s not completed after import", score_set.id)
+        store.delete_prefix(uploads)
+    except Exception:  # noqa: BLE001  (the score set is saved, a stray file is no reason to fail)
+        logger.exception("The file of the confirmed import %s could not be deleted", uploads)
+    try:
+        _finish_lineup(db, score_set, [f.id for f in added], is_new=is_new)
+    except ObjectDeletedError as error:
         db.rollback()
-        refresh_status(db, score_set)
-    delete_job(db, settings, job)
+        raise ImportGoneError(
+            _("Der Import ist gespeichert, aber der Notensatz wurde inzwischen gelöscht.")
+        ) from error
     return score_set
+
+
+def _finish_lineup(
+    db: Session, score_set: ScoreSet, new_file_ids: list[uuid.UUID], *, is_new: bool
+) -> None:
+    """Completes the lineup after the import was saved, or leaves it as it is.
+
+    Score set and files are saved and the import is gone: a lineup that does not fit, or that
+    another import changed meanwhile, must not end in an error page.
+
+    :param db: Database session without an open change.
+    :param score_set: The score set that got the parts.
+    :param new_file_ids: Ids of the files this confirmation added.
+    :param is_new: Whether the confirmation created the score set.
+    :raises ObjectDeletedError: When somebody deleted the score set meanwhile.
+    """
+    # Read before a rollback, it takes the loaded values along
+    score_set_id = score_set.id
+    try:
+        complete_lineup(db, score_set, new_file_ids, is_new=is_new)
+    except ObjectDeletedError:
+        raise
+    except (LineupError, SQLAlchemyError) as error:
+        db.rollback()
+        logger.warning(
+            "Lineup of score set %s not completed after import: %s",
+            score_set_id,
+            type(error).__name__,
+        )
+        refresh_status(db, score_set)
 
 
 def complete_lineup(
@@ -457,23 +566,26 @@ def complete_lineup(
 ) -> None:
     """Brings the lineup in line with the confirmed parts and updates the status (#903).
 
-    A new score set gets its lineup from the files. An existing one that has a lineup keeps it and
-    gets what the new parts add and nothing else (``merge_lineup_from_files``); one without lineup
-    stays without, its status is set by hand. Goes through the session, so history and sync stay
-    correct.
+    One that has a lineup keeps it and gets what the new parts add and nothing else
+    (``merge_lineup_from_files``), also a new one somebody gave a lineup right away. A new score set
+    gets its lineup from the files, an existing one without stays without, its status is set by
+    hand. The group is locked before the lineup is read, so a change at the same time stays (#1304).
+    Goes through the session, so history and sync stay correct.
 
-    :param db: Database session, committed here.
-    :param score_set: The score set that got the parts, files and lineup loaded again here.
+    :param db: Database session without an open change; everything loaded is read anew here, and a
+        change is committed.
+    :param score_set: The score set that got the parts.
     :param new_file_ids: Ids of the files this confirmation added.
     :param is_new: Whether the confirmation created the score set.
     :raises LineupError: When a merged line does not fit the limits of a lineup.
+    :raises ObjectDeletedError: When somebody deleted the score set meanwhile.
     """
-    db.expire(score_set, ["files", "lineup"])
-    if is_new:
-        set_lineup(db, score_set, lineup_from_files(score_set))
-    elif score_set.lineup:
+    lock_lineup(db, score_set)
+    if score_set.lineup:
         new_files = [f for f in score_set.files if f.id in set(new_file_ids)]
         set_lineup(db, score_set, merge_lineup_from_files(score_set, new_files))
+    elif is_new:
+        set_lineup(db, score_set, lineup_from_files(score_set))
     else:
         refresh_status(db, score_set)
 

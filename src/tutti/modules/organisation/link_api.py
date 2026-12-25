@@ -22,9 +22,10 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.models import PlanningReference, PlanningReservation
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
@@ -60,7 +61,7 @@ SETLIST_KIND = "noten.setlist"
 # --- Models ------------------------------------------------------------------------------------
 
 
-class ReservationHintOut(BaseModel):
+class ReservationHintOut(ResponseModel):
     """Why a reserved item may be missing in the period."""
 
     text: str = Field(
@@ -73,7 +74,7 @@ class ReservationHintOut(BaseModel):
     )
 
 
-class ReservationOut(BaseModel):
+class ReservationOut(ResponseModel):
     """An item reserved for a period of a project."""
 
     id: uuid.UUID
@@ -91,7 +92,7 @@ class ReservationOut(BaseModel):
     hints: list[ReservationHintOut]
 
 
-class ReservationInput(BaseModel):
+class ReservationInput(RequestModel):
     """A new reservation of an item."""
 
     kind: str = Field(ITEM_KIND, max_length=64, description="Loan kind, so far inventar.item")
@@ -102,30 +103,30 @@ class ReservationInput(BaseModel):
     note: str | None = Field(None, max_length=MAX_NOTE)
 
 
-class ReservationPatch(BaseModel):
+class ReservationPatch(RequestModel):
     """Changes of a reservation; only the fields sent change, the item stays."""
 
-    starts_on: date | None = None
-    ends_on: date | None = None
-    quantity: int | None = Field(None, ge=1, le=MAX_QUANTITY)
+    starts_on: Omittable[date] = None
+    ends_on: Omittable[date] = None
+    quantity: Omittable[int] = Field(None, ge=1, le=MAX_QUANTITY)
     note: str | None = Field(None, max_length=MAX_NOTE, description="Empty text clears it")
 
 
-class MaterialChecklistOut(BaseModel):
+class MaterialChecklistOut(ResponseModel):
     """The checklist "Material" made from the reservations."""
 
     checklist_id: uuid.UUID
     added: int = Field(description="Items added; 0 when the list had every item already")
 
 
-class ReferenceLinkOut(BaseModel):
+class ReferenceLinkOut(ResponseModel):
     """A further page of a linked object."""
 
     label: str = Field(description="German name, e.g. „Mappe“")
     path: str = Field(description="Path below /g/{slug}")
 
 
-class ReferenceOut(BaseModel):
+class ReferenceOut(ResponseModel):
     """A setlist linked to a project."""
 
     id: uuid.UUID
@@ -139,7 +140,7 @@ class ReferenceOut(BaseModel):
     links: list[ReferenceLinkOut] = Field(description="Further pages, the folder („Mappe“)")
 
 
-class ReferenceInput(BaseModel):
+class ReferenceInput(RequestModel):
     """A setlist to link."""
 
     setlist_id: uuid.UUID
@@ -441,7 +442,7 @@ def add_setlist_link_api(
         row = add_reference(db, ctx, project, SETLIST_KIND, data.setlist_id)
     except PlanningError as error:
         db.rollback()
-        raise unprocessable(error) from error
+        raise unprocessable(error, {"object_id": "setlist_id"}) from error
     db.commit()
     found = [each for each in reference_rows(db, ctx, project) if each.reference.id == row.id]
     return reference_out(found[0])

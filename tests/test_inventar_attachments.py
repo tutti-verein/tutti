@@ -21,6 +21,12 @@ from sqlalchemy.orm import Session
 
 from tests.factories import make_group, make_inventory_item, make_user
 from tests.test_accounts import exported_archive
+from tutti.attachment_files import (
+    MAX_EDGE,
+    AttachmentFileError,
+    prepare_file,
+    read_upload,
+)
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.account_import import import_archive
@@ -38,11 +44,6 @@ from tutti.models import (
 )
 from tutti.modules.inventar import attachments as att
 from tutti.modules.inventar import stats as inventar_stats
-from tutti.modules.inventar.attachment_files import (
-    MAX_EDGE,
-    AttachmentFileError,
-    prepare_file,
-)
 from tutti.modules.inventar.attachment_storage import file_key, preview_key
 from tutti.modules.inventar.maintenance import MaintenanceValues, create_record
 from tutti.modules.inventar.service import delete_item
@@ -195,6 +196,16 @@ def test_pdf_stays_unchanged_and_gets_a_jpeg_preview() -> None:
     assert (prepared.content_type, prepared.suffix) == ("application/pdf", ".pdf")
     assert prepared.preview is not None
     assert Image.open(io.BytesIO(prepared.preview)).format == "JPEG"
+
+
+def test_an_upload_is_read_up_to_the_limit(settings: Settings) -> None:
+    """A file of exactly ``MAX_UPLOAD_MB`` passes, one byte more names the field (#1092)."""
+    limit = settings.max_upload_mb * 1024 * 1024
+    assert len(read_upload(io.BytesIO(b"x" * limit), settings)) == limit
+
+    with pytest.raises(AttachmentFileError, match="höchstens 1 MB") as refused:
+        read_upload(io.BytesIO(b"x" * (limit + 1)), settings)
+    assert refused.value.field == "file"
 
 
 def test_pdf_is_refused_as_photo() -> None:

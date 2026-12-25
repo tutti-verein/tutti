@@ -29,7 +29,8 @@ Five kinds of users, chosen on the command line by class name:
   and the feedback of a project (#620): the page with filters, a quick entry as htmx sends it
   and, like the app, the list and an entry captured offline with ``client_id``, sent twice;
   both entries are deleted again, so a long run stays below the limit of a project,
-  and the info sheets of a project with preview, print page and PDF, also through the API (#607).
+  and the info sheets of a project with preview, print page and PDF, also through the API (#607),
+  and tries a bulk action of the member records as a dry run (#712).
 - ``InventoryKeeper`` is an Inventarwart: inventory start page, area lists with search, item
   details, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
   equipment in the browser, and with a token the offline sync of the inventory, as the scanner of
@@ -584,6 +585,8 @@ class Editor(WebUser):
     wait_time = between(20, 60)
 
     token = ""
+    books_cursor: str | None = None
+    claims_cursor: str | None = None
 
     def choose(self) -> dict:
         """Picks a Notenwart.
@@ -610,6 +613,154 @@ class Editor(WebUser):
             headers={"X-CSRF-Token": match.group(1), "HX-Request": "true"},
             name="POST /g/[slug]/admin/imports",
         )
+
+    @task(1)
+    def register_bulk_periods(self) -> None:
+        """Tries the bulk action of the card index as a dry run, so nothing changes (#712).
+
+        It needs ``mitglieder.bearbeiten``, which the board holds and the committee lacks.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        people = self.client.get(
+            f"{base}/people",
+            params={"sort": "name"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people",
+        )
+        rows = people.json().get("items", []) if people.ok else []
+        values = self.client.get(
+            f"{base}/values",
+            params={"kind": "status"},
+            headers=headers,
+            name="/api/v1/g/[slug]/register/values",
+        )
+        statuses = [v for v in values.json() if not v["archived"]] if values.ok else []
+        if not rows or not statuses:
+            return
+        self.client.post(
+            f"{base}/people/bulk-periods",
+            json={
+                "action": "assign",
+                "kind": "status",
+                "person_ids": [row["id"] for row in rows[:20]],
+                "value_id": statuses[0]["id"],
+                "dry_run": True,
+            },
+            headers=headers,
+            name="/api/v1/g/[slug]/register/people/bulk-periods",
+        )
+
+    @task(1)
+    def accounting(self) -> None:
+        """Opens the pages of the accounting and reads its API (#691 to #705, #1004)."""
+        self.page(f"/g/{self.slug}/accounting", name="/g/[slug]/accounting")
+        journal = f"/g/{self.slug}/accounting/entries"
+        self.page(journal, name="/g/[slug]/accounting/entries")
+        self.page(
+            f"{journal}?year=all&q=Partner&without_document=1",
+            name="/g/[slug]/accounting/entries (search)",
+        )
+        # A name, an exact and a rough amount: every kind of term reads other columns
+        term = random.choice(("Partner 7", "49.90", "~50"))
+        self.page(
+            f"/g/{self.slug}/accounting/search?q={term}", name="/g/[slug]/accounting/search?q="
+        )
+        self.page(f"/g/{self.slug}/accounting/documents", name="/g/[slug]/accounting/documents")
+        self.page(f"/g/{self.slug}/accounting/bank", name="/g/[slug]/accounting/bank")
+        self.page(f"/g/{self.slug}/accounting/proposals", name="/g/[slug]/accounting/proposals")
+        self.page(f"/g/{self.slug}/accounting/expenses", name="/g/[slug]/accounting/expenses")
+        for part in ("donations", "donation-receipts", "donors"):
+            self.page(f"/g/{self.slug}/accounting/{part}", name=f"/g/[slug]/accounting/{part}")
+        self.page(f"/g/{self.slug}/accounting/my-expenses", name="/g/[slug]/accounting/my-expenses")
+        self.page(f"/g/{self.slug}/accounting/locking", name="/g/[slug]/accounting/locking")
+        self.page(f"/g/{self.slug}/accounting/locking/log", name="/g/[slug]/accounting/locking/log")
+        page = random.choice(
+            (
+                "ledger-accounts",
+                "money-accounts",
+                "cost-centers",
+                "fiscal-years",
+                "recurring-entries",
+                "bank-rules",
+            )
+        )
+        self.page(
+            f"/g/{self.slug}/accounting/setup/{page}", name=f"/g/[slug]/accounting/setup/{page}"
+        )
+        for path in (
+            "",
+            "/overview",
+            "/search?q=~50",
+            "/entries",
+            "/documents",
+            "/bank",
+            "/bank-transactions",
+            "/proposals",
+            "/expenses",
+            "/my-expenses",
+            "/donations",
+            "/donation-receipts",
+            "/donors",
+            "/locking",
+            "/audit-log",
+            "/setup/ledger-accounts",
+            "/setup/recurring-entries",
+        ):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/accounting{path}",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name=f"/api/v1/g/[slug]/accounting{path}",
+            )
+        self.audit()
+
+    @task(1)
+    def accounting_sync(self) -> None:
+        """Syncs the books and the own claims for the app, in full, then by cursor (#706)."""
+        base = f"/api/v1/g/{self.slug}/accounting"
+        name = "/api/v1/g/[slug]/accounting"
+        self.books_cursor = sync_pages(
+            self.client, f"{base}/sync", f"{name}/sync", self.token, self.books_cursor
+        )
+        path = "/my-expenses/sync"
+        self.claims_cursor = sync_pages(
+            self.client, base + path, name + path, self.token, self.claims_cursor
+        )
+
+    @task(1)
+    def fee_runs(self) -> None:
+        """Opens the fee runs with the preview of a draft, and what members still owe (#720).
+
+        The preview is worked out from the card index each time; nothing is written.
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register"
+        self.page(f"/g/{self.slug}/register/fee-runs", name="/g/[slug]/register/fee-runs")
+        self.page(f"/g/{self.slug}/register/fee-charges", name="/g/[slug]/register/fee-charges")
+        self.client.get(
+            f"{base}/fee-charges", headers=headers, name="/api/v1/g/[slug]/register/fee-charges"
+        )
+        answer = self.client.get(
+            f"{base}/fee-runs", headers=headers, name="/api/v1/g/[slug]/register/fee-runs"
+        )
+        for run in answer.json()["items"][:2] if answer.ok else ():
+            self.page(
+                f"/g/{self.slug}/register/fee-runs/{run['id']}",
+                name=f"/g/[slug]/register/fee-runs/[run_id] ({run['status']})",
+            )
+
+    def audit(self) -> None:
+        """Opens the audits and the one that is going on (#704)."""
+        self.page(f"/g/{self.slug}/accounting/audit", name="/g/[slug]/accounting/audit")
+        answer = self.client.get(
+            f"/api/v1/g/{self.slug}/accounting/audits",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/accounting/audits",
+        )
+        for found in answer.json()["audits"][:1] if answer.ok else ():
+            path = f"/g/{self.slug}/accounting/audit/{found['id']}"
+            self.page(path, name="/g/[slug]/accounting/audit/[id]")
+            self.page(f"{path}/entries", name="/g/[slug]/accounting/audit/[id]/entries")
 
     @task(1)
     def upload_forscore(self) -> None:
@@ -859,6 +1010,26 @@ class Editor(WebUser):
             )
 
     @task(1)
+    def festival_money(self) -> None:
+        """Opens the cash registers (#698) and the drinks (#1005) of a project, reads both through
+        the API and sometimes draws the PDF of the drinks.
+        """
+        if not self.group_data.get("projects"):
+            return
+        path = f"/g/{self.slug}/organisation/projects/{random.choice(self.group_data['projects'])}"
+        name = "/g/[slug]/organisation/projects/[id]"
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for page, api in (("cash", "cash-registers"), ("drinks", "drinks")):
+            self.page(f"{path}/{page}", name=f"{name}/{page}")
+            self.client.get(f"/api/v1{path}/{api}", headers=headers, name=f"/api/v1{name}/{api}")
+        if random.random() < 0.1:
+            self.client.get(
+                f"/api/v1{path}/drinks/sheet",
+                headers=headers,
+                name=f"/api/v1{name}/drinks/sheet",
+            )
+
+    @task(1)
     def bring_list(self) -> None:
         """Opens the list to bring of a project, its print view and a category, reads the list
         through the API and adds an unsure pledge to a category and deletes it again (#544).
@@ -1098,12 +1269,12 @@ class AppClient(HttpUser):
     def overview_preferences(self) -> None:
         """Saves the own layout of the overview, as the app does in its edit mode (#672).
 
-        Hides the same tile and puts the areas in their usual order, so the call leaves the page
-        as it is for the next request; it measures the write and the rebuild of the page.
+        Hides the same tile every time, so the call leaves the page as it is for the next request;
+        it measures the write and the rebuild of the page.
         """
         self.client.put(
             f"/api/v1/g/{self.slug}/overview/preferences",
-            json={"areas": ["music", "inventory", "organisation"], "hidden": ["incomplete-scores"]},
+            json={"hidden": ["incomplete-scores"]},
             headers={"Authorization": f"Bearer {self.token}"},
             name="/api/v1/g/[slug]/overview/preferences",
         )
@@ -1141,8 +1312,8 @@ class AppClient(HttpUser):
         """Syncs the score archive, the first call in full, then with the cursor."""
         self.cursor = sync_pages(
             self.client,
-            f"/api/v1/g/{self.slug}/changes",
-            "/api/v1/g/[slug]/changes",
+            f"/api/v1/g/{self.slug}/sync",
+            "/api/v1/g/[slug]/sync",
             self.token,
             self.cursor,
         )
@@ -1157,8 +1328,8 @@ class AppClient(HttpUser):
         """Syncs the planning for the day of the event, in full first, then by cursor (#451)."""
         self.plan_cursor = sync_pages(
             self.client,
-            f"/api/v1/g/{self.slug}/organisation/changes",
-            "/api/v1/g/[slug]/organisation/changes",
+            f"/api/v1/g/{self.slug}/organisation/sync",
+            "/api/v1/g/[slug]/organisation/sync",
             self.token,
             self.plan_cursor,
         )
@@ -1244,7 +1415,7 @@ class AppClient(HttpUser):
         if response.status_code != 200 or not response.json():
             return
         self.api(
-            random.choice(response.json())["file_url"],
+            random.choice(response.json())["file_path"],
             "/api/v1/g/[slug]/organisation/documents/[id]/file",
             headers={"Range": "bytes=0-65535"},
         )
@@ -1392,7 +1563,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = people.json().get("people", []) if people.ok else []
+        rows = people.json().get("items", []) if people.ok else []
         if rows:
             self.client.get(
                 f"{base}/people/{rows[0]['id']}/honours",
@@ -1421,7 +1592,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = people.json().get("people", []) if people.ok else []
+        rows = people.json().get("items", []) if people.ok else []
         if rows:
             for part in ("qualifications", "teacher"):
                 self.client.get(
@@ -1459,7 +1630,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = response.json().get("people", []) if response.ok else []
+        rows = response.json().get("items", []) if response.ok else []
         if rows:
             self.client.get(
                 f"{base}/{rows[0]['id']}",
@@ -1492,7 +1663,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = people.json().get("people", []) if people.ok else []
+        rows = people.json().get("items", []) if people.ok else []
         if rows:
             self.client.get(
                 f"{base}/people/{rows[-1]['id']}",
@@ -1502,12 +1673,9 @@ class CommitteeMember(WebUser):
 
     @task(1)
     def register_person_sheet(self) -> None:
-        """Opens the master sheet of a person as a page and tries a bulk action as a dry run (#712).
+        """Opens the master sheet of a person as a page (#712).
 
         The page loads the four histories, the time line and (with the right to edit) the dialogs.
-        The bulk call uses ``dry_run`` so the load test never changes data; it needs
-        ``mitglieder.bearbeiten``, which the committee role may lack, so the refusal (404) of the
-        club's own route counts as the expected answer and not as a failure.
         """
         headers = {"Authorization": f"Bearer {self.token}"}
         base = f"/api/v1/g/{self.slug}/register"
@@ -1517,37 +1685,13 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = people.json().get("people", []) if people.ok else []
+        rows = people.json().get("items", []) if people.ok else []
         if not rows:
             return
         self.page(
             f"/g/{self.slug}/register/people/{rows[0]['id']}",
             name="/g/[slug]/register/people/[person_id]",
         )
-        values = self.client.get(
-            f"{base}/values",
-            params={"kind": "status"},
-            headers=headers,
-            name="/api/v1/g/[slug]/register/values",
-        )
-        statuses = [v for v in values.json() if not v["archived"]] if values.ok else []
-        if not statuses:
-            return
-        with self.client.post(
-            f"{base}/bulk-periods",
-            json={
-                "action": "assign",
-                "kind": "status",
-                "person_ids": [row["id"] for row in rows[:20]],
-                "value_id": statuses[0]["id"],
-                "dry_run": True,
-            },
-            headers=headers,
-            name="/api/v1/g/[slug]/register/bulk-periods",
-            catch_response=True,
-        ) as response:
-            if response.status_code in (200, 404):
-                response.success()
 
     @task(1)
     def register_own_and_changes(self) -> None:
@@ -1593,7 +1737,7 @@ class CommitteeMember(WebUser):
         if choice is not None:
             self.client.get(
                 f"{base}/people",
-                params={"field": choice["id"], "field_value": choice["choices"][0]},
+                params={"field_id": choice["id"], "field_value": choice["choices"][0]},
                 headers=headers,
                 name="/api/v1/g/[slug]/register/people",
             )
@@ -1603,7 +1747,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        shown = [p for p in people.json().get("people", []) if p["has_photo"]] if people.ok else []
+        shown = [p for p in people.json().get("items", []) if p["has_photo"]] if people.ok else []
         if shown:
             with self.client.get(
                 f"{base}/people/{shown[0]['id']}/photo",
@@ -1631,7 +1775,7 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/register/people",
         )
-        rows = page.json().get("people", []) if page.ok else []
+        rows = page.json().get("items", []) if page.ok else []
         if rows:
             self.client.get(
                 f"{base}/people/{rows[0]['id']}/relations",
@@ -1838,7 +1982,7 @@ class CommitteeMember(WebUser):
         )
         if meetings.status_code != 200:
             return
-        for each in reversed(meetings.json()):
+        for each in reversed(meetings.json()["items"]):
             with self.client.get(
                 f"{base}/meetings/{each['id']}/signatures",
                 headers=headers,
@@ -1869,9 +2013,9 @@ class CommitteeMember(WebUser):
         meetings = self.client.get(
             f"{base}/meetings", headers=headers, name="/api/v1/g/[slug]/committee/meetings"
         )
-        if meetings.status_code == 200 and meetings.json():
+        if meetings.status_code == 200 and meetings.json()["items"]:
             self.client.get(
-                f"{base}/meetings/{random.choice(meetings.json())['id']}/documents",
+                f"{base}/meetings/{random.choice(meetings.json()['items'])['id']}/documents",
                 headers=headers,
                 name="/api/v1/g/[slug]/committee/meetings/[id]/documents",
             )
@@ -1899,18 +2043,18 @@ class CommitteeMember(WebUser):
         listed = self.client.get(
             f"{base}/topics", headers=headers, name="/api/v1/g/[slug]/committee/topics"
         )
-        if listed.status_code == 200 and listed.json():
+        if listed.status_code == 200 and listed.json()["items"]:
             self.client.get(
-                f"{base}/topics/{random.choice(listed.json())['id']}",
+                f"{base}/topics/{random.choice(listed.json()['items'])['id']}",
                 headers=headers,
                 name="/api/v1/g/[slug]/committee/topics/[id]",
             )
         meetings = self.client.get(
             f"{base}/meetings", headers=headers, name="/api/v1/g/[slug]/committee/meetings"
         )
-        if meetings.status_code == 200 and meetings.json():
+        if meetings.status_code == 200 and meetings.json()["items"]:
             self.client.get(
-                f"{base}/meetings/{random.choice(meetings.json())['id']}/topic-suggestions",
+                f"{base}/meetings/{random.choice(meetings.json()['items'])['id']}/topic-suggestions",
                 headers=headers,
                 name="/api/v1/g/[slug]/committee/meetings/[id]/topic-suggestions",
             )
@@ -1972,7 +2116,7 @@ class CommitteeMember(WebUser):
         self.client.get(f"{base}?q={term[:-2]}{term[-1:]}", headers=headers, name=name + "?typo")
         year = datetime.date.today().year - random.randint(0, 9)
         self.client.get(
-            f"{base}?q={term}&year={year}&limit=10&offset=10", headers=headers, name=name + "?year"
+            f"{base}?q={term}&year={year}&per_page=10&page=2", headers=headers, name=name + "?year"
         )
 
     @task(3)
@@ -2022,9 +2166,9 @@ class CommitteeMember(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/committee/meetings",
         )
-        if listed.status_code != 200 or not listed.json():
+        if listed.status_code != 200 or not listed.json()["items"]:
             return
-        meeting_id = random.choice(listed.json())["id"]
+        meeting_id = random.choice(listed.json()["items"])["id"]
         self.client.get(
             f"/api/v1/g/{self.slug}/committee/meetings/{meeting_id}",
             headers=headers,
@@ -2053,13 +2197,13 @@ class CommitteeMember(WebUser):
         :return: Its id, or none when no meeting runs.
         """
         listed = self.client.get(
-            f"/api/v1/g/{self.slug}/committee/meetings",
+            f"/api/v1/g/{self.slug}/committee/meetings?status=running",
             headers={"Authorization": f"Bearer {self.token}"},
-            name="/api/v1/g/[slug]/committee/meetings",
+            name="/api/v1/g/[slug]/committee/meetings?status",
         )
         if listed.status_code != 200:
             return None
-        running = [entry["id"] for entry in listed.json() if entry["status"] == "running"]
+        running = [entry["id"] for entry in listed.json()["items"]]
         return running[0] if running else None
 
     @task(2)
@@ -2364,20 +2508,20 @@ class InventoryKeeper(WebUser):
         by_kind: dict[str, list[str]] = {}
         for item in response.json()["items"]:
             if item["membership_id"]:
-                by_kind.setdefault("members", []).append(f"members/{item['membership_id']}")
+                by_kind.setdefault("members", []).append(item["membership_id"])
             else:
-                by_kind.setdefault("loans", []).append(f"loans/{item['anchor_loan_id']}")
+                by_kind.setdefault("loans", []).append(item["anchor_loan_id"])
         # Members and recipients without an account alike, so both routes get load
         kind = random.choice(sorted(by_kind))
-        path = random.choice(by_kind[kind])
+        person = random.choice(by_kind[kind])
         self.client.get(
-            f"/api/v1/g/{self.slug}/loans/people/{path}",
+            f"/api/v1/g/{self.slug}/loans/people/{kind}/{person}",
             headers=headers,
             name=f"/api/v1/g/[slug]/loans/people/{kind}/[id]",
         )
         if random.random() < 0.5:
             self.client.get(
-                f"/api/v1/g/{self.slug}/loans/people/{path}/statement",
+                f"/api/v1/g/{self.slug}/loans/people/{kind}/{person}/statement",
                 headers=headers,
                 name=f"/api/v1/g/[slug]/loans/people/{kind}/[id]/statement",
             )
@@ -2483,8 +2627,8 @@ class InventoryKeeper(WebUser):
         """Syncs the inventory for scanning without a network."""
         self.cursor = sync_pages(
             self.client,
-            f"/api/v1/g/{self.slug}/inventory/changes",
-            "/api/v1/g/[slug]/inventory/changes",
+            f"/api/v1/g/{self.slug}/inventory/sync",
+            "/api/v1/g/[slug]/inventory/sync",
             self.token,
             self.cursor,
         )

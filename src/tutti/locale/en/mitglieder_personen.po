@@ -61,9 +61,6 @@ msgstr "Sharing"
 msgid "geschäftlich"
 msgstr "business"
 
-msgid "Das Datum ist ungültig."
-msgstr "The date is not valid."
-
 msgid "Diese Personen haben denselben Namen und dasselbe Geburtsdatum:"
 msgstr "These people have the same name and birth date:"
 
@@ -138,9 +135,6 @@ msgstr "The remark is too long (at most %(max)d characters)."
 
 msgid "Der Rang muss zwischen 1 und %(max)d liegen."
 msgstr "The rank must be between 1 and %(max)d."
-
-msgid "Es fehlt das Startdatum."
-msgstr "The start date is missing."
 
 msgid "Überschneidet sich mit einem Zeitraum desselben Werts (%(span)s)."
 msgstr "Overlaps a period of the same value (%(span)s)."
@@ -336,6 +330,15 @@ msgstr "Access"
 msgid "%(name)s wird von dieser Person getrennt. Mitgliedschaften, die die Mitgliederverwaltung angelegt hat, enden, von Hand angelegte bleiben. Die Daten der Person bleiben erhalten."
 msgstr "%(name)s is separated from this person. Memberships made by the member records end, ones made by hand stay. The person's data is kept."
 
+msgid "Die Verknüpfung war falsch"
+msgstr "The link was wrong"
+
+msgid "Dann zählen Ausleihen und Helferkarten dieses Kontos nicht zu dieser Person. Sie stehen nicht in ihrer Auskunft und bleiben, wenn ihre Daten gelöscht werden. Endet dabei eine Mitgliedschaft, gehören deren Ausleihen und Helferkarten zu niemandem mehr, auch wenn du das Konto danach mit der richtigen Person verbindest."
+msgstr "Then loans and helper cards of this login do not count as this person's. They are not in the person's information file and stay when the person's data is erased. When a membership ends with it, its loans and helper cards belong to nobody any more, even if you link the login to the right person afterwards."
+
+msgid "Wer noch in keiner Gruppe eures Vereins ist, erscheint hier nicht. Erzeuge für diese Person einen Zugangslink."
+msgstr "Somebody who is in no group of your club yet does not appear here. Create an access link for this person."
+
 msgid "Es wird nie automatisch verbunden, auch nicht bei gleichem Namen. Du wählst das Konto selbst. Die Liste zeigt angemeldete Benutzer, die noch keiner Person zugeordnet sind."
 msgstr "Nothing is ever linked automatically, not even for the same name. You pick the login yourself. The list shows signed-in users who do not belong to a person yet."
 
@@ -383,3 +386,51 @@ msgstr "Yes, that is me"
 
 msgid "Zur Mitgliederliste"
 msgstr "To the member list"
+
+msgid "„%(name)s“ läuft über das Ende des Austritts hinaus weiter. Beende den Eintrag zuerst am %(end)s und trage ihn ab %(again)s neu ein."
+msgstr "\"%(name)s\" runs on beyond the end of the leaving. End the entry on %(end)s first and add it again from %(again)s."
+
+msgid "„%(name)s“ beginnt am selben Tag. Prüfe das Datum oder lösche diesen Eintrag zuerst."
+msgstr "\"%(name)s\" begins on the same day. Check the date or delete that entry first."
+
+msgid "Ab %(day)s ist die Person wieder eingetragen („%(name)s“). Prüfe das Datum. Einen früheren Austritt trägst du über „Hinzufügen“ mit „Bis“ %(end)s ein."
+msgstr "The person is entered again from %(day)s (\"%(name)s\"). Check the date. Enter an earlier leaving with \"Add\" and \"To\" %(end)s."
+
+msgid "Ist danach wieder eingetragen, bitte einzeln mit „Bis“ erfassen."
+msgstr "Is entered again after it, please enter it one by one with \"To\"."
+
+msgid "„%(name)s“ läuft noch. Trage ein, seit wann die Person nicht mehr dabei ist, oder beende den Eintrag zuerst."
+msgstr "“%(name)s” is still running. Enter since when the person has left, or end that entry first."
+
+msgid "Beginn unbekannt"
+msgstr "start unknown"
+
+msgid "(ohne Zeiten mit unbekanntem Beginn)"
+msgstr "(without times whose start is unknown)"
+
+msgid "Leer, wenn der Tag unbekannt ist."
+msgstr "Empty when the day is unknown."
+
+msgid "Mindestens ein Status hat keinen Beginn. Diese Zeit fehlt in den Jahren."
+msgstr "At least one status has no start. That time is missing from the years."
+
+msgid "„%(key)s“ lässt sich hier nicht löschen."
+msgstr "\"%(key)s\" cannot be deleted here."
+
+msgid "Wer den Verein verlassen hat, bekommt den Status „Ausgetreten“."
+msgstr "Someone who has left the club gets the status “Ausgetreten”."
+
+msgid "Löschen geht noch nicht."
+msgstr "Deleting is not possible yet."
+
+msgid "„%(name)s“ hat noch etwas ausgeliehen."
+msgstr "\"%(name)s\" still has something on loan."
+
+msgid "Tutti sieht nach, was andere Module über die Person gespeichert haben …"
+msgstr "Tutti is looking up what other modules have stored about the person …"
+
+msgid "In anderen Modulen"
+msgstr "In other modules"
+
+msgid "Andere Module haben nichts über die Person gespeichert, das mitgelöscht wird."
+msgstr "Other modules have stored nothing about the person that is deleted along."

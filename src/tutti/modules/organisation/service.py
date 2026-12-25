@@ -14,28 +14,37 @@ the plan.
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
+from itertools import repeat
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy.orm import Session, joinedload
 
+from tutti.access import refuse_assistant_call
+from tutti.change_seq import lock_groups
 from tutti.clock import today
+from tutti.date_limits import check_days, day_problem
 from tutti.filestore import FileStore
 from tutti.history.service import record_event
-from tutti.i18n import _, _l
+from tutti.i18n import _, _l, format_day
+from tutti.input_limits import check_count
 from tutti.models import (
+    CashRegisterStatus,
     Group,
     Membership,
     ObjectEvent,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningDependency,
+    PlanningDrinkDelivery,
     PlanningMilestone,
     PlanningPackage,
     PlanningProject,
+    PlanningRequest,
     PlanningTask,
     ProjectKind,
     ProjectStatus,
@@ -53,6 +62,8 @@ TASK_KIND = "organisation.task"
 MAX_NAME = 200
 # Longest description
 MAX_DESCRIPTION = 20_000
+# Most tasks and milestones one entry waits for
+MAX_WAITS = 100
 # Times of day are on a quarter of an hour (decision of 05.12.2026)
 QUARTER_HOUR = 15
 
@@ -369,6 +380,42 @@ def resolve_person(
     return None, _text(person.name, field, _("Der Name"))
 
 
+def members_with_user(
+    db: Session, group: Group, membership_ids: Iterable[uuid.UUID | None]
+) -> list[Membership]:
+    """Loads members together with their users in one query.
+
+    As long as the caller holds the result, ``resolve_person`` finds them in the session instead
+    of reading each member and user again.
+
+    :param db: Database session.
+    :param group: Group of the plan.
+    :param membership_ids: Memberships, ``None`` is left out.
+    :return: The members; those the group does not have are missing.
+    """
+    wanted = {each for each in membership_ids if each is not None}
+    return list(
+        db.scalars(
+            select(Membership)
+            .where(Membership.group_id == group.id, Membership.id.in_(wanted))
+            .options(joinedload(Membership.user))
+        )
+    )
+
+
+def with_roles[Values](
+    entries: Sequence[Values], roles: Sequence[str | None] | None
+) -> Iterator[tuple[Values, str | None]]:
+    """Pairs entries with their functions.
+
+    :param entries: Entered values.
+    :param roles: One function per entry, or ``None`` when no entry has one.
+    :return: Each entry with its function.
+    :raises ValueError: when the lists are not of one length.
+    """
+    return zip(entries, roles if roles is not None else repeat(None, len(entries)), strict=True)
+
+
 def _snapshot(target: Any, fields: Iterable[str]) -> dict[str, Any]:
     """Reads the values of some columns for the comparison before and after a change.
 
@@ -600,11 +647,12 @@ def project_rows(
             (project.event_starts_on or project.starts_on) is None,
             project.event_starts_on or project.starts_on or date.min,
             project.name.lower(),
+            project.id,
         ),
     )
     closed = sorted(
         (project for project in found if project.status in CLOSED_STATUSES),
-        key=lambda project: (project.closed_on or date.min, project.name.lower()),
+        key=lambda project: (project.closed_on or date.min, project.name.lower(), project.id),
         reverse=True,
     )
     ordered = current + closed
@@ -628,6 +676,14 @@ def _apply_project(
     :param values: Entered values.
     :raises PlanningError: when a value breaks a rule.
     """
+    check_days(
+        PlanningError,
+        project,
+        starts_on=values.starts_on,
+        ends_on=values.ends_on,
+        event_starts_on=values.event_starts_on,
+        event_ends_on=values.event_ends_on,
+    )
     _check_period(values.starts_on, values.ends_on, "ends_on", _("Das Ende der Planung"))
     _check_period(
         values.event_starts_on,
@@ -675,6 +731,7 @@ def _set_status(project: PlanningProject, status: ProjectStatus, closed_on: date
         return
     if closed_on is not None and closed_on > today():
         raise PlanningError(_("Das Datum darf nicht in der Zukunft liegen."), "closed_on")
+    check_days(PlanningError, project, closed_on=closed_on)
     project.status = status
     project.closed_on = closed_on or project.closed_on or today()
 
@@ -777,8 +834,15 @@ def set_project_status(
     return project
 
 
-def delete_project(db: Session, project: PlanningProject, store: FileStore) -> None:
-    """Deletes a project with everything in it and the history of the project and its tasks.
+def delete_project(
+    db: Session,
+    project: PlanningProject,
+    store: FileStore,
+    *,
+    with_cash: bool = False,
+    assistant: bool = False,
+) -> None:
+    """Deletes a project with everything in it and its history, with that of tasks and requests.
 
     The history goes as well: it names free-text helpers, who should not outlive the plan.
     Documents (#449) are removed through the session first, so the storage quota gets their
@@ -788,8 +852,60 @@ def delete_project(db: Session, project: PlanningProject, store: FileStore) -> N
     :param db: Database session, the caller commits.
     :param project: The project, loaded with ``project_in_group``.
     :param store: The file store holding the documents (``file_store(settings)``).
+    :param with_cash: Whether who asks may delete cash registers and deliveries of drinks
+        (``organisation.kasse``, #698, #1005).
+    :param assistant: Whether an AI assistant asks (``ctx.assistant``).
+    :raises PermissionError: When the project has some and they may not.
+    :raises HTTPException: 403 for an assistant when a register is closed: what two people
+        confirmed would be gone, which is more than opening it again (#1078, #1124).
     """
+    # Here, because ``cash.py`` uses the checks of this file
+    from tutti.modules.organisation.cash import CASH_KIND, forget_project_registers
+    from tutti.modules.organisation.drink_figures import DRINKS_KIND
+    from tutti.modules.organisation.helpers import REQUEST_KIND
+
+    # The group before the project, the order of every upload and of the cash registers (#698)
+    db.execute(select(Group.id).where(Group.id == project.group_id).with_for_update(key_share=True))
+    # Asked after the lock, under which registers are added
+    if not with_cash and db.scalar(
+        select(
+            or_(
+                exists().where(PlanningCashRegister.project_id == project.id),
+                # Articles alone may have come with a copy or template, unseen by who made it
+                exists().where(PlanningDrinkDelivery.project_id == project.id),
+            )
+        )
+    ):
+        raise PermissionError(
+            _(
+                "Zu diesem Projekt gehören Kassen oder Getränkelieferungen. Löschen darf es nur, "
+                "wer auch Kassen von Veranstaltungen einrichten darf."
+            )
+        )
+    # Likewise after the lock, so a register closed at the same moment counts
+    if assistant and db.scalar(
+        select(
+            exists().where(
+                PlanningCashRegister.project_id == project.id,
+                PlanningCashRegister.status == CashRegisterStatus.CLOSED,
+            )
+        )
+    ):
+        refuse_assistant_call(
+            assistant, _("Das Löschen eines Projekts mit einer abgeschlossenen Kasse")
+        )
+    # Before the registers, whose deletion would take their files along unseen by the quota
     forget_project_documents(db, store, [project.id])
+    register_ids = forget_project_registers(db, project.id)
+    # Registers deleted before still have history as well
+    register_ids += db.scalars(
+        select(ObjectEvent.object_id).where(
+            ObjectEvent.group_id == project.group_id,
+            ObjectEvent.kind == CASH_KIND,
+            ObjectEvent.event == "deleted",
+            ObjectEvent.data["project"].astext == str(project.id),
+        )
+    )
     task_ids = list(
         db.scalars(select(PlanningTask.id).where(PlanningTask.project_id == project.id))
     )
@@ -802,11 +918,28 @@ def delete_project(db: Session, project: PlanningProject, store: FileStore) -> N
             ObjectEvent.data["project"].astext == str(project.id),
         )
     )
+    # Likewise the answers of helpers, also of requests taken off the list before (#1056)
+    request_ids = list(
+        db.scalars(select(PlanningRequest.id).where(PlanningRequest.project_id == project.id))
+    )
+    request_ids += db.scalars(
+        select(ObjectEvent.object_id).where(
+            ObjectEvent.group_id == project.group_id,
+            ObjectEvent.kind == REQUEST_KIND,
+            ObjectEvent.event == "deleted",
+            ObjectEvent.data["project"].astext == str(project.id),
+        )
+    )
     db.execute(
         delete(ObjectEvent).where(
             ObjectEvent.group_id == project.group_id,
-            ((ObjectEvent.kind == PROJECT_KIND) & (ObjectEvent.object_id == project.id))
-            | ((ObjectEvent.kind == TASK_KIND) & ObjectEvent.object_id.in_(task_ids)),
+            (
+                ObjectEvent.kind.in_((PROJECT_KIND, DRINKS_KIND))
+                & (ObjectEvent.object_id == project.id)
+            )
+            | ((ObjectEvent.kind == TASK_KIND) & ObjectEvent.object_id.in_(task_ids))
+            | ((ObjectEvent.kind == CASH_KIND) & ObjectEvent.object_id.in_(register_ids))
+            | ((ObjectEvent.kind == REQUEST_KIND) & ObjectEvent.object_id.in_(request_ids)),
         )
     )
     db.delete(project)
@@ -877,6 +1010,7 @@ def _apply_package(
     :param values: Entered values.
     :raises PlanningError: when a value breaks a rule.
     """
+    check_days(PlanningError, package, starts_on=values.starts_on, ends_on=values.ends_on)
     _check_period(values.starts_on, values.ends_on, "ends_on", _("Das Ende"))
     package.name = _required(values.name, "name", _("Der Name"))
     package.description = _text(
@@ -901,17 +1035,41 @@ def create_package(
     :return: The new package, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    existing = packages(db, project)
-    package = PlanningPackage(
-        id=uuid.uuid4(),
-        group_id=group.id,
-        project_id=project.id,
-        position=max((each.position for each in existing), default=-1) + 1,
-    )
-    _apply_package(db, group, package, values)
-    db.add(package)
+    return create_packages(db, group, project, [values])[0]
+
+
+def create_packages(
+    db: Session,
+    group: Group,
+    project: PlanningProject,
+    entries: Sequence[PackageValues],
+    roles: Sequence[str | None] | None = None,
+) -> list[PlanningPackage]:
+    """Adds work packages at the end of a project, all in one write.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the request.
+    :param project: The project, loaded with ``project_in_group``.
+    :param entries: Entered values of each package, in their order.
+    :param roles: Function of each package, one per entry, for a plan with functions (#448).
+    :return: The new packages, flushed.
+    :raises PlanningError: when a value breaks a rule.
+    """
+    first = max((each.position for each in packages(db, project)), default=-1) + 1
+    created = []
+    for number, (values, role) in enumerate(with_roles(entries, roles)):
+        package = PlanningPackage(
+            id=uuid.uuid4(),
+            group_id=group.id,
+            project_id=project.id,
+            position=first + number,
+            assignee_role=role,
+        )
+        _apply_package(db, group, package, values)
+        created.append(package)
+    db.add_all(created)
     db.flush()
-    return package
+    return created
 
 
 def update_package(
@@ -1044,6 +1202,7 @@ def _apply_task(
     :param values: Entered values.
     :raises PlanningError: when a value breaks a rule.
     """
+    check_days(PlanningError, task, starts_on=values.starts_on, due_on=values.due_on)
     start_time = check_time(values.start_time, "start_time")
     due_time = check_time(values.due_time, "due_time")
     if start_time is not None and values.starts_on is None:
@@ -1102,27 +1261,53 @@ def create_task(
     :return: The new task, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    task = PlanningTask(
-        id=uuid.uuid4(),
-        group_id=group.id,
-        project_id=project.id,
-        position=_next_task_position(db, project),
-        status=TaskStatus.OPEN,
-    )
-    _apply_task(db, group, project, task, values)
-    db.add(task)
+    return create_tasks(db, group, project, [values])[0]
+
+
+def create_tasks(
+    db: Session,
+    group: Group,
+    project: PlanningProject,
+    entries: Sequence[TaskValues],
+    roles: Sequence[str | None] | None = None,
+) -> list[PlanningTask]:
+    """Adds open tasks to a project, all in one write, and records each in the history.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the request.
+    :param project: The project, loaded with ``project_in_group``.
+    :param entries: Entered values of each task, in their order.
+    :param roles: Function of each task, one per entry, for a plan with functions (#448).
+    :return: The new tasks, flushed.
+    :raises PlanningError: when a value breaks a rule.
+    """
+    first = _next_task_position(db, project)
+    created = []
+    for number, (values, role) in enumerate(with_roles(entries, roles)):
+        task = PlanningTask(
+            id=uuid.uuid4(),
+            group_id=group.id,
+            project_id=project.id,
+            position=first + number,
+            status=TaskStatus.OPEN,
+            assignee_role=role,
+        )
+        _apply_task(db, group, project, task, values)
+        created.append((task, values.depends_on))
+    db.add_all(task for task, _refs in created)
     db.flush()
-    if values.depends_on is not None:
-        set_dependencies(db, task, values.depends_on)
-    record_event(
-        db,
-        group_id=group.id,
-        kind=TASK_KIND,
-        object_id=task.id,
-        event="created",
-        data=_task_fields(task),
-    )
-    return task
+    for task, refs in created:
+        if refs is not None:
+            set_dependencies(db, task, refs)
+        record_event(
+            db,
+            group_id=group.id,
+            kind=TASK_KIND,
+            object_id=task.id,
+            event="created",
+            data=_task_fields(task),
+        )
+    return [task for task, _refs in created]
 
 
 def update_task(db: Session, group: Group, task: PlanningTask, values: TaskValues) -> PlanningTask:
@@ -1376,6 +1561,7 @@ def _apply_milestone(
     """
     if values.due_on is None:
         raise PlanningError(_("Der Tag fehlt."), "due_on")
+    check_days(PlanningError, milestone, due_on=values.due_on)
     milestone.name = _required(values.name, "name", _("Der Name"))
     milestone.due_on = values.due_on
     milestone.due_time = check_time(values.due_time, "due_time")
@@ -1394,13 +1580,32 @@ def create_milestone(
     :return: The new milestone, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    milestone = PlanningMilestone(id=uuid.uuid4(), group_id=group.id, project_id=project.id)
-    _apply_milestone(db, project, milestone, values)
-    db.add(milestone)
+    return create_milestones(db, group, project, [values])[0]
+
+
+def create_milestones(
+    db: Session, group: Group, project: PlanningProject, entries: Iterable[MilestoneValues]
+) -> list[PlanningMilestone]:
+    """Adds milestones to a project, all in one write, each with what it waits for.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the request.
+    :param project: The project, loaded with ``project_in_group``.
+    :param entries: Entered values of each milestone.
+    :return: The new milestones, flushed.
+    :raises PlanningError: when a value breaks a rule.
+    """
+    created = []
+    for values in entries:
+        milestone = PlanningMilestone(id=uuid.uuid4(), group_id=group.id, project_id=project.id)
+        _apply_milestone(db, project, milestone, values)
+        created.append((milestone, values.depends_on))
+    db.add_all(milestone for milestone, _refs in created)
     db.flush()
-    if values.depends_on is not None:
-        set_dependencies(db, milestone, values.depends_on)
-    return milestone
+    for milestone, refs in created:
+        if refs is not None:
+            set_dependencies(db, milestone, refs)
+    return [milestone for milestone, _refs in created]
 
 
 def update_milestone(
@@ -1431,12 +1636,13 @@ def set_milestone_reached(
     :param milestone: The milestone, loaded with ``milestone_in_group``.
     :param reached_on: Day it was reached, ``None`` for not reached.
     :return: The milestone, flushed.
-    :raises PlanningError: for a day in the future (field ``reached_on``).
+    :raises PlanningError: for a day in the future or long ago (field ``reached_on``).
     """
     if reached_on is not None and reached_on > today():
         raise PlanningError(
             _("Ein Meilenstein kann nicht in der Zukunft erreicht werden."), "reached_on"
         )
+    check_days(PlanningError, milestone, reached_on=reached_on)
     milestone.reached_on = reached_on
     db.flush()
     return milestone
@@ -1573,6 +1779,36 @@ def name_of(item: PlanningTask | PlanningMilestone) -> str:
     return item.title if isinstance(item, PlanningTask) else item.name
 
 
+def add_days(day: date, days: int, field_name: str = "anchor") -> date:
+    """Moves a day by a number of days.
+
+    A day that is fine must not move out of what a date field takes (#1183). One that was stored
+    with a typing error in the year before that rule moves along, so it does not hold up the whole
+    project, until no calendar has the day any more.
+
+    :param day: The day.
+    :param days: Days to move by, negative moves earlier.
+    :param field_name: Field for the message.
+    :return: The moved day.
+    :raises PlanningError: when no calendar has the day any more, or a day that was fine would get
+        a year that cannot be meant.
+    """
+    try:
+        moved = day + timedelta(days=days)
+    except OverflowError:
+        raise PlanningError(
+            _(
+                "Der Termin am {day} lässt sich nicht so weit verschieben. Bitte zuerst das Jahr "
+                "prüfen."
+            ).format(day=format_day(day)),
+            field_name,
+        ) from None
+    problem = day_problem(moved) if day_problem(day) is None else None
+    if problem is not None:
+        raise PlanningError(problem, field_name)
+    return moved
+
+
 def set_dependencies(
     db: Session, item: PlanningTask | PlanningMilestone, refs: Iterable[DependencyRef]
 ) -> list[PlanningDependency]:
@@ -1588,8 +1824,11 @@ def set_dependencies(
     :param refs: Everything it should wait for; repeated entries count once.
     :return: Its dependencies afterwards, oldest first.
     :raises PlanningError: in the field ``depends_on`` for an entry of another project, the item
-        itself or a cycle.
+        itself, a cycle or too many entries.
     """
+    # Before anything is read: of two people saving opposite entries at the same moment, the
+    # second one has to see what the first one stored
+    lock_groups(db, [item.group_id])
     wanted: dict[Node, PlanningTask | PlanningMilestone] = {}
     for ref in refs:
         found = _load_predecessor(db, item, ref)
@@ -1602,6 +1841,7 @@ def set_dependencies(
             stored.append(dependency)
         else:
             edges.setdefault(successor_of(dependency), set()).add(predecessor_of(dependency))
+    check_count("depends_on", len(wanted), MAX_WAITS, stored=len(stored), refuse=PlanningError)
     for node, found in wanted.items():
         if _reaches(edges, node, me):
             raise PlanningError(
@@ -1617,12 +1857,29 @@ def set_dependencies(
             del wanted[predecessor_of(dependency)]
         else:
             db.delete(dependency)
+    return kept + add_dependencies(db, [(item, found) for found in wanted.values()])
+
+
+def add_dependencies(
+    db: Session,
+    pairs: Iterable[tuple[PlanningTask | PlanningMilestone, PlanningTask | PlanningMilestone]],
+) -> list[PlanningDependency]:
+    """Lets things wait for others, without any check and all in one write.
+
+    For pairs known to be of one project, new and free of circles: a template is checked as a
+    whole (``blueprint.check_blueprint``), those of a copied project were checked by
+    ``set_dependencies`` when they were made.
+
+    :param db: Database session, the caller commits.
+    :param pairs: What waits and what it waits for, both flushed, in the order to show.
+    :return: The new dependencies, flushed.
+    """
     # ``created_at`` carries the order the user chose. The clock may return the same microsecond
     # for rows of one flush, and the tie would then fall to the random id, so each new row gets
     # its own, strictly rising stamp.
     first_stamp = utc_now()
-    for position, found in enumerate(wanted.values()):
-        dependency = PlanningDependency(
+    created = [
+        PlanningDependency(
             id=uuid.uuid4(),
             created_at=first_stamp + timedelta(microseconds=position),
             group_id=item.group_id,
@@ -1631,10 +1888,11 @@ def set_dependencies(
             predecessor_task_id=found.id if isinstance(found, PlanningTask) else None,
             predecessor_milestone_id=found.id if isinstance(found, PlanningMilestone) else None,
         )
-        db.add(dependency)
-        kept.append(dependency)
+        for position, (item, found) in enumerate(pairs)
+    ]
+    db.add_all(created)
     db.flush()
-    return kept
+    return created
 
 
 def add_dependency(

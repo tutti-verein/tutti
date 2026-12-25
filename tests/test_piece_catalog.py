@@ -10,7 +10,7 @@ from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
-from tutti.models import Account, Piece, Role, ScoreSet, Setlist
+from tutti.models import Account, ImportJob, Piece, Role, ScoreSet, Setlist
 from tutti.modules.importer.suggestions import Suggestion, find_in_catalog
 from tutti.modules.noten.catalog.service import delete_score_set, suggest_pieces
 
@@ -175,7 +175,7 @@ def test_group_changes_do_not_reach_another_account(
 def test_api_uses_the_same_rules(
     client: TestClient, settings: Settings, db_session: Session, two_accounts
 ) -> None:
-    from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+    from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 
     group_a, group_b = two_accounts
     foreign = make_score_set(db_session, group_a, "Geheimes Stück").piece
@@ -192,10 +192,11 @@ def test_api_uses_the_same_rules(
     allowed = client.post(
         "/api/v1/g/beta/scores", headers=headers, json={"piece_id": str(reference.id)}
     )
+    url = f"/api/v1/g/beta/scores/{allowed.json()['id']}"
     changed = client.put(
-        f"/api/v1/g/beta/scores/{allowed.json()['id']}",
+        url,
         headers=headers,
-        json={"title": "Andere Fassung", "status": "complete"},
+        json={"title": "Andere Fassung", "status": "complete", **seen(client, url, headers)},
     )
 
     assert suggested == [] and blocked.status_code == 404 and allowed.status_code == 201
@@ -391,8 +392,6 @@ def test_groups_of_one_account_changing_a_shared_piece_affect_each_other(
 def test_reference_piece_with_an_import_suggestion_can_be_deleted(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    from tutti.models import ImportJob
-
     group = make_group(db_session)
     reference = reference_piece(db_session)
     job = ImportJob(
@@ -531,3 +530,28 @@ def test_moving_a_group_clears_suggestions_of_other_groups_before_deleting_the_p
 
     assert db_session.get(Piece, old_piece_id) is None
     assert sibling_job.suggested_piece_id is None
+
+
+def test_deleting_a_score_set_drops_the_suggestion_of_an_import(
+    db_session: Session, two_accounts
+) -> None:
+    """The scan that is to replace the old score set suggests its piece (#1084)."""
+    group, _ = two_accounts
+    score_set = make_score_set(db_session, group, "Eigenes")
+    job = ImportJob(
+        group_id=group.id,
+        filename="a.pdf",
+        stored_name="a.pdf",
+        sha256="0" * 64,
+        size_bytes=1,
+        page_count=1,
+        suggested_piece_id=score_set.piece_id,
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    delete_score_set(db_session, score_set)
+    db_session.commit()
+    db_session.refresh(job)
+
+    assert job.suggested_piece_id is None

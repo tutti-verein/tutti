@@ -10,6 +10,9 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response
 
+from tutti.api.answers import UPLOADED, file_answer
+from tutti.api.errors import refusal, refused_field
+from tutti.api.paging import Paging
 from tutti.db import DbSession
 from tutti.history.service import add_correction, events_page, history_kind_for
 from tutti.history.views import (
@@ -27,6 +30,7 @@ from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.receipt import (
     PurchaseError,
     ReceiptMissingError,
+    ScoreSetGoneError,
     receipt_response,
     remove_receipt,
     replace_receipt,
@@ -45,21 +49,29 @@ def list_score_set_events(
     ctx: ApiWriteAccess,
     score_set: GroupScoreSet,
     db: DbSession,
+    paging: Paging,
     event: Annotated[str | None, Query(max_length=32, description="Only this event")] = None,
-    page: Annotated[int, Query(ge=1, le=10000)] = 1,
 ) -> EventPageOut:
-    """Returns the history of a score set, newest first, 25 events per page.
+    """Returns the history of a score set, newest first.
 
     :param ctx: Group context with ``noten.schreiben``.
     :param score_set: Score set from the path, already checked against the group.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param event: Only this event.
-    :param page: Page from 1; beyond the last the last is returned.
     :return: The page.
     """
     kind = history_kind_for(ctx, SCORE_SET_KIND)
-    page_data = events_page(db, ctx.group.id, kind.key, score_set.id, event=event, page=page)
-    return event_page_out(page_data, kind, may_see_recipients(ctx, kind))
+    page_data = events_page(
+        db,
+        ctx.group.id,
+        kind.key,
+        score_set.id,
+        event=event,
+        page=paging.page,
+        page_size=paging.per_page,
+    )
+    return event_page_out(page_data, paging, kind, may_see_recipients(ctx, kind))
 
 
 @router.post("/events", status_code=status.HTTP_201_CREATED)
@@ -78,7 +90,7 @@ def add_score_set_correction(
     kind = history_kind_for(ctx, SCORE_SET_KIND, write=True)
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
+        raise refused_field("note", _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, score_set.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))
@@ -116,14 +128,16 @@ def upload_receipt(
     except QuotaExceededError as error:
         raise api_error(error) from error
     except PurchaseError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
+    except ScoreSetGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     purchase = purchase_of(score_set, ctx)
     # The route needs noten.schreiben, so the purchase data are always filled
     assert purchase is not None
     return purchase
 
 
-@router.get("/receipt", response_class=Response)
+@router.get("/receipt", response_class=Response, responses=file_answer(UPLOADED, ranges=True))
 def download_receipt(request: Request, ctx: ApiWriteAccess, score_set: GroupScoreSet) -> Response:
     """Sends the receipt of a score set with its media type.
 

@@ -14,7 +14,7 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
-from tutti.i18n import _, _l
+from tutti.i18n import _, _l, format_day
 from tutti.models import Setlist
 from tutti.references.kinds import ReferenceKind, ReferenceTarget
 
@@ -28,7 +28,7 @@ def target_of(setlist: Setlist) -> ReferenceTarget:
     # The type of an event as the group named it (#853); a folder is shown as repertoire
     facts = [str(_("Repertoire")) if setlist.type is None else setlist.type.name]
     if setlist.event_date is not None:
-        facts.append(setlist.event_date.strftime("%d.%m.%Y"))
+        facts.append(format_day(setlist.event_date))
     if setlist.location:
         facts.append(setlist.location)
     return ReferenceTarget(

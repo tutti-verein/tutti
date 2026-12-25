@@ -10,12 +10,13 @@ description, the permissions and an empty start page; tables get the prefix
 imported when the app asks for them.
 """
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
+from sqlalchemy.orm import Session, sessionmaker
 
+from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.i18n import _l
 from tutti.modules import ModuleSpec, NavEntry, OverviewArea, OverviewTile
@@ -28,6 +29,9 @@ from tutti.modules.ausschuss.access import (
     TEMPLATES,
     WRITE,
 )
+from tutti.modules.ausschuss.calendar import CALENDAR_KINDS, calendar_entries
+from tutti.modules.ausschuss.disclosure import disclosure
+from tutti.modules.ausschuss.erasure import ERASURE
 from tutti.modules.ausschuss.export_restrict import restrict_committee
 from tutti.modules.ausschuss.history import HISTORY_KINDS
 from tutti.modules.ausschuss.personal import MINE_PATH, PERSONAL_TASKS, personal_tiles
@@ -192,23 +196,19 @@ def _load_api_routers() -> list[APIRouter]:
     ]
 
 
-def _start_workers(app: FastAPI) -> Callable[[], None] | None:
-    """Starts the thread that sends the reminders to the responsibles of topics (#842).
+def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[BackgroundWorker]:
+    """Names the thread that sends the reminders to the responsibles of topics (#842).
 
-    It follows ``IMPORT_WORKER`` like the other background jobs: with several instances it runs in
-    the worker process (``python -m tutti.worker``) instead. Several threads at once are safe, the
-    record of sent reminders keeps each person to one mail per meeting.
+    Several of them at once are safe, the record of sent reminders keeps each person to one mail
+    per meeting.
 
-    :param app: The app, its state holds the settings and the session factory.
-    :return: Function that stops the thread, ``None`` when ``IMPORT_WORKER`` is off.
+    :param factory: Session factory of the process.
+    :param settings: Settings of the process.
+    :return: The workers, not started yet.
     """
     from tutti.modules.ausschuss.reminders import ReminderWorker
 
-    if not app.state.settings.import_worker:
-        return None
-    worker = ReminderWorker(app.state.session_factory, app.state.settings)
-    worker.start()
-    return worker.stop
+    return [ReminderWorker(factory, settings)]
 
 
 def _housekeeping(db: Session, settings: Settings) -> int:
@@ -239,11 +239,15 @@ MODULE = ModuleSpec(
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
     personal_tasks=PERSONAL_TASKS,
+    # Own tasks, general meetings (#1223), meetings and accepted dates in the calendar
+    # subscription (#604)
+    calendar_kinds=CALENDAR_KINDS,
+    calendar_entries=calendar_entries,
     # The organisation shows "Besprochen im Ausschuss" at a project (#772)
     project_discussions=PROJECT_DISCUSSIONS,
     # The card index notes the honours of a year as a topic (#717)
     topic_target=TOPIC_TARGET,
-    start_workers=_start_workers,
+    workers=_workers,
     housekeeping=_housekeeping,
     # No module role of its own: the standard role "Ausschuss" of the core (key ``committee``,
     # #658) already holds every module right, releasing and confidential items included, and a
@@ -471,6 +475,10 @@ MODULE = ModuleSpec(
     export_rights=(CONFIDENTIAL,),
     export_restrict=restrict_committee,
     table_schemas=TABLE_SCHEMAS,
+    # What the module adds to the information about a person's data (#1067)
+    disclosure=disclosure,
+    # Their data go when the card index erases the person (#1152)
+    erasure=ERASURE,
     # Counts only, never people and never what is confidential (#600)
     stat_figures=STAT_FIGURES,
     stat_snapshot=stat_snapshot,

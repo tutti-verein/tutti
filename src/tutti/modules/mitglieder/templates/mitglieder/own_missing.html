@@ -1,0 +1,16 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Meine Daten" of a login without a linked record (own_page in own_routes.py, #1104): the menu shows the page to every
+   member, so it says why it is empty and who can change that. Receives only ``ctx``. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Meine Daten") }}</h1>
+  </div>
+</div>
+<div class="nw-empty">
+  <i class="bi bi-person-vcard" aria-hidden="true"></i>
+  <strong>{{ _("Dein Zugang ist noch mit keinem Eintrag der Mitgliederkartei verbunden.") }}</strong>
+  <p>{{ _("Verbinden kann ihn, wer in deinem Verein die Mitgliederkartei führt. Danach stehen hier deine Anschrift, deine Kontakte und deine Einwilligungen.") }}</p>
+</div>
+{% endblock %}

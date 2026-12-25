@@ -27,7 +27,15 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, not_found, plan, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    not_found,
+    plan,
+    refuse,
+)
 from tutti.mcp_server.organisation_tools import (
     BASE,
     READ,
@@ -37,6 +45,7 @@ from tutti.mcp_server.organisation_tools import (
     GroupArg,
     ProjectIdArg,
 )
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.shift_tools import Require
 from tutti.modules.organisation.contact_api import ContactInput, ContactLinkPatch, ContactPatch
 from tutti.modules.organisation.document_api import DocumentPatch
@@ -202,7 +211,9 @@ def register_organisation_record_tools(server: MCPServer, call: CallApi, require
         """List the contacts of the group by name (suppliers, authorities, venues). Phone,
         e-mail and note are null unless the member has organisation.helfer (details is false
         then)."""
-        rows = await call(ctx, group, "GET", f"{BASE}/contacts", {"q": query})
+        rows = await read_all(
+            lambda page: call(ctx, group, "GET", f"{BASE}/contacts", page), {"q": query}
+        )
         return listed("contacts", rows)
 
     @server.tool(annotations=READ)

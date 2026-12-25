@@ -16,20 +16,20 @@ of an editor.
 
 import logging
 import re
-import threading
-import time
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO
 
 import pymupdf
 from sqlalchemy import ColumnElement, Select, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tutti.background import BackgroundWorker, beat
 from tutti.config import Settings
+from tutti.file_cleanup import delete_after_rollback
 from tutti.filestore import file_store
 from tutti.i18n import N_, _
 from tutti.models import (
@@ -152,7 +152,7 @@ def create_job(
     """
     account_id = db.scalar(select(Group.account_id).where(Group.id == group_id))
     for metric in (QuotaMetric.STORAGE, QuotaMetric.IMPORT_PAGES):
-        ensure_room(db, settings, account_id, metric)
+        ensure_room(db, settings, account_id, metric, group_id)
     job_id = uuid.uuid4()
     prefix = import_key(group_id, job_id)
     try:
@@ -175,6 +175,7 @@ def create_job(
         setlist_placeholder=setlist_placeholder,
         message=N_("Wartet auf die Verarbeitung"),
     )
+    delete_after_rollback(db, file_store(settings), [f"{prefix}/{stored.stored_name}"])
     db.add(job)
     db.commit()
     return job
@@ -497,6 +498,28 @@ def queue_positions(db: Session, group_id: uuid.UUID) -> dict[uuid.UUID, int]:
     return {job_id: position for position, job_id in enumerate(ids, start=1)}
 
 
+class JobTakenOverError(Exception):
+    """The job belongs to another worker by now, this one was silent for too long."""
+
+
+def _hold(db: Session, job_id: uuid.UUID, attempt: int) -> None:
+    """Locks a job and makes sure that it is still the attempt of this worker (#1096).
+
+    ``requeue_stale`` hands a silent job to another worker. The first one may only have been
+    standing still and must not write over what its successor does.
+
+    :param db: Database session without unsaved changes of the job.
+    :param job_id: The job this worker claimed.
+    :param attempt: ``attempts`` of the job at that moment.
+    :raises JobTakenOverError: When the job was given away or deleted; the transaction is rolled
+        back.
+    """
+    current = db.scalar(select(ImportJob.attempts).where(ImportJob.id == job_id).with_for_update())
+    if current != attempt:
+        db.rollback()
+        raise JobTakenOverError
+
+
 def report(db: Session, job: ImportJob, progress: int, message: str) -> None:
     """Stores progress and a sign of life of a running job.
 
@@ -504,7 +527,10 @@ def report(db: Session, job: ImportJob, progress: int, message: str) -> None:
     :param job: The running job.
     :param progress: Percent, 0 to 100.
     :param message: Short German text for the list.
+    :raises JobTakenOverError: When another worker has the job by now.
     """
+    beat()
+    _hold(db, job.id, job.attempts)
     job.progress = max(0, min(100, progress))
     job.message = message
     job.heartbeat_at = utc_now()
@@ -586,6 +612,7 @@ def assign_parts(
     :param job: The running job whose pages were read.
     :param vision: Client for the fallback, built from the settings when left out; tests pass one
         with a fake transport.
+    :raises JobTakenOverError: When another worker has the job by now.
     """
     pages = db.scalars(
         select(ImportPage).where(ImportPage.job_id == job.id).order_by(ImportPage.page_number)
@@ -594,13 +621,13 @@ def assign_parts(
     candidates = load_candidates(db, _account_of(db, job))
     assignments = assign_pages(texts, candidates, job.filename)
     suggested: set[int] = set()
+    asked = 0
     if vision_enabled(settings):
         client = vision or VisionClient(settings)
         with job_pdf(settings, job) as pdf:
             rotations = {p.page_number: p.rotation for p in pages}
             account_id = _account_of(db, job)
             allowance = remaining(db, settings, account_id, QuotaMetric.VISION_PAGES)
-            asked = 0
 
             def ask_page(page_number: int) -> VisionAnswer | None:
                 """Asks the endpoint about the header of one page, a failure means "no suggestion".
@@ -618,11 +645,15 @@ def assign_parts(
                     logger.warning("Page %s could not be rendered for vision", page_number)
                     return None
                 asked += 1
+                # Many slow answers must not look like a worker that stands still
+                report(db, job, 99, N_("Stimmen werden zugeordnet"))
                 return client.ask(png, candidates)
 
             assignments, suggested = refine(assignments, candidates, ask_page)
-            if asked:
-                book(db, account_id, QuotaMetric.VISION_PAGES, asked, group_id=job.group_id)
+    # Reading the pages may have taken long; a successor may have stored its parts already
+    _hold(db, job.id, job.attempts)
+    if asked:
+        book(db, _account_of(db, job), QuotaMetric.VISION_PAGES, asked, group_id=job.group_id)
     db.execute(delete(ImportPart).where(ImportPart.job_id == job.id))
     db.add_all(
         ImportPart(
@@ -649,6 +680,7 @@ def suggest_for(db: Session, job: ImportJob) -> None:
 
     :param db: Database session of the worker.
     :param job: The running job whose pages and parts are stored.
+    :raises JobTakenOverError: When another worker has the job by now.
     """
     pages = db.scalars(
         select(ImportPage).where(ImportPage.job_id == job.id).order_by(ImportPage.page_number)
@@ -665,6 +697,7 @@ def suggest_for(db: Session, job: ImportJob) -> None:
     suggestion = suggest_metadata(source_lines(texts, score_pages), candidates)
     account_id = db.scalar(select(Group.account_id).where(Group.id == job.group_id))
     hit = find_in_catalog(db, suggestion, account_id)
+    _hold(db, job.id, job.attempts)
     job.suggested_title = suggestion.title
     job.suggested_composer = suggestion.composer
     job.suggested_arranger = suggestion.arranger
@@ -680,6 +713,7 @@ def process_job(db: Session, settings: Settings, job: ImportJob) -> None:
     :param settings: Settings holding the data directory.
     :param job: The claimed job.
     :raises JobFailedError: When the job cannot be done for a known reason.
+    :raises JobTakenOverError: When another worker has the job by now.
     """
     recognize_pages(db, settings, job)
     report(db, job, 99, N_("Stimmen werden zugeordnet"))
@@ -697,10 +731,12 @@ def use_forscore_fields(db: Session, job: ImportJob) -> None:
 
     :param db: Database session of the worker.
     :param job: The running job with ``source_metadata``, its parts already assigned.
+    :raises JobTakenOverError: When another worker has the job by now.
     """
     account_id = _account_of(db, job)
     candidates = load_candidates(db, account_id)
     parts = forscore_parts(job, candidates, job.page_count)
+    _hold(db, job.id, job.attempts)
     if parts:
         recognized = db.scalars(select(ImportPart).where(ImportPart.job_id == job.id)).all()
         keep_tuning(parts[0], recognized)
@@ -719,6 +755,8 @@ def use_forscore_fields(db: Session, job: ImportJob) -> None:
 def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
     """Claims and processes one job; a failure marks the job and never stops the worker.
 
+    The result is only written while the job is still this worker's attempt.
+
     :param factory: Session factory of the app.
     :param settings: Settings of the app.
     :return: ``True`` when a job was processed, ``False`` when the queue was empty.
@@ -727,23 +765,30 @@ def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
         job = claim_next(db, settings.import_max_running_per_group)
         if job is None:
             return False
+        job_id, attempt = job.id, job.attempts
+        failure: str | None = None
         try:
             process_job(db, settings, job)
+        except JobTakenOverError:
+            logger.warning("Import job %s was taken over by another worker", job_id)
+            return True
         except JobFailedError as error:
-            db.rollback()
-            job.status, job.message = ImportJobStatus.FAILED, str(error)
-            IMPORT_FAILED.inc()
+            failure = str(error)
         except Exception:  # noqa: BLE001 - one broken PDF must not stop the queue
-            logger.exception("Import job %s failed", job.id)
-            db.rollback()
-            job.status, job.message = (
-                ImportJobStatus.FAILED,
-                N_("Die Verarbeitung ist fehlgeschlagen."),
-            )
-            IMPORT_FAILED.inc()
-        else:
+            logger.exception("Import job %s failed", job_id)
+            failure = N_("Die Verarbeitung ist fehlgeschlagen.")
+        db.rollback()
+        try:
+            _hold(db, job_id, attempt)
+        except JobTakenOverError:
+            logger.warning("Import job %s was taken over by another worker", job_id)
+            return True
+        if failure is None:
             job.status, job.progress, job.message = ImportJobStatus.DONE, 100, N_("Fertig")
             IMPORT_PAGES.inc(job.page_count)
+        else:
+            job.status, job.message = ImportJobStatus.FAILED, failure
+            IMPORT_FAILED.inc()
         job.finished_at = utc_now()
         db.commit()
         if job.status == ImportJobStatus.DONE:
@@ -756,104 +801,43 @@ def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
     return True
 
 
-class ImportWorker:
-    """Runs ``run_one`` in a loop on a daemon thread until stopped."""
+class ImportWorker(BackgroundWorker):
+    """Runs ``run_one`` as long as there are jobs, then waits for the poll interval."""
+
+    name = "import-worker"
+    # A job reports every page (``report``), far more often than this
+    max_silence_seconds = 600.0
 
     def __init__(
         self,
         factory: sessionmaker[Session],
         settings: Settings,
         on_idle: Callable[[], None] | None = None,
-        on_round: Callable[[], None] | None = None,
     ) -> None:
         """Prepares the worker; ``start`` begins the loop.
 
-        :param factory: Session factory of the app.
+        :param factory: Session factory of the process.
         :param settings: Settings with the poll interval.
         :param on_idle: Called when the queue was empty, tests use it to observe the loop.
-        :param on_round: Called after every round, the worker process keeps its heartbeat with it.
         """
+        super().__init__()
         self.factory = factory
         self.settings = settings
         self.on_idle = on_idle
-        self.on_round = on_round
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="import-worker", daemon=True)
 
-    def start(self) -> None:
-        """Starts the thread."""
-        self._thread.start()
+    def pause_seconds(self) -> float:
+        """Waits ``IMPORT_POLL_SECONDS`` when the queue is empty.
 
-    def stop(self) -> None:
-        """Asks the loop to end and lets the job in progress finish.
-
-        Waits at most ``IMPORT_STOP_TIMEOUT_SECONDS``, see ``stop_workers``.
+        :return: Seconds.
         """
-        stop_workers([self], self.settings.import_stop_timeout_seconds)
+        return self.settings.import_poll_seconds
 
-    def request_stop(self) -> None:
-        """Lets the loop take no further job; the job in progress runs on."""
-        self._stop.set()
+    def run_round(self) -> bool:
+        """Processes one job.
 
-    def wait(self, timeout: float) -> bool:
-        """Waits for the loop to end.
-
-        :param timeout: Seconds to wait at most, a negative value does not wait.
-        :return: True when the loop has ended, False when a job is still running.
+        :return: ``True`` when there was one.
         """
-        self._thread.join(timeout=max(timeout, 0))
-        return not self._thread.is_alive()
-
-    def _loop(self) -> None:
-        """Processes jobs as long as there are any, then waits for the poll interval."""
-        while not self._stop.is_set():
-            try:
-                worked = run_one(self.factory, self.settings)
-            except Exception:  # noqa: BLE001 - a database hiccup must not kill the thread
-                logger.exception("Import worker could not reach the queue")
-                worked = False
-            if self.on_round:
-                self.on_round()
-            if not worked:
-                if self.on_idle:
-                    self.on_idle()
-                self._stop.wait(self.settings.import_poll_seconds)
-
-
-class StoppableWorker(Protocol):
-    """A worker thread ``stop_workers`` can stop: the import worker or the export worker (#408)."""
-
-    def request_stop(self) -> None:
-        """Lets the loop take no further job."""
-
-    def wait(self, timeout: float) -> bool:
-        """Waits for the loop to end.
-
-        :param timeout: Seconds to wait at most.
-        :return: True when the loop has ended.
-        """
-
-
-def stop_workers(workers: Sequence[StoppableWorker], timeout: float) -> bool:
-    """Stops worker threads together and lets their jobs in progress finish (#371).
-
-    All of them stop taking jobs at once and share one deadline, so several threads do not add up
-    their waits. A job still running at the deadline ends with the process; the queue restarts it
-    after ``STALE_AFTER`` without progress, like after a crash.
-
-    :param workers: The worker threads of this process.
-    :param timeout: Seconds to wait at most for all of them.
-    :return: True when every loop has ended in time.
-    """
-    for worker in workers:
-        worker.request_stop()
-    deadline = time.monotonic() + timeout
-    finished = True
-    for worker in workers:
-        finished = worker.wait(deadline - time.monotonic()) and finished
-    if not finished:
-        logger.warning(
-            "Import worker stopped after %s s with a job still running; the queue restarts it",
-            timeout,
-        )
-    return finished
+        worked = run_one(self.factory, self.settings)
+        if not worked and self.on_idle:
+            self.on_idle()
+        return worked

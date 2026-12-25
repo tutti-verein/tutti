@@ -1,17 +1,18 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One version of a regulation for reading (#752, show_regulation_page and show_version_page in bylaw_read_routes.py). Receives
    ``bylaw``, ``version``, ``sections`` (bylaw_read.ReadSection with anchors ``p8`` and ``p8_5``), ``versions`` (all the reader
-   may see, newest first), ``in_force`` (the version in force or none), ``at`` (the day of ``?at=`` or none), ``decision`` and
+   may see, newest first), ``statuses`` (status of each version today), ``in_force`` (the version that applies or none), ``at`` (the day of ``?at=`` or none), ``decision`` and
    ``decision_number`` (the decision that adopted it, only for readers of the minutes), ``decisions_url``, ``kind_labels``,
    ``status_labels``, ``base``, ``bylaw_url``, ``version_url``, ``pdf_url``, ``current_pdf_url`` (the version in force as PDF or none), ``print_url``, ``compare_url`` (the default
    comparison or none), ``compare_with_url`` and ``maintainer``. A version that was superseded says so in a warning. #}
 {% extends "group_base.html" %}
+{% set page_title = bylaw.title %}
 {% block content %}
-{% set status = version.status.value %}
+{% set status = statuses[version.id].value %}
 <div class="nw-page-head">
   <div>
     <h1>{{ bylaw.title }}
-      <span class="nw-badge {% if status == 'in_force' %}nw-badge-ok{% elif status == 'draft' %}nw-badge-warn{% elif status == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{{ status_labels[version.status] }}</span></h1>
+      <span class="nw-badge {% if status == 'in_force' %}nw-badge-ok{% elif status == 'draft' %}nw-badge-warn{% elif status == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{{ status_labels[statuses[version.id]] }}</span></h1>
     <p class="nw-bylaw-nav"><a href="{{ base }}">{{ _("Alle Ordnungen") }}</a> · {{ kind_labels[bylaw.kind] }}{% if version.label %} · {{ version.label }}{% endif %}</p>
   </div>
   <div class="nw-actions">
@@ -28,6 +29,9 @@
   <strong>{{ _("Diese Fassung ist nicht mehr gültig.") }}</strong>
   {% if in_force and in_force.id != version.id %}<a href="{{ bylaw_url }}">{{ _("Zur geltenden Fassung") }}</a>{% endif %}
 </div>
+{% elif status == "adopted" and version.in_force_from %}
+<div class="alert alert-info" role="note">{{ _("Diese Fassung gilt erst ab %(day)s.", day=version.in_force_from|date_de) }}
+  {% if in_force %}<a href="{{ bylaw_url }}">{{ _("Zur geltenden Fassung") }}</a>{% endif %}</div>
 {% elif status != "in_force" %}
 <div class="alert alert-info" role="note">{{ _("Diese Fassung gilt noch nicht. Du siehst sie, weil du die Satzung pflegst.") }}</div>
 {% endif %}
@@ -50,12 +54,13 @@
   <h2 id="versions-heading">{{ _("Fassungen") }}</h2>
   <ul class="nw-list nw-bylaw-versions">
     {% for each in versions %}
+    {% set each_status = statuses[each.id].value %}
     <li class="nw-row">
       <div class="nw-grow">
         {% if each.id == version.id %}<strong aria-current="page">{{ each.label or _("Fassung ohne Namen") }}</strong>{% else %}<a href="{{ base }}/{{ bylaw.id }}/versions/{{ each.id }}">{{ each.label or _("Fassung ohne Namen") }}</a>{% endif %}
         {% if each.in_force_from %}<small class="nw-muted"> · {{ _("In Kraft ab") }} {{ each.in_force_from|date_de }}</small>{% endif %}
       </div>
-      <span class="nw-badge {% if each.status.value == 'in_force' %}nw-badge-ok{% elif each.status.value == 'draft' %}nw-badge-warn{% elif each.status.value == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{% if each.status.value == "superseded" %}{{ _("nicht mehr gültig") }}{% else %}{{ status_labels[each.status] }}{% endif %}</span>
+      <span class="nw-badge {% if each_status == 'in_force' %}nw-badge-ok{% elif each_status == 'draft' %}nw-badge-warn{% elif each_status == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{% if each_status == "superseded" %}{{ _("nicht mehr gültig") }}{% else %}{{ status_labels[statuses[each.id]] }}{% endif %}</span>
       <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ bylaw.id }}/versions/{{ each.id }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF drucken") }}<span class="visually-hidden"> {{ each.label or _("Fassung ohne Namen") }}</span></a>
     </li>
     {% endfor %}

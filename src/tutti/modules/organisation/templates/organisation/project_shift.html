@@ -4,9 +4,8 @@
    happened (reached, finished, closed) stay. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {{ back_link(back, project.name) }}
 <div class="nw-page-head">
   <div>
@@ -15,19 +14,20 @@
   </div>
 </div>
 
-<form method="post" class="nw-form" action="{{ action }}">
+{{ refusals(errors) }}
+<form method="post" class="nw-form" action="{{ action }}" data-nw-no-retry>
   {% include "_csrf.html" %}
   <fieldset class="nw-card">
     <legend>{{ _("Alle Termine verschieben") }}</legend>
     {% if anchor %}
     <label class="form-label" for="anchor">{{ _("Neuer Veranstaltungstag") if event else _("Neuer erster Tag") }}</label>
-    <input class="form-control{{ invalid('anchor') }}" type="date" id="anchor" name="anchor" value="{{ values.anchor }}" required aria-describedby="shift-hint">
-    {{ feedback("anchor") }}
+    <input {{ field_attrs(errors, "anchor", help="shift-hint") }} type="date" id="anchor" name="anchor" value="{{ values.anchor }}" required>
+    {{ field_error(errors, "anchor") }}
     <p class="form-text mb-0" id="shift-hint">{{ _("Bisher %(date)s. Aufgaben, Meilensteine, Arbeitspakete und der Planungszeitraum wandern um denselben Abstand.", date=anchor|date_de) }}</p>
     {% else %}
     <label class="form-label" for="days">{{ _("Um Tage (früher mit Minus)") }}</label>
-    <input class="form-control{{ invalid('days') }}" type="number" step="1" id="days" name="days" value="{{ values.days }}" required aria-describedby="shift-hint">
-    {{ feedback("days") }}
+    <input {{ field_attrs(errors, "days", help="shift-hint") }} type="number" step="1" id="days" name="days" value="{{ values.days }}" required>
+    {{ field_error(errors, "days") }}
     <p class="form-text mb-0" id="shift-hint">{{ _("Aufgaben, Meilensteine und Arbeitspakete wandern um diese Zahl von Tagen.") }}</p>
     {% endif %}
   </fieldset>

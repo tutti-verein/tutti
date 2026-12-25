@@ -10,9 +10,10 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ResponseModel
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.modules.mitglieder.access import account_scope
@@ -21,7 +22,7 @@ from tutti.modules.mitglieder.lineup import lineup
 router = APIRouter(prefix="/api/v1/g/{slug}/register/lineup", tags=["register"])
 
 
-class LineupRowOut(BaseModel):
+class LineupRowOut(ResponseModel):
     """The people playing one instrument on the day."""
 
     instrument_id: uuid.UUID
@@ -31,7 +32,7 @@ class LineupRowOut(BaseModel):
     without_login: int = Field(description="Of those, people without a linked login")
 
 
-class LineupOut(BaseModel):
+class LineupOut(ResponseModel):
     """The lineup of the club on a day."""
 
     on: date = Field(description="The day the numbers are for")

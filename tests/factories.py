@@ -4,7 +4,7 @@
 import uuid
 from datetime import date, time
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from tutti.groups.accounts import default_account
@@ -17,6 +17,7 @@ from tutti.groups.roles import (
 )
 from tutti.models import (
     Account,
+    AccountUsage,
     Group,
     InventoryCategory,
     InventoryItem,
@@ -31,9 +32,24 @@ from tutti.models import (
     SetlistEntry,
     SetlistEntryKind,
     SetlistKind,
+    UsageDaily,
+    UsageEvent,
     User,
 )
 from tutti.modules.noten.setlists.types import setlist_types
+
+
+def forget_usage(db: Session) -> None:
+    """Empties the counters of storage and use after a test with sessions that really commit.
+
+    They belong to the account, which stays, so they do not go with the group a test deletes. A
+    later test of the same worker would count them as its own (#1306).
+
+    :param db: Database session, committed at the end.
+    """
+    for counter in (UsageEvent, UsageDaily, AccountUsage):
+        db.execute(delete(counter))
+    db.commit()
 
 
 def make_user(db: Session, name: str = "Max", *, is_admin: bool = False) -> User:

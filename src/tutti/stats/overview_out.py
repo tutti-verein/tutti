@@ -12,33 +12,35 @@ from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import OptionalText, ResponseModel
 from tutti.stats.attention import AttentionBlock, AttentionEntry
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure
 
 
-class OverviewFigureOut(BaseModel):
+class OverviewFigureOut(ResponseModel):
     """One current figure of the start page of a module."""
 
     key: str = Field(description="Stable name, starts with the module key, e.g. `noten.sets`")
     label: str = Field(description="Name in the language of the request")
     value: int = Field(description="The count, or whole euros with the unit `€`")
-    unit: str = Field(description="`€` for an amount in euros, empty for a count")
+    unit: OptionalText = Field(description="`€` for an amount in euros, `null` for a count")
     path: str | None = Field(description="Page of the group the figure leads to, `null` for none")
 
 
-class OverviewSeriesOut(BaseModel):
+class OverviewSeriesOut(ResponseModel):
     """One series of a chart, a value per category."""
 
     label: str = Field(description="Name of the series")
-    values: list[Decimal | int] = Field(
-        description="One value per category: counts as numbers, euros as decimal text"
+    values: list[Decimal] = Field(
+        description="One value per category, always decimal text: a count (`12`) or euros "
+        "(`840.00`), as `unit` of the chart says"
     )
 
 
-class OverviewChartOut(BaseModel):
+class OverviewChartOut(ResponseModel):
     """A column chart of the start page as data."""
 
     key: str = Field(description="Stable name, starts with the module key, e.g. `inventar.costs`")
@@ -46,26 +48,30 @@ class OverviewChartOut(BaseModel):
     categories: list[str] = Field(description="Short labels of the columns")
     details: list[str] = Field(description="Long labels of the same categories")
     series: list[OverviewSeriesOut] = Field(description="The series, stacked bottom to top")
-    unit: str = Field(description="`€` for amounts in euros, empty for counts")
+    unit: OptionalText = Field(description="`€` for amounts in euros, `null` for counts")
     path: str | None = Field(description="Page of the group the title leads to, `null` for none")
-    note: str = Field(description="Short note on what does not count, may be empty")
+    note: OptionalText = Field(description="Short note on what does not count, may be `null`")
     alert_index: int | None = Field(
         description="Index of the category the page marks as overdue, `null` for none"
     )
 
 
-class AttentionEntryOut(BaseModel):
+class AttentionEntryOut(ResponseModel):
     """One line of an attention block."""
 
     label: str = Field(description="Name of the object")
     path: str = Field(description="Page of the object below the group")
-    detail: str = Field(description="Short text after the name (recipient, reason), may be empty")
+    detail: OptionalText = Field(
+        description="Short text after the name (recipient, reason), may be `null`"
+    )
     on: date | None = Field(description="Due or event day, `null` for none")
-    on_label: str = Field(description="Word before the day (`fällig seit`), empty without a day")
+    on_label: OptionalText = Field(
+        description="Word before the day (`fällig seit`), `null` without a day"
+    )
     overdue: bool = Field(description="Whether the page marks the line as overdue")
 
 
-class AttentionBlockOut(BaseModel):
+class AttentionBlockOut(ResponseModel):
     """A titled list of what needs attention or is coming up."""
 
     key: str = Field(description="Stable key of the block")
@@ -76,7 +82,7 @@ class AttentionBlockOut(BaseModel):
     more_path: str | None = Field(description="Page with the full list, `null` for none")
 
 
-class ModuleOverviewOut(BaseModel):
+class ModuleOverviewOut(ResponseModel):
     """The start page of a module as data."""
 
     figures: list[OverviewFigureOut] = Field(
@@ -104,6 +110,16 @@ def figure_out(figure: OverviewFigure) -> OverviewFigureOut:
     )
 
 
+def _value_out(value: Decimal | int, unit: str) -> Decimal:
+    """Converts a value of a chart.
+
+    :param value: Count or amount.
+    :param unit: Unit of the chart.
+    :return: The value; an amount always has cents, also the zero of a month without entries.
+    """
+    return Decimal(value).quantize(Decimal("0.01")) if unit == "€" else Decimal(value)
+
+
 def chart_out(chart: OverviewChart) -> OverviewChartOut:
     """Converts a chart.
 
@@ -116,7 +132,10 @@ def chart_out(chart: OverviewChart) -> OverviewChartOut:
         categories=[str(label) for label in chart.categories],
         details=[str(label) for label in chart.details],
         series=[
-            OverviewSeriesOut(label=str(series.label), values=list(series.values))
+            OverviewSeriesOut(
+                label=str(series.label),
+                values=[_value_out(value, chart.unit) for value in series.values],
+            )
             for series in chart.series
         ],
         unit=chart.unit,

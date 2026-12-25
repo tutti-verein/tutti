@@ -11,6 +11,7 @@ expiry of the open link, never the token. All names are invented.
 # ruff: noqa: F811
 from datetime import datetime
 
+import pytest
 from sqlalchemy import select
 
 from tests.factories import add_member, make_user
@@ -19,9 +20,11 @@ from tutti.groups.roles import COMMITTEE_KEY
 from tutti.models import (
     Membership,
     MembershipSource,
+    PlanningPerson,
     RegisterAccessLink,
     RegisterPerson,
     Role,
+    User,
 )
 from tutti.modules.mitglieder.access_links import hash_token
 
@@ -36,6 +39,19 @@ def person_path(person_id: object, tail: str) -> str:
     :return: The path.
     """
     return f"{PEOPLE}/{person_id}/{tail}"
+
+
+def make_member(env: Env, name: str) -> User:
+    """Creates a login that belongs to the group: with the second club of the test world, users
+    without a group are hidden from the keeper (#1125).
+
+    :param env: The test world.
+    :param name: Display name of the login.
+    :return: The login.
+    """
+    user = make_user(env.db, name)
+    add_member(env.db, env.group, user, Role.MEMBER)
+    return user
 
 
 def test_create_link_returns_the_token_once_and_stores_the_hash(env: Env) -> None:
@@ -82,9 +98,9 @@ def test_a_new_link_replaces_the_old_one_and_revoking_ends_it(env: Env) -> None:
 
 
 def test_link_and_unlink_a_user(env: Env) -> None:
-    """Linking sets the user on the sheet and joins the area's group; unlinking cuts it again."""
+    """Linking sets the user on the sheet, unlinking cuts it again."""
     person = env.person("1", "Anna", "Beispiel")
-    user = make_user(env.db, "Anna Login")
+    user = make_member(env, "Anna Login")
     env.db.commit()
 
     candidates = env.client.get(f"{BASE}/users", params={"q": "login"}, headers=env.headers)
@@ -108,7 +124,7 @@ def test_link_and_unlink_a_user(env: Env) -> None:
     assert taken.status_code == 409
     again = env.client.put(
         person_path(person.id, "user"),
-        json={"user_id": str(make_user(env.db, "X").id)},
+        json={"user_id": str(make_member(env, "X").id)},
         headers=env.headers,
     )
     assert again.status_code == 409
@@ -118,17 +134,52 @@ def test_link_and_unlink_a_user(env: Env) -> None:
     assert env.client.delete(person_path(person.id, "user"), headers=env.headers).status_code == 409
 
 
-def test_unlink_removes_register_memberships_only(env: Env) -> None:
-    """A membership made by hand stays when the link is cut; one from the register goes."""
+def test_unlink_keeps_a_membership_made_by_hand(env: Env) -> None:
+    """A membership made by hand stays when the link is cut."""
     person = env.person("1", "Anna", "Beispiel")
-    user = make_user(env.db, "Anna Login")
+    user = make_member(env, "Anna Login")
     env.db.commit()
-    env.client.put(
+    link = env.client.put(
         person_path(person.id, "user"), json={"user_id": str(user.id)}, headers=env.headers
     )
-    env.client.delete(person_path(person.id, "user"), headers=env.headers)
+    cut = env.client.delete(person_path(person.id, "user"), headers=env.headers)
+    assert (link.status_code, cut.status_code) == (200, 200)
     kept = env.db.scalars(select(Membership).where(Membership.user_id == user.id)).all()
-    assert all(m.source != MembershipSource.REGISTER for m in kept)
+    assert [m.source != MembershipSource.REGISTER for m in kept] == [True]
+
+
+@pytest.mark.parametrize("wrong", [False, True], ids=["left", "wrong"])
+def test_unlink_tells_whether_the_link_was_wrong(env: Env, wrong: bool) -> None:
+    """The helper card of the login notes the person, unless the link was a mistake (#1152)."""
+    user = make_member(env, "Berta Beispiel")
+    person = env.person("1", "Anna", "Beispiel")
+    person.user_id = user.id
+    membership = env.db.scalars(select(Membership).filter_by(user_id=user.id)).one()
+    card = PlanningPerson(group_id=env.group.id, last_name="B", membership_id=membership.id)
+    env.db.add(card)
+    env.db.commit()
+
+    path = person_path(person.id, "user") + ("?wrong_link=true" if wrong else "")
+    response = env.client.delete(path, headers=env.headers)
+
+    assert response.status_code == 200 and response.json()["linked_user"] is None
+    env.db.expire_all()
+    assert card.former_register_person_id == (None if wrong else person.id)
+
+
+def test_a_waiting_user_is_unknown_with_several_clubs(env: Env) -> None:
+    """Nobody knows which club a user without a group waits for: not listed, not linked."""
+    person = env.person("1", "Anna", "Beispiel")
+    waiting = make_user(env.db, "Anna Wartend")
+    env.db.commit()
+
+    listed = env.client.get(f"{BASE}/users", params={"q": "wartend"}, headers=env.headers)
+    refused = env.client.put(
+        person_path(person.id, "user"), json={"user_id": str(waiting.id)}, headers=env.headers
+    )
+
+    assert listed.json() == []
+    assert refused.status_code == 404 and "Wartend" not in refused.text
 
 
 def test_foreign_people_and_users_answer_404(env: Env) -> None:
@@ -150,7 +201,7 @@ def test_foreign_people_and_users_answer_404(env: Env) -> None:
         assert getattr(env.client, method)(path, headers=env.headers).status_code == 404
     put = env.client.put(
         person_path(foreign_person.id, "user"),
-        json={"user_id": str(make_user(env.db, "Y").id)},
+        json={"user_id": str(make_member(env, "Y").id)},
         headers=env.headers,
     )
     assert put.status_code == 404
@@ -165,7 +216,7 @@ def test_foreign_people_and_users_answer_404(env: Env) -> None:
 def test_without_the_edit_right_the_routes_are_refused(env: Env) -> None:
     """A member who may only read gets 403 on every route, a group with the module off 404."""
     person = env.person("1", "Anna", "Beispiel")
-    user = make_user(env.db, "Anna Login")
+    user = make_member(env, "Anna Login")
     env.db.commit()
     routes = (
         ("post", person_path(person.id, "access-link"), {}),

@@ -112,7 +112,7 @@ def test_an_unknown_id_in_the_order_is_refused(
         "/admin/instruments/order", data={"ids": ["6b0e7e3e-0000-4000-8000-000000000001"]}
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert names(db_session) == before
 
 
@@ -334,7 +334,7 @@ def test_an_editor_without_list_rights_still_gets_the_synonym_form(
     assert "/edit" not in dialog and "/rename" not in dialog
 
 
-def test_renaming_to_an_existing_name_is_a_400_page_not_a_500(
+def test_renaming_to_an_existing_name_is_a_page_not_a_500(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
     """The refusal renders the error page; the session must survive the failed change (#904)."""
@@ -343,13 +343,13 @@ def test_renaming_to_an_existing_name_is_a_400_page_not_a_500(
 
     response = client.post(f"/admin/instruments/{bassoon.id}/rename", data={"name": "Oboe"})
 
-    assert response.status_code == 400
+    assert response.status_code == 409
     assert "gibt es schon" in response.text
     assert by_name(db_session, "Fagott").id == bassoon.id
     assert by_name(db_session, "Oboe").id == oboe.id
 
 
-def test_a_duplicate_synonym_is_a_400_page_not_a_500(
+def test_a_duplicate_synonym_is_a_page_not_a_500(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
     """Adding the same synonym twice renders the error page instead of failing with a 500."""
@@ -361,4 +361,4 @@ def test_a_duplicate_synonym_is_a_400_page_not_a_500(
     second = client.post(url, data={"synonym": "Waldhorn-Test"}, follow_redirects=False)
 
     assert first.status_code == 303
-    assert second.status_code == 400
+    assert second.status_code == 409

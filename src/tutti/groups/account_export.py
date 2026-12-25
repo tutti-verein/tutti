@@ -31,15 +31,18 @@ import io
 import json
 import logging
 import re
+import time
 import uuid
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
-from sqlalchemy import select
+from fastapi import BackgroundTasks
+from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from tutti.config import Settings
@@ -75,6 +78,7 @@ from tutti.models import (
     User,
     ValueList,
 )
+from tutti.models.account import EXPORT_INTERRUPTED, EXPORT_SILENCE, UNFINISHED_EXPORTS
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
 from tutti.storage import receipt_key, score_file_key
@@ -140,6 +144,18 @@ def list_exports(db: Session, account: Account) -> Sequence[AccountExport]:
     ).all()
 
 
+def unfinished_exports() -> tuple[ColumnElement[bool], ...]:
+    """Selects the exports that wait or are at work, without those that were interrupted.
+
+    :return: Conditions for ``where``.
+    """
+    last_sign = func.coalesce(AccountExport.heartbeat_at, AccountExport.created_at)
+    return (
+        AccountExport.state.in_(UNFINISHED_EXPORTS),
+        last_sign > utc_now() - EXPORT_SILENCE,
+    )
+
+
 def create_export(db: Session, account: Account, user: User) -> AccountExport:
     """Records a new export job; the caller starts the work with ``run_export``.
 
@@ -149,41 +165,113 @@ def create_export(db: Session, account: Account, user: User) -> AccountExport:
     :return: The queued export.
     :raises ExportRunningError: when the account already has a queued or running export.
     """
-    running = db.scalar(
-        select(AccountExport.id).where(
-            AccountExport.account_id == account.id,
-            AccountExport.module_key.is_(None),
-            AccountExport.state.in_([ExportState.QUEUED, ExportState.RUNNING]),
-        )
+    return queue_export(
+        db,
+        AccountExport(account_id=account.id, requested_by=user.id),
+        (AccountExport.account_id == account.id, AccountExport.module_key.is_(None)),
+        _("Für dieses Konto läuft schon ein Export."),
     )
-    if running is not None:
-        raise ExportRunningError(_("Für dieses Konto läuft schon ein Export."))
-    export = AccountExport(account_id=account.id, requested_by=user.id)
+
+
+def queue_export(
+    db: Session, export: AccountExport, same: Sequence[ColumnElement[bool]], refusal: str
+) -> AccountExport:
+    """Records a job unless one of the same kind is waiting or at work.
+
+    The account is locked first, so of two requests at the same time only one gets through (#1044).
+
+    :param db: Database session, the caller commits.
+    :param export: The new job with its account.
+    :param same: Conditions for the jobs that may not run next to it.
+    :param refusal: Translated message when there is one.
+    :return: The queued export.
+    :raises ExportRunningError: when there is such a job.
+    """
+    db.execute(
+        select(Account.id).where(Account.id == export.account_id).with_for_update(key_share=True)
+    )
+    if db.scalar(select(AccountExport.id).where(*same, *unfinished_exports()).limit(1)) is not None:
+        raise ExportRunningError(refusal)
     db.add(export)
     db.flush()
+    return export
+
+
+def start_export(
+    db: Session,
+    settings: Settings,
+    background: BackgroundTasks,
+    factory: sessionmaker[Session],
+    create: Callable[[], AccountExport],
+) -> AccountExport:
+    """Starts an export in the background: the one way for account and module, web and API.
+
+    :param db: Database session of the request, committed here.
+    :param settings: Settings naming the file store.
+    :param background: Runs the job after the response.
+    :param factory: Session factory of the app, for the job.
+    :param create: Records the job (``create_export`` or ``create_module_export``).
+    :return: The queued export.
+    :raises ExportRunningError: when such an export is already at work.
+    """
+    export = create()
+    db.commit()
+    background.add_task(run_export, factory, settings, export.id)
     return export
 
 
 class ExportRunningError(Exception):
     """An export of the account is already queued or running; the message is German."""
 
+    api_code = "running"
 
-def fail_stale_exports(db: Session) -> None:
-    """Marks exports that a restart interrupted as failed, so a new one can start.
 
-    Run once at app start, when no job of an earlier process can still be running.
+def archive_key(export: AccountExport) -> str:
+    """Names the file of an export, also before it is recorded as finished.
+
+    :param export: The export record.
+    :return: Key of the ZIP in the file store.
+    """
+    return f"{export_directory_key(export.account_id)}/export-{export.id}.zip"
+
+
+def _discard_archive(settings: Settings, key: str) -> None:
+    """Deletes the archive of a failed export, if there is one.
+
+    Called while something already went wrong and at the start of the app: a file store that does
+    not answer must neither hide the first error nor keep the app from starting.
+
+    :param settings: Settings naming the file store.
+    :param key: Key of the ZIP.
+    """
+    try:
+        file_store(settings).delete(key)
+    except Exception:
+        logger.exception("The archive %s of a failed export was not deleted", key)
+
+
+def fail_stale_exports(db: Session, settings: Settings) -> None:
+    """Marks interrupted exports as failed.
+
+    Only those without a sign of life for ``EXPORT_SILENCE``: with several instances the restart of
+    one says nothing about the exports of the others (#1044). Until then ``current_state`` already
+    shows them as failed. A process may have ended between storing the archive and recording it;
+    nobody would ever delete that file.
 
     :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store.
     """
+    last_sign = func.coalesce(AccountExport.heartbeat_at, AccountExport.created_at)
     stale = db.scalars(
-        select(AccountExport).where(
-            AccountExport.state.in_([ExportState.QUEUED, ExportState.RUNNING])
-        )
+        select(AccountExport)
+        .where(AccountExport.state.in_(UNFINISHED_EXPORTS), last_sign <= utc_now() - EXPORT_SILENCE)
+        .with_for_update(skip_locked=True)
     )
     for export in stale:
         export.state = ExportState.FAILED
-        export.error = "Der Server wurde neu gestartet, bitte den Export neu starten."
+        export.error = EXPORT_INTERRUPTED
         export.finished_at = utc_now()
+        _discard_archive(settings, archive_key(export))
 
 
 def export_in_account(db: Session, account: Account, export_id: uuid.UUID) -> AccountExport | None:
@@ -220,21 +308,31 @@ def export_file(settings: Settings, export: AccountExport) -> str | None:
 
 
 def purge_expired(db: Session, settings: Settings) -> None:
-    """Deletes the files of expired exports; the records stay.
+    """Deletes the files of expired and failed exports; the records stay without a file name.
+
+    Runs at the start of the app and every night: the archives hold personal data in plain text
+    and would otherwise land in every backup (#1044).
 
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store.
     """
     expired = db.scalars(
-        select(AccountExport).where(
-            AccountExport.state == ExportState.DONE, AccountExport.expires_at <= utc_now()
-        )
+        select(AccountExport)
+        .where(AccountExport.expires_at <= utc_now(), AccountExport.file_name.is_not(None))
+        .with_for_update(skip_locked=True)
     )
     for export in expired:
-        if export.file_name:
-            file_store(settings).delete(
-                f"{export_directory_key(export.account_id)}/{export.file_name}"
-            )
+        file_store(settings).delete(f"{export_directory_key(export.account_id)}/{export.file_name}")
+        export.file_name = None
+    # Again for a few days: the file store may have been away when the export failed
+    failed = db.scalars(
+        select(AccountExport).where(
+            AccountExport.state == ExportState.FAILED,
+            AccountExport.finished_at > utc_now() - timedelta(days=EXPORT_RETENTION_DAYS),
+        )
+    )
+    for export in failed:
+        _discard_archive(settings, archive_key(export))
 
 
 def csv_bytes(rows: list[list[Any]], header: list[str]) -> bytes:
@@ -584,6 +682,18 @@ class _ModuleFiles:
         self.used.add(entry)
         return entry
 
+    def write(self, name: str, content: bytes) -> str:
+        """Writes data of the module as an entry of its own, below its folder.
+
+        :param name: File name, used once per module and group.
+        :param content: The content.
+        :return: Path of the entry.
+        """
+        entry = f"{self.folder}/{name}"
+        self.archive.writestr(entry, content)
+        self.used.add(entry)
+        return entry
+
 
 def _module_data(
     db: Session, group: Group, archive: zipfile.ZipFile, store: FileStore, group_dir: str
@@ -600,7 +710,8 @@ def _module_data(
     parts: dict[str, Any] = {}
     for module in MODULES:
         transfer = module.account_transfer
-        if transfer is None:
+        # The core writes the score archive itself, into the group (see _group_data)
+        if transfer is None or transfer.export_group is None:
             continue
         part = transfer.export_group(db, group)
         if transfer.export_files is not None:
@@ -809,19 +920,53 @@ def write_tables_of_module(
     write_module(archive, f"tables/{folder}", key, tables)
 
 
-def build_archive(db: Session, settings: Settings, account: Account, target: Path) -> None:
+class LiveArchive(zipfile.ZipFile):
+    """ZIP file to write that gives a sign of life with every entry."""
+
+    def __init__(self, target: Path, beat: Callable[[], None]) -> None:
+        """Creates the file.
+
+        :param target: File to write.
+        :param beat: Called before every entry.
+        """
+        self._beat = beat
+        super().__init__(target, "w", zipfile.ZIP_DEFLATED)
+
+    def open(self, *args: Any, **options: Any) -> IO[bytes]:
+        """Opens an entry, also for ``write`` and ``writestr``.
+
+        :param args: Arguments of ``ZipFile.open``.
+        :param options: Options of ``ZipFile.open``.
+        :return: The open entry.
+        """
+        self._beat()
+        return super().open(*args, **options)
+
+
+def no_beat() -> None:
+    """Sign of life of an archive that no job builds."""
+
+
+def build_archive(
+    db: Session,
+    settings: Settings,
+    account: Account,
+    target: Path,
+    beat: Callable[[], None] = no_beat,
+) -> None:
     """Builds the ZIP of an account.
 
     :param db: Database session.
     :param settings: Settings naming the file store.
     :param account: Account to export.
     :param target: File to write.
+    :param beat: Called again and again while the archive grows.
     """
     groups = db.scalars(
         select(Group).where(Group.account_id == account.id).order_by(Group.name)
     ).all()
     folders = group_folders(groups)
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+    with LiveArchive(target, beat) as archive:
         data = {
             "format": EXPORT_FORMAT,
             "version": EXPORT_VERSION,
@@ -926,10 +1071,68 @@ def build_archive(db: Session, settings: Settings, account: Account, target: Pat
         _write_tables(db, settings, archive, groups, folders)
 
 
+# A sign of life at most this often, an archive may have thousands of entries
+BEAT_SECONDS = 30.0
+
+
+def _heartbeat(session_factory: sessionmaker[Session], export_id: uuid.UUID) -> Callable[[], None]:
+    """Builds the function a job calls while it is at work.
+
+    :param session_factory: Factory for a session of its own, the job reads in another one.
+    :param export_id: The running export.
+    :return: Function that stores the time, at most every ``BEAT_SECONDS``.
+    """
+    last = time.monotonic()
+
+    def beat() -> None:
+        """Stores a sign of life when the last one is some time ago."""
+        nonlocal last
+        if time.monotonic() - last < BEAT_SECONDS:
+            return
+        last = time.monotonic()
+        try:
+            with session_factory() as db:
+                db.execute(
+                    update(AccountExport)
+                    .where(AccountExport.id == export_id)
+                    .values(heartbeat_at=utc_now())
+                )
+                db.commit()
+        except SQLAlchemyError:
+            # One missing sign of life is no reason to throw the archive away
+            logger.warning("No sign of life stored for export %s", export_id, exc_info=True)
+
+    return beat
+
+
+def _finish(db: Session, export_id: uuid.UUID, **result: Any) -> bool:
+    """Records the result of a job that is still expected.
+
+    :param db: Database session, committed here.
+    :param export_id: The export.
+    :param result: Columns to set.
+    :return: ``False`` when the export was deleted or given up meanwhile.
+    """
+    export = db.scalar(
+        select(AccountExport)
+        .where(AccountExport.id == export_id, AccountExport.state == ExportState.RUNNING)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if export is not None:
+        for name, value in result.items():
+            setattr(export, name, value)
+    db.commit()
+    return export is not None
+
+
 def run_export(
     session_factory: sessionmaker[Session], settings: Settings, export_id: uuid.UUID
 ) -> None:
-    """Builds the archive of an export job and records the result; never raises.
+    """Builds the archive of an export job and records the result, also when it fails.
+
+    Without the database the result cannot be recorded; the export then counts as interrupted
+    after ``EXPORT_SILENCE``.
 
     :param session_factory: Factory for the session of the background job.
     :param settings: Settings naming the file store.
@@ -939,33 +1142,48 @@ def run_export(
         export = db.get(AccountExport, export_id)
         if export is None:
             return
-        export.state = ExportState.RUNNING
+        export.state, export.heartbeat_at = ExportState.RUNNING, utc_now()
         db.commit()
-        account = db.get(Account, export.account_id)
-        file_name = f"export-{export.id}.zip"
+        key = archive_key(export)
+        beat = _heartbeat(session_factory, export_id)
         temporary = staging_path(settings, ".zip")
         try:
             if export.module_key:
                 # Imported here: module_export builds on this file
                 from tutti.groups.module_export import build_module_archive
 
-                build_module_archive(db, settings, export, temporary)
+                build_module_archive(db, settings, export, temporary, beat)
             else:
-                build_archive(db, settings, account, temporary)
+                build_archive(db, settings, db.get_one(Account, export.account_id), temporary, beat)
             size = temporary.stat().st_size
-            file_store(settings).save(
-                f"{export_directory_key(export.account_id)}/{file_name}", temporary
+            beat()
+            file_store(settings).save(key, temporary)
+            finished = utc_now()
+            expected = _finish(
+                db,
+                export_id,
+                state=ExportState.DONE,
+                file_name=Path(key).name,
+                size_bytes=size,
+                finished_at=finished,
+                expires_at=finished + timedelta(days=EXPORT_RETENTION_DAYS),
             )
-            export.state = ExportState.DONE
-            export.file_name = file_name
-            export.size_bytes = size
-            export.finished_at = utc_now()
-            export.expires_at = export.finished_at + timedelta(days=EXPORT_RETENTION_DAYS)
+            if not expected:
+                # Nobody would ever delete the file of an export that was given up
+                file_store(settings).delete(key)
         except Exception:
             logger.exception("Export %s failed", export_id)
+            # After a database error the session refuses everything until then (#1044)
+            db.rollback()
             with suppress(OSError):
                 temporary.unlink(missing_ok=True)
-            export.state = ExportState.FAILED
-            export.error = "Der Export ist fehlgeschlagen. Details stehen im Serverprotokoll."
-            export.finished_at = utc_now()
-        db.commit()
+            failed = _finish(
+                db,
+                export_id,
+                state=ExportState.FAILED,
+                error="Der Export ist fehlgeschlagen. Details stehen im Serverprotokoll.",
+                finished_at=utc_now(),
+            )
+            if failed:
+                # Perhaps only recording the result failed, then the archive is already stored
+                _discard_archive(settings, key)

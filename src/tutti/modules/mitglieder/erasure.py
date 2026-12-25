@@ -7,7 +7,12 @@ shows up as due and a keeper erases the personal data with one click: contacts, 
 data, address, notes, photo, custom fields, relations, consents, qualifications and teacher data
 go, also from the history of the person. Name, member number, honours, the periods and the
 instruments stay as the chronicle when the club says so (``keep_chronicle``); otherwise the whole
-record is deleted. Fees booked in the accounts stay there for their own period.
+record is deleted. Fees booked in the accounts stay there for their own period, and so do the
+charges and direct debits of closed fee runs (#720): they are records of the money of the club and
+hold name, member number and mandate of their own. Only the reason of a waived fee goes (#1225).
+The other modules clear their copies as well, and somebody who still has something on loan is not
+erased (``elsewhere.py``, #1152). Whoever left on a day nobody knows is never due and listed apart
+(``due_and_undated``, #1256).
 
 The file only works on the card index of one club; callers check the rights (``mitglieder.
 einrichten``). Nothing here commits, the caller owns the transaction. Time comes from
@@ -16,6 +21,7 @@ einrichten``). Nothing here commits, the caller owns the transaction. Time comes
 
 import calendar
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 
@@ -25,55 +31,48 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.groups.role_admin import Actor
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import (
-    ObjectEvent,
-    RegisterAccessLink,
-    RegisterBankAccount,
     RegisterChangeNotice,
-    RegisterConsent,
-    RegisterContact,
-    RegisterFieldValue,
+    RegisterImportMatch,
     RegisterPerson,
-    RegisterPersonFee,
-    RegisterPersonQualification,
     RegisterRelation,
     RegisterSettings,
     RegisterStatusPeriod,
-    RegisterTeacher,
     RegisterValue,
+    StatusMeaning,
     ValueKind,
 )
-from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.people import RegisterPersonError, delete_person
+from tutti.modules.mitglieder.elsewhere import hold_references
+from tutti.modules.mitglieder.history import (
+    KEPT_IN_CHRONICLE,
+    PERSON_KIND,
+    clear_values,
+    elsewhere_data,
+)
+from tutti.modules.mitglieder.people import (
+    RegisterPersonError,
+    check_removable,
+    clear_elsewhere,
+    clear_waive_reasons,
+    drop_person,
+)
 from tutti.modules.mitglieder.photos import drop_photo_file
 from tutti.modules.mitglieder.qualifications import drop_person_files as drop_proof_files
-from tutti.modules.mitglieder.register import running_on
+from tutti.modules.mitglieder.register import LEFT, meaning_not_in, running_on
+from tutti.modules.mitglieder.reopened import (
+    ERASED_DATE_FIELDS,
+    ERASED_TEXT_FIELDS,
+    PERSONAL_ROWS,
+)
+from tutti.modules.mitglieder.user_link import detach_user
 
-LEFT = "ausgetreten"
-DECEASED = "verstorben"
 DEFAULT_LEFT_MONTHS = 24
-# Person columns that are emptied; name, number and the chronicle stay
-ERASED_TEXT_FIELDS = (
-    "salutation",
-    "birth_name",
-    "birth_place",
-    "marital_status",
-    "occupation",
-    "street",
-    "postal_code",
-    "city",
-    "district",
-    "country",
-    "remark",
-    "memo",
-)
-ERASED_DATE_FIELDS = ("birth_date", "wedding_date")
-# History keys of those columns and of the data that go with them; their values are cleared
-SCRUBBED_EVENT_KEYS = frozenset(
-    (*ERASED_TEXT_FIELDS, *ERASED_DATE_FIELDS, "qualifications", "teacher")
-)
+# Months a retention period may last, the import of an account checks the same
+LEFT_MONTHS = range(1, 241)
+DECEASED_MONTHS = range(1, 601)
 
 
 @dataclass(frozen=True)
@@ -106,6 +105,22 @@ class DueEntry:
     due_on: date
 
 
+@dataclass(frozen=True)
+class Leaver:
+    """A person who is gone, with the retention period that applies.
+
+    :param person: The person.
+    :param status: Name of the leaving status.
+    :param left_on: First day of that status, ``None`` when nobody knows it.
+    :param months: Months the club keeps the data from that day on.
+    """
+
+    person: RegisterPerson
+    status: str
+    left_on: date | None
+    months: int
+
+
 def retention(db: Session, account_id: uuid.UUID) -> Retention:
     """Reads the retention settings of a club.
 
@@ -136,13 +151,13 @@ def set_retention(
     :return: The stored settings.
     :raises RegisterPersonError: 422 for a number outside its range.
     """
-    if not 1 <= left_months <= 240:
+    if left_months not in LEFT_MONTHS:
         raise RegisterPersonError(
             _("Die Frist nach dem Austritt liegt zwischen 1 und 240 Monaten."),
             422,
             field="left_months",
         )
-    if deceased_months is not None and not 1 <= deceased_months <= 600:
+    if deceased_months is not None and deceased_months not in DECEASED_MONTHS:
         raise RegisterPersonError(
             _("Die Frist nach dem Tod liegt zwischen 1 und 600 Monaten."),
             422,
@@ -172,46 +187,49 @@ def add_months(day: date, months: int) -> date:
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
-def due_people(db: Session, account_id: uuid.UUID, on: date | None = None) -> list[DueEntry]:
-    """Finds the people whose retention period is over.
+def _leavers(db: Session, account_id: uuid.UUID, day: date) -> list[Leaver]:
+    """Finds the people who are gone and whose data the club erases after a period.
 
-    Only a person whose running statuses are all leaving ones counts (somebody who came back is
-    not due), and one that was erased already is left out.
+    Only a person whose running statuses are all leaving ones counts (somebody who came back does
+    not), and one that was erased already is left out until new data come in (``reopened.py``).
+    Whoever left and then died is held for the period after death only, the chronicle of the dead
+    must not end with the shorter one of the leavers (#1067); without such a period the dead are
+    left out.
 
     :param db: Database session.
     :param account_id: The club.
-    :param on: The day, today when left out.
-    :return: The entries, the longest overdue first.
+    :param day: The day the statuses run on.
+    :return: The people, unsorted.
     """
-    day = on or today()
     settings = retention(db, account_id)
     leaving = (
         select(
             RegisterStatusPeriod.person_id,
             func.min(RegisterStatusPeriod.valid_from).label("left_on"),
-            func.lower(RegisterValue.name).label("kind"),
+            RegisterValue.meaning.label("meaning"),
+            func.min(RegisterValue.name).label("name"),
         )
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .where(
             RegisterValue.account_id == account_id,
             RegisterValue.kind == ValueKind.STATUS,
-            func.lower(RegisterValue.name).in_((LEFT, DECEASED)),
+            RegisterValue.meaning.in_(LEFT),
             running_on(RegisterStatusPeriod, day),
         )
-        .group_by(RegisterStatusPeriod.person_id, func.lower(RegisterValue.name))
+        .group_by(RegisterStatusPeriod.person_id, RegisterValue.meaning)
         .subquery()
     )
     running_other = (
         select(RegisterStatusPeriod.person_id)
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
         .where(
-            func.lower(RegisterValue.name).not_in((LEFT, DECEASED)),
+            meaning_not_in(LEFT),
             running_on(RegisterStatusPeriod, day),
         )
     )
-    out: dict[uuid.UUID, DueEntry] = {}
-    for person, left_on, kind in db.execute(
-        select(RegisterPerson, leaving.c.left_on, leaving.c.kind)
+    found: dict[uuid.UUID, tuple[RegisterPerson, date | None, bool, str]] = {}
+    for person, left_on, meaning, name in db.execute(
+        select(RegisterPerson, leaving.c.left_on, leaving.c.meaning, leaving.c.name)
         .join(leaving, leaving.c.person_id == RegisterPerson.id)
         .where(
             RegisterPerson.account_id == account_id,
@@ -219,22 +237,62 @@ def due_people(db: Session, account_id: uuid.UUID, on: date | None = None) -> li
             RegisterPerson.id.not_in(running_other),
         )
     ):
-        months = settings.left_months if kind == LEFT else settings.deceased_months
-        if months is None or left_on is None:
-            continue
-        due_on = add_months(left_on, months)
-        if due_on <= day and person.id not in out:
-            out[person.id] = DueEntry(person, _status_name(kind), left_on, due_on)
-    return sorted(out.values(), key=lambda entry: (entry.due_on, entry.person.member_number))
+        died = meaning == StatusMeaning.DECEASED
+        if died or person.id not in found:
+            found[person.id] = (person, left_on, died, name)
+    out = []
+    for person, left_on, died, name in found.values():
+        months = settings.deceased_months if died else settings.left_months
+        if months is not None:
+            out.append(Leaver(person, name, left_on, months))
+    return out
 
 
-def _status_name(kind: str) -> str:
-    """Names a leaving status for display.
+def due_and_undated(
+    db: Session, account_id: uuid.UUID, on: date | None = None
+) -> tuple[list[DueEntry], list[Leaver]]:
+    """Splits the people who are gone into those due for erasure and those without a day.
 
-    :param kind: ``ausgetreten`` or ``verstorben``.
-    :return: The German name.
+    Who counts at all is told by ``_leavers``. Without the day somebody left or died there is no
+    period to count, such a person is never due (#722) and the data would stay for good without
+    anybody noticing (#1256). The club enters the day, an estimated one if need be, and the period
+    runs; nothing is erased because somebody is in the second list.
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param on: The day, today when left out.
+    :return: The people whose retention period is over, the longest overdue first, and the people
+        without a known day by name (``left_on`` is ``None`` for all of them).
     """
-    return "Verstorben" if kind == DECEASED else "Ausgetreten"
+    day = on or today()
+    due, undated = [], []
+    for leaver in _leavers(db, account_id, day):
+        if leaver.left_on is None:
+            undated.append(leaver)
+            continue
+        due_on = add_months(leaver.left_on, leaver.months)
+        if due_on <= day:
+            due.append(DueEntry(leaver.person, leaver.status, leaver.left_on, due_on))
+    due.sort(key=lambda entry: (entry.due_on, entry.person.member_number))
+    undated.sort(
+        key=lambda leaver: (
+            leaver.person.last_name.casefold(),
+            leaver.person.first_name.casefold(),
+            leaver.person.member_number,
+        )
+    )
+    return due, undated
+
+
+def due_people(db: Session, account_id: uuid.UUID, on: date | None = None) -> list[DueEntry]:
+    """Finds the people whose retention period is over (``due_and_undated``).
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param on: The day, today when left out.
+    :return: The entries, the longest overdue first.
+    """
+    return due_and_undated(db, account_id, on)[0]
 
 
 def due_count(db: Session, account_id: uuid.UUID) -> int:
@@ -248,41 +306,49 @@ def due_count(db: Session, account_id: uuid.UUID) -> int:
 
 
 def erase_person(
-    db: Session, ctx: GroupContext, person: RegisterPerson, settings: Settings
+    db: Session,
+    ctx: GroupContext,
+    person: RegisterPerson,
+    settings: Settings,
+    remove: Collection[str] = (),
 ) -> None:
     """Erases the personal data of a person who is due.
 
     Contacts, bank data, fees assignments, consents, change notices, custom field values,
-    relations, qualifications with their proofs, teacher data, access links and the photo go; the
-    columns of ``ERASED_TEXT_FIELDS`` and ``ERASED_DATE_FIELDS`` are emptied and their old values
-    in the history of the person too. With ``keep_chronicle`` off the whole record is deleted.
+    relations, qualifications with their proofs, teacher data, access links, the photo and the link
+    to the login go; the columns of ``ERASED_TEXT_FIELDS`` and ``ERASED_DATE_FIELDS`` are emptied.
+    The history of the person keeps no values but those of the chronicle (``KEPT_IN_CHRONICLE``), a
+    waived fee no reason. With ``keep_chronicle`` off the whole record is deleted. What other
+    modules hold goes in both cases.
 
     :param db: Database session; flushed, not committed.
     :param ctx: Group context of the request.
     :param person: The person; the caller has checked that it belongs to the club.
     :param settings: Settings naming the file store, for the photo and the proofs.
-    :raises RegisterPersonError: 409 when the person is not due, or the record may not be deleted
-        yet (``delete_person``).
+    :param remove: What to delete altogether elsewhere (``people.clear_elsewhere``).
+    :raises RegisterPersonError: 422 for an unknown key in ``remove``, 409 when the person is not
+        due or still has something on loan.
+    :raises ObjectDeletedError: when somebody else deleted the person during the wait.
     """
+    check_removable(remove)
+    # Before the counter and the record, for the memberships that end (#1213). All a deletion needs:
+    # whether the record stays is only certain after the wait
+    held = hold_references(db, person)
+    # Only now, the person may have come back during the wait and the settings may have changed
+    # (#1227)
+    db.get(RegisterSettings, person.account_id, populate_existing=True)
     if all(entry.person.id != person.id for entry in due_people(db, person.account_id)):
         raise RegisterPersonError(_("Die Frist dieser Person ist noch nicht abgelaufen."), 409)
+    elsewhere = clear_elsewhere(db, ctx, person, remove)
     if not retention(db, person.account_id).keep_chronicle:
-        _scrub_history(db, person.id)
-        delete_person(db, ctx, person, settings)
+        drop_person(db, ctx, person, settings, held, elsewhere)
         return
     drop_photo_file(db, settings, person, group_id=ctx.group.id)
     drop_proof_files(db, settings, person, group_id=ctx.group.id)
-    for model in (
-        RegisterContact,
-        RegisterBankAccount,
-        RegisterPersonFee,
-        RegisterConsent,
-        RegisterChangeNotice,
-        RegisterFieldValue,
-        RegisterPersonQualification,
-        RegisterTeacher,
-        RegisterAccessLink,
-    ):
+    if person.user_id is not None:
+        # Otherwise the member could go on entering data on their own page
+        detach_user(db, person, Actor.of(ctx.user), ctx.group, held)
+    for model in (*PERSONAL_ROWS, RegisterChangeNotice, RegisterImportMatch):
         db.execute(delete(model).where(model.person_id == person.id))
     db.execute(
         delete(RegisterRelation).where(
@@ -296,36 +362,14 @@ def erase_person(
         setattr(person, name, None)
     person.erased_on = today()
     db.flush()
-    _scrub_history(db, person.id)
+    clear_values(db, person.id, KEPT_IN_CHRONICLE)
+    clear_waive_reasons(db, person.id)
     record_event(
         db,
         group_id=ctx.group.id,
         kind=PERSON_KIND,
         object_id=person.id,
         event="erased",
-        data={"member_number": person.member_number},
+        data={"member_number": person.member_number, **elsewhere_data(elsewhere)},
     )
-    db.flush()
-
-
-def _scrub_history(db: Session, person_id: uuid.UUID) -> None:
-    """Clears the old and new values of the erased columns in the history of a person.
-
-    :param db: Database session; flushed, not committed.
-    :param person_id: The person.
-    """
-    for event in db.scalars(
-        select(ObjectEvent).where(
-            ObjectEvent.kind == PERSON_KIND, ObjectEvent.object_id == person_id
-        )
-    ):
-        # Free text of a correction may name the data too
-        event.note = None
-        data = event.data or {}
-        if SCRUBBED_EVENT_KEYS.isdisjoint(data):
-            continue
-        event.data = {
-            key: ([None, None] if key in SCRUBBED_EVENT_KEYS else value)
-            for key, value in data.items()
-        }
     db.flush()

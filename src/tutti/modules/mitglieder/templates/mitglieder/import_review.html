@@ -1,0 +1,246 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of members (#722), step 2: open questions, names to assign, the report and the columns. One form with two buttons in
+   a bar that stays in view: "check" compares again, "confirm" writes. "check" comes first in the page, because the Enter key presses
+   the first submit button of a form. ``sheets_json`` carries the parsed lists, ``checked`` names what the page shows:
+   a choice changed after the last check is shown before it is written. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
+{% block admin_title %}{{ _("Import prüfen") }}{% endblock %}
+{% from "_back.html" import back_link %}
+
+{# Badge for what happens to a person #}
+{% macro action_badge(plan) -%}
+  {%- if plan.action == "create" -%}<span class="nw-badge nw-badge-accent">{{ _("neu") }}</span>
+  {%- elif plan.action == "update" -%}<span class="nw-badge nw-badge-warn">{{ _("geändert") }}</span>
+  {%- elif plan.action == "skip" -%}<span class="nw-badge">{{ _("weggelassen") }}</span>
+  {%- else -%}<span class="nw-badge">{{ _("unverändert") }}</span>{%- endif -%}
+{%- endmacro %}
+
+{# Key of a person as part of an id #}
+{% macro dom_id(key) %}{{ key | replace(":", "-") }}{% endmacro %}
+
+{# One person with everything that is added or changed #}
+{% macro person_row(plan) %}
+<li>
+  <div class="nw-row nw-import-person">
+    <span class="nw-grow">
+      <strong>{{ plan.label }}</strong>
+      <small>{{ plan.sources | join("; ") }}</small>
+      {% for message in plan.warnings %}<small><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ message }}</small>{% endfor %}
+      {% for label, change in plan.changes.items() %}<small>{{ label }}: {{ change[0] or _("leer") }} → {{ change[1] or _("leer") }}</small>{% endfor %}
+      {% if plan.contacts %}<small>{{ plan.contacts | map(attribute="value") | join(", ") }}</small>{% endif %}
+      {% for entry in plan.entries %}<small>{{ _(kinds[entry.kind]) }}: {{ entry.text }}</small>{% endfor %}
+    </span>
+    {{ action_badge(plan) }}
+    {% if not plan.person %}
+    <div class="nw-checks-inline">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="drop-{{ dom_id(plan.key) }}" name="drop_{{ plan.key }}" value="1"{% if plan.key in report.options.left_out %} checked{% endif %}>
+        <label class="form-check-label" for="drop-{{ dom_id(plan.key) }}">{{ _("weglassen") }}</label>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro people(title, plans, open) %}
+{% if plans %}
+<details class="nw-section nw-more-filters"{% if open %} open{% endif %}>
+  <summary><strong>{{ title }}</strong> ({{ plans | length }})</summary>
+  <ul class="nw-list">{% for plan in plans %}{{ person_row(plan) }}{% endfor %}</ul>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% block admin_content %}
+{{ back_link(base, _("Import")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Import prüfen") }}</h1>
+    <p>{{ ngettext("%(num)s Liste", "%(num)s Listen", report.sheets | length) }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+<p>
+  <span class="nw-badge{% if report.count('create') %} nw-badge-accent{% endif %}">{{ _("%(count)s neu", count=report.count("create")) }}</span>
+  <span class="nw-badge{% if report.count('update') %} nw-badge-warn{% endif %}">{{ _("%(count)s geändert", count=report.count("update")) }}</span>
+  <span class="nw-badge">{{ _("%(count)s unverändert", count=report.count("unchanged")) }}</span>
+  {% if report.count("skip") %}<span class="nw-badge">{{ _("%(count)s weggelassen", count=report.count("skip")) }}</span>{% endif %}
+  {% if report.open_questions %}<span class="nw-badge nw-badge-danger">{{ ngettext("%(num)s offene Frage", "%(num)s offene Fragen", report.open_questions) }}</span>{% endif %}
+</p>
+{% for notice in report.notices %}
+<p class="alert alert-warning" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ notice }}</p>
+{% endfor %}
+{% if report.unused_by_sheet %}
+<div class="alert alert-warning nw-import-unused" role="status">
+  <strong><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Nicht übernommene Spalten") }}</strong>
+  <ul>{% for name, headers in report.unused_by_sheet %}<li>{{ name }}: {{ headers | join(", ") }}</li>{% endfor %}</ul>
+  <a class="alert-link d-inline-block py-3" href="#columns-heading">{{ _("Spalten zuordnen") }}</a>
+</div>
+{% endif %}
+
+<form method="post" action="{{ base }}/check" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="sheets" value="{{ sheets_json }}">
+  <input type="hidden" name="checked" value="{{ report.digest }}">
+
+  {% if report.questions %}
+  <section class="nw-card nw-section" aria-labelledby="questions-heading">
+    <h2 id="questions-heading">{{ _("Wer ist das?") }}</h2>
+    <p class="form-text">{{ _("Diese Zeilen lassen sich nicht sicher zuordnen. Offene Zeilen werden nicht übernommen.") }}</p>
+    {% for question in report.questions %}
+    <div class="mb-3">
+      <label class="form-label" for="match-{{ question.row.key }}"><strong>{{ question.row.name }}</strong> <span class="nw-muted">({{ question.row.source }})</span></label>
+      <select class="form-select" id="match-{{ question.row.key }}" name="match_{{ question.row.key }}" aria-describedby="why-{{ question.row.key }}">
+        <option value="">{{ _("– bitte wählen –") }}</option>
+        {% for candidate in question.candidates %}
+        <option value="{{ candidate.key }}"{% if question.decision == candidate.key %} selected{% endif %}>{{ candidate.label }}</option>
+        {% endfor %}
+        <option value="new"{% if question.decision == "new" %} selected{% endif %}>{{ _("Neue Person anlegen") }}</option>
+        <option value="skip"{% if question.decision == "skip" %} selected{% endif %}>{{ _("Zeile weglassen") }}</option>
+      </select>
+      <p class="form-text" id="why-{{ question.row.key }}">{{ question.reason }}</p>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if report.values %}
+  <section class="nw-card nw-section" aria-labelledby="values-heading">
+    <h2 id="values-heading">{{ _("Namen zuordnen") }}</h2>
+    <p class="form-text">{{ _("So heißt es in den Listen, das wird es in Tutti. Tutti merkt sich die Zuordnung für den nächsten Import.") }}</p>
+    {% for kind, label in kinds.items() %}
+    {% set choices = report.values | selectattr("kind", "equalto", kind) | list %}
+    {% if choices %}
+    <h3 class="nw-import-kind">{{ _(label) }}</h3>
+    <div class="row g-3">
+      {% for choice in choices %}
+      {% set id = kind ~ "-" ~ loop.index0 %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <input type="hidden" name="value_key_{{ id }}" value="{{ choice.kind }}:{{ choice.source }}">
+        <label class="form-label" for="value-{{ id }}">{{ choice.source or _("Personen ohne Angabe") }} <span class="nw-muted">({{ choice.count }})</span></label>
+        <select class="form-select" id="value-{{ id }}" name="value_{{ id }}"{% if choice.note %} aria-describedby="note-{{ id }}"{% endif %}>
+          {% if choice.target == "" %}<option value="" selected>{{ _("– bitte wählen –") }}</option>{% endif %}
+          {% if choice.kind != "instrument" and choice.source %}<option value="new"{% if choice.target == "new" %} selected{% endif %}>{{ _("+ neu anlegen") }}</option>{% endif %}
+          <option value="skip"{% if choice.target == "skip" %} selected{% endif %}>{{ _("– nicht übernehmen –") if choice.source else _("ohne Status") }}</option>
+          {% for key, name in choice.options %}
+          <option value="{{ key }}"{% if choice.target == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {% if choice.association_name %}<p class="form-text mb-0">{{ _("Verbandsbezeichnung: %(name)s", name=choice.association_name) }}</p>{% endif %}
+        {% if choice.note %}<p class="form-text mb-0" id="note-{{ id }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ choice.note }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+    <p class="form-text mt-3">{{ _("Ein Bereich lässt sich nach dem Import unter „Wertelisten“ mit einer Gruppe verbinden. Dann sind seine Mitglieder auch Mitglieder der Gruppe, sobald sie einen Zugang haben.") }}</p>
+  </section>
+  {% endif %}
+
+  {% if report.salutations %}
+  <section class="nw-card nw-section" aria-labelledby="salutations-heading">
+    <h2 id="salutations-heading">{{ _("Anreden") }}</h2>
+    <p class="form-text">{{ _("Die Meldung an den Verband liest das Geschlecht aus „Frau“ und „Herr“. Tutti schlägt nur vor, übernommen wird, was du auswählst.") }}</p>
+    <div class="row g-3">
+      {% for choice in report.salutations %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <input type="hidden" name="salutation_key_{{ loop.index0 }}" value="{{ choice.source }}">
+        <label class="form-label" for="salutation-{{ loop.index0 }}">{{ choice.source }} <span class="nw-muted">({{ choice.count }})</span></label>
+        <select class="form-select" id="salutation-{{ loop.index0 }}" name="salutation_{{ loop.index0 }}">
+          <option value="{{ KEEP }}"{% if choice.target == KEEP %} selected{% endif %}>{{ _("unverändert übernehmen") }}</option>
+          {% for word in salutations %}
+          <option value="{{ word }}"{% if choice.target == word %} selected{% endif %}>{{ word }}{% if choice.suggestion == word and choice.source != word %} {{ _("(Vorschlag)") }}{% endif %}</option>
+          {% endfor %}
+          <option value="{{ EMPTY }}"{% if choice.target == EMPTY %} selected{% endif %}>{{ _("leer lassen") }}</option>
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="nw-card nw-section" aria-labelledby="columns-heading">
+    <h2 id="columns-heading" class="nw-import-anchor">{{ _("Spalten") }}</h2>
+    {% for sheet in report.sheets %}
+    {% set i = loop.index0 %}
+    {% set roles_here = report.roles[i] %}
+    <details class="nw-more-filters">
+      <summary>{{ sheet.name }} <span class="nw-muted">({{ ngettext("%(num)s Zeile", "%(num)s Zeilen", sheet.table.rows | length) }})</span></summary>
+      <div class="row g-3 mt-1">
+        {% for header in sheet.table.headers %}
+        {% set c = loop.index0 %}
+        <div class="col-12 col-md-6 col-xl-4">
+          <label class="form-label" for="role_{{ i }}_{{ c }}">{{ header or _("(Spalte %(number)s)", number=loop.index) }}</label>
+          <select class="form-select" id="role_{{ i }}_{{ c }}" name="role_{{ i }}_{{ c }}">
+            <option value="">{{ _("– nicht übernehmen –") }}</option>
+            {% for key, label in roles.items() %}
+            <option value="{{ key }}"{% if roles_here[c] == key %} selected{% endif %}>{{ _(label | string) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endfor %}
+      </div>
+      {% if sheet.table.rows %}
+      <div class="table-responsive mt-3">
+        <table class="table">
+          <caption>{{ ngettext("Vorschau der ersten %(num)s Zeile", "Vorschau der ersten %(num)s Zeilen", [preview_rows, sheet.table.rows | length] | min) }}</caption>
+          <thead><tr>{% for header in sheet.table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for row in sheet.table.rows[:preview_rows] %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </section>
+
+  <section class="nw-card nw-section" aria-labelledby="options-heading">
+    <h2 id="options-heading">{{ _("Regeln") }}</h2>
+    <div class="nw-checks-inline flex-column">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="overwrite" name="overwrite" value="1"{% if report.options.overwrite %} checked{% endif %}>
+        <label class="form-check-label" for="overwrite">{{ _("Abweichende Daten in Tutti mit denen aus den Listen überschreiben") }}</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="nw-section" aria-labelledby="report-heading">
+    <h2 id="report-heading">{{ _("Prüfbericht") }}</h2>
+    {% set found = namespace(noted=[], fresh=[], changed=[], left=[]) %}
+    {% for plan in report.people %}
+      {% if plan.action == "skip" %}{% set _x = found.left.append(plan) %}
+      {% elif plan.action == "update" %}{% set _x = found.changed.append(plan) %}
+      {% elif plan.warnings %}{% set _x = found.noted.append(plan) %}
+      {% elif plan.action == "create" %}{% set _x = found.fresh.append(plan) %}{% endif %}
+    {% endfor %}
+    {{ people(_("Mit Hinweisen"), found.noted, true) }}
+    {{ people(_("Geändert"), found.changed, true) }}
+    {{ people(_("Neu"), found.fresh, false) }}
+    {{ people(_("Weggelassen"), found.left, false) }}
+    {% if report.dropped %}
+    <details class="nw-section nw-more-filters" open>
+      <summary><strong>{{ _("Zeilen, die zu niemandem gehören") }}</strong> ({{ report.dropped | length }})</summary>
+      <ul class="nw-list">
+        {% for source, reason in report.dropped %}
+        <li><div class="nw-row"><span class="nw-grow"><strong>{{ source }}</strong><small>{{ reason }}</small></span></div></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  {% if not report.importable %}
+  <p class="alert alert-warning nw-section">{{ _("Aus diesen Listen entsteht nichts Neues.") }}</p>
+  {% endif %}
+  <div class="nw-actions nw-section nw-actions-sticky">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+    {% if report.importable %}
+    <button class="btn btn-primary" formaction="{{ base }}/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Person übernehmen", "%(num)s Personen übernehmen", report.importable) }}</button>
+    {% endif %}
+  </div>
+</form>
+<p><a href="{{ base }}">{{ _("Andere Dateien wählen") }}</a></p>
+{% endblock %}

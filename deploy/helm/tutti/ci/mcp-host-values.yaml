@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Values for CI: MCP server on a host of its own, local storage on a volume all pods share.
+baseUrl: https://tutti.example.org
+oidc:
+  issuer: https://id.example.org
+  clientId: tutti
+secrets:
+  existingSecret: tutti-secrets
+storage:
+  backend: local
+persistence:
+  existingClaim: tutti-data
+  accessMode: ReadWriteMany
+ingress:
+  enabled: true
+  className: nginx
+  host: tutti.example.org
+  tlsSecretName: tutti-tls
+mcp:
+  enabled: true
+  audience: https://mcp.example.org/mcp
+  ingress:
+    host: mcp.example.org
+    tlsSecretName: tutti-mcp-tls
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt

@@ -747,8 +747,8 @@ def test_api_put_creates_and_changes_a_grant(client, db_session, group, youth, a
     assert [s.level for s in db_session.scalars(select(InventoryShare))] == [ShareLevel.WRITE]
 
 
-def test_api_put_for_another_account_answers_400(client, db_session, group, stranger, api):
-    """A group of another account is a 400 and nothing is stored."""
+def test_api_put_for_another_account_answers_422(client, db_session, group, stranger, api):
+    """A group of another account is a 422 and nothing is stored."""
     api_member(db_session, group, Role.EDITOR)
 
     response = client.put(
@@ -757,7 +757,7 @@ def test_api_put_for_another_account_answers_400(client, db_session, group, stra
         headers=api,
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert db_session.scalars(select(InventoryShare)).all() == []
 
 

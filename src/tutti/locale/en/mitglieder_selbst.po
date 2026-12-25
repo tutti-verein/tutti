@@ -112,8 +112,8 @@ msgstr "Open changes"
 msgid "Bankverbindung"
 msgstr "Bank details"
 
-msgid "Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage."
-msgstr "You keep your address, contacts and consents up to date yourself. The membership secretary sees that you changed something. Everything else, such as name, date of birth and status, is changed by the membership secretary on request."
+msgid "Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere außer den Bankdaten, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage."
+msgstr "You keep your address, contacts and consents up to date yourself. The membership secretary sees that you changed something. Everything else except the bank data, such as name, date of birth and status, is changed by the membership secretary on request."
 
 msgid "Noch keine Anschrift eingetragen."
 msgstr "No address entered yet."
@@ -135,3 +135,21 @@ msgstr "Active since"
 
 msgid "Was Mitglieder an ihrem eigenen Stammblatt geändert haben."
 msgstr "What members changed on their own record."
+
+msgid "Bei mindestens einem Status ist der Beginn nicht bekannt, die aktive Zeit ist also länger."
+msgstr "The start of at least one status is not known, so the active time is longer."
+
+msgid "Zugangslink widerrufen? Er lässt sich dann nicht mehr einlösen."
+msgstr "Revoke the access link? It can no longer be redeemed."
+
+msgid "Dein Zugang ist noch mit keinem Eintrag der Mitgliederkartei verbunden."
+msgstr "Your account is not yet linked to an entry in the member records."
+
+msgid "Verbinden kann ihn, wer in deinem Verein die Mitgliederkartei führt. Danach stehen hier deine Anschrift, deine Kontakte und deine Einwilligungen."
+msgstr "Whoever keeps the member records in your club can link it. After that, your address, your contacts and your consents are shown here."
+
+msgid "Bankdaten ändert auf Anfrage, wer im Verein die Beiträge verwaltet."
+msgstr "Bank data are changed on request by whoever manages the fees in the club."
+
+msgid "Zu dieser Person sind Bankdaten gespeichert. Dein eigenes Konto darfst du nur mit ihr verbinden, wenn du auch Beiträge verwalten darfst. Bitte jemand anderen, der die Mitgliederkartei führt, dich zu verbinden."
+msgstr "Bank data are stored for this person. You can only link your own login to them if you may also manage fees. Ask somebody else who keeps the member records to link you."

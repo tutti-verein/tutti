@@ -108,13 +108,13 @@ def test_reader_reads_but_cannot_change_anything(
         assert client.get(f"{BASE}/{path}", headers=reader).status_code == 200
     changes = [
         ("post", "rubrics", {"name": "Neu"}),
-        ("post", "rubrics/order", {"ids": []}),
+        ("put", "rubrics/order", {"ids": []}),
         ("post", "rubrics/defaults", None),
         ("patch", f"rubrics/{rubric.id}", {"name": "Neu"}),
         ("delete", f"rubrics/{rubric.id}", None),
         ("post", "templates", {"name": "Neu"}),
         ("post", "seats", {"name": "Toni"}),
-        ("post", "seats/order", {"ids": []}),
+        ("put", "seats/order", {"ids": []}),
     ]
     for method, path, body in changes:
         response = client.request(method, f"{BASE}/{path}", headers=reader, json=body)
@@ -171,7 +171,7 @@ def test_rubric_life_cycle(
     active = client.get(f"{BASE}/rubrics?include_archived=false", headers=maintainer)
     assert [each["name"] for each in active.json()] == ["Finanzen"]
 
-    ordered = client.post(
+    ordered = client.put(
         f"{BASE}/rubrics/order", headers=maintainer, json={"ids": [second.json()["id"]]}
     )
     assert [each["name"] for each in ordered.json()] == ["Finanzen", "Vorstandschaft"]
@@ -188,7 +188,7 @@ def test_rubric_errors(
 
     assert (
         client.post(f"{BASE}/rubrics", headers=maintainer, json={"name": "vorstand"}).status_code
-        == 422
+        == 409
     )
     assert client.post(f"{BASE}/rubrics", headers=maintainer, json={"name": ""}).status_code == 422
     assert (
@@ -198,13 +198,13 @@ def test_rubric_errors(
         == 422
     )
     assert (
-        client.post(
+        client.put(
             f"{BASE}/rubrics/order", headers=maintainer, json={"ids": [str(rubric.id)] * 2}
         ).status_code
         == 422
     )
     assert (
-        client.post(
+        client.put(
             f"{BASE}/rubrics/order", headers=maintainer, json={"ids": [str(other.id)]}
         ).status_code
         == 404
@@ -229,8 +229,8 @@ def test_used_rubric_cannot_be_deleted(
 
     response = client.delete(f"{BASE}/rubrics/{rubric.id}", headers=maintainer)
 
-    assert response.status_code == 422
-    assert "archiviert" in response.json()["detail"]
+    assert response.status_code == 409
+    assert "archiviert" in response.json()["detail"]["message"]
     read = client.get(f"{BASE}/rubrics/{rubric.id}", headers=maintainer).json()
     assert (read["meetings"], read["templates"]) == (1, 1)
 
@@ -242,7 +242,7 @@ def test_default_rubrics_follow_the_language_header(
     first = client.post(f"{BASE}/rubrics/defaults", headers={**maintainer, "Accept-Language": "en"})
     again = client.post(f"{BASE}/rubrics/defaults", headers=maintainer)
 
-    assert first.status_code == 200
+    assert first.status_code == 201
     assert [each["name"] for each in first.json()][:2] == ["Board", "Music"]
     assert len(first.json()) == 8
     assert again.json() == []
@@ -261,7 +261,7 @@ def test_template_life_cycle(
             "name": "Ausschusssitzung",
             "title": "Sitzung",
             "location": "Probelokal",
-            "starts_at": "19:30",
+            "start_time": "19:30",
             "sections": [
                 {"rubric_id": str(a.id), "blocks": ["appointments"], "preset": "* Offen"},
                 {"rubric_id": str(b.id)},
@@ -271,7 +271,7 @@ def test_template_life_cycle(
 
     assert created.status_code == 201
     body = created.json()
-    assert (body["starts_at"], body["ends_at"], body["is_default"]) == ("19:30", None, True)
+    assert (body["start_time"], body["end_time"], body["is_default"]) == ("19:30", None, True)
     assert [(each["rubric_name"], each["blocks"]) for each in body["sections"]] == [
         ("A", ["appointments"]),
         ("B", []),
@@ -310,8 +310,8 @@ def test_template_life_cycle(
 @pytest.mark.parametrize(
     "bad",
     [
-        {"starts_at": "19:10"},
-        {"starts_at": "20:00", "ends_at": "19:00"},
+        {"start_time": "19:10"},
+        {"start_time": "20:00", "end_time": "19:00"},
         {"sections": [{"rubric_id": "00000000-0000-0000-0000-000000000000", "blocks": ["x"]}]},
     ],
 )
@@ -364,19 +364,19 @@ def test_seat_life_cycle_with_member_name_and_stepping_down(
     assert by_name.json()["current"] is True
 
     toni = f"{BASE}/seats/{by_name.json()['id']}"
-    ended = client.patch(toni, headers=maintainer, json={"active_to": "2020-12-31"})
-    assert ended.json()["active_to"] == "2020-12-31"
+    ended = client.patch(toni, headers=maintainer, json={"ends_on": "2020-12-31"})
+    assert ended.json()["ends_on"] == "2020-12-31"
     assert ended.json()["current"] is False
     assert ended.json()["name"] == "Toni"
     current = client.get(f"{BASE}/seats?current=true", headers=maintainer).json()
     assert [each["display_name"] for each in current] == ["Anna"]
 
     switched = client.patch(
-        toni, headers=maintainer, json={"membership_id": str(member.id), "active_to": None}
+        toni, headers=maintainer, json={"membership_id": str(member.id), "ends_on": None}
     )
     assert switched.json()["membership_id"] == str(member.id)
     assert switched.json()["name"] is None
-    ordered = client.post(
+    ordered = client.put(
         f"{BASE}/seats/order", headers=maintainer, json={"ids": [by_name.json()["id"]]}
     )
     assert [each["id"] for each in ordered.json()][0] == by_name.json()["id"]
@@ -399,14 +399,14 @@ def test_seat_errors_and_the_read_hint_only_for_maintainers(
     client.post(f"{BASE}/seats", headers=maintainer, json={"name": "A", "short_name": "Toni"})
     client.post(f"{BASE}/seats", headers=maintainer, json={"membership_id": str(plain.id)})
 
-    for body in (
-        {"name": "B", "short_name": "TONI"},
-        {"short_name": "Leer"},
-        {"membership_id": str(stranger.id)},
-        {"name": "C", "active_from": "2026-05-01", "active_to": "2026-04-01"},
+    for body, status in (
+        ({"name": "B", "short_name": "TONI"}, 409),
+        ({"short_name": "Leer"}, 422),
+        ({"membership_id": str(stranger.id)}, 422),
+        ({"name": "C", "starts_on": "2026-05-01", "ends_on": "2026-04-01"}, 422),
     ):
         response = client.post(f"{BASE}/seats", headers=maintainer, json=body)
-        assert response.status_code == 422, body
+        assert response.status_code == status, body
     seen = client.get(f"{BASE}/seats", headers=reader).json()
     assert all(each["lacks_read"] is None for each in seen)
     assert [
@@ -415,6 +415,35 @@ def test_seat_errors_and_the_read_hint_only_for_maintainers(
         None,
         True,
     ]
+
+
+def test_the_days_of_a_seat_are_starts_on_and_ends_on(
+    client: TestClient, maintainer: dict[str, str]
+) -> None:
+    """A change keeps the day it does not send, a refusal names the field of the request (#1285)."""
+    created = client.post(
+        f"{BASE}/seats",
+        headers=maintainer,
+        json={"name": "Toni", "starts_on": "2020-01-01", "ends_on": "2022-12-31"},
+    ).json()
+    path = f"{BASE}/seats/{created['id']}"
+
+    moved = client.patch(path, headers=maintainer, json={"starts_on": "2021-01-01"}).json()
+    renamed = client.patch(path, headers=maintainer, json={"function": "Kasse"}).json()
+
+    def refused(body: dict[str, str]) -> list[str]:
+        answer = client.patch(path, headers=maintainer, json=body)
+        assert answer.status_code == 422, body
+        return [each["field"] for each in answer.json()["detail"]["errors"]]
+
+    assert (created["starts_on"], created["ends_on"]) == ("2020-01-01", "2022-12-31")
+    assert (moved["starts_on"], moved["ends_on"]) == ("2021-01-01", "2022-12-31")
+    assert (renamed["starts_on"], renamed["ends_on"]) == ("2021-01-01", "2022-12-31")
+    assert refused({"ends_on": "2020-06-30"}) == ["ends_on"]
+    assert refused({"starts_on": "0026-01-01"}) == ["starts_on"]
+    # An app that still sends the old name is told so, nothing is ignored
+    assert refused({"active_to": "2023-12-31"}) == ["active_to"]
+    assert client.get(path, headers=maintainer).json()["ends_on"] == "2022-12-31"
 
 
 def test_seat_of_another_group_is_not_found(
@@ -432,7 +461,7 @@ def test_seat_of_another_group_is_not_found(
     assert client.patch(path, headers=maintainer, json={"function": "X"}).status_code == 404
     assert client.delete(path, headers=maintainer).status_code == 404
     assert (
-        client.post(
+        client.put(
             f"{BASE}/seats/order", headers=maintainer, json={"ids": [str(seat.id)]}
         ).status_code
         == 404

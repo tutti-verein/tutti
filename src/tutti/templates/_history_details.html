@@ -1,0 +1,110 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Details of one entry of the part "Verlauf", rendered by tutti.history.views.page_event for each
+   entry on its own: whatever fails here leaves out the details of this entry only (#1266).
+   Context: kind (HistoryKind), entry (history.views.EventView), data (details of the entry). #}
+{% if entry.event == "counted" %}
+<p>{{ data.scope }}: {{ data.result }}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition) }}{% endif %}{% if data.note %} · {{ data.note }}{% endif %}</p>
+{% elif entry.event == "damage_reported" %}
+<p>{{ data.report }}: {{ data.description }} · {{ data.status }}{% if data.reported_by %} · {{ _("gemeldet von %(name)s", name=data.reported_by) }}{% elif data.lending_group %} · {{ _("gemeldet von einem Mitglied von %(group)s", group=data.lending_group) }}{% endif %}</p>
+{% elif entry.event in ("maintenance_added", "maintenance_changed", "maintenance_deleted") %}
+<p>{{ data.kind }}: {{ data.description }} · {{ data.status }}{% if data.done_on %} · {{ _("erledigt %(date)s", date=data.done_on|history_value) }}{% endif %}{% if data.provider %} · {{ data.provider }}{% endif %}{% if data.cost %} · {{ data.cost }}{% endif %}</p>
+{% if entry.event == "maintenance_changed" and data.changes %}
+<ul class="nw-history-changes">
+  {% for field, values in data.changes.items() %}
+  <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% elif entry.event == "shifted" %}
+{# Every day of a project moved at once (organisation, #448) #}
+<p>{% if data.days < 0 %}{{ ngettext("Alle Termine %(num)s Tag früher", "Alle Termine %(num)s Tage früher", data.days|abs) }}{% else %}{{ ngettext("Alle Termine %(num)s Tag später", "Alle Termine %(num)s Tage später", data.days|abs) }}{% endif %}</p>
+{% if data.changes %}
+<ul class="nw-history-changes">
+  {% for field, values in data.changes.items() %}
+  <li>{{ kind.field_label(field) }}: {{ values[0]|history_value }} → {{ values[1]|history_value }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% elif entry.event in ("checked", "unchecked") %}
+{# A checklist item ticked off or cleared, also later from the offline app (organisation, #451) #}
+<p>{{ data.checklist }}: {{ data.item }}</p>
+{% elif entry.event == "reset" and data.checklist %}
+{# Every tick of a checklist cleared at once, e.g. for the next day (organisation, #451) #}
+<p>{{ data.checklist }}: {{ ngettext("%(num)s Haken entfernt", "%(num)s Haken entfernt", data.cleared) }}</p>
+{% elif entry.event in ("updated", "ended") and (data.changes or data.entries_summary) %}
+<ul class="nw-history-changes">
+  {% for field, values in (data.changes or {}).items() %}
+  <li>{{ kind.field_label(field) }}: {{ kind.shown_value(field, values[0])|history_value(field in kind.amounts) }} → {{ kind.shown_value(field, values[1])|history_value(field in kind.amounts) }}</li>
+  {% endfor %}
+  {# Pieces and headings of a setlist added, removed or moved (noten, #853) #}
+  {% if data.entries_summary %}<li>{{ _("Einträge") }}: {{ data.entries_summary }}</li>{% endif %}
+</ul>
+{% elif kind.worded_changes(entry.event, data) %}
+{# Kinds that store {field: [old, new]} directly word their changes themselves (mitglieder, #1245, organisation and ausschuss, #1258) #}
+<ul class="nw-history-changes">
+  {% for label, text in kind.worded_changes(entry.event, data) %}
+  <li>{{ label }}: {{ text }}</li>
+  {% endfor %}
+</ul>
+{% elif entry.event == "sections" and data.sections %}
+{# Rubrics of a committee template before and after (ausschuss, #593) #}
+<p>{{ data.sections[0]|history_value }} → {{ data.sections[1]|history_value }}</p>
+{% elif entry.event in ("created", "deleted", "copied", "from_meeting") %}
+<p>{{ data.archive_number ~ " " if data.archive_number else "" }}{{ data.title or data.name or data.person or "" }}{% if data.storage_location %} · {{ data.storage_location }}{% endif %}</p>
+{# A setlist made from a template or copied from another one (noten, #854) #}
+{% if data.origin_text %}<p class="small text-body-secondary">{{ data.origin_text }}</p>{% endif %}
+{% elif entry.event == "signed" %}
+{# A line under the minutes was signed (ausschuss, #756) #}
+{% set role_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
+<p>{% if data.assembly and data.role == "chair" %}{{ _("Versammlungsleitung") }}{% else %}{{ role_labels.get(data.role, data.role) }}{% endif %}: {{ data.person }}{% if data.on_device_of %} · {{ _("am Gerät von %(name)s", name=data.on_device_of) }}{% endif %}{% if data.kind == "confirmed" %} · {{ _("bestätigt ohne Zeichnung") }}{% endif %}</p>
+{% elif entry.event == "reopened" and data.revoked %}
+{# Minutes opened again: the signatures that lapsed (ausschuss, #756) #}
+{% set role_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
+<ul class="nw-history-changes">
+  {% for each in data.revoked %}
+  <li>{{ _("Verfallen") }}: {% if each.assembly and each.role == "chair" %}{{ _("Versammlungsleitung") }}{% else %}{{ role_labels.get(each.role, each.role) }}{% endif %}, {{ each.person }}{% if each.on_device_name %} · {{ _("am Gerät von %(name)s", name=each.on_device_name) }}{% endif %}</li>
+  {% endfor %}
+</ul>
+{% elif entry.event == "sent" %}
+{# Agenda or minutes sent to the committee by email (ausschuss, #599) #}
+<p>{{ _("An %(names)s", names=(data.recipients or [])|join(", ")) }}{% if data.attached %} · {{ _("mit PDF") }}{% endif %}</p>
+{% elif data.elsewhere %}
+{# Data of a person erased, what other modules cleared with them (mitglieder, #1152) #}
+<p>{{ data.elsewhere }}</p>
+{% elif data.files %}
+<p>{{ data.files|join(", ") }}</p>
+{% elif entry.event == "lineup_changed" %}
+<ul class="nw-history-changes">
+  {% if data.added %}<li>{{ _("Neu: %(items)s", items=data.added|join(", ")) }}</li>{% endif %}
+  {% if data.changed %}<li>{{ _("Geändert: %(items)s", items=data.changed|join(", ")) }}</li>{% endif %}
+  {% if data.removed %}<li>{{ _("Entfernt: %(items)s", items=data.removed|join(", ")) }}</li>{% endif %}
+</ul>
+{% elif entry.event in ("set_joined", "set_left", "part_added", "part_removed") %}
+<p>{{ data.item or "" }}</p>
+{% elif entry.event == "booked" and data.number %}
+{# Entry of the books (buchhaltung, #694) #}
+<p>{{ _("Belegnummer %(number)s", number=data.number) }}</p>
+{% elif entry.event == "reversed" and data.number %}
+{# Entry of the books taken back (buchhaltung, #695) #}
+<p>{{ _("Mit Belegnummer %(number)s", number=data.number) }}: {{ data.reason }}</p>
+{% elif data.part %}
+{# A count, an expense or the income of a cash register (organisation, #698) #}
+<p>{{ data.part }}{% if data.amount is not none and data.amount is defined %}: {{ data.amount|history_value(true) }}{% endif %}</p>
+{% if data.changes %}
+<ul class="nw-history-changes">
+  {% for field, values in data.changes.items() %}
+  <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% elif entry.event == "loaned" %}
+<p>{% if data.quantity %}{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }} · {% endif %}{% if data.recipient_name %}{{ _("An %(name)s", name=data.recipient_name) }}{% else %}{{ _("Seit %(date)s", date=data.issued_on|history_value) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}{% if data.due_on %}, {{ _("zurück bis %(date)s", date=data.due_on|history_value) }}{% endif %}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition|condition_label) }}{% endif %}</p>
+{% elif entry.event == "extended" %}
+<p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{{ _("zurück bis %(old)s → %(new)s", old=data.due_on[0]|history_value, new=data.due_on[1]|history_value) }}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
+{% elif entry.event == "confirmed" %}
+<p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{% if data.terms %}{{ _("Empfang und Leihbedingungen (%(terms)s) in der App bestätigt", terms=data.terms) }}{% else %}{{ _("Empfang in der App bestätigt") }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
+{% elif entry.event == "written_off" %}
+<p>{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }}{% if data.recipient_name %} {{ _("bei %(name)s", name=data.recipient_name) }}{% endif %} {{ _("am %(date)s", date=data.returned_on|history_value) }}{% if data.remaining %} · {{ _("noch ausgegeben: %(count)s", count=data.remaining) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
+{% elif entry.event == "returned" %}
+<p>{% if data.quantity %}{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }} · {% endif %}{% if data.recipient_name %}{{ _("Von %(name)s am %(date)s", name=data.recipient_name, date=data.returned_on|history_value) }}{% else %}{{ _("Am %(date)s", date=data.returned_on|history_value) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition|condition_label) }}{% endif %}{% if data.remaining %} · {{ _("noch ausgegeben: %(count)s", count=data.remaining) }}{% endif %}</p>
+{% endif %}

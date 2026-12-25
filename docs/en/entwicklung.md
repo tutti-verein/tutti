@@ -13,11 +13,12 @@ make dev
 |---|---|
 | `make seed` | Create demo data (for development and demo only): two fictitious groups with members and instruments, score sets with instrumentation and synthetic parts, setlists, loans, purchase data with receipt, inventory with photos, maintenance, stocktaking, a uniform set, club clothing and sharing, one import awaiting review, and eight weeks of statistics |
 | `make test` | Tests against a dedicated test database (`uv run pytest -n <cpus>` in parallel) |
-| `make lint` | ruff and license check of all dependencies |
+| `make lint` | `uv.lock` up to date, ruff, shellcheck (if installed) and license check of all dependencies |
 | `make format` | Format the code |
 | `sh scripts/verify.sh` | Full check: start the services, `make lint`, the whole suite in parallel |
 | `sh scripts/verify.sh --quick` | Quick check: ruff on the changed Python files and only the tests that belong to them; after changes to test helpers, models, configuration or dependencies a small fixed smoke test is added (`tests/test_app.py`, for a model also the tests of its module), never the whole suite (`--list` only shows the selection). The script starts the services only without `TEST_DATABASE_URL` and with Docker; `VERIFY_WORKERS` sets the worker count (default: up to 8, at most 2 in the container) |
 | `make api-schema` | Regenerate the OpenAPI schema of the API |
+| `make api-freeze` | Before a release: take the schema over as the released one (`docs/api/openapi-v1-released.json`). If a change breaks installed apps, the command lists it and writes nothing |
 | `make down` / `make clean` | Stop this environment's Postgres, its data stays / also delete its data under `.data/<environment>/` (Dex keeps running) |
 
 The tests create their database from `template0`. They therefore also run on an old local data directory that was created with the Debian image and now runs in the Alpine image. The dev database itself may sort text differently as a result; `ALTER DATABASE … REFRESH COLLATION VERSION` removes the warning. A fresh data directory with `make seed` is the safe way.
@@ -71,7 +72,7 @@ Marking texts:
 - Templates: `{{ _("Speichern") }}`, with values `{{ _("%(count)s Stimmen", count=n) }}`, plural with `{{ ngettext("%(num)s Stimme", "%(num)s Stimmen", n) }}`, longer paragraphs with `{% trans name=x %}…{{ name }}…{% endtrans %}`. A percent sign in the text is written as `%%`, because Jinja formats every translation with `%`.
 - Python: `from tutti.i18n import _, ngettext` and `_("Text {name}").format(name=…)` at runtime, that is, in functions, routes, and when raising errors. f-strings cannot be translated. Texts created at import time (labels in constants, module descriptions) get `_l("…")` (translated when displayed) or `N_("…")` and `_()` at the point of display. An `_l` value is not a `str`: Use `str()` first when using it as a key, for comparing, sorting, storing, or in JSON and Pydantic.
 - Not translated: stored values (database, history, enumeration values), log messages, column names of import and export (CSV, Excel, JSON), names that users assign themselves, and texts that only developers see.
-- Keys and raw values are stored, never display texts (#581): a status as `done`, an amount as decimal text (`180.00`), a role or an area as its key. The display translates them into the language of the viewer, in the history through `HistoryKind.present`, amounts through `tutti.stored_text.amount_text`. Where a text with a fixed frame has to be stored (hint lines in setlists), it is stored in German from an `N_` template and the display recognizes the template (`translated_template`). The audit log of roles stores role names and permission keys as a list in `role_audit_log.detail_data` (#586); `log_detail` writes the text in the language of the viewer, the API the German text; older entries keep their German text in `detail`. More keys instead of texts (#586): the level of an inventory grant as `read`/`issue`/`write` and the whole inventory as a missing category, an anonymised recipient as `anonymised` (`tutti.history.anonymous`), the reason of a stocktaking as `inventory-count:<day as ISO date>` (`inventar/retire_reason.py`), the unit "Stück" in a stocktaking stays "Stück" and the display translates it (`shown_unit`). Older entries with German labels are not migrated: the display maps known German labels to their key (`stored_label`) and shows anything unknown unchanged. The API keeps returning the German labels in the `data` of the history, as before; where new events store raw values, these come as additional fields (stocktaking `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
+- Keys and raw values are stored, never display texts (#581): a status as `done`, an amount as decimal text (`180.00`), a role or an area as its key. The display translates them into the language of the viewer, in the history through `HistoryKind.present` and, where an event stores changes directly as `{field: [old, new]}` instead of under `changes`, through `HistoryKind.change_text` for the events in `change_events` (#1258, shared helpers in `tutti.history.change_text`), other details of an event through `HistoryKind.event_text` and keys that stay keys in the API through `HistoryKind.labels` (#1265); the page shows names of people only as `tutti.history.people` allows, amounts through `tutti.stored_text.amount_text`. Where a text with a fixed frame has to be stored (hint lines in setlists), it is stored in German from an `N_` template and the display recognizes the template (`translated_template`). The audit log of roles stores role names and permission keys as a list in `role_audit_log.detail_data` (#586); `log_detail` writes the text in the language of the viewer, the API the German text; older entries keep their German text in `detail`. More keys instead of texts (#586): the level of an inventory grant as `read`/`issue`/`write` and the whole inventory as a missing category, an anonymised recipient as `anonymised`, a person deleted from the card index as `deleted_person` (`tutti.history.anonymous`), the reason of a stocktaking as `inventory-count:<day as ISO date>` (`inventar/retire_reason.py`), the unit "Stück" in a stocktaking stays "Stück" and the display translates it (`shown_unit`). Older entries with German labels are not migrated: the display maps known German labels to their key (`stored_label`) and shows anything unknown unchanged. The API keeps returning the German labels in the `data` of the history, as before; where new events store raw values, these come as additional fields (stocktaking `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
 - Texts in JavaScript come from the template that translates them, through `data-` attributes.
 
 Adding English: `uv run python -m tutti.i18n_tools` prints the missing texts as `.po` entries (with `--path src/tutti/<ordner>` only one area), which go into the area's file together with their translation. `tests/test_i18n.py` fails as long as a marked text has no English, a translation no longer has a text in the code (`--unused`), or two files translate the same text differently. Placeholders (`%(name)s`, `{name}`) and markup stay the same in the translation.
@@ -135,26 +136,72 @@ worktree's environment (`make test`, see [Several environments](#several-environ
 back. Tesseract is missing in the session container; there a substitute reader checks the logic, and the tests with
 the real program are skipped.
 
-**Browser tests run only locally (#892).** The tests with Playwright and Chromium (`tests/test_*_browser.py`,
-`tests/test_browser_memory.py`: buttons on the phone, print columns, minutes, modal retry, memory of a tab) are
-skipped in CI with the message "Playwright is not installed (dependency group screenshots)". This is a deliberate
-decision: the test job does not install the `screenshots` group, and the job image has no Chromium. A job of its
-own would add image size, run time and load on the runners. Whoever changes the interface these tests cover runs
-them locally before the PR and states the result in the PR:
+**Browser tests run in a CI job of their own (#1106).** The tests with Playwright and Chromium
+(`tests/test_*_browser.py`, `tests/test_browser_memory.py`: buttons on the phone, print columns, minutes, modal
+retry, feedback, memory of a tab) run in CI next to the test job, so it does not take longer. Playwright comes in
+the version of `uv.lock` and installs the Chromium that belongs to it. A new browser test needs `browser` in its
+file name; the test job leaves out exactly these files. Whoever changes the interface these tests cover also runs
+them locally before the PR:
 
 ```sh
-uv run --group screenshots pytest -q tests/*_browser.py tests/test_browser_memory.py
+uv run --group screenshots pytest -q tests/*browser*.py
 ```
 
 A Chromium must be present (path in `CHROMIUM`, otherwise on the `PATH` or under `PLAYWRIGHT_BROWSERS_PATH`, as for
-the [screenshots](#screenshots)). The session container has one. Without Chromium the tests stay skipped and report
-no error.
+the [screenshots](#screenshots)). Without Chromium the tests stay skipped locally and report no error.
+
+**No test may be skipped in CI (#1106).** Where a program is missing (Chromium, git, jq, BusyBox, Tesseract), the
+tests that need it skip themselves. Locally that is right; in CI it meant that 96 tests ran nowhere. Both test jobs
+therefore set `FAIL_ON_SKIP=1`: a skipped test then counts as a failure (`tests/skip_guard.py`). Whoever writes a
+test with a new requirement installs it in the job. Exceptions are listed with their reason in `ALLOWED`, today only
+the HEIF test, because `pi_heif` cannot encode.
+
+**What runs where:**
+
+| Check | Locally | CI |
+|---|---|---|
+| Lint (`uv.lock` fits `pyproject.toml`, ruff, shellcheck, licenses) | `make lint`, without shellcheck with a hint | every PR |
+| Tests without a browser | `make test` | every PR |
+| Browser tests | command above | every PR, job of its own |
+| Start the built image: migration, `/health`, login page, demo data | `docker build -t tutti:check . && sh scripts/check_image.sh tutti:check` | every PR, after the image build |
+| Migrate a database of the last release with demo data, compare the rows of every table | `scripts/check_migration.py`, see below | every PR to `main`, so before every release |
+| Known vulnerabilities in the dependencies (pip-audit over `uv.lock`) | `uv run python scripts/audit_dependencies.py` | daily and when `uv.lock` changes on `develop`, not in the PR |
+
+The image script starts the image with a throwaway Postgres in a Docker network of its own and cleans up afterwards,
+also after a failure. A reported vulnerability is fixed with `uv lock --upgrade-package <name>`. If there is
+no fix yet and it does not affect Tutti, it goes into `IGNORED` in `scripts/audit_dependencies.py` with the reason. The
+exception only counts until a fixed version is out.
+
+**Migration with data (#1215).** The tests only migrate an empty database. `scripts/check_migration.py` creates a
+database with demo data with the code of the last release and migrates it with the code of the worktree. Afterwards no
+table may have fewer rows, `alembic check` must report no difference, and the app must answer on `/health/ready`.
+Whoever writes a migration that changes existing rows best checks this before the PR:
+
+```sh
+old=$(git tag | uv run python scripts/check_migration.py --newest-release)
+dir=$(mktemp -d) && git archive "$old" | tar -x -C "$dir"
+(cd "$dir" && uv sync --frozen --no-dev)
+uv run python scripts/check_migration.py "$dir"
+```
+
+The database is created on the Postgres of `TEST_DATABASE_URL` (or `--database-url`) and dropped afterwards; the folder
+with the old state stays. When a migration renames a table on purpose, it goes into `RENAMED` in the script; when it
+loses rows on purpose or is dropped, into `MAY_LOSE_ROWS` with the reason. After the release the entries come out again,
+the output reminds of that. The script does not check changed values or tables that the demo seed of the old release
+leaves empty; for those the migration needs a test of its own.
 
 Test helpers: fixtures `db_session`, `settings`, `app`, `client` in `tests/conftest.py`; factories
 `make_user`, `make_group`, `add_member(…, Role.EDITOR)` (by default gives all default roles, `extra_roles=()` only music librarian, `extra_roles=("board",)` board), `make_score_set`, `make_setlist`, `add_piece_entry`, `make_inventory_item(db, group, name, area=…, number=…, quantity=…, details=…)` in
 `tests/factories.py`; `log_in(client, user, settings)` and `sign_session` in `tests/helpers.py`; `FakeIdp`,
 `use_fake_idp`, `bearer`, `anonymous` for the API in `tests/api_helpers.py`. PDFs in tests are created with pypdf or
 PyMuPDF. Always test routes within a group also with a non-member (404) and a member without permission (403).
+
+Two people at the same moment: `race(factory, first, second)` in `tests/race_helpers.py` lets the second request run into
+the open transaction of the first one on a connection of its own and returns what both of them got (#1107). When the
+second one does not wait, the test fails: then a lock is missing. See `tests/test_races.py` for examples, also for the
+fixture `factory` with a database of its own for every test. Whoever protects a rule with a lock adds a test there.
+The order in which rows are locked is in the header of `src/tutti/change_seq.py`; with `then`, `race` checks that two
+requests keep to it.
 
 The `app` fixture does not rebuild the app but resets an app built once per worker (#348): state
 (`app.state`), routes, and `dependency_overrides` as after `create_app`, then the test's `settings` via
@@ -195,10 +242,11 @@ shortens the tail at the end. Rules:
   `pytest_collection_modifyitems` in `tests/conftest.py` over `SPLIT_MODULE_GROUPS` groups (4) by hash of the test ID:
   the world is built four times per file instead of eight, and the work stays distributed. A new huge module goes
   there instead of being grouped as a whole.
+- A time limit in a test measures its own computing time (`time.process_time()`), not the clock: under load the process waits, and the limit breaks for no reason (#1121).
 - Groups need pytest-xdist 3.9 or later. With 3.8, xdist attached the group to an attribute that pytest 9 no longer reads
   and spread every group across all workers again.
 
-Every test has a time limit of 120 seconds (`pytest-timeout`, `addopts` in `pyproject.toml`). A hanging
+Every test has a time limit of 240 seconds (`pytest-timeout`, `addopts` in `pyproject.toml`). A hanging
 test thus ends as a failure with its name and stack trace, instead of CI aborting the whole job (#564).
 If a test legitimately needs longer, it gets `@pytest.mark.timeout(<seconds>)` with the reason in a comment
 above it; first, though, it is worth looking at why it takes so long (as in #567).
@@ -210,7 +258,7 @@ The suite grows with every module, and CI waits for it (the CI job `test`). To k
 **Trigger.** An analysis is due when either of these happens, whichever comes first:
 
 - 250 or more test functions have been added since the last analysis, or
-- the pytest step in the `test` job runs longer than 15 minutes (900 s). This is the limit of this repo since #891: even after the analysis the suite takes more than the general 10 minutes. CI still warns above 600 s with `pytest took … s` (#1002); the run stays green.
+- the pytest step in the `test` job runs longer than 15 minutes (900 s). This is the limit of this repo since #891: even after the analysis the suite takes more than the general 10 minutes. CI warns above this limit with `pytest took … s`; the run stays green.
 
 **Counting.** This command at the repo root gives the number of test functions, counting synchronous and asynchronous ones:
 
@@ -222,11 +270,11 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 | Value | State of the last analysis |
 |---|---|
-| Date | 21.12.2026 (analysis #891) |
-| Test functions | 7,316 in 414 files under `tests/` |
-| Collected tests (with parametrization) | 21,160 (21,064 passed, 96 skipped) |
-| Runtime of the `test` job | pytest 699 s (11:39 minutes) with 8 workers in CI, job 13:32 minutes (run on PR #1000 without parallel load); before the analysis 733 to 843 s. With two jobs at the same time it still takes over 800 s |
-| Slowest tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` about 44 s; building the demo seed in `test_seed.py` about 34 s (once per run); three tests in `test_factory_reset.py` 10 to 18 s each (rebuilding the schema is part of the test); building the world of the route sweeps about 15 s per group; `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` 16 s, `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` 14 s; setup in `test_loadtest_small_seed.py` 11 s (measured locally with 2 workers under load, so higher than in CI) |
+| Date | 25.12.2026 (analysis #1017, as of #1289) |
+| Test functions | 9,438 in 569 files under `tests/` |
+| Collected tests (with parametrization) | 29,404 in the job `test` (29,403 passed, 1 skipped). The browser tests run in their own job `browser` since #1106 |
+| Runtime of the `test` job | pytest 363 s (6:03 minutes) with 12 workers in CI, job 7:51 minutes (run on PR #1289 without parallel load); before the analysis 1,024 to 1,133 s. With two jobs at the same time the job takes more than 11 minutes |
+| Slowest tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` 33 s; building the demo seed in `test_seed.py` 30 s (once per run); `test_seed.py::test_the_demo_books_travel_with_the_account` 15 s; `test_register_import.py::test_a_club_of_350_people_is_imported_in_one_go` 14 s; `test_seed_runs.py::test_seed_leaves_the_books_of_a_real_club_alone`, `test_date_limits.py::test_every_day_of_the_api_is_limited` and the setup in `test_loadtest_small_seed.py` about 11 s each; building the world of the route sweeps 8 to 9 s per group |
 
 **Result of analysis #781.** The runtime dropped through five changes: the seed is built only once in the tests (#876), the route sweeps share one app with a cached key instead of a new one per test (#877), PDFs use measured font widths (#878), the test databases run with `synchronous_commit = off` (#879), and xdist groups distribute the work with `--dist loadgroup` (#880). Groups need pytest-xdist 3.9 or later: with 3.8, xdist attached the group to an attribute that pytest 9 no longer reads and spread every group across all workers again.
 
@@ -239,11 +287,20 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 Not changed: the slowest single tests (`test_demo`, building the seed, the rebuild in `test_factory_reset`) test exactly the expensive path, a substitute would cost coverage. CI also needs about two minutes between lint and the first pytest output that the log does not attribute (Forgejo marks no steps). It is probably the start of the 8 workers, each collecting the 21,000 tests (about 11 s per worker locally), and the setup of one database each; only timestamps in the workflow can tell. The bigger lever is probably the number of workers: the 8 come from a measurement with 1,433 tests, the runner has 32 CPUs (both #1002).
 
+**Result of analysis #1017.** The suite had grown to 26,080 tests, and pytest took 1,024 to 1,133 s. Again there was no single brake: the 25 slowest tests made up 7 %. Four changes to the environment and the setup helped, no test was dropped:
+
+- **More workers.** 12 instead of 8 (#1002). The repo variable `PYTEST_WORKERS` can override the value but is not needed.
+- **Bytecode in advance.** The job compiles dependencies, app and migrations once with all CPUs. Before, every worker did that for itself, and about two minutes passed before the first test. This also explains the gap in the log that #891 left open.
+- **Standard roles in one statement.** A new group inserted every row of its rights one by one, each with a trigger. Now it is one statement (#1115), 35 instead of 83 ms per group. About 3,400 tests and every real new group benefit.
+- **Runners of their own.** The tests run on runners with the label `tutti-test` (#1162), so other jobs take CPUs from them less often.
+
+Still possible, but not needed at this runtime: building the books of the accounting once per module instead of per test (estimated 30 to 35 s) and leaving out the bookings of the load test seed in tests (about 12 s). The limit stays at 15 minutes, because two jobs at the same time take more than 10 minutes.
+
 **Content of the analysis.**
 
 - Evaluate `pytest --durations=50` (in the CI output, or locally with a database of your own for single files).
 - Check fixtures with a large setup: seeds, the database world of the route sweep, factories that create many objects.
 - Find duplicate tests and expensive paths (PDF generation, seed, password hashes, many requests per test).
-- Look at the distribution across workers (`-n "${PYTEST_WORKERS:-8}"`): one very long module holds back a worker while the others wait.
+- Look at the distribution across workers (`-n "${PYTEST_WORKERS:-12}"`): one very long module holds back a worker while the others wait.
 
 **Improving.** Widen the fixture scope (as with `module_data`), merge tests with the same setup, take cheaper paths (for example build via the database instead of the UI). Coverage stays the same: no test is deleted without an equivalent replacement.

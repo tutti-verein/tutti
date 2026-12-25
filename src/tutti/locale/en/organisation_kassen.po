@@ -1,0 +1,490 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Cash registers of events in the module Organisation (#698)
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Kassen und Getränke von Veranstaltungen einrichten, alle sehen und abrechnen"
+msgstr "Set up, see and settle cash registers and drinks of events"
+
+msgid "Kassenabrechnung"
+msgstr "Cash report"
+
+msgid "Wechselgeld"
+msgstr "Float"
+
+msgid "Der Endstand ist noch nicht gezählt."
+msgstr "The final count is still missing."
+
+msgid "Abschöpfung"
+msgstr "Cash removed"
+
+msgid "Aufgeteilt sind {total}, eingenommen wurden {income}."
+msgstr "{total} is split, but the income was {income}."
+
+msgid "Endstand"
+msgstr "Final count"
+
+msgid "Nur Mitglieder der Gruppe bestätigen eine Kassenabrechnung."
+msgstr "Only members of the group can confirm a cash report."
+
+msgid "Die Kasse ist schon abgeschlossen."
+msgstr "The cash register is already closed."
+
+msgid "Du hast die Abrechnung schon bestätigt."
+msgstr "You have already confirmed the report."
+
+msgid "Gezählt ist weniger als das Wechselgeld abzüglich der Ausgaben. Bitte prüfe die Zählungen."
+msgstr "The counts are lower than the float minus the expenses. Please check them."
+
+msgid "Die Einnahmen sind noch nicht auf die Zeilen aufgeteilt."
+msgstr "The income is not split between the lines yet."
+
+msgid "Die Kasse ist offen."
+msgstr "The cash register is open."
+
+msgid "Die Kasse ist abgeschlossen. Zum Ändern muss sie wieder geöffnet werden."
+msgstr "The cash register is closed. Reopen it to change something."
+
+msgid "Die Kasse hat sich inzwischen geändert. Bitte sieh dir die Zahlen noch einmal an."
+msgstr "The cash register has changed in the meantime. Please look at the figures again."
+
+msgid "Bitte einen gültigen Betrag angeben."
+msgstr "Please enter a valid amount."
+
+msgid "Beträge haben höchstens zwei Nachkommastellen."
+msgstr "Amounts have at most two decimal places."
+
+msgid "Der Betrag muss größer als 0 sein."
+msgstr "The amount must be greater than 0."
+
+msgid "Höchstens {count} Personen."
+msgstr "At most {count} people."
+
+msgid "Diesen Steuerschlüssel gibt es für Einnahmen nicht."
+msgstr "This tax key does not exist for income."
+
+msgid "Diesen Bereich gibt es im Projekt nicht."
+msgstr "The project has no such area."
+
+msgid "Eine Kasse hat höchstens {count} Einnahmen-Zeilen."
+msgstr "A cash register has at most {count} income lines."
+
+msgid "Ein Projekt hat höchstens {count} Kassen."
+msgstr "A project has at most {count} cash registers."
+
+msgid "Bitte die Anzahl als ganze Zahl angeben."
+msgstr "Please enter the number as a whole number."
+
+msgid "Bitte die Scheine und Münzen zählen."
+msgstr "Please count the notes and coins."
+
+msgid "Die Summe passt nicht zu den Scheinen und Münzen."
+msgstr "The sum does not match the notes and coins."
+
+msgid "{kind} ist schon eingetragen. Bitte ändere den Eintrag."
+msgstr "{kind} has already been entered. Please change that entry."
+
+msgid "Bitte angeben, wer gezählt hat."
+msgstr "Please say who counted."
+
+msgid "Die Zählung liegt in der Zukunft."
+msgstr "The count is in the future."
+
+msgid "Eine Kasse hat höchstens {count} Zählungen."
+msgstr "A cash register has at most {count} counts."
+
+msgid "Eine Kasse hat höchstens {count} Ausgaben."
+msgstr "A cash register has at most {count} expenses."
+
+msgid "Das Bestätigen einer Kassenabrechnung"
+msgstr "Confirming a cash report"
+
+msgid "Einen Schein oder eine Münze zu {value} Cent gibt es nicht."
+msgstr "There is no note or coin of {value} cents."
+
+msgid "Zählung eingetragen"
+msgstr "Count entered"
+
+msgid "Zählung geändert"
+msgstr "Count changed"
+
+msgid "Zählung gelöscht"
+msgstr "Count deleted"
+
+msgid "Ausgabe eingetragen"
+msgstr "Expense entered"
+
+msgid "Ausgabe geändert"
+msgstr "Expense changed"
+
+msgid "Ausgabe gelöscht"
+msgstr "Expense deleted"
+
+msgid "Einnahmen aufgeteilt"
+msgstr "Income split"
+
+msgid "Abrechnung bestätigt"
+msgstr "Report confirmed"
+
+msgid "Kasse abgeschlossen"
+msgstr "Cash register closed"
+
+msgid "Kasse wieder geöffnet"
+msgstr "Cash register reopened"
+
+msgid "{value} €"
+msgstr "€{value}"
+
+msgid "{value} Cent"
+msgstr "{value} cent"
+
+msgid "Kasse"
+msgstr "Cash register"
+
+msgid "Zählblatt"
+msgstr "Count sheet"
+
+msgid "Kassenabrechnung (vorläufig)"
+msgstr "Cash report (provisional)"
+
+msgid "{name}, {moment}"
+msgstr "{name}, {moment}"
+
+msgid "Endstand und Abschöpfungen"
+msgstr "Final count and cash removed"
+
+msgid "abzüglich Wechselgeld"
+msgstr "less float"
+
+msgid "Überschuss der Kasse"
+msgstr "Surplus of the cash register"
+
+msgid "zuzüglich Ausgaben"
+msgstr "plus expenses"
+
+msgid "Aufteilung der Einnahmen"
+msgstr "Split of the income"
+
+msgid "Ausgaben aus der Kasse"
+msgstr "Expenses from the cash register"
+
+msgid "gezählt von {names}"
+msgstr "counted by {names}"
+
+msgid "In der App bestätigt: {names}"
+msgstr "Confirmed in the app: {names}"
+
+msgid "Die Zählung stimmt mit dem Bargeld in der Kasse überein."
+msgstr "The count matches the cash in the register."
+
+msgid "Gezählt von"
+msgstr "Counted by"
+
+msgid "Geprüft von (an der Zählung nicht beteiligt)"
+msgstr "Checked by (took no part in the count)"
+
+msgid "Ausgabe gelöscht."
+msgstr "Expense deleted."
+
+msgid "Aufteilung gespeichert."
+msgstr "Split saved."
+
+msgid "Du hast die Abrechnung bestätigt."
+msgstr "You have confirmed the report."
+
+msgid "Die Kasse „{name}“ ist abgeschlossen."
+msgstr "The cash register “{name}” is closed."
+
+msgid "Die Kasse ist wieder geöffnet."
+msgstr "The cash register is open again."
+
+msgid "Bitte wähle einen Eintrag der Liste."
+msgstr "Please choose an entry from the list."
+
+msgid "Bitte Tag und Uhrzeit der Zählung angeben."
+msgstr "Please enter the day and time of the count."
+
+msgid "Kasse „{name}“ angelegt."
+msgstr "Cash register “{name}” created."
+
+msgid "Kasse gespeichert."
+msgstr "Cash register saved."
+
+msgid "Kasse gelöscht."
+msgstr "Cash register deleted."
+
+msgid "Zählung gelöscht."
+msgstr "Count deleted."
+
+msgid "Die Kasse ist unvollständig oder zu groß."
+msgstr "The cash register is incomplete or too large."
+
+msgid "{prefix} Kasse {name}"
+msgstr "{prefix} cash register {name}"
+
+msgid "%(number)s. Person"
+msgstr "Person %(number)s"
+
+msgid "Kassen"
+msgstr "Cash registers"
+
+msgid "Kasse anlegen"
+msgstr "Add cash register"
+
+msgid "Einnahmen aller Kassen"
+msgstr "Income of all cash registers"
+
+msgid "Davon Ausgaben bezahlt"
+msgstr "Expenses paid from it"
+
+msgid "Überschuss"
+msgstr "Surplus"
+
+msgid "Offene Kassen zählen mit dem Stand, der bisher eingetragen ist."
+msgstr "Open cash registers count with what has been entered so far."
+
+msgid "niemand verantwortlich"
+msgstr "nobody responsible"
+
+msgid "wartet auf Bestätigung"
+msgstr "waiting for confirmation"
+
+msgid "Noch keine Kasse. Lege für jede Kasse der Veranstaltung eine an, zum Beispiel „Kasse Eingang“, und bestimme, wer sie zählt."
+msgstr "No cash register yet. Add one for each till of the event, for example “Entrance”, and choose who counts it."
+
+msgid "Scheine und Münzen"
+msgstr "Notes and coins"
+
+msgid "Was am Anfang als Wechselgeld in die Kasse kommt."
+msgstr "The change that goes into the register at the start."
+
+msgid "Was zwischendurch aus der Kasse genommen und sicher verwahrt wird."
+msgstr "What is taken out of the register in between and kept safe."
+
+msgid "Alles, was am Ende in der Kasse liegt, auch das Wechselgeld."
+msgstr "Everything that is in the register at the end, including the float."
+
+msgid "Trage ein, wie viele Stück es sind."
+msgstr "Enter how many there are of each."
+
+msgid "Oder nur die Summe"
+msgstr "Or just the sum"
+
+msgid "Reicht, wenn das Wechselgeld abgezählt bereitliegt."
+msgstr "Enough if the float was counted out in advance."
+
+msgid "Mehrere Namen mit Komma trennen. Am besten zählt ihr zu zweit."
+msgstr "Separate several names with commas. It is best to count in pairs."
+
+msgid "Zeitpunkt und Notiz"
+msgstr "Time and note"
+
+msgid "– offen –"
+msgstr "– open –"
+
+msgid "bisheriges Konto (archiviert)"
+msgstr "previous account (archived)"
+
+msgid "Kasse bearbeiten"
+msgstr "Edit cash register"
+
+msgid "Neue Kasse"
+msgstr "New cash register"
+
+msgid "z. B. Kasse Eingang"
+msgstr "e.g. Entrance"
+
+msgid "Bereich im Schichtplan"
+msgstr "Area of the shift plan"
+
+msgid "– kein Bereich –"
+msgstr "– no area –"
+
+msgid "Wohin das Geld kommt, meist die Barkasse des Vereins."
+msgstr "Where the money goes, usually the cash box of the club."
+
+msgid "Mehrere Namen mit Komma trennen. Nur wer als Mitglied ausgewählt ist, sieht die Kasse und kann sie am Handy zählen."
+msgstr "Separate several names with commas. Only people chosen as members see the cash register and can count it on their phone."
+
+msgid "Verkauft die Kasse Verschiedenes, zum Beispiel Speisen und Getränke, bekommt jedes eine eigene Zeile. Gezählt wird trotzdem nur eine Summe, aufgeteilt wird sie beim Abschluss. Leere Zeilen fallen weg."
+msgstr "If the register sells different things, for example food and drinks, each gets a line of its own. You still count only one sum and split it when closing. Empty lines are dropped."
+
+msgid "z. B. Speisen"
+msgstr "e.g. Food"
+
+msgid "Konto, Bereich und Steuer sind ein Vorschlag für die Buchhaltung, offen darf bleiben, was noch nicht feststeht."
+msgstr "Account, area and tax are a suggestion for the accounting. Leave open what is not clear yet."
+
+msgid "Ohne eigene Zeile heißt die Einnahme wie die Kasse."
+msgstr "Without a line of its own, the income is named after the register."
+
+msgid "Was direkt aus der Kasse bezahlt wird, gehört hierher, am besten mit Foto vom Beleg."
+msgstr "Whatever is paid straight from the register belongs here, ideally with a photo of the receipt."
+
+msgid "Grundlage der Aufteilung: %(basis)s"
+msgstr "Basis of the split: %(basis)s"
+
+msgid "Das Ergebnis steht hier, sobald der Endstand gezählt ist."
+msgstr "The result appears here once the final count is done."
+
+msgid "Einnahmen aufteilen"
+msgstr "Split the income"
+
+msgid "Verteile die Einnahmen von %(income)s auf die Zeilen, zum Beispiel nach Bons oder verkauften Stück."
+msgstr "Split the income of %(income)s between the lines, for example by vouchers or items sold."
+
+msgid "Rest zu „%(text)s“"
+msgstr "Rest to “%(text)s”"
+
+msgid "Rest"
+msgstr "Rest"
+
+msgid "Noch zu verteilen:"
+msgstr "Left to split:"
+
+msgid "Grundlage der Aufteilung"
+msgstr "Basis of the split"
+
+msgid "z. B. Zählung der Bons"
+msgstr "e.g. count of the vouchers"
+
+msgid "Steht auf der Kassenabrechnung, damit die Aufteilung nachvollziehbar bleibt."
+msgstr "Printed on the cash report so that the split can be traced."
+
+msgid "Aufteilung speichern"
+msgstr "Save split"
+
+msgid "Bestätigungen"
+msgstr "Confirmations"
+
+msgid "an der Zählung beteiligt"
+msgstr "took part in the count"
+
+msgid "Zwei Mitglieder bestätigen die Zahlen, davon mindestens eines, das an der Zählung nicht beteiligt war: Es hat weder gezählt noch eine Zählung eingetragen oder geändert. Danach ist die Kasse abgeschlossen."
+msgstr "Two members confirm the figures, at least one of whom took no part in the count: neither counted nor entered or changed a count. After that the cash register is closed."
+
+msgid "Es fehlt noch jemand, der an der Zählung nicht beteiligt war."
+msgstr "Somebody who took no part in the count is still needed."
+
+msgid "Einnahmen von %(income)s bestätigen?"
+msgstr "Confirm income of %(income)s?"
+
+msgid "Abrechnung bestätigen"
+msgstr "Confirm report"
+
+msgid "Du hast bestätigt. Jetzt fehlt noch die Bestätigung einer weiteren Person."
+msgstr "You have confirmed. One more person has to confirm."
+
+msgid "Kasse löschen"
+msgstr "Delete cash register"
+
+msgid "Kasse „%(name)s“ mit allen Zählungen und Belegen löschen?"
+msgstr "Delete the cash register “%(name)s” with all counts and receipts?"
+
+msgid "Löscht auch die Zählungen, Ausgaben und Belege. Der Verlauf bleibt erhalten."
+msgstr "Also deletes the counts, expenses and receipts. The history is kept."
+
+msgid "Etwas korrigieren"
+msgstr "Correct something"
+
+msgid "Zum Korrigieren wird die Kasse wieder geöffnet. Die Bestätigungen verfallen, danach müssen wieder zwei Mitglieder bestätigen."
+msgstr "To correct something, the cash register is reopened. The confirmations lapse, and two members have to confirm again."
+
+msgid "Ist sie schon gebucht, sieht der Kassier, dass sich etwas geändert hat."
+msgstr "If it is already booked, the treasurer sees that something has changed."
+
+msgid "Entwurf als PDF"
+msgstr "Draft as PDF"
+
+msgid "Zählblatt drucken"
+msgstr "Print count sheet"
+
+msgid "Wofür?"
+msgstr "What for?"
+
+msgid "z. B. Servietten nachgekauft"
+msgstr "e.g. bought more napkins"
+
+msgid "Foto oder PDF vom Beleg"
+msgstr "Photo or PDF of the receipt"
+
+msgid "Der Beleg hängt später an der Kassenabrechnung. Eine neue Datei ersetzt die bisherige."
+msgstr "The receipt is attached to the cash report later. A new file replaces the current one."
+
+msgid "Beleg entfernen"
+msgstr "Remove receipt"
+
+msgid "Kasse wieder öffnen"
+msgstr "Reopen cash register"
+
+msgid "Was ist zu korrigieren?"
+msgstr "What needs correcting?"
+
+msgid "Steht im Verlauf der Kasse."
+msgstr "Appears in the history of the cash register."
+
+msgid "Zählungen"
+msgstr "Counts"
+
+msgid "%(kind)s ändern"
+msgstr "Change: %(kind)s"
+
+msgid "Diese Zählung löschen? Bestätigungen verfallen dabei."
+msgstr "Delete this count? Confirmations lapse."
+
+msgid "%(kind)s löschen"
+msgstr "Delete: %(kind)s"
+
+msgid "Noch nichts gezählt. Am besten zuerst das Wechselgeld eintragen."
+msgstr "Nothing counted yet. It is best to enter the float first."
+
+msgid "Wechselgeld eintragen"
+msgstr "Enter float"
+
+msgid "Geld abschöpfen"
+msgstr "Remove cash"
+
+msgid "Endstand zählen"
+msgstr "Final count"
+
+msgid "Ausgabe eintragen"
+msgstr "Add expense"
+
+msgid "Beleg ansehen"
+msgstr "View receipt"
+
+msgid "Ausgabe ändern"
+msgstr "Change expense"
+
+msgid "Ausgabe „%(text)s“ ändern"
+msgstr "Change expense “%(text)s”"
+
+msgid "Ausgabe „%(text)s“ mit ihrem Beleg löschen?"
+msgstr "Delete the expense “%(text)s” with its receipt?"
+
+msgid "Ausgabe „%(text)s“ löschen"
+msgstr "Delete expense “%(text)s”"
+
+msgid "%(count)s abgeschlossen"
+msgstr "%(count)s closed"
+
+msgid "Kassen einrichten"
+msgstr "Set up cash registers"
+
+msgid "Wechselgeld, Zählen am Handy, Ausgaben mit Beleg und Kassenabrechnung als PDF."
+msgstr "Float, counting on the phone, expenses with receipts and the cash report as PDF."
+
+msgid "%(num)s Kasse"
+msgid_plural "%(num)s Kassen"
+msgstr[0] "%(num)s cash register"
+msgstr[1] "%(num)s cash registers"
+
+msgid "Das Wiederöffnen einer Kasse"
+msgstr "Opening a cash register again"
+
+msgid "Das Löschen eines Projekts mit einer abgeschlossenen Kasse"
+msgstr "Deleting a project with a closed cash register"

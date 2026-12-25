@@ -20,9 +20,11 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.api.errors import ApiError, refused_field
 from tutti.db import DbSession
 from tutti.groups.accounts import accounts_visible
 from tutti.i18n import N_, _
+from tutti.input_limits import check_text
 from tutti.models import Instrument, InstrumentSection, InstrumentSynonym
 from tutti.parts import split_tuned_name
 
@@ -38,17 +40,26 @@ TUNED_NAME = N_(
 )
 
 
+def _taken(field: str, message: str) -> ApiError:
+    """Refuses a name or a spelling that exists already.
+
+    :param field: Field of the request with it.
+    :param message: One of the texts above.
+    :return: The 409 to raise.
+    """
+    text = _(message)
+    return ApiError(status.HTTP_409_CONFLICT, "already_exists", text, fields=[(field, text)])
+
+
 def _refuse_tuned_name(name: str) -> None:
     """Refuses an instrument name that carries a tuning ("Klarinette in B").
 
     :param name: Wanted name.
-    :raises HTTPException: 400 naming the instrument and tuning to use instead.
+    :raises HTTPException: 422 naming the instrument and tuning to use instead.
     """
     split = split_tuned_name(name)
     if split is not None:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, _(TUNED_NAME).format(name=split[0], tuning=split[1])
-        )
+        raise refused_field("name", _(TUNED_NAME).format(name=split[0], tuning=split[1]))
 
 
 def get_instrument(instrument_id: uuid.UUID, db: DbSession) -> Instrument:
@@ -128,8 +139,8 @@ def list_instruments(db: Session) -> Sequence[Instrument]:
 
 
 @contextmanager
-def commit_or_reject(db: Session, message: str) -> Iterator[None]:
-    """Applies the changes made in the block and commits, turning a violated constraint into a 400.
+def commit_or_reject(db: Session, refused: ApiError) -> Iterator[None]:
+    """Applies the changes made in the block and commits, turning a violated constraint into a 409.
 
     The block runs inside a savepoint, so a refusal undoes only these changes. A full rollback
     would expire every object of the session, and rendering the error page would then reload the
@@ -137,14 +148,14 @@ def commit_or_reject(db: Session, message: str) -> Iterator[None]:
     opening a savepoint flushes what is pending, and a failure there could not be undone.
 
     :param db: Database session.
-    :param message: Text of the error page when the database refuses the change.
-    :raises HTTPException: 400 with the message; the outer transaction stays usable.
+    :param refused: What to raise when the database refuses the change.
+    :raises ApiError: ``refused``; the outer transaction stays usable.
     """
     try:
         with db.begin_nested():
             yield
     except IntegrityError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(message)) from error
+        raise refused from error
     db.commit()
 
 
@@ -183,12 +194,14 @@ def add_instrument(
         end when the section is still empty), ``start`` for the top, otherwise the id of the
         instrument it follows.
     :return: The new instrument.
-    :raises HTTPException: 400 when the name already exists or carries a tuning, 404 when the
-        instrument it should follow does not exist.
+    :raises HTTPException: 409 when the name exists already, 422 when it carries a tuning, 404 when
+        the instrument it should follow does not exist.
+    :raises InputLimitError: When the name is too long.
     """
+    check_text("name", _("Name"), name)
     _refuse_tuned_name(name)
     if _spelling_in_use(db, name):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
+        raise _taken("name", INSTRUMENT_EXISTS)
     ordered = list(
         db.scalars(
             select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
@@ -209,7 +222,7 @@ def add_instrument(
     else:
         same = [i for i, item in enumerate(ordered) if item.section == section]
         position = same[-1] + 1 if same else len(ordered)
-    with commit_or_reject(db, INSTRUMENT_EXISTS):
+    with commit_or_reject(db, _taken("name", INSTRUMENT_EXISTS)):
         ordered.insert(position, new)
         db.add(new)
         _renumber(ordered)
@@ -243,7 +256,7 @@ def reorder_instruments(db: Session, ids: Sequence[uuid.UUID]) -> None:
 
     :param db: Database session.
     :param ids: Instrument ids in the wanted order.
-    :raises HTTPException: 400 when an id names no instrument or is given twice.
+    :raises HTTPException: 422 when an id names no instrument or is given twice.
     """
     current = list(
         db.scalars(
@@ -251,8 +264,9 @@ def reorder_instruments(db: Session, ids: Sequence[uuid.UUID]) -> None:
         )
     )
     by_id = {item.id: item for item in current}
-    if len(set(ids)) != len(ids) or any(item_id not in by_id for item_id in ids):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ORDER_UNKNOWN))
+    for place, item_id in enumerate(ids):
+        if item_id not in by_id or item_id in ids[:place]:
+            raise refused_field(f"ids.{place}", _(ORDER_UNKNOWN))
     named = set(ids)
     _renumber([by_id[item_id] for item_id in ids] + [i for i in current if i.id not in named])
     db.commit()
@@ -264,10 +278,10 @@ def move_instrument(db: Session, instrument: Instrument, direction: str) -> None
     :param db: Database session.
     :param instrument: Instrument to move.
     :param direction: ``up`` or ``down``.
-    :raises HTTPException: 400 for any other direction.
+    :raises HTTPException: 422 for any other direction.
     """
     if direction not in ("up", "down"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT)
     ordered = list(
         db.scalars(
             select(Instrument).order_by(Instrument.sort_order, Instrument.name).with_for_update()
@@ -305,9 +319,11 @@ def add_synonym(
     :param instrument: Instrument the synonym belongs to.
     :param synonym: New spelling.
     :param account_id: Account the synonym is for, ``None`` for a standard synonym (app admin).
-    :raises HTTPException: 400 when the spelling is taken, regardless of case.
+    :raises HTTPException: 409 when the spelling is taken, regardless of case.
+    :raises InputLimitError: When it is too long.
     """
     text = synonym.strip()
+    check_text("synonym", _("Synonym"), text)
     # A standard synonym counts in every account, so it must not equal any spelling that exists
     # anywhere; the refusal does not say whose spelling it is
     conditions = [func.lower(InstrumentSynonym.synonym) == text.lower()]
@@ -318,9 +334,9 @@ def add_synonym(
     taken = db.scalar(select(InstrumentSynonym.id).where(*conditions).limit(1))
     name_clash = db.scalar(select(Instrument.id).where(func.lower(Instrument.name) == text.lower()))
     if taken is not None or name_clash is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(SYNONYM_TAKEN))
+        raise _taken("synonym", SYNONYM_TAKEN)
     split = split_tuned_name(text)
-    with commit_or_reject(db, SYNONYM_TAKEN):
+    with commit_or_reject(db, _taken("synonym", SYNONYM_TAKEN)):
         db.add(
             InstrumentSynonym(
                 instrument_id=instrument.id,
@@ -337,12 +353,14 @@ def rename_instrument(db: Session, instrument: Instrument, name: str) -> None:
     :param db: Database session.
     :param instrument: Instrument to rename.
     :param name: New name.
-    :raises HTTPException: 400 when the name already exists or carries a tuning.
+    :raises HTTPException: 409 when the name exists already, 422 when it carries a tuning.
+    :raises InputLimitError: When the new name is too long.
     """
+    check_text("name", _("Name"), name, stored=instrument.name)
     _refuse_tuned_name(name)
     if name.strip().lower() != instrument.name.lower() and _spelling_in_use(db, name):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
-    with commit_or_reject(db, INSTRUMENT_EXISTS):
+        raise _taken("name", INSTRUMENT_EXISTS)
+    with commit_or_reject(db, _taken("name", INSTRUMENT_EXISTS)):
         instrument.name = name.strip()
 
 
@@ -351,9 +369,10 @@ def delete_instrument(db: Session, instrument: Instrument) -> None:
 
     :param db: Database session.
     :param instrument: Instrument to delete.
-    :raises HTTPException: 400 when the instrument is still in use.
+    :raises HTTPException: 409 when the instrument is still in use.
     """
-    with commit_or_reject(db, INSTRUMENT_IN_USE):
+    in_use = ApiError(status.HTTP_409_CONFLICT, "in_use", _(INSTRUMENT_IN_USE))
+    with commit_or_reject(db, in_use):
         db.delete(instrument)
 
 

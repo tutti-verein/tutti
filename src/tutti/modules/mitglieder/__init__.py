@@ -12,27 +12,37 @@ app asks for them.
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session, sessionmaker
 
 from tutti.access import GroupContext
+from tutti.background import BackgroundWorker
+from tutti.config import Settings
 from tutti.i18n import N_, _l
 from tutti.models import (
     Group,
+    GroupRole,
+    Loan,
     Membership,
     MembershipSource,
+    PlanningPerson,
+    RegisterFeeRun,
     RegisterPerson,
+    RegisterValue,
     RoleSource,
     User,
     membership_roles,
 )
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
+from tutti.modules.mitglieder import moving, reopened  # noqa: F401  (register their listeners)
 from tutti.modules.mitglieder.access import FEES, OWN, PROTOCOL, READ, SETUP, WRITE
+from tutti.modules.mitglieder.fee_accounting import SOURCES as FEE_SOURCES
 from tutti.modules.mitglieder.history import PERSON_HISTORY_KIND
+from tutti.modules.mitglieder.lineup import suggested_instruments
 from tutti.modules.mitglieder.membership_sync import adopt_group_members, sync_login
 from tutti.modules.mitglieder.register import ensure_default_values, ensure_non_member_statuses
 from tutti.modules.mitglieder.stats import (
@@ -42,6 +52,7 @@ from tutti.modules.mitglieder.stats import (
     stat_snapshot,
 )
 from tutti.modules.mitglieder.table_export import TABLE_SCHEMAS, register_tables
+from tutti.modules.mitglieder.transfer import ACCOUNT_TRANSFER
 from tutti.permissions import Permission
 
 
@@ -52,9 +63,11 @@ def _load_routers() -> list[APIRouter]:
     """
     from tutti.modules.mitglieder.changes_routes import router as changes_router
     from tutti.modules.mitglieder.disclosure_routes import router as disclosure_router
+    from tutti.modules.mitglieder.fee_charge_routes import router as fee_charge_router
     from tutti.modules.mitglieder.fee_routes import bank_router as fee_bank_router
     from tutti.modules.mitglieder.fee_routes import fee_router as fee_person_router
     from tutti.modules.mitglieder.fee_routes import kind_router as fee_kind_router
+    from tutti.modules.mitglieder.fee_run_routes import router as fee_run_router
     from tutti.modules.mitglieder.field_routes import router as field_router
     from tutti.modules.mitglieder.field_routes import values_router as field_values_router
     from tutti.modules.mitglieder.honour_routes import catalogue_router as honour_catalogue_router
@@ -74,6 +87,7 @@ def _load_routers() -> list[APIRouter]:
     )
     from tutti.modules.mitglieder.qualification_routes import router as qualification_router
     from tutti.modules.mitglieder.qualification_routes import teacher_router
+    from tutti.modules.mitglieder.register_import.routes import router as import_router
     from tutti.modules.mitglieder.relation_routes import router as relation_router
     from tutti.modules.mitglieder.routes import router
     from tutti.modules.mitglieder.sheet_pdf_routes import router as sheet_pdf_router
@@ -90,6 +104,8 @@ def _load_routers() -> list[APIRouter]:
         qualification_person_router,
         teacher_router,
         fee_kind_router,
+        fee_run_router,
+        fee_charge_router,
         fee_person_router,
         fee_bank_router,
         lineup_router,
@@ -104,6 +120,7 @@ def _load_routers() -> list[APIRouter]:
         field_values_router,
         period_router,
         value_router,
+        import_router,
         field_router,
         changes_router,
         privacy_router,
@@ -152,6 +169,9 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.mitglieder.api import router
     from tutti.modules.mitglieder.changes_api import router as changes_router
     from tutti.modules.mitglieder.consents_api import router as consents_router
+    from tutti.modules.mitglieder.fee_charges_api import account_router as fee_account_router
+    from tutti.modules.mitglieder.fee_charges_api import router as fee_charge_router
+    from tutti.modules.mitglieder.fee_runs_api import router as fee_run_router
     from tutti.modules.mitglieder.fees_api import bank_router as fee_bank_router
     from tutti.modules.mitglieder.fees_api import fee_router as fee_person_router
     from tutti.modules.mitglieder.fees_api import kind_router as fee_kind_router
@@ -174,17 +194,19 @@ def _load_api_routers() -> list[APIRouter]:
     )
     from tutti.modules.mitglieder.qualifications_api import router as qualification_router
     from tutti.modules.mitglieder.qualifications_api import teacher_router
+    from tutti.modules.mitglieder.register_import.api import router as import_router
     from tutti.modules.mitglieder.relations_api import router as relations_router
     from tutti.modules.mitglieder.sync_api import router as sync_router
     from tutti.modules.mitglieder.values_api import router as values_router
 
     # The link, photo, relation, honour, qualification and teacher routes first:
     # ``people/{id}/access-link``, ``…/photo``, ``…/relations``, ``…/honours``,
-    # ``…/qualifications``, ``…/teacher``, ``…/fees`` and ``…/bank`` must not be read as a
-    # period kind
+    # ``…/qualifications``, ``…/teacher``, ``…/fees``, ``…/fee-account`` and ``…/bank``
+    # must not be read as a period kind
     return [
         router,
         values_router,
+        import_router,
         fields_router,
         honour_catalogue_router,
         honour_due_router,
@@ -199,7 +221,10 @@ def _load_api_routers() -> list[APIRouter]:
         honour_person_router,
         fee_kind_router,
         fee_settings_router,
+        fee_run_router,
+        fee_charge_router,
         fee_person_router,
+        fee_account_router,
         fee_bank_router,
         field_values_router,
         people_router,
@@ -257,6 +282,63 @@ def _on_disable(db: Session, group: Group) -> None:
     db.flush()
 
 
+def _on_leave_account(db: Session, group: Group) -> None:
+    """Cuts every link between the card index and a group that leaves the club (#1041).
+
+    The card index stays with the club. Areas no longer stand for the group and functions give no
+    role in it; loans and helpers of the group keep the name but no longer point at a person of
+    another club. Objects are changed one by one, so the sync of the apps notices.
+
+    :param db: Database session.
+    :param group: The group, still in the old account.
+    """
+    roles = select(GroupRole.id).where(GroupRole.group_id == group.id)
+    for value in db.scalars(
+        select(RegisterValue).where(
+            or_(RegisterValue.group_id == group.id, RegisterValue.role_id.in_(roles))
+        )
+    ):
+        value.group_id = None
+        value.role_id = None
+    for loan in db.scalars(
+        select(Loan).where(
+            Loan.group_id == group.id, Loan.recipient_register_person_id.is_not(None)
+        )
+    ):
+        loan.recipient_register_person_id = None
+    for helper in db.scalars(
+        select(PlanningPerson).where(
+            PlanningPerson.group_id == group.id,
+            or_(
+                PlanningPerson.register_person_id.is_not(None),
+                PlanningPerson.former_register_person_id.is_not(None),
+            ),
+        )
+    ):
+        helper.register_person_id = helper.former_register_person_id = None
+    # Fee runs belong to the club; another group takes the place of the one that leaves (#720)
+    heir = db.scalar(
+        select(Group.id)
+        .where(Group.account_id == group.account_id, Group.id != group.id)
+        .order_by(Group.created_at, Group.id)
+        .limit(1)
+    )
+    for run in db.scalars(select(RegisterFeeRun).where(RegisterFeeRun.group_id == group.id)):
+        run.group_id = heir
+    db.flush()
+
+
+def _has_people(db: Session, account_id: uuid.UUID) -> bool:
+    """Tells whether the card index of a club has anybody in it.
+
+    :param db: Database session.
+    :param account_id: The club.
+    :return: True when there is a person.
+    """
+    people = select(RegisterPerson.id).where(RegisterPerson.account_id == account_id)
+    return db.scalar(people.limit(1)) is not None
+
+
 def _member_sheet_links(
     db: Session, ctx: GroupContext, membership_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
@@ -289,23 +371,19 @@ def _on_login(db: Session, user: User) -> None:
     sync_login(db, user)
 
 
-def _start_workers(app: FastAPI) -> Callable[[], None] | None:
-    """Starts the thread of the daily sync of the memberships (#713).
+def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[BackgroundWorker]:
+    """Names the thread of the daily sync of the memberships (#713).
 
-    It follows ``IMPORT_WORKER`` like the other background jobs: with several instances it runs in
-    the worker process (``python -m tutti.worker``) instead. Several threads at once are safe, the
-    unique key of a membership lets the second one skip what the first made.
+    Several of them at once are safe, the unique key of a membership lets the second one skip what
+    the first made.
 
-    :param app: The app, its state holds the settings and the session factory.
-    :return: Function that stops the thread, ``None`` when ``IMPORT_WORKER`` is off.
+    :param factory: Session factory of the process.
+    :param settings: Settings of the process.
+    :return: The workers, not started yet.
     """
     from tutti.modules.mitglieder.sync_worker import RegisterSyncWorker
 
-    if not app.state.settings.import_worker:
-        return None
-    worker = RegisterSyncWorker(app.state.session_factory, app.state.settings)
-    worker.start()
-    return worker.stop
+    return [RegisterSyncWorker(factory, settings)]
 
 
 MODULE = ModuleSpec(
@@ -325,7 +403,12 @@ MODULE = ModuleSpec(
     load_personal_api_routers=_load_personal_api_routers,
     # "Mitgliederwart" holds everything but the fees, which the treasurer keeps (decision of
     # 14.12.2026); the board holds every right anyway
-    role=ModuleRole("mitglieder", N_("Mitgliederwart"), without=frozenset({FEES, PROTOCOL})),
+    roles=(
+        ModuleRole("mitglieder", N_("Mitgliederwart"), without=frozenset({FEES, PROTOCOL})),
+        # The treasurer of the bookkeeping (#691) reads the card index and keeps the fees
+        # (decision of 14.12.2026)
+        ModuleRole("kassier", N_("Kassier"), only=frozenset({READ, FEES})),
+    ),
     permissions=(
         Permission(READ, _l("Mitgliederliste und Stammblätter ohne Bankdaten ansehen")),
         Permission(
@@ -368,6 +451,15 @@ MODULE = ModuleSpec(
             "patch-check",
             "/register/qualifications",
         ),
+        # Fee runs, direct debits and what members owe (#720)
+        NavEntry(
+            "mitglieder-fees",
+            _l("Beiträge"),
+            "cash-coin",
+            "/register/fee-runs",
+            permission=FEES,
+            also_active=("/register/fee-charges",),
+        ),
         # What members changed on their own sheets (#715), for the keeper
         NavEntry(
             "mitglieder-changes",
@@ -405,6 +497,14 @@ MODULE = ModuleSpec(
             "/register/fields",
             permission=SETUP,
         ),
+        # Lists of another program, e.g. Commusic (#722)
+        NavEntry(
+            "mitglieder-import",
+            _l("Import"),
+            "upload",
+            "/register/import",
+            permission=SETUP,
+        ),
         # What the club charges per person (#719); the amounts need no secrecy, the bank data do
         NavEntry(
             "mitglieder-fee-kinds",
@@ -438,6 +538,8 @@ MODULE = ModuleSpec(
             permission=SETUP,
         ),
     ),
+    # What a fee run collected is proposed to the books (#720)
+    accounting_sources=FEE_SOURCES,
     overview_areas=(OverviewArea("mitglieder", _l("Mitgliederverwaltung"), "person-vcard"),),
     tiles=(
         OverviewTile(
@@ -474,6 +576,15 @@ MODULE = ModuleSpec(
             key="mitglieder-qualifications",
         ),
         OverviewTile(
+            _l("Beiträge"),
+            "/register/fee-runs",
+            permission=FEES,
+            icon="cash-coin",
+            description=_l("Beiträge berechnen, per Lastschrift einziehen, Zahlungen eintragen."),
+            area="mitglieder",
+            key="mitglieder-fees",
+        ),
+        OverviewTile(
             _l("Geänderte Daten"),
             "/register/changes",
             permission=WRITE,
@@ -493,11 +604,15 @@ MODULE = ModuleSpec(
     export_permission=SETUP,
     export_rights=(WRITE, PROTOCOL, FEES),
     history_kinds=(PERSON_HISTORY_KIND,),
+    account_transfer=ACCOUNT_TRANSFER,
     on_enable=_on_enable,
     on_disable=_on_disable,
+    on_leave_account=_on_leave_account,
+    keeps_account_data=_has_people,
     on_login=_on_login,
-    start_workers=_start_workers,
+    workers=_workers,
     # Memberships of the groups with the module come from the card index only (#713)
     manages_members=True,
     member_sheet_links=_member_sheet_links,
+    suggested_instruments=suggested_instruments,
 )

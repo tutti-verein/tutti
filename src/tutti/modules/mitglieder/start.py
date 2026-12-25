@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
@@ -22,10 +22,9 @@ from tutti.models import (
     RegisterBankAccount,
     RegisterConsent,
     RegisterPerson,
-    RegisterStatusPeriod,
-    RegisterValue,
 )
 from tutti.modules.mitglieder.access import FEES, SETUP, WRITE, account_scope
+from tutti.modules.mitglieder.active_years import anniversaries, anniversary_spans, yearly_days
 from tutti.modules.mitglieder.changes import open_count
 from tutti.modules.mitglieder.erasure import due_count
 from tutti.modules.mitglieder.fees import (
@@ -37,7 +36,7 @@ from tutti.modules.mitglieder.fees import (
 from tutti.modules.mitglieder.honours import due_entries
 from tutti.modules.mitglieder.people import display_name
 from tutti.modules.mitglieder.qualifications import QualificationRow, expiring_soon
-from tutti.modules.mitglieder.stats import OUTSIDE_STATUSES, member_birth_dates
+from tutti.modules.mitglieder.stats import member_birth_dates
 
 # How far ahead birthdays and anniversaries are listed, in days
 SOON_DAYS = 14
@@ -118,30 +117,13 @@ class Upcoming:
         )
 
 
-def _next_on(born: date, on: date) -> date:
-    """Finds the next day a yearly date falls on, 29 February moving to 1 March in other years.
-
-    :param born: The original date.
-    :param on: The day to count from.
-    :return: The first occurrence on or after ``on``.
-    """
-    for year in (on.year, on.year + 1):
-        try:
-            day = born.replace(year=year)
-        except ValueError:
-            day = date(year, 3, 1)
-        if day >= on:
-            return day
-    return born.replace(year=on.year + 1)  # pragma: no cover - the loop always returns
-
-
 def occasions(
     db: Session, account_id: uuid.UUID, on: date, days: int = SOON_DAYS
 ) -> list[Occasion]:
     """Lists birthdays and membership anniversaries of the next days.
 
     A birthday is listed only when the person consented to its publication; an anniversary is
-    every ``ANNIVERSARY_STEP`` full years of membership, counted from the first membership status.
+    every ``ANNIVERSARY_STEP`` full years of membership, counted like for the honours (#1069).
 
     :param db: Database session.
     :param account_id: The club.
@@ -162,29 +144,14 @@ def occasions(
             )
         )
     )
-    joined = dict(
-        db.execute(
-            select(RegisterStatusPeriod.person_id, func.min(RegisterStatusPeriod.valid_from))
-            .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
-            .where(
-                RegisterStatusPeriod.person_id.in_(list(members)),
-                func.lower(RegisterValue.name).not_in(OUTSIDE_STATUSES),
-            )
-            .group_by(RegisterStatusPeriod.person_id)
-        ).all()
-    )
+    spans = anniversary_spans(db, list(members))
     found: list[tuple[uuid.UUID, date, int, bool]] = []
     for person_id, born in members.items():
         if born is not None and person_id in consenting:
-            day = _next_on(born, on)
-            if day <= last:
+            for day in yearly_days(born, on, last):
                 found.append((person_id, day, day.year - born.year, True))
-        start = joined.get(person_id)
-        if start is not None:
-            day = _next_on(start, on)
-            years = day.year - start.year
-            if day <= last and years > 0 and years % ANNIVERSARY_STEP == 0:
-                found.append((person_id, day, years, False))
+        for day, years in anniversaries(spans.get(person_id, []), on, last, ANNIVERSARY_STEP):
+            found.append((person_id, day, years, False))
     names = {
         person.id: display_name(person)
         for person in db.scalars(

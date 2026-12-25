@@ -245,7 +245,7 @@ def test_lineup_set_and_from_files(
     add_file(db_session, score_set, "Posaune")
     trumpet = db_session.scalars(select(Instrument).where(Instrument.name == "Trompete")).one()
     args = {**GROUP, "score_set_id": str(score_set.id)}
-    lines = {"data": {"lines": [{"instrument_id": str(trumpet.id), "part_count": 2}]}}
+    lines = {"lines": [{"instrument_id": str(trumpet.id), "part_count": 2}]}
     with mcp_client(app, settings, db_session, idp) as client:
         plan = run(client, idp, "set_score_lineup", {**args, **lines})
         assert plan["written"] is False and plan["current_lineup"] == []
@@ -260,7 +260,7 @@ def test_lineup_set_and_from_files(
             "set_score_lineup",
             {
                 **args,
-                "data": {"lines": [{"instrument_id": str(uuid.uuid4())}]},
+                "lines": [{"instrument_id": str(uuid.uuid4())}],
                 "dry_run": False,
             },
         )

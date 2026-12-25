@@ -63,6 +63,19 @@ class ValueKind(StrEnum):
     RELATION = "relation"
 
 
+class StatusMeaning(StrEnum):
+    """What a status of the value list means, whatever the club calls it (#1066)."""
+
+    ACTIVE = "active"
+    SUPPORTING = "supporting"
+    HONORARY = "honorary"
+    EXTERNAL = "external"
+    HELPER = "helper"
+    GUEST = "guest"
+    LEFT = "left"
+    DECEASED = "deceased"
+
+
 class ContactKind(StrEnum):
     """Kind of a contact entry."""
 
@@ -176,18 +189,25 @@ class RegisterValue(Base):
             func.lower(text("name")),
             unique=True,
         ),
+        CheckConstraint("meaning IS NULL OR kind = 'status'", name="meaning_of_status"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
     kind: Mapped[ValueKind] = mapped_column(string_enum(ValueKind))
     name: Mapped[str] = mapped_column(String(120))
+    # Only for a status: what it means, ``None`` for a membership without a rule of its own. Every
+    # rule goes by this, never by the name, which the club may change (#1066)
+    meaning: Mapped[StatusMeaning | None] = mapped_column(string_enum(StatusMeaning))
     # Order inside the list of the kind; the first running status is the main status
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # Only for an area: the group whose members it stands for
     group_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"))
     # Only for a function: the role the holder has while the function runs
     role_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("roles.id", ondelete="SET NULL"))
+    # Only for a function: what the association calls it ("offizielle Verbandsbezeichnung"), empty
+    # when it is the name (#722)
+    association_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # An archived value stays on old records but is no longer offered
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Only for a relation (#716): what the other person is called seen from the second person,
@@ -303,7 +323,8 @@ class RegisterStatusPeriod(Base):
         ForeignKey("register_people.id", ondelete="CASCADE"), index=True
     )
     value_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("register_values.id"), index=True)
-    valid_from: Mapped[date] = mapped_column(Date)
+    # Empty when nobody knows the day any more; the period then runs from the beginning (#722)
+    valid_from: Mapped[date | None] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
     remark: Mapped[str] = mapped_column(String(255), default="", server_default="")
     # Whether the time counts towards the years of membership of the honours
@@ -323,7 +344,8 @@ class RegisterAreaPeriod(Base):
         ForeignKey("register_people.id", ondelete="CASCADE"), index=True
     )
     value_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("register_values.id"), index=True)
-    valid_from: Mapped[date] = mapped_column(Date)
+    # Empty when nobody knows the day any more; the period then runs from the beginning (#722)
+    valid_from: Mapped[date | None] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
     remark: Mapped[str] = mapped_column(String(255), default="", server_default="")
 
@@ -339,7 +361,8 @@ class RegisterFunctionPeriod(Base):
         ForeignKey("register_people.id", ondelete="CASCADE"), index=True
     )
     value_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("register_values.id"), index=True)
-    valid_from: Mapped[date] = mapped_column(Date)
+    # Empty when nobody knows the day any more; the period then runs from the beginning (#722)
+    valid_from: Mapped[date | None] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
     remark: Mapped[str] = mapped_column(String(255), default="", server_default="")
 
@@ -445,7 +468,7 @@ class RegisterBankAccess(Base):
     member_number: Mapped[str] = mapped_column(String(40), default="", server_default="")
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     user_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
-    # view, change, delete or information
+    # view, change, delete, information or collect (the file of a fee run)
     action: Mapped[str] = mapped_column(String(16))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -485,6 +508,36 @@ class RegisterChangeNotice(Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     done_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class RegisterImportMatch(Base):
+    """A choice of a member import, kept for the next one (#722).
+
+    ``kind`` is ``column`` (``source`` a header, ``target`` its role), ``salutation``, ``person``
+    (``source`` a digest of the row, so the table says nothing about anybody), or the list a name
+    belongs to: ``status``, ``area``, ``function``, ``qualification``, ``instrument``. ``target``
+    is ``skip`` for a name that is left out; otherwise one of the three references is set.
+    """
+
+    __tablename__ = "register_import_matches"
+    __table_args__ = (
+        UniqueConstraint("account_id", "kind", "source", name="uq_register_import_matches_source"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(300))
+    target: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_people.id", ondelete="CASCADE"), index=True
+    )
+    value_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_values.id", ondelete="CASCADE"), index=True
+    )
+    instrument_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("instruments.id", ondelete="CASCADE"), index=True
     )
 
 
@@ -681,12 +734,13 @@ class RegisterPersonQualification(Base):
 
     The name comes from the value list ``qualification`` of the club (Leistungsabzeichen D1 to D3,
     conductor course, youth leader card, first aid, the day the extended certificate of good
-    conduct was inspected ...). ``obtained_on`` is the day it was earned or checked, ``valid_to``
-    the last day it counts, empty for one that never expires. A person may hold the same
-    qualification several times (a first-aid course is renewed). The proof is a file in the store
-    below the folder of the person (``accounts/<account>/register/<person>/qualifications/``); its
-    size counts in the storage of the account. A certificate of good conduct is entered with the day
-    of inspection and no file: its content is never kept. Deleting the person deletes the entries
+    conduct was inspected ...). ``obtained_on`` is the day it was earned or checked, empty when
+    unknown, ``valid_to`` the last day it counts, empty for one that never expires. A person may
+    hold the same qualification several times (a first-aid course is renewed). The proof is a file
+    in the store below the folder of the person
+    (``accounts/<account>/register/<person>/qualifications/``); its size counts in the storage of
+    the account. A certificate of good conduct is entered with the day of inspection and no file:
+    its content is never kept. Deleting the person deletes the entries
     (``qualifications.drop_person_files`` removes the files first), a value in use cannot be
     deleted, only archived.
     """
@@ -702,7 +756,8 @@ class RegisterPersonQualification(Base):
         ForeignKey("register_people.id", ondelete="CASCADE"), index=True
     )
     kind_value_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("register_values.id"), index=True)
-    obtained_on: Mapped[date] = mapped_column(Date)
+    # Empty when nobody knows the day any more (#722)
+    obtained_on: Mapped[date | None] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
     remark: Mapped[str] = mapped_column(String(255), default="", server_default="")
     # The proof in the file store: key, name of the upload, media type and size
@@ -841,8 +896,12 @@ class RegisterBankAccount(Base):
     The IBAN is only stored encrypted (``iban_token``, see ``data_crypto``); ``iban_hint`` keeps
     the country and the last four digits for the masked display. The mandate reference is unique
     in the club; ``mandate_first_used`` and ``mandate_last_used`` decide between first and
-    recurring direct debit and the expiry after 36 months without use (#720). Only people with
-    ``mitglieder.beitraege`` see or change the row.
+    recurring direct debit and the expiry after 36 months without use (#720).
+    ``mandate_outdated`` says that the account changed since the mandate was signed: nothing is
+    collected until its reference or its day is renewed. ``last_mandate_reference`` and
+    ``last_mandate_date`` keep the mandate when its day is emptied, so the same one entered again
+    is no new one. Only people with ``mitglieder.beitraege`` see or change the row; a member sees
+    a masked part of their own (``own.own_bank``).
     """
 
     __tablename__ = "register_bank_accounts"
@@ -872,13 +931,20 @@ class RegisterBankAccount(Base):
     mandate_date: Mapped[date | None] = mapped_column(Date)
     mandate_first_used: Mapped[date | None] = mapped_column(Date)
     mandate_last_used: Mapped[date | None] = mapped_column(Date)
+    mandate_outdated: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    last_mandate_reference: Mapped[str | None] = mapped_column(String(35))
+    last_mandate_date: Mapped[date | None] = mapped_column(Date)
     updated_at: Mapped[datetime] = _updated_at()
 
 
 class RegisterSettings(Base):
     """Settings of the member records of a club (#719), one row per account.
 
-    ``creditor_id`` is the Gläubiger-Identifikationsnummer of the club for SEPA direct debits.
+    ``creditor_id`` is the Gläubiger-Identifikationsnummer of the club for SEPA direct debits,
+    ``iban_token`` the account the debits are credited to (encrypted, see ``data_crypto``) and
+    ``account_holder`` its holder when that is not the name of the club (#720).
     """
 
     __tablename__ = "register_settings"
@@ -887,6 +953,9 @@ class RegisterSettings(Base):
         ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
     )
     creditor_id: Mapped[str] = mapped_column(String(35), default="", server_default="")
+    iban_token: Mapped[str] = mapped_column(Text, default="", server_default="")
+    iban_hint: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    account_holder: Mapped[str] = mapped_column(String(100), default="", server_default="")
     # Months after leaving until the personal data may be erased (#724); the members who died:
     # ``None`` keeps them for the club chronicle, no reminder
     retention_left_months: Mapped[int] = mapped_column(Integer, default=24, server_default="24")

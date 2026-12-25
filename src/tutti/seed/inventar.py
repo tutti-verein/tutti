@@ -570,7 +570,7 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     )
     for index, entry in enumerate(count.entries[:-1]):
         counted = 0 if index == 0 else entry.expected_quantity
-        check_entry(entry, EntryValues(counted), None)
+        check_entry(db, entry, EntryValues(counted), None)
 
 
 # Item name and colour of its photo stand-in

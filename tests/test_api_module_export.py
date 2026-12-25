@@ -90,7 +90,7 @@ def test_a_setup_holder_starts_lists_and_downloads_an_export(
     assert started.status_code == 202
     assert started.json()["id"] == str(export.id)
     assert listed.status_code == 200
-    assert [item["state"] for item in listed.json()] == [ExportState.DONE.value]
+    assert [item["status"] for item in listed.json()["items"]] == [ExportState.DONE.value]
     assert download.status_code == 200
     assert download.headers["content-type"] == "application/zip"
     archive = zipfile.ZipFile(io.BytesIO(download.content))

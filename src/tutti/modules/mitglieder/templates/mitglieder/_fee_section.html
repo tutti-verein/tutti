@@ -23,8 +23,8 @@
         <strong>{{ row.kind.name }}</strong>
         {% if entry.exempt %}<span class="nw-badge ms-1">{{ _("beitragsfrei") }}</span>{% endif %}
         <small class="d-block nw-muted">
-          {{ ("%.2f" | format(row.amount)).replace(".", ",") }} € · {{ rhythm_labels[row.kind.rhythm] }}
-          · {{ entry.valid_from.strftime("%d.%m.%Y") }}{% if entry.valid_to %} – {{ entry.valid_to.strftime("%d.%m.%Y") }}{% else %} {{ _("laufend") }}{% endif %}
+          {{ row.amount|money }} · {{ rhythm_labels[row.kind.rhythm] }}
+          · {{ entry.valid_from|date_de }}{% if entry.valid_to %} – {{ entry.valid_to|date_de }}{% else %} {{ _("laufend") }}{% endif %}
           {% if row.payer %} · {{ _("zahlt: %(name)s", name=row.payer.first_name ~ " " ~ row.payer.last_name) }}{% endif %}
           {% if entry.remark %} · {{ entry.remark }}{% endif %}
         </small>
@@ -48,9 +48,10 @@
     {{ fact(_("BIC"), bank.bic) }}
     {{ fact(_("Kontoinhaber"), bank.holder_name) }}
     {{ fact(_("Mandatsreferenz"), bank.mandate_reference or "") }}
-    {{ fact(_("Mandat unterschrieben"), bank.mandate_date.strftime("%d.%m.%Y") if bank.mandate_date else "") }}
-    {{ fact(_("Mandat zuletzt benutzt"), bank.mandate_last_used.strftime("%d.%m.%Y") if bank.mandate_last_used else "") }}
-    {{ fact(_("Mandat"), mandate_labels[mandate_state]) }}
+    {{ fact(_("Mandat unterschrieben"), bank.mandate_date|date_de if bank.mandate_date else "") }}
+    {# A closed run notes the day of its debit, which may be ahead #}
+    {{ fact(_("Nächster Einzug") if bank.mandate_last_used and bank.mandate_last_used > today else _("Mandat zuletzt benutzt"), bank.mandate_last_used|date_de if bank.mandate_last_used else "") }}
+    <div><dt>{{ _("Mandat") }}</dt><dd>{% if mandate_state.value in ("iban_changed", "expired") %}<span class="nw-badge nw-badge-warn nw-badge-wrap"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ mandate_labels[mandate_state] }}</span>{% else %}{{ mandate_labels[mandate_state] }}{% endif %}</dd></div>
   </dl>
   {% else %}
   <p class="nw-muted">{{ _("Keine Bankdaten gespeichert.") }}</p>

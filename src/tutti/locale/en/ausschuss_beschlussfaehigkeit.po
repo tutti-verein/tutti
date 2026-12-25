@@ -231,3 +231,7 @@ msgstr "The deciding vote is only possible on a tie under a simple majority."
 
 msgid "Das Ergebnis muss dem Stichentscheid der Leitung entsprechen."
 msgstr "The result has to match the deciding vote of the chair."
+
+#: modules/ausschuss/common.py
+msgid "Höchstens {limit} Stimmen."
+msgstr "At most {limit} votes."

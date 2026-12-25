@@ -20,15 +20,15 @@ answers 404, a value that breaks a rule 422. The same services as the web pages 
 """
 
 import uuid
-from datetime import date, time
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel
 from tutti.db import DbSession
-from tutti.i18n import _
 from tutti.models import PlanningBringCategory, PlanningBringPledge, PlanningProject, ShiftDayKind
 from tutti.modules.organisation.access import ApiOrganisationHelpersAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
@@ -63,7 +63,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"]
 # --- Models ------------------------------------------------------------------------------------
 
 
-class BringFiguresOut(BaseModel):
+class BringFiguresOut(ResponseModel):
     """Pieces counted against the need."""
 
     needed: int = Field(description="Pieces needed, 0 for no target")
@@ -74,7 +74,7 @@ class BringFiguresOut(BaseModel):
     pledges: int = Field(description="Number of pledges")
 
 
-class BringPledgeOut(BaseModel):
+class BringPledgeOut(ResponseModel):
     """A pledge: who brings what."""
 
     id: uuid.UUID
@@ -91,7 +91,7 @@ class BringPledgeOut(BaseModel):
     )
 
 
-class BringCategoryOut(BaseModel):
+class BringCategoryOut(ResponseModel):
     """A category of a day with its pledges and figures."""
 
     id: uuid.UUID
@@ -102,7 +102,9 @@ class BringCategoryOut(BaseModel):
     position: int
     slip_template_id: uuid.UUID | None = Field(description="Slip template of the group, if any")
     drop_off_place: str | None = Field(description="Where things are handed in, for `{ort}`")
-    drop_off_from: time | None = Field(description="From what time, for `{uhrzeit}`")
+    drop_off_from: ClockTime | None = Field(
+        serialization_alias="drop_off_time", description="From what time, for `{uhrzeit}`"
+    )
     next_slip_number: int = Field(description="Number the next slip of the category gets")
     figures: BringFiguresOut
     pledges: list[BringPledgeOut]
@@ -112,7 +114,7 @@ class BringCategoryOut(BaseModel):
     )
 
 
-class BringDayOut(BaseModel):
+class BringDayOut(ResponseModel):
     """A day of the shift plan with its categories."""
 
     id: uuid.UUID
@@ -123,7 +125,7 @@ class BringDayOut(BaseModel):
     categories: list[BringCategoryOut]
 
 
-class BringListOut(BaseModel):
+class BringListOut(ResponseModel):
     """The list to bring of a project."""
 
     project_id: uuid.UUID
@@ -134,7 +136,7 @@ class BringListOut(BaseModel):
     days: list[BringDayOut]
 
 
-class BringCategoryInput(BaseModel):
+class BringCategoryInput(RequestModel):
     """A new category."""
 
     day_id: uuid.UUID = Field(description="Day of the shift plan of the project")
@@ -143,27 +145,31 @@ class BringCategoryInput(BaseModel):
     position: int | None = Field(None, ge=0, le=999, description="Empty puts it last")
     slip_template_id: uuid.UUID | None = None
     drop_off_place: str | None = Field(None, max_length=200)
-    drop_off_from: time | None = Field(None, description="On a quarter of an hour")
+    drop_off_from: ClockTime | None = Field(
+        None, alias="drop_off_time", description="On a quarter of an hour"
+    )
 
 
-class BringCategoryPatch(BaseModel):
+class BringCategoryPatch(RequestModel):
     """Changes of a category; only the fields sent change."""
 
-    day_id: uuid.UUID | None = None
-    name: str | None = Field(None, max_length=200)
-    needed: int | None = Field(None, ge=0, le=MAX_NEEDED)
-    position: int | None = Field(
+    day_id: Omittable[uuid.UUID] = None
+    name: Omittable[str] = Field(None, max_length=200)
+    needed: Omittable[int] = Field(None, ge=0, le=MAX_NEEDED)
+    position: Omittable[int] = Field(
         None,
         ge=0,
         le=999,
-        description="Left out or `null` keeps the place; on a new day it puts the category last",
+        description="Left out keeps the place; on a new day it puts the category last",
     )
     slip_template_id: uuid.UUID | None = Field(None, description="`null` removes the template")
     drop_off_place: str | None = Field(None, max_length=200)
-    drop_off_from: time | None = Field(None, description="On a quarter of an hour")
+    drop_off_from: ClockTime | None = Field(
+        None, alias="drop_off_time", description="On a quarter of an hour"
+    )
 
 
-class BringPledgeInput(BaseModel):
+class BringPledgeInput(RequestModel):
     """A new pledge: a person of the card index or a name in free text."""
 
     person_id: uuid.UUID | None = None
@@ -174,15 +180,15 @@ class BringPledgeInput(BaseModel):
     tentative: bool = False
 
 
-class BringPledgePatch(BaseModel):
+class BringPledgePatch(RequestModel):
     """Changes of a pledge; only the fields sent change."""
 
     person_id: uuid.UUID | None = None
-    name: str | None = Field(None, max_length=200)
+    name: Omittable[str] = Field(None, max_length=200)
     variety: str | None = Field(None, max_length=200)
-    quantity: int | None = Field(None, ge=1, le=MAX_QUANTITY)
+    quantity: Omittable[int] = Field(None, ge=1, le=MAX_QUANTITY)
     hint: str | None = Field(None, max_length=200)
-    tentative: bool | None = None
+    tentative: Omittable[bool] = None
 
 
 # --- Conversion --------------------------------------------------------------------------------
@@ -312,24 +318,6 @@ def _merged(current: dict[str, Any], body: BaseModel) -> dict[str, Any]:
     return {**current, **body.model_dump(exclude_unset=True)}
 
 
-def _required(body: BaseModel, fields: tuple[str, ...]) -> None:
-    """Rejects ``null`` for fields that need a value.
-
-    :param body: The sent patch.
-    :param fields: Fields that may be left out but not emptied.
-    :raises HTTPException: 422 for an emptied required field.
-    """
-    for name in fields:
-        if name in body.model_fields_set and getattr(body, name) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {name} braucht einen Wert.").format(name=name),
-            )
-
-
-# --- Routes ------------------------------------------------------------------------------------
-
-
 @router.get("/projects/{project_id}/bring-list")
 def bring_list_api(ctx: ApiGroupAccess, db: DbSession, project: ProjectByPath) -> BringListOut:
     """Reads the list to bring of a project with figures and last year's.
@@ -429,7 +417,6 @@ def update_category_api(
     :raises HTTPException: 422 for a value that breaks a rule or ``null`` for ``day_id``,
         ``name`` or ``needed``.
     """
-    _required(body, ("day_id", "name", "needed"))
     values = _merged(
         {
             "day_id": category.day_id,
@@ -517,7 +504,6 @@ def update_pledge_api(
     :raises HTTPException: 422 for a value that breaks a rule or ``null`` for ``quantity`` or
         ``tentative``.
     """
-    _required(body, ("quantity", "tentative"))
     sent = body.model_dump(exclude_unset=True)
     current = {
         "person_id": pledge.person_id,

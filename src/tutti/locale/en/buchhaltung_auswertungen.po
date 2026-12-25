@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the reports of a fiscal year (#703).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Auswertungen"
+msgstr "Reports"
+
+msgid "Kassenbericht für die Versammlung und die Bereiche fürs Finanzamt."
+msgstr "Annual report for the assembly and the tax areas for the tax office."
+
+msgid "unter der Grenze"
+msgstr "below the limit"
+
+msgid "nah an der Grenze"
+msgstr "close to the limit"
+
+msgid "über der Grenze"
+msgstr "above the limit"
+
+msgid "Format: pdf, csv oder xlsx."
+msgstr "Format: pdf, csv or xlsx."
+
+msgid "Ohne Kontengruppe"
+msgstr "Without account group"
+
+msgid "Summe {side}"
+msgstr "Total {side}"
+
+msgid "Anfang"
+msgstr "Start"
+
+msgid "Veränderung"
+msgstr "Change"
+
+msgid "Bestände"
+msgstr "Balances"
+
+msgid "Einnahmen minus Ausgaben"
+msgstr "Income minus expenses"
+
+msgid "Durchlaufende Posten, z. B. Pfand oder Wechselgeld"
+msgstr "Transitory items, e.g. deposits or change money"
+
+msgid "Nach Kostenstellen"
+msgstr "By cost center"
+
+msgid "Kassenbericht"
+msgstr "Annual report"
+
+msgid "Beträge brutto, wie das Geld geflossen ist."
+msgstr "Gross amounts, as the money moved."
+
+msgid "In den Ausgaben stecken Anschaffungen für {amount}. Der Steuerberater schreibt sie über die Jahre ab."
+msgstr "The expenses include purchases for long-term use of {amount}. The tax adviser writes them off over the years."
+
+msgid "Durchlaufende Posten zählen nicht: {amount}"
+msgstr "Transitory items do not count: {amount}"
+
+msgid "EÜR nach Bereichen"
+msgstr "Income and expenses by area"
+
+msgid "{report} {year}"
+msgstr "{report} {year}"
+
+msgid "{title} (vorläufig)"
+msgstr "{title} (provisional)"
+
+msgid "%(num)s Entwurf zählt noch nicht."
+msgid_plural "%(num)s Entwürfe zählen noch nicht."
+msgstr[0] "%(num)s draft does not count yet."
+msgstr[1] "%(num)s drafts do not count yet."
+
+msgid "Besteuerungsgrenze {year}: {income} von {limit} im wirtschaftlichen Geschäftsbetrieb ({percent} %)"
+msgstr "Tax limit {year}: {income} of {limit} in the commercial business ({percent} %)"
+
+msgid "Bis zu dieser Grenze zahlt der Verein für den Geschäftsbetrieb keine Körperschaft- und Gewerbesteuer (§ 64 Abs. 3 AO). Es zählen die Einnahmen einschließlich Umsatzsteuer."
+msgstr "Up to this limit the club pays no corporate and trade tax for its commercial business (§ 64 Abs. 3 AO). Income counts including VAT."
+
+msgid "Die Grenze ist nah. Wird sie überschritten, ist der ganze Geschäftsbetrieb steuerpflichtig, nicht nur der Teil darüber (§ 64 Abs. 3 AO)."
+msgstr "The limit is close. Once it is exceeded, the whole commercial business is liable to tax, not only the part above it (§ 64 Abs. 3 AO)."
+
+msgid "Die Grenze ist überschritten. Damit ist der ganze Geschäftsbetrieb steuerpflichtig, nicht nur der Teil darüber (§ 64 Abs. 3 AO). Ob Steuer anfällt, hängt vom Gewinn ab. Sprich mit dem Steuerberater."
+msgstr "The limit is exceeded. The whole commercial business is liable to tax, not only the part above it (§ 64 Abs. 3 AO). Whether tax is due depends on the profit. Talk to the tax adviser."
+
+msgid "Für {year} kennt Tutti die Grenze noch nicht und rechnet mit der von {source}."
+msgstr "Tutti does not know the limit for {year} yet and uses that of {source}."
+
+msgctxt "report"
+msgid "vorläufig"
+msgstr "provisional"
+
+msgid "Sobald die Buchhaltung eingerichtet ist, stehen hier die Auswertungen."
+msgstr "Once the bookkeeping is set up, the reports appear here."
+
+msgid "Nach Bereichen (EÜR)"
+msgstr "By area"
+
+msgid "Der wirtschaftliche Geschäftsbetrieb liegt %(year)s über der Besteuerungsgrenze."
+msgstr "The commercial business is above the tax limit in %(year)s."
+
+msgid "Der wirtschaftliche Geschäftsbetrieb hat %(year)s schon %(percent)s Prozent der Besteuerungsgrenze erreicht."
+msgstr "The commercial business has already reached %(percent)s percent of the tax limit in %(year)s."
+
+msgid "Ergebnis %(year)s"
+msgstr "Result %(year)s"
+
+msgid "Bestände, Einnahmen und Ausgaben eines Geschäftsjahres für die Mitgliederversammlung."
+msgstr "Balances, income and expenses of a fiscal year for the general assembly."
+
+msgid "Präsentieren"
+msgstr "Present"
+
+msgid "Auch nach Kostenstellen"
+msgstr "Also by cost center"
+
+msgid "Im Geschäftsjahr %(name)s ist noch nichts gebucht."
+msgstr "Nothing is booked in the fiscal year %(name)s yet."
+
+msgid "Bestand am Anfang"
+msgstr "Balance at the start"
+
+msgid "Bestand am Ende"
+msgstr "Balance at the end"
+
+msgid "Nach Bereichen"
+msgstr "By area"
+
+msgid "Einnahmen und Ausgaben je steuerlichem Bereich (EÜR), für Finanzamt und Steuerberater."
+msgstr "Income and expenses by tax area, for the tax office and the tax adviser."
+
+msgid "Besteuerungsgrenze %(year)s"
+msgstr "Tax limit %(year)s"
+
+msgid "%(income)s von %(limit)s"
+msgstr "%(income)s of %(limit)s"
+
+msgid "Erreichter Teil der Besteuerungsgrenze"
+msgstr "Part of the tax limit that is reached"
+
+msgid "Es gibt Buchungen ohne Bereich, etwa Umsatzsteuer an das Finanzamt. Sie stehen unten unter „Ohne Bereich“."
+msgstr "There are bookings without an area, such as VAT paid to the tax office. They are listed below under \"No area\"."
+
+msgid "Solange sie nicht festgeschrieben sind, kannst du den Bereich in der Buchung wählen."
+msgstr "As long as they are not locked, you can choose the area in the booking."
+
+msgid "%(num)s Storno nimmt eine Buchung aus einem anderen Geschäftsjahr zurück und ändert die Zahlen dieses Jahres. Klär mit dem Steuerberater, in welches Jahr sie gehört."
+msgid_plural "%(num)s Stornos nehmen Buchungen aus einem anderen Geschäftsjahr zurück und ändern die Zahlen dieses Jahres. Klär mit dem Steuerberater, in welches Jahr sie gehören."
+msgstr[0] "%(num)s reversal takes back a booking of another fiscal year and changes the figures of this year. Ask the tax adviser which year it belongs to."
+msgstr[1] "%(num)s reversals take back bookings of another fiscal year and change the figures of this year. Ask the tax adviser which year they belong to."
+
+msgid "In den Ausgaben stecken Anschaffungen für %(amount)s. Der Steuerberater schreibt sie über die Jahre ab."
+msgstr "The expenses include purchases for long-term use of %(amount)s. The tax adviser writes them off over the years."
+
+msgid "Durchlaufende Posten zählen nicht: %(amount)s"
+msgstr "Transitory items do not count: %(amount)s"

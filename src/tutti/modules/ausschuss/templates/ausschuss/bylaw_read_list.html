@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Regulations of the club for members (#752, list_regulations_page in bylaw_read_routes.py). Receives ``rows`` (regulation,
-   version in force or none, draft or none, superseded versions), ``kind_labels``, ``base``, ``maintainer`` and ``setup_url``.
+   version that applies or none, next version or none, draft or none, superseded versions), ``kind_labels``, ``base``, ``maintainer`` and ``setup_url``.
    Drafts are named for ``ausschuss.vorlagen`` only. #}
 {% extends "group_base.html" %}
 {% block content %}
@@ -18,7 +18,7 @@
 
 {% if rows %}
 <div class="d-grid gap-3">
-  {% for bylaw, in_force, draft, superseded in rows %}
+  {% for bylaw, in_force, coming, draft, superseded in rows %}
   <div class="nw-card" id="bylaw-{{ bylaw.id }}">
     <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
       <a class="nw-grow" href="{{ base }}/{{ bylaw.id }}"><strong>{{ bylaw.title }}</strong></a>
@@ -30,6 +30,7 @@
       {% else %}
       {{ _("Keine Fassung in Kraft.") }}
       {% endif %}
+      {% if coming %} · {{ _("ab %(day)s gilt: %(name)s", day=coming.in_force_from|date_de, name=coming.label or _("Fassung ohne Namen")) }}{% endif %}
       {% if superseded %} · {{ ngettext("%(num)s frühere Fassung", "%(num)s frühere Fassungen", superseded|length) }}{% endif %}
       {% if draft %} · <span class="nw-badge nw-badge-warn">{{ _("Entwurf vorhanden") }}</span>{% endif %}
     </p>

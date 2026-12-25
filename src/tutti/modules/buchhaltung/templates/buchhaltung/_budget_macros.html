@@ -1,0 +1,76 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts of the budget report (#701). ``figure`` is a budget_figures.Figure. #}
+
+{# How much of a plan is reached: a word with an icon for expenses, so the color is not the only sign #}
+{% macro light(figure) %}
+{% if figure.state %}{% set tone, icon = labels.BUDGET_BADGES[figure.state] %}<span class="nw-badge nw-badge-{{ tone }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ labels.BUDGET_STATES[figure.state] }}</span>{% elif figure.planned is none %}<span class="nw-badge nw-badge-muted">{{ _("nicht geplant") }}</span>{% endif %}
+{% endmacro %}
+
+{% macro bar(figure, name) %}
+{% if figure.percent is not none %}<progress class="nw-progress" max="100" value="{{ [[figure.percent, 0]|max, 100]|min }}" aria-label="{{ _("%(name)s: %(percent)s Prozent des Plans", name=name, percent=figure.percent) }}">{{ figure.percent }} %</progress>{% endif %}
+{% endmacro %}
+
+{# A row of the table from desktop width on #}
+{% macro table_row(name, figure, link="", note="", sum=false, group=false) %}
+<tr{% if sum %} class="fw-semibold"{% endif %}>
+  <td>{% if link %}<a href="{{ link }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if group %} <span class="nw-badge ms-1">{{ _("Gruppe") }}</span>{% endif %}{% if note %}<small class="d-block nw-muted">{{ note }}</small>{% endif %}</td>
+  <td class="nw-num text-end">{{ figure.planned|money_grouped or "–" }}</td>
+  <td class="nw-num text-end">{{ figure.actual|money_grouped }}</td>
+  <td class="nw-num text-end">{{ figure.rest|money_grouped or "–" }}</td>
+  <td class="nw-num text-end">{% if figure.percent is not none %}{{ figure.percent }} %{% else %}–{% endif %}</td>
+  <td>{{ light(figure) }}</td>
+</tr>
+{% endmacro %}
+
+{# The same as an entry of the list on a phone #}
+{% macro list_row(name, figure, link="", note="", sum=false, group=false) %}
+<li class="nw-row d-block">
+  <div class="d-flex justify-content-between gap-2">
+    <span class="{{ 'fw-semibold' if sum }}">{% if link %}<a href="{{ link }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if group %} <span class="nw-badge ms-1">{{ _("Gruppe") }}</span>{% endif %}</span>
+    <span class="nw-num nw-amount text-nowrap">{{ figure.actual|money_grouped }}</span>
+  </div>
+  <small class="d-block nw-muted">{% if figure.planned is not none %}{{ _("Plan %(planned)s, Rest %(rest)s", planned=figure.planned|money_grouped, rest=figure.rest|money_grouped) }}{% if figure.percent is not none %} · {{ figure.percent }} %{% endif %}{% endif %}</small>
+  {{ bar(figure, name) }}
+  {% if note %}<small class="d-block nw-muted">{{ note }}</small>{% endif %}
+  <span class="nw-list-badges nw-list-badges-below">{{ light(figure) }}</span>
+</li>
+{% endmacro %}
+
+{# Income, expenses and what is left of them. ``part`` is a cost center of the report (CenterBudget) or the whole
+   (BudgetReport), ``rows`` its ledger accounts and groups, empty for the sums alone. ``journal(center, row)`` gives the
+   path of the entries behind a row, empty for none. #}
+{% macro comparison(part, rows=()) %}
+{% set planned, result = difference(part.income, part.expenses) %}
+{% set sides = [("in", labels.SIDES[part.income.direction], part.income), ("out", labels.SIDES[part.expenses.direction], part.expenses)] %}
+<div class="nw-table d-none d-lg-block">
+  <table class="table mb-0 nw-budget-table">
+    <thead><tr>
+      <th scope="col">{{ _("Konto") if rows else _("Summe") }}</th>
+      <th scope="col" class="text-end">{{ _("Plan") }}</th>
+      <th scope="col" class="text-end">{{ _("Ist") }}</th>
+      <th scope="col" class="text-end">{{ pgettext("of a plan", "Rest") }}</th>
+      <th scope="col" class="text-end">{{ _("Erreicht") }}</th>
+      <th scope="col">{{ _("Stand") }}</th>
+    </tr></thead>
+    <tbody>
+      {% for side, name, sum in sides %}
+      {% for row in rows if row.figure.direction.value == side %}
+      {{ table_row(row.ledger.number ~ " " ~ row.ledger.name if row.ledger else row.group.name, row.figure, journal(part.center, row), row.line.note if row.line else "", group=row.group) }}
+      {% endfor %}
+      {% if sum.planned is not none or sum.actual %}{{ table_row(_("Summe %(side)s", side=name), sum, sum=true) }}{% endif %}
+      {% endfor %}
+      <tr class="fw-semibold"><td>{{ _("Differenz") }}</td><td class="nw-num text-end">{{ planned|money_grouped or "–" }}</td><td class="nw-num text-end">{{ result|money_grouped }}</td><td></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-lg-none">
+  {% for side, name, sum in sides %}
+  {% for row in rows if row.figure.direction.value == side %}
+  {{ list_row(row.ledger.number ~ " " ~ row.ledger.name if row.ledger else row.group.name, row.figure, journal(part.center, row), row.line.note if row.line else "", group=row.group) }}
+  {% endfor %}
+  {% if sum.planned is not none or sum.actual %}{{ list_row(_("Summe %(side)s", side=name), sum, sum=true) }}{% endif %}
+  {% endfor %}
+  <li class="nw-row d-block"><div class="d-flex justify-content-between gap-2"><span class="fw-semibold">{{ _("Differenz") }}</span><span class="nw-num nw-amount text-nowrap">{{ result|money_grouped }}</span></div>{% if planned is not none %}<small class="d-block nw-muted">{{ _("Plan %(planned)s", planned=planned|money_grouped) }}</small>{% endif %}</li>
+</ul>
+{% if part.transit %}<p class="form-text mb-0">{{ _("Durchlaufende Posten, z. B. Pfand oder Wechselgeld, zählen nicht: %(amount)s", amount=part.transit|money_grouped) }}</p>{% endif %}
+{% endmacro %}

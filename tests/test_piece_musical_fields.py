@@ -16,7 +16,7 @@ from tests.factories import (
     make_setlist,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.config import Settings
 from tutti.models import (
     Group,
@@ -341,7 +341,7 @@ def test_changing_the_values_is_recorded_in_the_history(
         "time_signature": [None, "6/8"],
         "musical_key": [None, "Eb"],
     }
-    page = client.get(f"{SCORES}/{own.id}/history").text
+    page = client.get(f"{SCORES}/{own.id}/history", headers=HTMX).text
     for label in ("Tempo (BPM)", "Taktart", "Tonart"):
         assert label in page
 

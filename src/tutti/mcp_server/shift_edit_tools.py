@@ -135,7 +135,7 @@ class PlanIndex:
             "id": shift["id"],
             "day": self.days[shift["day_id"]]["day"],
             "area": self.areas[shift["area_id"]]["name"],
-            "time": span_text(shift["starts_at"], shift["ends_at"], shift["until_close"]),
+            "time": span_text(shift["start_time"], shift["end_time"], shift["until_close"]),
             "label": shift["label"],
             "needed": shift["needed"],
             "people": [entry["name"] for entry in shift["assignments"]],
@@ -210,14 +210,14 @@ def register_shift_edit_tools(server: MCPServer, call: CallApi, require: Require
         :param group: Slug or ``None`` for the only group.
         :param project_id: Id of the project.
         :param day: The day (``ShiftDayOut``).
-        :raises ToolError: 422 naming the categories.
+        :raises ToolError: 409 naming the categories.
         """
         listed = await call(ctx, group, "GET", f"{BASE}/projects/{project_id}/bring-list")
         for entry in listed["days"]:
             if entry["id"] == day["id"] and entry["categories"]:
                 names = ", ".join(category["name"] for category in entry["categories"])
                 raise refuse(
-                    422,
+                    409,
                     f"Die Mitbringliste hat an diesem Tag noch Kategorien ({names}). "
                     "Zuerst löschen oder auf einen anderen Tag legen.",
                 )
@@ -279,7 +279,7 @@ def register_shift_edit_tools(server: MCPServer, call: CallApi, require: Require
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Delete a day of a shift plan with its shifts, places and duties (needs
-        organisation.schichten). 422 while the list to bring has categories on the day. With
+        organisation.schichten). 409 while the list to bring has categories on the day. With
         dry_run=true (default) it only names the day and counts its shifts."""
         await require(ctx, group, SHIFTS_RIGHT)
         plan = await index_of(ctx, group, project_id)

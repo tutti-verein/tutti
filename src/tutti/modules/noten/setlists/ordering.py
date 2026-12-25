@@ -8,23 +8,40 @@ the offline sync, the API) sees the same list without knowing about the mode.
 
 Saving a setlist sorts it (``sort_entries``), and a ``before_flush`` listener sorts the setlists
 again whose pieces got a new title or whose score set moved to another piece, whatever wrote
-the change. Like the sync events this relies on rows being written through the session.
+the change. Like the sync events this relies on rows being written through the session. The same
+listener locks the groups of the flush first, so every change of a setlist, score set or piece
+takes its locks in the order in which a save of a setlist takes them (#1083).
 """
 
 import unicodedata
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 
 from sqlalchemy import event, inspect, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import RelationshipDirection, Session, selectinload
 
+from tutti.change_seq import has_changes, lock_groups
 from tutti.models import (
     Piece,
+    ScoreFile,
     ScoreSet,
+    ScoreSetLineupEntry,
     Setlist,
     SetlistEntry,
     SetlistEntryKind,
     SetlistSortMode,
+    SetlistType,
+)
+
+# What raises the change number of its group when it is written (``modules/noten/sync/events.py``)
+NUMBERED = (
+    Piece,
+    ScoreFile,
+    ScoreSet,
+    ScoreSetLineupEntry,
+    Setlist,
+    SetlistEntry,
+    SetlistType,
 )
 
 
@@ -128,19 +145,100 @@ def _touches_order(session: Session) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     return piece_ids, score_set_ids
 
 
+def _is_written(obj: object) -> bool:
+    """Tells whether a dirty object gets an ``UPDATE`` in this flush.
+
+    A new parent given through a relationship (``score_set.piece = copy``) reaches the column only
+    during the flush, so the columns alone do not show it here.
+
+    :param obj: Object of ``session.dirty``.
+    :return: ``True`` for a changed column or a changed parent.
+    """
+    if has_changes(obj):
+        return True
+    parents = [
+        relation.key
+        for relation in inspect(obj).mapper.relationships
+        if relation.direction is RelationshipDirection.MANYTOONE
+    ]
+    return _changed_attribute(obj, *parents)
+
+
+def groups_of_pieces(session: Session, piece_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """Finds the groups that own a score set of one of the pieces.
+
+    :param session: Database session; nothing is flushed.
+    :param piece_ids: Ids of the pieces.
+    :return: Ids of the groups.
+    """
+    with session.no_autoflush:
+        return set(
+            session.scalars(
+                select(ScoreSet.group_id).where(ScoreSet.piece_id.in_(piece_ids)).distinct()
+            )
+        )
+
+
+def _numbered_groups(session: Session) -> set[uuid.UUID]:
+    """Collects the groups whose change number this flush raises for rows others may wait for.
+
+    New score sets and setlists do not count, nobody knows them before the commit. A new file,
+    line of a lineup or entry does: its foreign key locks the score set or setlist it belongs to.
+
+    :param session: Session being flushed.
+    :return: Groups of the written score sets, setlists, files, lineups, entries and setlist
+        types, and of the score sets of changed pieces (``modules/noten/sync/events.py``).
+    """
+    groups: set[uuid.UUID | None] = set()
+    piece_ids: set[uuid.UUID] = set()
+    score_set_ids: set[uuid.UUID] = set()
+    written = [
+        *(
+            obj
+            for obj in session.new
+            if isinstance(obj, ScoreFile | ScoreSetLineupEntry | SetlistEntry)
+        ),
+        *(obj for obj in session.dirty if isinstance(obj, NUMBERED) and _is_written(obj)),
+        *(obj for obj in session.deleted if isinstance(obj, NUMBERED)),
+    ]
+    for obj in written:
+        if isinstance(obj, Piece):
+            piece_ids.add(obj.id)
+        elif isinstance(obj, ScoreFile | ScoreSetLineupEntry):
+            # The score set is mostly loaded already; its id is all a lazy row has
+            loaded = inspect(obj).dict.get("score_set")
+            if loaded is not None:
+                groups.add(loaded.group_id)
+            else:
+                score_set_ids.add(obj.score_set_id)
+        else:
+            groups.add(obj.group_id)
+    if piece_ids or score_set_ids:
+        with session.no_autoflush:
+            groups.update(
+                session.scalars(
+                    select(ScoreSet.group_id)
+                    .where(or_(ScoreSet.piece_id.in_(piece_ids), ScoreSet.id.in_(score_set_ids)))
+                    .distinct()
+                )
+            )
+    return {group_id for group_id in groups if group_id is not None}
+
+
 @event.listens_for(Session, "before_flush")
 def resort_after_rename(session: Session, flush_context, instances) -> None:  # noqa: ANN001
-    """Sorts the alphabetical setlists again whose pieces were renamed in this flush.
+    """Locks the groups, then sorts the alphabetical setlists whose pieces this flush renames.
 
     The query runs without autoflush, so it sees the stored piece of a score set; the entries
-    then sort by the objects of the session, which carry the new titles. Two renames in the same
-    group at the same moment may each sort without the other's title; the next save or rename
-    puts the order right again.
+    then sort by the objects of the session, which carry the new titles. Of two renames in the same
+    group at the same moment the second waits for the lock and reads the title and the positions
+    of the first; without it both could give two pieces the same position.
 
     :param session: Session being flushed.
     :param flush_context: Unused.
     :param instances: Unused.
     """
+    lock_groups(session, _numbered_groups(session))
     piece_ids, score_set_ids = _touches_order(session)
     if not piece_ids and not score_set_ids:
         return

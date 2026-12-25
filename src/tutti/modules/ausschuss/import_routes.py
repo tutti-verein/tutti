@@ -11,28 +11,31 @@ A meeting of another group answers 404. A refused entry comes back as a toast. T
 ``imports.py``.
 """
 
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse
 
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
+from tutti.models import AttachmentKind
 from tutti.modules.ausschuss.access import (
-    CONFIDENTIAL,
     RELEASE,
     CommitteeReleaseAccess,
-    CommitteeWriteAccess,
+    CommitteeUploadAccess,
+    hold_after_upload,
+    require_confidential,
 )
 from tutti.modules.ausschuss.common import CommitteeError
-from tutti.modules.ausschuss.documents import read_upload
+from tutti.modules.ausschuss.documents import store_file
 from tutti.modules.ausschuss.imports import close_import, import_minutes
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path, meetings_page
-from tutti.modules.ausschuss.meetings import MeetingValues
+from tutti.modules.ausschuss.meetings import MeetingValues, check_taken_over
 from tutti.modules.ausschuss.setup_forms import parse_date, refuse
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.quotas.guard import web_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
@@ -43,7 +46,7 @@ router = APIRouter(prefix="/g/{slug}/committee", tags=["committee"])
 @router.post("/meetings/import", response_model=None)
 def import_minutes_route(
     request: Request,
-    ctx: CommitteeWriteAccess,
+    ctx: CommitteeUploadAccess,
     db: DbSession,
     file: Annotated[UploadFile | None, File()] = None,
     day: Annotated[str, Form(max_length=20)] = "",
@@ -66,10 +69,7 @@ def import_minutes_route(
     """
     enforce(request, "upload", str(ctx.user.id))
     wants_confidential = confidential == "1"
-    if wants_confidential and not ctx.can(CONFIDENTIAL):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, _("Für vertrauliche Dokumente fehlt das Recht.")
-        )
+    require_confidential(ctx, wants_confidential)
     settings = request.app.state.settings
     try:
         parsed_day = parse_date(day, "day")
@@ -77,14 +77,27 @@ def import_minutes_route(
             raise CommitteeError(_("Bitte einen Tag eingeben."), "day")
         if file is None or not file.filename:
             raise CommitteeError(_("Bitte die Datei des Protokolls auswählen."), "file")
+        values = MeetingValues(day=parsed_day, title=title.strip() or None)
+        check_taken_over(values)
+        content = read_upload(file.file, settings)
+        stored = store_file(
+            db,
+            settings,
+            ctx.group.id,
+            uuid.uuid4(),
+            AttachmentKind.DOCUMENT,
+            content,
+            file.filename,
+        )
+        ctx = hold_after_upload(request, db, ctx)
+        require_confidential(ctx, wants_confidential)
         meeting, _document = import_minutes(
             db,
             settings,
             ctx.group,
             ctx.user,
-            MeetingValues(day=parsed_day, title=title.strip() or None),
-            read_upload(file.file, settings),
-            file.filename,
+            values,
+            stored,
             confidential=wants_confidential,
             close=ctx.can(RELEASE),
         )

@@ -25,8 +25,10 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from sqlalchemy import nulls_last, select
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.api.errors import ApiError
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.forms import day_or_none
 from tutti.i18n import N_, _
 from tutti.models import (
     FolderExport,
@@ -201,7 +203,7 @@ def queue_or_none(
         worker.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
+        raise ApiError(status.HTTP_409_CONFLICT, "nothing_to_download", _(NOTHING_TO_DOWNLOAD))
     # A read-only account may queue a job: reading and exports keep working there (``Account``),
     # the job is only the way a large download gets built
     settings = request.app.state.settings
@@ -210,7 +212,7 @@ def queue_or_none(
     try:
         return queue_export(db, settings, ctx.group, ctx.user, plan, fmt, part)
     except ExportFailedError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        raise ApiError(status.HTTP_409_CONFLICT, "limit_reached", str(error)) from error
 
 
 def export_page_url(ctx: GroupContext, job: FolderExport) -> str:
@@ -239,7 +241,7 @@ def build_forscore(
         as well.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
+        raise ApiError(status.HTTP_409_CONFLICT, "nothing_to_download", _(NOTHING_TO_DOWNLOAD))
     export = plan_forscore(plan, ctx.group.name)
     headers = {
         "Content-Disposition": _disposition(forscore_filename(plan.setlist, choice, plan.since)),
@@ -255,7 +257,7 @@ def build_forscore(
         with files:
             built = cached_forscore(export, cache_dir, _store_paths(request, files))
     except ForscoreTooLargeError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(FORSCORE_TOO_LARGE)) from error
+        raise ApiError(status.HTTP_409_CONFLICT, "limit_reached", _(FORSCORE_TOO_LARGE)) from error
     except FolderFileMissingError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING)) from error
     return FileResponse(
@@ -276,7 +278,7 @@ def build_download(
     :raises HTTPException: 409 when the member has no part, 404 when a file is missing.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
+        raise ApiError(status.HTTP_409_CONFLICT, "nothing_to_download", _(NOTHING_TO_DOWNLOAD))
     settings = request.app.state.settings
     # Holds the local copies of the parts (S3) until the folder is written
     files = ExitStack()
@@ -394,11 +396,9 @@ def set_show_recordings(
     store_show_recordings(ctx.user, show == "1")
     db.commit()
     query = {"part": part} if part else {}
-    try:
-        if since:
-            query["since"] = date.fromisoformat(since).isoformat()
-    except ValueError:
-        pass  # a broken day only loses the narrowing, not the setting
+    # A broken day only loses the narrowing, not the setting
+    if day := day_or_none(since):
+        query["since"] = day.isoformat()
     target = f"/g/{ctx.group.slug}/folder/{setlist.id}"
     if query:
         target += "?" + urlencode(query)

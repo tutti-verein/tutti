@@ -16,6 +16,9 @@ msgstr "An election result is only adopted once the meeting has started."
 msgid "Es ist keine Person gewählt."
 msgstr "Nobody is elected."
 
+msgid "Die Amtszeit begänne am {day}, das Jahr stimmt nicht. Bitte trage bei der Wahl den Beginn der Amtszeit ein."
+msgstr "The term would start on {day}, the year is wrong. Please enter the start of the term at the election."
+
 msgid "Die gewählte Person hat die Wahl noch nicht angenommen."
 msgstr "The elected person has not accepted the election yet."
 

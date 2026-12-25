@@ -77,6 +77,8 @@ class ReportLimitError(InventoryConflict):
     The web shows it at its field, the API answers 409 with code ``too_many_reports``.
     """
 
+    api_code = "too_many_reports"
+
 
 @dataclass(frozen=True)
 class MyReport:
@@ -260,7 +262,7 @@ def report(
     :param kind: Damage or loss.
     :param text: What happened, required, at most ``MAX_REPORT_LENGTH`` characters.
     :param user: Who uploads the photo, the member's user.
-    :param photo: Bytes of a photo (``attachments.read_upload``), ``None`` without.
+    :param photo: Bytes of a photo (``attachment_files.read_upload``), ``None`` without.
     :param filename: Name of the uploaded photo.
     :param check_quota: Refuse a photo when the storage of the account is full; seeds leave it out.
     :return: The report.

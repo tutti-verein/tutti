@@ -1,0 +1,96 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A closed or cancelled fee run (run_page in fee_run_routes.py, #720): its sums, the file for the bank and the direct
+   debits, each with the way to write its return down. Receives ``run``, ``kinds``, ``debits``, ``accounting``
+   (ShownState or none), the labels, the paths, ``today``, ``closed_on`` (first day a debit can come back),
+   ``collection_due`` (taking it back has to be confirmed) and ``collection_ahead`` (a debit that comes back too). #}
+{% extends "group_base.html" %}
+{% from "_accounting_state.html" import accounting_fact with context %}
+{% from "mitglieder/_fee_run_macros.html" import dialog with context %}
+{% set closed = run.status.value == "closed" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ run.title }}</h1>
+    <p>{{ kinds|map(attribute="name")|join(", ") }}</p>
+  </div>
+  {% if closed %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#run-cancel"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</button>
+    {% if has_file %}<a class="btn btn-primary" href="{{ path }}/file"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Datei herunterladen") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if has_file and today < run.collect_on %}
+<div class="alert alert-info" role="status">{{ _("Lade die Datei im Onlinebanking hoch und gib sie dort frei, spätestens am letzten Bankarbeitstag vor dem %(day)s. Lade sie nur einmal hoch.", day=run.collect_on|date_de) }}</div>
+{% endif %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Stand") }}</dt><dd><span class="nw-badge nw-badge-{{ status_badges[run.status] }}">{{ status_labels[run.status] }}</span></dd></div>
+  <div><dt>{{ _("Berechnet") }}</dt><dd><a href="{{ charges_url }}?tab=all&run={{ run.id }}">{{ ngettext("%(num)s Beitrag", "%(num)s Beiträge", run.charge_count) }}</a> · {{ run.charge_total|money_grouped }}</dd></div>
+  <div><dt>{{ _("Lastschriften") }}</dt><dd>{{ run.debit_count }} · {{ run.debit_total|money_grouped }}</dd></div>
+  <div><dt>{{ _("Fällig") }}</dt><dd>{{ run.due_from|date_de }} – {{ run.due_to|date_de }}</dd></div>
+  <div><dt>{{ _("Einzug am") }}</dt><dd>{{ run.collect_on|date_de }}</dd></div>
+  <div><dt>{{ _("Kennung der Datei") }}</dt><dd>{{ run.reference }}</dd></div>
+  <div><dt>{{ _("Abgeschlossen") }}</dt><dd>{{ run.closed_at|datetime_de }}</dd></div>
+  {% if run.cancelled_at %}<div><dt>{{ _("Zurückgenommen") }}</dt><dd>{{ run.cancelled_at|datetime_de }}</dd></div>{% endif %}
+  {{ accounting_fact(accounting) }}
+</dl>
+{% if debits %}
+<section class="nw-section" aria-labelledby="debits-heading">
+  <h2 id="debits-heading">{{ _("Lastschriften") }}</h2>
+  <ul class="nw-list">
+    {% for debit in debits %}
+    <li class="nw-row nw-setup-row" id="debit-{{ debit.id }}">
+      <div class="nw-grow">
+        <strong>{% if debit.payer_person_id %}<a href="{{ people_url }}/{{ debit.payer_person_id }}#beitragskonto">{{ debit.payer_name }}</a>{% else %}{{ debit.payer_name }}{% endif %}</strong>
+        <small>{{ debit.purpose }}</small>
+        <small>{{ sequence_labels[debit.sequence] }} · {{ _("Mandat %(reference)s", reference=debit.mandate_reference) }}</small>
+        {% if debit.returned_on %}<span class="nw-list-badges nw-list-badges-below"><span class="nw-badge nw-badge-danger nw-badge-wrap">{{ _("zurück am %(day)s", day=debit.returned_on|date_de) }}{% if debit.return_reason %}: {{ debit.return_reason }}{% endif %}</span></span>{% endif %}
+      </div>
+      <span class="nw-num nw-amount">{{ debit.amount|money_grouped }}</span>
+      {% if closed and not debit.returned_on %}
+      <div class="nw-setup-row-actions"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#debit-return" data-action="{{ path }}/debits/{{ debit.id }}/return" data-texts="{{ {'name': debit.payer_name ~ ' · ' ~ debit.amount|money_grouped}|tojson|forceescape }}" aria-label="{{ _("Rücklastschrift von %(name)s eintragen", name=debit.payer_name) }}">{{ _("Rücklastschrift") }}</button></div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if closed %}
+{% call dialog("run-cancel", _("Beitragslauf zurücknehmen"), _("Zurücknehmen"), path ~ "/cancel", danger=true, retry=collection_due) %}
+<p>{{ _("Nur wenn die Bank die Datei nicht ausgeführt hat, zum Beispiel weil sie abgelehnt oder nie hochgeladen wurde. Die Beiträge gelten danach als nicht berechnet, ein neuer Lauf zieht sie ein.") }}</p>
+<p>{{ _("Beiträge dieses Laufs, die inzwischen anders bezahlt oder erlassen sind, bleiben es. Ein neuer Lauf berechnet sie nicht noch einmal.") }}</p>
+<p class="mb-0 fw-semibold">{{ _("Hast du die Datei schon freigegeben, würde sonst doppelt eingezogen.") }}</p>
+{% if collection_due %}
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="cancel-confirm" name="confirm_not_collected" value="1" required>
+  <label class="form-check-label" for="cancel-confirm">{{ _("Der Tag des Einzugs ist erreicht. Ich habe auf dem Kontoauszug geprüft, dass die Bank nichts eingezogen hat.") }}</label>
+</div>
+{% endif %}
+{% endcall %}
+{% call dialog("debit-return", _("Rücklastschrift eintragen"), _("Eintragen"), fill=true) %}
+<p class="fw-semibold" data-text="name"></p>
+<p>{{ _("Der Beitrag ist danach wieder offen.") }}</p>
+<label class="form-label" for="return-day">{{ _("Zurück am") }}</label>
+<input class="form-control" type="date" id="return-day" name="returned_on" value="{{ today }}" min="{{ closed_on }}" max="{{ today }}" required>
+<label class="form-label mt-3" for="return-reason">{{ _("Grund laut Bank (optional)") }}</label>
+<input class="form-control" id="return-reason" name="reason" maxlength="200" autocomplete="off">
+<label class="form-label mt-3" for="return-fee">{{ _("Gebühr der Bank in € (optional)") }}</label>
+<input class="form-control" id="return-fee" name="fee" inputmode="decimal" maxlength="10" autocomplete="off">
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="return-charge" name="charge_fee" value="1">
+  <label class="form-check-label" for="return-charge">{{ _("Gebühr dem Mitglied berechnen") }}</label>
+</div>
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="return-again" name="collect_again" value="1">
+  <label class="form-check-label" for="return-again">{{ _("Beim nächsten Lauf erneut einziehen") }}</label>
+</div>
+{% if collection_ahead %}
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="return-refused" name="confirm_refused" value="1" required>
+  <label class="form-check-label" for="return-refused">{{ _("Die Bank hat diese Lastschrift abgelehnt und zieht sie am %(day)s nicht mehr ein.", day=run.collect_on|date_de) }}</label>
+</div>
+{% endif %}
+{% endcall %}
+{% endif %}
+{% endblock %}

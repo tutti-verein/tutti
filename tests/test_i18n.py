@@ -8,6 +8,7 @@ how a request finds its language, the language menu, formats and the ``lang`` of
 
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 
@@ -161,12 +162,17 @@ def test_formats_follow_the_language() -> None:
     """Dates and numbers are written as the language writes them."""
     day, moment = date(2026, 12, 7), datetime(2026, 12, 7, 14, 30)
     assert (i18n.format_day(day), i18n.format_moment(moment)) == ("07.12.2026", "07.12.2026, 14:30")
+    assert i18n.format_day_month(day) == "07.12."
     assert i18n.format_number(1234.5, 2) == "1.234,50"
+    assert i18n.format_money_grouped(Decimal("-1250.5"), 0) == "-1.250 €"
     token = i18n.set_language("en")
     try:
         assert i18n.format_day(day) == "Dec 7, 2026"
         assert i18n.format_moment(moment).replace(" ", " ") == "Dec 7, 2026, 2:30 PM"
+        assert i18n.format_day_month(day) == "Dec 7"
         assert i18n.format_number(1234.5, 2) == "1,234.50"
+        assert i18n.format_money_grouped(Decimal("1250.5")) == "€1,250.50"
+        assert i18n.format_money_grouped(Decimal("-1251"), 0) == "-€1,251"
     finally:
         i18n.reset_language(token)
 
@@ -262,6 +268,19 @@ def test_no_template_hides_the_translation_function() -> None:
     ]
 
     assert hiding == []
+
+
+def test_no_template_writes_a_date_the_german_way() -> None:
+    """Pages show days with ``date_de`` or ``day_month``, which follow the language (#1103)."""
+    package = Path(i18n.__file__).parent
+    fixed = [
+        f"{path.relative_to(package)}:{number}"
+        for path in sorted(package.rglob("*.html"))
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if re.search(r"""strftime\(\s*["']%d""", line)
+    ]
+
+    assert fixed == []
 
 
 def test_path_narrows_the_missing_texts(monkeypatch, capsys) -> None:

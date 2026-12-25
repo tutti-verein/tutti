@@ -28,7 +28,7 @@ from tests.factories import (
     make_score_set,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.i18n import LANGUAGE_COOKIE
@@ -101,13 +101,16 @@ def youth(db_session: Session, group: Group) -> Group:
 
 @pytest.fixture
 def brass(db_session: Session, group: Group) -> Group:
-    """A third group of the same account, the target of a move.
+    """A third group of the same account with the inventory switched on, the target of a move.
 
     :param db_session: Database session of the test.
     :param group: The primary group, which fixes the account.
     :return: The group ``blaeser``.
     """
-    return make_group(db_session, "blaeser", "Brassband Beispielstadt", account=group.account)
+    created = make_group(db_session, "blaeser", "Brassband Beispielstadt", account=group.account)
+    created.enabled_modules = [*created.enabled_modules, "inventar"]
+    db_session.commit()
+    return created
 
 
 @pytest.fixture
@@ -436,8 +439,8 @@ def test_api_refuses_quantity_and_retired_item_with_422(
     )
 
     assert by_quantity.status_code == 422
-    assert "nur noch 20" in by_quantity.json()["detail"]
-    assert retired.status_code == 422
+    assert "nur noch 20" in by_quantity.json()["detail"]["message"]
+    assert retired.status_code == 409
 
 
 def test_grant_level_read_refuses_issuing_with_422_on_the_web(
@@ -786,7 +789,7 @@ def test_api_lists_only_item_loans_of_the_group_and_filters_them(
     assert client.get(f"{API}/loans", headers=headers).json()["total"] == 2
 
 
-def test_api_returns_extends_and_refuses_a_second_return_with_422(
+def test_api_returns_extends_and_refuses_a_second_return(
     client: TestClient,
     idp: FakeIdp,
     db_session: Session,
@@ -794,7 +797,7 @@ def test_api_returns_extends_and_refuses_a_second_return_with_422(
     keeper: User,
     item: InventoryItem,
 ) -> None:
-    """Extend and return answer 200 with the loan, a repeated return answers 422."""
+    """Extend and return answer 200 with the loan, a repeated return answers 409."""
     loan = put_loan(db_session, group, item)
     headers = auth(idp, keeper)
     new_due = (today() + timedelta(days=14)).isoformat()
@@ -810,7 +813,7 @@ def test_api_returns_extends_and_refuses_a_second_return_with_422(
     assert returned.status_code == 200
     assert returned.json()["returned_on"] == today().isoformat()
     assert returned.json()["object_label"] == label(item)
-    assert again.status_code == 422
+    assert again.status_code == 409
 
 
 def test_api_item_routes_answer_404_for_other_kinds_and_foreign_groups(
@@ -1036,6 +1039,8 @@ def test_moving_takes_only_loans_of_the_old_primary_group(
     set_grant(db_session, group, youth.id, ShareLevel.ISSUE)
     own_returned = put_loan(db_session, group, item, "Frieda Muster", returned_on=today())
     partner_open = put_loan(db_session, youth, item, "Karla Beispiel")
+    # The new group shares with the partner too, else the partner would lose sight of it (#1074)
+    set_grant(db_session, brass, youth.id, ShareLevel.ISSUE)
     db_session.commit()
 
     move_item(db_session, group, item, brass)
@@ -1126,8 +1131,9 @@ def test_item_can_be_moved_after_the_member_loan_was_returned(
 def test_open_member_loan_of_a_partner_group_does_not_block_the_move(
     db_session: Session, group: Group, youth: Group, brass: Group, item: InventoryItem
 ) -> None:
-    """Only loans of the moving group count; a partner's loan to its own member stays."""
+    """Only loans of the moving group count; a partner that still sees the item keeps its loan."""
     set_grant(db_session, group, youth.id, ShareLevel.ISSUE)
+    set_grant(db_session, brass, youth.id, ShareLevel.ISSUE)
     loan = put_loan(db_session, youth, item, membership=member_of(db_session, youth))
 
     move_item(db_session, group, item, brass)
@@ -1396,7 +1402,7 @@ def test_primary_history_names_the_partner_for_issue_extend_and_return(
     client.post(f"/g/jugend/loans/{loan.id}/return", data={})
     log_in(client, keeper, settings)
 
-    page = flat(client.get(f"{WEB}/inventory/instruments/{item.id}/history").text)
+    page = flat(client.get(f"{WEB}/inventory/instruments/{item.id}/history", headers=HTMX).text)
 
     assert page.count("durch Jugendkapelle Beispielstadt") == 3
     assert "Karla Beispiel" not in page

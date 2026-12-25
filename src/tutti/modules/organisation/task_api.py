@@ -14,13 +14,24 @@ reading only their own tasks (``mine_api.py``) do not get it, it names other tas
 """
 
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refused_field
+from tutti.api.models import (
+    ClockTime,
+    ListPlace,
+    Omittable,
+    OptionalText,
+    RequestModel,
+    ResponseModel,
+    Shown,
+)
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.history.api import add_event_routes
 from tutti.i18n import _
@@ -36,8 +47,8 @@ from tutti.models import (
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.api import ProgressOut, ProjectByPath, unprocessable
 from tutti.modules.organisation.milestone_api import (
-    DependencyIn,
     DependencyOut,
+    WaitsFor,
     dependency_out,
     refs_of,
 )
@@ -79,16 +90,16 @@ from tutti.modules.organisation.tasks import (
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class NoteOut(BaseModel):
+class NoteOut(ResponseModel):
     """A note on a task (#444)."""
 
     id: uuid.UUID
-    note: str
+    note: OptionalText
     author: str | None = Field(description="Name of the person who wrote it, as at the time")
     written_at: datetime
 
 
-class PackageOut(BaseModel):
+class PackageOut(ResponseModel):
     """A work package of a project."""
 
     id: uuid.UUID
@@ -103,7 +114,7 @@ class PackageOut(BaseModel):
     progress: ProgressOut
 
 
-class PackageInput(BaseModel):
+class PackageInput(RequestModel):
     """A new work package, added at the end of the project."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
@@ -118,10 +129,10 @@ class PackageInput(BaseModel):
     ends_on: date | None = None
 
 
-class PackagePatch(BaseModel):
+class PackagePatch(RequestModel):
     """Changes to a work package; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     assignee_membership_id: uuid.UUID | None = Field(
         None, description="Sent together with `assignee_name` or alone; both replace the person"
@@ -129,12 +140,12 @@ class PackagePatch(BaseModel):
     assignee_name: str | None = Field(None, max_length=MAX_NAME)
     starts_on: date | None = None
     ends_on: date | None = None
-    position: int | None = Field(
+    position: Omittable[ListPlace] = Field(
         None, ge=0, description="New place among the packages from 0; beyond the end goes last"
     )
 
 
-class TaskOut(BaseModel):
+class TaskOut(ResponseModel):
     """A task of a project."""
 
     id: uuid.UUID
@@ -146,9 +157,9 @@ class TaskOut(BaseModel):
     assignee_membership_id: uuid.UUID | None = Field(description="Responsible member")
     assignee_name: str | None = Field(description="Name of the responsible person, member or text")
     starts_on: date | None
-    start_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    start_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     due_on: date | None
-    due_time: str | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
+    due_time: ClockTime | None = Field(description="Time of day `HH:MM`, on a quarter of an hour")
     status: TaskStatus
     priority: TaskPriority
     overdue: bool = Field(description="Open or in progress and due before today")
@@ -179,7 +190,11 @@ class OpenTaskOut(PlannedTaskOut):
     project_name: str
 
 
-class TaskInput(BaseModel):
+class OpenTaskPage(PageOut[OpenTaskOut]):
+    """One page of the tasks still to do."""
+
+
+class TaskInput(RequestModel):
     """A new open task, added at the end of its package."""
 
     title: str = Field(min_length=1, max_length=MAX_NAME)
@@ -192,21 +207,23 @@ class TaskInput(BaseModel):
         None, max_length=MAX_NAME, description="Free-text name for someone without an account"
     )
     starts_on: date | None = None
-    start_time: time | None = Field(
+    start_time: ClockTime | None = Field(
         None, description="`HH:MM` on a quarter of an hour, needs a day"
     )
     due_on: date | None = None
-    due_time: time | None = Field(None, description="`HH:MM` on a quarter of an hour, needs a day")
+    due_time: ClockTime | None = Field(
+        None, description="`HH:MM` on a quarter of an hour, needs a day"
+    )
     priority: TaskPriority = TaskPriority.NORMAL
-    depends_on: list[DependencyIn] = Field(
+    depends_on: WaitsFor = Field(
         default_factory=list, description="What it waits for, tasks and milestones of the project"
     )
 
 
-class TaskPatch(BaseModel):
+class TaskPatch(RequestModel):
     """Changes to a task; only the fields sent change."""
 
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     package_id: uuid.UUID | None = Field(
         None, description="Another package of the project moves the task there, at the end"
@@ -216,20 +233,20 @@ class TaskPatch(BaseModel):
     )
     assignee_name: str | None = Field(None, max_length=MAX_NAME)
     starts_on: date | None = None
-    start_time: time | None = None
+    start_time: ClockTime | None = None
     due_on: date | None = None
-    due_time: time | None = None
-    priority: TaskPriority | None = None
-    status: TaskStatus | None = Field(None, description="`done` remembers when and by whom")
-    position: int | None = Field(
+    due_time: ClockTime | None = None
+    priority: Omittable[TaskPriority] = None
+    status: Omittable[TaskStatus] = Field(None, description="`done` remembers when and by whom")
+    position: Omittable[ListPlace] = Field(
         None, ge=0, description="New place among the tasks of its package from 0"
     )
-    depends_on: list[DependencyIn] | None = Field(
+    depends_on: Omittable[WaitsFor] = Field(
         None, description="Replaces the whole list; `[]` waits for nothing"
     )
 
 
-class NoteInput(BaseModel):
+class NoteInput(RequestModel):
     """A note on a task."""
 
     note: str = Field(min_length=1, max_length=MAX_NOTE)
@@ -269,15 +286,6 @@ def package_out(package: PlanningPackage, progress: Progress) -> PackageOut:
     )
 
 
-def _clock(value: time | None) -> str | None:
-    """Writes a time of day as ``HH:MM``.
-
-    :param value: The time or ``None``.
-    :return: The text or ``None``.
-    """
-    return value.strftime("%H:%M") if value else None
-
-
 def task_fields(task: PlanningTask) -> dict[str, object]:
     """Reads the fields of ``TaskOut`` from a task.
 
@@ -294,9 +302,9 @@ def task_fields(task: PlanningTask) -> dict[str, object]:
         "assignee_membership_id": task.assignee_membership_id,
         "assignee_name": task.assignee_name,
         "starts_on": task.starts_on,
-        "start_time": _clock(task.start_time),
+        "start_time": task.start_time,
         "due_on": task.due_on,
-        "due_time": _clock(task.due_time),
+        "due_time": task.due_time,
         "status": task.status,
         "priority": task.priority,
         "overdue": is_overdue(task),
@@ -365,21 +373,6 @@ def get_task(task_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> Planning
 
 PackageByPath = Annotated[PlanningPackage, Depends(get_package)]
 TaskByPath = Annotated[PlanningTask, Depends(get_task)]
-
-
-def _required(body: BaseModel, fields: tuple[str, ...]) -> None:
-    """Rejects ``null`` for fields that need a value.
-
-    :param body: The sent patch.
-    :param fields: Fields that may be left out but not emptied.
-    :raises HTTPException: 422 for an emptied required field.
-    """
-    for name in fields:
-        if name in body.model_fields_set and getattr(body, name) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                _("Das Feld {field} braucht einen Wert.").format(field=name),
-            )
 
 
 def _person(body: BaseModel, stored: PlanningPackage | PlanningTask) -> Person:
@@ -460,7 +453,6 @@ def update_package_api(
     :return: The changed package.
     :raises HTTPException: 422 for a value that breaks a rule or an emptied name.
     """
-    _required(body, ("name", "position"))
     sent = body.model_fields_set
 
     def pick(field: str) -> object:
@@ -522,7 +514,7 @@ def list_project_tasks(
         ),
     ] = "",
     task_status: Annotated[
-        str,
+        Annotated[str, Shown(one_of=lambda: TASK_STATUS_FILTERS)],
         Query(
             alias="status",
             max_length=16,
@@ -542,9 +534,7 @@ def list_project_tasks(
     :raises HTTPException: 422 for an unknown status filter.
     """
     if task_status not in TASK_STATUS_FILTERS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Filter gibt es nicht.")
-        )
+        raise refused_field("status", _("Diesen Filter gibt es nicht."))
     chosen = task_filter(person, task_status, overdue)
     found = project_tasks(db, project, chosen)
     plans = task_plans(db, found)
@@ -588,23 +578,26 @@ def create_task_api(
 
 
 @router.get("/tasks")
-def list_open_tasks(ctx: ApiGroupAccess, db: DbSession) -> list[OpenTaskOut]:
+def list_open_tasks(ctx: ApiGroupAccess, db: DbSession, paging: Paging) -> OpenTaskPage:
     """Lists the tasks still to do of all projects that are not over, the next due first.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: The page.
     :return: Open and running tasks with the names of their projects.
     """
     entries = open_tasks(db, ctx.group)
-    plans = task_plans(db, [entry.task for entry in entries])
-    return [
-        OpenTaskOut(
-            **task_fields(entry.task),
-            **plan_fields(plans.get(entry.task.id)),
-            project_name=entry.project.name,
+    plans = task_plans(db, [entry.task for entry in paging.slice(entries)])
+    return OpenTaskPage(
+        **paging.cut(
+            entries,
+            lambda entry: OpenTaskOut(
+                **task_fields(entry.task),
+                **plan_fields(plans.get(entry.task.id)),
+                project_name=entry.project.name,
+            ),
         )
-        for entry in entries
-    ]
+    )
 
 
 @router.get("/tasks/{task_id}")
@@ -635,7 +628,6 @@ def update_task_api(
     :return: The changed task.
     :raises HTTPException: 422 for a value that breaks a rule or an emptied required field.
     """
-    _required(body, ("title", "priority", "status", "position"))
     sent = body.model_fields_set
 
     def pick(field: str) -> object:

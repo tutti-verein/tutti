@@ -101,7 +101,7 @@ def test_register_birthdays_need_both_rights(
 def test_the_stretch_of_register_birthdays_has_limits(
     client: TestClient, db_session: Session, group: Group, idp: FakeIdp
 ) -> None:
-    """``from``/``to`` narrow the list, three years are the most, the last years do not break."""
+    """``starts_on``/``ends_on`` narrow the list, three years at most, no year breaks it."""
     rights = ("ausschuss.lesen", "ausschuss.schreiben", "mitglieder.lesen")
     headers = _limited(db_session, group, idp, "sub-both", *rights)[0]
     person = member(db_session, group, "Rund", 50)
@@ -110,7 +110,7 @@ def test_the_stretch_of_register_birthdays_has_limits(
 
     def listed(first: date, last: date | None = None) -> list[str]:
         """Reads the days the list offers in a stretch."""
-        params = {"from": first.isoformat()} | ({"to": last.isoformat()} if last else {})
+        params = {"starts_on": first.isoformat()} | ({"ends_on": last.isoformat()} if last else {})
         answer = client.get(f"{BASE}/birthdays/register", headers=headers, params=params)
         assert answer.status_code == 200, answer.text
         return [row["day"] for row in answer.json()]

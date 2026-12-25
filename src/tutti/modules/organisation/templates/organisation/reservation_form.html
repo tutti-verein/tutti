@@ -4,10 +4,10 @@
    Period, units of a stock and a note follow. In the period the item does not go out to others (decision of
    05.12.2026). Changing a reservation keeps the item and also offers cancelling it. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Vormerkung ändern") if reservation else _("Material vormerken") %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {{ back_link(back, project.name) }}
 <div class="nw-page-head">
   <div>
@@ -27,8 +27,10 @@
 </form>
 {% endif %}
 
-<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+{{ refusals(errors, besides=("form",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% include "organisation/_seen.html" %}
   <fieldset class="nw-card">
     <legend>{{ kind.label }}</legend>
     {% if reservation %}
@@ -41,7 +43,7 @@
       {# The row keeps its own padding; the check inside keeps room for the radio on narrow screens #}
       <div class="nw-row">
         <div class="form-check mb-0 nw-grow">
-        <input class="form-check-input{{ invalid('object_id') }}" type="radio" name="object_id" id="object-{{ loop.index }}" value="{{ object_id }}" {{ "checked" if object_id|string == chosen }} required>
+        <input {{ field_attrs(errors, "object_id", "form-check-input") }} type="radio" name="object_id" id="object-{{ loop.index }}" value="{{ object_id }}" {{ "checked" if object_id|string == chosen }} required>
         <label class="form-check-label nw-grow" for="object-{{ loop.index }}">{{ target.label }}{% if stock %} <small class="nw-muted">· {{ _("Bestand %(quantity)s %(unit)s", quantity=stock.quantity, unit=stock.unit|unit_label) }}</small>{% endif %}</label>
         </div>
       </div>
@@ -50,8 +52,7 @@
     {% else %}
     <p class="nw-muted mb-0">{% if query %}{{ _("Kein %(label)s gefunden.", label=kind.label_in_text) }}{% else %}{{ _("Oben nach Nummer oder Name suchen, z. B. „Zelt“ oder „Bierzeltgarnitur“.") }}{% endif %}</p>
     {% endif %}
-    {{ feedback("object_id") }}
-    {{ feedback("kind") }}
+    {{ field_error(errors, "object_id") }}
   </fieldset>
 
   <fieldset class="nw-card">
@@ -59,24 +60,24 @@
     <div class="row g-3">
       <div class="col-12 col-md-4">
         <label class="form-label" for="starts_on">{{ _("Von") }}</label>
-        <input class="form-control{{ invalid('starts_on') }}" type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}" required>
-        {{ feedback("starts_on") }}
+        <input {{ field_attrs(errors, "starts_on") }} type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}" required>
+        {{ field_error(errors, "starts_on") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="ends_on">{{ _("Bis") }}</label>
-        <input class="form-control{{ invalid('ends_on') }}" type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}" required>
-        {{ feedback("ends_on") }}
+        <input {{ field_attrs(errors, "ends_on") }} type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}" required>
+        {{ field_error(errors, "ends_on") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="quantity">{{ _("Menge") }}</label>
-        <input class="form-control{{ invalid('quantity') }}" type="number" inputmode="numeric" id="quantity" name="quantity" min="1" max="9999" value="{{ values.quantity }}" aria-describedby="quantity-help">
+        <input {{ field_attrs(errors, "quantity", help="quantity-help") }} type="number" inputmode="numeric" id="quantity" name="quantity" min="1" max="9999" value="{{ values.quantity }}">
         <div class="form-text" id="quantity-help">{{ _("Mehr als 1 nur bei Beständen, etwa Bänken.") }}</div>
-        {{ feedback("quantity") }}
+        {{ field_error(errors, "quantity") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
-        <input class="form-control{{ invalid('note') }}" id="note" name="note" value="{{ values.note }}" maxlength="{{ max_note }}" placeholder="{{ _('z. B. mit Seitenwänden') }}">
-        {{ feedback("note") }}
+        <input {{ field_attrs(errors, "note") }} id="note" name="note" value="{{ values.note }}" maxlength="{{ max_note }}" placeholder="{{ _('z. B. mit Seitenwänden') }}">
+        {{ field_error(errors, "note") }}
       </div>
     </div>
     <p class="form-text mb-0 mt-2">{{ _("Im Zeitraum geht der Gegenstand nicht an andere hinaus. Wer das Projekt oder das Inventar bearbeiten darf, kann die Vormerkung bei der Ausgabe bewusst übergehen.") }}</p>

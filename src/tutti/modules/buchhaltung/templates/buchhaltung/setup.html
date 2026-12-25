@@ -1,0 +1,140 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# General settings of the books (#693; settings_page in setup_routes.py): club and tax adviser, VAT status with its
+   history and the usual accounts of proposals. Receives ``form`` (SettingsForm: stored or refused
+   values), ``errors``, ``months``, ``periods``, ``vat_status`` (today),
+   ``misfits`` (entries that do not fit the status of their day), ``limits`` (tax values of this year), ``ledgers``,
+   ``has_ledgers``, ``chosen`` and ``today``. Without ``can_edit`` the forms are closed. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% from "buchhaltung/_setup_macros.html" import dialog, options with context %}
+{% block admin_title %}{{ _("Buchhaltung einrichten") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchhaltung einrichten") }}</h1>
+    <p>{{ _("Angaben zum Verein und zum Steuerberater. Sie gelten für den ganzen Verein, nicht nur für diese Gruppe.") }}</p>
+  </div>
+</div>
+
+{{ refusals(errors) }}
+<form method="post" action="{{ base }}" class="nw-card" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <fieldset{% if not can_edit %} disabled{% endif %}>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label" for="start-month">{{ _("Geschäftsjahr beginnt im") }}</label>
+        <select {{ field_attrs(errors, "fiscal_year_start_month", "form-select") }} id="start-month" name="fiscal_year_start_month">
+          {% for month in months %}<option value="{{ loop.index }}"{% if loop.index|string == form.fiscal_year_start_month %} selected{% endif %}>{{ month }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "fiscal_year_start_month") }}
+        <div class="form-text">{{ _("Gilt für das nächste Geschäftsjahr, das angelegt wird. Bestehende bleiben.") }}</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="number-length">{{ _("Stellen der Kontonummern") }}</label>
+        <input {{ field_attrs(errors, "account_number_length", help="number-length-help") }} id="number-length" type="number" name="account_number_length" min="4" max="8" value="{{ form.account_number_length }}"{% if has_ledgers %} disabled{% endif %}>
+        {{ field_error(errors, "account_number_length") }}
+        <div class="form-text" id="number-length-help">{% if has_ledgers %}{{ _("Steht fest, solange es Sachkonten gibt.") }}{% else %}{{ _("Der SKR 42 hat fünf Stellen.") }}{% endif %}</div>
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input {{ field_attrs(errors, "nonprofit", "form-check-input", help="nonprofit-help") }} type="checkbox" id="nonprofit" name="nonprofit" value="1"{% if form.nonprofit %} checked{% endif %}>
+          <label class="form-check-label" for="nonprofit">{{ _("Der Verein ist als gemeinnützig anerkannt") }}</label>
+          {{ field_error(errors, "nonprofit") }}
+          <div class="form-text mt-0" id="nonprofit-help">{{ _("Davon hängt ab, ob die Besteuerungsgrenze für den wirtschaftlichen Geschäftsbetrieb gilt.") }}</div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="tax-number">{{ _("Steuernummer") }}</label>
+        <input {{ field_attrs(errors, "tax_number") }} id="tax-number" name="tax_number" maxlength="30" autocomplete="off" value="{{ form.tax_number }}">
+        {{ field_error(errors, "tax_number") }}
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="tax-office">{{ _("Finanzamt") }}</label>
+        <input {{ field_attrs(errors, "tax_office") }} id="tax-office" name="tax_office" maxlength="100" autocomplete="off" value="{{ form.tax_office }}">
+        {{ field_error(errors, "tax_office") }}
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="consultant">{{ _("Beraternummer (DATEV)") }}</label>
+        <input {{ field_attrs(errors, "datev_consultant_number") }} id="consultant" name="datev_consultant_number" maxlength="7" inputmode="numeric" pattern="[0-9]{4,7}" title="{{ _("4 bis 7 Ziffern") }}" autocomplete="off" value="{{ form.datev_consultant_number }}">
+        {{ field_error(errors, "datev_consultant_number") }}
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="client">{{ _("Mandantennummer (DATEV)") }}</label>
+        <input {{ field_attrs(errors, "datev_client_number") }} id="client" name="datev_client_number" maxlength="5" inputmode="numeric" pattern="[0-9]{1,5}" title="{{ _("1 bis 5 Ziffern") }}" autocomplete="off" value="{{ form.datev_client_number }}">
+        {{ field_error(errors, "datev_client_number") }}
+      </div>
+      <div class="col-12 form-text mt-1">{{ _("Beide Nummern gibt der Steuerberater vor. Sie werden erst für den Export gebraucht.") }}</div>
+      <div class="col-md-6">
+        <label class="form-label" for="second-approval">{{ _("Zweite Freigabe für Auslagen ab (Euro)") }}</label>
+        <input {{ field_attrs(errors, "second_approval_from", help="second-approval-help") }} id="second-approval" name="second_approval_from" inputmode="decimal" maxlength="20" autocomplete="off" value="{{ form.second_approval_from }}">
+        {{ field_error(errors, "second_approval_from") }}
+        <div class="form-text" id="second-approval-help">{{ _("Leer: Eine Freigabe reicht. Sonst gibt ab diesem Betrag noch jemand mit dem Recht „Auslagen als zweite Person freigeben“ frei.") }}</div>
+      </div>
+    </div>
+    {% if can_edit %}<div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
+  </fieldset>
+</form>
+
+<section class="nw-section" id="umsatzsteuer" aria-labelledby="vat-heading">
+  <div class="nw-section-head">
+    <h2 id="vat-heading">{{ _("Umsatzsteuer") }}</h2>
+    {% if can_edit %}<div class="nw-actions"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#vat-modal">{{ _("Status ändern") }}</button></div>{% endif %}
+  </div>
+  {% if misfits %}
+  <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ ngettext("%(num)s Buchung passt nicht zum Umsatzsteuerstatus ihres Tages.", "%(num)s Buchungen passen nicht zum Umsatzsteuerstatus ihres Tages.", misfits) }} <a class="alert-link" href="/g/{{ ctx.group.slug }}/accounting/entries?tax_misfit=1&year=all">{{ _("Ansehen") }}</a></div>
+  {% endif %}
+  <p>{{ _("Heute gilt: %(status)s", status=labels.VAT_STATUSES[vat_status]) }}</p>
+  <ul class="nw-list">
+    {% for period in periods %}
+    <li class="nw-row">
+      <span class="nw-grow"><strong>{{ labels.VAT_STATUSES[period.status] }}</strong><small class="d-block nw-muted">{{ _("ab %(day)s", day=period.valid_from|date_de) }}</small></span>
+      {% if can_edit %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#vat-delete-modal" data-action="{{ base }}/vat-periods/{{ period.id }}/delete" data-texts="{{ {'name': labels.VAT_STATUSES[period.status]|string, 'day': period.valid_from|date_de}|tojson|forceescape }}" aria-label="{{ _("Eintrag vom %(day)s entfernen", day=period.valid_from|date_de) }}" title="{{ _("Entfernen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+    </li>
+    {% else %}
+    <li class="nw-row"><span class="nw-muted">{{ _("Noch nichts festgelegt. Bis dahin gilt der Verein als Kleinunternehmer.") }}</span></li>
+    {% endfor %}
+  </ul>
+  <p class="form-text">{{ _("Kleinunternehmer ist, wer im Vorjahr höchstens %(previous)s und im laufenden Jahr höchstens %(current)s Umsatz hat. Wird die zweite Grenze überschritten, gilt die Regelbesteuerung ab diesem Umsatz, auch mitten im Jahr.", previous=limits.small_business_previous|money_grouped, current=limits.small_business_current|money_grouped) }}{% if not limits.known %} {{ _("Stand der Werte: %(year)s", year=limits.source_year) }}{% endif %}</p>
+</section>
+
+<section class="nw-section" id="vorschlaege" aria-labelledby="proposals-heading">
+  <h2 id="proposals-heading">{{ _("Konten für Vorschläge") }}</h2>
+  <p class="nw-muted">{{ _("Andere Module schlagen Buchungen vor, etwa für einen Notenkauf. Hier steht, welches Konto ein Vorschlag bekommt. Beim Buchen lässt es sich ändern.") }}</p>
+  {% if ledgers %}
+  <form method="post" action="{{ base }}/proposal-accounts" class="nw-card">
+    {% include "_csrf.html" %}
+    <fieldset{% if not can_edit %} disabled{% endif %}>
+      <div class="row g-3">
+        {% for topic, label in labels.TOPICS.items() %}
+        <div class="col-md-6">
+          <label class="form-label" for="topic-{{ topic.value }}">{{ label }}</label>
+          <select class="form-select" id="topic-{{ topic.value }}" name="{{ topic.value }}">
+            <option value="">{{ _("Kein Konto") }}</option>
+            {% for ledger in ledgers %}<option value="{{ ledger.id }}"{% if chosen[topic] == ledger.id %} selected{% endif %}>{{ ledger.number }} {{ ledger.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endfor %}
+      </div>
+      {% if can_edit %}<div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
+    </fieldset>
+  </form>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Dafür braucht es zuerst einen Kontenplan.") }} <a href="{{ base }}/ledger-accounts">{{ _("Zum Kontenplan") }}</a></p>
+  {% endif %}
+</section>
+
+{% if can_edit %}
+{% call dialog("vat-modal", _("Umsatzsteuerstatus ändern"), _("Speichern"), action=base ~ "/vat-periods") %}
+<label class="form-label" for="vat-status">{{ _("Status") }}</label>
+<select class="form-select" id="vat-status" name="status" autofocus>{{ options(labels.VAT_STATUSES, vat_status) }}</select>
+<label class="form-label mt-3" for="vat-from">{{ _("Gültig ab") }}</label>
+<input class="form-control" type="date" id="vat-from" name="valid_from" value="{{ today.isoformat() }}" required aria-describedby="vat-from-help">
+<div class="form-text" id="vat-from-help">{{ _("Es zählt der Tag der Leistung, ohne ihn das Belegdatum. Buchungen davor behalten ihren Status.") }}</div>
+{% endcall %}
+{% call dialog("vat-delete-modal", _("Eintrag entfernen"), _("Entfernen"), fill=true, danger=true) %}
+<p class="mb-0"><strong data-text="name"></strong> {{ _("ab") }} <span data-text="day"></span></p>
+<p class="mb-0 mt-2">{{ _("Danach gilt wieder der Status davor.") }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

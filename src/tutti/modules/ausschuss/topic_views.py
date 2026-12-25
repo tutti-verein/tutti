@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.forms import day_or_none
 from tutti.i18n import _, babel_locale, format_day
 from tutti.models import (
     CommitteeMeeting,
@@ -32,7 +33,7 @@ from tutti.models import (
 from tutti.modules.ausschuss.access import CONFIDENTIAL, WRITE
 from tutti.modules.ausschuss.common import label_from, membership_names
 from tutti.modules.ausschuss.decisions import decision_number
-from tutti.modules.ausschuss.items import ITEM_OUTCOME_LABELS
+from tutti.modules.ausschuss.history_text import ITEM_OUTCOME_LABELS
 from tutti.modules.ausschuss.responsibles import (
     Responsible,
     responsibles_split,
@@ -138,10 +139,7 @@ def parse_month(value: str) -> date | None:
     :param value: ``YYYY-MM`` or empty.
     :return: The first day of the month, ``None`` for empty or text that is no month.
     """
-    try:
-        return date.fromisoformat(f"{value.strip()}-01") if value.strip() else None
-    except ValueError:
-        return None
+    return day_or_none(f"{value.strip()}-01")
 
 
 @dataclass(frozen=True)

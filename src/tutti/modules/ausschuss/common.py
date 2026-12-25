@@ -19,23 +19,32 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.db import RowGoneError
 from tutti.i18n import _
 from tutti.models import (
+    CommitteeAppointment,
+    CommitteeDecision,
     CommitteeItem,
     CommitteeMeeting,
     CommitteeSeat,
+    CommitteeTask,
     CommitteeTaskAssignee,
+    CommitteeTopic,
     Group,
     MeetingStatus,
     Membership,
     User,
 )
+from tutti.models.base import Base
 from tutti.modules.ausschuss import events  # noqa: F401  (registers the change numbers)
 
 # Longest name or title, as in the columns
 MAX_NAME = 200
 # Longest Markdown text (preparation, result, description, decision, note)
 MAX_TEXT = 50_000
+# Highest head count of a general meeting and most votes of one kind, a sanity bound
+MAX_HEADS = 1_000_000
 # Times of day are on a quarter of an hour, like in the module "Organisation" (decision of
 # 05.12.2026, confirmed for #592)
 QUARTER_HOUR = 15
@@ -55,11 +64,29 @@ class CommitteeError(ValueError):
         self.field = field
 
 
+def check_votes(votes: int | None, field: str, stored: int | None = None) -> None:
+    """Refuses a number of votes nobody can have counted.
+
+    :param votes: Entered number, ``None`` for not counted.
+    :param field: Form field for the message.
+    :param stored: Number noted before, which is never refused.
+    :raises CommitteeError: when it is negative or above ``MAX_HEADS``.
+    """
+    if votes is None or votes == stored:
+        return
+    if votes < 0:
+        raise CommitteeError(_("Stimmen können nicht negativ sein."), field)
+    if votes > MAX_HEADS:
+        raise CommitteeError(_("Höchstens {limit} Stimmen.").format(limit=MAX_HEADS), field)
+
+
 class MeetingLocked(CommitteeError):
     """The meeting is in ``signing`` or ``final`` and cannot be written.
 
     :param meeting: The meeting as it is now.
     """
+
+    api_code = "closed"
 
     def __init__(self, meeting: CommitteeMeeting) -> None:
         super().__init__(
@@ -74,11 +101,27 @@ class MeetingLocked(CommitteeError):
 class DecisionNumbered(CommitteeError):
     """A decision with a number cannot be deleted; it is revoked or replaced instead."""
 
+    api_code = "closed"
+
     def __init__(self) -> None:
         super().__init__(
             _(
                 "Ein nummerierter Beschluss kann nicht gelöscht werden. "
                 "Heben Sie ihn stattdessen auf oder ersetzen Sie ihn."
+            )
+        )
+
+
+class MinutesKept(CommitteeError):
+    """A meeting whose minutes were closed once, or that holds numbered decisions, stays."""
+
+    api_code = "closed"
+
+    def __init__(self) -> None:
+        super().__init__(
+            _(
+                "Die Sitzung hat eine abgeschlossene Fassung des Protokolls oder nummerierte "
+                "Beschlüsse und kann deshalb nicht gelöscht werden."
             )
         )
 
@@ -89,11 +132,13 @@ class ItemConflict(CommitteeError):
     :param item: The item as it is now.
     """
 
+    api_code = "version_conflict"
+
     def __init__(self, item: CommitteeItem) -> None:
         super().__init__(
             _(
-                "Der Punkt wurde inzwischen von jemand anderem geändert. Er ist neu geladen, "
-                "bitte prüfen und noch einmal versuchen."
+                "Der Punkt wurde inzwischen von jemand anderem geändert. Bitte sieh ihn dir "
+                "noch einmal an."
             ),
             "version",
         )
@@ -196,26 +241,30 @@ def check_period(first: date | None, last: date | None, field: str, label: str) 
 
 
 def resolve_person(
-    db: Session, group: Group, person: Person, field: str
+    db: Session, group: Group, person: Person, prefix: str = ""
 ) -> tuple[uuid.UUID | None, str | None]:
     """Turns an entered person into membership and name as stored.
 
     A membership is stored alone: the name is read from the member while they belong to the
-    group, and the key becomes empty when they leave (the table CHECKs "not both").
+    group, and the key becomes empty when they leave (the table CHECKs "not both"). The refused
+    field is ``membership_id`` or ``name``, whichever holds the wrong value.
 
     :param db: Database session.
     :param group: Group of the committee.
     :param person: The entered person.
-    :param field: Form field for the message.
+    :param prefix: What stands before the two names in the request, ``chair_`` or
+        ``candidates.2.``.
     :return: Membership id and name; at most one of them is set.
     :raises CommitteeError: when the membership is not one of the group or the name is too long.
     """
     if person.membership_id is not None:
         membership = db.get(Membership, person.membership_id)
         if membership is None or membership.group_id != group.id:
-            raise CommitteeError(_("Dieses Mitglied gehört nicht zur Gruppe."), field)
+            raise CommitteeError(
+                _("Dieses Mitglied gehört nicht zur Gruppe."), f"{prefix}membership_id"
+            )
         return membership.id, None
-    return None, text_or_none(person.name, field, _("Der Name"))
+    return None, text_or_none(person.name, f"{prefix}name", _("Der Name"))
 
 
 def person_label(db: Session, membership_id: uuid.UUID | None, name: str | None) -> str | None:
@@ -316,21 +365,83 @@ def changes_of(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     return {name: [before[name], after[name]] for name in after if before.get(name) != after[name]}
 
 
+def deleted_flag(confidential: bool) -> dict[str, bool]:
+    """Marks the ``deleted`` event of something confidential.
+
+    Stored minutes may still name the object. ``visibility.confidential_object_ids`` finds it by
+    this mark and keeps it hidden (#1087).
+
+    :param confidential: Whether the object was confidential when it was deleted.
+    :return: The mark for the data of the event, empty for a public object.
+    """
+    return {"confidential": True} if confidential else {}
+
+
+def on_confidential_item(db: Session, item_id: uuid.UUID | None) -> bool:
+    """Tells whether a decision or task belongs to a confidential item.
+
+    :param db: Database session.
+    :param item_id: Id of its item, ``None`` without one.
+    :return: ``True`` for a confidential item.
+    """
+    return bool(db.scalar(select(CommitteeItem.confidential).where(CommitteeItem.id == item_id)))
+
+
+def lock_and_reread(
+    db: Session, row: CommitteeAppointment | CommitteeDecision | CommitteeTask | CommitteeTopic
+) -> None:
+    """Locks the group of a row, then reads the row again.
+
+    Every change of the committee locks the group first (``events``), so nobody changes the row any
+    more and a check of its status holds until the commit. Pending changes are flushed first.
+
+    :param db: Database session.
+    :param row: The row as the request loaded it, updated in place.
+    :raises RowGoneError: when it was deleted in the meantime.
+    """
+    lock_groups(db, [row.group_id])
+    table = type(row)
+    if (
+        db.scalar(select(table).where(table.id == row.id).execution_options(populate_existing=True))
+        is None
+    ):
+        raise RowGoneError(row.id)
+
+
+def lock_by_id[Row: Base](db: Session, table: type[Row], row_id: uuid.UUID) -> Row:
+    """Locks a row until the transaction ends and reads it freshly.
+
+    :param db: Database session holding the lock of the group already.
+    :param table: Model of the row.
+    :param row_id: Its id.
+    :return: The row with its current values.
+    :raises RowGoneError: when it was deleted in the meantime.
+    """
+    row = db.scalar(
+        select(table)
+        .where(table.id == row_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise RowGoneError(row_id)
+    return row
+
+
 def lock_meeting(db: Session, meeting_id: uuid.UUID) -> CommitteeMeeting:
     """Reads a meeting freshly and locks it until the transaction ends.
 
-    Pending changes are flushed first, so call it before changing the meeting.
+    Pending changes are flushed first, so call it before changing the meeting. The group is locked
+    before the meeting: every change raises its number anyway, and a member who leaves holds the
+    group and then waits for the meetings that name them (#1188).
 
     :param db: Database session.
     :param meeting_id: The meeting.
     :return: The meeting with its current values.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
-    return db.execute(
-        select(CommitteeMeeting)
-        .where(CommitteeMeeting.id == meeting_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    lock_groups(db, db.scalars(select(CommitteeMeeting.group_id).filter_by(id=meeting_id)).all())
+    return lock_by_id(db, CommitteeMeeting, meeting_id)
 
 
 def writable_meeting(db: Session, meeting_id: uuid.UUID) -> CommitteeMeeting:
@@ -340,6 +451,7 @@ def writable_meeting(db: Session, meeting_id: uuid.UUID) -> CommitteeMeeting:
     :param meeting_id: The meeting.
     :return: The locked meeting.
     :raises MeetingLocked: when it is in ``signing`` or ``final``.
+    :raises RowGoneError: when it was deleted in the meantime.
     """
     meeting = lock_meeting(db, meeting_id)
     if meeting.status in LOCKED_STATUSES:

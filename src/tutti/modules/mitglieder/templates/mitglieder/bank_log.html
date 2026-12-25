@@ -18,7 +18,7 @@
     <div class="nw-grow">
       <strong>{{ row.user_name or _("Unbekannt") }}</strong>
       <small class="d-block nw-muted">
-        {% if row.action == "view" %}{{ _("hat die Bankdaten angesehen") }}{% elif row.action == "change" %}{{ _("hat die Bankdaten geändert") }}{% elif row.action == "delete" %}{{ _("hat die Bankdaten gelöscht") }}{% else %}{{ _("hat die Bankdaten in eine Auskunft übernommen") }}{% endif %}
+        {% if row.action == "view" %}{{ _("hat die Bankdaten angesehen") }}{% elif row.action == "change" %}{{ _("hat die Bankdaten geändert") }}{% elif row.action == "delete" %}{{ _("hat die Bankdaten gelöscht") }}{% elif row.action == "collect" %}{{ _("hat die Lastschriftdatei eines Beitragslaufs geladen") }}{% else %}{{ _("hat die Bankdaten in eine Auskunft übernommen") }}{% endif %}
         {% if row.member_number %}· {{ _("Mitglied Nr. %(number)s", number=row.member_number) }} {% endif %}· {{ row.at | datetime_de }}
       </small>
     </div>

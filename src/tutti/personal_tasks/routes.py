@@ -11,32 +11,39 @@ membership (app admin, service user) and a group where no module gives the membe
 
 import uuid
 from datetime import date
+from typing import Literal
 
 from babel.lists import format_list
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import HTMLResponse, Response
+from pydantic import Field
 
 from tutti.access import ApiMemberAccess, MemberAccess
+from tutti.api.answers import UNCHANGED
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.i18n import babel_locale
 from tutti.modules import task_source_modules
 from tutti.personal_tasks.service import personal_tasks
+from tutti.responses import json_with_etag
 from tutti.templating import templates
 
 page_router = APIRouter(prefix="/g/{slug}/mine", tags=["mine"])
 api_router = APIRouter(prefix="/api/v1/g/{slug}/mine", tags=["mine"])
 
 
-class PersonalTaskOut(BaseModel):
+class PersonalTaskOut(ResponseModel):
     """One open task of the member, from any module."""
 
     module: str = Field(description="Key of the module: `organisation` or `ausschuss`")
     id: uuid.UUID = Field(description="Id of the task in its module")
     title: str
     due_on: date | None
-    status: str = Field(description="`open` or `in_progress`")
+    status: Literal["open", "in_progress", "signing"] = Field(
+        description="`open`, `in_progress` or `signing` (closed minutes wait for the signature of "
+        "the member)"
+    )
     status_label: str = Field(description="Name of the status in the language of the request")
     context: str = Field(
         description="Where it comes from in the language of the request: the project or the "
@@ -48,7 +55,7 @@ class PersonalTaskOut(BaseModel):
     overdue: bool = Field(description="The due day lies before today")
 
 
-class PersonalTasksOut(BaseModel):
+class PersonalTasksOut(ResponseModel):
     """The open tasks of the member across all modules of the group."""
 
     tasks: list[PersonalTaskOut] = Field(description="The next due first, those without a day last")
@@ -82,10 +89,11 @@ def all_my_tasks_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTM
     )
 
 
-@api_router.get("/tasks")
-def all_my_tasks_api(ctx: ApiMemberAccess, db: DbSession) -> PersonalTasksOut:
+@api_router.get("/tasks", response_model=PersonalTasksOut, responses=UNCHANGED)
+def all_my_tasks_api(request: Request, ctx: ApiMemberAccess, db: DbSession) -> Response:
     """Lists the open tasks of the member across all modules of the group.
 
+    :param request: Current request, with ``If-None-Match`` when the app has an answer.
     :param ctx: Group context of the Bearer token's user, who must be a member.
     :param db: Database session of the request.
     :return: The tasks.
@@ -93,7 +101,7 @@ def all_my_tasks_api(ctx: ApiMemberAccess, db: DbSession) -> PersonalTasksOut:
     """
     if not task_source_modules(ctx):
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    return PersonalTasksOut(
+    answer = PersonalTasksOut(
         tasks=[
             PersonalTaskOut(
                 module=task.module,
@@ -109,3 +117,4 @@ def all_my_tasks_api(ctx: ApiMemberAccess, db: DbSession) -> PersonalTasksOut:
             for task in personal_tasks(db, ctx)
         ]
     )
+    return json_with_etag(request, answer)

@@ -20,7 +20,7 @@ from tests.factories import (
 from tests.helpers import log_in
 from tests.test_accounts import exported_archive, second_account
 from tutti.config import Settings
-from tutti.groups.account_import import _import_setlists, import_archive
+from tutti.groups.account_import import import_archive
 from tutti.models import (
     Group,
     Piece,
@@ -35,6 +35,7 @@ from tutti.models import (
 )
 from tutti.modules.noten.setlists.ordering import title_sort_key
 from tutti.modules.noten.setlists.service import setlist_rows
+from tutti.modules.noten.transfer import _import_setlists
 
 DUPLICATE_ERROR = "Jeder Notensatz steht nur einmal in einer Mappe."
 

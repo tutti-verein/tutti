@@ -78,6 +78,16 @@ def is_number(text: str) -> bool:
     return text.isascii() and text.isdigit()
 
 
+def short_number(text: str, digits: int = 6) -> int | None:
+    """Reads a small number out of a form or an address, where anything else does not count.
+
+    :param text: Text as sent.
+    :param digits: Most digits; a longer one is no number anybody chose.
+    :return: The number, ``None`` for everything ``is_number`` refuses and for longer ones.
+    """
+    return int(text) if is_number(text) and len(text) <= digits else None
+
+
 class PartError(ValueError):
     """A tuning or part designation is too long; the message is German."""
 
@@ -132,17 +142,6 @@ def clean_part(text: str | int | None) -> str | None:
             _("Die Stimme darf höchstens {max} Zeichen lang sein.").format(max=MAX_PART_LENGTH)
         )
     return value
-
-
-def part_as_number(part: str | None) -> int | None:
-    """Returns a plain part number, for the field ``part_number`` of API v1.
-
-    :param part: Part designation.
-    :return: The number for "1" to "99", ``None`` for words, combinations and no part.
-    """
-    if part is not None and is_number(part) and len(part) <= 2:
-        return int(part)
-    return None
 
 
 def covered_parts(part: str | None) -> set[str]:

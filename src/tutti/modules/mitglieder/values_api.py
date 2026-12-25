@@ -15,18 +15,20 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import BlankText, Omittable, OptionalText, RequestModel, ResponseModel
 from tutti.db import DbSession
-from tutti.models import RegisterValue, ValueKind
+from tutti.models import RegisterValue, StatusMeaning, ValueKind
 from tutti.modules.mitglieder import values as service
 from tutti.modules.mitglieder.access import ApiRegisterSetupAccess, account_scope
 
 router = APIRouter(prefix="/api/v1/g/{slug}/register/values", tags=["register"])
 
 
-class RegisterValueOut(BaseModel):
+class RegisterValueOut(ResponseModel):
     """One entry of a value list of the card index."""
 
     id: uuid.UUID
@@ -34,14 +36,23 @@ class RegisterValueOut(BaseModel):
         description="`status`, `area`, `function`, `qualification` or `relation`"
     )
     name: str = Field(description="Name, unique within the list (ignoring case)")
+    meaning: StatusMeaning | None = Field(
+        description="Only for `status`: what it means, whatever its name. `left` and `deceased` "
+        "end the membership, `external`, `helper` and `guest` are no members; `null` is a "
+        "membership without a rule of its own (#1066)"
+    )
     position: int = Field(description="Place in the list; the first running status is the main one")
     group_id: uuid.UUID | None = Field(description="Group an area stands for, only for `area`")
     role_id: uuid.UUID | None = Field(
         description="Role the holder of a function has while it runs, only for `function`"
     )
+    association_name: OptionalText = Field(
+        description="Only for `function`: what the association calls it in its reports, `null` "
+        "when it uses `name` (#722)"
+    )
     archived: bool = Field(description="Hidden from new choices, kept on old records")
-    reverse_name: str = Field(
-        description="Only for `relation`: the name seen from the other person, empty when both "
+    reverse_name: OptionalText = Field(
+        description="Only for `relation`: the name seen from the other person, `null` when both "
         "sides carry the same name (#716)"
     )
     guardian: bool = Field(
@@ -51,7 +62,7 @@ class RegisterValueOut(BaseModel):
     usage: int = Field(description="Number of periods and relations that use the value")
 
 
-class RegisterValueIn(BaseModel):
+class RegisterValueIn(RequestModel):
     """A new value at the end of its list."""
 
     kind: ValueKind
@@ -62,24 +73,38 @@ class RegisterValueIn(BaseModel):
     role_id: uuid.UUID | None = Field(
         None, description="Role of a group of the same account; only for `function`"
     )
+    association_name: str | None = Field(
+        None, max_length=service.MAX_NAME, description="Only for `function`, see the answer"
+    )
     reverse_name: str | None = Field(
         None, max_length=service.MAX_NAME, description="Only for `relation`, see the answer"
     )
     guardian: bool = Field(False, description="Only for `relation`, see the answer")
+    meaning: StatusMeaning | None = Field(
+        None,
+        description="Only for `status`, see the answer; left out, a name Tutti starts with "
+        "(`Ausgetreten`) brings its own, `null` is a membership without a rule of its own",
+    )
 
 
-class RegisterValuePatch(BaseModel):
+class RegisterValuePatch(RequestModel):
     """Changes of a value; fields left out stay, `null` removes a group or role."""
 
-    name: str | None = Field(None, max_length=service.MAX_NAME)
-    archived: bool | None = None
+    name: Omittable[str] = Field(None, max_length=service.MAX_NAME)
+    archived: Omittable[bool] = None
     group_id: uuid.UUID | None = None
     role_id: uuid.UUID | None = None
-    reverse_name: str | None = Field(None, max_length=service.MAX_NAME)
-    guardian: bool | None = None
+    association_name: BlankText = Field(
+        None, max_length=service.MAX_NAME, description="Only for `function`"
+    )
+    reverse_name: BlankText = Field(None, max_length=service.MAX_NAME)
+    guardian: Omittable[bool] = None
+    meaning: StatusMeaning | None = Field(
+        None, description="Only for `status`; `null` for a membership without a rule of its own"
+    )
 
 
-class RegisterValueOrder(BaseModel):
+class RegisterValueOrder(RequestModel):
     """The new order of one list."""
 
     kind: ValueKind
@@ -100,9 +125,11 @@ def to_out(row: service.ValueRow) -> RegisterValueOut:
         id=value.id,
         kind=value.kind,
         name=value.name,
+        meaning=value.meaning,
         position=value.position,
         group_id=value.group_id,
         role_id=value.role_id,
+        association_name=value.association_name,
         archived=value.archived,
         reverse_name=value.reverse_name,
         guardian=value.guardian,
@@ -116,7 +143,7 @@ def refuse(error: service.RegisterValueError) -> HTTPException:
     :param error: The error of the service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def one(db: DbSession, value: RegisterValue) -> RegisterValueOut:
@@ -157,7 +184,7 @@ def post_value(
     :return: The new value.
     :raises HTTPException: 409 for a name in the list, 422 for an empty or long name or a link that
         does not fit the kind, 404 for a group or role of another account, 403 for a role of a
-        group in which the user lacks ``gruppe.rollen``.
+        group in which the user lacks ``gruppe.rollen`` or any role sent by an assistant.
     """
     try:
         value = service.create_value(
@@ -167,8 +194,11 @@ def post_value(
             body.name,
             group_id=body.group_id,
             role_id=body.role_id,
+            association_name=body.association_name,
             reverse_name=body.reverse_name,
             guardian=body.guardian,
+            meaning=body.meaning,
+            by_name="meaning" not in body.model_fields_set,
             ctx=ctx,
         )
     except service.RegisterValueError as error:
@@ -179,7 +209,7 @@ def post_value(
 
 
 @router.put("/order", response_model=list[RegisterValueOut])
-def put_order(
+def put_value_order(
     ctx: ApiRegisterSetupAccess, db: DbSession, body: RegisterValueOrder
 ) -> list[RegisterValueOut]:
     """Sets the order of one list.
@@ -213,7 +243,8 @@ def patch_value(
     :return: The value.
     :raises HTTPException: 404 for a value, group or role of another account, 409 for a name in
         the list, 422 for a bad name or a link that does not fit the kind, 403 for a new role of a
-        group in which the user lacks ``gruppe.rollen`` (removing a role is always allowed).
+        group in which the user lacks ``gruppe.rollen`` (removing a
+        role needs none) and for a role changed or removed by an assistant.
     """
     try:
         value = service.find_value(db, account_scope(ctx), value_id)

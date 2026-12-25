@@ -32,6 +32,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import standard_permissions
+from tutti.i18n import reset_language, set_language
 from tutti.loans.service import undated_note
 from tutti.models import Group, InventoryItem, Loan, RecipientKind, Role, UsageDaily
 from tutti.modules.inventar.access import ISSUE, READ, WRITE
@@ -58,6 +59,7 @@ from tutti.stats.charts import (
     month_starts,
     monthly_sums,
     nice_maximum,
+    tick_label,
 )
 from tutti.stats.overview import overview_charts, stats_charts
 from tutti.stats.read import sets_chart
@@ -215,6 +217,19 @@ def test_format_number_writes_counts_without_unit_and_with_thousand_dots() -> No
     """A small count has no separator, a large one groups thousands with dots."""
     assert format_number(12) == "12"
     assert format_number(1234567) == "1.234.567"
+
+
+def test_figures_and_axis_follow_the_language_of_the_page() -> None:
+    """English writes separators, the euro sign and millions its own way (#1103)."""
+    assert (tick_label(1500), tick_label(1_500_000)) == ("1.500", "1,5 Mio.")
+    token = set_language("en")
+    try:
+        assert format_number(Decimal("4976.5"), "€", cents=True) == "€4,976.50"
+        assert format_number(Decimal("1234.5"), "€") == "€1,235"
+        assert format_number(1234567) == "1,234,567"
+        assert (tick_label(1500), tick_label(1_500_000)) == ("1,500", "1.5 M")
+    finally:
+        reset_language(token)
 
 
 # --- axis --------------------------------------------------------------------------------------

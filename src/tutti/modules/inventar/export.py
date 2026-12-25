@@ -13,21 +13,15 @@ items they may change, who has an item only for items they may issue and only wh
 issued it (``sharing.allowed_permissions``).
 """
 
-import io
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import Decimal
 
-from openpyxl import Workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Font
-from openpyxl.utils import get_column_letter
 from sqlalchemy.orm import Session
 
+from tutti import table_file
 from tutti.access import GroupContext
-from tutti.groups.account_export import csv_bytes
 from tutti.history.anonymous import api_recipient
 from tutti.i18n import _
 from tutti.models import Loan, MaintenanceStatus
@@ -45,12 +39,8 @@ from tutti.modules.inventar.sharing import (
 )
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, ItemType
 from tutti.stored_text import in_source_language
+from tutti.table_file import Cell
 
-# Formats and their media types
-FORMATS = {
-    "csv": "text/csv; charset=utf-8",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-}
 # Most items in one file; a club has far fewer, the limit only guards memory and time
 MAX_EXPORT = 20_000
 
@@ -89,11 +79,6 @@ EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("retired_reason", "Grund der Aussonderung"),
     ("owner", "Gehört zu"),
 )
-# Money columns get a currency format in Excel, date columns a German date format
-MONEY = frozenset({"replacement_value", "purchase_cost"})
-DAYS = frozenset({"last_checked_on", "purchase_date", "issued_on", "due_on", "retired_on"})
-
-Cell = str | int | Decimal | date | None
 
 
 class ExportTooLargeError(Exception):
@@ -262,73 +247,6 @@ def build_export(
     return Export(keys=keys, headers=[label for _key, label in columns], rows=rows)
 
 
-def _csv_cell(key: str, value: Cell) -> str | int:
-    """Writes a value the way a German spreadsheet reads it.
-
-    :param key: Column key.
-    :param value: Typed value.
-    :return: Text (dates ``31.12.2026``, amounts ``1234,50``) or a whole number.
-    """
-    if value is None:
-        return ""
-    if isinstance(value, date):
-        return value.strftime("%d.%m.%Y")
-    if isinstance(value, Decimal):
-        return f"{value:.2f}".replace(".", ",")
-    return value
-
-
-def to_csv(export: Export) -> bytes:
-    """Writes an export as CSV (semicolon, UTF-8 with BOM, like the other exports of Tutti).
-
-    :param export: Header and rows.
-    :return: File content; cells a spreadsheet would run as a formula start with a quote.
-    """
-    rows = [
-        [_csv_cell(key, value) for key, value in zip(export.keys, row, strict=True)]
-        for row in export.rows
-    ]
-    return csv_bytes(rows, export.headers)
-
-
-def to_xlsx(export: Export, sheet_name: str) -> bytes:
-    """Writes an export as Excel file with one sheet.
-
-    Dates and amounts stay dates and numbers, the header is bold, frozen and has a filter. Text
-    is always stored as text, so a cell starting with ``=`` never becomes a formula.
-
-    :param export: Header and rows.
-    :param sheet_name: Name of the sheet, at most 31 characters are kept.
-    :return: File content.
-    """
-    workbook = Workbook()
-    sheet = workbook.active
-    # Excel refuses longer names and these characters in sheet names
-    sheet.title = "".join(c for c in sheet_name if c not in "[]:*?/\\")[:31] or "Inventar"
-    sheet.append(export.headers)
-    for cell in sheet[1]:
-        cell.font = Font(bold=True)
-    for row_index, row in enumerate(export.rows, start=2):
-        for column_index, (key, value) in enumerate(zip(export.keys, row, strict=True), start=1):
-            if isinstance(value, str):
-                # Control characters (e.g. pasted from a word processor) are not allowed in XML
-                value = ILLEGAL_CHARACTERS_RE.sub("", value)
-            cell = sheet.cell(row=row_index, column=column_index, value=value)
-            if isinstance(value, str):
-                cell.data_type = "s"
-            elif key in MONEY and value is not None:
-                cell.number_format = '#,##0.00 "€"'
-            elif key in DAYS and value is not None:
-                cell.number_format = "DD.MM.YYYY"
-    for column_index, header in enumerate(export.headers, start=1):
-        sheet.column_dimensions[get_column_letter(column_index)].width = max(12, len(header) + 2)
-    sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = sheet.dimensions
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return buffer.getvalue()
-
-
 def file_name(slug: str, area: ItemType | None, extension: str, day: date) -> str:
     """Names the downloaded file.
 
@@ -351,8 +269,4 @@ def render(export: Export, file_format: str, sheet_name: str) -> bytes:
     :return: File content.
     :raises ValueError: For an unknown format.
     """
-    if file_format == "csv":
-        return to_csv(export)
-    if file_format == "xlsx":
-        return to_xlsx(export, sheet_name)
-    raise ValueError(file_format)
+    return table_file.render(file_format, export.headers, export.rows, sheet_name)

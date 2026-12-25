@@ -1,0 +1,80 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Rules for transactions of the bank (#696; rules_page in bank_routes.py). Receives ``rows``, ``ledgers`` (ledger accounts by
+   kind), ``centers``, ``bank_available`` (the key for IBANs is set), ``max_text``, ``path``, ``can_write`` and ``labels``. The
+   IBAN is never on the page, only its hint. One dialog serves every row (dialog-fill.js). #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block admin_title %}{{ _("Bankregeln") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Bankregeln") }}</h1>
+    <p>{{ _("Umsätze, die immer gleich gebucht werden: Die Regel füllt Sachkonto und Kostenstelle aus, prüfen und buchen tust du.") }}</p>
+  </div>
+  {% if can_write and ledgers %}<div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#rule-modal" data-action="{{ path }}" data-heading="{{ _("Regel anlegen") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Regel anlegen") }}</button></div>{% endif %}
+</div>
+<ul class="nw-list">
+  {% for row in rows %}
+  {% set name = row.counterparty or row.search_text or row.iban_hint %}
+  <li class="nw-row nw-setup-row">
+    <div class="nw-grow">
+      <span class="nw-inline-strong">{{ name }}</span>
+      <small class="d-block nw-muted">{{ labels.DIRECTIONS[row.direction] }}{% if row.iban_hint %} · {{ row.iban_hint }}{% endif %}{% if row.search_text %} · {{ _("enthält „%(text)s“", text=row.search_text) }}{% endif %}</small>
+      <small class="d-block nw-muted"><i class="bi bi-arrow-right" aria-hidden="true"></i> {{ row.ledger_account.number }} {{ row.ledger_account.name }}{% if row.cost_center %} · {{ row.cost_center.name }}{% endif %}</small>
+      {% if row.ledger_account.archived %}<small class="d-block"><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> {{ _("Das Sachkonto ist archiviert, die Regel wirkt nicht.") }}</small>{% elif row.cost_center and row.cost_center.archived %}<small class="d-block"><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> {{ _("Die Kostenstelle ist archiviert, die Regel wirkt nicht.") }}</small>{% endif %}
+    </div>
+    {% if can_write %}
+    <div class="nw-setup-row-actions">
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#rule-modal" data-action="{{ path }}/{{ row.id }}" data-heading="{{ _("Regel bearbeiten") }}" data-parts="{% if row.iban_hint %}stored{% endif %}" data-values="{{ {'direction': row.direction.value, 'counterparty': row.counterparty, 'search_text': row.search_text, 'ledger_account_id': row.ledger_account_id|string, 'cost_center_id': row.cost_center_id|string if row.cost_center_id else ''}|tojson|forceescape }}" data-texts="{{ {'iban': row.iban_hint}|tojson|forceescape }}" aria-label="{{ _("%(name)s bearbeiten", name=name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#rule-delete-modal" data-action="{{ path }}/{{ row.id }}/delete" data-texts="{{ {'name': name}|tojson|forceescape }}" aria-label="{{ _("%(name)s löschen", name=name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+    {% endif %}
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine.") }}{% if can_write %} {{ _("Am einfachsten entstehen Regeln beim Buchen eines Umsatzes mit „Für die Zukunft merken“.") }}{% endif %}</span></li>
+  {% endfor %}
+</ul>
+{% if can_write %}
+{% call dialog("rule-modal", _("Regel anlegen"), _("Speichern"), action=path, fill=true) %}
+<label class="form-label" for="rule-direction">{{ _("Gilt für") }}</label>
+<select class="form-select" id="rule-direction" name="direction">
+  <option value="out">{{ pgettext("money", "Ausgaben") }}</option>
+  <option value="in">{{ _("Einnahmen") }}</option>
+</select>
+<label class="form-label mt-3" for="rule-counterparty">{{ _("Name") }}</label>
+<input class="form-control" id="rule-counterparty" name="counterparty" maxlength="200" autocomplete="off" aria-describedby="rule-counterparty-help">
+<div class="form-text" id="rule-counterparty-help">{{ _("Nur zur Anzeige, gesucht wird nach IBAN und Text.") }}</div>
+<label class="form-label mt-3" for="rule-iban">{{ _("IBAN der Gegenseite") }}</label>
+<input class="form-control" id="rule-iban" name="iban" maxlength="60" autocomplete="off" spellcheck="false"{% if not bank_available %} disabled{% endif %} aria-describedby="rule-iban-help">
+<div class="form-text" id="rule-iban-help">{% if bank_available %}{{ _("Wird verschlüsselt gespeichert, angezeigt werden nur die letzten vier Stellen.") }}{% else %}{{ _("Gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY.") }}{% endif %}</div>
+<div data-part="stored">
+  <p class="form-text mb-1">{{ _("Gespeichert ist:") }} <span data-text="iban"></span>. {{ _("Leer lassen, um die gespeicherte zu behalten.") }}</p>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rule-clear" name="clear_iban" value="1">
+    <label class="form-check-label" for="rule-clear">{{ _("Gespeicherte IBAN entfernen") }}</label>
+  </div>
+</div>
+<label class="form-label mt-3" for="rule-text">{{ _("Suchtext") }}</label>
+<input class="form-control" id="rule-text" name="search_text" maxlength="{{ max_text }}" autocomplete="off" aria-describedby="rule-text-help">
+<div class="form-text" id="rule-text-help">{{ _("Kommt in Name, Verwendungszweck oder Umsatzart vor. IBAN oder Suchtext braucht es, sind beide da, muss beides passen.") }}</div>
+<label class="form-label mt-3" for="rule-ledger">{{ _("Sachkonto") }}</label>
+<select class="form-select" id="rule-ledger" name="ledger_account_id" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for kind, accounts in ledgers.items() %}
+  <optgroup label="{{ labels.LEDGER_KINDS[kind] }}">
+    {% for ledger in accounts %}<option value="{{ ledger.id }}">{{ ledger.number }} {{ ledger.name }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>
+<label class="form-label mt-3" for="rule-center">{{ _("Kostenstelle") }}</label>
+<select class="form-select" id="rule-center" name="cost_center_id">
+  <option value="">{{ _("Keine") }}</option>
+  {% for center in centers %}<option value="{{ center.id }}">{{ center.name }}</option>{% endfor %}
+</select>
+{% endcall %}
+{% call dialog("rule-delete-modal", _("Regel löschen"), _("Löschen"), fill=true, danger=true) %}
+<p class="mb-0">{{ _("Diese Regel wirklich löschen? Buchungen, die mit ihr entstanden sind, bleiben.") }}<br><strong data-text="name"></strong></p>
+{% endcall %}
+{% endif %}
+{% endblock %}

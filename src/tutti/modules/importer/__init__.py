@@ -6,12 +6,13 @@ hangs the section "Importe" onto the administration of a group, nothing else sho
 navigation. New groups start with it switched on, existing groups switch it on in their settings.
 """
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
+from sqlalchemy.orm import Session, sessionmaker
 
+from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
@@ -39,32 +40,18 @@ def _load_api_routers() -> list[APIRouter]:
     return [router]
 
 
-def _start_workers(app: FastAPI) -> Callable[[], None] | None:
-    """Starts the worker threads that process the import jobs inside the web process.
+def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[BackgroundWorker]:
+    """Names the ``IMPORT_WORKER_THREADS`` threads that process the import jobs.
 
-    With several instances the worker runs as a process of its own instead
-    (``python -m tutti.worker``) and ``IMPORT_WORKER`` is off here.
-
-    :param app: The app, its state holds the settings and the session factory.
-    :return: Function that stops the workers, ``None`` when ``IMPORT_WORKER`` is off.
+    :param factory: Session factory of the process.
+    :param settings: Settings of the process.
+    :return: The workers, not started yet.
     """
-    from tutti.modules.importer.service import ImportWorker, stop_workers
+    from tutti.modules.importer.service import ImportWorker
 
-    settings = app.state.settings
-    if not settings.import_worker:
-        return None
-    workers = [
-        ImportWorker(app.state.session_factory, settings)
-        for _index in range(max(settings.import_worker_threads, 1))
+    return [
+        ImportWorker(factory, settings) for _index in range(max(settings.import_worker_threads, 1))
     ]
-    for worker in workers:
-        worker.start()
-
-    def stop() -> None:
-        """Stops all worker threads, their jobs in progress get ``IMPORT_STOP_TIMEOUT_SECONDS``."""
-        stop_workers(workers, settings.import_stop_timeout_seconds)
-
-    return stop
 
 
 def _housekeeping(db: Session, settings: Settings) -> int:
@@ -85,11 +72,11 @@ MODULE = ModuleSpec(
     description=_l("Import-Assistent: PDFs hochladen, Stimmen erkennen und als Notensatz anlegen."),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
-    start_workers=_start_workers,
+    workers=_workers,
     housekeeping=_housekeeping,
     permissions=(Permission("import.verwenden", _l("Import-Assistent benutzen")),),
     # The import fills the score archive, so its right belongs to the role "Notenwart"
-    role=ModuleRole("editor", "Notenwart"),
+    roles=(ModuleRole("editor", "Notenwart"),),
     default_enabled=True,
     # Daily work of the score archive, so its entry is part of the menu "Noten" (#466); the pages
     # keep their paths below /admin

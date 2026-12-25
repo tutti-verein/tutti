@@ -8,8 +8,8 @@
   <main class="sheet">
     <div class="sheet-body">
     {% call sheet_head(group, logo_url, bylaw.title) %}{{ version.label or kind_labels[bylaw.kind] }}{% if version.in_force_from %} · {{ _("In Kraft ab") }} {{ version.in_force_from|date_de }}{% endif %}{% endcall %}
-    {% if version.status.value == "superseded" %}<p class="bylaw-warning">{{ _("Diese Fassung ist nicht mehr gültig.") }}</p>
-    {% elif version.status.value != "in_force" %}<p class="bylaw-warning">{{ _("Diese Fassung gilt noch nicht.") }}</p>{% endif %}
+    {% if statuses[version.id].value == "superseded" %}<p class="bylaw-warning">{{ _("Diese Fassung ist nicht mehr gültig.") }}</p>
+    {% elif statuses[version.id].value != "in_force" %}<p class="bylaw-warning">{{ _("Diese Fassung gilt noch nicht.") }}</p>{% endif %}
     {% if version.adopted_on or version.adopted_by %}<p class="bylaw-facts">{% if version.adopted_on %}{{ _("Beschlossen am") }} {{ version.adopted_on|date_de }}{% endif %}{% if version.adopted_on and version.adopted_by %} · {% endif %}{% if version.adopted_by %}{{ _("Beschlossen von") }} {{ version.adopted_by }}{% endif %}</p>{% endif %}
     {% for section in sections %}
     <section class="bylaw-section" id="{{ section.anchor }}">

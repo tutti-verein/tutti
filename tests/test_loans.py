@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import Condition
@@ -425,7 +425,7 @@ def test_returning_with_a_key_stores_it_and_the_history_shows_the_label(
     assert response.status_code == 303
     db_session.refresh(loan)
     assert loan.condition_in == Condition.DEFECTIVE
-    history = client.get(f"{WEB}/scores/{score_set.id}/history").text
+    history = client.get(f"{WEB}/scores/{score_set.id}/history", headers=HTMX).text
     assert "Zustand: Defekt" in history
 
 
@@ -1013,4 +1013,5 @@ def test_record_loan_does_not_count_the_loan_in_the_daily_figures(
     )
     db_session.commit()
 
-    assert db_session.scalars(select(UsageDaily)).all() == []
+    mine = select(UsageDaily).where(UsageDaily.group_id == group.id)
+    assert db_session.scalars(mine).all() == []

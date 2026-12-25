@@ -127,6 +127,26 @@ def close_with(db: Session, meeting: CommitteeMeeting, *items: tuple[CommitteeIt
     db.commit()
 
 
+# --- Title of the window ----------------------------------------------------------------------
+
+
+def test_a_confidential_topic_is_not_named_in_the_title(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The title goes into the history of the browser, so it names only the open topic (#1103)."""
+    secret = make_topic(db_session, group, "Streit in der Kasse", confidential=True)
+    plain = make_topic(db_session, group, "Jugendkonzert")
+    sign_in(client, settings, db_session, group, READ, CONFIDENTIAL)
+    titles = {}
+    for topic in (secret, plain):
+        page = client.get(f"{BASE}/topics/{topic.id}").text
+        assert f"<h1>{topic.title}</h1>" in page
+        titles[topic.title] = page.split("<title>")[1].split("</title>")[0]
+
+    assert titles[secret.title].startswith("Themen · Ausschuss · ")
+    assert titles[plain.title].startswith("Jugendkonzert · ")
+
+
 # --- Access -----------------------------------------------------------------------------------
 
 
@@ -364,6 +384,37 @@ def test_refused_topic_names_its_field_for_the_modal(writer: TestClient, meeting
     assert "nw-toast-danger" in page
     assert 'data-field="wanted_month"' in page
     assert 'id="topic-modal"' in page and 'name="wanted_month"' in page
+
+
+def test_a_wrong_year_stands_at_the_month_of_the_dialog(
+    writer: TestClient, db_session: Session, group: Group, meeting
+) -> None:
+    """The service knows only the day it is wanted for, the dialog a month (#1183)."""
+    topic = make_topic(db_session, group, "Neue Halle")
+    data = {"title": "Neue Halle", "wanted_month": "0026-05"}
+
+    for path in (f"{BASE}/topics", f"{BASE}/topics/{topic.id}"):
+        page = writer.post(path, data=data).text
+        assert "Bitte prüfe das Jahr." in page
+        # The input carries the attribute as well, so look at the toast
+        assert 'aria-atomic="true" data-field="wanted_month" data-nw-refused' in page, path
+
+
+@pytest.mark.parametrize("day", [date(1885, 5, 10), date(26, 5, 10)])
+def test_a_topic_is_wanted_for_a_meeting_of_any_year(
+    writer: TestClient, db_session: Session, group: Group, meeting, day: date
+) -> None:
+    """Nobody enters the day of the chosen meeting, so it is taken as it is (#1183)."""
+    meeting.day = day
+    topic = make_topic(db_session, group, "Neue Halle")
+    data = {"title": "Neue Halle", "wanted_meeting": str(meeting.id)}
+
+    for path in (f"{BASE}/topics", f"{BASE}/topics/{topic.id}"):
+        assert "Bitte prüfe das Jahr." not in writer.post(path, data=data).text
+
+    db_session.expire_all()
+    assert set(db_session.scalars(select(CommitteeTopic.wanted_for))) == {day}
+    assert len(db_session.scalars(select(CommitteeTopic)).all()) == 2
 
 
 def test_changing_ticking_off_and_deleting_a_topic(

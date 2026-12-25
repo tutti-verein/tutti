@@ -11,17 +11,33 @@ answers 404 like an unknown one, a taken member number or a possible duplicate a
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime
-from typing import Annotated, Any
+from decimal import Decimal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tutti.access import ApiGroupAccess, GroupContext
+from tutti.access import ApiGroupAccess, GroupContext, refuse_assistant
+from tutti.api.errors import refusal, refused_field
+from tutti.api.models import (
+    ANSWER_CONFIG,
+    BlankText,
+    Omittable,
+    OptionalText,
+    RequestModel,
+    ResponseModel,
+    Shown,
+)
+from tutti.api.paging import PageOut, Paging
 from tutti.clock import today
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
-from tutti.history.service import add_correction, events_page, history_kind_for
+from tutti.erasure import removable_keys
+from tutti.history.service import add_correction, events_page
 from tutti.history.views import (
     CorrectionInput,
     EventOut,
@@ -32,51 +48,60 @@ from tutti.history.views import (
 )
 from tutti.i18n import _
 from tutti.models import ContactKind, ContactScope, RegisterPerson, Sharing, User
-from tutti.modules.mitglieder import access_links
+from tutti.modules.mitglieder import access_links, periods
 from tutti.modules.mitglieder import people as service
 from tutti.modules.mitglieder.access import (
+    FEES,
     WRITE,
+    ApiRegisterErasureAccess,
     ApiRegisterWriteAccess,
     account_group_ids,
     account_scope,
 )
 from tutti.modules.mitglieder.consent_models import ConsentOut, consents_out
-from tutti.modules.mitglieder.consents import consent_rows
-from tutti.modules.mitglieder.fields import sheet_values
+from tutti.modules.mitglieder.consents import consent_rows_of
+from tutti.modules.mitglieder.elsewhere import look
+from tutti.modules.mitglieder.fields import sheet_values_of
 from tutti.modules.mitglieder.fields_api import FieldValueOut, value_out
-from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.photos import photo_view
+from tutti.modules.mitglieder.history import person_history_kind
+from tutti.modules.mitglieder.photos import photo_views
 from tutti.modules.mitglieder.photos_api import PhotoOut, photo_out
 
 router = APIRouter(prefix="/api/v1/g/{slug}/register/people", tags=["register"])
 
 
-class ValueRefOut(BaseModel):
+# Order choices of the list: ``people.SORTS``, each also reversed
+SortKey = Literal[
+    "number", "-number", "name", "-name", "city", "-city", "age", "-age", "status", "-status"
+]
+
+
+class ValueRefOut(ResponseModel):
     """A status or area from the value lists."""
 
     id: uuid.UUID = Field(description="Id of the value, see `/register/values`")
     name: str
 
 
-class PersonRowOut(BaseModel):
+class PersonRowOut(ResponseModel):
     """One line of the list of people."""
 
     id: uuid.UUID
     member_number: str
-    first_name: str
-    last_name: str
+    first_name: OptionalText
+    last_name: OptionalText
     name: str = Field(description="First and last name as the list shows them")
     main_status: ValueRefOut | None = Field(
         description="The first running status in the order of the status list on the day"
     )
     areas: list[ValueRefOut] = Field(description="Areas the person belongs to on the day")
-    city: str
+    city: OptionalText
     age: int | None = Field(description="Full years on the day, `null` without a birth date")
     birthday: str | None = Field(
         description="Day and month of the birth date as `MM-DD`, only for a person who gave the "
         'consent `birthday` ("Geburtstag in Listen"), else `null` (#715)'
     )
-    remark: str = Field(description="Short note shown in lists")
+    remark: OptionalText = Field(description="Short note shown in lists")
     has_photo: bool = Field(
         description="Whether `GET …/people/{id}/photo` answers with a picture for the caller: the "
         "photo of the card index (with the consent `photo_tutti`, or always for holders of "
@@ -88,23 +113,19 @@ class PersonRowOut(BaseModel):
     )
 
 
-class PersonPageOut(BaseModel):
+class PersonPageOut(PageOut[PersonRowOut]):
     """One page of the list of people."""
 
-    people: list[PersonRowOut]
-    total: int = Field(description="Number of people matching the filters")
-    page: int
-    per_page: int
     on: date = Field(description="The day of the filters, the age and the running values")
 
 
-class ContactIn(BaseModel):
+class ContactIn(RequestModel):
     """A phone number or email address of a person."""
 
     kind: ContactKind
     scope: ContactScope = ContactScope.PRIVATE
     value: str = Field(max_length=255)
-    remark: str = Field("", max_length=255)
+    remark: OptionalText = Field("", max_length=255)
     sharing: Sharing = Field(
         Sharing.INTERN, description="Up to which level it may be passed on, see `Sharing`"
     )
@@ -113,23 +134,31 @@ class ContactIn(BaseModel):
 class RegisterContactOut(ContactIn):
     """A contact as stored; the list order is its position."""
 
+    model_config = ANSWER_CONFIG
 
-class PeriodOut(BaseModel):
+
+class PeriodOut(ResponseModel):
     """A status, area or function of a person for a time."""
 
     id: uuid.UUID
     value_id: uuid.UUID
     name: str
-    valid_from: date
+    valid_from: date | None = Field(description="`null` when nobody knows the day")
     valid_to: date | None = Field(description="`null` while it is still running")
-    remark: str
+    remark: OptionalText
     current: bool = Field(description="Holds on the day of the request")
     counts_for_honours: bool | None = Field(
         None, description="Only for statuses: whether the time counts for honours"
     )
+    ended_fee_count: int | None = Field(
+        None,
+        description="Only for a status that means a leaving or a death, and only with "
+        "`mitglieder.bearbeiten`: number of the fees that ended with it, as far as the days tell. "
+        "They stay ended when the period is changed or deleted",
+    )
 
 
-class PersonInstrumentOut(BaseModel):
+class PersonInstrumentOut(ResponseModel):
     """An instrument a person plays."""
 
     id: uuid.UUID
@@ -138,11 +167,11 @@ class PersonInstrumentOut(BaseModel):
     rank: int = Field(description="1 is the main instrument")
     valid_from: date | None
     valid_to: date | None
-    remark: str
+    remark: OptionalText
     current: bool
 
 
-class ActiveYearsOut(BaseModel):
+class ActiveYearsOut(ResponseModel):
     """The time of a person that counts for the honours (#712)."""
 
     since: date | None = Field(
@@ -152,42 +181,47 @@ class ActiveYearsOut(BaseModel):
         description="Days of all status periods with `counts_for_honours` up to the day `on`, "
         "overlaps counted once and gaps left out; both end days of a period count"
     )
-    total_years: float = Field(description="`total_days` divided by 365.25, rounded to one decimal")
+    total_years: Decimal = Field(
+        description="`total_days` divided by 365.25, rounded to one decimal"
+    )
+    incomplete: bool = Field(
+        description="A period that counts has no start day, so the real time is longer"
+    )
 
 
-class LinkedUserOut(BaseModel):
+class LinkedUserOut(ResponseModel):
     """The login linked to a person (#713)."""
 
     id: uuid.UUID
     display_name: str
 
 
-class AccessLinkInfoOut(BaseModel):
+class AccessLinkInfoOut(ResponseModel):
     """An open access link of a person; never the token (#713)."""
 
     expires_at: datetime = Field(description="Until when the link works")
 
 
-class RegisterPersonOut(BaseModel):
+class RegisterPersonOut(ResponseModel):
     """The master sheet of a person."""
 
     id: uuid.UUID
     member_number: str
-    salutation: str
-    first_name: str
-    last_name: str
-    birth_name: str
+    salutation: OptionalText
+    first_name: OptionalText
+    last_name: OptionalText
+    birth_name: OptionalText
     birth_date: date | None
-    birth_place: str
-    marital_status: str
+    birth_place: OptionalText
+    marital_status: OptionalText
     wedding_date: date | None
-    occupation: str
-    street: str
-    postal_code: str
-    city: str
-    district: str
-    country: str
-    remark: str
+    occupation: OptionalText
+    street: OptionalText
+    postal_code: OptionalText
+    city: OptionalText
+    district: OptionalText
+    country: OptionalText
+    remark: OptionalText
     memo: str | None = Field(
         description="Long note; `null` for everyone without `mitglieder.bearbeiten`"
     )
@@ -231,17 +265,17 @@ class RegisterPersonOut(BaseModel):
     updated_at: datetime
 
 
-class PersonFields(BaseModel):
+class PersonFields(RequestModel):
     """The master data a person is created or changed with; every text is optional."""
 
     salutation: str = Field("", max_length=64)
     first_name: str = Field("", max_length=120)
     last_name: str = Field("", max_length=120)
     birth_name: str = Field("", max_length=120)
-    birth_date: date | None = None
+    birth_date: HistoricDay | None = None
     birth_place: str = Field("", max_length=120)
     marital_status: str = Field("", max_length=64)
-    wedding_date: date | None = None
+    wedding_date: HistoricDay | None = None
     occupation: str = Field("", max_length=120)
     street: str = Field("", max_length=200)
     postal_code: str = Field("", max_length=32)
@@ -263,7 +297,9 @@ class PersonIn(PersonFields):
     initial_status_id: uuid.UUID | None = Field(
         None, description="Status to start with (a status value); none when left out"
     )
-    initial_status_from: date | None = Field(None, description="Its start day, today when left out")
+    initial_status_from: HistoricDay | None = Field(
+        None, description="Its start day, today when left out"
+    )
     confirm_duplicate: bool = Field(
         False,
         description="Create although a person with the same name and birth date exists "
@@ -271,28 +307,28 @@ class PersonIn(PersonFields):
     )
 
 
-class PersonPatch(BaseModel):
+class PersonPatch(RequestModel):
     """Changes of a person; fields left out stay, `null` empties a text or date."""
 
-    member_number: str | None = Field(None, max_length=32)
-    salutation: str | None = Field(None, max_length=64)
-    first_name: str | None = Field(None, max_length=120)
-    last_name: str | None = Field(None, max_length=120)
-    birth_name: str | None = Field(None, max_length=120)
-    birth_date: date | None = None
-    birth_place: str | None = Field(None, max_length=120)
-    marital_status: str | None = Field(None, max_length=64)
-    wedding_date: date | None = None
-    occupation: str | None = Field(None, max_length=120)
-    street: str | None = Field(None, max_length=200)
-    postal_code: str | None = Field(None, max_length=32)
-    city: str | None = Field(None, max_length=120)
-    district: str | None = Field(None, max_length=120)
-    country: str | None = Field(None, max_length=120)
-    remark: str | None = Field(None, max_length=255)
+    member_number: Omittable[str] = Field(None, max_length=32)
+    salutation: BlankText = Field(None, max_length=64)
+    first_name: BlankText = Field(None, max_length=120)
+    last_name: BlankText = Field(None, max_length=120)
+    birth_name: BlankText = Field(None, max_length=120)
+    birth_date: HistoricDay | None = None
+    birth_place: BlankText = Field(None, max_length=120)
+    marital_status: BlankText = Field(None, max_length=64)
+    wedding_date: HistoricDay | None = None
+    occupation: BlankText = Field(None, max_length=120)
+    street: BlankText = Field(None, max_length=200)
+    postal_code: BlankText = Field(None, max_length=32)
+    city: BlankText = Field(None, max_length=120)
+    district: BlankText = Field(None, max_length=120)
+    country: BlankText = Field(None, max_length=120)
+    remark: BlankText = Field(None, max_length=255)
     memo: str | None = Field(None, max_length=service.MAX_MEMO)
-    gema_free: bool | None = None
-    contacts: list[ContactIn] | None = Field(
+    gema_free: Omittable[bool] = None
+    contacts: Omittable[list[ContactIn]] = Field(
         None,
         max_length=service.MAX_CONTACTS,
         description="Replaces all contacts of the person; the order is kept",
@@ -315,19 +351,16 @@ def refuse(error: service.RegisterPersonError) -> HTTPException:
     :return: The exception to raise; a 404 carries no text, a duplicate warning lists the hits.
     """
     if error.duplicates:
-        detail: Any = {
-            "message": str(error),
-            "duplicates": [
-                {
-                    "id": str(person.id),
-                    "member_number": person.member_number,
-                    "name": service.display_name(person),
-                }
-                for person in error.duplicates
-            ],
-        }
-        return HTTPException(error.status, detail)
-    return HTTPException(error.status, str(error) or None)
+        found = [
+            {
+                "id": str(person.id),
+                "member_number": person.member_number,
+                "name": service.display_name(person),
+            }
+            for person in error.duplicates
+        ]
+        return refusal(error.status, error, duplicates=found)
+    return refusal(error.status, error)
 
 
 def sheet_out(
@@ -348,60 +381,111 @@ def sheet_out(
         sync (#726) passes the right to edit here and never the memo.
     :return: The API model; memo and access link are ``null`` without the right.
     """
-    person = sheet.person
-    user = db.get(User, person.user_id) if person.user_id else None
-    # Like the memo, the open link is for the keeper (``mitglieder.bearbeiten``), as on the web page
-    link = access_links.open_link(db, person) if with_memo else None
+    return sheets_out(db, [sheet], with_memo=with_memo, with_restricted=with_restricted)[0]
+
+
+def sheets_out(
+    db: Session,
+    sheets: Sequence[service.PersonSheet],
+    *,
+    with_memo: bool,
+    with_restricted: bool | None = None,
+) -> list[RegisterPersonOut]:
+    """Builds the answers for several sheets of one club, with as many queries as for one (#1070).
+
+    :param db: Database session.
+    :param sheets: The loaded sheets.
+    :param with_memo: As in ``sheet_out``; the access links are read one by one then.
+    :param with_restricted: As in ``sheet_out``.
+    :return: The API models in the same order.
+    """
+    if not sheets:
+        return []
     restricted = with_memo if with_restricted is None else with_restricted
-    return RegisterPersonOut(
-        id=person.id,
-        member_number=person.member_number,
-        salutation=person.salutation,
-        first_name=person.first_name,
-        last_name=person.last_name,
-        birth_name=person.birth_name,
-        birth_date=person.birth_date,
-        birth_place=person.birth_place,
-        marital_status=person.marital_status,
-        wedding_date=person.wedding_date,
-        occupation=person.occupation,
-        street=person.street,
-        postal_code=person.postal_code,
-        city=person.city,
-        district=person.district,
-        country=person.country,
-        remark=person.remark,
-        memo=person.memo if with_memo else None,
-        gema_free=person.gema_free,
-        user_id=person.user_id,
-        linked_user=LinkedUserOut(id=user.id, display_name=user.display_name) if user else None,
-        access_link=AccessLinkInfoOut(expires_at=link.expires_at) if link else None,
-        age=sheet.age,
-        minor=sheet.minor,
-        guardian_missing=sheet.guardian_missing,
-        on=sheet.on,
-        main_status=ref_out(sheet.main_status),
-        active_years=ActiveYearsOut(
-            since=sheet.active_years.since,
-            total_days=sheet.active_years.total_days,
-            total_years=sheet.active_years.total_years,
-        ),
-        contacts=[
-            RegisterContactOut(
-                kind=c.kind, scope=c.scope, value=c.value, remark=c.remark, sharing=c.sharing
-            )
-            for c in sheet.contacts
-        ],
-        consents=consents_out(consent_rows(db, person)),
-        photo=photo_out(photo_view(db, person, sees_all=restricted, user=user)),
-        fields=[value_out(row) for row in sheet_values(db, person, include_restricted=restricted)],
-        statuses=[PeriodOut(**vars(row)) for row in sheet.statuses],
-        areas=[PeriodOut(**vars(row)) for row in sheet.areas],
-        functions=[PeriodOut(**vars(row)) for row in sheet.functions],
-        instruments=[PersonInstrumentOut(**vars(row)) for row in sheet.instruments],
-        created_at=person.created_at,
-        updated_at=person.updated_at,
+    people = [sheet.person for sheet in sheets]
+    ids = [person.id for person in people]
+    user_ids = {person.user_id for person in people if person.user_id is not None}
+    names = (
+        dict(db.execute(select(User.id, User.display_name).where(User.id.in_(user_ids))).all())
+        if user_ids
+        else {}
     )
+    consents = consent_rows_of(db, ids)
+    photos = photo_views(db, people, sees_all=restricted)
+    fields = sheet_values_of(db, people[0].account_id, ids, include_restricted=restricted)
+
+    ended_fees = periods.ended_fee_counts(db, ids) if with_memo else {}
+
+    def built(sheet: service.PersonSheet) -> RegisterPersonOut:
+        """Builds one answer from what is loaded.
+
+        :param sheet: The sheet.
+        :return: The API model.
+        """
+        person = sheet.person
+        # Like the memo, the open link is for the keeper (``mitglieder.bearbeiten``), as on the
+        # web page
+        link = access_links.open_link(db, person) if with_memo else None
+        user = (
+            LinkedUserOut(id=person.user_id, display_name=names[person.user_id])
+            if person.user_id in names
+            else None
+        )
+        return RegisterPersonOut(
+            id=person.id,
+            member_number=person.member_number,
+            salutation=person.salutation,
+            first_name=person.first_name,
+            last_name=person.last_name,
+            birth_name=person.birth_name,
+            birth_date=person.birth_date,
+            birth_place=person.birth_place,
+            marital_status=person.marital_status,
+            wedding_date=person.wedding_date,
+            occupation=person.occupation,
+            street=person.street,
+            postal_code=person.postal_code,
+            city=person.city,
+            district=person.district,
+            country=person.country,
+            remark=person.remark,
+            memo=person.memo if with_memo else None,
+            gema_free=person.gema_free,
+            user_id=person.user_id,
+            linked_user=user,
+            access_link=AccessLinkInfoOut(expires_at=link.expires_at) if link else None,
+            age=sheet.age,
+            minor=sheet.minor,
+            guardian_missing=sheet.guardian_missing,
+            on=sheet.on,
+            main_status=ref_out(sheet.main_status),
+            active_years=ActiveYearsOut(
+                since=sheet.active_years.since,
+                total_days=sheet.active_years.total_days,
+                total_years=Decimal(str(sheet.active_years.total_years)),
+                incomplete=sheet.active_years.incomplete,
+            ),
+            contacts=[
+                RegisterContactOut(
+                    kind=c.kind, scope=c.scope, value=c.value, remark=c.remark, sharing=c.sharing
+                )
+                for c in sheet.contacts
+            ],
+            consents=consents_out(consents[person.id]),
+            photo=photo_out(photos.get(person.id)),
+            fields=[value_out(row) for row in fields[person.id]],
+            statuses=[
+                PeriodOut(**vars(row), ended_fee_count=ended_fees.get(row.id))
+                for row in sheet.statuses
+            ],
+            areas=[PeriodOut(**vars(row)) for row in sheet.areas],
+            functions=[PeriodOut(**vars(row)) for row in sheet.functions],
+            instruments=[PersonInstrumentOut(**vars(row)) for row in sheet.instruments],
+            created_at=person.created_at,
+            updated_at=person.updated_at,
+        )
+
+    return [built(sheet) for sheet in sheets]
 
 
 def sheet_of(ctx: GroupContext, db: DbSession, person: RegisterPerson) -> RegisterPersonOut:
@@ -421,6 +505,7 @@ def sheet_of(ctx: GroupContext, db: DbSession, person: RegisterPerson) -> Regist
 def get_people(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     q: Annotated[
         str,
         Query(
@@ -429,16 +514,16 @@ def get_people(
         ),
     ] = "",
     status_id: Annotated[
-        uuid.UUID | None, Query(alias="status", description="Only people with this status")
+        uuid.UUID | None, Query(description="Only people with this status")
     ] = None,
-    area: Annotated[uuid.UUID | None, Query(description="Only people in this area")] = None,
-    function: Annotated[
+    area_id: Annotated[uuid.UUID | None, Query(description="Only people in this area")] = None,
+    function_id: Annotated[
         uuid.UUID | None, Query(description="Only people with this function")
     ] = None,
-    instrument: Annotated[
+    instrument_id: Annotated[
         uuid.UUID | None, Query(description="Only people who play this instrument (catalog id)")
     ] = None,
-    field: Annotated[
+    field_id: Annotated[
         uuid.UUID | None,
         Query(
             description="Only people whose custom field (id from `/register/fields`) equals "
@@ -449,7 +534,7 @@ def get_people(
         str,
         Query(
             max_length=500,
-            description="The wanted value of `field`: text, a number, `YYYY-MM-DD`, `1`/`0` "
+            description="The wanted value of `field_id`: text, a number, `YYYY-MM-DD`, `1`/`0` "
             "(`0` also holds for people without a value) or the name of a choice",
         ),
     ] = "",
@@ -457,63 +542,76 @@ def get_people(
         bool,
         Query(description="`true`: only minors without a relation of a guardian kind (#716)"),
     ] = False,
+    incomplete: Annotated[
+        service.Incomplete | None,
+        Query(
+            description="Only people who lack something (#722): `contacts` no contact value, "
+            "`mandate` no mandate although they pay by direct debit (needs "
+            "`mitglieder.beitraege`), `any` one of both (without that right only the contacts)"
+        ),
+    ] = None,
     former: Annotated[
         bool,
         Query(
-            description='`true`: also people whose running status is "Ausgetreten" or '
-            '"Verstorben" (#724); by default they are left out unless `status_id` is given'
+            description="`true`: also people whose running status means that they left or died "
+            "(`left`, `deceased`, #724); by default they are left out unless `status_id` is given"
         ),
     ] = False,
     on: Annotated[date | None, Query(description="The day of the filters, default today")] = None,
     sort: Annotated[
-        str, Query(description="`number`, `name`, `city`, `age` or `status`, `-` in front reverses")
+        SortKey, Query(description="Order of the list, `-` in front reverses it")
     ] = "number",
-    page: Annotated[int, Query(ge=1)] = 1,
-    per_page: Annotated[int, Query(description="10, 25, 50 or 100")] = 25,
 ) -> PersonPageOut:
     """Lists the people of the club.
 
     :param ctx: Group context; the registry has checked the module switch and the read right.
     :param db: Database session.
+    :param paging: Wanted page.
     :param q: Search words.
     :param status_id: Status filter.
-    :param area: Area filter.
-    :param function: Function filter.
-    :param instrument: Instrument filter.
-    :param field: Custom field filter.
+    :param area_id: Area filter.
+    :param function_id: Function filter.
+    :param instrument_id: Instrument filter.
+    :param field_id: Custom field filter.
     :param field_value: Wanted value of that field.
     :param unguarded: Only minors without a guardian.
+    :param incomplete: Only people who lack contacts or a mandate.
     :param former: Also people who left or died.
     :param on: Day of the filters.
     :param sort: Sort key.
-    :param page: Page from 1.
-    :param per_page: Page size.
     :return: One page with main status, areas and age on the day.
-    :raises HTTPException: 422 for an unknown sort key or page size or a value that does not fit
-        the field, 404 for a field the caller may not see.
+    :raises HTTPException: 422 for a value that does not fit the field, 404 for a field the caller
+        may not see, 403 for the mandate without the right to the fees.
     """
+    try:
+        lacking = service.incomplete_filter(incomplete, sees_fees=ctx.can(FEES))
+    except service.RegisterPersonError as error:
+        raise refuse(error) from error
     flt = service.PeopleFilter(
         query=q,
         status_id=status_id,
-        area_id=area,
-        function_id=function,
-        instrument_id=instrument,
-        field_id=field,
+        area_id=area_id,
+        function_id=function_id,
+        instrument_id=instrument_id,
+        field_id=field_id,
         field_value=field_value,
         unguarded=unguarded,
+        incomplete=lacking,
         former=former,
         on=on,
         sort=sort,
-        page=page,
-        per_page=per_page,
+        page=paging.page,
+        per_page=paging.per_page,
     )
     try:
         result = service.list_people(db, account_scope(ctx), flt, can_edit=ctx.can(WRITE))
     except service.RegisterPersonError as error:
         raise refuse(error) from error
     return PersonPageOut(
-        people=[
-            PersonRowOut(
+        **paging.of(
+            result.rows,
+            result.total,
+            lambda row: PersonRowOut(
                 id=row.person.id,
                 member_number=row.person.member_number,
                 first_name=row.person.first_name,
@@ -528,12 +626,8 @@ def get_people(
                 has_photo=row.photo is not None,
                 minor=row.minor,
                 guardian_missing=row.guardian_missing,
-            )
-            for row in result.rows
-        ],
-        total=result.total,
-        page=result.page,
-        per_page=result.per_page,
+            ),
+        ),
         on=result.on,
     )
 
@@ -606,12 +700,7 @@ def patch_person(
     """
     try:
         person = service.find_person(db, account_scope(ctx), person_id)
-        changes = body.model_dump(exclude_unset=True)
-        if changes.get("member_number", "x") is None:
-            raise service.RegisterPersonError(_("Die Mitgliedsnummer darf nicht leer sein."), 422)
-        if "contacts" in changes and changes["contacts"] is None:
-            changes["contacts"] = []
-        service.update_person(db, ctx, person, changes)
+        service.update_person(db, ctx, person, body.model_dump(exclude_unset=True))
     except service.RegisterPersonError as error:
         db.rollback()
         raise refuse(error) from error
@@ -619,25 +708,118 @@ def patch_person(
     return sheet_of(ctx, db, person)
 
 
+class ErasureFindingOut(ResponseModel):
+    """Data of the person another module holds."""
+
+    module: str = Field(description="Key of the module, e.g. `inventar`")
+    module_name: str = Field(description="Name of the module")
+    key: str = Field(
+        description="Kind of the data: `loans_open`, `loans_returned`, `loans_unlinked` (only the "
+        "name is the same), `helpers` (cards of the helpers) or `birthdays` (of the committee)"
+    )
+    label: str = Field(description="Number and kind as text, `2 offene Ausleihen`")
+    count: int = Field(description="Number in all groups of the club")
+    effect: str = Field(description="What happens to them, or what has to be done first")
+    blocks: bool = Field(description="Whether nothing can be deleted as long as they are there")
+    stays: bool = Field(
+        description="A mere hint: nothing links these to the person, they are not changed"
+    )
+    removable: bool = Field(
+        description="Whether `remove` with this `key` deletes them instead of clearing them"
+    )
+    details: list[str] = Field(
+        description="The entries of the group of the path, at most ten; empty without the right "
+        "to see them in their module"
+    )
+
+
+class ErasureCheckOut(ResponseModel):
+    """What deleting a person or erasing their data would touch in other modules."""
+
+    blocked: bool = Field(description="Whether something has to be settled first, else a 409")
+    findings: list[ErasureFindingOut]
+
+
+# What to delete altogether in other modules, for both ways the data of a person go
+RemoveParam = Annotated[
+    list[Annotated[str, Shown(one_of=lambda: sorted(removable_keys()))]],
+    Query(
+        max_length=20,
+        description="Findings of `GET …/people/{person_id}/erasure` to delete instead of "
+        "clearing them, by `key` (`helpers`: the whole helper card); may be repeated",
+    ),
+]
+
+
+@router.get("/{person_id}/erasure", response_model=ErasureCheckOut)
+def get_erasure_check(
+    ctx: ApiRegisterErasureAccess, db: DbSession, person_id: uuid.UUID
+) -> ErasureCheckOut:
+    """Tells what deleting a person or erasing their data would touch in other modules (#1152).
+
+    Changes nothing. Loans, helper cards and birthdays of all groups of the club count; whoever may
+    not see them in their module gets the number only.
+
+    :param ctx: Group context with ``mitglieder.bearbeiten`` or ``mitglieder.einrichten``.
+    :param db: Database session.
+    :param person_id: Id of the person.
+    :return: The findings and whether one of them has to be settled first.
+    :raises HTTPException: 404 for an unknown person or one of another club.
+    """
+    try:
+        person = service.find_person(db, account_scope(ctx), person_id)
+    except service.RegisterPersonError as error:
+        raise refuse(error) from error
+    findings = look(db, ctx, person)
+    return ErasureCheckOut(
+        blocked=any(each.found.blocks for each in findings),
+        findings=[
+            ErasureFindingOut(
+                module=each.module,
+                module_name=each.module_name,
+                key=each.found.key,
+                label=each.label,
+                count=each.found.count,
+                effect=each.found.effect,
+                blocks=each.found.blocks,
+                stays=each.found.stays,
+                removable=bool(each.found.removal),
+                details=list(each.found.details),
+            )
+            for each in findings
+        ],
+    )
+
+
 @router.delete("/{person_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_person(
-    request: Request, ctx: ApiRegisterWriteAccess, db: DbSession, person_id: uuid.UUID
+    request: Request,
+    ctx: ApiRegisterWriteAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    remove: RemoveParam = [],  # noqa: B006 - FastAPI copies the default
 ) -> Response:
     """Deletes a person with contacts, periods, instruments, photo and custom field values.
+
+    What other modules hold is cleared with it, see ``GET …/people/{person_id}/erasure`` (#1152).
 
     :param request: Current request, its app holds the settings.
     :param ctx: Group context with ``mitglieder.bearbeiten``.
     :param db: Database session.
     :param person_id: Id of the person.
+    :param remove: What to delete altogether in other modules.
     :return: Empty answer.
-    :raises HTTPException: 404 for an unknown person, 409 while other modules point at it.
+    :raises HTTPException: 403 through the MCP server (#1078), 404 for an unknown person, 409
+        while the person still has something on loan, 422 for an unknown key in ``remove``.
     """
+    refuse_assistant(ctx, _("Das Löschen einer Person"))
     try:
         service.delete_person(
             db,
             ctx,
             service.find_person(db, account_scope(ctx), person_id),
             request.app.state.settings,
+            remove,
         )
     except service.RegisterPersonError as error:
         db.rollback()
@@ -650,21 +832,21 @@ def delete_person(
 def get_person_events(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     person_id: uuid.UUID,
     event: Annotated[str | None, Query(max_length=32, description="Only this event")] = None,
-    page: Annotated[int, Query(ge=1, le=10000)] = 1,
 ) -> EventPageOut:
     """Returns the history ("Verlauf") of a person, newest first.
 
     :param ctx: Group context; needs the permission of the history kind (``mitglieder.bearbeiten``).
     :param db: Database session.
+    :param paging: Wanted page.
     :param person_id: Id of the person.
     :param event: Only this event.
-    :param page: Page from 1; beyond the last the last is returned.
     :return: The page, with the events of every group of the club.
     :raises HTTPException: 404 for a person of another club, 403 without the permission.
     """
-    kind = history_kind_for(ctx, PERSON_KIND)
+    kind = person_history_kind(ctx)
     try:
         person = service.find_person(db, account_scope(ctx), person_id)
     except service.RegisterPersonError as error:
@@ -675,10 +857,11 @@ def get_person_events(
         kind.key,
         person.id,
         event=event,
-        page=page,
+        page=paging.page,
+        page_size=paging.per_page,
         group_ids=account_group_ids(db, account_scope(ctx)),
     )
-    return event_page_out(page_data, kind, may_see_recipients(ctx, kind))
+    return event_page_out(page_data, paging, kind, may_see_recipients(ctx, kind))
 
 
 @router.post("/{person_id}/events", status_code=status.HTTP_201_CREATED)
@@ -695,14 +878,14 @@ def add_person_correction(
     :raises HTTPException: 404 for a person of another club, 403 without the permission, 422 for a
         blank note.
     """
-    kind = history_kind_for(ctx, PERSON_KIND, write=True)
+    kind = person_history_kind(ctx, write=True)
     try:
         person = service.find_person(db, account_scope(ctx), person_id)
     except service.RegisterPersonError as error:
         raise refuse(error) from error
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
+        raise refused_field("note", _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, person.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))

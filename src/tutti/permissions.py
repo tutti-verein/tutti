@@ -6,8 +6,9 @@ module announces its own through ``ModuleSpec.permissions`` and the core knows n
 they protect. The standard roles every group starts with are derived from the catalog, see
 ``tutti.groups.roles``: "Mitglied" holds the permissions marked ``for_members``, "Vorstand" holds
 every permission, "Ausschuss" every permission except the core ones (``gruppe.*``), and each module
-brings one role with every permission of that module (``ModuleSpec.role``, e.g. "Notenwart" for
-the score archive, "Inventarwart" for the inventory, "Organisation" for projects and events).
+brings roles for its own work (``ModuleSpec.roles``, usually one with every permission, e.g.
+"Notenwart" for the score archive, "Inventarwart" for the inventory, "Organisation" for projects and
+events).
 
 ``access.py`` is the only place that asks ``GroupContext.can``; routes and templates name the
 permission they need and never a role.

@@ -1169,10 +1169,12 @@ def test_failing_second_row_rolls_back_the_first_return_of_the_handover(
         assert entry.returned_on is None
         assert entry.condition_in is None
     events = db_session.scalars(
-        select(ObjectEvent).where(
+        select(ObjectEvent)
+        .where(
             ObjectEvent.object_id.in_([entry.object_id for entry in loans]),
             ObjectEvent.event == "returned",
         )
+        .order_by(ObjectEvent.seq)
     ).all()
     assert events == []
     returned_figures = db_session.scalar(

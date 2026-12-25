@@ -242,7 +242,7 @@ def test_stale_version_and_broken_rules_are_refused(
             {
                 "project_id": pid,
                 "shift_id": shift_id,
-                "data": {"starts_at": "16:07:00"},
+                "data": {"start_time": "16:07"},
                 "dry_run": False,
             },
         )
@@ -375,7 +375,7 @@ def test_day_with_bring_categories_is_refused_in_the_dry_run(
             result = call_tool(
                 client, token(idp), "delete_shift_day", {**arguments, "dry_run": dry_run}
             )
-            assert "422" in error_text(result), dry_run
+            assert "409" in error_text(result), dry_run
         assert "Kuchen" in error_text(call_tool(client, token(idp), "delete_shift_day", arguments))
     assert count(db_session, PlanningShiftDay) == 1
 

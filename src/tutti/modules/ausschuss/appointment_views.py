@@ -154,6 +154,8 @@ class BlockView:
     :param appointments: Dates ahead and undecided invitations.
     :param birthdays: Birthdays until the next meeting.
     :param editable: Whether the reader may switch statuses and tick birthdays now.
+    :param closed: Whether the rows come from closed minutes; these hold no birthdays any more
+        (#1112), so an empty block is left out instead of saying there were none.
     :param base: Path of the committee pages of the group, where the buttons post to.
     :param meeting_id: The meeting the blocks belong to, for "Aufgabe daraus" (#597); ``None``
         for a closed one.
@@ -167,6 +169,7 @@ class BlockView:
     appointments: list[AppointmentRow] = field(default_factory=list)
     birthdays: list[BirthdayRow] = field(default_factory=list)
     editable: bool = False
+    closed: bool = False
     base: str = ""
     meeting_id: uuid.UUID | None = None
     labels: dict = field(default_factory=lambda: dict(STATUS_LABELS))
@@ -321,6 +324,7 @@ def block_view(
     if document is not None:
         return BlockView(
             base=base,
+            closed=True,
             appointments=[appointment_row_from_entry(e) for e in document.get("appointments", [])]
             if BLOCK_APPOINTMENTS in blocks
             else [],

@@ -48,7 +48,7 @@ def test_me_lists_profile_groups_roles_and_modules(
     assert body["email"] == "api@example.org"
     assert body["is_admin"] is True
     assert body["accent"] == "petrol"
-    assert body["avatar_url"] is None
+    assert body["avatar_path"] is None
     assert body["score_columns"] is None
     assert [(g["slug"], g["role"]) for g in body["groups"]] == [
         ("beispielstadt", "editor"),
@@ -141,9 +141,9 @@ def test_avatar_is_served_through_the_token(
     headers = bearer(idp.token(sub=user.oidc_subject))
 
     me = client.get("/api/v1/me", headers=headers).json()
-    picture = client.get(me["avatar_url"], headers=headers)
+    picture = client.get(me["avatar_path"], headers=headers)
 
-    assert me["avatar_url"].startswith("/api/v1/me/avatar?v=")
+    assert me["avatar_path"].startswith("/api/v1/me/avatar?v=")
     assert picture.status_code == 200
     assert picture.headers["content-type"] == "image/png"
     assert picture.content == PNG

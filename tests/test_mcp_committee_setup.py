@@ -232,7 +232,7 @@ def test_seats_lifecycle(
             "create_committee_seat",
             {**GROUP, "data": {"name": "Dritter", "short_name": "Gast"}, "dry_run": False},
         )
-        assert "422" in error_text(taken)
+        assert "409" in error_text(taken)
 
         patch = {**GROUP, "seat_id": ids[0], "data": {"function": "Kassier"}}
         dry = run(client, idp, "update_committee_seat", patch)
@@ -245,6 +245,18 @@ def test_seats_lifecycle(
         assert (
             run(client, idp, "get_committee_seat", {**GROUP, "seat_id": ids[0]})["function"]
             == "Kassier"
+        )
+
+        ending = {**GROUP, "seat_id": ids[0], "data": {"ends_on": "2020-12-31"}}
+        run(client, idp, "update_committee_seat", {**ending, "dry_run": False})
+        ended = run(client, idp, "update_committee_seat", {**ending, "data": {"ends_on": None}})
+        assert ended["seat"]["ends_on"] == "2020-12-31"
+        assert ended["would_change"] == {"ends_on": None}
+        run(
+            client,
+            idp,
+            "update_committee_seat",
+            {**ending, "data": {"ends_on": None}, "dry_run": False},
         )
 
         order = {**GROUP, "ids": [ids[1]]}

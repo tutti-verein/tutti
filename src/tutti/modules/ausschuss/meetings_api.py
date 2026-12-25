@@ -3,7 +3,7 @@
 
 ``GET|POST /meetings``, ``GET|PATCH|DELETE /meetings/{meeting_id}``,
 ``POST /meetings/{meeting_id}/items``, ``PATCH|DELETE /items/{committee_item_id}`` (with
-``version``), ``POST /meetings/{meeting_id}/order``, ``GET|POST /meetings/{meeting_id}/carry-over``,
+``version``), ``PUT /meetings/{meeting_id}/order``, ``GET|POST /meetings/{meeting_id}/carry-over``,
 ``PUT /meetings/{meeting_id}/attendance/me``, ``POST /meetings/{meeting_id}/cancel`` and
 ``/reinstate`` and ``POST /meetings/{meeting_id}/save-as-template``.
 
@@ -17,21 +17,27 @@ version of an item 409.
 """
 
 import uuid
-from datetime import date, datetime, time
-from typing import Annotated
+from collections.abc import Mapping
+from datetime import date, datetime
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext
+from tutti.access import ApiGroupAccess, ApiMemberAccess, GroupContext, refuse_assistant
+from tutti.api.errors import ApiError, ErrorDetail, refusal
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
+from tutti.api.versions import SeenNumber
 from tutti.clock import today
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.history.api import add_event_routes
 from tutti.i18n import _
+from tutti.input_limits import MAX_IDS
 from tutti.models import (
     AttendanceStatus,
     CommitteeAttendance,
@@ -59,17 +65,20 @@ from tutti.modules.ausschuss.appointments_api import (
 from tutti.modules.ausschuss.assembly import AssemblyDetails, details_of, timeline, update_assembly
 from tutti.modules.ausschuss.assembly_rules import AssemblyRules, assembly_rules_of
 from tutti.modules.ausschuss.assembly_rules_api import (
+    ASSEMBLY_NAMES,
     AssemblyRulesInput,
     MeetingAssemblyOut,
     meeting_assembly_out,
     merged_assembly,
 )
 from tutti.modules.ausschuss.common import (
+    MAX_HEADS,
     MAX_NAME,
     MAX_TEXT,
     CommitteeError,
     ItemConflict,
     MeetingLocked,
+    MinutesKept,
     Person,
     person_label,
     writable_meeting,
@@ -114,7 +123,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Answers and inputs ---------------------------------------------------------------------
 
 
-class CommitteePersonOut(BaseModel):
+class CommitteePersonOut(ResponseModel):
     """A person of the minutes: a member of the group or a free-text name."""
 
     membership_id: uuid.UUID | None = Field(description="Member of the group, `null` for a name")
@@ -122,7 +131,7 @@ class CommitteePersonOut(BaseModel):
     display_name: str | None = Field(description="Name of the member or the free text")
 
 
-class CommitteeSectionInput(BaseModel):
+class CommitteeSectionInput(RequestModel):
     """A rubric to add to the agenda of a meeting."""
 
     rubric_id: uuid.UUID | None = Field(
@@ -133,7 +142,7 @@ class CommitteeSectionInput(BaseModel):
     )
 
 
-class CommitteeItemOut(BaseModel):
+class CommitteeItemOut(ResponseModel):
     """An agenda item."""
 
     id: uuid.UUID
@@ -146,7 +155,7 @@ class CommitteeItemOut(BaseModel):
     preparation: str | None = Field(description="Markdown written before the meeting")
     result: str | None = Field(description="Markdown added in the meeting")
     confidential: bool
-    outcome: str = Field(description="`open`, `done` or `deferred`")
+    outcome: ItemOutcome = Field(description="`open`, `done` or `deferred`")
     version: int = Field(description="Counts every change; send it back with a change")
     links: list[CommitteeProjectLinkOut] = Field(
         default_factory=list,
@@ -158,7 +167,7 @@ class CommitteeItemOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeSectionOut(BaseModel):
+class CommitteeSectionOut(ResponseModel):
     """A rubric inside a meeting with its items."""
 
     id: uuid.UUID
@@ -173,34 +182,38 @@ class CommitteeSectionOut(BaseModel):
     )
     birthdays: list[BlockBirthdayOut] = Field(
         description="Content of the block `birthdays`: from the day of the meeting until the next "
-        "meeting (six weeks without one); empty without the block"
+        "meeting (six weeks without one); empty without the block and once the minutes are closed"
     )
     items: list[CommitteeItemOut] = Field(description="The items the caller sees, in order")
 
 
-class CommitteeAttendanceOut(BaseModel):
+class CommitteeAttendanceOut(ResponseModel):
     """How a person is expected at or took part in a meeting."""
 
     id: uuid.UUID
     membership_id: uuid.UUID | None
     name: str | None
     display_name: str | None
-    status: str = Field(
+    status: AttendanceStatus = Field(
         description="`expected`, `present`, `online`, `excused`, `absent` or `guest`"
     )
 
 
-class CommitteeMeetingSummaryOut(BaseModel):
+class CommitteeMeetingSummaryOut(ResponseModel):
     """A meeting in the list."""
 
     id: uuid.UUID
     title: str
     day: date
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     location: str | None
     online_url: str | None
-    status: str = Field(
+    status: MeetingStatus = Field(
         description="`planned`, `running`, `review`, `signing`, `final` or `cancelled`"
     )
     imported: bool = Field(
@@ -217,6 +230,10 @@ class CommitteeMeetingSummaryOut(BaseModel):
     items: int = Field(description="Agenda items the caller sees")
     created_at: datetime
     updated_at: datetime
+
+
+class CommitteeMeetingPage(PageOut[CommitteeMeetingSummaryOut]):
+    """One page of the meetings."""
 
 
 class CommitteeMeetingOut(CommitteeMeetingSummaryOut):
@@ -243,16 +260,24 @@ class CommitteeMeetingOut(CommitteeMeetingSummaryOut):
     attendance: list[CommitteeAttendanceOut]
 
 
-class CommitteeMeetingInput(BaseModel):
+# People counted at a meeting; the service checks the bound (#1233)
+HeadCount = Annotated[int, Shown(maximum=MAX_HEADS)]
+
+
+class CommitteeMeetingInput(RequestModel):
     """A new meeting; what is left out comes from the template."""
 
-    day: date
+    day: HistoricDay
     title: str | None = Field(None, max_length=MAX_NAME, description="Default: title of template")
     template_id: uuid.UUID | None = Field(
         None, description="Template of the group; left out, the default template (if any)"
     )
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
     location: str | None = Field(None, max_length=MAX_NAME)
     online_url: str | None = Field(None, max_length=500)
     chair_membership_id: uuid.UUID | None = None
@@ -270,39 +295,43 @@ class CommitteeMeetingInput(BaseModel):
         description="Kind and rules of a general meeting (#755) on top of the ones of the "
         "template; fields left out stay as the template has them",
     )
-    published_on: date | None = Field(None, description="Day the invitation was published")
-    voters_present: int | None = Field(None, ge=0)
-    guests: int | None = Field(None, ge=0)
+    published_on: HistoricDay | None = Field(None, description="Day the invitation was published")
+    voters_present: HeadCount | None = Field(None, ge=0)
+    guests: HeadCount | None = Field(None, ge=0)
 
 
-class CommitteeMeetingPatch(BaseModel):
+class CommitteeMeetingPatch(RequestModel):
     """Changes to a meeting; only the fields sent change (`day` moves it)."""
 
-    day: date | None = None
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    day: Omittable[HistoricDay] = None
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
     location: str | None = Field(None, max_length=MAX_NAME)
     online_url: str | None = Field(None, max_length=500)
     chair_membership_id: uuid.UUID | None = None
     chair_name: str | None = Field(None, max_length=MAX_NAME)
     minutes_by_membership_id: uuid.UUID | None = None
     minutes_by_name: str | None = Field(None, max_length=MAX_NAME)
-    assembly: AssemblyRulesInput | None = Field(
+    assembly: Omittable[AssemblyRulesInput] = Field(
         None, description="Kind and rules of a general meeting (#755); only the fields sent change"
     )
-    published_on: date | None = Field(
+    published_on: HistoricDay | None = Field(
         None,
         description="Day the invitation was published (#755); setting it marks the changes of the "
         "statute on the agenda as announced, `null` takes the day back",
     )
-    voters_present: int | None = Field(
+    voters_present: HeadCount | None = Field(
         None, ge=0, description="People entitled to vote who were there (#755)"
     )
-    guests: int | None = Field(None, ge=0, description="Guests (#755)")
+    guests: HeadCount | None = Field(None, ge=0, description="Guests (#755)")
 
 
-class CommitteeItemInput(BaseModel):
+class CommitteeItemInput(RequestModel):
     """A new agenda item."""
 
     section_id: uuid.UUID = Field(description="Section of the meeting it goes into, at the end")
@@ -313,44 +342,54 @@ class CommitteeItemInput(BaseModel):
     confidential: bool = Field(False, description="Needs `ausschuss.vertraulich`")
 
 
-class CommitteeItemPatch(BaseModel):
+class CommitteeItemPatch(RequestModel):
     """Changes to an item; only the fields sent change."""
 
-    version: int = Field(description="Version the caller saw; another one answers 409")
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    version: SeenNumber = Field(description="Version the caller saw; another one answers 409")
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     preparation: str | None = Field(None, max_length=MAX_TEXT)
     result: str | None = Field(None, max_length=MAX_TEXT)
-    outcome: ItemOutcome | None = Field(
+    outcome: Omittable[ItemOutcome] = Field(
         None,
         description=("`open`, `done` or `deferred`; `deferred` puts the item into the topic store"),
     )
-    confidential: bool | None = Field(None, description="Needs `ausschuss.vertraulich`")
+    confidential: Omittable[bool] = Field(None, description="Needs `ausschuss.vertraulich`")
 
 
-class CommitteeItemConflictOut(BaseModel):
-    """The answer to a change of an item somebody else changed first (409)."""
+class CommitteeItemConflictDetail(ErrorDetail):
+    """What an app needs to put both versions side by side."""
 
-    detail: str = Field(description="German message")
     current: CommitteeItemOut = Field(description="The item as it is on the server now")
     submitted: dict = Field(description="The fields the caller sent, so both versions can show")
 
 
-class CommitteeMeetingOrderInput(BaseModel):
+class CommitteeItemConflictOut(ResponseModel):
+    """The answer to a change of an item somebody else changed first (409)."""
+
+    detail: CommitteeItemConflictDetail
+
+
+# What the request calls the lists the service names, here ids and not the objects (#1285)
+ORDER_REQUEST_NAMES = {"sections": "section_ids", "items": "item_ids"}
+
+
+class CommitteeMeetingOrderInput(RequestModel):
     """The wanted order of sections and items."""
 
-    sections: list[uuid.UUID] | None = Field(
-        None, max_length=200, description="Section ids in order; those not listed keep their place"
+    section_ids: list[uuid.UUID] | None = Field(
+        None, max_length=200, description="Sections in order; those not listed keep their place"
     )
-    items: dict[uuid.UUID, list[uuid.UUID]] | None = Field(
+    item_ids: dict[uuid.UUID, Annotated[list[uuid.UUID], Shown(max_items=MAX_IDS)]] | None = Field(
         None,
+        max_length=200,
         description=(
-            "Item ids by section id, in order. An item listed under another section moves "
-            "there; items not listed stay where they are"
+            "Items by the id of their section, in order. An item listed under another section "
+            "moves there; items not listed stay where they are"
         ),
     )
 
 
-class CommitteeCarryOverOut(BaseModel):
+class CommitteeCarryOverOut(ResponseModel):
     """An open item of the meeting before that can be taken over."""
 
     id: uuid.UUID
@@ -361,31 +400,22 @@ class CommitteeCarryOverOut(BaseModel):
     confidential: bool
 
 
-class CommitteeCarryOverInput(BaseModel):
+class CommitteeCarryOverInput(RequestModel):
     """Items of the meeting before to take over."""
 
     item_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
 
 
-class CommitteeOwnAttendanceInput(BaseModel):
+class CommitteeOwnAttendanceInput(RequestModel):
     """The own answer to the invitation."""
 
     status: AttendanceStatus = Field(description="`present`, `online` or `excused`")
 
 
-class CommitteeSaveAsTemplateInput(BaseModel):
+class CommitteeSaveAsTemplateInput(RequestModel):
     """Name of the template made from the structure of the meeting."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
-
-
-def _hhmm(value: time | None) -> str | None:
-    """Writes a time of day as ``HH:MM``.
-
-    :param value: The time, or none.
-    :return: The text, ``None`` without a time.
-    """
-    return value.strftime("%H:%M") if value else None
 
 
 def _person_out(
@@ -459,8 +489,8 @@ def _summary(meeting: CommitteeMeeting, items: int) -> dict:
         "id": meeting.id,
         "title": meeting.title,
         "day": meeting.day,
-        "starts_at": _hhmm(meeting.starts_at),
-        "ends_at": _hhmm(meeting.ends_at),
+        "starts_at": meeting.starts_at,
+        "ends_at": meeting.ends_at,
         "location": meeting.location,
         "online_url": meeting.online_url,
         "status": meeting.status,
@@ -563,15 +593,16 @@ def meeting_out(db: DbSession, meeting: CommitteeMeeting, ctx: GroupContext) -> 
     )
 
 
-def _refused(error: CommitteeError) -> HTTPException:
-    """Turns a refused change into the answer: 409 for closed minutes or a newer version.
+def _refused(error: CommitteeError, names: Mapping[str, str] | None = None) -> HTTPException:
+    """Turns a refused change into the answer: 409 for closed or kept minutes or a newer version.
 
     :param error: Error of a service.
+    :param names: What the request calls a field, see ``api.unprocessable``.
     :return: The exception to raise.
     """
-    if isinstance(error, MeetingLocked | ItemConflict):
-        return HTTPException(status.HTTP_409_CONFLICT, str(error))
-    return unprocessable(error)
+    if isinstance(error, MeetingLocked | MinutesKept | ItemConflict):
+        return refusal(status.HTTP_409_CONFLICT, error)
+    return unprocessable(error, names)
 
 
 def _not_found() -> HTTPException:
@@ -621,17 +652,17 @@ def get_item(committee_item_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -
 ItemByPath = Annotated[CommitteeItem, Depends(get_item)]
 
 
-def _conflict_response(
-    db: DbSession, ctx: ApiGroupAccess, item_id: uuid.UUID, message: str, body: BaseModel
-) -> JSONResponse:
+def _conflict(
+    db: DbSession, ctx: ApiGroupAccess, item_id: uuid.UUID, error: ItemConflict, body: BaseModel
+) -> ApiError:
     """Builds the 409 for an item somebody else changed: message, current item, submitted fields.
 
     :param db: Database session, rolled back.
     :param ctx: Group context of the request.
     :param item_id: The item.
-    :param message: German message.
+    :param error: The refusal of the service.
     :param body: The patch the caller sent.
-    :return: The answer with status 409.
+    :return: The exception to raise, see ``CommitteeItemConflictDetail``.
     """
     current = db.get(CommitteeItem, item_id)
     db.refresh(current)
@@ -640,12 +671,12 @@ def _conflict_response(
         raise _not_found()
     meeting = db.get(CommitteeMeeting, db.get(CommitteeSection, current.section_id).meeting_id)  # type: ignore[union-attr, arg-type]
     numbers = item_numbers(db, meeting, ctx.can(CONFIDENTIAL))  # type: ignore[arg-type]
-    answer = CommitteeItemConflictOut(
-        detail=message,
-        current=_item_out(current, numbers[item_id]),  # type: ignore[arg-type]
+    return refusal(
+        status.HTTP_409_CONFLICT,
+        error,
+        current=_item_out(current, numbers[item_id]).model_dump(mode="json"),  # type: ignore[arg-type]
         submitted=body.model_dump(mode="json", exclude_unset=True, exclude={"version"}),
     )
-    return JSONResponse(answer.model_dump(mode="json"), status_code=status.HTTP_409_CONFLICT)
 
 
 def _require_confidential(ctx: ApiGroupAccess, confidential: bool | None) -> None:
@@ -661,23 +692,14 @@ def _require_confidential(ctx: ApiGroupAccess, confidential: bool | None) -> Non
         )
 
 
-def _merged(current: dict, body: BaseModel, *, nullable: frozenset[str]) -> dict:
+def _merged(current: dict[str, Any], body: BaseModel) -> dict[str, Any]:
     """Lays the fields sent over the current values.
 
     :param current: The current values.
     :param body: The patch; only fields sent count.
-    :param nullable: Fields that may be emptied with ``null``.
     :return: The values to apply.
-    :raises HTTPException: 422 for ``null`` sent for a field that cannot be empty.
     """
-    sent = body.model_dump(exclude_unset=True, exclude={"version"})
-    empty = sorted(key for key, value in sent.items() if value is None and key not in nullable)
-    if empty:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Diese Felder dürfen nicht leer sein: {fields}.").format(fields=", ".join(empty)),
-        )
-    return {**current, **sent}
+    return {**current, **body.model_dump(exclude_unset=True, exclude={"version"})}
 
 
 # --- Meetings -------------------------------------------------------------------------------
@@ -687,15 +709,17 @@ def _merged(current: dict, body: BaseModel, *, nullable: frozenset[str]) -> dict
 def list_meetings(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     status_filter: Annotated[
         MeetingStatus | None, Query(alias="status", description="Only meetings in this status")
     ] = None,
     year: Annotated[int | None, Query(ge=1900, le=2200, description="Only this year")] = None,
-) -> list[CommitteeMeetingSummaryOut]:
+) -> CommitteeMeetingPage:
     """Lists the meetings of the group: upcoming ones first, soonest first, then past ones.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param status_filter: Only meetings in this status (query parameter ``status``).
     :param year: Only meetings of this year.
     :return: The meetings; the item counts leave out confidential items for callers without
@@ -713,10 +737,33 @@ def list_meetings(
     upcoming = [meeting for meeting in meetings if meeting.day >= current]
     past = [meeting for meeting in reversed(meetings) if meeting.day < current]
     counts = item_counts(db, ctx.group, ctx.can(CONFIDENTIAL))
-    return [
-        CommitteeMeetingSummaryOut(**_summary(meeting, counts.get(meeting.id, 0)))
-        for meeting in [*upcoming, *past]
-    ]
+    return CommitteeMeetingPage(
+        **paging.cut(
+            [*upcoming, *past],
+            lambda meeting: CommitteeMeetingSummaryOut(
+                **_summary(meeting, counts.get(meeting.id, 0))
+            ),
+        )
+    )
+
+
+def _refuse_announcement(
+    ctx: GroupContext,
+    body: CommitteeMeetingInput | CommitteeMeetingPatch,
+    current: date | None = None,
+) -> None:
+    """Keeps an assistant from changing the day a general meeting was announced (#1078).
+
+    The day matters legally: it opens the invitation to the readers and marks changes of the
+    bylaws as announced in time.
+
+    :param ctx: Group context of the request.
+    :param body: Body of the request.
+    :param current: The day of the meeting now, ``None`` for a new meeting.
+    :raises HTTPException: 403 when an assistant sends another day in ``published_on``.
+    """
+    if "published_on" in body.model_fields_set and body.published_on != current:
+        refuse_assistant(ctx, _("Das Eintragen der Bekanntmachung"))
 
 
 @router.post("/meetings", status_code=status.HTTP_201_CREATED)
@@ -734,9 +781,11 @@ def create_meeting_api(
     :param ctx: Group context with ``ausschuss.schreiben``.
     :param db: Database session of the request.
     :return: The new meeting.
-    :raises HTTPException: 404 for a template of another group, 422 for a value that breaks a
-        rule, e.g. no title without a template.
+    :raises HTTPException: 403 for the day of the announcement sent by an assistant, 404 for a
+        template of another group, 422 for a value that breaks a rule, e.g. no title without a
+        template.
     """
+    _refuse_announcement(ctx, body)
     try:
         template = (
             template_in_group(db, ctx.group, body.template_id)
@@ -782,7 +831,7 @@ def create_meeting_api(
         raise _not_found() from None
     except CommitteeError as error:
         db.rollback()
-        raise _refused(error) from None
+        raise _refused(error, ASSEMBLY_NAMES) from None
     db.commit()
     return meeting_out(db, meeting, ctx)
 
@@ -819,13 +868,11 @@ def update_meeting_api(
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
     :return: The changed meeting.
-    :raises HTTPException: 409 when the minutes are closed, 422 for a value that breaks a rule.
+    :raises HTTPException: 403 for the day of the announcement sent by an assistant, 409 when the
+        minutes are closed, 422 for a value that breaks a rule.
     """
     sent = body.model_fields_set
-    if ("day" in sent and body.day is None) or ("title" in sent and body.title is None):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Feld braucht einen Wert.")
-        )
+    _refuse_announcement(ctx, body, meeting.published_on)
     try:
         # Read the base values only once the meeting is locked and fresh
         writable_meeting(db, meeting.id)
@@ -861,7 +908,7 @@ def update_meeting_api(
             )
     except CommitteeError as error:
         db.rollback()
-        raise _refused(error) from None
+        raise _refused(error, ASSEMBLY_NAMES) from None
     db.commit()
     return meeting_out(db, meeting, ctx)
 
@@ -877,7 +924,8 @@ def delete_meeting_api(
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
     :return: Empty answer.
-    :raises HTTPException: 409 while the minutes are in signing or final.
+    :raises HTTPException: 409 for minutes in signing or final, and once they were closed or a
+        decision has a number.
     """
     del ctx  # checked by the dependency
     try:
@@ -1069,7 +1117,7 @@ def create_item_api(
 )
 def update_item_api(
     body: CommitteeItemPatch, ctx: ApiCommitteeWriteAccess, db: DbSession, item: ItemByPath
-) -> CommitteeItemOut | JSONResponse:
+) -> CommitteeItemOut:
     """Changes an item; only the fields sent change, `version` is required.
 
     :param body: Fields to change and the version the caller saw.
@@ -1077,23 +1125,21 @@ def update_item_api(
     :param db: Database session of the request.
     :param item: Item from the path; 404 when confidential for a caller without the right.
     :return: The changed item with its new version.
-    :raises HTTPException: 403 for `confidential` without ``ausschuss.vertraulich``, 409 for
-        closed minutes, 422 for a value that breaks a rule.
-    :return: 409 with the message, the item as it is now and the submitted fields for another
-        version, so a client can show both versions.
+    :raises HTTPException: 403 for `confidential` without ``ausschuss.vertraulich``, 422 for a
+        value that breaks a rule, 409 for closed minutes and for another version, then with the
+        item as it is now and the submitted fields, so a client can show both versions.
     """
     _require_confidential(ctx, body.confidential)
     values = _merged(
         {name: getattr(item, name) for name in ("title", "preparation", "result", "confidential")},
         body,
-        nullable=frozenset({"preparation", "result", "outcome"}),
     )
     values.pop("outcome", None)
     try:
         update_item(db, ctx.group, item, ItemValues(**values), body.version, body.outcome)
     except ItemConflict as error:
         db.rollback()
-        return _conflict_response(db, ctx, item.id, str(error), body)
+        raise _conflict(db, ctx, item.id, error, body) from None
     except CommitteeError as error:
         db.rollback()
         raise _refused(error) from None
@@ -1106,7 +1152,9 @@ def delete_item_api(
     ctx: ApiCommitteeWriteAccess,
     db: DbSession,
     item: ItemByPath,
-    version: Annotated[int, Query(description="Version the caller saw; another one answers 409")],
+    version: Annotated[
+        SeenNumber, Query(description="Version the caller saw; another one answers 409")
+    ],
 ) -> Response:
     """Deletes an item; a topic only it had scheduled becomes open again.
 
@@ -1128,7 +1176,7 @@ def delete_item_api(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/meetings/{meeting_id}/order")
+@router.put("/meetings/{meeting_id}/order")
 def order_meeting_api(
     body: CommitteeMeetingOrderInput,
     ctx: ApiCommitteeWriteAccess,
@@ -1154,8 +1202,8 @@ def order_meeting_api(
             db,
             ctx.group,
             meeting,
-            sections=body.sections,
-            items=body.items,
+            sections=body.section_ids,
+            items=body.item_ids,
             can_confidential=ctx.can(CONFIDENTIAL),
         )
     except LookupError:
@@ -1163,7 +1211,7 @@ def order_meeting_api(
         raise _not_found() from None
     except CommitteeError as error:
         db.rollback()
-        raise _refused(error) from None
+        raise _refused(error, ORDER_REQUEST_NAMES) from None
     db.commit()
     return meeting_out(db, meeting, ctx)
 

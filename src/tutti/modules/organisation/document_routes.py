@@ -15,13 +15,13 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import AttachmentKind, PlanningAttachment
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.organisation.access import OrganisationWriteAccess
 from tutti.modules.organisation.documents import (
     KIND_LABELS,
@@ -31,7 +31,6 @@ from tutti.modules.organisation.documents import (
     document_in_group,
     file_key,
     preview_key,
-    read_upload,
     update_document,
 )
 from tutti.modules.organisation.routes import ProjectByPath
@@ -89,7 +88,7 @@ def _task_id(value: str) -> uuid.UUID | None:
     try:
         return uuid.UUID(value.strip())
     except ValueError:
-        raise AttachmentFileError(_("Bitte eine Aufgabe der Liste wählen.")) from None
+        raise AttachmentFileError(_("Bitte eine Aufgabe der Liste wählen."), "task_id") from None
 
 
 @router.post("/projects/{project_id}/documents", response_model=None)
@@ -121,6 +120,7 @@ def upload_documents(
     back = documents_anchor(ctx, project.id)
     files = [upload for upload in files if upload.filename]
     error: str | None = None
+    field: str | None = "files"
     if not files:
         error = _("Bitte eine Datei auswählen.")
     elif len(files) > MAX_FILES_AT_ONCE:
@@ -154,9 +154,10 @@ def upload_documents(
         except AttachmentFileError as refused:
             name = f"{upload.filename}: " if not single else ""
             error = f"{name}{refused}"
+            field = "files" if refused.field == "file" else refused.field
     if error is not None:
         db.rollback()
-        flash(request, error, "danger")
+        flash(request, error, "danger", field=field)
         return redirect_to(back)
     db.commit()
     flash(
@@ -192,7 +193,7 @@ def change_document(
         update_document(db, document, title=title, task_id=_task_id(task_id), change_task=True)
     except AttachmentFileError as error:
         db.rollback()
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", field=error.field)
         return redirect_to(back)
     db.commit()
     flash(request, _("{kind} gespeichert.").format(kind=KIND_LABELS[document.kind]))

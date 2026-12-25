@@ -34,17 +34,19 @@ stops the import.
 """
 
 import json
+import re
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
+from tutti.attachment_files import AttachmentFileError, prepare_file
 from tutti.config import Settings
 from tutti.file_cleanup import delete_after_rollback
 from tutti.filestore import file_store
@@ -90,6 +92,7 @@ from tutti.models import (
     CommitteeSection,
     CommitteeSettings,
     CommitteeSignature,
+    CommitteeStoredId,
     CommitteeTask,
     CommitteeTaskAssignee,
     CommitteeTaskStatus,
@@ -140,9 +143,9 @@ from tutti.modules.ausschuss.history import (
 )
 from tutti.modules.ausschuss.project_links_out import ProjectStandOut
 from tutti.modules.ausschuss.quorum import Rules, apply_rules, checked_rules, rules_of
-from tutti.modules.ausschuss.signature_checksum import signature_fields_checksum
+from tutti.modules.ausschuss.signature_checksum import seal
 from tutti.modules.ausschuss.signature_drawing import MAX_DRAWING, checked_drawing
-from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
+from tutti.modules.ausschuss.visibility import confidential_object_ids
 from tutti.project_links.kinds import ProjectStand
 from tutti.purchase import clean_filename
 
@@ -168,6 +171,8 @@ HANDOVER_KIND = "organisation.task"
 MAX_STATUS_SNAPSHOT = 4000
 # Largest snapshot of a meeting taken over, as JSON text; a real one is far smaller than this
 MAX_MEETING_SNAPSHOT = 2_000_000
+# An id in the text of a snapshot
+UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 # --- Export ---------------------------------------------------------------------------------
@@ -204,7 +209,9 @@ def _rows[T](db: Session, table: type[T], column: Any, value: uuid.UUID, *order:
     :param order: Columns to sort by; the id breaks ties.
     :return: The rows.
     """
-    return list(db.scalars(select(table).where(column == value).order_by(*order, table.id)))  # type: ignore[attr-defined]
+    # With every column: the archive takes the stored minutes of all meetings
+    query = select(table).where(column == value).options(undefer("*"))
+    return list(db.scalars(query.order_by(*order, table.id)))  # type: ignore[attr-defined]
 
 
 def _responsibles_by_parent(
@@ -398,6 +405,7 @@ def _meeting_data(db: Session, meeting: CommitteeMeeting, names: dict) -> dict[s
                 "role": each.role.value,
                 "role_label": each.role_label,
                 **_who(names, each.membership_id, each.name),
+                "signer_name": each.signer_name,
                 "on_device_name": each.on_device_name,
                 "kind": each.kind.value,
                 "drawing": each.drawing,
@@ -515,6 +523,62 @@ def _bylaw_data(db: Session, bylaw: CommitteeBylaw) -> dict[str, Any]:
     }
 
 
+def _stored_ids(
+    db: Session, group: Group, meetings: list[CommitteeMeeting]
+) -> list[dict[str, Any]]:
+    """Lists what the import must know about ids in stored minutes beyond the objects (#1118).
+
+    Those are the former ids in minutes this group has imported itself, what was confidential and
+    is gone, and what is confidential now: the import may have to skip a broken object, and its
+    text in the minutes must not show then.
+
+    :param db: Database session.
+    :param group: The group.
+    :param meetings: Its meetings.
+    :return: ``id`` as the minutes name it, ``object`` with the id of the object here or ``None``
+        when it is gone, and whether it is ``confidential``.
+    """
+    versions = db.scalars(
+        select(CommitteeMeetingVersion.snapshot).where(CommitteeMeetingVersion.group_id == group.id)
+    )
+    named = _named_in([*(meeting.snapshot for meeting in meetings), *versions])
+    living: set[uuid.UUID] = set()
+    for table in (CommitteeItem, CommitteeTopic, CommitteeDecision, CommitteeTask):
+        living.update(db.scalars(select(table.id).where(table.group_id == group.id)))
+    former = {
+        row.stored_id: row.object_id
+        for row in db.scalars(
+            select(CommitteeStoredId).where(CommitteeStoredId.group_id == group.id)
+        )
+        if row.object_id in living
+    }
+    confidential = confidential_object_ids(db, group.id)
+    objects: dict[uuid.UUID, uuid.UUID | None] = {
+        each: each if each in living else None for each in confidential & named
+    }
+    return [
+        {
+            "id": str(stored),
+            "object": str(target) if target is not None else None,
+            "confidential": stored in confidential,
+        }
+        for stored, target in sorted((objects | former).items())
+    ]
+
+
+def _named_in(snapshots: Iterable[Any]) -> set[uuid.UUID]:
+    """Collects every id that stored minutes name.
+
+    :param snapshots: Snapshots of meetings and earlier versions, ``None`` for open minutes.
+    :return: The ids.
+    """
+    found: set[uuid.UUID] = set()
+    for snapshot in snapshots:
+        if snapshot:
+            found.update(uuid.UUID(each) for each in UUID_TEXT.findall(json.dumps(snapshot)))
+    return found
+
+
 def export_group(db: Session, group: Group) -> dict[str, Any]:
     """Describes the committee of a group: setup, meetings, topics, appointments and birthdays.
 
@@ -544,6 +608,7 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
         CommitteeMeeting.created_at,
     )
     return {
+        "stored_ids": _stored_ids(db, group, meetings),
         "members": [{"id": str(row[0]), "name": row[1]} for row in members],
         "offices": [
             {
@@ -1768,6 +1833,11 @@ def _import_signatures(
 
         def write(each: dict[str, Any] = each) -> None:
             """Writes one signature and the checksum over its fields as imported."""
+            person = _present(run.who(each))
+            signed_as = _text(each.get("signer_name")) or _text(each.get("name")) or ""
+            if person["membership_id"] is None and signed_as:
+                # Somebody without a membership here keeps the name the line was signed with
+                person["name"] = signed_as
             signature = CommitteeSignature(
                 group_id=run.group.id,
                 meeting_id=meeting.id,
@@ -1781,9 +1851,9 @@ def _import_signatures(
                 revoked_at=_moment(each.get("revoked_at")),
                 revoked_reason=_text(each.get("revoked_reason"), MAX_TEXT),
                 meeting_version_id=versions.get(str(each.get("version"))),
-                **_present(run.who(each)),
+                **person,
             )
-            signature.fields_sha256 = signature_fields_checksum(signature)
+            seal(signature, signed_as)
             run.db.add(signature)
 
         _attempt(
@@ -1792,6 +1862,52 @@ def _import_signatures(
             _("Unterschrift in {name}").format(name=_quoted(entry.get("title"))),
             write,
         )
+
+
+def _import_stored_ids(run: _Import, data: dict[str, Any]) -> None:
+    """Keeps which object of this installation an id in the imported minutes means (#1118).
+
+    :param run: State of the import with every meeting, item, topic, decision and task written.
+    :param data: The committee of the group as written by ``export_group``.
+    """
+    group_id = run.group.id
+    snapshots: list[Any] = [meeting.snapshot for meeting in run.meetings.values()]
+    snapshots += run.db.scalars(
+        select(CommitteeMeetingVersion.snapshot).where(CommitteeMeetingVersion.group_id == group_id)
+    )
+    named = _named_in(snapshots)
+    objects = {
+        old: new
+        for (kind, old), new in run.objects.items()
+        if kind in (ITEM_KIND, TOPIC_KIND, DECISION_KIND, TASK_KIND)
+    }
+    known: dict[uuid.UUID, uuid.UUID | None] = {}
+    for each in _entries(data, "stored_ids"):
+        stored, target = _uuid(each.get("id")), objects.get(str(each.get("object")))
+        # Without its object here, only the mark says that the text must stay hidden
+        if stored is not None and (target is not None or each.get("confidential") is True):
+            known[stored] = target
+    # An object of the archive is what its own id means, whatever ``stored_ids`` says
+    for old, new in objects.items():
+        stored = _uuid(old)
+        if stored is not None:
+            known[stored] = new
+    run.db.add_all(
+        CommitteeStoredId(group_id=group_id, stored_id=stored, object_id=known[stored])
+        for stored in sorted(named & known.keys())
+    )
+
+
+def _uuid(value: Any) -> uuid.UUID | None:
+    """Reads an id of the archive.
+
+    :param value: Text of the archive.
+    :return: The id, ``None`` for anything else.
+    """
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
 
 
 def _import_versions(
@@ -2151,6 +2267,7 @@ def import_group(
         _import_meeting(run, entry)
     _import_living(run, data)
     _import_bylaws(run, data)
+    _import_stored_ids(run, data)
     # What points at another row of the same kind, once every row exists
     for entry in meetings:
         meeting = run.meetings.get(str(entry.get("id")))

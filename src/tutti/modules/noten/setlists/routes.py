@@ -5,8 +5,10 @@ A repertoire folder (#408) is a setlist of the kind ``repertoire``: it has its o
 ``/g/{slug}/repertoire`` and shares every other page with the setlists.
 """
 
+import re
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 from urllib.parse import quote
@@ -17,13 +19,18 @@ from sqlalchemy import nulls_last, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.api.errors import refusal
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.errors import FieldError
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.form_limits import ManyFieldsRoute
+from tutti.forms import errors_at
 from tutti.groups.design import design_css
 from tutti.groups.routes import heading_font_response, logo_response
 from tutti.i18n import N_, _
+from tutti.input_limits import InputLimitError
 from tutti.loans.service import open_loans_for
 from tutti.models import (
     Group,
@@ -33,8 +40,6 @@ from tutti.models import (
     SetlistEntry,
     SetlistKind,
     SetlistSortMode,
-    SetlistStatus,
-    SetlistType,
 )
 from tutti.modules import module_enabled
 from tutti.modules.noten.access import WriteAccess
@@ -43,6 +48,7 @@ from tutti.modules.noten.catalog.service import (
     ScoreFilters,
     search_score_sets,
 )
+from tutti.modules.noten.setlists import saving
 from tutti.modules.noten.setlists.export import CSV_MEDIA_TYPE, csv_filename, gema_csv_for
 from tutti.modules.noten.setlists.print_options import (
     COLUMN_LABELS,
@@ -57,49 +63,50 @@ from tutti.modules.noten.setlists.recordings import (
     pair_form_values,
     set_recordings,
 )
+from tutti.modules.noten.setlists.saving import (
+    SetlistPlayedError,
+    change_setlist,
+    check_planned,
+    event_type,
+    remove_setlist,
+    template_to_use,
+)
 from tutti.modules.noten.setlists.service import (
+    EntryDraft,
     InvalidEntryError,
     KindChangeError,
     NotPlayableError,
+    SetlistChangedError,
+    SetlistDayError,
     SetlistDetails,
-    apply_details,
+    SetlistGoneError,
     count_missing_durations,
+    draft_rows,
     find_shared_setlist,
     grant_share,
     is_repertoire,
+    lock_setlist,
     mark_played,
     parse_entry_drafts,
     reopen,
-    replace_entries,
     revoke_share,
     section_durations,
     setlist_rows,
+    setlist_version,
     total_duration,
 )
-from tutti.modules.noten.setlists.templates import (
-    TemplateError,
-    apply_template,
-    check_fits,
-    list_templates,
-    note_template_origin,
-    template_for_group,
-)
+from tutti.modules.noten.setlists.templates import TemplateError, list_templates
 from tutti.modules.noten.setlists.toc import build_toc, render_toc
-from tutti.modules.noten.setlists.types import (
-    default_setlist_type,
-    setlist_types,
-    type_for_group,
-)
+from tutti.modules.noten.setlists.types import SetlistTypeError, setlist_types
 from tutti.ratelimit import enforce
 from tutti.templating import templates
 
-router = APIRouter(prefix="/g/{slug}/setlists")
+# Two form fields per line, a large folder has more than the default limit (#1083)
+router = APIRouter(prefix="/g/{slug}/setlists", route_class=ManyFieldsRoute)
 repertoire_router = APIRouter(prefix="/g/{slug}/repertoire")
 share_router = APIRouter(prefix="/s/{token}")
 
 CANDIDATE_LIMIT = 10
-ALREADY_PLAYED = N_("Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern.")
-NOT_PLAYABLE = N_("Eine Mappe wird nicht gespielt, nur eine Setlist.")
 SHARE_INVALID = N_("Dieser Link ist nicht mehr gültig.")
 # No caching, so that revoking takes effect at once; the token must not leak to other sites
 SHARE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -173,12 +180,34 @@ def get_planned_setlist(setlist: GroupSetlist) -> Setlist:
     :return: The setlist.
     :raises HTTPException: 409 when the setlist was played.
     """
-    if setlist.status == SetlistStatus.PLAYED:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(ALREADY_PLAYED))
+    try:
+        check_planned(setlist)
+    except SetlistPlayedError as error:
+        raise refusal(status.HTTP_409_CONFLICT, error) from error
     return setlist
 
 
 PlannedSetlist = Annotated[Setlist, Depends(get_planned_setlist)]
+
+
+def lock_for_change(
+    db: Session, setlist: Setlist, version: str | None = None, *, planned: bool = True
+) -> None:
+    """Locks a setlist for a save and checks again what may have changed while waiting (#1083).
+
+    :param db: Database session of the request.
+    :param setlist: Setlist from the path, read anew.
+    :param version: Version the client saw, ``None`` when it sent none.
+    :param planned: Whether a played setlist is refused.
+    :raises HTTPException: 404 when it was deleted meanwhile, 409 when it was played.
+    :raises SetlistChangedError: When it no longer has this version.
+    """
+    try:
+        lock_setlist(db, setlist, version)
+    except SetlistGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    if planned:
+        get_planned_setlist(setlist)
 
 
 def rows_context(setlist: Setlist) -> dict[str, object]:
@@ -330,31 +359,12 @@ def new_setlist_form(request: Request, ctx: WriteAccess, db: DbSession) -> HTMLR
     return render_setlist_form(request, ctx, db)
 
 
-def _event_type(
-    db: Session, ctx: GroupContext, kind: SetlistKind, type_id: uuid.UUID | None
-) -> SetlistType | None:
-    """Picks the type of a form submission.
-
-    :param db: Database session.
-    :param ctx: Group context of the request.
-    :param kind: Kind from the form.
-    :param type_id: Type id from the form, ``None`` when the field was left out.
-    :return: ``None`` for a folder; for an event the named type of the group, the first type when
-        none is named, and ``None`` when the id is not a type of the group.
-    """
-    if kind == SetlistKind.REPERTOIRE:
-        return None
-    if type_id is None:
-        return default_setlist_type(db, ctx.group)
-    return type_for_group(db, ctx.group, type_id)
-
-
 @router.post("")
 def create_setlist(
     request: Request,
     ctx: WriteAccess,
     db: DbSession,
-    name: Annotated[str, Form(min_length=1)],
+    name: Annotated[str, Form()],
     kind: Annotated[SetlistKind, Form()] = SetlistKind.EVENT,
     type_id: Annotated[uuid.UUID | None, Form()] = None,
     event_date: Annotated[date | None, Form()] = None,
@@ -367,7 +377,7 @@ def create_setlist(
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context, editor role or higher.
     :param db: Database session of the request.
-    :param name: Name of the setlist.
+    :param name: Name of the setlist; only spaces are refused.
     :param kind: ``event``, or ``repertoire`` for a folder.
     :param type_id: Type of the event from the group; without one the first type is used.
     :param event_date: Date of the event, optional; ignored for a folder.
@@ -376,37 +386,22 @@ def create_setlist(
     :param template_id: Template of the same kind whose entries the new setlist starts with (#854);
         pieces deleted since are left out and named in a notice.
     :return: Redirect to the edit mode of the new setlist.
-    :raises HTTPException: 422 when ``type_id`` is not a type of this group, or when the template
-        is unknown or of the other kind.
+    :raises HTTPException: 422 without a name, when ``type_id`` is not a type of this group, when
+        the template is unknown or of the other kind, or when one of its pieces is being deleted.
     """
-    # The id is set up front: the history matches the counted entries to the setlist by it
-    setlist = Setlist(group_id=ctx.group.id, id=uuid.uuid4())
-    setlist_type = _event_type(db, ctx, kind, type_id)
-    if kind == SetlistKind.EVENT and setlist_type is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannter Typ."))
-    template = None
-    if template_id is not None:
-        template = template_for_group(db, ctx.group, template_id)
-        if template is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannte Vorlage."))
-        try:
-            check_fits(template, kind)
-        except TemplateError as error:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    apply_details(
-        setlist,
-        SetlistDetails(
+    try:
+        setlist_type = event_type(db, ctx.group, kind, type_id)
+        template = template_to_use(db, ctx.group, kind, template_id) if template_id else None
+        details = SetlistDetails(
             name.strip(), kind, event_date, location.strip() or None, sort_mode, setlist_type
-        ),
-    )
-    if template is not None:
-        note_template_origin(db, setlist, template)
-    db.add(setlist)
-    if template is not None:
-        # Entries and origin reach the history together: one transaction, one "created" event
-        flash_dropped(request, apply_template(db, setlist, template).dropped)
-    else:
-        db.commit()
+        )
+        if not details.name:
+            raise InvalidEntryError(_("Bitte einen Namen angeben."), "name")
+        setlist, dropped = saving.create_setlist(db, ctx.group, details, template=template)
+    except (SetlistTypeError, TemplateError, SetlistDayError, InvalidEntryError) as error:
+        raise FieldError(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error), error.field) from error
+    db.commit()
+    flash_dropped(request, dropped)
     # A new setlist is empty, so it opens in edit mode to add the pieces
     flash(request, _("Mappe angelegt.") if is_repertoire(setlist) else _("Setlist angelegt."))
     return RedirectResponse(setlist_path(ctx, setlist) + "/edit", status.HTTP_303_SEE_OTHER)
@@ -429,6 +424,8 @@ def setlist_detail(request: Request, ctx: GroupAccess, setlist: GroupSetlist) ->
             "setlist": setlist,
             "nav_path": nav_path(ctx, setlist),
             "max_recordings": MAX_RECORDINGS,
+            # A folder has no recordings and may be long
+            "version": None if is_repertoire(setlist) else setlist_version(setlist),
             **rows_context(setlist),
         },
     )
@@ -449,12 +446,51 @@ def edit_setlist_page(
     return render_edit_page(request, ctx, setlist, db)
 
 
+@dataclass(frozen=True)
+class RefusedSave:
+    """A save of the edit page that was not written, to show it again.
+
+    :param details: Details of the form.
+    :param drafts: Lines of the form.
+    :param version: Version the form sent; it goes out again unless the user is told of another
+        save, so that no save in between goes unnoticed.
+    :param conflict: Whether somebody else had saved the setlist meanwhile.
+    """
+
+    details: SetlistDetails
+    drafts: list[EntryDraft]
+    version: str
+    conflict: bool
+
+
+def _entry_field(
+    db: Session, ctx: GroupContext, error: Exception | None, refused: RefusedSave | None
+) -> dict[str, str]:
+    """Finds the line of the edit page a refused heading stands in.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param error: Why the save was refused, a heading as ``entries.2.text``.
+    :param refused: What the save sent, ``None`` when its lines could not be read.
+    :return: Name in the form by the name in the service, ``entry_value#2`` for the third line;
+        empty for anything else.
+    """
+    field = getattr(error, "field", None) or ""
+    match = re.fullmatch(r"entries\.(\d+)\.text", field)
+    if match is None or refused is None:
+        return {}
+    # The page leaves out pieces that are gone
+    before = draft_rows(db, ctx.group.id, refused.drafts[: int(match[1])])
+    return {field: f"entry_value#{len(before)}"}
+
+
 def render_edit_page(
     request: Request,
     ctx: GroupContext,
     setlist: Setlist,
     db: Session,
-    error: str | None = None,
+    error: Exception | None = None,
+    refused: RefusedSave | None = None,
 ) -> HTMLResponse:
     """Renders the edit mode of a setlist, optionally with an error from the last save.
 
@@ -462,9 +498,22 @@ def render_edit_page(
     :param ctx: Group context of the request.
     :param setlist: Planned setlist with entries loaded.
     :param db: Database session; supplies the types of the group.
-    :param error: Message shown above the form; the status is 400 then.
-    :return: Rendered edit page.
+    :param error: Why the last save was refused.
+    :param refused: What the refused save sent; shown instead of the stored setlist, so that
+        nothing the user entered is lost.
+    :return: Rendered edit page; 400 with an error, 409 when somebody else saved meanwhile.
     """
+    context = rows_context(setlist)
+    known = setlist_version(setlist)
+    code = status.HTTP_200_OK
+    if error:
+        code = status.HTTP_400_BAD_REQUEST
+    if refused is not None:
+        context["rows"] = draft_rows(db, ctx.group.id, refused.drafts)
+        if refused.conflict:
+            code = status.HTTP_409_CONFLICT
+        else:
+            known = refused.version
     types = [] if is_repertoire(setlist) else setlist_types(db, ctx.group)
     db.commit()
     return templates.TemplateResponse(
@@ -473,12 +522,17 @@ def render_edit_page(
         {
             "ctx": ctx,
             "setlist": setlist,
-            "error": error,
+            "errors": errors_at(error, _entry_field(db, ctx, error, refused)),
             "types": types,
             "nav_path": nav_path(ctx, setlist),
-            **rows_context(setlist),
+            # What the fields show: the refused save or the setlist as stored
+            "values": refused.details if refused is not None else setlist,
+            "conflict": refused is not None and refused.conflict,
+            "unsaved": refused is not None,
+            "version": known,
+            **context,
         },
-        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+        status_code=code,
     )
 
 
@@ -488,7 +542,7 @@ def update_setlist(
     ctx: WriteAccess,
     setlist: PlannedSetlist,
     db: DbSession,
-    name: Annotated[str, Form(min_length=1)],
+    name: Annotated[str, Form()],
     kind: Annotated[SetlistKind, Form()] = SetlistKind.EVENT,
     type_id: Annotated[uuid.UUID | None, Form()] = None,
     event_date: Annotated[date | None, Form()] = None,
@@ -497,6 +551,7 @@ def update_setlist(
     entries: Annotated[str, Form()] = "",
     entry_kind: Annotated[list[str] | None, Form()] = None,
     entry_value: Annotated[list[str] | None, Form()] = None,
+    version: Annotated[str, Form()] = "",
 ) -> Response:
     """Saves the whole setlist from the edit mode: details and all entries in one step.
 
@@ -507,7 +562,7 @@ def update_setlist(
     :param ctx: Group context, editor role or higher.
     :param setlist: Planned setlist from the path.
     :param db: Database session of the request.
-    :param name: Name of the setlist.
+    :param name: Name of the setlist; only spaces are refused, with the other input kept.
     :param kind: ``event`` or ``repertoire``; a folder stays a folder and an event an event.
     :param type_id: New type of an event, a type of the group; the current one when left out.
     :param event_date: Date of the event, optional; ignored for a folder.
@@ -516,26 +571,41 @@ def update_setlist(
     :param entries: ``1`` when the form carries the entries.
     :param entry_kind: ``piece`` or ``heading`` per line, in display order.
     :param entry_value: Score set id or heading text per line.
-    :return: Redirect to the setlist, or the edit page with an error (400).
+    :param version: ``setlist_version`` the page was made from. When somebody else saved since,
+        the page comes back with the lines of this form and the new version (409); saving again
+        then replaces the other save knowingly.
+    :return: Redirect to the setlist, or the edit page with an error (400 or 409).
     """
+    drafts: list[EntryDraft] | None = None
+    details = None
     try:
         # Without a type in the form the setlist keeps its own
-        setlist_type = setlist.type if type_id is None else _event_type(db, ctx, kind, type_id)
-        if kind == SetlistKind.EVENT and type_id is not None and setlist_type is None:
-            raise InvalidEntryError(_("Unbekannter Typ."))
-        # Details first: the sort mode decides the order in which the entries are stored
-        apply_details(
-            setlist,
-            SetlistDetails(
-                name.strip(), kind, event_date, location.strip() or None, sort_mode, setlist_type
-            ),
+        setlist_type = setlist.type if type_id is None else event_type(db, ctx.group, kind, type_id)
+        details = SetlistDetails(
+            name.strip(), kind, event_date, location.strip() or None, sort_mode, setlist_type
         )
         if entries:
             drafts = parse_entry_drafts(entry_kind or [], entry_value or [])
-            replace_entries(db, setlist, drafts)
-    except (InvalidEntryError, KindChangeError) as error:
+        if not details.name:
+            raise InvalidEntryError(_("Bitte einen Namen angeben."), "name")
+        lock_for_change(db, setlist, version or None)
+        change_setlist(db, setlist, details, drafts=drafts)
+    except (
+        SetlistTypeError,
+        InvalidEntryError,
+        KindChangeError,
+        SetlistDayError,
+        SetlistChangedError,
+        InputLimitError,
+    ) as error:
+        conflict = isinstance(error, SetlistChangedError)
         db.rollback()
-        return render_edit_page(request, ctx, setlist, db, str(error))
+        refused = (
+            RefusedSave(details, drafts, version, conflict)
+            if details is not None and drafts is not None
+            else None
+        )
+        return render_edit_page(request, ctx, setlist, db, error, refused)
     db.commit()
     flash(request, _("Mappe gespeichert.") if is_repertoire(setlist) else _("Setlist gespeichert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
@@ -555,7 +625,10 @@ def delete_setlist(
     """
     target = list_path(ctx, setlist)
     message = _("Mappe gelöscht.") if is_repertoire(setlist) else _("Setlist gelöscht.")
-    db.delete(setlist)
+    try:
+        remove_setlist(db, setlist)
+    except SetlistGoneError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     db.commit()
     flash(request, message)
     return RedirectResponse(target, status.HTTP_303_SEE_OTHER)
@@ -714,7 +787,10 @@ def share_setlist(
         else keeps them off.
     :return: Redirect to the setlist.
     """
-    grant_share(db, setlist, expires_on, show_recordings=show_recordings == "1")
+    try:
+        grant_share(db, setlist, expires_on, show_recordings=show_recordings == "1")
+    except SetlistDayError as error:
+        raise FieldError(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error), error.field) from error
     flash(request, _("Öffentlicher Link erstellt."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
@@ -744,6 +820,7 @@ def update_recordings(
     db: DbSession,
     label: Annotated[list[str] | None, Form()] = None,
     url: Annotated[list[str] | None, Form()] = None,
+    version: Annotated[str, Form()] = "",
 ) -> Response:
     """Replaces the recordings of a setlist with the lines of the form (#778).
 
@@ -757,17 +834,30 @@ def update_recordings(
     :param db: Database session of the request.
     :param label: Optional label per line.
     :param url: Web address per line.
+    :param version: ``setlist_version`` the page was made from, as in the API. When somebody else
+        saved since, nothing is saved and the dialog opens again with the lines of this form and the
+        new version (``modal-retry.js``); saving again then replaces the other recordings knowingly
+        (#1300).
     :return: Redirect to the setlist; on an invalid line a red message at that line's field
         (``url#1`` is the second address) and nothing saved.
-    :raises HTTPException: 404 for a repertoire folder, which has no recordings.
+    :raises HTTPException: 404 for a repertoire folder, which has no recordings, and for a setlist
+        that was deleted meanwhile.
     """
     if is_repertoire(setlist):
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     try:
+        lock_for_change(db, setlist, version or None, planned=False)
         set_recordings(setlist, pair_form_values(label, url))
-    except RecordingError as error:
+    except (RecordingError, SetlistChangedError) as error:
         db.rollback()
-        flash(request, str(error), "danger", field=error.form_field)
+        if isinstance(error, RecordingError):
+            flash(request, str(error), "danger", field=error.form_field)
+        else:
+            message = _(
+                "Jemand hat inzwischen gespeichert. Deine Änderungen stehen noch hier, sind aber "
+                "nicht gespeichert. „Speichern“ ersetzt den anderen Stand."
+            )
+            flash(request, message, "danger", field="version")
         return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
     db.commit()
     flash(request, _("Aufnahmen gespeichert."))
@@ -785,12 +875,14 @@ def mark_setlist_played(
     :param setlist: Planned setlist from the path.
     :param db: Database session of the request.
     :return: Redirect to the setlist.
-    :raises HTTPException: 409 for a repertoire folder, which is never played.
+    :raises HTTPException: 409 for a repertoire folder, which is never played, and for a setlist
+        that was played already.
     """
+    lock_for_change(db, setlist)
     try:
         mark_played(db, setlist)
     except NotPlayableError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, _(NOT_PLAYABLE)) from error
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     flash(request, _("Als gespielt markiert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 

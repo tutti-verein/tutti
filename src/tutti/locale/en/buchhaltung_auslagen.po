@@ -1,0 +1,668 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the expense claims in the accounting (#699).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Auslagen als zweite Person freigeben"
+msgstr "Approve expenses as the second person"
+
+msgid "Auslagen"
+msgstr "Expenses"
+
+msgid "Meine Auslagen"
+msgstr "My expenses"
+
+msgid "Was du für den Verein bezahlt hast, mit Beleg einreichen."
+msgstr "Hand in what you paid for the club, with the receipt."
+
+msgid "Was Mitglieder für den Verein bezahlt haben, freigeben und erstatten."
+msgstr "Approve and pay back what members paid for the club."
+
+msgid "%(num)s Auslage ist damit erstattet."
+msgid_plural "%(num)s Auslagen sind damit erstattet."
+msgstr[0] "%(num)s expense is reimbursed with it."
+msgstr[1] "%(num)s expenses are reimbursed with it."
+
+msgid "%(num)s Auslage wartet auf die zweite Freigabe."
+msgid_plural "%(num)s Auslagen warten auf die zweite Freigabe."
+msgstr[0] "%(num)s expense waits for the second approval."
+msgstr[1] "%(num)s expenses wait for the second approval."
+
+msgid "%(num)s Auslage wartet auf eine Entscheidung."
+msgid_plural "%(num)s Auslagen warten auf eine Entscheidung."
+msgstr[0] "%(num)s expense waits for a decision."
+msgstr[1] "%(num)s expenses wait for a decision."
+
+msgid "Auslagen prüfen"
+msgstr "Check expenses"
+
+msgid "Zu den Auslagen: %(link)s"
+msgstr "To the expenses: %(link)s"
+
+msgid "Rückfrage zur Auslage %(claim)s"
+msgstr "Question about expense %(claim)s"
+
+msgid "Zur Auslage %(claim)s „%(purpose)s“ gibt es eine Frage:"
+msgstr "There is a question about expense %(claim)s \"%(purpose)s\":"
+
+msgid "Auslage %(claim)s abgelehnt"
+msgstr "Expense %(claim)s rejected"
+
+msgid "Die Auslage %(claim)s „%(purpose)s“ wurde abgelehnt:"
+msgstr "Expense %(claim)s \"%(purpose)s\" was rejected:"
+
+msgid "Auslage %(claim)s erstattet"
+msgstr "Expense %(claim)s reimbursed"
+
+msgid "Die Auslage %(claim)s „%(purpose)s“ ist erstattet, das Geld ist unterwegs."
+msgstr "Expense %(claim)s \"%(purpose)s\" is reimbursed, the money is on its way."
+
+msgid "Zur Auslage: %(link)s"
+msgstr "To the expense: %(link)s"
+
+msgid "Zu %(claim)s gibt es keinen Buchungsvorschlag. Lege zuerst das Geschäftsjahr an."
+msgstr "There is no suggestion for %(claim)s. Create the fiscal year first."
+
+msgid "Das Sachkonto von %(claim)s ist archiviert. Nimm die Freigabe zurück und wähle ein anderes."
+msgstr "The ledger account of %(claim)s is archived. Take the approval back and choose another one."
+
+msgid "Bitte wähle mindestens eine Auslage."
+msgstr "Please choose at least one expense."
+
+msgid "Eine Datei hat höchstens %(max)s Auslagen."
+msgstr "A file holds at most %(max)s expenses."
+
+msgid "Der Tag der Ausführung liegt zwischen heute und dem %(day)s."
+msgstr "The day to carry it out is between today and %(day)s."
+
+msgid "Bitte wähle ein Bankkonto mit IBAN."
+msgstr "Please choose a bank account with an IBAN."
+
+msgid "Zu %(claim)s fehlt die IBAN. Überweise sie von Hand oder frage nach."
+msgstr "%(claim)s has no IBAN. Transfer it by hand or ask for it."
+
+msgid "Diese Zahlung ist schon ausgeführt."
+msgstr "This payment has been carried out already."
+
+msgid "Bitte wähle den Beleg aus."
+msgstr "Please choose the receipt."
+
+msgid "%(claim)s eingetragen."
+msgstr "%(claim)s entered."
+
+msgid "Rückfrage gestellt."
+msgstr "Question asked."
+
+msgid "Freigegeben."
+msgstr "Approved."
+
+msgid "%(claim)s freigegeben."
+msgstr "%(claim)s approved."
+
+msgid "Freigabe zurückgenommen."
+msgstr "Approval taken back."
+
+msgid "%(claim)s abgelehnt."
+msgstr "%(claim)s rejected."
+
+msgid "Als bezahlt eingetragen. Die Buchung liegt als Entwurf bereit."
+msgstr "Entered as paid. The booking is ready as a draft."
+
+msgid "Aus der Zahlungsdatei genommen."
+msgstr "Taken out of the payment file."
+
+msgid "Zahlungsdatei erstellt. Lade sie herunter und gib sie im Onlinebanking frei."
+msgstr "Payment file created. Download it and release it in your online banking."
+
+msgid "%(num)s Auslage erstattet. Die Buchung liegt als Entwurf bereit."
+msgid_plural "%(num)s Auslagen erstattet. Die Buchungen liegen als Entwurf bereit."
+msgstr[0] "%(num)s expense reimbursed. The booking is ready as a draft."
+msgstr[1] "%(num)s expenses reimbursed. The bookings are ready as drafts."
+
+msgid "Zahlungsdatei verworfen."
+msgstr "Payment file given up."
+
+msgid "Auslage"
+msgstr "Expense"
+
+msgid "Die zweite Freigabe gibt jemand anderes: nicht wer zuerst freigegeben hat und nicht wer das Geld bekommt."
+msgstr "Somebody else gives the second approval: not who approved first and not who receives the money."
+
+msgid "Bitte gib an, wofür du das Geld ausgegeben hast."
+msgstr "Please say what you spent the money on."
+
+msgid "Bitte wähle eine Gruppe oder ein Projekt aus der Liste."
+msgstr "Please choose a group or a project from the list."
+
+msgid "Bitte wähle ein Mitglied aus der Liste."
+msgstr "Please choose a member from the list."
+
+msgid "Die Auslage hat sich inzwischen geändert. Bitte sieh sie dir noch einmal an."
+msgstr "The expense has changed in the meantime. Please look at it again."
+
+msgid "Bitte beantworte die Rückfrage."
+msgstr "Please answer the question."
+
+msgid "Bitte gib deine Frage ein."
+msgstr "Please enter your question."
+
+msgid "Bitte wähle, auf welches Sachkonto die Auslage gebucht wird."
+msgstr "Please choose the ledger account the expense is booked on."
+
+msgid "Das Herunterladen einer Zahlungsdatei"
+msgstr "Downloading a payment file"
+
+msgid "Rückfrage gestellt"
+msgstr "Question asked"
+
+msgid "Rückfrage beantwortet"
+msgstr "Question answered"
+
+msgid "Freigegeben"
+msgstr "Approved"
+
+msgid "Zweite Freigabe"
+msgstr "Second approval"
+
+msgid "Freigabe zurückgenommen"
+msgstr "Approval taken back"
+
+msgid "In Zahlungsdatei"
+msgstr "In a payment file"
+
+msgid "Aus Zahlungsdatei genommen"
+msgstr "Taken out of the payment file"
+
+msgid "Erstattet"
+msgstr "Reimbursed"
+
+msgid "Erstattung zurückgenommen"
+msgstr "Reimbursement taken back"
+
+msgid "Zweck"
+msgstr "Purpose"
+
+msgid "Verzicht als Spende"
+msgstr "Donated instead of paid back"
+
+msgid "Auslagen der Mitglieder"
+msgstr "Expenses of members"
+
+msgid "Eingereicht"
+msgstr "Handed in"
+
+msgid "Rückfrage"
+msgstr "Question"
+
+msgid "Zweite Freigabe offen"
+msgstr "Second approval pending"
+
+msgid "In Zahlung"
+msgstr "Being paid"
+
+msgid "Gespendet"
+msgstr "Donated"
+
+msgid "Von diesem Geldkonto sind Auslagen überwiesen. Archiviere es, statt es zu löschen."
+msgstr "Expenses have been paid from this money account. Archive it instead of deleting it."
+
+msgid "%(claim)s eingereicht. Der Kassier sieht sie jetzt."
+msgstr "%(claim)s handed in. The treasurer can see it now."
+
+msgid "Bankverbindung vergessen."
+msgstr "Bank details forgotten."
+
+msgid "Auslage gelöscht."
+msgstr "Expense deleted."
+
+msgid "Lehne die Auslage selbst ab, nicht ihren Vorschlag."
+msgstr "Reject the expense itself, not its suggestion."
+
+msgid "Frage"
+msgstr "Question"
+
+msgid "%(num)s Auslage erstattet"
+msgid_plural "%(num)s Auslagen erstattet"
+msgstr[0] "%(num)s expense reimbursed"
+msgstr[1] "%(num)s expenses reimbursed"
+
+msgid "Das Mitglied verzichtet auf das Geld. Mit der Freigabe gilt die Auslage als gespendet, überwiesen wird nichts."
+msgstr "The member does without the money. With the approval the expense counts as donated, nothing is transferred."
+
+msgid "Ab %(amount)s gibt danach noch eine zweite Person frei."
+msgstr "From %(amount)s on a second person approves it afterwards."
+
+msgid "Die Auslage steht danach wieder auf „Eingereicht“ und du kannst sie ändern, nachfragen oder ablehnen."
+msgstr "The expense is \"Handed in\" again afterwards, and you can change it, ask about it or reject it."
+
+msgid "Zum Beispiel, weil die Bank die Überweisung abgelehnt hat. Hast du die Datei schon freigegeben, würde sie doppelt überwiesen."
+msgstr "For example because the bank refused the transfer. If you have released the file already, the money would be sent twice."
+
+msgid "Gib die alte Datei danach nicht mehr frei. Stehen noch andere Auslagen darin, lade die neue herunter."
+msgstr "Do not release the old file afterwards. If other expenses are still in it, download the new one."
+
+msgid "Du bist die zweite Person, die %(name)s über %(amount)s freigibt. Hast du den Beleg angesehen?"
+msgstr "You are the second person to approve %(name)s over %(amount)s. Have you looked at the receipt?"
+
+msgid "Auslage ablehnen"
+msgstr "Reject expense"
+
+msgid "Warum?"
+msgstr "Why?"
+
+msgid "Das Mitglied liest den Grund."
+msgstr "The member reads the reason."
+
+msgid "Hast du das Geld schon überwiesen? Dann entsteht jetzt die Buchung als Entwurf und die Auslage gilt als erstattet. Liest du Kontoauszüge ein, passiert das von selbst."
+msgstr "Have you transferred the money already? Then the booking is made as a draft now and the expense counts as reimbursed. If you import bank statements, this happens by itself."
+
+msgid "%(name)s kopieren"
+msgstr "Copy %(name)s"
+
+msgid "als Spende"
+msgstr "as a donation"
+
+msgid "Freigeben"
+msgstr "Approve"
+
+msgid "Freigabe zurücknehmen"
+msgstr "Take approval back"
+
+msgid "Aus der Zahlungsdatei nehmen"
+msgstr "Take out of the payment file"
+
+msgid "Als bezahlt eintragen"
+msgstr "Enter as paid"
+
+msgid "Diese Auslage braucht eine zweite Person. Wer sie zuerst freigegeben hat oder das Geld bekommt, kann das nicht sein."
+msgstr "This expense needs a second person. It cannot be who approved it first or who receives the money."
+
+msgid "Wartet auf die zweite Freigabe."
+msgstr "Waits for the second approval."
+
+msgid "Wartet auf die Antwort des Mitglieds."
+msgstr "Waits for the answer of the member."
+
+msgid "Abgelehnt: %(reason)s"
+msgstr "Rejected: %(reason)s"
+
+msgid "Der Beleg war beim Einreichen älter als %(count)s Monate."
+msgstr "The receipt was older than %(count)s months when it was handed in."
+
+msgid "Ein Verzicht zählt steuerlich nur, wenn er bald nach der Ausgabe kommt."
+msgstr "For tax purposes doing without the money only counts when it comes soon after the expense."
+
+msgid "Das ist deine eigene Auslage. Wenn möglich, lass sie jemand anderen freigeben."
+msgstr "This is your own expense. If possible, let somebody else approve it."
+
+msgid "Sie steht in der Zahlungsdatei für den %(day)s."
+msgstr "It is in the payment file for %(day)s."
+
+msgid "Zu den Zahlungsdateien"
+msgstr "To the payment files"
+
+msgid "Die IBAN (%(iban)s) lässt sich nicht lesen, weil der Schlüssel (DATA_ENCRYPTION_KEY) fehlt oder ein anderer ist. Der Betreiber kann helfen."
+msgstr "The IBAN (%(iban)s) cannot be read because the key (DATA_ENCRYPTION_KEY) is missing or a different one. The operator can help."
+
+msgid "Das Mitglied hat keine IBAN angegeben. Frag nach, oder nimm die Freigabe zurück und trag sie ein."
+msgstr "The member has given no IBAN. Ask for it, or take the approval back and enter it."
+
+msgid "Datum des Belegs"
+msgstr "Date of the receipt"
+
+msgid "Gruppe oder Projekt"
+msgstr "Group or project"
+
+msgid "Rückfrage stellen"
+msgstr "Ask a question"
+
+msgid "Was willst du wissen?"
+msgstr "What do you want to know?"
+
+msgid "Das Mitglied sieht sie unter „Meine Auslagen“ und antwortet dort."
+msgstr "The member sees it under \"My expenses\" and answers there."
+
+msgid "Auslage freigeben"
+msgstr "Approve expense"
+
+msgid "Bankverbindung für das nächste Mal merken"
+msgstr "Remember the bank details for next time"
+
+msgid "Einreichen"
+msgstr "Hand in"
+
+msgid "Auslage bearbeiten"
+msgstr "Edit expense"
+
+msgid "Auslage einreichen"
+msgstr "Hand in expense"
+
+msgid "Auslage eintragen"
+msgstr "Enter expense"
+
+msgid "Für ein Mitglied, das dir den Beleg auf Papier gibt."
+msgstr "For a member who gives you the receipt on paper."
+
+msgid "Deine Antwort"
+msgstr "Your answer"
+
+msgid "Bisher: %(name)s. Wähle nur dann eine Datei, wenn du ihn ersetzen willst."
+msgstr "So far: %(name)s. Choose a file only if you want to replace it."
+
+msgid "z. B. Notenpapier für das Frühjahrskonzert"
+msgstr "e.g. music paper for the spring concert"
+
+msgid "Gruppe oder Projekt (optional)"
+msgstr "Group or project (optional)"
+
+msgid "Weiß ich nicht"
+msgstr "I don't know"
+
+msgid "Erstattung"
+msgstr "Reimbursement"
+
+msgid "Ich will das Geld nicht zurück und spende es dem Verein"
+msgstr "I don't want the money back and donate it to the club"
+
+msgid "Das Mitglied verzichtet auf das Geld und spendet es dem Verein"
+msgstr "The member does without the money and donates it to the club"
+
+msgid "Das geht nur freiwillig und wenn der Verein das Geld wirklich zahlen könnte."
+msgstr "This only works of your own free will and if the club could really pay the money."
+
+msgid "Diese IBAN stimmt nicht. Bitte prüfe sie."
+msgstr "This IBAN is not right. Please check it."
+
+msgid "Leer lassen, um %(iban)s zu behalten."
+msgstr "Leave empty to keep %(iban)s."
+
+msgid "Sie wird verschlüsselt gespeichert, nur der Kassier sieht sie."
+msgstr "It is stored encrypted, only the treasurer sees it."
+
+msgid "Bankverbindungen lassen sich hier nicht speichern. Gib deine IBAN dem Kassier."
+msgstr "Bank details cannot be stored here. Give your IBAN to the treasurer."
+
+msgid "Bankverbindungen lassen sich nicht speichern, solange der Betreiber keinen Schlüssel (DATA_ENCRYPTION_KEY) eingerichtet hat."
+msgstr "Bank details cannot be stored until the operator has set up a key (DATA_ENCRYPTION_KEY)."
+
+msgid "ohne IBAN"
+msgstr "without IBAN"
+
+msgid "beantwortet"
+msgstr "answered"
+
+msgid "Keine Auslagen gefunden."
+msgstr "No expenses found."
+
+msgid "Nichts zu zahlen."
+msgstr "Nothing to pay."
+
+msgid "Noch keine Auslagen."
+msgstr "No expenses yet."
+
+msgid "Probiere einen anderen Suchbegriff."
+msgstr "Try another search term."
+
+msgid "Hier steht, was freigegeben ist und noch überwiesen werden muss."
+msgstr "What is approved and still has to be transferred is shown here."
+
+msgid "Mitglieder reichen ihre Belege unter „Meine Auslagen“ ein."
+msgstr "Members hand in their receipts under \"My expenses\"."
+
+msgid "Die Datei (SEPA, pain.001) lädst du im Onlinebanking hoch, dort gibst du sie frei. Tutti überweist nichts selbst."
+msgstr "Upload the file (SEPA, pain.001) in your online banking and release it there. Tutti itself transfers nothing."
+
+msgid "Keine Auslage ausgewählt. Hake sie in der Liste an."
+msgstr "No expense selected. Tick them in the list."
+
+msgid "Eine Auslage, zusammen {sum}"
+msgstr "One expense, {sum} in total"
+
+msgid "{count} Auslagen, zusammen {sum}"
+msgstr "{count} expenses, {sum} in total"
+
+msgid "Von Bankkonto"
+msgstr "From bank account"
+
+msgid "Ausführen am"
+msgstr "Carry out on"
+
+msgid "Erstellen"
+msgstr "Create"
+
+msgid "Nur nötig, wenn du keine Kontoauszüge einliest. Jede Auslage bekommt eine Buchung als Entwurf."
+msgstr "Only needed if you import no bank statements. Every expense gets a booking as a draft."
+
+msgid "Abgebucht am"
+msgstr "Debited on"
+
+msgid "Zahlungsdatei verwerfen"
+msgstr "Give up payment file"
+
+msgid "Die Auslagen warten danach wieder auf ihre Zahlung. Hast du die Datei schon freigegeben, würden sie doppelt überwiesen."
+msgstr "The expenses wait for their payment again afterwards. If you have released the file already, the money would be sent twice."
+
+msgid "Gib die Datei danach nicht mehr frei."
+msgstr "Do not release the file afterwards."
+
+msgid "Was Mitglieder für den Verein bezahlt haben und zurückbekommen."
+msgstr "What members have paid for the club and get back."
+
+msgid "Diese Auslagen brauchen wegen ihrer Höhe noch deine Freigabe."
+msgstr "Because of their amount these expenses still need your approval."
+
+msgid "Zahlungsdatei erstellen"
+msgstr "Create payment file"
+
+msgid "Offen (%(count)s)"
+msgstr "Open (%(count)s)"
+
+msgid "Zu zahlen (%(count)s)"
+msgstr "To pay (%(count)s)"
+
+msgid "Suche nach Mitglied, Zweck oder Nummer"
+msgstr "Search by member, purpose or number"
+
+msgid "Zahlungsdateien"
+msgstr "Payment files"
+
+msgid "Lade die Datei im Onlinebanking hoch und gib sie dort frei. Liest du später den Kontoauszug ein, werden die Auslagen von selbst als erstattet gebucht."
+msgstr "Upload the file in your online banking and release it there. When you import the bank statement later, the expenses are booked as reimbursed by themselves."
+
+msgid "Zahlung vom %(day)s"
+msgstr "Payment of %(day)s"
+
+msgid "%(num)s Auslage"
+msgid_plural "%(num)s Auslagen"
+msgstr[0] "%(num)s expense"
+msgstr[1] "%(num)s expenses"
+
+msgid "%(num)s davon ist schon erstattet."
+msgid_plural "%(num)s davon sind schon erstattet."
+msgstr[0] "%(num)s of them is reimbursed already."
+msgstr[1] "%(num)s of them are reimbursed already."
+
+msgid "%(name)s als bezahlt eintragen"
+msgstr "Enter %(name)s as paid"
+
+msgid "Bezahlt"
+msgstr "Paid"
+
+msgid "%(name)s verwerfen"
+msgstr "Give up %(name)s"
+
+msgid "Für eine Zahlungsdatei braucht mindestens ein Bankkonto eine IBAN. Überweist du von Hand, trägst du das bei der Auslage ein."
+msgstr "A payment file needs at least one bank account with an IBAN. If you transfer the money by hand, enter that at the expense."
+
+msgid "%(name)s überweisen"
+msgstr "Transfer %(name)s"
+
+msgid "Antworten"
+msgstr "Answer"
+
+msgid "Der Kassier fragt: %(question)s"
+msgstr "The treasurer asks: %(question)s"
+
+msgid "Der Kassier hat deine Auslage und prüft sie."
+msgstr "The treasurer has your expense and is checking it."
+
+msgid "Der Kassier hat zugestimmt. Wegen der Höhe gibt sie noch eine zweite Person frei."
+msgstr "The treasurer has agreed. Because of the amount a second person approves it too."
+
+msgid "Deine Auslage ist freigegeben. Das Geld wird bald überwiesen."
+msgstr "Your expense is approved. The money will be transferred soon."
+
+msgid "Die Überweisung ist vorbereitet. Das Geld sollte in den nächsten Tagen ankommen."
+msgstr "The transfer is prepared. The money should arrive in the next few days."
+
+msgid "Das Geld wurde überwiesen."
+msgstr "The money has been transferred."
+
+msgid "Danke! Du hast auf das Geld verzichtet und es dem Verein gespendet."
+msgstr "Thank you! You did without the money and donated it to the club."
+
+msgid "Überwiesen am"
+msgstr "Transferred on"
+
+msgid "gespendet"
+msgstr "donated"
+
+msgid "nein, als Spende"
+msgstr "no, as a donation"
+
+msgid "nicht angegeben"
+msgstr "not given"
+
+msgid "Auslage löschen"
+msgstr "Delete expense"
+
+msgid "„%(name)s“ wirklich löschen? Auch der Beleg ist danach weg."
+msgstr "Really delete \"%(name)s\"? The receipt is gone afterwards too."
+
+msgid "Du hast etwas für den Verein bezahlt? Reiche den Beleg ein und bekomme das Geld zurück."
+msgstr "Did you pay for something for the club? Hand in the receipt and get the money back."
+
+msgid "Am Handy geht es am schnellsten: Beleg fotografieren, Betrag eintragen, fertig."
+msgstr "It is fastest on the phone: take a photo of the receipt, enter the amount, done."
+
+msgid "Gemerkte Bankverbindung"
+msgstr "Remembered bank details"
+
+msgid "Beim nächsten Einreichen schlagen wir sie wieder vor: %(iban)s, %(name)s."
+msgstr "We suggest them again the next time you hand something in: %(iban)s, %(name)s."
+
+msgid "Vergessen"
+msgstr "Forget"
+
+msgid "Bankverbindung vergessen"
+msgstr "Forget bank details"
+
+msgid "Die gemerkte Bankverbindung wirklich löschen? Schon eingereichte Auslagen behalten ihre."
+msgstr "Really delete the remembered bank details? Expenses handed in already keep theirs."
+
+msgid "Auslage öffnen"
+msgstr "Open expense"
+
+msgid "Käufe, Reparaturen, abgerechnete Festkassen und freigegebene Auslagen warten hier darauf, dass du sie buchst."
+msgstr "Purchases, repairs, closed cash registers and approved expenses wait here for you to book them."
+
+msgid "Zweite Freigabe für Auslagen ab (Euro)"
+msgstr "Second approval for expenses from (euros)"
+
+msgid "Leer: Eine Freigabe reicht. Sonst gibt ab diesem Betrag noch jemand mit dem Recht „Auslagen als zweite Person freigeben“ frei."
+msgstr "Empty: one approval is enough. Otherwise somebody with the permission \"Approve expenses as the second person\" also approves from this amount on."
+
+msgid "Vom Kassier zugeordnet"
+msgstr "Set by the treasurer"
+
+msgid "Betrag für die zweite Freigabe geändert"
+msgstr "Amount for the second approval changed"
+
+msgid "Zu %(claims)s fehlt die IBAN. Nimm sie aus der Zahlung und überweise von Hand."
+msgstr "The IBAN of %(claims)s is missing. Take it out of the payment and transfer the money by hand."
+
+msgid "Der Betrag für die zweite Freigabe"
+msgstr "The amount for the second approval"
+
+msgid "Zweite Freigabe ab"
+msgstr "Second approval from"
+
+msgid "nie"
+msgstr "never"
+
+#: modules/buchhaltung/expenses.py:709
+msgid "Diese Kennung gehört schon zu einer anderen Auslage."
+msgstr "This id already belongs to another expense claim."
+
+msgid "Das Stornieren einer Buchung"
+msgstr "Reversing a booking"
+
+msgid "Der Entwurf hat sich inzwischen geändert. Bitte sieh ihn dir noch einmal an."
+msgstr "The draft was changed in the meantime. Please look at it again."
+
+msgid "Du hast schon %(count)s Entwürfe. Reiche einen ein oder lösche einen."
+msgstr "You already have %(count)s drafts. Hand one in or delete one."
+
+msgid "Zum Einreichen fehlt noch der Beleg. Lade ihn hoch, der Entwurf bleibt solange."
+msgstr "The receipt is still missing. Upload it to hand the expense in, the draft stays until then."
+
+msgid "Bitte gib den Betrag ein."
+msgstr "Please enter the amount."
+
+msgid "Bitte gib das Datum des Belegs ein."
+msgstr "Please enter the date of the receipt."
+
+msgid "Entwurf gespeichert. Nur du siehst ihn, bis du ihn einreichst."
+msgstr "Draft saved. Only you can see it until you hand it in."
+
+msgid "Als Entwurf speichern"
+msgstr "Save as draft"
+
+msgid "Ein Entwurf darf unvollständig sein, auch der Beleg kann später dazukommen. Eine neu eingegebene IBAN speichern wir erst beim Einreichen."
+msgstr "A draft may be incomplete, the receipt can be added later too. A newly entered IBAN is only saved when you hand the expense in."
+
+msgid "Den Entwurf und seinen Beleg wirklich löschen?"
+msgstr "Really delete the draft and its receipt?"
+
+msgid "Den Entwurf wirklich löschen?"
+msgstr "Really delete the draft?"
+
+msgid "Entwurf einer Auslage"
+msgstr "Draft of an expense"
+
+msgid "Noch nicht eingereicht, nur du siehst den Entwurf. Ohne Änderung löscht Tutti ihn nach einem Jahr."
+msgstr "Not handed in yet, only you can see the draft. Without changes Tutti deletes it after a year."
+
+msgid "Der Beleg fehlt noch. Ohne ihn lässt sich die Auslage nicht einreichen."
+msgstr "The receipt is still missing. The expense cannot be handed in without it."
+
+msgid "Noch nicht eingereicht, nur du siehst sie."
+msgstr "Not handed in yet, only you can see them."
+
+msgid "Ohne Zweck"
+msgstr "No purpose"
+
+msgid "Beleg fehlt"
+msgstr "Receipt missing"
+
+msgid "Bereit zum Einreichen"
+msgstr "Ready to hand in"
+
+msgid "Das Buchen ohne Entwurf"
+msgstr "Booking without a draft"
+
+msgid "Das Eintragen von Bankdaten"
+msgstr "Entering bank data"
+
+msgid "Diese Buchung reicht nicht: Frei sind %(rest)s, die Auslage beträgt %(amount)s."
+msgstr "This entry is not enough: %(rest)s are free, the expense claim is %(amount)s."
+
+msgid "Diese Buchung hat Auslagen über %(amount)s erstattet. Sie muss eine Ausgabe mindestens in dieser Höhe bleiben."
+msgstr "This entry has reimbursed expense claims of %(amount)s. It must stay an expense of at least that amount."
+
+msgid "Zu %(name)s gibt es kein Benutzerkonto, deshalb entsteht aus dem Verzicht keine Spende. Lehne die Auslage ab und trage die Spende von Hand ein."
+msgstr "There is no user account for %(name)s, so no donation comes of doing without the money. Reject the expense and enter the donation by hand."

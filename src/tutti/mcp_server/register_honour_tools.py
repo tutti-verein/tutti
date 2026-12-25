@@ -17,20 +17,28 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 
 import uuid
 from datetime import date
+from functools import partial
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import BaseModel, Field
 
-from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan, refuse
+from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, plan
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.register_common import PEOPLE, find_person_id
 from tutti.mcp_server.shift_tools import Require
-from tutti.modules.mitglieder.honours_api import HonourIn, HonourPatch, PersonHonourPatch
+from tutti.modules.mitglieder.honours import DEFAULT_HONOURS, missing_default_honours
+from tutti.modules.mitglieder.honours_api import (
+    YEAR_RULE,
+    CeremonyYear,
+    HonourIn,
+    HonourPatch,
+    PersonHonourPatch,
+)
 
 BASE = "/register"
 CATALOGUE = f"{BASE}/honour-catalog"
-PEOPLE = f"{BASE}/people"
 DUE = f"{BASE}/honours"
 HonourArg = Annotated[
     str, Field(description="UUID of the honour, or its name as list_register_honours shows it")
@@ -83,29 +91,7 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         """
         return await call(ctx, group, "GET", CATALOGUE)
 
-    async def person_id(ctx: Context, group: str | None, wanted: str) -> str:
-        """Finds a person by UUID, member number or name through the people list.
-
-        :param ctx: Context of the tool call.
-        :param group: Slug or ``None``.
-        :param wanted: UUID, exact member number or exact name.
-        :return: The id of the person.
-        :raises ToolError: 404 for nobody, 409 for several.
-        """
-        text = wanted.strip()
-        if is_uuid(text):
-            return str(uuid.UUID(text))
-        page = await call(ctx, group, "GET", PEOPLE, {"q": text, "per_page": 10})
-        found = [
-            r
-            for r in page["people"]
-            if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
-        ]
-        if not found:
-            raise not_found(f"Die Person „{wanted}“")
-        if len(found) > 1:
-            raise refuse(409, f"„{wanted}“ passt auf mehrere Personen, gib die UUID an.")
-        return found[0]["id"]
+    person_id = partial(find_person_id, call)
 
     async def entry_of(
         ctx: Context, group: str | None, person: str, honour: str
@@ -164,7 +150,7 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         function_years (years in a function, function_value_id optional) or none (no rule, never
         falls due); years is required with a rule. 409 for a name that exists. With dry_run=true
         (default) it only shows what would be created."""
-        body = data.model_dump(mode="json")
+        body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             same = [
                 h["name"] for h in await catalogue(ctx, group) if fold(h["name"]) == fold(data.name)
@@ -179,10 +165,17 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         """Add the usual steps to the catalogue (needs mitglieder.einrichten): the association
         pin in bronze (10 active years), silver (20), gold (30), gold with diamond (40) and platin
         (50) and the club pin for 25 and 40 years of membership. Names that exist are skipped. With
-        dry_run=true (default) it only names what would be created."""
+        dry_run=true (default) it only names what would be created and the steps that are already
+        there."""
         if dry_run:
-            existing = {fold(h["name"]) for h in await catalogue(ctx, group)}
-            return plan(already_there=sorted(existing), note="Missing default steps would be added")
+            missing = missing_default_honours([h["name"] for h in await catalogue(ctx, group)])
+            return plan(
+                would_create=[
+                    {"name": name, "issuer": issuer, "basis": basis, "years": years}
+                    for name, issuer, basis, years in missing
+                ],
+                already_there=[step[0] for step in DEFAULT_HONOURS if step not in missing],
+            )
         created = await call(ctx, group, "POST", f"{CATALOGUE}/defaults")
         return done(created=created)
 
@@ -198,7 +191,7 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         mitglieder.einrichten). Fields left out stay; people who hold it keep it. With dry_run=true
         (default) it only names the honour and the change."""
         found = pick_honour(await catalogue(ctx, group), honour)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(honour={k: found[k] for k in ("id", "name")}, would_change=body)
         return done(honour=await call(ctx, group, "PATCH", f"{CATALOGUE}/{found['id']}", body=body))
@@ -261,7 +254,8 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
             str, Field(pattern="^(planned|awarded)$", description="planned or awarded")
         ],
         year: Annotated[
-            int | None, Field(description="Year of the ceremony, required if planned")
+            CeremonyYear | None,
+            Field(description=f"Year of the ceremony, required if planned. {YEAR_RULE}"),
         ] = None,
         awarded_on: Annotated[
             date | None,
@@ -302,7 +296,7 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         (needs mitglieder.bearbeiten). Fields left out stay. With dry_run=true (default) it only
         shows the entry and the change."""
         pid, entry = await entry_of(ctx, group, person, honour)
-        body = data.model_dump(mode="json", exclude_unset=True)
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(person_id=pid, entry=entry, would_change=body)
         return done(
@@ -353,8 +347,10 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         31 December of the year; a person reaches an honour when the years its rule counts are
         full calendar years (joining on 1 January 2017 makes 10 years at the end of 2026).
         Honours already awarded or planned are not listed again, a lower step is left out when a
-        higher one of the same series was awarded, people who died are never due. Also
-        lists the honours planned for that year. The order list as CSV is a download and not
+        higher one of the same series was awarded, people who died are never due. With
+        incomplete=true the years are a minimum because a period has no known start; whoever
+        reaches the years only with such a period is missing. Also lists the honours planned for
+        that year. The order list as CSV is a download and not
         available through the assistant."""
         params = {"year": year} if year else None
         return await call(ctx, group, "GET", f"{DUE}/due", params)
@@ -418,8 +414,9 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Remove planned honours again (needs mitglieder.bearbeiten); awarded ones stay (409).
-        With dry_run=true (default) it only shows the entries that would be removed."""
+        """Remove planned honours again (needs mitglieder.bearbeiten). Awarded ones stay: a
+        pair that is not planned for the year is refused (404) and nothing changes. With
+        dry_run=true (default) it only shows the entries that would be removed."""
         pairs = await pairs_of(ctx, group, selection)
         due = await call(ctx, group, "GET", f"{DUE}/due", {"year": year})
         by_pair = {(p["person_id"], p["honour_id"]): p for p in due["planned"]}

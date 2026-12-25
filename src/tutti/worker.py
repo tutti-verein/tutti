@@ -9,8 +9,8 @@ or the same bucket (S3) as the web instances.
 
 ``IMPORT_WORKER_THREADS`` jobs run at once per process. On SIGTERM the worker takes no new job
 and lets the running ones finish for up to ``IMPORT_STOP_TIMEOUT_SECONDS`` (#371). The worker
-touches a heartbeat file after every round; ``python -m tutti.worker --check`` tells a container
-health check whether the loop is still alive.
+touches a heartbeat file as long as each of its threads gives a sign of life (#1096);
+``python -m tutti.worker --check`` tells a container health check whether that is still so.
 """
 
 import argparse
@@ -24,19 +24,21 @@ from pathlib import Path
 
 from sqlalchemy.orm import sessionmaker
 
+from tutti.background import stop_workers
 from tutti.config import Settings, get_settings
-from tutti.db import make_engine
+from tutti.db import SETTINGS, make_engine
 
 logger = logging.getLogger(__name__)
 
-# Written after every round of the loop; the health check compares its age
+# Written while every thread is alive; the health check compares its age
 HEARTBEAT_FILE = Path(tempfile.gettempdir()) / "tutti-worker.alive"
-# A round lasts the poll interval or one job; a job reports progress far more often than this
-HEARTBEAT_MAX_AGE_SECONDS = 600
+HEARTBEAT_INTERVAL_SECONDS = 15
+# How long a single thread may be silent is up to the worker (``max_silence_seconds``)
+HEARTBEAT_MAX_AGE_SECONDS = 180
 
 
 def touch_heartbeat() -> None:
-    """Marks the worker loop as alive for the health check."""
+    """Marks the process as alive for the health check."""
     try:
         HEARTBEAT_FILE.touch()
     except OSError:
@@ -44,7 +46,7 @@ def touch_heartbeat() -> None:
 
 
 def heartbeat_is_fresh(now: float | None = None) -> bool:
-    """Tells whether the worker loop ran recently.
+    """Tells whether all threads of the worker were alive recently.
 
     :param now: Current time, for tests.
     :return: True when the heartbeat file is younger than ``HEARTBEAT_MAX_AGE_SECONDS``.
@@ -64,28 +66,23 @@ def run(settings: Settings, stop: threading.Event) -> None:
     """
     # Registers models, modules and their mapper events (quotas, sync), as in the web process
     import tutti.main  # noqa: F401
-    from tutti.modules.ausschuss.reminders import ReminderWorker
-    from tutti.modules.importer.service import ImportWorker, stop_workers
-    from tutti.modules.mitglieder.sync_worker import RegisterSyncWorker
-    from tutti.modules.noten.folder.jobs import ExportWorker
+    from tutti.modules import module_workers
 
     engine = make_engine(settings.database_url)
-    factory = sessionmaker(engine, expire_on_commit=False)
-    workers: list[ImportWorker | ExportWorker | ReminderWorker | RegisterSyncWorker] = [
-        ImportWorker(factory, settings, on_round=touch_heartbeat)
-        for _ in range(max(settings.import_worker_threads, 1))
-    ]
-    # Large folder downloads (#408); one thread, they are rare and mostly wait on the disk
-    workers.append(ExportWorker(factory, settings, on_round=touch_heartbeat))
-    # Reminder mail before committee meetings (#842), one round every few minutes
-    workers.append(ReminderWorker(factory, settings))
-    # Memberships follow the card index by the calendar (#713), one round per hour
-    workers.append(RegisterSyncWorker(factory, settings))
+    factory = sessionmaker(engine, expire_on_commit=False, info={SETTINGS: settings})
+    workers = module_workers(factory, settings)
     for worker in workers:
         worker.start()
     logger.info("Import worker started with %s thread(s)", len(workers))
-    touch_heartbeat()
-    stop.wait()
+    while True:
+        stuck = [worker.name for worker in workers if not worker.healthy]
+        if stuck:
+            # No sign of life from here on, so the health check fails and the process is restarted
+            logger.error("Worker thread(s) without a sign of life: %s", ", ".join(stuck))
+        else:
+            touch_heartbeat()
+        if stop.wait(HEARTBEAT_INTERVAL_SECONDS):
+            break
     # No new jobs from here on, the running ones get IMPORT_STOP_TIMEOUT_SECONDS to finish
     logger.info("Import worker stopping, waiting for jobs in progress")
     stop_workers(workers, settings.import_stop_timeout_seconds)

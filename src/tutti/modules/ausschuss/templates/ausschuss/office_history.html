@@ -2,8 +2,9 @@
 {# Chronicle of the offices (#753, office_history_page in election_routes.py): who held which office when, by office. Receives
    ``groups`` (office_views.ChronicleGroup with the entries of the filter), ``offices`` and ``people`` (membership id, name) for the
    filter, ``office_filter`` and ``person_filter`` (ids or none), ``total`` (entries without a filter), ``kind_labels``,
-   ``interim_kinds``, ``is_current`` and ``base``. Everyday page of the module menu, readable with ``ausschuss.lesen``. #}
+   ``interim_kinds``, ``in_office`` (seats held today) and ``base``. Everyday page of the module menu, readable with ``ausschuss.lesen``. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Ämterchronik") %}
 {% block content %}
 <div class="nw-page-head">
   <div>
@@ -46,11 +47,11 @@
     <li class="nw-row">
       <div class="nw-grow">
         <strong>{{ entry.person or "–" }}</strong>
-        {% if is_current(seat) %}<span class="nw-badge nw-badge-ok">{{ _("im Amt") }}</span>{% endif %}
+        {% if seat.id in in_office %}<span class="nw-badge nw-badge-ok">{{ _("im Amt") }}</span>{% endif %}
         {% if seat.kind in interim_kinds %}<span class="nw-badge nw-badge-accent">{{ kind_labels[seat.kind] }}</span>{% endif %}
         <small class="d-block nw-muted">
           {{ entry.starts_on|date_de if entry.starts_on else "…" }} – {{ entry.ends_on|date_de if entry.ends_on else _("heute") }}
-          {% if seat.elected_until and is_current(seat) %} · {{ _("gewählt bis %(day)s", day=seat.elected_until|date_de) }}{% endif %}
+          {% if seat.elected_until and seat.id in in_office %} · {{ _("gewählt bis %(day)s", day=seat.elected_until|date_de) }}{% endif %}
         </small>
       </div>
     </li>

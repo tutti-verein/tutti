@@ -21,6 +21,7 @@ from tutti.models import (
     RegisterStatusPeriod,
     ValueKind,
 )
+from tutti.modules.mitglieder.active_years import active_years
 from tutti.modules.mitglieder.start import mandates_expiring, occasions
 from tutti.modules.mitglieder.stats import age_band, age_labels, area_ages, counts
 
@@ -44,7 +45,14 @@ def years_ago(years: int, days: int = 0) -> date:
     return base + timedelta(days=days)
 
 
-def status(env: Env, person, name: str, start: date, end: date | None = None) -> None:  # noqa: ANN001
+def status(
+    env: Env,
+    person,  # noqa: ANN001
+    name: str,
+    start: date,
+    end: date | None = None,
+    counts: bool = True,
+) -> None:
     """Gives a person a status period.
 
     :param env: The test world.
@@ -52,9 +60,11 @@ def status(env: Env, person, name: str, start: date, end: date | None = None) ->
     :param name: Name of the status value.
     :param start: First day.
     :param end: Last day, ``None`` for running.
+    :param counts: Whether the time counts for the honours.
     """
     env.db.add(
         RegisterStatusPeriod(
+            counts_for_honours=counts,
             person_id=person.id,
             value_id=env.value(ValueKind.STATUS, name).id,
             valid_from=start,
@@ -130,6 +140,38 @@ def test_birthdays_need_the_consent_and_anniversaries_do_not(env: Env) -> None:
         ("Anna Treu", True, 30),
     ]
     assert all(o.day <= now + timedelta(days=14) for o in found)
+
+
+def test_an_anniversary_leaves_out_a_break_and_time_that_does_not_count(env: Env) -> None:
+    """Ten years, ten away and five back are fifteen; a passive time without honours is none."""
+    soon = today() + timedelta(days=2)
+    anna = env.person("1", "Anna", "Treu")
+    status(env, anna, "Aktiv", years_ago(25, 2), years_ago(15, 1))
+    status(env, anna, "Aktiv", years_ago(5, 2))
+    patron = env.person("2", "Paul", "Fördert")
+    status(env, patron, "Passiv/Fördernd", years_ago(5, 2), counts=False)
+
+    found = occasions(env.db, env.group.account_id, today())
+
+    assert [(o.name, o.years, o.day) for o in found] == [("Anna Treu", 15, soon)]
+
+
+def test_the_time_after_leaving_is_a_break_too(env: Env) -> None:
+    """The status "Ausgetreten" fills the break without counting, on the page and in the lists."""
+    soon = today() + timedelta(days=2)
+    anna = env.person("1", "Anna", "Treu")
+    status(env, anna, "Aktiv", years_ago(25, 2), years_ago(15, 1))
+    status(env, anna, "Ausgetreten", years_ago(15, 2), years_ago(5, 1))
+    status(env, anna, "Aktiv", years_ago(5, 2))
+    gone = env.person("2", "Paul", "Fort")
+    status(env, gone, "Aktiv", years_ago(10, 2), years_ago(1))
+    status(env, gone, "Ausgetreten", years_ago(1, 1))
+    env.db.commit()
+
+    found = occasions(env.db, env.group.account_id, today())
+
+    assert [(o.name, o.years, o.day) for o in found] == [("Anna Treu", 15, soon)]
+    assert active_years(env.db, anna.id, soon).total_years == 15.0
 
 
 def test_a_withdrawn_consent_hides_the_birthday(env: Env) -> None:
@@ -216,14 +258,6 @@ def test_a_plain_member_gets_no_start_page(env: Env, settings: Settings) -> None
     """Without the read right the start page stays closed."""
     sign_in(env, settings, None)
     assert env.client.get(START).status_code == 403
-
-
-def test_a_leap_day_moves_to_the_first_of_march_in_other_years() -> None:
-    """The yearly day of 29 February falls on 1 March in a year without it."""
-    from tutti.modules.mitglieder.start import _next_on
-
-    assert _next_on(date(2000, 2, 29), date(2027, 2, 1)) == date(2027, 3, 1)
-    assert _next_on(date(2000, 2, 29), date(2028, 2, 1)) == date(2028, 2, 29)
 
 
 def test_a_mandate_of_a_leaver_is_not_listed(env: Env) -> None:

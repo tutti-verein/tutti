@@ -310,7 +310,7 @@ def test_update_and_played_is_frozen(
             client,
             idp,
             "update_setlist",
-            {**GROUP, "setlist": "Neu", "status": "planned", "dry_run": False},
+            {**GROUP, "setlist": "Neu", "status": "planned", "location": "Saal", "dry_run": False},
         )
     assert plan["changes"]["name"] == {"from": "Konzert", "to": "Neu"}
     assert renamed["setlist"]["location"] == "Halle" and titles(renamed["setlist"]["entries"]) == [
@@ -319,6 +319,7 @@ def test_update_and_played_is_frozen(
     assert "frozen_after" in play_plan and played["setlist"]["status"] == "played"
     assert "409" in error_text(frozen_rename) and "409" in error_text(frozen_add)
     assert reopened["setlist"]["status"] == "planned"
+    assert reopened["setlist"]["location"] == "Saal"
 
 
 def test_type_by_name_and_unknown(

@@ -4,7 +4,8 @@
 import re
 from pathlib import Path
 
-from tutti.theme import NEUTRAL_DARK, contrast
+from tutti.palette import ACCENTS
+from tutti.theme import NEUTRAL_DARK, NEUTRAL_LIGHT, accent_tokens, contrast
 
 LAYOUT_CSS = Path(__file__).parent.parent / "src/tutti/static/css/layout.css"
 
@@ -87,22 +88,90 @@ DARK_SURFACES = [
 ]
 
 
-def test_outline_buttons_read_with_wcag_aa_contrast_in_dark_mode() -> None:
-    """Bootstrap keeps its light-mode button text in dark mode, 3.9:1 and below AA (#80).
+LIGHT_SURFACES = [
+    NEUTRAL_LIGHT["bg"],
+    NEUTRAL_LIGHT["bg-2"],
+    NEUTRAL_LIGHT["surface"],
+    NEUTRAL_LIGHT["bg-3"],
+]
 
-    ``layout.css`` takes the muted text color and the danger emphasis color of dark mode instead,
-    and both reach 4.5:1 on every dark surface.
+
+def color_token(name: str, mode: str) -> str:
+    """Return the colour a token of ``layout.css`` has in one mode.
+
+    :param name: Name of the custom property, e.g. ``--nw-danger-text``.
+    :param mode: ``light`` or ``dark``.
+    :return: The colour as ``#rrggbb``; a Bootstrap emphasis colour is looked up in Bootstrap.
+    """
+    selector = r":root, \[data-bs-theme=light\]" if mode == "light" else r"\n\[data-bs-theme=dark\]"
+    value = re.search(selector + r" \{[^}]*" + name + r": ([^;]+);", LAYOUT_CSS.read_text())
+    assert value is not None, f"{name} is not set for {mode}"
+    if value[1].startswith("var(--bs-"):
+        # Bootstrap defines the emphasis colours twice, the light one first and the dark one second
+        found = re.findall(value[1][4:-1] + r":(#[0-9a-f]{6})", BOOTSTRAP_CSS.read_text())
+        return found[0 if mode == "light" else 1]
+    return value[1]
+
+
+def test_outline_buttons_and_code_read_with_wcag_aa_contrast_in_both_modes() -> None:
+    """Bootstrap's own colours are below 4.5:1, dark on every page (#80), light in boxes (#1103).
+
+    ``layout.css`` points the buttons at tokens instead, and each token reaches 4.5:1 on every
+    surface of its mode; the accent does so for every accent an app can choose.
     """
     css = LAYOUT_CSS.read_text()
-    secondary = "[data-bs-theme=dark] .btn-outline-secondary {\n  --bs-btn-color: "
-    danger = "[data-bs-theme=dark] .btn-outline-danger {\n  --bs-btn-color: "
-    assert secondary + "var(--nw-text-muted);" in css
-    assert danger + "var(--bs-danger-text-emphasis);" in css
-    # Bootstrap defines the emphasis color twice, the light one first and the dark one second
-    dark_danger = BOOTSTRAP_CSS.read_text().split("danger-text-emphasis:")[2][:7]
-    for surface in DARK_SURFACES:
-        assert contrast(NEUTRAL_DARK["text-muted"], surface) >= 4.5
-        assert contrast(dark_danger, surface) >= 4.5
+    tokens = {
+        "primary": "--nw-accent-text",
+        "secondary": "--nw-text-muted",
+        "success": "--nw-success-text",
+        "danger": "--nw-danger-text",
+    }
+    for button, token in tokens.items():
+        assert f"\n.btn-outline-{button} {{\n  --bs-btn-color: var({token});" in css
+
+    for mode, surfaces in (("light", LIGHT_SURFACES), ("dark", DARK_SURFACES)):
+        neutral = NEUTRAL_LIGHT if mode == "light" else NEUTRAL_DARK
+        colors = {
+            name: color_token(name, mode)
+            for name in ("--nw-success-text", "--nw-danger-text", "--bs-code-color")
+        }
+        colors["--nw-text-muted"] = neutral["text-muted"]
+        for accent in ACCENTS:
+            colors[accent.key] = getattr(accent_tokens(accent), f"text_{mode}")
+        weak = {
+            (name, surface): round(contrast(color, surface), 2)
+            for name, color in colors.items()
+            for surface in surfaces
+            if contrast(color, surface) < 4.5
+        }
+        assert weak == {}, mode
+
+
+def test_the_message_at_a_field_has_the_colour_of_danger_text() -> None:
+    """Bootstrap's own red has 4.05:1 on a card in light mode (#1264)."""
+    css = LAYOUT_CSS.read_text()
+    assert css.count("--bs-form-invalid-color: var(--nw-danger-text);") == 2
+    assert "color:var(--bs-form-invalid-color)" in BOOTSTRAP_CSS.read_text()
+
+
+def test_labels_of_a_fixed_role_are_not_faded() -> None:
+    """Bootstrap halves the opacity of the label of a disabled box, which is too pale to read."""
+    css = LAYOUT_CSS.read_text()
+    rule = ".nw-permissions .form-check-input:disabled ~ .form-check-label { opacity: 1; }"
+    assert rule in css
+
+
+def test_status_buttons_of_a_row_keep_their_distance_to_the_text() -> None:
+    """``.nw-row form`` sets no margin; the rule of the buttons must weigh more (#1103)."""
+    css = LAYOUT_CSS.read_text()
+    assert ".nw-row form { margin: 0; }" in css
+    assert ".nw-row .nw-status-buttons { margin-top: 8px; }" in css
+
+
+def test_button_of_a_counted_entry_keeps_the_padding_of_a_button() -> None:
+    """It has a tone of its own in the box (#901), the text must not touch its edge (#1103)."""
+    rule = re.search(r"\n\.nw-count-more \{([^}]*)\}", LAYOUT_CSS.read_text())
+    assert rule is not None and "padding" not in rule[1]
 
 
 def test_buttons_are_as_tall_as_form_fields() -> None:

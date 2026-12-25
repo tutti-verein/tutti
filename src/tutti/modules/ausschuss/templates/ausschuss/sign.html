@@ -7,6 +7,7 @@
    group can allow a plain confirmation. The form carries the checksum of the snapshot shown, so a signature never covers
    a text the person did not see. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Protokoll unterzeichnen") ~ ": " ~ meeting.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_meeting_badge.html" import badge %}
 {% from "ausschuss/_signing.html" import snapshot_read %}

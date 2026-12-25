@@ -101,6 +101,9 @@ msgstr "The remark is too long."
 msgid "Wer zahlt, muss eine andere Person sein."
 msgstr "The payer must be another person."
 
+msgid "Die Daten der Person, die zahlen soll, sind gelöscht."
+msgstr "The data of the person who is to pay were erased."
+
 msgid "Beitragsart und Beginn sind nötig."
 msgstr "Fee kind and start are required."
 
@@ -146,8 +149,8 @@ msgstr "Payment method"
 msgid "IBAN"
 msgstr "IBAN"
 
-msgid "Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen."
-msgstr "The stored IBAN is never shown. Leave empty to keep it, or enter a new one to replace it."
+msgid "Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen. Zu einem anderen Konto gehört ein neues Mandat: Trag dann auch Referenz oder Unterschrift neu ein."
+msgstr "The stored IBAN is never shown. Leave empty to keep it, or enter a new one to replace it. Another account needs a new mandate: then enter the reference or the signing day anew too."
 
 msgid "Gespeicherte IBAN entfernen"
 msgstr "Remove stored IBAN"
@@ -309,3 +312,6 @@ msgstr "The club's number for SEPA direct debits, issued by the Bundesbank. Leav
 
 msgid "ohne Rückgabetermin"
 msgstr "no return date"
+
+msgid "Das Löschen von Bankdaten"
+msgstr "Deleting bank data"

@@ -1,0 +1,65 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of members (#722), step 1: the lists of another program, several files at once, and a ZIP file of photos. Nothing of the lists is stored. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block admin_title %}{{ _("Mitglieder importieren") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitglieder importieren") }}</h1>
+    <p>{{ _("Übernimm die Mitglieder aus Commusic oder einem anderen Programm. Lade alle Listen auf einmal hoch, Tutti führt sie zu einer Person je Mitglied zusammen.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+{% if not may_import %}
+<p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Dir fehlt das Recht „Mitglieder anlegen und ändern“. Der Import braucht es, weil er Personen anlegt.") }}</p>
+{% else %}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card nw-section" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <h2 class="h5">{{ _("Listen") }}</h2>
+  <label class="form-label" for="files">{{ _("CSV- oder Excel-Dateien (.csv, .xlsx)") }}</label>
+  <input {{ field_attrs(errors, "files", help="files-help") }} type="file" id="files" name="files" accept=".xlsx,.csv,text/csv" multiple required>
+  {{ field_error(errors, "files") }}
+  <ul class="form-text" id="files-help">
+    <li>{{ _("Aus Commusic: die Listen der aktiven und fördernden Mitglieder, die Liste der Bereiche, die Funktionen und die Instrumente, jeweils als CSV.") }}</li>
+    <li>{{ _("Wer schon in der Kartei ist, wird erkannt und nicht doppelt angelegt. Dieselben Listen noch einmal ändern nichts.") }}</li>
+    <li>{{ _("Leere Zellen löschen nichts.") }}</li>
+    <li>{{ _("Höchstens %(files)s Dateien mit zusammen %(rows)s Zeilen.", files=MAX_FILES, rows=MAX_TOTAL_ROWS) }}</li>
+    <li>{{ _("Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Dateien werden nicht gespeichert.") }}</li>
+  </ul>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Listen prüfen") }}</button>
+  </div>
+</form>
+
+<form method="post" action="{{ base }}/photos" enctype="multipart/form-data" class="nw-card nw-section" id="photos" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <h2 class="h5">{{ _("Fotos") }}</h2>
+  <label class="form-label" for="file">{{ _("ZIP-Datei mit Fotos") }}</label>
+  <input {{ field_attrs(errors, "file", help="photos-help") }} type="file" id="file" name="file" accept=".zip,application/zip" required>
+  {{ field_error(errors, "file") }}
+  <ul class="form-text" id="photos-help">
+    <li>{{ _("Jedes Bild heißt wie die Mitgliedsnummer, zum Beispiel 12.jpg. Importiere deshalb zuerst die Listen.") }}</li>
+    <li>{{ _("Höchstens %(max)s Bilder (JPEG, PNG oder WebP). Tutti speichert sie verkleinert.", max=MAX_PHOTOS) }}</li>
+    <li>{{ _("Andere Mitglieder sehen ein Foto nur mit der Einwilligung der Person.") }}</li>
+  </ul>
+  <div class="nw-checks-inline mb-2">
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="replace" name="replace" value="true">
+      <label class="form-check-label" for="replace">{{ _("Vorhandene Fotos ersetzen") }}</label>
+    </div>
+  </div>
+  {% if problems %}
+  <h3 class="h6 fw-semibold">{{ _("Nicht übernommen") }}</h3>
+  <ul class="nw-list">
+    {% for name, reason in problems %}
+    <li><div class="nw-row"><span class="nw-grow"><strong>{{ name }}</strong><small>{{ reason }}</small></span></div></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="nw-actions mt-3">
+    <button class="btn btn-outline-secondary"><i class="bi bi-images" aria-hidden="true"></i> {{ _("Fotos übernehmen") }}</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,6 +1,7 @@
 {{- /*
 SPDX-License-Identifier: AGPL-3.0-or-later
-Optional Ingress for the host of baseUrl. TLS ends at the ingress controller.
+Optional Ingress for the host of baseUrl. TLS ends at the ingress controller. The MCP server gets
+its paths here unless it has a host of its own (mcp-ingress.yaml); the longer path wins over "/".
 */ -}}
 {{- if .Values.ingress.enabled }}
 {{- $host := required "ingress.host is required with ingress.enabled" .Values.ingress.host }}
@@ -28,6 +29,9 @@ spec:
     - host: {{ $host | quote }}
       http:
         paths:
+          {{- if and .Values.mcp.enabled .Values.mcp.ingress.enabled (not .Values.mcp.ingress.host) }}
+          {{- include "tutti.mcpIngressPaths" . | nindent 10 }}
+          {{- end }}
           - path: /
             pathType: Prefix
             backend:

@@ -22,6 +22,10 @@ that project. Confirming the change of the template needs ``organisation.vorlage
 of the feedback are personal routes: ``RequireFeedbackAccess`` lets through the read permission or
 the own tasks (``organisation.eigene``), the rules per project live in ``feedback.py``
 (``may_capture``, ``may_evaluate``).
+The cash registers of an event (#698) hold amounts, which plain members never see: setting them up,
+seeing all of them and opening a closed one again need ``organisation.kasse``. Whoever is
+responsible for a register or counted it records counts and expenses there and confirms it with the
+own tasks alone; the rule per register is ``cash.may_see``.
 The slips of the list to bring (#608) are printed with ``organisation.helfer`` like the pledges
 are kept; their templates in the setup need ``organisation.vorlagen``.
 """
@@ -52,6 +56,9 @@ HELPERS = "organisation.helfer"
 SHIFTS = "organisation.schichten"
 # Evaluating the feedback of all projects (#620); the lead of a project may do so in it anyway
 FEEDBACK = "organisation.feedback"
+# Setting up the cash registers of events and seeing all of them (#698); who is responsible for a
+# register or counted it sees that one with the own tasks
+CASH = "organisation.kasse"
 
 OrganisationWriteAccess = Annotated[GroupContext, Depends(RequirePermission(WRITE))]
 ApiOrganisationWriteAccess = Annotated[GroupContext, Depends(RequireApiPermission(WRITE))]
@@ -108,6 +115,52 @@ class RequireApiFeedbackAccess(RequireApiPermission):
         return context
 
 
+class RequireCashAccess(RequirePermission):
+    """Lets through members who may see some cash register (#698).
+
+    ``organisation.kasse`` shows all of them; the own tasks (``organisation.eigene``) only those one
+    works at, which the route checks with ``cash.may_see`` once it has loaded the register.
+    """
+
+    def __init__(self) -> None:
+        """Names the permission for the registers; the own tasks count as well."""
+        super().__init__(CASH)
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the request.
+        :return: The same context with the right for the registers or the own tasks.
+        :raises HTTPException: 403 with neither.
+        """
+        if not (context.can(CASH) or context.can(OWN)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+class RequireApiCashAccess(RequireApiPermission):
+    """Like ``RequireCashAccess`` for API routes, the group context comes from the token."""
+
+    def __init__(self) -> None:
+        """Names the permission for the registers; the own tasks count as well."""
+        super().__init__(CASH)
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the API request.
+        :return: The same context with the right for the registers or the own tasks.
+        :raises HTTPException: 403 with neither.
+        """
+        if not (context.can(CASH) or context.can(OWN)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+OrganisationCashAccess = Annotated[GroupContext, Depends(RequireCashAccess())]
+ApiOrganisationCashAccess = Annotated[GroupContext, Depends(RequireApiCashAccess())]
+OrganisationCashSetupAccess = Annotated[GroupContext, Depends(RequirePermission(CASH))]
+ApiOrganisationCashSetupAccess = Annotated[GroupContext, Depends(RequireApiPermission(CASH))]
 OrganisationFeedbackAccess = Annotated[GroupContext, Depends(RequireFeedbackAccess())]
 ApiOrganisationFeedbackAccess = Annotated[GroupContext, Depends(RequireApiFeedbackAccess())]
 

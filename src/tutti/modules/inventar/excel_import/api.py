@@ -11,13 +11,17 @@ loans are only taken over with ``inventar.ausgeben``.
 
 import json
 from datetime import date
-from typing import Annotated, Any
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, File, Form, Request, UploadFile, status
+from pydantic import Field
 
+from tutti.api.errors import ApiError, refused_field
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
+from tutti.models import MaintenanceKind, MaintenanceStatus
 from tutti.modules.inventar.access import ISSUE, ApiInventoryWriteAccess
 from tutti.modules.inventar.excel_import.service import (
     ImportConflictError,
@@ -30,8 +34,9 @@ from tutti.modules.inventar.excel_import.service import (
     suggest_plan,
 )
 from tutti.modules.inventar.service import ensure_default_categories
+from tutti.parts import short_number
 from tutti.ratelimit import enforce
-from tutti.table_import import ImportFileError, Sheet, parse_workbook, read_upload
+from tutti.table_import import MAX_PLAN_LENGTH, ImportFileError, Sheet, parse_workbook, read_upload
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory/import", tags=["inventar"])
 
@@ -42,7 +47,7 @@ PLAN_DESCRIPTION = (
 )
 
 
-class SheetOut(BaseModel):
+class SheetOut(ResponseModel):
     """One sheet with the plan that was used."""
 
     name: str
@@ -53,37 +58,39 @@ class SheetOut(BaseModel):
     note: str | None = Field(description="Why the sheet is skipped")
 
 
-class LoanPlanOut(BaseModel):
+class LoanPlanOut(ResponseModel):
     """A loan the import creates for an item."""
 
     recipient: str = Field(description="Name as stored, a member's display name when matched")
     member: bool = Field(description="Whether the name matched exactly one member")
-    issued_on: str
-    due_on: str | None
-    returned_on: str | None = Field(description="`null` for an open loan")
+    issued_on: date
+    due_on: date | None
+    returned_on: date | None = Field(description="`null` for an open loan")
 
 
-class MaintenancePlanOut(BaseModel):
+class MaintenancePlanOut(ResponseModel):
     """A maintenance record the import creates for an item (#212)."""
 
-    kind: str = Field(description="`maintenance`, `repair` or `inspection`")
-    status: str = Field(description="`open`, `in_progress`, `done` or `deferred`")
+    kind: MaintenanceKind = Field(description="`maintenance`, `repair` or `inspection`")
+    status: MaintenanceStatus = Field(description="`open`, `in_progress`, `done` or `deferred`")
     description: str
-    reported_on: str
-    done_on: str | None
+    reported_on: date
+    done_on: date | None
     provider: str | None
-    cost: str | None = Field(description="Euros with cents as text, e.g. `120.50`")
-    next_due_on: str | None
+    cost: Decimal | None = Field(description="Euros with cents as text, e.g. `120.50`")
+    next_due_on: date | None
     note: str | None
 
 
-class ItemRowOut(BaseModel):
+class ItemRowOut(ResponseModel):
     """What happens with one item, merged from all its rows."""
 
     number: str | None
     area: str | None
     name: str
-    action: str = Field(description="`create`, `update`, `unchanged` or `error`")
+    action: Literal["create", "update", "unchanged", "error"] = Field(
+        description="`create`, `update`, `unchanged` or `error`"
+    )
     sources: list[str] = Field(description="Sheet and row the item was built from")
     errors: list[str]
     warnings: list[str]
@@ -93,29 +100,29 @@ class ItemRowOut(BaseModel):
     maintenance: list[MaintenancePlanOut]
 
 
-class LoanRowOut(BaseModel):
+class LoanRowOut(ResponseModel):
     """One row of the loan sheet."""
 
     source: str
     number: str
     recipient: str
-    action: str = Field(description="`create`, `skip` or `error`")
+    action: Literal["create", "skip", "error"] = Field(description="`create`, `skip` or `error`")
     messages: list[str]
 
 
-class MaintenanceRowOut(BaseModel):
+class MaintenanceRowOut(ResponseModel):
     """One row of the sheet of maintenance and repairs (#212)."""
 
     source: str
     number: str
     description: str
-    kind: str | None = Field(description="Planned kind, `null` with errors")
-    status: str | None = Field(description="Planned status, `null` with errors")
-    action: str = Field(description="`create`, `skip` or `error`")
+    kind: MaintenanceKind | None = Field(description="Planned kind, `null` with errors")
+    status: MaintenanceStatus | None = Field(description="Planned status, `null` with errors")
+    action: Literal["create", "skip", "error"] = Field(description="`create`, `skip` or `error`")
     messages: list[str]
 
 
-class NewCategoryOut(BaseModel):
+class NewCategoryOut(ResponseModel):
     """A category the import creates."""
 
     area: str
@@ -123,7 +130,7 @@ class NewCategoryOut(BaseModel):
     prefix: str
 
 
-class NewValueOut(BaseModel):
+class NewValueOut(ResponseModel):
     """A size or other listed value the import adds to the list of a category (#485)."""
 
     area: str = Field(description="Key of the area")
@@ -132,7 +139,7 @@ class NewValueOut(BaseModel):
     value: str
 
 
-class ImportOutcomeOut(BaseModel):
+class ImportOutcomeOut(ResponseModel):
     """What a real run wrote."""
 
     created: int
@@ -143,7 +150,7 @@ class ImportOutcomeOut(BaseModel):
     categories: int
 
 
-class InventoryImportResult(BaseModel):
+class InventoryImportResult(ResponseModel):
     """Report of the check and, after ``apply``, what was written."""
 
     sheets: list[SheetOut]
@@ -211,16 +218,15 @@ def _plan(sheets: tuple[Sheet, ...], raw: str) -> list[SheetPlan]:
                     _("Die Spalten für „{name}“ müssen ein Objekt sein.").format(name=name)
                 )
             for column, key in entry["columns"].items():
-                if column.isdigit() and int(column) < len(sheet.table.headers):
-                    position = int(column)
-                elif column in sheet.table.headers:
-                    position = sheet.table.headers.index(column)
-                else:
-                    raise ImportFileError(
-                        _("Die Spalte „{column}“ gibt es in „{name}“ nicht.").format(
-                            column=column, name=name
+                position = short_number(column)
+                if position is None or position >= len(sheet.table.headers):
+                    if column not in sheet.table.headers:
+                        raise ImportFileError(
+                            _("Die Spalte „{column}“ gibt es in „{name}“ nicht.").format(
+                                column=column, name=name
+                            )
                         )
-                    )
+                    position = sheet.table.headers.index(column)
                 if not isinstance(key, str):
                     raise ImportFileError(
                         _("Ungültiges Feld für die Spalte „{column}“.").format(column=column)
@@ -228,15 +234,6 @@ def _plan(sheets: tuple[Sheet, ...], raw: str) -> list[SheetPlan]:
                 columns[position] = key
         plans[index] = SheetPlan(sheet.name, role, columns)
     return plans
-
-
-def _iso(day: date | None) -> str | None:
-    """Writes a day as ISO text for the answer.
-
-    :param day: The day or ``None``.
-    :return: ``YYYY-MM-DD`` or ``None``.
-    """
-    return day.isoformat() if day else None
 
 
 def _result(report: InventoryReport, outcome: ImportOutcomeOut | None) -> InventoryImportResult:
@@ -273,9 +270,9 @@ def _result(report: InventoryReport, outcome: ImportOutcomeOut | None) -> Invent
                     LoanPlanOut(
                         recipient=loan.recipient,
                         member=loan.membership_id is not None,
-                        issued_on=loan.issued_on.isoformat(),
-                        due_on=loan.due_on.isoformat() if loan.due_on else None,
-                        returned_on=loan.returned_on.isoformat() if loan.returned_on else None,
+                        issued_on=loan.issued_on,
+                        due_on=loan.due_on,
+                        returned_on=loan.returned_on,
                     )
                     for loan in item.loans
                 ],
@@ -284,11 +281,13 @@ def _result(report: InventoryReport, outcome: ImportOutcomeOut | None) -> Invent
                         kind=planned.kind.value,
                         status=planned.status.value,
                         description=planned.description,
-                        reported_on=_iso(planned.reported_on) or "",
-                        done_on=_iso(planned.done_on),
+                        reported_on=planned.reported_on,
+                        done_on=planned.done_on,
                         provider=planned.provider,
-                        cost=f"{planned.cost:.2f}" if planned.cost is not None else None,
-                        next_due_on=_iso(planned.next_due_on),
+                        cost=planned.cost.quantize(Decimal("0.01"))
+                        if planned.cost is not None
+                        else None,
+                        next_due_on=planned.next_due_on,
                         note=planned.note,
                     )
                     for planned in item.maintenance
@@ -352,14 +351,17 @@ def _check(
     :param plan: JSON text of the corrections, empty for the guess.
     :param create_categories: Whether unknown categories are created.
     :return: The report.
-    :raises HTTPException: 400 for unreadable files or plans, 429 when the user uploads too often.
+    :raises HTTPException: 422 for unreadable files or plans, 429 when the user uploads too often.
     """
     enforce(request, "upload", str(ctx.user.id))
     try:
         sheets = parse_workbook(file.filename or "", read_upload(request, file))
+    except ImportFileError as error:
+        raise refused_field("file", str(error)) from error
+    try:
         plans = _plan(sheets, plan)
     except ImportFileError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refused_field("plan", str(error)) from error
     if ensure_default_categories(db, ctx.group):
         db.commit()
     return analyze(
@@ -378,7 +380,7 @@ def analyze_import(
     ctx: ApiInventoryWriteAccess,
     db: DbSession,
     file: Annotated[UploadFile, File()],
-    plan: Annotated[str, Form(description=PLAN_DESCRIPTION)] = "",
+    plan: Annotated[str, Form(max_length=MAX_PLAN_LENGTH, description=PLAN_DESCRIPTION)] = "",
     create_categories: Annotated[bool, Form()] = True,
 ) -> InventoryImportResult:
     """Checks a workbook and reports what ``apply`` would do, without changing anything.
@@ -390,7 +392,7 @@ def analyze_import(
     :param plan: Optional corrections of roles and columns as JSON.
     :param create_categories: Whether unknown categories would be created.
     :return: The report.
-    :raises HTTPException: 400 for unreadable files or plans.
+    :raises HTTPException: 422 for unreadable files or plans.
     """
     report = _check(request, ctx, db, file, plan, create_categories)
     return _result(report, None)
@@ -402,7 +404,7 @@ def apply_workbook(
     ctx: ApiInventoryWriteAccess,
     db: DbSession,
     file: Annotated[UploadFile, File()],
-    plan: Annotated[str, Form(description=PLAN_DESCRIPTION)] = "",
+    plan: Annotated[str, Form(max_length=MAX_PLAN_LENGTH, description=PLAN_DESCRIPTION)] = "",
     create_categories: Annotated[bool, Form()] = True,
 ) -> InventoryImportResult:
     """Checks a workbook and writes all items, loans and records without errors in one transaction.
@@ -414,15 +416,16 @@ def apply_workbook(
     :param plan: Optional corrections of roles and columns as JSON.
     :param create_categories: Whether unknown categories are created.
     :return: The report with what was written.
-    :raises HTTPException: 400 for unreadable files or plans, 409 when the inventory changed
+    :raises HTTPException: 422 for unreadable files or plans, 409 when the inventory changed
         while writing; nothing is written then.
     """
     report = _check(request, ctx, db, file, plan, create_categories)
     try:
         outcome = apply_import(db, ctx.group, report, ctx.user.id)
     except ImportConflictError as error:
-        raise HTTPException(
+        raise ApiError(
             status.HTTP_409_CONFLICT,
+            "version_conflict",
             _("Inzwischen hat sich im Inventar etwas geändert. Bitte neu prüfen."),
         ) from error
     return _result(

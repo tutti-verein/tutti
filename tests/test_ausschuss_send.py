@@ -9,7 +9,8 @@ relay.
 """
 
 import email
-from datetime import date
+import re
+from datetime import date, timedelta
 
 import pymupdf
 import pytest
@@ -30,11 +31,14 @@ from tests.factories import (
 from tests.helpers import log_in
 from tests.test_ausschuss_meeting_pages import sign_in, with_permissions
 from tests.test_mail import FakeSMTP, FakeSMTPSSL, relay
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
 from tutti.models import (
+    CommitteeItem,
     CommitteeMeeting,
     CommitteeSeat,
+    DecisionResult,
     Group,
     GroupRole,
     MeetingStatus,
@@ -48,6 +52,7 @@ from tutti.modules.ausschuss.common import Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.history import MEETING_KIND
 from tutti.modules.ausschuss.seats import SeatValues, create_seat
+from tutti.modules.ausschuss.send import committee_recipients
 from tutti.ratelimit import DEFAULT_LIMITS, Limit, parse_limits
 
 API = "/api/v1/g/beispiel/committee"
@@ -467,7 +472,7 @@ def test_people_who_cannot_receive_it_cancelled_meetings_and_a_failing_relay(
     FakeSMTP.fail_at = "connect"
     failing = client.post(url, headers=maintainer, json={"member_ids": ids(committee["anna"])})
 
-    assert (refused.status_code, empty.status_code, cancelled.status_code) == (422, 422, 422)
+    assert (refused.status_code, empty.status_code, cancelled.status_code) == (422, 422, 409)
     assert failing.status_code == 502
     assert (
         db_session.scalars(select(ObjectEvent).where(ObjectEvent.event == "sent")).first() is None
@@ -611,3 +616,75 @@ def test_subject_and_text_write_the_day_like_the_pdf(
     assert "12.05.2027" in german[0] and "12.05.2027" in german[1]
     assert "May 12, 2027" in english[0] and "May 12, 2027" in english[1]
     assert "Tagesordnung" not in english[0] and "05.2027" not in english[1]
+
+
+def test_the_mail_says_whether_a_motion_was_accepted_or_rejected(
+    db_session: Session, mail_on: Settings, group: Group, meeting: CommitteeMeeting
+) -> None:
+    """Every decision stands with its result and, once the minutes are closed, its number (#1090).
+
+    A rejected motion must not read as if it had been decided; confidential ones stay away.
+    """
+    from tutti.modules.ausschuss.meetings import close_meeting
+    from tutti.modules.ausschuss.send import MINUTES, compose
+
+    item = db_session.scalars(
+        select(CommitteeItem).where(CommitteeItem.title == "Probenraum")
+    ).one()
+    create_decision(
+        db_session,
+        group,
+        meeting,
+        DecisionValues(
+            text="Der Probenraum wird verkauft",
+            item_id=item.id,
+            result=DecisionResult.REJECTED,
+        ),
+    )
+    meeting.status = MeetingStatus.REVIEW
+    db_session.commit()
+
+    draft = compose(db_session, mail_on, group, meeting, MINUTES)[1].splitlines()
+
+    assert f"- angenommen: {PUBLIC_DECISION}" in draft
+    assert "- abgelehnt: Der Probenraum wird verkauft" in draft
+
+    keeper = make_user(db_session, "Iris Beispiel")
+    close_meeting(db_session, meeting, keeper, require_signatures=False)
+    db_session.commit()
+
+    text = compose(db_session, mail_on, group, meeting, MINUTES)[1]
+
+    lines = text.splitlines()
+    public = next(line for line in lines if PUBLIC_DECISION in line)
+    rejected = next(line for line in lines if "verkauft" in line)
+    assert re.fullmatch(rf"- 2027-00\d, angenommen: {re.escape(PUBLIC_DECISION)}", public)
+    assert re.fullmatch(r"- 2027-00\d, abgelehnt: Der Probenraum wird verkauft", rejected)
+    assert SECRET_DECISION not in text
+
+
+def test_the_line_up_of_the_right_day_gets_the_mail(db_session: Session) -> None:
+    """The agenda goes to the line-up of the meeting day, everything else to that of today."""
+    group = make_group(db_session, "beispiel")
+    group.enabled_modules = [*group.enabled_modules, "ausschuss"]
+    change = today() + timedelta(days=20)
+    members = {}
+    for name in ("Alt", "Neu"):
+        user = make_user(db_session, name, is_admin=True)
+        members[name] = add_member(db_session, group, user).id
+    db_session.flush()
+    for name, period in (
+        ("Alt", {"active_to": change - timedelta(days=1)}),
+        ("Neu", {"active_from": change}),
+    ):
+        create_seat(db_session, group, SeatValues(Person(membership_id=members[name]), **period))
+    soon = make_committee_meeting(db_session, group, today() + timedelta(days=5))
+    later = make_committee_meeting(db_session, group, change + timedelta(days=5))
+    past = make_committee_meeting(db_session, group, today() - timedelta(days=5))
+
+    def reached(meeting: CommitteeMeeting | None) -> list[object]:
+        """Lists the members a mail could go to."""
+        return [each.membership_id for each in committee_recipients(db_session, group, meeting)]
+
+    assert reached(None) == reached(soon) == reached(past) == [members["Alt"]]
+    assert reached(later) == [members["Neu"]]

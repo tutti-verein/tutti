@@ -152,7 +152,8 @@ def _text(period: PeriodLike, on: date) -> str:
 
     :param period: The period.
     :param on: Reference day.
-    :return: ``Name: 01.01.2020 – 31.12.2021`` or ``Name: seit 01.01.2020``.
+    :return: ``Name: 01.01.2020 – 31.12.2021`` or ``Name: seit 01.01.2020``; without a start day
+        ``Name: bis 31.12.2021, Beginn unbekannt``.
     """
     start = format_day(period.valid_from) if period.valid_from else ""
     if period.valid_to:
@@ -162,6 +163,8 @@ def _text(period: PeriodLike, on: date) -> str:
         span = _("seit {start}").format(start=start)
     else:
         span = _("läuft")
+    if period.valid_from is None:
+        span = f"{span}, {_('Beginn unbekannt')}"
     return f"{period.name}: {span}"
 
 
@@ -206,7 +209,8 @@ def build_timeline(rows: Mapping[str, Sequence[PeriodLike]], on: date) -> Timeli
             width = min(width, LABEL_WIDTH + plot - left)
             y = top + ROW_PAD + lane * LANE + (LANE - BAR) / 2
             tip = _text(period, on)
-            name = str(period.name)
+            # The bar of a period without a start day begins at the edge, the arrow says so (#722)
+            name = str(period.name) if period.valid_from else f"← {period.name}"
             fit = int((width - 8) / CHAR_WIDTH)
             shown_name = name if len(name) <= fit else name[: max(fit - 1, 0)] + "…"
             body.append(

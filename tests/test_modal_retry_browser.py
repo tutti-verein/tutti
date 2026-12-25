@@ -7,7 +7,7 @@ answered by Playwright: a redirect back to the page with or without a refusal to
 page. The tests check what the user sees afterwards: the dialog is open with the typed values and
 the message at the field, nothing reopens after success or on another page, secrets are not kept,
 and the mode of a dialog that a script fills per row is set again. Needs Playwright (dependency
-group ``screenshots``) and a Chromium; where either is missing the tests are skipped, as in the CI.
+group ``screenshots``) and a Chromium; where either is missing the tests are skipped, except in CI.
 """
 # ruff: noqa: E501
 
@@ -24,6 +24,7 @@ ROOT = Path(__file__).parent.parent
 JS = ROOT / "src/tutti/static/js"
 SCRIPTS = {
     "bootstrap.js": ROOT / "src/tutti/static/vendor/bootstrap/bootstrap.bundle.min.js",
+    "toasts.js": JS / "toasts.js",
     "modal-retry.js": JS / "modal-retry.js",
     "committee-work.js": JS / "committee-work.js",
     "committee-topics.js": JS / "committee-topics.js",
@@ -99,8 +100,14 @@ def page_html(toast: dict | None, with_modals: bool = True) -> str:
 <input type="password" name="password" id="password">
 <input type="text" name="app_secret" id="app_secret">
 <input type="checkbox" name="keep" value="1" id="keep">
+<input type="file" name="proof" id="proof">
 </div><div class="modal-footer"><button type="submit" id="send-retire">Aussondern</button></div></form></div></div></div>
 
+<button id="open-kept" type="button" data-bs-toggle="modal" data-bs-target="#kept-modal">Beleg</button>
+<div class="modal" id="kept-modal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+<form method="post" action="/save/kept" data-nw-files-kept><div class="modal-body">
+<input type="file" name="photos" id="photos"><input type="file" name="files" id="files">
+</div><button type="submit" id="send-kept">Hochladen</button></form></div></div></div>
 {RECORDINGS_MODAL}
 <button id="open-task" type="button" data-bs-toggle="modal" data-bs-target="#task-modal" data-return="/page#t" data-task='{json.dumps(TASK)}'>Aufgabe</button>
 <div class="modal" id="task-modal" tabindex="-1" data-work-modal="task"><div class="modal-dialog"><div class="modal-content">
@@ -136,10 +143,10 @@ def page_html(toast: dict | None, with_modals: bool = True) -> str:
 <input type="text" name="note" id="count-note">
 </div><div class="modal-footer"><button type="submit" name="action" value="save" id="send-count" data-count-save data-label-found="Da und speichern" data-label-save="Speichern">Speichern</button></div></form></div></div></div>"""
     return f"""<!doctype html><html><head><meta charset="utf-8">
-<script src="{ORIGIN}/bootstrap.js" defer></script><script src="{ORIGIN}/modal-retry.js" defer></script>
+<script src="{ORIGIN}/bootstrap.js" defer></script><script src="{ORIGIN}/toasts.js" defer></script><script src="{ORIGIN}/modal-retry.js" defer></script>
 <script src="{ORIGIN}/setlist-recordings.js" defer></script><script src="{ORIGIN}/committee-work.js" defer></script><script src="{ORIGIN}/committee-topics.js" defer></script>
 <script src="{ORIGIN}/inventory-count.js" defer></script>
-</head><body>
+</head><body data-nw-file-again="Datei noch einmal.">
 <div class="toast-container nw-toasts" role="region" data-close-label="Meldung schließen">{shown}</div>
 {modals}
 </body></html>"""
@@ -214,6 +221,7 @@ def page(browser):  # noqa: ANN001, ANN201
             if answer["error"]:
                 body = (
                     f'<html><head><meta charset="utf-8"><script src="{ORIGIN}/bootstrap.js" defer></script>'
+                    f'<script src="{ORIGIN}/toasts.js" defer></script>'
                     f'<script src="{ORIGIN}/modal-retry.js" defer></script></head><body><div class="nw-notice" data-nw-form-error="{html.escape(answer["error"])}"'
                     + (f' data-field="{answer["field"]}"' if answer["field"] else "")
                     + f'>{html.escape(answer["error"])}</div><div class="nw-toasts"></div></body></html>'
@@ -286,6 +294,45 @@ def test_refused_entry_reopens_with_values_and_the_message_at_the_field(page) ->
     assert page.evaluate("document.activeElement.id") == "retired_on"
 
 
+def test_a_dialog_says_that_a_chosen_file_is_gone(page) -> None:  # noqa: ANN001
+    """The note stands at the file field until a file is chosen (#1324), and not without need."""
+    proof = {"name": "beleg.pdf", "mimeType": "application/pdf", "buffer": b"%PDF"}
+    note = page.locator("#proof + [role=status]")
+    page.click("#open-retire")
+    page.set_input_files("#proof", proof)
+    submit(page, "#send-retire", toast={"message": "Zu spät.", "field": "retired_on"})
+    assert note.inner_text() == "Datei noch einmal."
+    assert page.get_attribute("#proof", "aria-describedby") == note.get_attribute("id")
+    page.set_input_files("#proof", proof)
+    assert note.count() == 0
+
+    submit(page, "#send-retire", toast={"message": "Kein PDF.", "field": "proof"})
+    assert note.count() == 0
+    assert page.get_attribute("#proof", "aria-invalid") == "true"
+
+    page.set_input_files("#proof", proof)
+    submit(page, "#send-retire", toast={"message": "Zu spät.", "field": "retired_on"})
+    assert note.count() == 1
+    page.evaluate("bootstrap.Modal.getInstance(document.getElementById('retire-modal')).hide()")
+    page.wait_for_timeout(500)
+    assert note.count() == 0
+    assert page.get_attribute("#proof", "aria-describedby") is None
+
+    page.click("#open-retire")
+    submit(page, "#send-retire", toast={"message": "Zu spät.", "field": "retired_on"})
+    assert is_open(page, "retire-modal")
+    assert note.count() == 0
+
+
+def test_no_file_is_asked_for_that_the_server_kept(page) -> None:  # noqa: ANN001
+    """The inbox of the books stores each file on its own and names the refused ones."""
+    page.click("#open-kept")
+    page.set_input_files("#photos", {"name": "a.jpg", "mimeType": "image/jpeg", "buffer": b"jpeg"})
+    submit(page, "#send-kept", toast={"message": "b.txt: nur PDF.", "field": "files"})
+    assert is_open(page, "kept-modal")
+    assert page.locator("#photos + [role=status]").count() == 0
+
+
 def test_what_the_dialog_got_is_removed_when_it_closes_or_the_field_changes(page) -> None:  # noqa: ANN001
     """The alert, ``is-invalid``, ``aria-invalid`` and the id in ``aria-describedby`` do not stay."""
     page.click("#open-retire")
@@ -347,14 +394,14 @@ def test_error_page_leads_back_and_shows_the_message_at_the_field(page) -> None:
     """A 400 error page goes back to the form; the dialog opens with the values and the message."""
     page.click("#open-retire")
     page.fill("#reason", "Mein Text")
-    page.answer.update({"error": "Bitte ein gültiges Datum.", "field": "retired_on"})
+    page.answer.update({"error": "Bitte ein gültiges Datum eingeben.", "field": "retired_on"})
     page.click("#send-retire")
     page.wait_for_selector("#retire-modal.show")
 
     assert page.input_value("#reason") == "Mein Text"
     assert page.get_attribute("#retired_on", "aria-invalid") == "true"
     note_id = page.get_attribute("#retired_on", "aria-describedby")
-    assert page.inner_text(f"#{note_id}") == "Bitte ein gültiges Datum."
+    assert page.inner_text(f"#{note_id}") == "Bitte ein gültiges Datum eingeben."
 
 
 def test_message_is_not_lost_when_the_page_has_no_dialog(page) -> None:  # noqa: ANN001
@@ -487,6 +534,46 @@ def test_lines_removed_before_the_submit_do_not_come_back(page) -> None:  # noqa
         "https://a.example/1",
         "https://a.example/3",
     ]
+
+
+@pytest.mark.parametrize(
+    ("renews", "toast", "sent_next"),
+    [
+        (True, {"message": "Jemand hat inzwischen gespeichert.", "field": "version"}, "new"),
+        (False, {"message": "Jemand hat inzwischen gespeichert.", "field": "version"}, "old"),
+        (True, {"message": "Bitte eine Webadresse angeben.", "field": "url#0"}, "old"),
+    ],
+)
+def test_the_version_is_taken_from_the_page_only_after_a_conflict(
+    page,  # noqa: ANN001
+    renews: bool,
+    toast: dict,
+    sent_next: str,
+) -> None:
+    """Told of another save the user may replace it, so a dialog that asks for this sends the version
+    of the fresh page. Any other dialog keeps its own, and so does every one after another refusal,
+    or a save in between would go unnoticed."""
+    page.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => {"
+        "const form = document.querySelector('[data-recordings-form]');"
+        "if (!form) { return; }"
+        f"form.toggleAttribute('data-nw-renew-version', {str(renews).lower()});"
+        "const known = window.sessionStorage.getItem('known') ? 'new' : 'old';"
+        "window.sessionStorage.setItem('known', '1');"
+        "form.insertAdjacentHTML('afterbegin',"
+        '`<input type="hidden" name="version" value="${known}">`);'
+        "});"
+    )
+    page.goto(f"{ORIGIN}/page")
+    page.click("#open-recordings")
+    page.wait_for_selector("#recordings-modal.show")
+    page.fill("#recordings-modal [name=url]", "https://a.example/1")
+    submit(page, "#send-recordings", toast=toast)
+
+    assert is_open(page, "recordings-modal")
+    assert page.input_value("#recordings-modal [name=url]") == "https://a.example/1"
+    assert page.input_value("#recordings-modal [name=version]") == sent_next
+    assert toast["message"] in page.inner_text("#recordings-modal")
 
 
 def test_a_skipped_field_of_a_repeated_name_does_not_shift_the_values(page) -> None:  # noqa: ANN001

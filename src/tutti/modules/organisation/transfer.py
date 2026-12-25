@@ -7,11 +7,12 @@ on the new installation (``ACCOUNT_TRANSFER``, the hook ``ModuleSpec.account_tra
 holds every table of the module: projects with their work packages, tasks, milestones,
 dependencies, checklists with their items, notes, contact links, helper requests (#542), shift
 plan (#541), list to bring (#544) with the numbers of its slips (#608), reserved material and
-setlists (#453), feedback entries (#620), and besides the projects the contacts, the card index of
-helpers, the settings, the templates (#448) and the slip templates (#608) of the group. The history
-of projects, tasks and requests is generic and travels with the core, keyed by the ids
-``import_group`` maps; documents and photos (#449) and the pictures of slip templates (#608) travel
-as files through ``export_files`` and ``import_files``.
+setlists (#453), feedback entries (#620), cash registers (#698, ``cash_transfer.py``), drinks
+(#1005, ``drink_transfer.py``), and besides the projects the contacts, the card index of helpers,
+the settings, the templates (#448) and the slip templates (#608) of the group. The history of
+projects, tasks, requests, registers and drinks is generic and travels with the core, keyed by the
+ids ``import_group`` maps; documents and photos (#449) and the pictures of slip templates (#608)
+travel as files through ``export_files`` and ``import_files``.
 
 People: members are not part of the export, only their display names (``members``). A responsible
 person, lead, asker or duty that was a member is linked to the membership of the new group whose
@@ -47,6 +48,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.attachment_files import AttachmentFileError
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
@@ -73,6 +75,7 @@ from tutti.models import (
     PlanningBringCategory,
     PlanningBringPledge,
     PlanningBringSlipTemplate,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
@@ -105,7 +108,6 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.organisation import (
     bring,
     bring_slips,
@@ -120,6 +122,7 @@ from tutti.modules.organisation import (
 )
 from tutti.modules.organisation.blueprint import read_template
 from tutti.modules.organisation.blueprint_doc import read_file, write_file
+from tutti.modules.organisation.cash_figures import CASH_KIND
 from tutti.modules.organisation.documents import add_document, document_files
 from tutti.modules.organisation.helpers import REQUEST_KIND
 from tutti.modules.organisation.module_links import MAX_DAYS, MAX_NOTE, MAX_QUANTITY
@@ -161,6 +164,8 @@ BROKEN = (
 MAX_POSITION = 100_000
 # Kind of milestones in ``objects``; projects, tasks and requests use the kinds of their history
 MILESTONE_KIND = "organisation.milestone"
+# People of the card index of helpers; the member records link them again (#1042)
+PERSON_KIND = "organisation.person"
 # Kind of feedback entries in ``objects``, so their photos find them again (#620)
 FEEDBACK_KIND = "organisation.feedback"
 # Largest stored change of a template taken over, as JSON text; a real one is a few hundred bytes
@@ -209,6 +214,10 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
     :param project: The project.
     :return: JSON-compatible description.
     """
+    # Imported here: the services of the registers need the module registry, which loads this file
+    from tutti.modules.organisation.cash_transfer import register_data
+    from tutti.modules.organisation.drink_transfer import drinks_data
+
     pid = project.id
     packages = _rows_of(
         db, PlanningPackage, PlanningPackage.project_id, pid, PlanningPackage.position
@@ -512,6 +521,8 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
             }
             for each in entries
         ],
+        "cash_registers": register_data(db, project),
+        "drinks": drinks_data(db, project),
         "reservations": [
             {
                 "kind": each.kind,
@@ -801,6 +812,8 @@ class _Import:
         # Feedback entries by their id in the export, for the templates they changed (#620)
         self.feedback: dict[str, PlanningFeedback] = {}
         self.slip_templates: dict[str, uuid.UUID] = {}
+        # Areas of the shift plans, for the cash registers (#698) and the drinks (#1005)
+        self.areas: dict[str, uuid.UUID] = {}
 
     def _members(self, exported: list[dict[str, Any]]) -> dict[str, uuid.UUID]:
         """Links the members of the export to memberships of the new group with the same name.
@@ -959,6 +972,7 @@ def _import_people(run: _Import, data: dict[str, Any]) -> None:
         person = _attempt(run.db, run.notes, label, write)
         if person is not None and entry.get("id") is not None:
             run.people[str(entry["id"])] = person.id
+            run.objects[(PERSON_KIND, str(entry["id"]))] = person.id
 
 
 def _import_slip_templates(run: _Import, data: dict[str, Any]) -> None:
@@ -1124,6 +1138,10 @@ def _import_project(run: _Import, entry: dict[str, Any]) -> None:
     if entry.get("id") is not None:
         run.projects[str(entry["id"])] = project
         run.objects[(PROJECT_KIND, str(entry["id"]))] = project.id
+    # Imported here: the services of the registers need the module registry, which loads this file
+    from tutti.modules.organisation.cash_transfer import import_registers
+    from tutti.modules.organisation.drink_transfer import import_drinks
+
     db, group = run.db, run.group
     prefix = _("Projekt {name}:").format(name=name)
 
@@ -1255,6 +1273,7 @@ def _import_project(run: _Import, entry: dict[str, Any]) -> None:
     _import_notes(run, entry, project, prefix, package_of)
     _import_contact_links(run, entry, project, prefix)
     _import_requests(run, entry, project, prefix)
+    run.areas = {}
     shift_ids = _import_shift_plan(run, entry, project, prefix)
     _import_feedback(
         run,
@@ -1265,6 +1284,8 @@ def _import_project(run: _Import, entry: dict[str, Any]) -> None:
         {old: task.id for old, task in tasks.items()},
         shift_ids,
     )
+    import_registers(run, entry, project, prefix, run.areas)
+    import_drinks(run, entry, project, prefix, run.areas)
 
 
 def _import_dependencies(
@@ -1578,6 +1599,7 @@ def _import_shift_plan(
         )
         if area is not None and data.get("id") is not None:
             areas[str(data["id"])] = area.id
+            run.areas[str(data["id"])] = area.id
 
     def ref(found: dict[str, uuid.UUID], value: Any) -> uuid.UUID | None:
         """Finds a new day or area by its id in the export.
@@ -2040,6 +2062,9 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
     :param data: The group's part from ``export_group``; gets the list ``documents``.
     :param writer: Writes the files into the archive.
     """
+    # Imported here: the services of the registers need the module registry, which loads this file
+    from tutti.modules.organisation.cash_transfer import file_data
+
     entries = []
     for file in document_files(db, group):
         path = writer.add(
@@ -2063,6 +2088,7 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
                 "sha256": file.sha256,
                 "created_at": jsonable(document.created_at),
                 "path": path,
+                **file_data(db, document),
             }
         )
     data["documents"] = entries
@@ -2119,12 +2145,28 @@ def import_files(
     :param reader: Reads the files from the archive.
     :param notes_: Collects what could not be taken over.
     """
+    # Imported here: the services of the registers need the module registry, which loads this file
+    from tutti.modules.organisation.cash_transfer import EXPENSE_KIND, link_file
+
     skipped = 0
     documents: dict[str, uuid.UUID] = {}
     for entry in _entries(imported.data, "documents"):
         project_id = objects.get((PROJECT_KIND, str(entry.get("project"))))
         project = db.get(PlanningProject, project_id) if project_id else None
         if project is None or project.group_id != imported.group.id:
+            skipped += 1
+            continue
+        register = None
+        if entry.get("cash_register"):
+            register_id = objects.get((CASH_KIND, str(entry["cash_register"])))
+            register = db.get(PlanningCashRegister, register_id) if register_id else None
+            # Never among the documents instead, there everybody would see it (#698)
+            if register is None or register.project_id != project.id:
+                skipped += 1
+                continue
+        feedback_id = _feedback_of(db, project, objects, entry.get("feedback"))
+        # Private like the files of a register, without its entry everybody would see it (#1051)
+        if entry.get("feedback") and feedback_id is None:
             skipped += 1
             continue
         try:
@@ -2143,9 +2185,18 @@ def import_files(
                     task_id=objects.get((TASK_KIND, str(entry.get("task"))))
                     if entry.get("task")
                     else None,
-                    feedback_id=_feedback_of(db, project, objects, entry.get("feedback")),
+                    feedback_id=feedback_id,
+                    cash_register_id=register.id if register is not None else None,
                     check_quota=False,
                 )
+                if register is not None:
+                    expense = entry.get("cash_expense")
+                    link_file(
+                        db,
+                        register,
+                        document,
+                        objects.get((EXPENSE_KIND, str(expense))) if expense else None,
+                    )
                 document.created_at = _moment(entry.get("created_at")) or document.created_at
                 db.flush()
             if entry.get("id") is not None:

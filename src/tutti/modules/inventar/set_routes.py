@@ -26,6 +26,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _, ngettext
+from tutti.loans.many import SkippedLine
 from tutti.models import Group, InventoryCategory, InventoryItem
 from tutti.modules.inventar.access import InventoryWriteAccess
 from tutti.modules.inventar.item_routes import (
@@ -38,7 +39,6 @@ from tutti.modules.inventar.item_routes import (
 from tutti.modules.inventar.service import categories
 from tutti.modules.inventar.sets import (
     MAX_PARTS_AT_ONCE,
-    PartProblem,
     PartsRefused,
     add_parts,
     candidate_condition,
@@ -120,7 +120,7 @@ def render_picker(
     filter_area: str = "",
     category: str = "",
     page: int = 1,
-    problems: list[PartProblem] | None = None,
+    problems: list[SkippedLine] | None = None,
     error: str | None = None,
 ) -> Response:
     """Renders the picker: the whole page, the modal content or just the lists.

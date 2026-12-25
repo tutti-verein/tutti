@@ -12,7 +12,6 @@ main item and parts (#211, ``sets.py``). A former path segment of an area (``uni
 """
 
 import uuid
-from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
@@ -22,11 +21,13 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from tutti.access import GroupAccess, GroupContext
+from tutti.accounting_sources.service import state_of, states_of
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.errors import FieldError
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import read_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import N_, _, format_day
 from tutti.links.service import link_for, link_url, may_create_links
@@ -57,7 +58,7 @@ from tutti.modules.inventar.forms import (
     ListedFields,
     MakerChoices,
     check_choices,
-    form_field,
+    form_errors,
     form_of,
     listed_choices,
     location_choice,
@@ -539,15 +540,11 @@ def render_form(
         if area.key == "instrument"
         else []
     )
-    field = form_field(error) if error else ""
     checks = check_choices(
         chosen_category(choices, uncategorised, values.model_dump()),
         values.model_dump(),
         visible.item if visible is not None else None,
     )
-    if field in CHECK_FIELDS and not checks.enabled:
-        # The inspection fields are hidden for this category: the message goes above the form
-        field = ""
     return templates.TemplateResponse(
         request,
         "inventory/form.html",
@@ -561,8 +558,7 @@ def render_form(
             "uncategorised": uncategorised,
             "instruments": instruments,
             "condition_labels": CONDITION_LABELS,
-            "errors": {field: str(error)} if error and field else {},
-            "error": str(error) if error and not field else None,
+            "errors": form_errors(error),
             "list_path": area_path(ctx, area),
             "listed": form_listed(ctx, area, choices, uncategorised, values.model_dump(), visible),
             "makers": form_makers(db, ctx, area, values.model_dump(), visible),
@@ -911,9 +907,8 @@ def render_detail(
     visible: VisibleItem,
     *,
     part_number: str = "",
-    part_error: str | None = None,
     just_created: bool = False,
-    attachment_error: str | None = None,
+    errors: dict[str, str] | None = None,
 ) -> HTMLResponse:
     """Renders the page of an item with all its fields.
 
@@ -923,9 +918,9 @@ def render_detail(
     :param area: Area from the path.
     :param visible: Item from the path, own or shared.
     :param part_number: Number typed into the field for a new part of the set.
-    :param part_error: Message at that field, 422 when given.
     :param just_created: The item was created right before, the page offers its label.
-    :param attachment_error: Message at the upload of attachments, 422 when given.
+    :param errors: Messages by field (``part_number``, ``photo_files``, ``document_files``),
+        422 when given.
     :return: Rendered page; purchase data and documents only for those who may write.
     """
     item = visible.item
@@ -971,6 +966,12 @@ def render_detail(
             "months_label": months_label,
             "may_maintain": may_maintain,
             "records": records,
+            # What became of purchase and repairs in the books of the club (#697)
+            "accounting": None if visible.shared else state_of(db, ctx, "inventar.item", item.id),
+            "accounting_records": states_of(
+                db, ctx, "inventar.maintenance", [record.id for record in records]
+            )
+            or {},
             # Who reported damage or loss under "Meine Ausrüstung" (#425)
             "reporters": {record.id: reporter_of(record) for record in records},
             "report_labels": REPORT_LABELS,
@@ -980,6 +981,8 @@ def render_detail(
             "list_path": area_path(ctx, area),
             "item_path": item_path(ctx, area, item.id),
             "loan": loan,
+            # An issued item, or a stock with units out, is neither retired nor deleted (#1073)
+            "issued": bool(item_loans),
             # The receipt of the last return of this group (#423), for who may issue
             "last_return": last_return(db, ctx.group.id, ITEM_LOAN_KIND, item.id)
             if not item_loans and ISSUE in allowed
@@ -990,14 +993,13 @@ def render_detail(
             "can_lend": ISSUE in allowed
             and lent_here
             and (loan is not None or may_issue(db, ctx, visible)),
-            "lent_elsewhere": loan is not None and not lent_here,
+            "lent_elsewhere": any(found.group_id != ctx.group.id for found in item_loans),
             # Which group has it out is for the primary group with the permission to issue only
             "lending_group": db.get(Group, loan.group_id)
             if loan is not None and not lent_here and not visible.shared and ISSUE in allowed
             else None,
             **set_context(db, ctx, visible),
             "part_number": part_number,
-            "part_error": part_error,
             "short_code": code,
             "short_url": link_url(request.app.state.settings, code) if code else None,
             # Labels are printed by those who may write, of own items only
@@ -1007,14 +1009,12 @@ def render_detail(
             "just_created": just_created,
             # Photos for all who see the item, documents only with write access (#203)
             **attachment_context(db, ctx, visible),
-            "attachment_error": attachment_error,
+            "errors": errors,
             # Reservations of projects (#453) not over yet; the item does not go out to others
             # in their period
             "reservations": object_lines(db, ctx, LOAN_KIND, item.id, today()),
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
-        if part_error or attachment_error
-        else status.HTTP_200_OK,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if errors else status.HTTP_200_OK,
     )
 
 
@@ -1143,7 +1143,13 @@ def add_part_route(
     except InventoryError as error:
         db.rollback()
         return render_detail(
-            request, ctx, db, area, visible, part_number=part_number, part_error=str(error)
+            request,
+            ctx,
+            db,
+            area,
+            visible,
+            part_number=part_number,
+            errors={"part_number": str(error)},
         )
     db.commit()
     flash(request, _("{number} gehört jetzt zum Satz.").format(number=part.number))
@@ -1268,12 +1274,10 @@ def retire_item_route(
         a day in the future, an item retired already or a reason too long.
     """
     require_write(ctx, visible)
-    try:
-        day = date.fromisoformat(retired_on) if retired_on.strip() else today()
-    except ValueError:
-        raise FieldError(
-            status.HTTP_400_BAD_REQUEST, _("Bitte ein gültiges Datum."), "retired_on"
-        ) from None
+    wrong = FieldError(
+        status.HTTP_400_BAD_REQUEST, _("Bitte ein gültiges Datum eingeben."), "retired_on"
+    )
+    day = read_day(retired_on, wrong) if retired_on.strip() else today()
     if day > today():
         raise FieldError(
             status.HTTP_400_BAD_REQUEST, _("Das Datum liegt in der Zukunft."), "retired_on"
@@ -1281,7 +1285,7 @@ def retire_item_route(
     try:
         retire_item(db, visible.item, day, reason)
     except InventoryError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise FieldError(status.HTTP_400_BAD_REQUEST, str(error), error.field or "") from error
     db.commit()
     flash(request, _("{number} ausgesondert.").format(number=visible.item.number))
     return redirect_to(item_path(ctx, area, visible.item.id))
@@ -1332,12 +1336,15 @@ def delete_item_route(
     :param area: Area from the path.
     :param visible: Item from the path, own or shared.
     :return: Redirect to the list of the area.
-    :raises HTTPException: 403 for a shared item.
+    :raises HTTPException: 403 for a shared item, 400 for one that is still issued.
     """
     if visible.shared:
         raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY_GROUP))
     number = visible.item.number
-    delete_item(db, visible.item, file_store(request.app.state.settings))
+    try:
+        delete_item(db, visible.item, file_store(request.app.state.settings))
+    except InventoryError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     db.commit()
     flash(request, _("{number} gelöscht.").format(number=number))
     return redirect_to(area_path(ctx, area))

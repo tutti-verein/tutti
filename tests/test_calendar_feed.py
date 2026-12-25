@@ -205,7 +205,8 @@ def test_member_makes_a_link_and_sees_own_tasks_only(
     assert f"UID:organisation-task-{task.id}@" in text
     assert "LOCATION:Festplatz" in text
     assert "CATEGORIES:Stadtkapelle Beispielstadt" in text
-    for secret in ("Fremde Aufgabe", "Ohne Frist", "Geheime", "Vertraulich", "0171", "Olga"):
+    # The whole number: "0171" alone is also part of a time like T101710Z
+    for secret in ("Fremde Aufgabe", "Ohne Frist", "Geheime", "Vertraulich", "0171 999", "Olga"):
         assert secret not in text
     # The event day is not chosen by default
     assert f"organisation-project-{project.id}" not in text
@@ -254,6 +255,25 @@ def test_rights_are_checked_on_every_fetch(
     db_session.delete(member)
     db_session.commit()
     assert client.get(feed_path).status_code == 404
+
+
+def test_an_app_admin_gets_only_what_their_roles_give(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, member: Membership
+) -> None:
+    """The link works on without signing in, so being an app admin must not count there (#1046)."""
+    project = make_project(db_session, group, event_starts_on=today())
+    make_task(
+        db_session, project, "Noten kopieren", assignee_membership_id=member.id, due_on=today()
+    )
+    member.user.is_admin = True
+    db_session.commit()
+    log_in(client, member.user, settings)
+    feed_path = make_link(client)
+    assert "Noten kopieren" in client.get(feed_path).text
+
+    member.roles = []
+    db_session.commit()
+    assert "Noten kopieren" not in client.get(feed_path).text
 
 
 def test_entries_of_other_groups_follow_the_rights_there(

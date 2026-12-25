@@ -11,54 +11,52 @@ qualifications and relations are no part of the sync. ``age``, ``minor``, ``main
 active years refer to the day of the answer (``on``).
 
 The sync belongs to the club: every group of it with the module on lists the same people. The
-cursor belongs to the group the call was made in, a change of rights there makes it expire.
+cursor belongs to the group the call was made in, a change of the own rights there makes it expire.
 """
 
-import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
+from sqlalchemy import select
 
 from tutti.access import ApiGroupAccess
+from tutti.api.sync import DeletedOut, Since, SyncPageOut, cursor_expired
+from tutti.change_sync import CursorExpiredError
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.models import RegisterPerson
 from tutti.modules.mitglieder import people as service
 from tutti.modules.mitglieder.access import WRITE, account_scope
-from tutti.modules.mitglieder.people_api import RegisterPersonOut, sheet_out
+from tutti.modules.mitglieder.people_api import RegisterPersonOut, sheets_out
 from tutti.modules.mitglieder.sync import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
-    CursorExpiredError,
+    PERSON,
     changes_since,
     purge_deleted,
 )
+from tutti.sync_view import view_of
 
 router = APIRouter(prefix="/api/v1/g/{slug}/register", tags=["register"])
 
-CURSOR_EXPIRED = "cursor_expired"
 
-
-class RegisterChangesOut(BaseModel):
+class RegisterSyncOut(SyncPageOut):
     """One page of changes of the card index."""
 
-    cursor: str = Field(description="Opaque cursor for the next call; keep it as it is")
-    has_more: bool = Field(description="Another page follows right away: ask again at once")
-    full: bool = Field(description="The page belongs to a full sync (the call had no cursor)")
     people: list[RegisterPersonOut] = Field(
         description="New and changed people as master sheets, without memo and access link"
     )
-    deleted: list[uuid.UUID] = Field(description="Ids of people that are gone")
+    deleted: list[DeletedOut] = Field(description="People that are gone, `kind` is always `person`")
 
 
-@router.get("/sync", response_model=RegisterChangesOut)
+@router.get("/sync", response_model=RegisterSyncOut)
 def list_register_changes(
     ctx: ApiGroupAccess,
     db: DbSession,
-    since: Annotated[str | None, Query(description="Cursor of the previous answer")] = None,
+    since: Since = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
-) -> RegisterChangesOut:
+) -> RegisterSyncOut:
     """Lists the people of the card index changed, new or gone since the cursor.
 
     :param ctx: Group context with ``mitglieder.lesen``, checked by the registry.
@@ -73,30 +71,31 @@ def list_register_changes(
     purge_deleted(db, account_id)
     db.commit()
     try:
-        page = changes_since(db, ctx.group, account_id, since, limit)
+        page = changes_since(db, account_id, view_of(db, ctx), since, limit)
     except CursorExpiredError as error:
-        raise HTTPException(
-            status.HTTP_410_GONE,
-            {
-                "code": CURSOR_EXPIRED,
-                "message": "Der Stand ist zu alt. Bitte alles neu abgleichen.",
-            },
-        ) from error
+        raise cursor_expired() from error
     day = today()
     restricted = ctx.can(WRITE)
-    people: list[RegisterPersonOut] = []
-    gone = []
-    for person_id in page.changed:
-        # A person listed but gone meanwhile (deleted between listing and loading) is gone
-        if db.get(RegisterPerson, person_id) is None:
-            gone.append(person_id)
-            continue
-        sheet = service.person_sheet(db, account_id, person_id, day)
-        people.append(sheet_out(db, sheet, with_memo=False, with_restricted=restricted))
-    return RegisterChangesOut(
+    listed = page.ids(PERSON)
+    found = {
+        person.id: person
+        for person in db.scalars(
+            select(RegisterPerson).where(
+                RegisterPerson.id.in_(listed), RegisterPerson.account_id == account_id
+            )
+        )
+    }
+    sheets = service.person_sheets(db, [found[each] for each in listed if each in found], day)
+    people = sheets_out(db, sheets, with_memo=False, with_restricted=restricted)
+    # A person listed but gone meanwhile (deleted between listing and loading) is gone
+    gone = [each for each in listed if each not in found]
+    return RegisterSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,
         full=page.full,
         people=people,
-        deleted=[*page.deleted, *gone],
+        deleted=[
+            DeletedOut(kind=PERSON, id=each)
+            for each in [*(each for _kind, each in page.deleted), *gone]
+        ],
     )

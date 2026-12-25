@@ -5,13 +5,14 @@ and the route that sets them."""
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from tutti.api.models import OptionalText, RequestModel, ResponseModel
 from tutti.models import ConsentKind
 from tutti.modules.mitglieder.consents import ConsentRow
 
 
-class ConsentOut(BaseModel):
+class ConsentOut(ResponseModel):
     """One consent of a person."""
 
     kind: ConsentKind = Field(
@@ -25,13 +26,11 @@ class ConsentOut(BaseModel):
     changed_by_id: uuid.UUID | None = Field(
         description="Who set it last (the person or the keeper), `null` while never set"
     )
-    changed_by_name: str = Field(description="Name of that user, empty without one")
+    changed_by_name: OptionalText = Field(description="Name of that user, `null` without one")
 
 
-class ConsentChanges(BaseModel):
+class ConsentChanges(RequestModel):
     """The consents to change; those left out stay as they are."""
-
-    model_config = ConfigDict(extra="forbid")
 
     photo_web: bool | None = None
     photo_tutti: bool | None = None

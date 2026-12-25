@@ -22,6 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from tutti.conditions import ConditionInput
+from tutti.loans.api import Units
 from tutti.mcp_server.inventory_common import DELETE, done, listed, plan
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 
@@ -36,7 +37,7 @@ class HandoverLineArg(BaseModel):
 
     loan_id: uuid.UUID = Field(description="Loan of the object, one of list_handover")
     condition: ConditionInput = Field(None, description="Condition at return, as for return_loan")
-    quantity: int | None = Field(
+    quantity: Units | None = Field(
         None, ge=1, description="Units that come back, all when empty (stocks only)"
     )
 
@@ -57,7 +58,7 @@ def register_share_handover_tools(server: MCPServer, call: CallApi) -> None:
         holds the address sees the setlist without an account."""
         return await call(ctx, group, "GET", f"/setlists/{setlist_id}/share")
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def share_setlist(
         ctx: Context,
         setlist_id: SetlistIdArg,
@@ -110,7 +111,9 @@ def register_share_handover_tools(server: MCPServer, call: CallApi) -> None:
             Field(min_length=1, description="The objects to take back, each with its state"),
         ],
         group: GroupArg = None,
-        returned_on: Annotated[date | None, Field(description="Today when empty")] = None,
+        returned_on: Annotated[
+            date | None, Field(description="Today when empty, not in the future")
+        ] = None,
         note: Annotated[
             str | None, Field(max_length=2000, description="Added to every loan taken back")
         ] = None,
@@ -122,7 +125,7 @@ def register_share_handover_tools(server: MCPServer, call: CallApi) -> None:
         body = {
             "returned_on": returned_on.isoformat() if returned_on else None,
             "note": note,
-            "lines": [line.model_dump(mode="json") for line in lines],
+            "lines": [line.model_dump(mode="json", by_alias=True) for line in lines],
         }
         if dry_run:
             out = await call(ctx, group, "GET", f"/loans/{loan_id}/handover")

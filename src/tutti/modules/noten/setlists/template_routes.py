@@ -23,7 +23,11 @@ from tutti.i18n import _
 from tutti.models import SetlistKind, SetlistTemplate
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.setlists.routes import GroupSetlist, setlist_path
-from tutti.modules.noten.setlists.service import is_repertoire
+from tutti.modules.noten.setlists.service import (
+    InvalidEntryError,
+    SetlistDayError,
+    is_repertoire,
+)
 from tutti.modules.noten.setlists.templates import (
     TemplateError,
     copy_setlist,
@@ -122,6 +126,15 @@ def copy_route(
     except TemplateError as error:
         db.rollback()
         flash(request, str(error), "danger", field="name")
+        return redirect_to(setlist_path(ctx, setlist))
+    except SetlistDayError as error:
+        db.rollback()
+        flash(request, str(error), "danger", field=error.field)
+        return redirect_to(setlist_path(ctx, setlist))
+    except InvalidEntryError as error:
+        # A piece was deleted a moment ago
+        db.rollback()
+        flash(request, str(error), "danger")
         return redirect_to(setlist_path(ctx, setlist))
     flash(request, _("Mappe kopiert.") if is_repertoire(copy) else _("Setlist kopiert."))
     return redirect_to(setlist_path(ctx, copy))

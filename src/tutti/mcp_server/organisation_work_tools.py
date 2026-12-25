@@ -136,7 +136,7 @@ def register_organisation_work_tools(server: MCPServer, call: CallApi, require: 
     ) -> dict[str, Any]:
         """Set the status of a task assigned to the signed-in member (needs organisation.eigene
         only, not organisation.schreiben). Works for every task assigned to the member, also
-        an old finished one; refused with 422 for a task the organisers dropped or one of a
+        an old finished one; refused with 409 for a task the organisers dropped or one of a
         finished project, which a dry run does not check."""
         await require(ctx, group, OWN_RIGHT)
         if dry_run:
@@ -160,7 +160,7 @@ def register_organisation_work_tools(server: MCPServer, call: CallApi, require: 
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Add a note to a task assigned to the signed-in member (needs organisation.eigene
-        only). Works for every task assigned to the member; refused with 422 for a task the
+        only). Works for every task assigned to the member; refused with 409 for a task the
         organisers dropped or one of a finished project, which a dry run does not check."""
         await require(ctx, group, OWN_RIGHT)
         if dry_run:
@@ -184,7 +184,7 @@ def register_organisation_work_tools(server: MCPServer, call: CallApi, require: 
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Tick off a checklist item assigned to the signed-in member, or clear the tick (needs
-        organisation.eigene only). Refused with 422 for an item of a finished or cancelled
+        organisation.eigene only). Refused with 409 for an item of a finished or cancelled
         project, which a dry run does not check."""
         await require(ctx, group, OWN_RIGHT)
         keys = ("title", "checklist_name", "project_name", "checked")

@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Sharing page of the inventory: grants this group gave other groups of the account, a form to add or change one, and grants received (#227). #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Freigaben") }}{% endblock %}
 
 {# Scope of a grant: the whole inventory or "area · category". #}
@@ -52,22 +53,23 @@
 {% if partners %}
 {# Values of a refused POST, so the selects keep what was chosen; empty category is the whole inventory #}
 {% set chosen = form or {} %}
-<form method="post" action="/g/{{ ctx.group.slug }}/inventory/shares" class="nw-card nw-section nw-form">
+<form method="post" action="/g/{{ ctx.group.slug }}/inventory/shares" class="nw-card nw-section nw-form" data-nw-no-retry>
   {% include "_csrf.html" %}
   <h2>{{ _("Freigabe hinzufügen oder ändern") }}</h2>
-  {% if error %}<div class="alert alert-danger mb-0" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+  {{ refusals(errors) }}
   <div>
     <label class="form-label" for="share-recipient">{{ _("Gruppe") }}</label>
-    <select class="form-select" id="share-recipient" name="recipient_id" required>
+    <select {{ field_attrs(errors, "recipient_id", "form-select") }} id="share-recipient" name="recipient_id" required>
       {% for partner in partners %}
       <option value="{{ partner.id }}" {{ "selected" if chosen.get("recipient_id") == partner.id | string }}>{{ partner.name }}</option>
       {% endfor %}
     </select>
+    {{ field_error(errors, "recipient_id") }}
   </div>
   <div>
     <label class="form-label" for="share-category">{{ _("Umfang") }}</label>
     {# No preselected scope: a refused category must never turn silently into the whole inventory #}
-    <select class="form-select" id="share-category" name="category_id" required>
+    <select {{ field_attrs(errors, "category_id", "form-select") }} id="share-category" name="category_id" required>
       <option value="" disabled {{ "selected" if not chosen.get("category_id") }}>{{ _("Bitte wählen") }}</option>
       <option value="all" {{ "selected" if chosen.get("category_id") == "all" }}>{{ _("Gesamter Bestand") }}</option>
       {% for key, item_type in types_by_key.items() %}
@@ -81,14 +83,16 @@
       {% endif %}
       {% endfor %}
     </select>
+    {{ field_error(errors, "category_id") }}
   </div>
   <div>
     <label class="form-label" for="share-level">{{ _("Stufe") }}</label>
-    <select class="form-select" id="share-level" name="level" required>
+    <select {{ field_attrs(errors, "level", "form-select") }} id="share-level" name="level" required>
       {% for level, label in levels.items() %}
       <option value="{{ level.value }}" {{ "selected" if chosen.get("level") == level.value }}>{{ label }}</option>
       {% endfor %}
     </select>
+    {{ field_error(errors, "level") }}
   </div>
   <p class="nw-hint nw-muted mb-0">{{ _("Gibt es für dieselbe Gruppe und denselben Umfang schon eine Freigabe, ändert sich nur ihre Stufe.") }}</p>
   <div class="nw-actions">
@@ -97,7 +101,7 @@
 </form>
 {% else %}
 <div class="nw-section">
-  {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+  {{ refusals(errors) }}
   <p class="nw-muted mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("In diesem Konto gibt es keine weitere Gruppe.") }}</p>
 </div>
 {% endif %}

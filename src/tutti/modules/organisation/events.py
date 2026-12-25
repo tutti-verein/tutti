@@ -24,6 +24,17 @@ with their parent fire no event, so the events number what the app has to learn 
   member: a new name of the person, a new display name of the user or a member leaving the group
   renumbers them.
 
+Cash registers (#698, #706) travel with their lines, counts, expenses, people and confirmations.
+Every change of those raises ``version`` of the register (``cash.py``) and numbers it that way;
+only a confirmation leaves the version alone and renumbers the register here. Only who may see a
+register gets it (``sync.py``).
+
+Numbering locks the group row. Every change therefore locks the group first and its own rows
+afterwards (``tutti.change_seq.lock_groups_before_flush``); the other way round two requests, such
+as moving a project and changing its status, would wait for each other (#1057). Code that locks
+rows itself (``with_for_update``, bulk ``update()``), counts or looks for duplicates calls
+``tutti.change_seq.lock_groups`` before it.
+
 Rows must be written through the session (``service.py``); bulk ``update()`` and ``delete()``
 statements fire no events. Importing this module registers the events.
 """
@@ -32,12 +43,14 @@ import uuid
 
 from sqlalchemy import Connection, event, inspect, select, update
 
-from tutti.change_seq import has_changes, next_change
+from tutti.change_seq import has_changes, lock_groups_before_flush, lock_groups_on, next_change
 from tutti.models import (
     Membership,
     PlanningAttachment,
     PlanningBringCategory,
     PlanningBringPledge,
+    PlanningCashConfirmation,
+    PlanningCashRegister,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
@@ -78,6 +91,7 @@ SHIFT = "shift"
 SHIFT_ASSIGNMENT = "shift_assignment"
 SHIFT_ROLE = "shift_role"
 FEEDBACK = "feedback"
+CASH_REGISTER = "cash_register"
 SYNC_KINDS: dict[str, type] = {
     PROJECT: PlanningProject,
     PACKAGE: PlanningPackage,
@@ -96,6 +110,8 @@ SYNC_KINDS: dict[str, type] = {
     # Feedback entries (#620), so the app keeps the entries it captured; each member gets their
     # own only (``OWN_KINDS``), the evaluation stays online
     FEEDBACK: PlanningFeedback,
+    # Cash registers of events (#706), for counting where there is no network
+    CASH_REGISTER: PlanningCashRegister,
 }
 KIND_OF = {table: kind for kind, table in SYNC_KINDS.items()}
 
@@ -123,17 +139,24 @@ NUMBERED = (
     PlanningReservation,
     PlanningReference,
     PlanningFeedback,
+    PlanningCashRegister,
 )
 
+lock_groups_before_flush("planning_")
 
-def mark_changed(connection: Connection, table: type, object_id: uuid.UUID) -> None:
+
+def mark_changed(
+    connection: Connection, table: type, object_id: uuid.UUID, group_id: uuid.UUID | None = None
+) -> None:
     """Gives a row of the planning the next change number of its group.
 
     :param connection: Connection of the flush.
     :param table: One of ``NUMBERED``.
     :param object_id: Id of the row; a row that is gone (deleted in the same flush) is skipped.
+    :param group_id: Its group, when the caller knows it; saves asking for it.
     """
-    group_id = connection.execute(select(table.group_id).where(table.id == object_id)).scalar()
+    if group_id is None:
+        group_id = connection.execute(select(table.group_id).where(table.id == object_id)).scalar()
     if group_id is None:
         return
     seq = next_change(connection, group_id)
@@ -141,13 +164,13 @@ def mark_changed(connection: Connection, table: type, object_id: uuid.UUID) -> N
 
 
 def _numbered_on_insert(mapper, connection, target) -> None:  # noqa: ANN001
-    """Numbers a new row.
+    """Numbers a new row; before the insert, so it is written only once (#1055).
 
     :param mapper: Mapper of the class.
     :param connection: Connection of the flush.
     :param target: The new row.
     """
-    mark_changed(connection, type(target), target.id)
+    target.change_seq = next_change(connection, target.group_id) or 0
 
 
 def _numbered_on_update(mapper, connection, target) -> None:  # noqa: ANN001
@@ -158,11 +181,11 @@ def _numbered_on_update(mapper, connection, target) -> None:  # noqa: ANN001
     :param target: The changed row.
     """
     if has_changes(target):
-        mark_changed(connection, type(target), target.id)
+        mark_changed(connection, type(target), target.id, target.group_id)
 
 
 for _table in NUMBERED:
-    event.listen(_table, "after_insert", _numbered_on_insert)
+    event.listen(_table, "before_insert", _numbered_on_insert)
     event.listen(_table, "after_update", _numbered_on_update)
 
 
@@ -262,6 +285,8 @@ def _day_or_area_deleted(mapper, connection, target) -> None:  # noqa: ANN001
     else:
         _shifts_of(connection, PlanningShift.area_id, target.id)
         _record_deleted(connection, PlanningShiftRole, PlanningShiftRole.area_id, target.id)
+        # The database empties the area of the cash registers in it (#706)
+        _mark_all(connection, PlanningCashRegister, PlanningCashRegister.area_id, target.id)
 
 
 def _shift_deleted(mapper, connection, target: PlanningShift) -> None:  # noqa: ANN001
@@ -340,16 +365,20 @@ def _person_renamed(mapper, connection, target: PlanningPerson) -> None:  # noqa
 def _user_renamed(mapper, connection, target: User) -> None:  # noqa: ANN001
     """Numbers the shift plan where a member shows, after a new display name.
 
+    The groups of the member are locked first and in the order of their ids, like everywhere: the
+    rows that show the name are in the order of their own ids.
+
     :param mapper: Mapper of ``User``.
     :param connection: Connection of the flush.
     :param target: The changed user.
     """
     if not _changed(target, ("display_name",)):
         return
-    memberships = list(
-        connection.execute(select(Membership.id).where(Membership.user_id == target.id)).scalars()
-    )
-    _mark_shown_names(connection, [], memberships)
+    memberships = connection.execute(
+        select(Membership.id, Membership.group_id).where(Membership.user_id == target.id)
+    ).all()
+    lock_groups_on(connection, [row.group_id for row in memberships])
+    _mark_shown_names(connection, [], [row.id for row in memberships])
 
 
 def _member_left(mapper, connection, target: Membership) -> None:  # noqa: ANN001
@@ -359,8 +388,8 @@ def _member_left(mapper, connection, target: Membership) -> None:  # noqa: ANN00
     :param connection: Connection of the flush.
     :param target: The membership being deleted; the database empties the links to it.
     """
-    # Only a safeguard: removing a membership raises ``rights_version`` today, so every cursor
-    # expires and the app syncs everything anyway; this keeps the delta right without that
+    # Only a safeguard: a member less changes the view of every cursor (``sync_view``), so the app
+    # syncs everything anyway; this keeps the delta right without that
     _mark_shown_names(connection, [], [target.id])
 
 
@@ -372,9 +401,19 @@ def _dependency_changed(mapper, connection, target: PlanningDependency) -> None:
     :param target: The dependency.
     """
     if target.task_id is not None:
-        mark_changed(connection, PlanningTask, target.task_id)
+        mark_changed(connection, PlanningTask, target.task_id, target.group_id)
     if target.milestone_id is not None:
-        mark_changed(connection, PlanningMilestone, target.milestone_id)
+        mark_changed(connection, PlanningMilestone, target.milestone_id, target.group_id)
+
+
+def _register_confirmed(mapper, connection, target: PlanningCashConfirmation) -> None:  # noqa: ANN001
+    """Numbers a cash register somebody confirmed; confirming does not raise its version.
+
+    :param mapper: Mapper of ``PlanningCashConfirmation``.
+    :param connection: Connection of the flush.
+    :param target: The new confirmation.
+    """
+    mark_changed(connection, PlanningCashRegister, target.register_id)
 
 
 def _predecessor_deleted(mapper, connection, target) -> None:  # noqa: ANN001
@@ -425,6 +464,7 @@ def _package_deleted(mapper, connection, target: PlanningPackage) -> None:  # no
 
 for _table in SYNC_KINDS.values():
     event.listen(_table, "after_delete", _recorded_on_delete)
+event.listen(PlanningCashConfirmation, "after_insert", _register_confirmed)
 event.listen(PlanningDependency, "after_insert", _dependency_changed)
 event.listen(PlanningDependency, "after_delete", _dependency_changed)
 event.listen(PlanningTask, "before_delete", _predecessor_deleted)

@@ -74,6 +74,48 @@
     return !(option && option.dataset.countsDefault === "");
   }
 
+  /**
+   * Shows what a leaving ends besides the histories (#1224) while such a status is chosen. A leaving
+   * that holds already ended everything when it was entered, so changing it shows nothing, unless a
+   * planned one is moved to an earlier day or it turns into a death or back.
+   * @param {HTMLElement} modal Dialog of a history.
+   * @param {HTMLFormElement} form The form of the dialog.
+   * @param {string} refName Name of the select with the value.
+   */
+  function hintLeaving(modal, form, refName) {
+    const hint = modal.querySelector("[data-leave-hint]");
+    if (!hint) { return; }
+    const options = Array.from(form.elements[refName].options);
+    const meaning = function (id) {
+      const option = options.find(function (each) { return each.value === id; });
+      return option && option.dataset.leaves;
+    };
+    const chosen = meaning(form.elements[refName].value);
+    let ends = chosen !== undefined;
+    if (ends && "left" in modal.dataset) {
+      const planned = modal.dataset.left > modal.dataset.today;
+      ends = chosen !== meaning(modal.dataset.leftRef)
+        || (planned && form.elements.valid_from.value < modal.dataset.left);
+    }
+    hint.hidden = !ends;
+  }
+
+  /**
+   * Takes over what the button says about a leaving and shows whether fees ended with it (#1224).
+   * @param {HTMLElement} modal Dialog of a history, or the one that confirms deleting.
+   * @param {Object<string, string>} data The `data-*` of the button that opened the dialog.
+   */
+  function applyLeaving(modal, data) {
+    if ("left" in data) {
+      modal.dataset.left = data.from || "";
+      modal.dataset.leftRef = data.ref || "";
+    } else {
+      delete modal.dataset.left;
+    }
+    const hint = modal.querySelector("[data-ended-hint]");
+    if (hint) { hint.hidden = !("endedFees" in data); }
+  }
+
   document.querySelectorAll("[data-period-modal]").forEach(function (modal) {
     const form = modal.querySelector("form");
     const refName = modal.dataset.kind === "instruments" ? "instrument_id" : "value_id";
@@ -85,6 +127,13 @@
       refSelect.addEventListener("change", function () {
         if (modal.dataset.mode !== "edit") { honoursBox.checked = defaultHonours(form, refName); }
       });
+    }
+
+    if (refSelect) {
+      const hint = function () { hintLeaving(modal, form, refName); };
+      refSelect.addEventListener("change", hint);
+      form.elements.valid_from.addEventListener("input", hint);
+      modal.addEventListener("nw:modal-restored", hint);
     }
 
     modal.addEventListener("show.bs.modal", function (event) {
@@ -99,7 +148,9 @@
       modal.querySelector(".modal-title").textContent = data.title || "";
       const edit = mode === "edit";
       setField(form, refName, edit ? data.ref || "" : "");
+      applyLeaving(modal, data);
       setField(form, "valid_from", edit ? data.from || "" : modal.dataset.today);
+      hintLeaving(modal, form, refName);
       setField(form, "valid_to", edit ? data.to || "" : "");
       setField(form, "on", modal.dataset.today);
       setField(form, "period_id", "");
@@ -107,13 +158,14 @@
       setField(form, "rank", edit ? data.rank || "" : "");
       const honours = form.elements.counts_for_honours;
       if (honours) { honours.checked = edit ? data.honours === "1" : defaultHonours(form, refName); }
-      // An instrument may start "from the beginning": no start day proposed when adding one
+      // Of an instrument hardly anybody knows the start day: none proposed when adding one
       if (modal.dataset.kind === "instruments" && mode === "add") { setField(form, "valid_from", ""); }
     });
 
     modal.addEventListener("nw:modal-restore", function (event) {
       const trigger = (event.detail.entry && event.detail.entry.trigger) || {};
       applyMode(modal, trigger.mode || "add");
+      applyLeaving(modal, trigger);
       allowArchived(form, refName, trigger.mode || "add", trigger.ref || "");
     });
   });
@@ -125,6 +177,7 @@
       if (!trigger) { return; }
       remove.querySelector("form").setAttribute("action", trigger.dataset.action);
       remove.querySelector("[data-period-delete-name]").textContent = trigger.dataset.name || "";
+      applyLeaving(remove, trigger.dataset);
     });
   }
 })();

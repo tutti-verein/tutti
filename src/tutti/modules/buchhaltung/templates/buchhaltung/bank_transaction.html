@@ -1,0 +1,146 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A transaction of the bank (#696; transaction_page in bank_routes.py): what the bank reported, its entries, or while it is
+   open the suggestions and everything that can be ticked. Receives ``row``, ``is_open``, ``suggested``, ``offered``
+   (bank_matching.Candidates, None once assigned), ``donatable`` (open money that came in), ``others`` (transactions of the same assignment), ``effect`` (what an entry
+   moves on the money account), ``path``, ``base``, ``can_write`` and ``labels``. static/js/accounting-match.js adds up what
+   is ticked. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import title, badges with context %}
+{% from "buchhaltung/_bank_macros.html" import who, suggested_line with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/accounting-match.js') }}" defer></script>{% endblock %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/bank">{{ _("Bankabgleich") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Umsatz") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ who(row) }}</h1>
+    <p>{{ row.booked_on|date_de }} · {{ row.money_account.name }}</p>
+    <span class="nw-list-badges nw-list-badges-below"><span class="nw-badge {{ 'nw-badge-accent' if is_open else 'nw-badge-ok' }}">{{ labels.TRANSACTION_STATUSES[row.status] }}</span></span>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    {% if donatable %}<a class="btn btn-outline-secondary" href="{{ base }}/donations/new?transaction={{ row.id }}"><i class="bi bi-gift" aria-hidden="true"></i> {{ _("Als Spende buchen") }}</a>{% endif %}
+    {% if is_open %}<a class="btn btn-primary" href="{{ base }}/entries/new?transaction={{ row.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neu buchen") }}</a>
+    {% else %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#match-release"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Zuordnung lösen") }}</button>{% endif %}
+  </div>
+  {% endif %}
+</div>
+<dl class="nw-facts">
+  <div><dt>{{ _("Betrag") }}</dt><dd class="fw-semibold text-nowrap">{{ row.amount|money_grouped }}</dd></div>
+  {% if row.fee %}<div><dt>{{ _("Darin Gebühr") }}</dt><dd class="text-nowrap">{{ row.fee|money_grouped }}</dd></div>{% endif %}
+  {% if row.value_date and row.value_date != row.booked_on %}<div><dt>{{ _("Wertstellung") }}</dt><dd>{{ row.value_date|date_de }}</dd></div>{% endif %}
+  {% if row.iban_hint %}<div><dt>{{ _("IBAN") }}</dt><dd>{{ row.iban_hint }}</dd></div>{% endif %}
+  {% if row.booking_text %}<div><dt>{{ _("Umsatzart") }}</dt><dd>{{ row.booking_text }}</dd></div>{% endif %}
+  <div><dt>{{ _("Kontoauszug") }}</dt><dd><a href="{{ base }}/documents/{{ row.bank_import.document_id }}">{{ _("%(start)s bis %(end)s", start=row.bank_import.starts_on|date_de, end=row.bank_import.ends_on|date_de) }}</a></dd></div>
+  {% if row.purpose %}<div class="nw-facts-wide"><dt>{{ _("Verwendungszweck") }}</dt><dd>{{ row.purpose }}</dd></div>{% endif %}
+</dl>
+
+{% if not is_open %}
+<section class="nw-section" aria-labelledby="entries-heading">
+  <h2 id="entries-heading">{{ _("Buchungen") }}</h2>
+  <ul class="nw-list">
+    {% for entry in row.entries %}
+    <li>
+      <a href="{{ base }}/entries/{{ entry.id }}">
+        <span class="nw-grow">
+          <strong>{{ entry.text or entry.counterparty or labels.DIRECTIONS[entry.direction] }}</strong>
+          <small>{{ entry.booked_on|date_de }} · {{ entry.display_number or _("Entwurf") }}</small>
+        </span>
+        <span class="nw-num nw-amount">{{ effect(entry, row.money_account_id)|money_grouped }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% if others %}
+<section class="nw-section" aria-labelledby="others-heading">
+  <h2 id="others-heading">{{ _("Zusammen zugeordnet mit") }}</h2>
+  <ul class="nw-list">
+    {% for other in others %}
+    <li>
+      <a href="{{ base }}/bank/transactions/{{ other.id }}">
+        <span class="nw-grow"><strong>{{ who(other) }}</strong><small>{{ other.booked_on|date_de }}</small></span>
+        <span class="nw-num nw-amount">{{ other.amount|money_grouped }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if can_write %}
+{% call dialog("match-release", _("Zuordnung lösen"), _("Lösen"), action=path ~ "/release") %}
+<p class="mb-0">{{ _("Der Umsatz ist danach wieder offen. Die Buchungen bleiben, wie sie sind.") }}{% if others %} {{ _("Alles, was zusammen zugeordnet wurde, wird gelöst.") }}{% endif %}</p>
+{% endcall %}
+{% endif %}
+{% else %}
+{% if suggested %}
+<section class="nw-section" aria-labelledby="suggested-heading">
+  <h2 id="suggested-heading">{{ _("Vorschläge") }}</h2>
+  <ul class="nw-list">
+    {% for each in suggested %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        {% if each.entry %}<a class="fw-semibold" href="{{ base }}/entries/{{ each.entry.id }}">{{ suggested_line(each) }}</a>{% else %}<span class="nw-inline-strong">{{ suggested_line(each) }}</span>{% endif %}
+        <small>{{ labels.SUGGESTION_LEVELS[each.level] }}{% set found = each.entry or each.proposal %}{% if found.text and found.counterparty %} · {{ found.counterparty }}{% endif %}</small>
+      </div>
+      {% if can_write %}
+      <div class="nw-setup-row-actions">
+        {% if each.entry %}
+        <form method="post" action="{{ path }}/match">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="entry_id" value="{{ each.entry.id }}">
+          <input type="hidden" name="back" value="list">
+          <button type="submit" class="btn {{ 'btn-primary' if loop.first else 'btn-outline-secondary' }}">{{ _("Zuordnen") }}</button>
+        </form>
+        {% else %}<a class="btn {{ 'btn-primary' if loop.first else 'btn-outline-secondary' }}" href="{{ base }}/entries/new?transaction={{ row.id }}&proposal={{ each.proposal.id }}">{{ _("Buchen") }}</a>{% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if can_write and offered.entries %}
+<section class="nw-section" aria-labelledby="pick-heading">
+  <h2 id="pick-heading">{{ _("Selbst auswählen") }}</h2>
+  <p class="nw-muted">{{ _("Eine Sammelbuchung der Bank kann mehrere Buchungen bezahlen, und mehrere Umsätze eine Buchung, zum Beispiel Raten. Beide Seiten müssen denselben Betrag ergeben.") }}</p>
+  <form class="nw-form" method="post" action="{{ path }}/match" data-match data-paid="{{ row.amount }}">
+    {% include "_csrf.html" %}
+    <fieldset class="nw-card mb-3">
+      <legend>{{ _("Buchungen auf %(name)s", name=row.money_account.name) }}</legend>
+      <div class="nw-receipt-picks">
+        {% for entry in offered.entries %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="pick-{{ entry.id }}" name="entry_id" value="{{ entry.id }}" data-booked="{{ effect(entry, row.money_account_id) }}">
+          <label class="form-check-label" for="pick-{{ entry.id }}">{{ title(entry) }}<small class="d-block nw-muted">{{ entry.booked_on|date_de }} · {{ entry.display_number or _("Entwurf") }}{% if entry.text and entry.counterparty %} · {{ entry.counterparty }}{% endif %}</small></label>
+          <span class="nw-num nw-amount">{{ effect(entry, row.money_account_id)|money_grouped }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% if offered.transactions %}
+    <details class="mb-3">
+      <summary>{{ _("Weitere Umsätze dazunehmen") }}</summary>
+      <fieldset class="nw-card mt-2">
+        <legend>{{ _("Offene Umsätze") }}</legend>
+        <div class="nw-receipt-picks">
+          {% for other in offered.transactions %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="pick-{{ other.id }}" name="transaction_id" value="{{ other.id }}" data-more="{{ other.amount }}">
+            <label class="form-check-label" for="pick-{{ other.id }}">{{ who(other) }}<small class="d-block nw-muted">{{ other.booked_on|date_de }}{% if other.purpose and other.counterparty %} · {{ other.purpose|truncate(80) }}{% endif %}</small></label>
+            <span class="nw-num nw-amount">{{ other.amount|money_grouped }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+    </details>
+    {% endif %}
+    <p aria-live="polite" data-match-sum data-text="{{ _("Umsätze {paid}, Buchungen {booked}") }}" data-even="{{ _("geht auf") }}" data-left="{{ _("Unterschied {rest}") }}"></p>
+    <div class="nw-actions"><button type="submit" class="btn btn-primary" data-match-submit>{{ _("Auswahl zuordnen") }}</button></div>
+  </form>
+</section>
+{% elif not suggested %}
+<p class="nw-muted mt-3">{{ _("In den Büchern gibt es 60 Tage vorher und nachher keine Buchung auf diesem Geldkonto, die noch auf ihren Umsatz wartet.") }}</p>
+{% endif %}
+{% endif %}
+{% endblock %}

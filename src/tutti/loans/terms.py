@@ -54,6 +54,8 @@ BLANK_LINES = re.compile(r"\n{3,}")
 class TermsError(ValueError):
     """The text cannot be saved, with a German message for the form."""
 
+    field = "text"
+
 
 @dataclass(frozen=True)
 class TermsBlock:
@@ -320,7 +322,7 @@ def slip_terms(
         involved = {kind.terms_scopes[0].key}
     texts = terms_for(db, group)
     return [
-        (scope.label, texts[scope.key])
+        (str(scope.label), texts[scope.key])
         for scope in kind.terms_scopes
         if scope.key in involved and texts.get(scope.key)
     ]
@@ -344,7 +346,7 @@ def terms_by_object(
         scope_of = dict(kind.terms_scope_of(db, group.id, object_ids))
     else:
         scope_of = dict.fromkeys(object_ids, kind.terms_scopes[0].key)
-    labels = {scope.key: scope.label for scope in kind.terms_scopes}
+    labels = {scope.key: str(scope.label) for scope in kind.terms_scopes}
     texts = terms_for(db, group)
     return {
         object_id: (labels[key], texts[key])

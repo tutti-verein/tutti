@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Roles of one member: checkboxes grouped into basic, module and custom roles, each with a one-line summary of what it allows. #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% block admin_title %}{{ _("Rollen von %(name)s", name=member.user.display_name) }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -14,9 +15,9 @@
   </div>
 </div>
 
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 
-<form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles" class="nw-card">
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles" class="nw-card" data-nw-no-retry>
   {% include "_csrf.html" %}
   <p>{{ _("Die Rechte mehrerer Rollen addieren sich. Wähle alle Rollen, die %(name)s haben soll.", name=member.user.display_name) }}</p>
 

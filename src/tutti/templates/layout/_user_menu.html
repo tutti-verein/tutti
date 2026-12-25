@@ -26,7 +26,7 @@
     <p class="nw-side-heading" id="nw-mode-label"><span>{{ _("Farbmodus") }}</span></p>
     <form method="post" action="/color-mode" class="nw-side-modes" role="group" aria-labelledby="nw-mode-label">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       {% for value, label, icon in [("light", _("Hell"), "sun"), ("dark", _("Dunkel"), "moon"), ("system", _("System"), "circle-half")] %}
       <button type="submit" name="mode" value="{{ value }}" title="{{ label }}" aria-pressed="{{ 'true' if mode == value else 'false' }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i><span class="nw-mode-text">{{ label }}</span></button>
       {% endfor %}
@@ -35,7 +35,7 @@
     <p class="nw-side-heading" id="nw-language-label"><span>{{ _("Sprache") }}</span></p>
     <form method="post" action="/language" class="nw-side-modes" role="group" aria-labelledby="nw-language-label">
       {% include "_csrf.html" %}
-      <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+      <input type="hidden" name="next" value="{{ return_page(request) }}">
       {% set chosen_language = language_choice(request) %}
       {% for value, label, short in [("auto", _("Automatisch"), "Auto"), ("de", "Deutsch", "DE"), ("en", "English", "EN")] %}
       <button type="submit" name="language" value="{{ value }}" title="{{ label }}" aria-pressed="{{ 'true' if chosen_language == value else 'false' }}"{% if value != "auto" %} lang="{{ value }}"{% endif %}>{% if value == "auto" %}<i class="bi bi-translate" aria-hidden="true"></i>{% endif %}<span class="nw-mode-text">{{ short }}</span></button>

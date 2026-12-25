@@ -16,7 +16,7 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, Response
 
-from tutti.access import GroupAccess, GroupContext, RequirePermission
+from tutti.access import GroupAccessAlsoReadOnly, GroupContext, RequirePermission
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.filestore import file_store
@@ -24,7 +24,6 @@ from tutti.flash import flash
 from tutti.groups.account_export import (
     EXPORT_RETENTION_DAYS,
     ExportRunningError,
-    run_export,
 )
 from tutti.groups.core_tables import CORE_KEY
 from tutti.groups.module_export import export_permission as permission_of
@@ -56,8 +55,10 @@ class RequireModuleExport(RequirePermission):
         super().__init__(permission_of(key) or "")
         self.key = key
 
-    def __call__(self, context: GroupAccess) -> GroupContext:
+    def __call__(self, context: GroupAccessAlsoReadOnly) -> GroupContext:
         """Checks the switch of the module first, then the right.
+
+        Also in a read-only account: exporting changes nothing in the group (#1044).
 
         :param context: Group context of the request.
         :return: The same context.
@@ -128,12 +129,12 @@ def _register(key: str) -> None:
         """
         settings = request.app.state.settings
         try:
-            export = start_module_export(db, settings, ctx, key)
+            start_module_export(
+                db, settings, background, request.app.state.session_factory, ctx, key
+            )
         except ExportRunningError as error:
             flash(request, str(error), "warning")
             return redirect_to(f"/g/{ctx.group.slug}/admin/export/{key}")
-        db.commit()
-        background.add_task(run_export, request.app.state.session_factory, settings, export.id)
         flash(request, _("Der Export läuft. Lade die Seite neu, bis er fertig ist."), "info")
         return redirect_to(f"/g/{ctx.group.slug}/admin/export/{key}")
 

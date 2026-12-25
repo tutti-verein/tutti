@@ -24,7 +24,14 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.api.models import Shown
+from tutti.api.schemas import MAX_HIDDEN, ModuleKey, PrintColor, TileKey
+from tutti.calendar_feed.api import KindKeys
+from tutti.groups.design import PRINT_FONTS
+from tutti.input_limits import MAX_NAME_LENGTH
+from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
 from tutti.modules import MODULES
 
@@ -127,11 +134,12 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
 
     @server.tool(annotations=READ)
     async def list_account_exports(ctx: Context, account: AccountArg) -> dict[str, Any]:
-        """List the exports of an account, newest first, with state (queued, running, done,
+        """List the exports of an account, newest first, with status (queued, running, done,
         failed), size and until when the file can be downloaded. The file itself is not
         transferred through this server; the owner downloads it in Tutti."""
         found = await account_of(ctx, account)
-        exports = await call_user(ctx, "GET", f"/accounts/{found['id']}/exports")
+        path = f"/accounts/{found['id']}/exports"
+        exports = await read_all(lambda page: call_user(ctx, "GET", path, params=page))
         return {"account": found["name"], "count": len(exports), "exports": exports}
 
     @server.tool(annotations=WRITE)
@@ -144,12 +152,12 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         found = await account_of(ctx, account)
         base = f"/accounts/{found['id']}/exports"
         if dry_run:
-            exports = await call_user(ctx, "GET", base)
-            running = [item for item in exports if item["state"] in ("queued", "running")]
+            exports = (await call_user(ctx, "GET", base))["items"]
+            running = [item for item in exports if item["status"] in ("queued", "running")]
             if running:
                 raise ToolError(
                     "Tutti antwortet 409: Für dieses Konto läuft schon ein Export "
-                    f"({running[0]['state']})."
+                    f"({running[0]['status']})."
                 )
             return {"dry_run": True, "written": False, "would_start_export_of": found["name"]}
         export = await call_user(ctx, "POST", base)
@@ -168,7 +176,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     async def set_calendar_kinds(
         ctx: Context,
         kinds: Annotated[
-            list[str],
+            KindKeys,
             Field(
                 description="Keys of the kinds the calendar shows (see get_my_calendar), "
                 "empty for none"
@@ -198,7 +206,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         state = await call_user(ctx, "PUT", "/me/calendar/kinds", {"kinds": kinds})
         return {"dry_run": False, "written": True, "calendar": state}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_my_calendar(ctx: Context, dry_run: DryRunArg = True) -> dict[str, Any]:
         """Delete the calendar subscription link of the member and the choice of kinds. Calendars
         that use the link stop updating; a new link is made in Tutti."""
@@ -208,7 +216,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         await call_user(ctx, "DELETE", "/me/calendar")
         return {"dry_run": False, "written": True, "deleted": True}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_my_avatar(ctx: Context, dry_run: DryRunArg = True) -> dict[str, Any]:
         """Remove the own uploaded profile picture of the member (404 when there is none). A new
         picture is uploaded in Tutti, not through this server."""
@@ -252,12 +260,13 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     async def list_role_log(
         ctx: Context,
         group: GroupArg = None,
-        limit: Annotated[int, Field(ge=1, le=500, description="Number of entries")] = 100,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: Annotated[int, Field(ge=1, le=200)] = 50,
     ) -> dict[str, Any]:
         """List the latest changes of roles and role assignments of a group, newest first: who
         changed what and when (owners)."""
-        entries = await call(ctx, group, "GET", "/roles/log", {"limit": limit})
-        return {"count": len(entries), "entries": entries}
+        params = {"page": page, "per_page": per_page}
+        return await call(ctx, group, "GET", "/roles/log", params)
 
     # --- Overview and own tasks -------------------------------------------------------------
 
@@ -285,7 +294,8 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
             ),
         ],
         hidden: Annotated[
-            list[str], Field(description="Keys of the tiles to hide; empty shows everything")
+            Annotated[list[TileKey], Shown(max_items=MAX_HIDDEN)],
+            Field(description="Keys of the tiles to hide; empty shows everything"),
         ],
         group: GroupArg = None,
         dry_run: DryRunArg = True,
@@ -337,7 +347,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     async def set_module_order(
         ctx: Context,
         modules: Annotated[
-            list[str],
+            list[ModuleKey],
             Field(
                 max_length=50,
                 description="Module keys, first to last (see list_groups for the keys); "
@@ -382,16 +392,18 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         ctx: Context,
         group: GroupArg = None,
         name: Annotated[
-            str | None, Field(description="New display name, left out: unchanged")
+            Annotated[str, Shown(max_length=MAX_NAME_LENGTH)] | None,
+            Field(description="New display name, left out: unchanged"),
         ] = None,
         print_primary_color: Annotated[
-            str | None, Field(description="Primary color of printouts as #rrggbb")
+            PrintColor | None, Field(description="Primary color of printouts as #rrggbb")
         ] = None,
         print_accent_color: Annotated[
-            str | None, Field(description="Accent color of printouts as #rrggbb")
+            PrintColor | None, Field(description="Accent color of printouts as #rrggbb")
         ] = None,
         print_font: Annotated[
-            str | None, Field(description="Key of the print font, see print_fonts of the settings")
+            Annotated[str, Shown(one_of=lambda: PRINT_FONTS)] | None,
+            Field(description="Key of the print font, see print_fonts of the settings"),
         ] = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
@@ -442,7 +454,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     async def set_group_modules(
         ctx: Context,
         modules: Annotated[
-            list[str],
+            list[ModuleKey],
             Field(
                 max_length=50,
                 description="Keys of the modules that are on afterwards (see get_group_settings); "
@@ -454,22 +466,34 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     ) -> dict[str, Any]:
         """Switch the modules of a group on or off (needs gruppe.verwalten). Switching a module
         off only hides it. Refused with 422 for an unknown key and with 403 for a module the
-        account does not include."""
+        account does not include, and for bookkeeping (buchhaltung) while no group of the club
+        leads it: a person switches it on for the first time in Tutti, because the group that does
+        keeps the books of the club. Refused with 409 for the inventory (inventar) while another
+        group still has shared items of this group issued; it takes them back first."""
         if dry_run:
             current = await call(ctx, group, "GET", "/settings")
             check_module_keys(modules)
             now = [module["key"] for module in current["modules"] if module["enabled"]]
-            return {
+            would_enable = [key for key in modules if key not in now]
+            planned: dict[str, Any] = {
                 "dry_run": True,
                 "written": False,
                 "enabled_now": now,
-                "would_enable": [key for key in modules if key not in now],
+                "would_enable": would_enable,
                 "would_disable": [key for key in now if key not in modules],
             }
+            led = [str(m.label) for m in MODULES if m.single_group and m.key in would_enable]
+            if led:
+                # The settings do not tell whether a group leads it already, so this is a warning
+                planned["hint"] = (
+                    f"{', '.join(led)}: Das erste Einschalten im Verein lehnt Tutti hier ab, das "
+                    "macht ein Mensch in Tutti."
+                )
+            return planned
         answer = await call(ctx, group, "PUT", "/settings/modules", body={"modules": modules})
         return {"dry_run": False, "written": True, "settings": answer}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_group_logo(
         ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
@@ -481,7 +505,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         answer = await call(ctx, group, "DELETE", "/settings/logo")
         return {"dry_run": False, "written": True, "settings": answer}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_group_heading_font(
         ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:

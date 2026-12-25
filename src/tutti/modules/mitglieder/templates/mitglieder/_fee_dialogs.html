@@ -9,7 +9,7 @@
 <label class="form-label" for="{{ prefix }}-kind">{{ _("Beitragsart") }}</label>
 <select class="form-select" id="{{ prefix }}-kind" name="fee_kind_id" required>
   {% if not entry %}<option value="">{{ _("Bitte wählen") }}</option>{% endif %}
-  {% for kind in fee_choices %}<option value="{{ kind.id }}"{% if entry and entry.fee_kind_id == kind.id %} selected{% endif %}>{{ kind.name }} ({{ ("%.2f" | format(kind.amount)).replace(".", ",") }} €)</option>{% endfor %}
+  {% for kind in fee_choices %}<option value="{{ kind.id }}"{% if entry and entry.fee_kind_id == kind.id %} selected{% endif %}>{{ kind.name }} ({{ kind.amount|money }})</option>{% endfor %}
   {% if entry and row.kind.archived %}<option value="{{ row.kind.id }}" selected>{{ row.kind.name }} ({{ _("archiviert") }})</option>{% endif %}
 </select>
 <div class="row g-2 mt-0">
@@ -104,7 +104,7 @@
         </select>
         <label class="form-label mt-3" for="bank-iban">{{ _("IBAN") }}</label>
         <input class="form-control" id="bank-iban" name="iban" maxlength="50" autocomplete="off" spellcheck="false"{% if not bank_available %} disabled{% endif %} placeholder="{{ bank.iban_hint if bank and bank.iban_token else 'DE00 0000 0000 0000 0000 00' }}">
-        <div class="form-text">{{ _("Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen.") }}</div>
+        <div class="form-text">{{ _("Die gespeicherte IBAN wird nie angezeigt. Leer lassen, um sie zu behalten, oder eine neue eingeben, um sie zu ersetzen. Zu einem anderen Konto gehört ein neues Mandat: Trag dann auch Referenz oder Unterschrift neu ein.") }}</div>
         {% if bank and bank.iban_token and bank_available %}
         <div class="form-check mt-2">
           <input class="form-check-input" type="checkbox" id="bank-clear" name="clear_iban" value="1">

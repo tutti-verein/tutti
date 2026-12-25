@@ -13,11 +13,12 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tutti.clock import today
+from tutti.api.models import ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.models import (
     CommitteeItem,
@@ -28,20 +29,21 @@ from tutti.models import (
 )
 from tutti.modules.ausschuss.access import READ, ApiBylawReadAccess
 from tutti.modules.ausschuss.api import not_found
+from tutti.modules.ausschuss.assembly_rules import may_see_agenda, visible_to_member
 from tutti.modules.ausschuss.loading import meeting_in_group
 from tutti.modules.ausschuss.minutes_api import CommitteeMinutesOut, minutes_out
 
 router = APIRouter(prefix="/api/v1/g/{slug}/committee/assemblies", tags=["committee"])
 
 
-class AssemblyAgendaItemOut(BaseModel):
+class AssemblyAgendaItemOut(ResponseModel):
     """A point of the agenda that is not confidential; no preparation text."""
 
     id: uuid.UUID
     title: str
 
 
-class AssemblyAgendaSectionOut(BaseModel):
+class AssemblyAgendaSectionOut(ResponseModel):
     """A heading of the agenda with its points."""
 
     id: uuid.UUID
@@ -49,7 +51,7 @@ class AssemblyAgendaSectionOut(BaseModel):
     items: list[AssemblyAgendaItemOut]
 
 
-class AssemblySummaryOut(BaseModel):
+class AssemblySummaryOut(ResponseModel):
     """A general meeting in the list."""
 
     id: uuid.UUID
@@ -59,6 +61,10 @@ class AssemblySummaryOut(BaseModel):
     published_on: date | None
     extraordinary: bool
     minutes_available: bool = Field(description="Whether the closed minutes can be read")
+
+
+class AssemblyPage(PageOut[AssemblySummaryOut]):
+    """One page of the general meetings (#1275)."""
 
 
 class AssemblyDetailOut(AssemblySummaryOut):
@@ -73,34 +79,6 @@ class AssemblyDetailOut(AssemblySummaryOut):
         description="The closed minutes without confidential items; a reader without "
         "`ausschuss.lesen` gets no tasks, appointments, birthdays, links or topic lists; `null` "
         "before they are closed"
-    )
-
-
-def may_see_agenda(meeting: CommitteeMeeting, can_read: bool) -> bool:
-    """Tells whether the agenda of a meeting is open to the reader.
-
-    :param meeting: The meeting.
-    :param can_read: Whether the reader holds ``ausschuss.lesen``.
-    :return: ``True`` for a reader of the committee, else once ``published_on`` has come.
-    """
-    if can_read:
-        return True
-    return meeting.published_on is not None and meeting.published_on <= today()
-
-
-def visible_to_member(meeting: CommitteeMeeting, can_read: bool) -> bool:
-    """Tells whether a general meeting is open to the reader at all.
-
-    :param meeting: The meeting.
-    :param can_read: Whether the reader holds ``ausschuss.lesen``.
-    :return: ``True`` for a general meeting that is not cancelled and, for a reader without
-        ``ausschuss.lesen``, whose invitation was published or whose minutes are closed. Sittings
-        of the committee are never visible.
-    """
-    return (
-        meeting.kind == MeetingKind.GENERAL_ASSEMBLY
-        and meeting.status != MeetingStatus.CANCELLED
-        and (can_read or may_see_agenda(meeting, False) or meeting.status == MeetingStatus.FINAL)
     )
 
 
@@ -225,18 +203,17 @@ AssemblyByPath = Annotated[CommitteeMeeting, Depends(_assembly)]
 
 
 @router.get("")
-def list_assemblies_api(ctx: ApiBylawReadAccess, db: DbSession) -> list[AssemblySummaryOut]:
+def list_assemblies_api(ctx: ApiBylawReadAccess, db: DbSession, paging: Paging) -> AssemblyPage:
     """Lists the general meetings a member may read, the latest first.
 
     :param ctx: Group context; ``ausschuss.satzung``, ``ausschuss.lesen`` or ``ausschuss.vorlagen``.
     :param db: Database session of the request.
-    :return: Published, running or closed general meetings; readers of the committee see every
-        one that is not cancelled.
+    :param paging: Wanted page.
+    :return: The page of published, running or closed general meetings; readers
+        of the committee see every one that is not cancelled.
     """
-    return [
-        AssemblySummaryOut(**_summary(each))
-        for each in listed_assemblies(db, ctx.group.id, ctx.can(READ))
-    ]
+    found = listed_assemblies(db, ctx.group.id, ctx.can(READ))
+    return AssemblyPage(**paging.cut(found, lambda each: AssemblySummaryOut(**_summary(each))))
 
 
 @router.get("/{meeting_id}")

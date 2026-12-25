@@ -417,7 +417,7 @@ def test_api_too_many_items_answer_422_with_a_message(client, db_session, group,
     response = client.get(API_EXPORT, params={"format": "csv"}, headers=bearer(idp.token()))
 
     assert response.status_code == 422
-    assert "filtern" in response.json()["detail"]
+    assert "filtern" in response.json()["detail"]["message"]
 
 
 # --- what a member may see --------------------------------------------------------------------

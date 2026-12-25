@@ -14,8 +14,8 @@
   <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person.id }}">{{ person.first_name }} {{ person.last_name }}</a></strong>
   <small>
     #{{ person.member_number }}
-    · {{ _("%(years)s Jahre", years=("%.1f" | format(entry.years_display)).replace(".", ",")) }}
-    {% if entry.joined %}· {{ _("Eintritt %(day)s", day=entry.joined.strftime("%d.%m.%Y")) }}{% endif %}
+    · {{ _("%(years)s Jahre", years=entry.years_text) }}
+    {% if entry.joined %}· {{ _("Eintritt %(day)s", day=entry.joined|date_de) }}{% endif %}
   </small>
 </span>
 {% endmacro %}

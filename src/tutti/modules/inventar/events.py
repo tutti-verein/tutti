@@ -13,9 +13,10 @@ A new short link code (``LinkKind.created``), a part joining or leaving a set an
 the name or inspection interval of a category renumber the items concerned too, their form in the
 API changed.
 
-Within one change the groups are numbered in the order of their ids. Changes of several items in
-one transaction can still lock group rows in another order; Postgres then aborts one of two
-concurrent transactions, which only happens when two groups that share items write at once.
+Within one change the groups are numbered in the order of their ids. Before that all of them are
+locked in one go, whatever the change is: ``lock_items`` for whoever locks or reads items before
+changing them, or changes several in one transaction, and a listener before every flush for all
+others (#1259). Two groups that share their inventory with each other can so write at once.
 
 Grants are not followed item by item: a new, changed or removed grant, and switching the module on
 or off in a group that gives grants, raises ``groups.change_floor`` of the groups concerned to a
@@ -28,26 +29,38 @@ events and must not be used on ``inventory_items``, ``inventory_categories`` or
 """
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Iterator
+from contextlib import contextmanager
+from itertools import batched
 
-from sqlalchemy import Connection, event, inspect, or_, select, update
+from sqlalchemy import Connection, event, inspect, or_, select, union, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from tutti.change_seq import has_changes, next_change
+from tutti.change_seq import has_changes, lock_groups, lock_groups_needed, next_change
 from tutti.models import (
     Group,
+    InventoryAttachment,
     InventoryCategory,
     InventoryItem,
+    InventoryMaintenance,
     InventoryShare,
     InventorySyncEntry,
+    Loan,
 )
 from tutti.models.base import utc_now
 
 MODULE_KEY = "inventar"
+# Kind of items in loans and in the history (``history.ITEM_KIND`` is the same key)
+ITEM_LOAN_KIND = "inventar.item"
 # Kinds of rows in inventory_sync_entries and of entries in the sync
 ITEM = "item"
 CATEGORY = "category"
+# Key in ``Session.info``: changed items waiting for their common number, see ``numbered_together``
+TOGETHER = "inventar.numbered_together"
+# Rows per statement: one takes 65,535 parameters at most, a row needs seven
+ROWS_PER_STATEMENT = 5000
 
 
 def _receivers(
@@ -90,6 +103,75 @@ def _live_rows(connection: Connection, kind: str, object_id: uuid.UUID) -> set[u
     return set(rows)
 
 
+def _concerned(
+    connection: Connection, item_ids: Collection[uuid.UUID], group_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Finds every group a change of some items may number.
+
+    These are the owners of the items, of their main items and of their parts, who sees any of
+    them through a grant, and who saw one before. All grants of an owner count, whatever their
+    category: an item may get another one, and one more lock costs less than a wrong order.
+
+    :param connection: Connection of the transaction.
+    :param item_ids: The items; those that do not exist (any more) are skipped.
+    :param group_ids: Further owners, e.g. of a new item.
+    :return: Ids of the groups.
+    """
+    item, share, entry = InventoryItem, InventoryShare, InventorySyncEntry
+    owners, family = set(group_ids), set()
+    for block in batched(item_ids, ROWS_PER_STATEMENT, strict=False):
+        main = select(item.parent_id).where(item.id.in_(block))
+        rows = connection.execute(
+            union(
+                *(
+                    select(item.id, item.group_id).where(condition)
+                    for condition in (
+                        item.id.in_(block),
+                        item.parent_id.in_(block),
+                        item.id.in_(main),
+                    )
+                )
+            )
+        )
+        for item_id, group_id in rows:
+            family.add(item_id)
+            owners.add(group_id)
+    found = set(owners)
+    # The ids themselves and no subquery: with it Postgres reads the whole table each time, the
+    # rows of all groups, because its index begins with the group
+    for block in batched(family, ROWS_PER_STATEMENT, strict=False):
+        told = select(entry.group_id).where(
+            entry.kind == ITEM, entry.object_id.in_(block), entry.deleted.is_(False)
+        )
+        found |= set(connection.scalars(told.distinct()))
+    if owners:
+        seeing = select(share.recipient_group_id).where(share.group_id.in_(owners))
+        found |= set(connection.scalars(seeing))
+    return found
+
+
+def lock_items(
+    db: Session, item_ids: Collection[uuid.UUID], group_ids: Collection[uuid.UUID] = ()
+) -> None:
+    """Locks all groups a change of some items numbers, in one go and by their ids (#1259).
+
+    For whoever locks the items themselves, decides on what is read under the lock, or changes
+    several items one after the other. Only the owner first and the receivers in the flush would
+    be the wrong order when two groups share with each other. Loans are locked before, the items
+    afterwards (``tutti.change_seq``). A grant made during the wait is seen, and none comes as long
+    as the owner is locked (``sharing.set_grant``).
+
+    The lock is FOR NO KEY UPDATE, here and wherever the module locks a group: the bookkeeping
+    holds the row of the account while it adds rows that refer to a group, and a purchase waits for
+    that row (#697).
+
+    :param db: Database session; pending changes are flushed.
+    :param item_ids: The items; an id nobody has (any more) locks nothing.
+    :param group_ids: Primary groups besides, of a new item or one that moves there.
+    """
+    lock_groups_needed(db, lambda: _concerned(db.connection(), item_ids, group_ids))
+
+
 def _write_entry(
     connection: Connection,
     group_id: uuid.UUID,
@@ -118,30 +200,31 @@ def _write_entry(
         # The group is gone (deleted in the same flush), nobody is left to tell
         return
     now = utc_now()
-    statement = insert(InventorySyncEntry).values(
-        [
-            {
-                "id": uuid.uuid4(),
-                "group_id": group_id,
-                "kind": kind,
-                "object_id": object_id,
-                "change_seq": number,
-                "deleted": deleted,
-                "changed_at": now,
-            }
-            for object_id in ids
-        ]
-    )
-    connection.execute(
-        statement.on_conflict_do_update(
-            index_elements=["group_id", "kind", "object_id"],
-            set_={
-                "change_seq": statement.excluded.change_seq,
-                "deleted": statement.excluded.deleted,
-                "changed_at": statement.excluded.changed_at,
-            },
+    for block in batched(ids, ROWS_PER_STATEMENT, strict=False):
+        statement = insert(InventorySyncEntry).values(
+            [
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group_id,
+                    "kind": kind,
+                    "object_id": object_id,
+                    "change_seq": number,
+                    "deleted": deleted,
+                    "changed_at": now,
+                }
+                for object_id in block
+            ]
         )
-    )
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=["group_id", "kind", "object_id"],
+                set_={
+                    "change_seq": statement.excluded.change_seq,
+                    "deleted": statement.excluded.deleted,
+                    "changed_at": statement.excluded.changed_at,
+                },
+            )
+        )
 
 
 def publish_item(
@@ -229,6 +312,67 @@ def renumber_items(
         _write_entry(connection, group_id, ITEM, item_ids, deleted=False, seq=seq)
 
 
+@contextmanager
+def numbered_together(
+    db: Session, owner_id: uuid.UUID, item_ids: Collection[uuid.UUID]
+) -> Iterator[None]:
+    """Gives all items of one group changed inside the block common numbers when it ends.
+
+    For changes to many items at once, a finished count for example: without it every item takes a
+    number of its own in every group that sees it, about five statements each (#1076). Changes of
+    group, category, number or main item are numbered one by one as ever, other items hang on them.
+    The groups are locked first and in the order of their ids, like everywhere, also those that
+    only saw one of the items before: whoever locks the items inside the block needs them too. A
+    block inside another one leaves the numbers to the outer one.
+
+    :param db: Database session; what waits in it is flushed before and at the end of the block.
+    :param owner_id: Primary group of the items.
+    :param item_ids: All items the block may change, too many do no harm.
+    :return: Nothing, a context manager.
+    """
+    db.flush()
+    lock_items(db, item_ids, [owner_id])
+    if TOGETHER in db.info:
+        yield
+        db.flush()
+        return
+    waiting: dict[uuid.UUID, InventoryItem] = {}
+    db.info[TOGETHER] = waiting
+    try:
+        yield
+        db.flush()
+    finally:
+        del db.info[TOGETHER]
+    # Read at the end: an item may have changed its category or be gone since it was put aside
+    kept: dict[tuple[uuid.UUID, uuid.UUID | None], list[InventoryItem]] = defaultdict(list)
+    for item in waiting.values():
+        if inspect(item).persistent:
+            kept[(item.group_id, item.category_id)].append(item)
+    for (group_id, category_id), items in kept.items():
+        renumber_items(db.connection(), group_id, category_id, {item.id for item in items})
+        for item in items:
+            # The new number is only in the database
+            db.expire(item, ["change_seq"])
+
+
+def _waits_for_the_others(target: InventoryItem) -> bool:
+    """Puts a changed item aside when its session numbers many together.
+
+    :param target: The flushed item, with changes.
+    :return: ``True`` when ``numbered_together`` numbers it, ``False`` when it needs its own now.
+    """
+    session = object_session(target)
+    waiting = session.info.get(TOGETHER) if session is not None else None
+    state = inspect(target)
+    if waiting is None or any(
+        state.attrs[key].history.has_changes()
+        for key in ("group_id", "category_id", "number", "parent_id")
+    ):
+        return False
+    waiting[target.id] = target
+    return True
+
+
 def _touch_parents(
     connection: Connection, item_id: uuid.UUID, parent_ids: Iterable[uuid.UUID | None]
 ) -> None:
@@ -276,7 +420,7 @@ def numbered_on_update(mapper, connection, target: InventoryItem) -> None:  # no
     :param connection: Connection of the flush.
     :param target: The changed item.
     """
-    if not has_changes(target):
+    if not has_changes(target) or _waits_for_the_others(target):
         return
     old = (
         _old_value(target, "group_id", target.group_id),
@@ -388,17 +532,16 @@ def grant_changes_sync(mapper, connection, target: InventoryShare) -> None:  # n
     force_full_sync(connection, groups)
 
 
-@event.listens_for(Group, "after_update")
-def module_switch_changes_sync(mapper, connection, target: Group) -> None:  # noqa: ANN001
-    """Lets the partners of a group sync in full when its grants change meaning.
+def _to_sync_in_full(connection: Connection, target: Group) -> set[uuid.UUID]:
+    """Finds the groups whose apps sync in full after a pending change of a group.
 
     Grants of a group without the module are not in effect, so switching it on or off changes
     what the receivers see. A group that moves to another account loses its grants across the
     border. A new name changes ``owner_name`` of every item it shares.
 
-    :param mapper: Mapper of the group (unused).
     :param connection: Connection of the flush.
-    :param target: The changed group.
+    :param target: The changed group, its changes not yet forgotten by the session.
+    :return: Ids of the groups, empty when the change means nothing to the inventory.
     """
     state = inspect(target)
     modules = state.attrs["enabled_modules"].history
@@ -409,7 +552,7 @@ def module_switch_changes_sync(mapper, connection, target: Group) -> None:  # no
     )
     renamed = state.attrs["name"].history.has_changes()
     if not switched and not account.has_changes() and not renamed:
-        return
+        return set()
     receivers = set(
         connection.execute(
             select(InventoryShare.recipient_group_id).where(InventoryShare.group_id == target.id)
@@ -417,12 +560,71 @@ def module_switch_changes_sync(mapper, connection, target: Group) -> None:  # no
     )
     if not switched and not account.has_changes():
         # Only owner_name of the shared items changed, only their receivers see it
-        force_full_sync(connection, receivers)
-        return
+        return receivers
     givers = connection.execute(
         select(InventoryShare.group_id).where(InventoryShare.recipient_group_id == target.id)
     ).scalars()
-    force_full_sync(connection, {target.id, *receivers, *givers})
+    return {target.id, *receivers, *givers}
+
+
+def _to_be_numbered(session: Session) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Finds the items the pending changes of a session number, and the owners of new ones.
+
+    :param session: Session about to flush.
+    :return: Ids of the items and of the groups.
+    """
+    items: set[uuid.UUID | None] = set()
+    groups: set[uuid.UUID | None] = set()
+    changed = (each for each in session.dirty if session.is_modified(each))
+    for target in (*session.new, *changed, *session.deleted):
+        if isinstance(target, InventoryItem):
+            history = inspect(target).attrs
+            items |= {target.id, target.parent_id, *history["parent_id"].history.deleted}
+            groups |= {target.group_id, *history["group_id"].history.deleted}
+        elif isinstance(target, InventoryAttachment | InventoryMaintenance):
+            items.add(target.item_id)
+        elif isinstance(target, Loan) and target.kind == ITEM_LOAN_KIND:
+            items.add(target.object_id)
+        elif isinstance(target, InventoryCategory):
+            groups.add(target.group_id)
+    return items - {None}, groups - {None}
+
+
+@event.listens_for(Session, "before_flush")
+def lock_partners(session: Session, flush_context, instances) -> None:  # noqa: ANN001
+    """Locks all groups the flush numbers together and by id (#1204, #1259).
+
+    The change of a group itself locks its row. The partners that sync in full would follow,
+    whatever their ids are, and wait for somebody who holds one of them and wants this group next.
+    The same goes for the groups that see a changed item or its set.
+
+    :param session: Session being flushed.
+    :param flush_context: Unused.
+    :param instances: Unused.
+    """
+    concerned: set[uuid.UUID] = set()
+    # Whoever numbers many items together has locked their groups already
+    if TOGETHER not in session.info:
+        items, groups = _to_be_numbered(session)
+        if items or groups:
+            concerned = _concerned(session.connection(), items, groups)
+    for target in session.dirty:
+        if isinstance(target, Group) and (
+            partners := _to_sync_in_full(session.connection(), target)
+        ):
+            concerned |= {target.id, *partners}
+    lock_groups(session, concerned)
+
+
+@event.listens_for(Group, "after_update")
+def module_switch_changes_sync(mapper, connection, target: Group) -> None:  # noqa: ANN001
+    """Lets the partners of a group sync in full when its grants change meaning.
+
+    :param mapper: Mapper of the group (unused).
+    :param connection: Connection of the flush.
+    :param target: The changed group.
+    """
+    force_full_sync(connection, _to_sync_in_full(connection, target))
 
 
 def items_got_codes(db: Session, item_ids: Collection[uuid.UUID]) -> None:
@@ -434,6 +636,7 @@ def items_got_codes(db: Session, item_ids: Collection[uuid.UUID]) -> None:
     :param db: Database session that stored the codes.
     :param item_ids: The items.
     """
+    lock_items(db, item_ids)
     connection = db.connection()
     for item_id in sorted(item_ids):
         mark_item_changed(connection, item_id)

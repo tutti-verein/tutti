@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_rubric, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.access import load_group_context
 from tutti.config import Settings
 from tutti.models import (
@@ -575,12 +575,12 @@ def test_template_page_shows_its_history_and_takes_a_correction(
     maintainer.post(page, data={"name": "Vorstandssitzung"})
 
     assert f'hx-get="{page}/history"' in maintainer.get(page).text
-    shown = maintainer.get(f"{page}/history").text
+    shown = maintainer.get(f"{page}/history", headers=HTMX).text
     assert "Sitzung → Vorstandssitzung" in shown
     assert "Korrektur eintragen" in shown
 
     maintainer.post(f"{page}/history", data={"note": "Name war schon früher so"})
-    assert "Name war schon früher so" in maintainer.get(f"{page}/history").text
+    assert "Name war schon früher so" in maintainer.get(f"{page}/history", headers=HTMX).text
 
 
 def test_seats_page_shows_the_history_of_one_seat(
@@ -594,7 +594,7 @@ def test_seats_page_shows_the_history_of_one_seat(
     assert f"?history={seat.id}" in maintainer.get(f"{BASE}/seats?ended=1").text
     placeholder = maintainer.get(f"{BASE}/seats?history={seat.id}&ended=1").text
     assert f'hx-get="{BASE}/seats/{seat.id}/history"' in placeholder
-    shown = maintainer.get(f"{BASE}/seats/{seat.id}/history").text
+    shown = maintainer.get(f"{BASE}/seats/{seat.id}/history", headers=HTMX).text
     assert "Ausgeschieden" in shown
     assert "31.01.2020" in shown
 
@@ -609,11 +609,14 @@ def test_rubrics_page_shows_the_history_of_one_rubric(
     assert f"?history={rubric.id}#verlauf" in maintainer.get(f"{BASE}/rubrics").text
     placeholder = maintainer.get(f"{BASE}/rubrics?history={rubric.id}").text
     assert f'hx-get="{BASE}/rubrics/{rubric.id}/history"' in placeholder
-    shown = maintainer.get(f"{BASE}/rubrics/{rubric.id}/history").text
+    shown = maintainer.get(f"{BASE}/rubrics/{rubric.id}/history", headers=HTMX).text
     assert "Finanzen → Kasse" in shown
 
     maintainer.post(f"{BASE}/rubrics/{rubric.id}/history", data={"note": "Name war Absicht"})
-    assert "Name war Absicht" in maintainer.get(f"{BASE}/rubrics/{rubric.id}/history").text
+    assert (
+        "Name war Absicht"
+        in maintainer.get(f"{BASE}/rubrics/{rubric.id}/history", headers=HTMX).text
+    )
 
 
 def test_rubric_history_is_closed_without_the_right_and_for_another_group(

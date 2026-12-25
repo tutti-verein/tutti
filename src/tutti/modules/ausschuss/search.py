@@ -59,11 +59,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
-from tutti.clock import to_local
+from tutti.clock import to_local, today
 from tutti.i18n import _l
 from tutti.markdown_text import plain_text
 from tutti.models import (
-    BylawStatus,
     CommitteeBylaw,
     CommitteeBylawParagraph,
     CommitteeBylawSection,
@@ -88,6 +87,7 @@ from tutti.models.committee import (
     search_vector_sql,
 )
 from tutti.modules.ausschuss.bylaw_read import paragraph_anchor, section_anchor
+from tutti.modules.ausschuss.bylaws import applying_version_id
 from tutti.modules.ausschuss.visibility import (
     decision_query,
     item_query,
@@ -99,7 +99,7 @@ from tutti.modules.ausschuss.visibility import (
 MAX_QUERY = 200
 # Hits on one page: the default and the largest a caller may ask for
 DEFAULT_LIMIT = 20
-MAX_LIMIT = 50
+MAX_LIMIT = 200
 # A text shorter than this has no trigrams worth comparing, only the full-text search runs
 MIN_TRIGRAM_QUERY = 3
 # Private-use characters that mark a found word in the output of ``ts_headline``
@@ -581,7 +581,7 @@ def _bylaw_hits(
             # The paragraph's own group_id lets the planner use the (group_id, …) search indexes
             CommitteeBylawParagraph.group_id == group.id,
             CommitteeBylaw.group_id == group.id,
-            CommitteeBylawVersion.status == BylawStatus.IN_FORCE,
+            CommitteeBylawVersion.id == applying_version_id(today()),
             found,
         )
     )

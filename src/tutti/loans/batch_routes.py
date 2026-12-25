@@ -357,6 +357,8 @@ def batch_post(
         )
     except SharedDataError as error:
         db.rollback()
+        # The page shows a chosen member in the place of the name
+        shown_at = "recipient" if error.field == "membership_id" else error.field
         return render_batch(
             request,
             ctx,
@@ -365,7 +367,7 @@ def batch_post(
             form,
             lines,
             member=member,
-            field_errors={error.field: str(error)},
+            field_errors={shown_at: str(error)},
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     except LoanError as error:

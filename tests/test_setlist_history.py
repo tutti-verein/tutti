@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_setlist, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tutti.config import Settings
 from tutti.models import Group, ObjectEvent, Role, Setlist, User
 from tutti.modules.noten.setlists.history import SETLIST_KIND
@@ -146,7 +146,7 @@ def test_entries_summary_counts_added_and_removed(
     assert last.data["entries_added"] == 3
     assert last.data["entries_removed"] == 1
     assert last.data["changes"] == {"name": ["Konzert", "Konzert 2"]}
-    page = client.get(f"{WEB}/{setlist.id}/history").text
+    page = client.get(f"{WEB}/{setlist.id}/history", headers=HTMX).text
     assert "3 Einträge hinzugefügt, 1 Eintrag entfernt" in page
 
 
@@ -179,8 +179,11 @@ def test_api_put_records_event_under_the_token_member(
     headers = bearer(idp.token(sub=editor.oidc_subject, email=editor.email, name="Edda"))
     setlist = make_setlist(db_session, group, "Alt")
 
+    url = f"{API}/{setlist.id}"
     response = client.put(
-        f"{API}/{setlist.id}", json={"name": "Neu", "kind": "event"}, headers=headers
+        url,
+        json={"name": "Neu", "kind": "event", **seen(client, url, headers)},
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -222,7 +225,7 @@ def test_history_part_is_shown_on_the_detail_page(
     setlist = make_setlist(db_session, group, "Konzert")
 
     assert f"{WEB}/{setlist.id}/history" in client.get(f"{WEB}/{setlist.id}").text
-    part = client.get(f"{WEB}/{setlist.id}/history").text
+    part = client.get(f"{WEB}/{setlist.id}/history", headers=HTMX).text
     assert "Angelegt" in part
     assert "Konzert" in part
 
@@ -249,7 +252,7 @@ def test_member_without_read_permission_is_refused(
     member = make_user(db_session, "Max Mitglied")
     add_member(db_session, group, member, Role.MEMBER)
     log_in(client, member, settings)
-    assert client.get(f"{WEB}/{setlist.id}/history").status_code == 200
+    assert client.get(f"{WEB}/{setlist.id}/history", headers=HTMX).status_code == 200
 
 
 def test_one_save_with_several_changes_adds_exactly_one_updated_event(

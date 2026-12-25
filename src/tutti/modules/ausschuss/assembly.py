@@ -47,8 +47,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.date_limits import any_day, check_days, day_problem
+from tutti.error_codes import coded
 from tutti.history.service import record_event
-from tutti.i18n import N_, SUPPORTED, _, gettext, translations
+from tutti.i18n import N_, SUPPORTED, _, format_day, gettext, translations
 from tutti.models import (
     BylawStatus,
     CommitteeBylawVersion,
@@ -84,9 +86,13 @@ from tutti.modules.ausschuss.assembly_rules import (
     checked_assembly,
 )
 from tutti.modules.ausschuss.common import (
+    MAX_HEADS,
     CommitteeError,
     Person,
     changes_of,
+    check_votes,
+    lock_and_reread,
+    lock_by_id,
     lock_meeting,
     person_label,
     resolve_person,
@@ -104,8 +110,7 @@ from tutti.modules.ausschuss.templates import SectionValues, TemplateValues, cre
 
 # Most candidates of one election, far more than any ballot has
 MAX_CANDIDATES = 50
-# Highest head count of a general meeting, a sanity bound
-MAX_HEADS = 1_000_000
+
 # Statuses in which the result of an election may be taken over: the meeting was held
 HELD_STATUSES = (
     MeetingStatus.RUNNING,
@@ -198,11 +203,14 @@ def create_assembly_template(db: Session, group: Group) -> tuple[CommitteeTempla
         .limit(1)
     )
     if taken is not None:
-        raise CommitteeError(
-            _(
-                "Es gibt schon eine Vorlage „{name}“ einer anderen Art. Benenne sie zuerst um."
-            ).format(name=name),
-            "name",
+        raise coded(
+            CommitteeError(
+                _(
+                    "Es gibt schon eine Vorlage „{name}“ einer anderen Art. Benenne sie zuerst um."
+                ).format(name=name),
+                "name",
+            ),
+            "already_exists",
         )
     sections = [
         SectionValues(
@@ -291,15 +299,6 @@ class Timeline:
     warnings: list[AssemblyWarning] = field(default_factory=list)
 
 
-def _shown(day: date) -> str:
-    """Writes a day the way the German messages show it.
-
-    :param day: The day.
-    :return: ``dd.mm.yyyy``.
-    """
-    return day.strftime("%d.%m.%Y")
-
-
 def motions_of(
     db: Session, meeting: CommitteeMeeting, can_confidential: bool
 ) -> list[CommitteeTopic]:
@@ -357,6 +356,22 @@ def bylaw_changes(
     return found
 
 
+def deadline(meeting: CommitteeMeeting, days: int | None) -> date | None:
+    """Counts a period back from the day of a meeting.
+
+    :param meeting: The meeting.
+    :param days: Length of the period, ``None`` without one.
+    :return: Its last day; ``None`` without a period or when no calendar has the day, for a meeting
+        stored in the year 1.
+    """
+    if days is None:
+        return None
+    try:
+        return meeting.day - timedelta(days=days)
+    except OverflowError:
+        return None
+
+
 def timeline(db: Session, meeting: CommitteeMeeting, *, can_confidential: bool) -> Timeline:
     """Works out the periods of a general meeting and the warnings.
 
@@ -373,16 +388,8 @@ def timeline(db: Session, meeting: CommitteeMeeting, *, can_confidential: bool) 
         motions and decisions are neither listed nor named in a warning without it.
     :return: The timeline.
     """
-    notice = (
-        meeting.day - timedelta(days=meeting.notice_days)
-        if meeting.notice_days is not None
-        else None
-    )
-    motion = (
-        meeting.day - timedelta(days=meeting.motion_days)
-        if meeting.motion_days is not None
-        else None
-    )
+    notice = deadline(meeting, meeting.notice_days)
+    motion = deadline(meeting, meeting.motion_days)
     warnings: list[AssemblyWarning] = []
     if notice is not None and meeting.status != MeetingStatus.CANCELLED:
         if meeting.published_on is not None and meeting.published_on > notice:
@@ -393,8 +400,8 @@ def timeline(db: Session, meeting: CommitteeMeeting, *, can_confidential: bool) 
                         "Die Einladung wurde am {published} bekannt gemacht, spätestens am "
                         "{deadline} wäre nötig gewesen ({days} Tage vor der Versammlung)."
                     ).format(
-                        published=_shown(meeting.published_on),
-                        deadline=_shown(notice),
+                        published=format_day(meeting.published_on),
+                        deadline=format_day(notice),
                         days=meeting.notice_days,
                     ),
                 )
@@ -406,7 +413,7 @@ def timeline(db: Session, meeting: CommitteeMeeting, *, can_confidential: bool) 
                     _(
                         "Die Frist für die Bekanntmachung ({days} Tage vor der Versammlung) "
                         "ist am {deadline} abgelaufen und ist nicht mehr einzuhalten."
-                    ).format(deadline=_shown(notice), days=meeting.notice_days),
+                    ).format(deadline=format_day(notice), days=meeting.notice_days),
                 )
             )
     rows = []
@@ -422,8 +429,8 @@ def timeline(db: Session, meeting: CommitteeMeeting, *, can_confidential: bool) 
                         "Antragsfrist ({deadline})."
                     ).format(
                         title=topic.title,
-                        received=_shown(topic.received_on),  # type: ignore[arg-type]
-                        deadline=_shown(motion),  # type: ignore[arg-type]
+                        received=format_day(topic.received_on),  # type: ignore[arg-type]
+                        deadline=format_day(motion),  # type: ignore[arg-type]
                     ),
                     topic_id=topic.id,
                 )
@@ -506,6 +513,8 @@ def update_assembly(
     """
     meeting = writable_meeting(db, meeting.id)
     rules = checked_assembly(details.rules)
+    # Historic like the day of the meeting itself, see ``meetings``
+    check_days(CommitteeError, meeting, historic=True, published_on=details.published_on)
     if details.published_on is not None and details.published_on > meeting.day:
         raise CommitteeError(
             _("Die Einladung kann nicht nach der Versammlung bekannt gemacht werden."),
@@ -709,21 +718,20 @@ def _lock_open_election(db: Session, election: CommitteeElection) -> CommitteeMe
     :return: The locked meeting.
     :raises MeetingLocked: when the minutes are closed.
     :raises CommitteeError: when the result was taken over into the line-up already.
+    :raises RowGoneError: when the election or its meeting was deleted in the meantime.
     """
     meeting = writable_meeting(db, election.meeting_id)
     # Same order as ``lock_for_adoption`` (meeting, then election), so two requests cannot deadlock
-    db.execute(
-        select(CommitteeElection)
-        .where(CommitteeElection.id == election.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    lock_by_id(db, CommitteeElection, election.id)
     if election.adopted_seat_id is not None or election.adopted_at is not None:
-        raise CommitteeError(
-            _(
-                "Das Ergebnis wurde schon in die Besetzung übernommen und kann nicht mehr "
-                "geändert werden."
-            )
+        raise coded(
+            CommitteeError(
+                _(
+                    "Das Ergebnis wurde schon in die Besetzung übernommen und kann nicht mehr "
+                    "geändert werden."
+                )
+            ),
+            "closed",
         )
     return meeting
 
@@ -750,18 +758,23 @@ def _write_candidates(
         )
     if sum(1 for each in entered if each.elected) > 1:
         raise CommitteeError(_("Es kann nur eine Person gewählt sein."), "candidates")
+    votes_before = {each.votes for each in candidates_of(db, election)}
     seen: set[str] = set()
     rows = []
     for position, each in enumerate(entered):
-        membership_id, name = resolve_person(db, group, each.person, "candidates")
+        row = f"candidates.{position}."
+        membership_id, name = resolve_person(db, group, each.person, row)
         if membership_id is None and name is None:
-            raise CommitteeError(_("Ein Mitglied oder ein Name fehlt."), "candidates")
+            raise CommitteeError(_("Ein Mitglied oder ein Name fehlt."), f"{row}membership_id")
         key = f"m:{membership_id}" if membership_id else f"n:{(name or '').lower()}"
         if key in seen:
-            raise CommitteeError(_("Eine Person steht nur einmal zur Wahl."), "candidates")
+            raise CommitteeError(
+                _("Eine Person steht nur einmal zur Wahl."),
+                f"{row}membership_id" if membership_id else f"{row}name",
+            )
         seen.add(key)
-        if each.votes is not None and each.votes < 0:
-            raise CommitteeError(_("Stimmen können nicht negativ sein."), "candidates")
+        if each.votes not in votes_before:
+            check_votes(each.votes, f"{row}votes")
         rows.append(
             CommitteeElectionCandidate(
                 id=uuid.uuid4(),
@@ -793,6 +806,8 @@ def _apply_election(
     :raises CommitteeError: when a value breaks a rule.
     :raises LookupError: when the office or the seat is not one of the group.
     """
+    # Historic like the day of the meeting that voted, see ``meetings``
+    check_days(CommitteeError, election, historic=True, term_starts_on=values.term_starts_on)
     office = office_in_group(db, group, values.office_id) if values.office_id else None
     if office is not None and office.appointment != OfficeAppointment.ELECTED:
         raise CommitteeError(
@@ -1039,7 +1054,7 @@ def adoption_problem(
     :param election: The election.
     :param meeting: Its meeting.
     :return: The reason in the language of the request (meeting not held, nobody elected, not
-        accepted); ``None`` when ``adopt_election`` would work.
+        accepted, no usable start of the term); ``None`` when ``adopt_election`` would work.
     """
     if meeting.status not in HELD_STATUSES:
         return _("Ein Wahlergebnis wird erst übernommen, wenn die Versammlung begonnen hat.")
@@ -1047,6 +1062,14 @@ def adoption_problem(
         return _("Es ist keine Person gewählt.")
     if election.accepted is not True:
         return _("Die gewählte Person hat die Wahl noch nicht angenommen.")
+    start = election.term_starts_on or meeting.day
+    if day_problem(start, historic=True):
+        # The seats of the predecessors and the term count from it. The day of a meeting that was
+        # held stays as it is (``meetings.update_meeting``), the start can still be entered.
+        return _(
+            "Die Amtszeit begänne am {day}, das Jahr stimmt nicht. Bitte trage bei der Wahl den "
+            "Beginn der Amtszeit ein."
+        ).format(day=format_day(start))
     return None
 
 
@@ -1055,7 +1078,8 @@ def adopt_election(db: Session, group: Group, election: CommitteeElection) -> Co
 
     The elected person gets a seat of the office: kind ``elected`` (``by_election`` for a
     by-election), ``elected_on`` the day of the meeting, ``active_from`` the start of the term,
-    ``elected_until`` from the term of the office. The seats of the predecessors
+    ``elected_until`` from the term of the office (counted from the start of the term when the day
+    of the meeting was stored with a wrong year). The seats of the predecessors
     (``_predecessors``) end the day before the start of the term. Idempotent: a result that was
     taken over gives its seat back and changes nothing, also after the minutes were reopened.
 
@@ -1063,8 +1087,8 @@ def adopt_election(db: Session, group: Group, election: CommitteeElection) -> Co
     :param group: Group of the committee.
     :param election: The election, loaded with ``loading.election_in_group``.
     :return: The seat of the elected person.
-    :raises CommitteeError: when the meeting was not held yet, nobody is elected or the elected
-        person did not accept.
+    :raises CommitteeError: when the meeting was not held yet, nobody is elected, the elected
+        person did not accept or the term would start in a year that cannot be meant.
     """
     meeting = lock_for_adoption(db, election)
     if election.adopted_seat_id is not None:
@@ -1081,32 +1105,35 @@ def adopt_election(db: Session, group: Group, election: CommitteeElection) -> Co
     office = db.get(CommitteeOffice, election.office_id) if election.office_id else None
     start = election.term_starts_on or meeting.day
     ended_on = start - timedelta(days=1)
+    term_from = start if day_problem(meeting.day, historic=True) else meeting.day
     seat_kind = SeatKind.BY_ELECTION if election.by_election else SeatKind.ELECTED
     ended: list[str] = []
-    for old in _predecessors(db, election, winner, start):
-        if old.active_from is not None and old.active_from > ended_on:
-            continue
-        if old.active_to is not None and old.active_to <= ended_on:
-            continue
-        end_seat(db, group, old, ended_on)
-        ended.append(str(old.id))
-    seat = create_seat(
-        db,
-        group,
-        SeatValues(
-            person=Person(winner.membership_id, winner.name),
-            function=election.office_name,
-            active_from=start,
-            office_id=office.id if office else None,
-            elected_on=meeting.day,
-            elected_until=(
-                suggested_until(meeting.day, office.term_years)
-                if office is not None and seat_kind == SeatKind.ELECTED
-                else None
+    # The day of the meeting is taken over, nobody enters it here
+    with any_day():
+        for old in _predecessors(db, election, winner, start):
+            if old.active_from is not None and old.active_from > ended_on:
+                continue
+            if old.active_to is not None and old.active_to <= ended_on:
+                continue
+            end_seat(db, group, old, ended_on)
+            ended.append(str(old.id))
+        seat = create_seat(
+            db,
+            group,
+            SeatValues(
+                person=Person(winner.membership_id, winner.name),
+                function=election.office_name,
+                active_from=start,
+                office_id=office.id if office else None,
+                elected_on=meeting.day,
+                elected_until=(
+                    suggested_until(term_from, office.term_years)
+                    if office is not None and seat_kind == SeatKind.ELECTED
+                    else None
+                ),
+                kind=seat_kind,
             ),
-            kind=seat_kind,
-        ),
-    )
+        )
     election.adopted_seat_id = seat.id
     election.adopted_at = utc_now()
     db.flush()
@@ -1130,14 +1157,10 @@ def lock_for_adoption(db: Session, election: CommitteeElection) -> CommitteeMeet
     :param db: Database session.
     :param election: The election.
     :return: Its meeting.
+    :raises RowGoneError: when the election or its meeting was deleted in the meantime.
     """
     lock_meeting(db, election.meeting_id)
-    locked = db.execute(
-        select(CommitteeElection)
-        .where(CommitteeElection.id == election.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one()
+    locked = lock_by_id(db, CommitteeElection, election.id)
     return db.get(CommitteeMeeting, locked.meeting_id)  # type: ignore[return-value]
 
 
@@ -1165,11 +1188,16 @@ def _checked_bylaw_change(
     if version.decision_id == decision.id and version.status != BylawStatus.DRAFT:
         return meeting, version  # type: ignore[return-value]
     if meeting is None or meeting.status not in HELD_STATUSES:
-        raise CommitteeError(
-            _("Eine Satzungsänderung wird erst angenommen, wenn die Versammlung begonnen hat.")
+        raise coded(
+            CommitteeError(
+                _("Eine Satzungsänderung wird erst angenommen, wenn die Versammlung begonnen hat.")
+            ),
+            "conflict",
         )
     if decision.result != DecisionResult.ACCEPTED:
-        raise CommitteeError(_("Nur ein angenommener Beschluss ändert die Satzung."))
+        raise coded(
+            CommitteeError(_("Nur ein angenommener Beschluss ändert die Satzung.")), "conflict"
+        )
     if decision.majority == Majority.SIMPLE:
         raise CommitteeError(_("Eine Satzungsänderung braucht mindestens eine 2/3-Mehrheit."))
     if decision.votes_yes is not None or decision.votes_no is not None:
@@ -1180,7 +1208,10 @@ def _checked_bylaw_change(
             raise CommitteeError(_("Die Stimmen erreichen die nötige Mehrheit nicht."))
     bylaws.require_draft(version)
     if not bylaws.outline_of(db, version):
-        raise CommitteeError(_("Eine Fassung ohne Paragraphen kann nicht beschlossen werden."))
+        raise coded(
+            CommitteeError(_("Eine Fassung ohne Paragraphen kann nicht beschlossen werden.")),
+            "conflict",
+        )
     return meeting, version
 
 
@@ -1214,9 +1245,12 @@ def adopt_bylaw_change(
     :param group: Group of the committee.
     :param decision: The decision, loaded with ``loading.decision_in_group``.
     :return: The adopted version.
+    :raises LookupError: when the decision was deleted in the meantime.
     :raises CommitteeError: when it is no change of the statute, was not accepted with the needed
         majority, the meeting was not held yet or the version is no draft.
     """
+    lock_and_reread(db, decision)
+    lock_meeting(db, decision.meeting_id)
     meeting, version = _checked_bylaw_change(db, group, decision)
     if version.decision_id == decision.id and version.status != BylawStatus.DRAFT:
         return version
@@ -1225,6 +1259,8 @@ def adopt_bylaw_change(
         if meeting.kind == MeetingKind.GENERAL_ASSEMBLY
         else gettext("Ausschuss")
     )
-    return bylaws.adopt_version(
-        db, version, adopted_on=meeting.day, adopted_by=adopted_by, decision_id=decision.id
-    )
+    # The day of the meeting is taken over, nobody enters it here
+    with any_day():
+        return bylaws.adopt_version(
+            db, version, adopted_on=meeting.day, adopted_by=adopted_by, decision_id=decision.id
+        )

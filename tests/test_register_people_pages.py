@@ -11,11 +11,12 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
+from tests.register_link_helpers import lend_to
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
 from tutti.groups.roles import COMMITTEE_KEY
@@ -24,6 +25,7 @@ from tutti.models import (
     ContactKind,
     Group,
     Instrument,
+    ObjectEvent,
     RegisterAreaPeriod,
     RegisterContact,
     RegisterInstrument,
@@ -36,7 +38,6 @@ from tutti.models import (
     ValueKind,
 )
 from tutti.modules import switch_modules
-from tutti.modules.mitglieder import people as people_service
 from tutti.modules.mitglieder.history import PERSON_KIND
 
 LIST = "/g/beispiel/register/people"
@@ -274,7 +275,7 @@ def test_memo_only_with_the_right_to_edit(
     keeper_sheet = client.get(f"{LIST}/{anna.id}")
     assert "Bringt Kuchen mit" in keeper_sheet.text
     assert 'id="verlauf"' in keeper_sheet.text
-    assert client.get(f"{LIST}/{anna.id}/history").status_code == 200
+    assert client.get(f"{LIST}/{anna.id}/history", headers=HTMX).status_code == 200
 
 
 def test_rights_module_switch_and_foreign_club(
@@ -389,8 +390,35 @@ def test_create_refusals_stand_at_their_field(
     post(client, LIST, {"member_number": "6"})
     assert 'data-field="first_name"' in refusal(client)
     post(client, LIST, {"last_name": "X", "birth_date": "kaputt"})
-    assert "Das Datum ist ungültig." in refusal(client)
+    assert "Bitte ein gültiges Datum eingeben." in refusal(client)
+    post(client, LIST, {"last_name": "X", "status_from": "kaputt"})
+    text = refusal(client)
+    assert "Bitte ein gültiges Datum eingeben." in text and 'data-field="status_from"' in text
+    post(client, LIST, {"last_name": "X", "birth_date": "2999-01-01"})
+    assert 'data-field="birth_date"' in refusal(client)
+    # The dialog calls the first status differently from the service (#1260)
+    gone = value(db_session, group, ValueKind.STATUS, "Aktiv")
+    gone.archived = True
+    db_session.commit()
+    post(client, LIST, {"last_name": "X", "status_id": str(gone.id)})
+    text = refusal(client)
+    assert "Dieser Status ist archiviert." in text and 'data-field="status_id"' in text
     assert len(db_session.scalars(select(RegisterPerson)).all()) == 1
+
+
+def test_a_wrong_year_of_the_status_stands_at_its_field(
+    client: TestClient, db_session: Session, group: Group, settings: Settings
+) -> None:
+    """The dialog calls the start of the status differently from the service (#1183)."""
+    login(db_session, group, client, settings, "mitglieder")
+    active = value(db_session, group, ValueKind.STATUS, "Aktiv")
+    data = {"last_name": "Probe", "status_id": str(active.id), "status_from": "0026-01-01"}
+    post(client, LIST, data)
+
+    text = refusal(client)
+    assert "Bitte prüfe das Jahr." in text and 'data-field="status_from"' in text
+    assert 'name="status_from"' in text
+    assert not db_session.scalars(select(RegisterPerson)).all()
 
 
 def test_duplicate_hint_and_confirmation(
@@ -477,8 +505,12 @@ def test_edit_master_data_and_contacts(
         and 'name="contact_value" maxlength="255" value="anna@example.org"' in page
     )
 
-    post(client, f"{path}/contacts", {"contact_kind": ["email"], "contact_value": ["kaputt"]})
-    assert "Das ist keine gültige E-Mail-Adresse." in client.get(path).text
+    # The empty line counts for the dialog, so the toast names the second one (#1260)
+    broken = {"contact_kind": ["phone", "email"], "contact_value": ["", "kaputt"]}
+    post(client, f"{path}/contacts", broken)
+    page = client.get(path).text
+    assert "Das ist keine gültige E-Mail-Adresse." in page
+    assert 'data-field="contact_value#1"' in page
     client.post(f"{path}/contacts", data={})
     assert not db_session.scalars(
         select(RegisterContact).where(RegisterContact.person_id == anna.id)
@@ -488,24 +520,19 @@ def test_edit_master_data_and_contacts(
 def test_delete_and_blocked_delete(
     client: TestClient, db_session: Session, group: Group, settings: Settings
 ) -> None:
-    """Delete removes the person; a reference refuses it with the hint to the status."""
+    """Delete removes the person; an open loan refuses it with the hint to the status."""
     login(db_session, group, client, settings, "mitglieder")
     anna = person(db_session, group, "1", "Anna", "Beispiel")
     bernd = person(db_session, group, "2", "Bernd", "Probe")
-    people_service.DELETE_CHECKS.append(
-        lambda db, p: "hat noch Ausleihen" if p.id == bernd.id else None
-    )
-    try:
-        blocked = client.post(f"{LIST}/{bernd.id}/delete", follow_redirects=False)
-        assert blocked.headers["location"] == f"{LIST}/{bernd.id}"
-        text = client.get(blocked.headers["location"]).text
-        assert "hat noch Ausleihen" in text and "Ausgetreten" in text
-        assert "data-nw-refused" not in text
+    lend_to(db_session, group, bernd)
+    blocked = client.post(f"{LIST}/{bernd.id}/delete", follow_redirects=False)
+    assert blocked.headers["location"] == f"{LIST}/{bernd.id}"
+    text = client.get(blocked.headers["location"]).text
+    assert "1 offene Ausleihe (Noten)" in text and "bekommt den Status „Ausgetreten“" in text
+    assert "data-nw-refused" not in text
 
-        gone = client.post(f"{LIST}/{anna.id}/delete", follow_redirects=False)
-        assert gone.headers["location"] == LIST
-    finally:
-        people_service.DELETE_CHECKS.clear()
+    gone = client.post(f"{LIST}/{anna.id}/delete", follow_redirects=False)
+    assert gone.headers["location"] == LIST
     assert db_session.get(RegisterPerson, anna.id) is None
     assert "Mitglied gelöscht." in client.get(LIST).text
 
@@ -561,9 +588,17 @@ def test_history_shows_the_events_of_every_group_of_the_club_but_no_foreign_one(
             event="correction",
             note=note,
         )
+    db_session.flush()
+    # Past the session: it hands an event of a person over to a group of their club (#1204), here
+    # the page itself must keep the foreign one out
+    db_session.execute(
+        update(ObjectEvent)
+        .where(ObjectEvent.note == "Notiz von Fremden")
+        .values(group_id=foreign.id)
+    )
     db_session.commit()
 
     login(db_session, group, client, settings, "mitglieder")
-    text = client.get(f"{LIST}/{anna.id}/history").text
+    text = client.get(f"{LIST}/{anna.id}/history", headers=HTMX).text
     assert "Notiz aus der zweiten Gruppe" in text
     assert "Notiz von Fremden" not in text

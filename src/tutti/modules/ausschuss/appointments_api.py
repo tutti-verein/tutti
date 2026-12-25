@@ -14,13 +14,16 @@ import uuid
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import ApiError
+from tutti.api.models import ClockTime, Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.i18n import _
@@ -45,7 +48,9 @@ from tutti.modules.ausschuss.appointments import (
     values_from,
 )
 from tutti.modules.ausschuss.birthdays import (
+    MEMBER_KINDS,
     BirthdayValues,
+    MemberKind,
     create_birthday,
     delete_birthday,
     list_birthdays,
@@ -80,7 +85,7 @@ def hhmm(value: time | str | None) -> str | None:
     return value.strftime("%H:%M")
 
 
-class BlockAppointmentOut(BaseModel):
+class BlockAppointmentOut(ResponseModel):
     """An appointment or invitation as a block of a meeting shows it (also in closed minutes)."""
 
     id: uuid.UUID
@@ -89,25 +94,34 @@ class BlockAppointmentOut(BaseModel):
     location: str | None
     starts_on: date
     ends_on: date | None
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     meeting_point: str | None
-    meeting_at: str | None = Field(description="Time of day `HH:MM`")
-    origin: str = Field(description="`own` or `invitation`")
-    status: str = Field(description="`open`, `polling`, `accepted`, `declined` or `cancelled`")
+    meeting_at: ClockTime | None = Field(
+        serialization_alias="meeting_time", description="Time of day `HH:MM`"
+    )
+    origin: AppointmentOrigin = Field(description="`own` or `invitation`")
+    status: AppointmentStatus = Field(
+        description="`open`, `polling`, `accepted`, `declined` or `cancelled`"
+    )
     reply_sent: bool | None
     terms: str | None
 
 
-class BlockBirthdayOut(BaseModel):
+class BlockBirthdayOut(ResponseModel):
     """A birthday as a block of a meeting shows it (also in closed minutes)."""
 
     id: uuid.UUID
     name: str
     day: date
     age: int | None
+    # Text, not ``MemberKind``: closed minutes keep the words of their time
     member_kind: str | None = Field(description="`active`, `supporting` or `honorary`")
-    gift_amount: str | None = Field(description="Euros, e.g. `30.00`")
+    gift_amount: Decimal | None = Field(description="Euros, e.g. `30.00`")
     serenade: str | None = Field(description="`wanted`, `unwanted` or `unknown`")
     visitors: str | None
     done: bool | None
@@ -134,24 +148,24 @@ def block_birthday_out(entry: dict[str, Any]) -> BlockBirthdayOut:
     return BlockBirthdayOut.model_validate(entry)
 
 
-class CommitteeProjectOut(BaseModel):
+class CommitteeProjectOut(ResponseModel):
     """The project of the organisation an appointment belongs to."""
 
     id: uuid.UUID
     name: str
 
 
-class CommitteeAppointmentHintOut(BaseModel):
+class CommitteeAppointmentHintOut(ResponseModel):
     """A note that this date collides with or lies close to another one."""
 
-    kind: str = Field(
+    kind: Literal["overlap", "same_weekend"] = Field(
         description="`overlap` (same day, times cross or are unknown) or `same_weekend`"
     )
     appointment_id: uuid.UUID = Field(description="The other date")
     title: str = Field(description="Title of the other date")
 
 
-class CommitteeAppointmentOut(BaseModel):
+class CommitteeAppointmentOut(ResponseModel):
     """An appointment or invitation."""
 
     id: uuid.UUID
@@ -160,12 +174,20 @@ class CommitteeAppointmentOut(BaseModel):
     location: str | None
     starts_on: date
     ends_on: date | None = Field(description="Last day of a date over several days")
-    starts_at: str | None = Field(description="Time of day `HH:MM`")
-    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    starts_at: ClockTime | None = Field(
+        serialization_alias="start_time", description="Time of day `HH:MM`"
+    )
+    ends_at: ClockTime | None = Field(
+        serialization_alias="end_time", description="Time of day `HH:MM`"
+    )
     meeting_point: str | None = Field(description="Where the group meets before leaving")
-    meeting_at: str | None = Field(description="When the group meets or leaves, `HH:MM`")
-    origin: str = Field(description="`own` or `invitation`")
-    status: str = Field(description="`open`, `polling`, `accepted`, `declined` or `cancelled`")
+    meeting_at: ClockTime | None = Field(
+        serialization_alias="meeting_time", description="When the group meets or leaves, `HH:MM`"
+    )
+    origin: AppointmentOrigin = Field(description="`own` or `invitation`")
+    status: AppointmentStatus = Field(
+        description="`open`, `polling`, `accepted`, `declined` or `cancelled`"
+    )
     reply_sent: bool = Field(description="Whether the answer to the invitation was sent")
     terms: str | None = Field(description="Conditions: fee, discount, return visit (Markdown)")
     note: str | None = Field(description="Markdown")
@@ -180,15 +202,19 @@ class CommitteeAppointmentOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeBirthdayOut(BaseModel):
+class CommitteeAppointmentPage(PageOut[CommitteeAppointmentOut]):
+    """One page of the appointments and invitations."""
+
+
+class CommitteeBirthdayOut(ResponseModel):
     """A birthday."""
 
     id: uuid.UUID
     name: str
     day: date
     age: int | None = Field(description="Age that is turned")
-    member_kind: str | None = Field(description="`active`, `supporting` or `honorary`")
-    gift_amount: str | None = Field(description="Euros, e.g. `30.00`")
+    member_kind: MemberKind | None = Field(description="`active`, `supporting` or `honorary`")
+    gift_amount: Decimal | None = Field(description="Euros, e.g. `30.00`")
     serenade: str = Field(description="`wanted`, `unwanted` or `unknown`")
     visitors: str | None = Field(description="Who goes there")
     done: bool
@@ -196,18 +222,22 @@ class CommitteeBirthdayOut(BaseModel):
     updated_at: datetime
 
 
-class RegisterBirthdayOut(BaseModel):
+class CommitteeBirthdayPage(PageOut[CommitteeBirthdayOut]):
+    """One page of the birthdays the committee looks after (#1275)."""
+
+
+class RegisterBirthdayOut(ResponseModel):
     """A round birthday of the member records that the committee may take over (#721)."""
 
     person_id: uuid.UUID = Field(description="Id of the record in the member records")
     name: str
     day: date = Field(description="The birthday in the year it falls on")
     age: int = Field(description="Age that is turned")
-    member_kind: str = Field(description="`active`, `supporting` or `honorary`")
+    member_kind: MemberKind = Field(description="`active`, `supporting` or `honorary`")
     taken: bool = Field(description="Whether the committee has an entry with this name and day")
 
 
-class RegisterBirthdayTake(BaseModel):
+class RegisterBirthdayTake(RequestModel):
     """The round birthday to take over from the member records."""
 
     person_id: uuid.UUID = Field(description="Id of the record, from `GET …/birthdays/register`")
@@ -292,18 +322,24 @@ def birthday_out(birthday: CommitteeBirthday) -> CommitteeBirthdayOut:
 # --- Inputs ----------------------------------------------------------------------------------
 
 
-class CommitteeAppointmentInput(BaseModel):
+class CommitteeAppointmentInput(RequestModel):
     """A new appointment or invitation."""
 
     title: str = Field(min_length=1, max_length=MAX_NAME)
     starts_on: date
     ends_on: date | None = Field(None, description="Last day of a date over several days")
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
     host: str | None = Field(None, max_length=MAX_NAME)
     location: str | None = Field(None, max_length=MAX_NAME)
     meeting_point: str | None = Field(None, max_length=MAX_NAME)
-    meeting_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    meeting_at: ClockTime | None = Field(
+        None, alias="meeting_time", description="`HH:MM`, on a quarter of an hour"
+    )
     origin: AppointmentOrigin = Field(
         AppointmentOrigin.OWN, description="`own` or `invitation`; cannot change later"
     )
@@ -320,22 +356,28 @@ class CommitteeAppointmentInput(BaseModel):
     )
 
 
-class CommitteeAppointmentPatch(BaseModel):
+class CommitteeAppointmentPatch(RequestModel):
     """Changes to an appointment; only the fields sent change."""
 
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    starts_on: date | None = None
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    starts_on: Omittable[date] = None
     ends_on: date | None = None
-    starts_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    ends_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
+    starts_at: ClockTime | None = Field(
+        None, alias="start_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    ends_at: ClockTime | None = Field(
+        None, alias="end_time", description="`HH:MM`, on a quarter of an hour"
+    )
     host: str | None = Field(None, max_length=MAX_NAME)
     location: str | None = Field(None, max_length=MAX_NAME)
     meeting_point: str | None = Field(None, max_length=MAX_NAME)
-    meeting_at: time | None = Field(None, description="`HH:MM`, on a quarter of an hour")
-    status: AppointmentStatus | None = Field(
+    meeting_at: ClockTime | None = Field(
+        None, alias="meeting_time", description="`HH:MM`, on a quarter of an hour"
+    )
+    status: Omittable[AppointmentStatus] = Field(
         None, description="A change of the status resets `reply_sent` unless that is sent too"
     )
-    reply_sent: bool | None = None
+    reply_sent: Omittable[bool] = None
     terms: str | None = Field(None, max_length=MAX_TEXT)
     note: str | None = Field(None, max_length=MAX_TEXT)
     project_id: uuid.UUID | None = Field(
@@ -343,30 +385,38 @@ class CommitteeAppointmentPatch(BaseModel):
     )
 
 
-class CommitteeBirthdayInput(BaseModel):
+# Text and not ``MemberKind``: the service also reads the German words apps sent before (#1233)
+EnteredKind = Annotated[str, Shown(one_of=lambda: MEMBER_KINDS)]
+ENTERED_KIND = (
+    "`active`, `supporting` or `honorary`; the German words of older apps (`aktiv`, `fördernd`, "
+    "`passiv`, `Ehrenmitglied`) and any capitalisation are still read, empty means none"
+)
+
+
+class CommitteeBirthdayInput(RequestModel):
     """A new birthday."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME)
     day: date
     age: int | None = Field(None, ge=0, le=150)
-    member_kind: str | None = Field(None, description="`active`, `supporting` or `honorary`")
+    member_kind: EnteredKind | None = Field(None, description=ENTERED_KIND)
     gift_amount: Decimal | None = Field(None, ge=0, description="Euros")
     serenade: Serenade = Serenade.UNKNOWN
     visitors: str | None = Field(None, max_length=MAX_TEXT)
     done: bool = False
 
 
-class CommitteeBirthdayPatch(BaseModel):
+class CommitteeBirthdayPatch(RequestModel):
     """Changes to a birthday; only the fields sent change."""
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_NAME)
-    day: date | None = None
+    name: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
+    day: Omittable[date] = None
     age: int | None = Field(None, ge=0, le=150)
-    member_kind: str | None = Field(None, description="`active`, `supporting` or `honorary`")
+    member_kind: EnteredKind | None = Field(None, description=ENTERED_KIND)
     gift_amount: Decimal | None = Field(None, ge=0, description="Euros")
-    serenade: Serenade | None = None
+    serenade: Omittable[Serenade] = None
     visitors: str | None = Field(None, max_length=MAX_TEXT)
-    done: bool | None = None
+    done: Omittable[bool] = None
 
 
 # --- Loading ---------------------------------------------------------------------------------
@@ -408,51 +458,34 @@ AppointmentByPath = Annotated[CommitteeAppointment, Depends(get_appointment)]
 BirthdayByPath = Annotated[CommitteeBirthday, Depends(get_birthday)]
 
 
-def _no_nulls(sent: dict[str, Any], nullable: frozenset[str]) -> None:
-    """Refuses ``null`` for a field that cannot be empty.
-
-    :param sent: The fields sent.
-    :param nullable: Fields that may be emptied.
-    :raises HTTPException: 422 naming the fields.
-    """
-    empty = sorted(key for key, value in sent.items() if value is None and key not in nullable)
-    if empty:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Diese Felder dürfen nicht leer sein: {fields}.").format(fields=", ".join(empty)),
-        )
-
-
-# --- Appointments ----------------------------------------------------------------------------
-
-
 @router.get("/appointments")
 def list_appointments_api(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     status_filter: Annotated[
         AppointmentStatus | None, Query(alias="status", description="Only this status")
     ] = None,
-    first: Annotated[
-        date | None,
-        Query(alias="from", description="Only dates that last until this day or later"),
+    starts_on: Annotated[
+        date | None, Query(description="Only dates that last until this day or later")
     ] = None,
-    last: Annotated[
-        date | None, Query(alias="to", description="Only dates that start on this day or earlier")
+    ends_on: Annotated[
+        date | None, Query(description="Only dates that start on this day or earlier")
     ] = None,
-) -> list[CommitteeAppointmentOut]:
+) -> CommitteeAppointmentPage:
     """Lists the appointments and invitations by first day.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param status_filter: Only this status (query parameter ``status``).
-    :param first: Only dates reaching this day (query parameter ``from``).
-    :param last: Only dates starting by this day (query parameter ``to``).
+    :param starts_on: Only dates reaching this day.
+    :param ends_on: Only dates starting by this day.
     :return: The appointments in order of their first day and time; ``hints`` compare them with
         each other.
     """
-    found = list_appointments(db, ctx.group, status=status_filter, first=first, last=last)
-    return appointments_out(db, ctx, found)
+    found = list_appointments(db, ctx.group, status=status_filter, first=starts_on, last=ends_on)
+    return CommitteeAppointmentPage(**paging.cut(appointments_out(db, ctx, found)))
 
 
 @router.post("/appointments", status_code=status.HTTP_201_CREATED)
@@ -499,27 +532,7 @@ def update_appointment_api(
     :raises HTTPException: 422 for a value that breaks a rule.
     """
     sent = body.model_dump(exclude_unset=True)
-    _no_nulls(
-        sent,
-        frozenset(
-            {
-                "ends_on",
-                "starts_at",
-                "ends_at",
-                "host",
-                "location",
-                "meeting_point",
-                "meeting_at",
-                "terms",
-                "note",
-                "project_id",
-                "status",
-            }
-        ),
-    )
-    if sent.get("status", 1) is None:
-        del sent["status"]
-    values = replace(values_from(appointment), **{k: v for k, v in sent.items()})
+    values = replace(values_from(appointment), **sent)
     try:
         update_appointment(
             db,
@@ -560,18 +573,21 @@ def delete_appointment_api(
 def list_birthdays_api(
     ctx: ApiGroupAccess,
     db: DbSession,
-    first: Annotated[date | None, Query(alias="from", description="Only this day or later")] = None,
-    last: Annotated[date | None, Query(alias="to", description="Only this day or earlier")] = None,
-) -> list[CommitteeBirthdayOut]:
+    paging: Paging,
+    starts_on: Annotated[date | None, Query(description="Only this day or later")] = None,
+    ends_on: Annotated[date | None, Query(description="Only this day or earlier")] = None,
+) -> CommitteeBirthdayPage:
     """Lists the birthdays by day.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
-    :param first: Only this day or later (query parameter ``from``).
-    :param last: Only this day or earlier (query parameter ``to``).
-    :return: The birthdays by day and name.
+    :param paging: Wanted page.
+    :param starts_on: Only this day or later.
+    :param ends_on: Only this day or earlier.
+    :return: The page, by day and name.
     """
-    return [birthday_out(b) for b in list_birthdays(db, ctx.group, first=first, last=last)]
+    found = list_birthdays(db, ctx.group, first=starts_on, last=ends_on)
+    return CommitteeBirthdayPage(**paging.cut(found, birthday_out))
 
 
 @router.post("/birthdays", status_code=status.HTTP_201_CREATED)
@@ -599,12 +615,8 @@ def create_birthday_api(
 def list_register_birthdays_api(
     ctx: ApiCommitteeWriteAccess,
     db: DbSession,
-    first: Annotated[
-        date | None, Query(alias="from", description="First day, default today")
-    ] = None,
-    last: Annotated[
-        date | None, Query(alias="to", description="Last day, default a year on")
-    ] = None,
+    starts_on: Annotated[date | None, Query(description="First day, default today")] = None,
+    ends_on: Annotated[date | None, Query(description="Last day, default a year on")] = None,
 ) -> list[RegisterBirthdayOut]:
     """Lists the round birthdays of the member records that can be taken over (#721).
 
@@ -613,17 +625,17 @@ def list_register_birthdays_api(
 
     :param ctx: Group context with ``ausschuss.schreiben`` and ``mitglieder.lesen``.
     :param db: Database session of the request.
-    :param first: First day, default today.
-    :param last: Last day, default a year on; stretches over three years are cut.
+    :param starts_on: First day, default today.
+    :param ends_on: Last day, default a year on; stretches over three years are cut.
     :return: The birthdays by day and name; empty while the module is off.
     :raises HTTPException: 403 without ``mitglieder.lesen``.
     """
     if not ctx.can(REGISTER_READ):
         raise HTTPException(status.HTTP_403_FORBIDDEN)
-    start = first or today()
+    start = starts_on or today()
     # A day close to the last date Python knows must not overflow
     ahead = min(REGISTER_AHEAD_DAYS, (date.max - start).days)
-    end = last or start + timedelta(days=ahead)
+    end = ends_on or start + timedelta(days=ahead)
     return [
         RegisterBirthdayOut(
             person_id=item.person_id,
@@ -661,8 +673,10 @@ def take_register_birthday_api(
         db.rollback()
         raise unprocessable(error) from None
     if birthday is None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, _("Dieser Geburtstag steht schon in der Liste.")
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "already_exists",
+            _("Dieser Geburtstag steht schon in der Liste."),
         )
     db.commit()
     return birthday_out(birthday)
@@ -685,7 +699,6 @@ def update_birthday_api(
     :raises HTTPException: 422 for a value that breaks a rule.
     """
     sent = body.model_dump(exclude_unset=True)
-    _no_nulls(sent, frozenset({"age", "member_kind", "gift_amount", "visitors"}))
     values = replace(birthday_values_from(birthday), **sent)
     try:
         update_birthday(db, birthday, values)
@@ -700,7 +713,7 @@ def update_birthday_api(
 def delete_birthday_api(
     ctx: ApiCommitteeWriteAccess, db: DbSession, birthday: BirthdayByPath
 ) -> Response:
-    """Deletes a birthday; closed minutes keep it in their snapshot.
+    """Deletes a birthday; only minutes closed before 2026-12-23 still show it (#1112).
 
     :param ctx: Group context with ``ausschuss.schreiben``.
     :param db: Database session of the request.

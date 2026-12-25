@@ -2,19 +2,21 @@
 """Helpers shared by the setup pages of the committee (#593): reading forms, moving, errors.
 
 The pages (``rubric_routes``, ``template_routes``, ``seat_routes``) open their forms as modals
-(#760), so a refused entry cannot be shown at its field: the route answers with a red toast and
-sends the user back to the page they came from, like the other setup pages.
+(#760). A refused entry is answered with a red toast that names its field and a redirect to the page
+the user came from. ``static/js/modal-retry.js`` opens the form again there, with what was typed and
+the message at the field (#790, #1264).
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, time
 
 from fastapi import Request
 from fastapi.responses import RedirectResponse
 
 from tutti.access import GroupContext
-from tutti.flash import flash
+from tutti.flash import flash_refusal
+from tutti.forms import read_optional_day
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
 from tutti.modules.ausschuss.common import CommitteeError
@@ -72,13 +74,7 @@ def parse_date(value: str, field: str) -> date | None:
     :return: The day, ``None`` when empty.
     :raises CommitteeError: for a text that is no date.
     """
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise CommitteeError(_("Bitte ein gültiges Datum eingeben."), field) from None
+    return read_optional_day(value, CommitteeError(_("Bitte ein gültiges Datum eingeben."), field))
 
 
 def moved[T](ids: Sequence[T], target: T, direction: str) -> list[T]:
@@ -99,18 +95,28 @@ def moved[T](ids: Sequence[T], target: T, direction: str) -> list[T]:
     return order
 
 
-def refuse(request: Request, error: CommitteeError, target: str) -> RedirectResponse:
+def refuse(
+    request: Request,
+    error: CommitteeError,
+    target: str,
+    names: Mapping[str, str] | None = None,
+    *,
+    keep_text: bool = False,
+) -> RedirectResponse:
     """Answers an entry the services refused: a red toast and back to the page.
 
     The field of the error goes with the toast, so a modal opens again with the message at the
-    field (#790).
+    field (#790). One that showed an older state stays closed, see ``flash_refusal``.
 
     :param request: Current request, the message is queued in its session.
     :param error: What the service refused.
     :param target: Path of the page to return to.
+    :param names: Name in the form by the name the service gives a field, where they differ.
+    :param keep_text: Whether the dialog holds a text that must not be lost then.
     :return: Redirect with 303.
     """
-    flash(request, str(error), "danger", field=error.field)
+    field = (names or {}).get(error.field, error.field)
+    flash_refusal(request, error, field, keep_text=keep_text)
     return redirect_to(target)
 
 

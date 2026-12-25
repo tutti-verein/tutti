@@ -24,6 +24,12 @@ Musterhausen, each with every module switched on and a little of everything the 
   meeting with decisions, tasks and topics (#592),
 - ``mitglieder``: the card index of the club (#709), written once for the account: twelve invented
   people with running and ended statuses, areas, functions, instruments and contacts,
+- ``buchhaltung``: the books of the club (#692), written once and led by Beispielstadt: chart of
+  accounts, bank account and cash box, cost centers, entries with invoices, drafts, proposals from
+  the purchases of the groups, a closed and a running audit by two members (#704); left out in an
+  account with groups besides the demo ones, whose books are real (#1142),
+- ``kassen``: the cash registers of an event of the last days and of the next festival (#698),
+  counted, split, confirmed and proposed to the books,
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
 - ``figures``: eight weeks of statistics.
 
@@ -45,18 +51,21 @@ import logging
 import random
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from tutti.accounting_sources import watch  # also registers the proposals from purchases (#697)
 from tutti.config import Settings, get_settings
-from tutti.db import make_engine
+from tutti.db import SETTINGS, make_engine
 from tutti.filestore import file_store
 from tutti.groups.accounts import default_account
 from tutti.groups.roles import create_standard_roles
-from tutti.models import Group, Piece
+from tutti.models import AccountingCostCenter, Group, Piece, PlanningProject
 from tutti.modules import MODULES
+from tutti.modules.leading import claim_free
 from tutti.quotas.reconcile import refresh_storage
 from tutti.seed.ausschuss import seed_committee
+from tutti.seed.buchhaltung import seed_accounting
 from tutti.seed.figures import seed_downloads, seed_history
 from tutti.seed.forscore import seed_forscore_sync
 from tutti.seed.importer import seed_import
@@ -68,6 +77,7 @@ from tutti.seed.inventar import (
     seed_share,
     seed_stock_loans,
 )
+from tutti.seed.kassen import seed_cash_registers
 from tutti.seed.language import ENGLISH_GROUPS
 from tutti.seed.loans import (
     seed_confirmations,
@@ -77,9 +87,12 @@ from tutti.seed.loans import (
 )
 from tutti.seed.members import seed_members
 from tutti.seed.mitglieder import (
+    demo_register,
+    other_people,
     seed_register,
     seed_register_bank_log,
     seed_register_extras,
+    seed_register_fee_runs,
     seed_register_fees,
     seed_register_helpers,
     seed_register_honours,
@@ -116,6 +129,26 @@ SHARE = ("beispielstadt", "musterhausen")
 BORROWED = {"musterhausen": frozenset({"Aktivlautsprecher"})}
 
 
+def own_groups(db: Session) -> int:
+    """Counts the groups of the default account that are not part of the demo.
+
+    With one of them the account belongs to a real club: its books are one for all groups, so the
+    demo leaves the bookkeeping alone (#1142).
+
+    :param db: Database session.
+    :return: How many there are.
+    """
+    demo = [slug for slug, _name in GROUPS]
+    return (
+        db.scalar(
+            select(func.count(Group.id)).where(
+                Group.account_id == default_account(db).id, Group.slug.not_in(demo)
+            )
+        )
+        or 0
+    )
+
+
 def seed_group(
     db: Session, settings: Settings, slug: str, name: str, pieces: list[Piece], number: int
 ) -> Group:
@@ -132,9 +165,15 @@ def seed_group(
     rng = random.Random(number)
     store = file_store(settings)
     group = Group(slug=slug, name=name, account_id=default_account(db).id)
-    # The demo groups show every module, also those new groups start without
-    group.enabled_modules = [module.key for module in MODULES]
     db.add(group)
+    db.flush()
+    # The demo groups show every module, also those new groups start without. A module that runs in
+    # one group of the account only (the bookkeeping) goes to the first one, Beispielstadt, and to
+    # none beside groups of a real club (#1142)
+    real_club = own_groups(db) > 0
+    group.enabled_modules = claim_free(
+        db, group, [module.key for module in MODULES if not (real_club and module.single_group)]
+    )
     db.flush()
     create_standard_roles(db, group)
     members = seed_members(db, group, rng)
@@ -184,17 +223,28 @@ def seed_groups(
         created.append(seed_group(db, settings, slug, name, pieces_of_group, number))
     by_slug = {group.slug: group for group in db.scalars(select(Group))}
     # One card index per club, after all groups exist: its areas are the groups of the account
-    seed_register(db, default_account(db))
-    seed_register_extras(db, settings, default_account(db))
-    seed_register_relations(db, default_account(db))
-    seed_register_honours(db, default_account(db))
-    seed_register_qualifications(db, default_account(db))
-    seed_register_fees(db, settings, default_account(db))
-    seed_register_helpers(db, default_account(db))
-    seed_register_loans(db, default_account(db))
-    seed_register_retention(db, default_account(db))
-    seed_register_bank_log(db, default_account(db))
-    seed_register_start(db, default_account(db))
+    demo = demo_register(db, default_account(db), [slug for slug, _name in GROUPS])
+    seed_register(db, demo)
+    seed_register_extras(db, settings, demo)
+    seed_register_relations(db, demo)
+    seed_register_honours(db, demo)
+    seed_register_qualifications(db, demo)
+    seed_register_fees(db, settings, demo)
+    seed_register_helpers(db, demo)
+    seed_register_loans(db, demo)
+    seed_register_retention(db, demo)
+    seed_register_bank_log(db, demo)
+    seed_register_start(db, demo)
+    # The books belong to the club too; the group that leads them holds the festival they mention
+    demo_books = own_groups(db) == 0
+    if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
+        seed_accounting(db, settings, by_slug[SHARE[0]])
+    # After the books, so the closed run proposes its entry (#720)
+    seed_register_fee_runs(db, settings, demo)
+    # After the books, whose accounts the cash registers name (#698)
+    for group in created:
+        if group.slug in FULL_GROUPS:
+            seed_cash_registers(db, settings, group, demo_books)
     owner, recipient = (by_slug.get(slug) for slug in SHARE)
     if owner in created and recipient is not None:
         seed_share(db, owner, recipient)
@@ -202,6 +252,20 @@ def seed_groups(
     # snapshot, so the storage history counts them
     refresh_storage(db, file_store(settings), default_account(db).id)
     seed_history(db, created)
+    if not demo_books:
+        # The purchases of the demo are no proposals for the books of the real club, and its events
+        # no cost centers there: closing a cash register makes one. Nobody has seen them yet, so
+        # they go without a deletion record
+        db.flush()
+        watch.drop_noted(db)
+        projects = select(PlanningProject.id).where(
+            PlanningProject.group_id.in_([group.id for group in created])
+        )
+        db.execute(
+            delete(AccountingCostCenter).where(
+                AccountingCostCenter.planning_project_id.in_(projects)
+            )
+        )
 
 
 def seed(db: Session, settings: Settings) -> int:
@@ -211,6 +275,7 @@ def seed(db: Session, settings: Settings) -> int:
     :param settings: Settings naming the file store for parts, photos and receipts.
     :return: Number of groups created, 0 when all already existed.
     """
+    db.info[SETTINGS] = settings
     existing_slugs = set(db.scalars(select(Group.slug)))
     missing = [
         (number, slug, name)
@@ -266,7 +331,17 @@ def main() -> None:
     engine = make_engine(settings.database_url)
     with Session(engine) as db:
         created_groups = seed(db, settings)
+        others = other_people(db, default_account(db)) if created_groups else 0
+        real_club = bool(created_groups) and own_groups(db) > 0
     print(f"Demo-Gruppen angelegt: {created_groups}")
+    if others:
+        print(
+            f"Mitgliederkartei: {others} vorhandene Personen nicht verändert, die Demo-Mitglieder"
+            " stehen daneben. Eigene Felder, Beitragsarten, Ehrungen und die Löschfrist der Demo"
+            " wurden ausgelassen."
+        )
+    if real_club:
+        print("Buchhaltung: ausgelassen, weil es außer den Demo-Gruppen weitere Gruppen gibt.")
 
 
 __all__ = ["FULL_GROUPS", "GROUPS", "PIECES", "main", "seed", "seed_inventory"]

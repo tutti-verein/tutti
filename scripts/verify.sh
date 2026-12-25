@@ -202,7 +202,7 @@ tests_for_path() {
       echo "$TENANT_ISOLATION_TESTS" | tr ' ' '\n'
       ;;
     docs/api/* | docs/en/api/*)
-      echo tests/test_api_docs.py
+      printf "%s\n" tests/test_api_docs.py tests/test_api_contract.py
       ;;
   esac
   case "$path" in
@@ -220,7 +220,7 @@ tests_for_path() {
   esac
   case "$path" in
     src/tutti/api/* | docs/api/* | docs/en/api/*)
-      echo tests/test_api_docs.py
+      printf "%s\n" tests/test_api_docs.py tests/test_api_contract.py
       ;;
     src/tutti/access.py)
       grep -l "def test_models_match_the_migrations" tests/*.py 2>/dev/null || true

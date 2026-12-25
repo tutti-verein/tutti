@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-# The CI test image ships without git; the script only runs in checkouts, where git exists
+# The script only runs in checkouts, where git exists; the CI job installs it for these tests
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "verify.sh"

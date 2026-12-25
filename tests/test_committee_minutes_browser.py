@@ -5,7 +5,7 @@ The page has the markup of ``minutes.html`` for one item. The save route is answ
 so the test checks the script alone: typing saves, a dropped network keeps the text in
 ``localStorage`` and sends it when the network is back, and a 409 shows both versions and writes
 nothing until the user chooses. Needs Playwright (dependency group ``screenshots``) and a Chromium;
-where either is missing the tests are skipped, as in the CI job.
+where either is missing the tests are skipped, except in CI (job ``browser``).
 """
 # ruff: noqa: E501
 
@@ -287,6 +287,21 @@ def test_closed_minutes_keep_the_text_until_the_hint_is_closed(page) -> None:  #
     assert page.input_value("[data-result]") == "Wichtiger Text"
     assert page.evaluate("localStorage.getItem('tutti-minutes:x:u1:i1')") is not None
     page.click("[data-locked-close]")
+    assert page.is_hidden("[data-locked]")
+    assert page.evaluate("localStorage.getItem('tutti-minutes:x:u1:i1')") is None
+
+
+def test_closed_minutes_send_nothing_when_the_hint_takes_the_focus(page) -> None:  # noqa: ANN001
+    """Closing the hint leaves the text field; that neither keeps nor sends the text again (#1038)."""
+    page.reply = {"status": 409, "body": {"ok": False, "locked": True, "message": "zu"}}
+    page.click("[data-result]")
+    page.keyboard.type("Wichtiger Text")
+    page.wait_for_selector("[data-locked]:not([hidden])")
+    page.click("[data-locked-close]")
+    page.check("input[name=outcome][value=done]")
+    page.click("[data-save]")
+    page.wait_for_timeout(1500)
+    assert len(page.posts) == 1
     assert page.is_hidden("[data-locked]")
     assert page.evaluate("localStorage.getItem('tutti-minutes:x:u1:i1')") is None
 

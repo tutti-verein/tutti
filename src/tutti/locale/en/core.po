@@ -41,6 +41,15 @@ msgstr "Show changes"
 msgid "Das Konto dieser Gruppe ist nur lesbar."
 msgstr "The account of this group is read-only."
 
+msgid "Das gibt es nicht oder nicht mehr."
+msgstr "This does not exist or no longer exists."
+
+msgid "Die Eingabe ist ungültig."
+msgstr "The input is not valid."
+
+msgid "Das hat nicht geklappt."
+msgstr "That did not work."
+
 msgid "Anmeldung erforderlich."
 msgstr "Sign-in required."
 
@@ -92,6 +101,9 @@ msgstr "Defective"
 msgid "Die Datenbank ist gerade nicht erreichbar. Bitte in ein paar Sekunden noch einmal versuchen."
 msgstr "The database is not reachable right now. Please try again in a few seconds."
 
+msgid "Der Text enthält ein Zeichen, das nicht gespeichert werden kann."
+msgstr "The text contains a character that cannot be stored."
+
 msgid "Diesen Demo-Zugang gibt es nicht."
 msgstr "This demo access does not exist."
 
@@ -131,11 +143,29 @@ msgstr "Sees sheet music and setlists and downloads their parts."
 msgid "Dafür fehlt dir die Berechtigung."
 msgstr "You do not have permission for this."
 
+msgid "Tutti konnte die Angaben nicht lesen. Bitte versuche es noch einmal."
+msgstr "Tutti could not read what was sent. Please try again."
+
+msgid "Ein Feld enthält zu viel Text. Bitte kürze ihn."
+msgstr "A field contains too much text. Please shorten it."
+
+msgid "Das sind zu viele Dateien oder Felder auf einmal. Bitte teile sie auf."
+msgstr "These are too many files or fields at once. Please split them up."
+
+msgid "In Tutti ist ein Fehler aufgetreten. Bitte versuche es später noch einmal."
+msgstr "Something went wrong in Tutti. Please try again later."
+
 msgid "Diese Seite gibt es nicht."
 msgstr "This page does not exist."
 
 msgid "Die Eingabe ist ungültig. Bitte prüfe das Formular."
 msgstr "The input is invalid. Please check the form."
+
+msgid "Hier fehlt eine Angabe."
+msgstr "Something is missing here."
+
+msgid "Der Text darf höchstens {limit} Zeichen haben."
+msgstr "The text must not be longer than {limit} characters."
 
 msgid "Nur Konten im Zustand „Zur Löschung“ lassen sich endgültig löschen."
 msgstr "Only accounts in the state “Pending deletion” can be deleted permanently."
@@ -268,6 +298,9 @@ msgstr "A second open loan of the same item was skipped."
 
 msgid "Der Export läuft. Lade die Seite neu, bis er fertig ist."
 msgstr "The export is running. Reload the page until it is finished."
+
+msgid "Mitgliederkartei und Buchhaltung bleiben beim alten Konto. Dort ist das die einzige Gruppe, lege zuerst eine weitere an."
+msgstr "Member records and accounting stay with the old account. This is its only group, create another one there first."
 
 msgid "Das Konto braucht mindestens einen Besitzer."
 msgstr "The account needs at least one owner."
@@ -724,6 +757,21 @@ msgstr "The file has more than {max} rows across all sheets. Please split it."
 
 msgid "Die Datei ist leer."
 msgstr "The file is empty."
+
+msgid "Das Bild ist zu groß, bitte mit weniger Pixeln hochladen."
+msgstr "The image is too large, please upload one with fewer pixels."
+
+msgid "Das PDF lässt sich nicht öffnen."
+msgstr "The PDF cannot be opened."
+
+msgid "Ein PDF bitte als Dokument hochladen, nicht als Foto."
+msgstr "Please upload a PDF as a document, not as a photo."
+
+msgid "Bitte ein Foto (JPEG, PNG, WebP, HEIC) oder ein PDF hochladen."
+msgstr "Please upload a photo (JPEG, PNG, WebP, HEIC) or a PDF."
+
+msgid "Die Datei ist zu groß (höchstens {size} MB)."
+msgstr "The file is too large (at most {size} MB)."
 
 msgid "Die Datei hat mehr als {max} Blätter."
 msgstr "The file has more than {max} sheets."
@@ -1798,3 +1846,74 @@ msgstr "The account does not include these modules: %(modules)s"
 
 msgid "Unbekanntes Modul."
 msgstr "Unknown module."
+
+msgid "Das erste Einschalten eines Moduls, das nur eine Gruppe des Vereins führt,"
+msgstr "Switching on a module for the first time that only one group of the club leads"
+
+msgid "Der Idempotency-Key muss aus 1 bis 128 druckbaren ASCII-Zeichen bestehen."
+msgstr "The Idempotency-Key must consist of 1 to 128 printable ASCII characters."
+
+msgid "Dieser Idempotency-Key gehört schon zu einer anderen Anfrage."
+msgstr "This Idempotency-Key already belongs to another request."
+
+msgid "Diese Anfrage wird gerade bearbeitet. Bitte versuche es gleich noch einmal."
+msgstr "This request is being processed. Please try again in a moment."
+
+msgid "Diese Anfrage ist schon angekommen, ihre Antwort liegt nicht mehr vor. Bitte lade den Stand neu."
+msgstr "This request has already arrived, its answer is no longer available. Please reload."
+
+msgid "Bitte die Zahl als Text in der Form \"12.50\" senden."
+msgstr "Please send the number as text in the form \"12.50\"."
+
+msgid "Bitte eine Uhrzeit HH:MM."
+msgstr "Please enter a time HH:MM."
+
+msgid "Das wurde inzwischen geändert. Bitte lade es neu und prüfe deine Änderungen."
+msgstr "This was changed in the meantime. Please reload it and check your changes."
+
+msgid "Nicht gespeichert. Bitte versuche es noch einmal."
+msgstr "Not saved. Please try again."
+
+msgid "Das lässt sich gerade nicht laden. Bitte versuche es noch einmal."
+msgstr "This cannot be loaded right now. Please try again."
+
+msgid "Keine Verbindung. Bitte versuche es noch einmal."
+msgstr "No connection. Please try again."
+
+msgid "Gelöschte Person"
+msgstr "Deleted person"
+
+
+#: stats/charts.py
+msgid "%(number)s Mio."
+msgstr "%(number)s M"
+
+#: api/instruments.py
+msgid "name oder section ist nötig"
+msgstr "name or section is required"
+
+#: groups/account_deletion.py:140
+msgid "Mit diesem Konto wird gerade noch gearbeitet. Bitte versuche es gleich noch einmal."
+msgstr "Somebody is still working with this account. Please try again in a moment."
+
+msgid "Bitte prüfe das Jahr. Möglich ist ein Datum vom {first} bis zum {last}."
+msgstr "Please check the year. The date can be from {first} to {last}."
+
+#: db_outage.py
+msgid "Ein Text ist zu lang oder eine Zahl zu groß."
+msgstr "A text is too long or a number too large."
+
+#: flash.py
+msgid "Steht dein Text noch im Dialog, kopiere ihn, lade die Seite neu und füge ihn dann wieder ein."
+msgstr "If your text is still in the dialog, copy it, reload the page and then paste it again."
+
+#: input_limits.py
+msgid "Höchstens {max} Einträge."
+msgstr "At most {max} entries."
+
+msgid "nicht mehr eingetragene Person"
+msgstr "person no longer listed"
+
+#: templates/_field_error.html, templates/base.html
+msgid "Die Datei musst du noch einmal auswählen."
+msgstr "You have to choose the file once more."

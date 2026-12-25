@@ -15,15 +15,20 @@ bad input 422.
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.answers import UPLOADED, file_answer
+from tutti.api.errors import refusal
+from tutti.api.models import BlankText, Omittable, OptionalText, RequestModel, ResponseModel, Shown
 from tutti.clock import today
+from tutti.date_limits import FIRST_HISTORIC_DAY, HistoricDay
 from tutti.db import DbSession
 from tutti.models import HonourBasis, HonourIssuer, HonourState, RegisterPerson
 from tutti.modules.mitglieder import honours as service
@@ -46,7 +51,7 @@ person_router = APIRouter(
 due_router = APIRouter(prefix="/api/v1/g/{slug}/register/honours", tags=["register"])
 
 
-class HonourOut(BaseModel):
+class HonourOut(ResponseModel):
     """An honour of the catalogue."""
 
     id: uuid.UUID
@@ -60,13 +65,13 @@ class HonourOut(BaseModel):
     function_value_id: uuid.UUID | None = Field(
         description="Function of a `function_years` rule, `null` for any function"
     )
-    function_name: str = Field(description="Name of that function, empty without one")
+    function_name: OptionalText = Field(description="Name of that function, `null` without one")
     position: int = Field(description="Place in the catalogue, the first is 0")
     archived: bool = Field(description="An archived honour is no longer offered or computed")
     usage: int = Field(description="Number of people who hold it, planned or awarded")
 
 
-class HonourIn(BaseModel):
+class HonourIn(RequestModel):
     """A new honour at the end of the catalogue."""
 
     name: str = Field(max_length=service.MAX_NAME)
@@ -78,18 +83,18 @@ class HonourIn(BaseModel):
     )
 
 
-class HonourPatch(BaseModel):
+class HonourPatch(RequestModel):
     """Changes of an honour; fields left out stay. People who hold it keep it."""
 
-    name: str | None = Field(None, max_length=service.MAX_NAME)
-    issuer: HonourIssuer | None = None
-    basis: HonourBasis | None = None
+    name: Omittable[str] = Field(None, max_length=service.MAX_NAME)
+    issuer: Omittable[HonourIssuer] = None
+    basis: Omittable[HonourBasis] = None
     years: int | None = Field(None, ge=1, le=service.MAX_YEARS)
     function_value_id: uuid.UUID | None = None
-    archived: bool | None = None
+    archived: Omittable[bool] = None
 
 
-class HonourOrder(BaseModel):
+class HonourOrder(RequestModel):
     """The new order of the catalogue."""
 
     ids: list[uuid.UUID] = Field(
@@ -98,7 +103,7 @@ class HonourOrder(BaseModel):
     )
 
 
-class PersonHonourOut(BaseModel):
+class PersonHonourOut(ResponseModel):
     """An honour of a person."""
 
     id: uuid.UUID
@@ -108,39 +113,49 @@ class PersonHonourOut(BaseModel):
     state: HonourState = Field(description="`planned` (vorgesehen) or `awarded` (verliehen)")
     year: int | None = Field(description="Year of the ceremony of a planned honour")
     awarded_on: date | None = Field(description="Day of the award, only when awarded")
-    occasion: str = Field(description="Where it was or will be handed over")
-    remark: str
+    occasion: OptionalText = Field(description="Where it was or will be handed over")
+    remark: OptionalText
     has_certificate: bool
-    certificate_name: str = Field(description="Name of the uploaded certificate, empty without")
+    certificate_name: OptionalText = Field(
+        description="Name of the uploaded certificate, `null` without"
+    )
     created_at: datetime
 
 
-class PersonHonourIn(BaseModel):
+# Year of a ceremony, checked by the service. The smallest one is that of the earliest award: the
+# year of its day is fine, however long ago it is
+CeremonyYear = Annotated[int, Shown(minimum=FIRST_HISTORIC_DAY.year, maximum=service.LAST_YEAR)]
+YEAR_RULE = (
+    f"{service.FIRST_YEAR} to {service.LAST_YEAR}; with `awarded` also the year of `awarded_on`"
+)
+
+
+class PersonHonourIn(RequestModel):
     """An honour entered for a person."""
 
     honour_id: uuid.UUID
     state: HonourState
-    year: int | None = Field(None, description="Required when planned")
-    awarded_on: date | None = Field(
+    year: CeremonyYear | None = Field(None, description=f"Required when planned. {YEAR_RULE}")
+    awarded_on: HistoricDay | None = Field(
         None, description="Required when awarded; not in the future (`422`)"
     )
     occasion: str | None = Field(None, max_length=service.MAX_OCCASION)
     remark: str | None = Field(None, max_length=service.MAX_REMARK)
 
 
-class PersonHonourPatch(BaseModel):
+class PersonHonourPatch(RequestModel):
     """Changes of an honour of a person; fields left out stay."""
 
-    state: HonourState | None = Field(
+    state: Omittable[HonourState] = Field(
         None, description="`planned` to `awarded` and back; the day is dropped when planned again"
     )
-    year: int | None = None
-    awarded_on: date | None = None
-    occasion: str | None = Field(None, max_length=service.MAX_OCCASION)
-    remark: str | None = Field(None, max_length=service.MAX_REMARK)
+    year: CeremonyYear | None = Field(None, description=YEAR_RULE)
+    awarded_on: HistoricDay | None = None
+    occasion: BlankText = Field(None, max_length=service.MAX_OCCASION)
+    remark: BlankText = Field(None, max_length=service.MAX_REMARK)
 
 
-class HonourDueOut(BaseModel):
+class HonourDueOut(ResponseModel):
     """A person who reaches an honour in the year."""
 
     person_id: uuid.UUID
@@ -150,14 +165,19 @@ class HonourDueOut(BaseModel):
     honour_name: str
     issuer: HonourIssuer
     years: int = Field(description="Full years the basis counts on 31 December of the year")
-    years_exact: float = Field(
+    years_exact: Decimal = Field(
         description="The same with one decimal: full years plus the tenths of the next one, cut"
     )
     since: date | None = Field(description="First day the basis counts")
-    joined: date | None = Field(description="First day of any membership status (Eintritt)")
+    joined: date | None = Field(
+        description="First day of any membership status (Eintritt), `null` when it is not known"
+    )
+    incomplete: bool = Field(
+        description="A period that counts has no start day, so the real time is longer"
+    )
 
 
-class HonourPlannedOut(BaseModel):
+class HonourPlannedOut(ResponseModel):
     """An honour planned for the year."""
 
     id: uuid.UUID = Field(description="Id of the entry (for `unplan`)")
@@ -168,10 +188,10 @@ class HonourPlannedOut(BaseModel):
     honour_name: str
     issuer: HonourIssuer
     year: int
-    occasion: str
+    occasion: OptionalText
 
 
-class HonourDueListOut(BaseModel):
+class HonourDueListOut(ResponseModel):
     """What falls due in a year and what is planned for it."""
 
     year: int
@@ -182,42 +202,42 @@ class HonourDueListOut(BaseModel):
     planned: list[HonourPlannedOut] = Field(description="Honours planned for the year")
 
 
-class HonourPairIn(BaseModel):
+class HonourPairIn(RequestModel):
     """One selected person and honour."""
 
     person_id: uuid.UUID
     honour_id: uuid.UUID
 
 
-class HonourPlanIn(BaseModel):
+class HonourPlanIn(RequestModel):
     """A selection to plan for a year."""
 
     year: int = Field(ge=1900, le=2200)
     items: list[HonourPairIn] = Field(min_length=1, max_length=service.MAX_SELECTION)
 
 
-class HonourAwardIn(BaseModel):
+class HonourAwardIn(RequestModel):
     """A selection to enter as awarded."""
 
     year: int = Field(ge=1900, le=2200, description="The year the list was made for")
     items: list[HonourPairIn] = Field(min_length=1, max_length=service.MAX_SELECTION)
-    awarded_on: date = Field(description="Day of the award, not in the future (`422`)")
+    awarded_on: HistoricDay = Field(description="Day of the award, not in the future (`422`)")
     occasion: str | None = Field(None, max_length=service.MAX_OCCASION)
 
 
-class HonourUnplanIn(BaseModel):
+class HonourUnplanIn(RequestModel):
     """Planned entries to remove."""
 
     entry_ids: list[uuid.UUID] = Field(min_length=1, max_length=service.MAX_SELECTION)
 
 
-class HonourTopicIn(BaseModel):
+class HonourTopicIn(RequestModel):
     """The year whose honours become a topic of the committee."""
 
     year: int | None = Field(None, ge=1900, le=2200, description="Default: this year")
 
 
-class HonourTopicOut(BaseModel):
+class HonourTopicOut(ResponseModel):
     """The topic the committee got."""
 
     topic_id: uuid.UUID = Field(description="Id of the topic in `/committee/topics`")
@@ -234,7 +254,7 @@ def refuse(error: service.RegisterHonourError | RegisterPersonError) -> HTTPExce
     :param error: The error of a service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def honour_out(row: service.HonourRow) -> HonourOut:
@@ -321,9 +341,10 @@ def due_out(result: service.DueResult, db: Session, account_id: uuid.UUID) -> Ho
                 honour_name=e.honour.name,
                 issuer=e.honour.issuer,
                 years=e.years,
-                years_exact=e.years_display,
+                years_exact=Decimal(str(e.years_display)),
                 since=e.since,
                 joined=e.joined,
+                incomplete=e.incomplete,
             )
             for e in result.due
         ],
@@ -427,7 +448,9 @@ def post_defaults(ctx: ApiRegisterSetupAccess, db: DbSession) -> list[HonourOut]
 
 
 @router.put("/order", response_model=list[HonourOut])
-def put_order(ctx: ApiRegisterSetupAccess, db: DbSession, body: HonourOrder) -> list[HonourOut]:
+def put_honour_order(
+    ctx: ApiRegisterSetupAccess, db: DbSession, body: HonourOrder
+) -> list[HonourOut]:
     """Sets the order of the catalogue.
 
     :param ctx: Group context with ``mitglieder.einrichten``.
@@ -604,7 +627,7 @@ def delete_person_honour(
 @person_router.get(
     "/{honour_entry_id}/certificate",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}, "image/*": {}}}},
+    responses=file_answer(UPLOADED, ranges=True),
 )
 def get_certificate(
     request: Request,
@@ -867,6 +890,6 @@ def post_topic(ctx: ApiGroupAccess, db: DbSession, body: HonourTopicIn) -> Honou
         reference, confidential = service.submit_topic(db, ctx, target, body.year or today().year)
     except TopicTargetError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return HonourTopicOut(topic_id=reference.id, title=reference.title, confidential=confidential)

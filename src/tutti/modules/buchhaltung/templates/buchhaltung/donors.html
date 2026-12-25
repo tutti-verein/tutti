@@ -1,0 +1,44 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Spender" (#700; donors_page in donor_routes.py). Receives ``result`` (donors.DonorPage), ``q``, ``query``,
+   ``missing_address``, ``path``, ``base`` and ``can_write``. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Spender") %}
+{% from "buchhaltung/_entry_macros.html" import pager with context %}
+{% from "buchhaltung/_donation_macros.html" import tabs, filters with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Spender") }}</h1>
+    <p>{{ _("Personen und Firmen, die dem Verein etwas gespendet haben, mit der Anschrift für die Bestätigung.") }}</p>
+  </div>
+  {% if can_write %}<div class="nw-actions"><a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Spender eintragen") }}</a></div>{% endif %}
+</div>
+{{ tabs("donors") }}
+{% if result.rows or q %}{{ filters(path, q, _("Suche nach Name, Ort oder E-Mail")) }}{% endif %}
+{% if result.rows %}
+<p class="nw-count" aria-live="polite">{{ result.total }} {{ _("Spender") }}</p>
+<ul class="nw-list">
+  {% for row in result.rows %}
+  {% set donor = row.donor %}
+  <li>
+    <a href="{{ path }}/{{ donor.id }}">
+      <span class="nw-grow">
+        <strong>{{ donor.name }}</strong>
+        <small>{% if donor.city %}{{ donor.city }} · {% endif %}{% if row.donations %}{{ ngettext("%(num)s Spende", "%(num)s Spenden", row.donations) }}, {{ _("zuletzt am %(day)s", day=row.last_on|date_de) }}{% else %}{{ _("noch keine Spende") }}{% endif %}</small>
+        {% if missing_address(donor) %}<span class="nw-list-badges nw-list-badges-below"><span class="nw-badge nw-badge-warn">{{ _("Anschrift fehlt") }}</span></span>{% endif %}
+      </span>
+      <span class="nw-num nw-amount">{{ row.total|money_grouped }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{{ _("Keine Spender gefunden.") if q else _("Noch keine Spender.") }}</strong>
+  <p>{{ _("Probiere einen anderen Suchbegriff.") if q else _("Du kannst sie auch gleich mit ihrer ersten Spende eintragen.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

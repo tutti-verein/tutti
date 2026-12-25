@@ -37,9 +37,10 @@ from datetime import date, time
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.error_codes import coded
 from tutti.i18n import N_, _
 from tutti.models import (
     Group,
@@ -53,6 +54,7 @@ from tutti.models import (
 from tutti.modules.organisation.blueprint import (
     COPY_PARTS,
     MAX_OFFSET,
+    Anchor,
     CopyPart,
     anchor_of,
     day_of,
@@ -65,6 +67,7 @@ from tutti.modules.organisation.bring_slips import (
     template_in_group,
     trim_numbers,
 )
+from tutti.modules.organisation.duplicates import refuse_duplicate
 from tutti.modules.organisation.helpers import person_rows
 from tutti.modules.organisation.service import MAX_NAME, PlanningError, check_time
 from tutti.modules.organisation.shifts import DELETED, days
@@ -236,6 +239,14 @@ def pledges(db: Session, category_ids: Iterable[uuid.UUID]) -> list[PlanningBrin
 # --- Categories ---------------------------------------------------------------------------------
 
 
+def _category_taken() -> PlanningError:
+    """Builds the refusal of a name the day already has.
+
+    :return: The error.
+    """
+    return coded(PlanningError(_("Diese Kategorie hat der Tag schon."), "name"), "already_exists")
+
+
 def _apply_category(
     db: Session,
     group: Group,
@@ -274,7 +285,7 @@ def _apply_category(
         )
     )
     if taken is not None:
-        raise PlanningError(_("Diese Kategorie hat der Tag schon."), "name")
+        raise _category_taken()
     if values.position is not None:
         category.position = values.position
     elif category.day_id != day.id:
@@ -301,21 +312,6 @@ def _apply_category(
     category.drop_off_from = drop_off_from
 
 
-def _flush_category(db: Session) -> None:
-    """Writes a category; a name taken at the same moment by another request becomes a message.
-
-    The check in ``_apply_category`` cannot see a category another request adds in parallel, the
-    unique constraint on day and name catches it.
-
-    :param db: Database session; after the error the caller rolls back.
-    :raises PlanningError: when the day got a category of the same name meanwhile.
-    """
-    try:
-        db.flush()
-    except IntegrityError as error:
-        raise PlanningError(_("Diese Kategorie hat der Tag schon."), "name") from error
-
-
 def create_category(
     db: Session, group: Group, project: PlanningProject, values: CategoryValues
 ) -> PlanningBringCategory:
@@ -328,15 +324,20 @@ def create_category(
     :return: The new category, flushed.
     :raises PlanningError: when a value breaks a rule or the project has ``MAX_CATEGORIES``.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     count = db.scalar(select(func.count()).where(PlanningBringCategory.project_id == project.id))
     if (count or 0) >= MAX_CATEGORIES:
-        raise PlanningError(
-            _("Ein Projekt hat höchstens {max} Kategorien.").format(max=MAX_CATEGORIES), "name"
+        raise coded(
+            PlanningError(
+                _("Ein Projekt hat höchstens {max} Kategorien.").format(max=MAX_CATEGORIES), "name"
+            ),
+            "limit_reached",
         )
     category = PlanningBringCategory(id=uuid.uuid4(), group_id=group.id, project_id=project.id)
-    _apply_category(db, group, project, category, values)
-    db.add(category)
-    _flush_category(db)
+    with refuse_duplicate(db, _category_taken()):
+        _apply_category(db, group, project, category, values)
+        db.add(category)
     return category
 
 
@@ -357,8 +358,10 @@ def update_category(
     :return: The category, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    _apply_category(db, group, project, category, values)
-    _flush_category(db)
+    # Before looking for the name, so no other category takes it meanwhile
+    lock_groups(db, [group.id])
+    with refuse_duplicate(db, _category_taken()):
+        _apply_category(db, group, project, category, values)
     return category
 
 
@@ -424,10 +427,16 @@ def add_pledge(
     :return: The new pledge, flushed.
     :raises PlanningError: when a value breaks a rule or the category has ``MAX_PLEDGES``.
     """
+    # Before counting, so two planners at the same moment do not pass the limit
+    lock_groups(db, [group.id])
     count = db.scalar(select(func.count()).where(PlanningBringPledge.category_id == category.id))
     if (count or 0) >= MAX_PLEDGES:
-        raise PlanningError(
-            _("Eine Kategorie hat höchstens {max} Zusagen.").format(max=MAX_PLEDGES), "person_id"
+        raise coded(
+            PlanningError(
+                _("Eine Kategorie hat höchstens {max} Zusagen.").format(max=MAX_PLEDGES),
+                "person_id",
+            ),
+            "limit_reached",
         )
     pledge = PlanningBringPledge(id=uuid.uuid4(), group_id=group.id, category_id=category.id)
     _apply_pledge(db, group, pledge, values)
@@ -469,12 +478,16 @@ def anonymise_person(db: Session, person_id: uuid.UUID) -> int:
     The pledges stay as "Person gelöscht" with sort, number, hint and "unsicher", so the figures
     (missing, surplus) do not change because a card was deleted.
 
-    :param db: Database session, the caller commits.
+    :param db: Database session, the caller commits and has locked the group.
     :param person_id: The person about to be deleted.
     :return: How many pledges were anonymised.
     """
     rows = list(
-        db.scalars(select(PlanningBringPledge).where(PlanningBringPledge.person_id == person_id))
+        db.scalars(
+            select(PlanningBringPledge)
+            .where(PlanningBringPledge.person_id == person_id)
+            .execution_options(populate_existing=True)
+        )
     )
     for row in rows:
         row.person_id = None
@@ -1001,7 +1014,7 @@ def _write_part(
     group: Group,
     project: PlanningProject,
     data: Any,
-    anchor: date,
+    anchor: Anchor,
     keep_people: bool,
 ) -> None:
     """Creates the categories in a new project, each on the day of the shift plan at its offset.
@@ -1023,7 +1036,7 @@ def _write_part(
     by_date = {day.day: day for day in days(db, project)}
     positions: dict[uuid.UUID, int] = defaultdict(int)
     for entry in data.get("categories") or []:
-        when = day_of(entry["offset"], anchor)
+        when = day_of(entry["offset"], anchor, entry["name"])
         assert when is not None
         day = by_date.get(when)
         if day is None:

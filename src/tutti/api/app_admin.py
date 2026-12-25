@@ -5,7 +5,7 @@ Accounts, creating a group, quota profiles and the shared catalog of reference p
 that only read have a route too (#970): all groups, one account with usage and quota history, the
 figures of all accounts and the general data of the installation. Every route
 calls the same functions as the pages below ``/admin`` (``groups.accounts``, ``groups.creation``,
-``quotas.profiles``, ``modules.noten.catalog.reference``). The caller must be an app admin
+``quotas.profiles``, ``admin.reference``). The caller must be an app admin
 (``OIDC_ADMIN_GROUPS``), everybody else gets 403 like on the pages.
 
 Two things stay with the web interface on purpose: deleting an account for good (it removes all
@@ -20,23 +20,38 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 from sqlalchemy import select
 
 from tutti.access import ApiAdminUser
-from tutti.api.accounts import export_out, usage_out
+from tutti.admin import reference
+from tutti.api.accounts import export_out, leading_groups_out, usage_out
+from tutti.api.errors import refusal, refused_field
 from tutti.api.groups import module_stats_out
+from tutti.api.models import (
+    ANSWER_CONFIG,
+    Omittable,
+    OptionalText,
+    RequestModel,
+    ResponseModel,
+    Shown,
+)
+from tutti.api.paging import PageOut, Paging
 from tutti.api.schemas import (
     AccountGroupOut,
     DayValue,
     ExportOut,
+    LeadingGroupOut,
+    ModuleKey,
     ModuleStatsOut,
     UsageOut,
 )
 from tutti.build_info import build_info, changelog_url, license_url
 from tutti.db import DbSession
+from tutti.forscore.metadata import MAX_TEXT_LENGTH
 from tutti.groups.account_export import list_exports
 from tutti.groups.account_import import AccountImportError, import_upload
+from tutti.groups.accounts import MAX_NAME_LENGTH as MAX_ACCOUNT_NAME
 from tutti.groups.accounts import (
     AccountError,
     add_owner,
@@ -50,11 +65,12 @@ from tutti.groups.accounts import (
     user_by_email,
 )
 from tutti.groups.creation import GroupCreateError, create_group_as_admin
-from tutti.groups.service import visible_groups
+from tutti.groups.membership import MAX_EMAIL
+from tutti.groups.service import MAX_SLUG_LENGTH, visible_groups
 from tutti.i18n import N_, _
+from tutti.input_limits import MAX_ENTRIES, MAX_NAME_LENGTH, MAX_QUERY_LENGTH
 from tutti.mail import mail_status
 from tutti.models import Account, AccountState, Group, Piece, QuotaMetric, QuotaProfile, User
-from tutti.modules.noten.catalog import reference
 from tutti.quotas import profiles
 from tutti.quotas.entitlements import PROFILE_FIELDS
 from tutti.quotas.guard import api_error
@@ -63,15 +79,20 @@ from tutti.stats.read import overview, quota_history
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
+# What the services check (#1233)
+AccountName = Annotated[str, Shown(max_length=MAX_ACCOUNT_NAME)]
+Email = Annotated[str, Shown(max_length=MAX_EMAIL)]
+Name = Annotated[str, Shown(max_length=MAX_NAME_LENGTH)]
+PieceText = Annotated[str, Shown(max_length=MAX_TEXT_LENGTH)]
+CountLimit = Annotated[int, Shown(minimum=0, maximum=profiles.MAX_COUNT)]
+
 # Marked with N_ and translated where shown, the text is a module constant
 NO_SUCH_USER = N_(
     "Es gibt keinen Benutzer mit dieser E-Mail-Adresse. Er muss sich schon einmal angemeldet haben."
 )
-# The catalog list shows at most this many pieces, a search narrows it down
-CATALOG_LIMIT = 200
 
 
-class AccountOwnerOut(BaseModel):
+class AccountOwnerOut(ResponseModel):
     """An owner of an account (#921)."""
 
     id: uuid.UUID = Field(description="Id of the user, `user_id` of the owner routes")
@@ -79,7 +100,7 @@ class AccountOwnerOut(BaseModel):
     email: str | None
 
 
-class AdminAccountOut(BaseModel):
+class AdminAccountOut(ResponseModel):
     """An account as the app admin sees it (#921)."""
 
     id: uuid.UUID
@@ -87,26 +108,29 @@ class AdminAccountOut(BaseModel):
     state: AccountState
     owners: list[AccountOwnerOut]
     groups: list[AccountGroupOut]
+    leading_groups: list[LeadingGroupOut] = Field(
+        description="Modules that belong to the whole club and run in one group only"
+    )
     quota_profile_id: uuid.UUID | None = Field(description="Quota profile, `null` for none")
     quota_overrides: dict[QuotaMetric, int] = Field(
         description="Limits of the account that win over its profile (bytes for `storage`)"
     )
 
 
-class AccountCreateIn(BaseModel):
+class AccountCreateIn(RequestModel):
     """A new account with its first owner (#921)."""
 
-    name: str = Field(min_length=1, description="Name of the account")
-    owner_email: str = Field(
+    name: AccountName = Field(min_length=1, description="Name of the account")
+    owner_email: Email = Field(
         min_length=1, description="Email address of the first owner, who has logged in before"
     )
 
 
-class AccountUpdateIn(BaseModel):
+class AccountUpdateIn(RequestModel):
     """Changes to an account; a field left out stays as it is (#921)."""
 
-    name: str | None = Field(default=None, min_length=1, description="New name")
-    state: AccountState | None = Field(
+    name: Omittable[AccountName] = Field(default=None, min_length=1, description="New name")
+    state: Omittable[AccountState] = Field(
         default=None, description="New state: `active`, `read_only` or `deletion`"
     )
 
@@ -122,36 +146,40 @@ class AccountUpdateIn(BaseModel):
         return self
 
 
-class AccountGroupMoveIn(BaseModel):
+class AccountGroupMoveIn(RequestModel):
     """A group to hang on the account (#921)."""
 
     group_id: uuid.UUID = Field(description="Group to move, with its pieces, into the account")
 
 
-class AccountOwnerIn(BaseModel):
+class AccountOwnerIn(RequestModel):
     """A user to make an owner of the account (#921)."""
 
-    email: str = Field(min_length=1, description="Email address of a user who has logged in before")
+    email: Email = Field(
+        min_length=1, description="Email address of a user who has logged in before"
+    )
 
 
-class AccountImportOut(BaseModel):
+class AccountImportOut(ResponseModel):
     """Result of importing an account export (#921)."""
 
     account: AdminAccountOut
     notes: list[str] = Field(description="What could not be taken over, in German, often empty")
 
 
-class GroupCreateIn(BaseModel):
+class GroupCreateIn(RequestModel):
     """A new group (#921)."""
 
-    name: str = Field(min_length=1, description="Display name of the group")
-    slug: str = Field(default="", description="Short name for the address, derived from the name")
+    name: Name = Field(min_length=1, description="Display name of the group")
+    slug: Annotated[str, Shown(max_length=MAX_SLUG_LENGTH)] = Field(
+        default="", description="Short name for the address, derived from the name"
+    )
     account_id: uuid.UUID | None = Field(
         default=None, description="Account of the group, the oldest account when left out"
     )
 
 
-class AdminGroupOut(BaseModel):
+class AdminGroupOut(ResponseModel):
     """A group created by the app admin (#921)."""
 
     id: uuid.UUID
@@ -160,21 +188,25 @@ class AdminGroupOut(BaseModel):
     account_id: uuid.UUID
 
 
-class QuotaProfileIn(BaseModel):
+class QuotaProfileIn(RequestModel):
     """Name, limits and modules of a quota profile (#921).
 
     A limit that is `null` or left out means unlimited.
     """
 
-    name: str = Field(min_length=1, description="Name, unique among the profiles")
-    max_storage_bytes: int | None = Field(default=None, description="Storage in bytes")
-    max_members: int | None = None
-    max_groups: int | None = None
-    max_import_pages_month: int | None = Field(default=None, description="Import pages a month")
-    max_vision_pages_month: int | None = Field(
+    name: Name = Field(min_length=1, description="Name, unique among the profiles")
+    max_storage_bytes: Annotated[int, Shown(minimum=0, maximum=profiles.MAX_STORAGE)] | None = (
+        Field(default=None, description="Storage in bytes")
+    )
+    max_members: CountLimit | None = None
+    max_groups: CountLimit | None = None
+    max_import_pages_month: CountLimit | None = Field(
+        default=None, description="Import pages a month"
+    )
+    max_vision_pages_month: CountLimit | None = Field(
         default=None, description="Pages of the image analysis a month"
     )
-    modules: list[str] = Field(
+    modules: Annotated[list[ModuleKey], Shown(max_items=MAX_ENTRIES)] = Field(
         default_factory=list, description="Keys of the included modules, empty for all modules"
     )
 
@@ -182,43 +214,57 @@ class QuotaProfileIn(BaseModel):
 class QuotaProfileOut(QuotaProfileIn):
     """A quota profile (#921)."""
 
+    model_config = ANSWER_CONFIG
+
     id: uuid.UUID
+    # Plain, as a stored profile may have a longer name or a module that is gone
+    name: str = Field(description="Name, unique among the profiles")
+    modules: list[str] = Field(description="Keys of the included modules, empty for all modules")
 
 
-class AccountQuotaIn(BaseModel):
+class AccountQuotaIn(RequestModel):
     """Profile and own limits of an account (#921)."""
 
     profile_id: uuid.UUID | None = Field(
         default=None, description="Quota profile of the account, `null` for none"
     )
-    overrides: dict[QuotaMetric, int] = Field(
-        default_factory=dict,
-        description="Limits of the account that win over the profile (bytes for `storage`)",
+    overrides: dict[QuotaMetric, Annotated[int, Shown(minimum=0, maximum=profiles.MAX_STORAGE)]] = (
+        Field(
+            default_factory=dict,
+            description="Limits of the account that win over the profile (bytes for `storage`, "
+            f"at most {profiles.MAX_COUNT} for the others)",
+        )
     )
 
 
-class CatalogPieceIn(BaseModel):
+class CatalogPieceIn(RequestModel):
     """A reference piece of the shared catalog (#921)."""
 
-    title: str = Field(min_length=1, description="Title of the piece")
-    composer: str | None = None
-    arranger: str | None = None
-    publisher: str | None = None
-    genre: str | None = None
-    gema_work_number: str | None = Field(default=None, description="GEMA work number")
+    title: PieceText = Field(min_length=1, description="Title of the piece")
+    composer: PieceText | None = None
+    arranger: PieceText | None = None
+    publisher: PieceText | None = None
+    genre: PieceText | None = None
+    gema_work_number: PieceText | None = Field(default=None, description="GEMA work number")
 
 
-class CatalogPieceOut(CatalogPieceIn):
-    """A reference piece of the shared catalog (#921)."""
+class CatalogPieceOut(ResponseModel):
+    """A reference piece of the shared catalog (#921).
 
+    Without the limits of ``CatalogPieceIn``: older pieces may have longer texts.
+    """
+
+    title: str = Field(description="Title of the piece")
+    composer: str | None
+    arranger: str | None
+    publisher: str | None
+    genre: str | None
+    gema_work_number: str | None = Field(description="GEMA work number")
     id: uuid.UUID
 
 
-class CatalogListOut(BaseModel):
-    """Reference pieces of the shared catalog (#921)."""
-
-    pieces: list[CatalogPieceOut] = Field(description="At most 200 pieces by title")
-    total: int = Field(description="Number of all reference pieces, not only the matches")
+class CatalogListOut(PageOut[CatalogPieceOut]):
+    """One page of the reference pieces of the shared catalog, by title (#921)."""
 
 
 class AdminAccountDetailOut(AdminAccountOut):
@@ -234,7 +280,7 @@ class AdminAccountDetailOut(AdminAccountOut):
     exports: list[ExportOut] = Field(description="Exports of the account, newest first")
 
 
-class AdminAccountStatsOut(BaseModel):
+class AdminAccountStatsOut(ResponseModel):
     """The figures of one account in the overview of the app admin (#970), no title or person."""
 
     id: uuid.UUID | None = Field(description="Id of the account, `admin/accounts/{id}` shows it")
@@ -255,17 +301,17 @@ class AdminAccountStatsOut(BaseModel):
     )
 
 
-class AdminChangeOut(BaseModel):
+class AdminChangeOut(ResponseModel):
     """One commit of the changelog of the running build (#970)."""
 
     subject: str
-    commit: str = Field(description="Short hash, empty in the public image")
+    commit: OptionalText = Field(description="Short hash, `null` in the public image")
     category: str | None = Field(
         description="Key of the release-notes category, `null` for builds without categories"
     )
 
 
-class AdminBuildOut(BaseModel):
+class AdminBuildOut(ResponseModel):
     """What the running build knows about itself (#970)."""
 
     version: str | None = Field(description="Version `YYYY.MM.N`, `null` for a development build")
@@ -275,7 +321,7 @@ class AdminBuildOut(BaseModel):
     changes: list[AdminChangeOut] = Field(description="Commits since `previous_tag`, newest first")
 
 
-class AdminMailOut(BaseModel):
+class AdminMailOut(ResponseModel):
     """The email relay of the installation, without its password (#970)."""
 
     enabled: bool = Field(description="`false` without `SMTP_HOST` and `SMTP_FROM_ADDRESS`")
@@ -283,12 +329,12 @@ class AdminMailOut(BaseModel):
     port: int
     security: str = Field(description="`starttls`, `ssl` or `none`")
     login: bool = Field(description="Whether a user name is set")
-    sender: str = Field(description="Sender address, empty while sending is off")
+    sender: OptionalText = Field(description="Sender address, `null` while sending is off")
     verify_tls: bool
     plain_login: bool = Field(description="`true` when the password goes over the net unencrypted")
 
 
-class AdminGeneralOut(BaseModel):
+class AdminGeneralOut(ResponseModel):
     """The general data of the installation, as the page *Allgemein* shows them (#970)."""
 
     instance_name: str
@@ -326,6 +372,7 @@ def admin_account_out(db: DbSession, account: Account) -> AdminAccountOut:
             for owner in account.owners
         ],
         groups=[AccountGroupOut(slug=g.slug, name=g.name) for g in groups_of(db, account)],
+        leading_groups=leading_groups_out(db, account),
         quota_profile_id=account.quota_profile_id,
         quota_overrides={
             QuotaMetric(key): value
@@ -349,17 +396,18 @@ def account_or_404(db: DbSession, account_id: uuid.UUID) -> Account:
     return account
 
 
-def owner_by_email(db: DbSession, email: str) -> User:
+def owner_by_email(db: DbSession, email: str, field: str) -> User:
     """Finds the user an owner route names.
 
     :param db: Database session of the request.
     :param email: Email address as sent.
+    :param field: Field of the request it stands in.
     :return: The user.
-    :raises HTTPException: 400 with the German text when nobody has this address.
+    :raises HTTPException: 422 with the German text when nobody has this address.
     """
     owner = user_by_email(db, email)
     if owner is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(NO_SUCH_USER))
+        raise refused_field(field, _(NO_SUCH_USER))
     return owner
 
 
@@ -407,13 +455,13 @@ def add_account(body: AccountCreateIn, admin: ApiAdminUser, db: DbSession) -> Ad
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The new account.
-    :raises HTTPException: 400 for a bad name or an owner nobody has the address of.
+    :raises HTTPException: 422 for a bad name or an owner nobody has the address of.
     """
-    owner = owner_by_email(db, body.owner_email)
+    owner = owner_by_email(db, body.owner_email, "owner_email")
     try:
         account = create_account(db, body.name, [owner])
     except AccountError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return admin_account_out(db, account)
 
@@ -424,7 +472,7 @@ def import_account(
     admin: ApiAdminUser,
     db: DbSession,
     file: Annotated[UploadFile, File(description="The ZIP written by an account export")],
-    owner_email: Annotated[str, Form(description="Owner, empty for the caller")] = "",
+    owner_email: Annotated[Email, Form(description="Owner, empty for the caller")] = "",
 ) -> AccountImportOut:
     """Creates a new account from an uploaded account export (multipart).
 
@@ -434,13 +482,13 @@ def import_account(
     :param file: The ZIP of an account export.
     :param owner_email: Email address of the owner, empty for the caller.
     :return: The new account and what could not be taken over.
-    :raises HTTPException: 400 for an unusable archive or an owner nobody has the address of.
+    :raises HTTPException: 422 for an unusable archive or an owner nobody has the address of.
     """
-    owner = owner_by_email(db, owner_email) if owner_email.strip() else admin
+    owner = owner_by_email(db, owner_email, "owner_email") if owner_email.strip() else admin
     try:
         account, notes = import_upload(db, request.app.state.settings, file.file, [owner])
     except AccountImportError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return AccountImportOut(account=admin_account_out(db, account), notes=notes)
 
@@ -456,7 +504,7 @@ def update_account(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The changed account.
-    :raises HTTPException: 404 for an unknown account, 400 for a bad name.
+    :raises HTTPException: 404 for an unknown account, 422 for a bad name.
     """
     account = account_or_404(db, account_id)
     try:
@@ -464,7 +512,7 @@ def update_account(
             rename_account(db, account, body.name)
     except AccountError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     if body.state is not None:
         set_state(db, account, body.state)
     db.commit()
@@ -482,13 +530,19 @@ def add_group_to_account(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The target account.
-    :raises HTTPException: 404 for an unknown account or group.
+    :raises HTTPException: 404 for an unknown account or group, 409 for the last group of an
+        account that keeps member records or books, for a group that has just moved already, or
+        while an item is issued through a grant between the group and a partner group.
     """
     account = account_or_404(db, account_id)
     group = db.get(Group, body.group_id)
     if group is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    move_group(db, group, account)
+    try:
+        move_group(db, group, account)
+    except AccountError as error:
+        db.rollback()
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return admin_account_out(db, account)
 
@@ -508,10 +562,10 @@ def add_account_owner(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The account.
-    :raises HTTPException: 404 for an unknown account, 400 when nobody has the address.
+    :raises HTTPException: 404 for an unknown account, 422 when nobody has the address.
     """
     account = account_or_404(db, account_id)
-    add_owner(db, account, owner_by_email(db, body.email))
+    add_owner(db, account, owner_by_email(db, body.email, "email"))
     db.commit()
     return admin_account_out(db, account)
 
@@ -527,7 +581,7 @@ def remove_account_owner(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: Empty answer.
-    :raises HTTPException: 404 for an unknown account or a user who is no owner, 400 for the last
+    :raises HTTPException: 404 for an unknown account or a user who is no owner, 409 for the last
         owner.
     """
     account = account_or_404(db, account_id)
@@ -538,7 +592,7 @@ def remove_account_owner(
         remove_owner(db, account, owner)
     except AccountError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -554,7 +608,7 @@ def set_account_quota(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The account.
-    :raises HTTPException: 404 for an unknown account or profile, 400 for a limit that is not
+    :raises HTTPException: 404 for an unknown account or profile, 422 for a limit that is not
         allowed.
     """
     account = account_or_404(db, account_id)
@@ -566,7 +620,7 @@ def set_account_quota(
     try:
         profiles.set_account_quota(db, account, profile, body.overrides)
     except profiles.InvalidLimitError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return admin_account_out(db, account)
 
@@ -659,15 +713,15 @@ def create_group(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The new group.
-    :raises HTTPException: 400 for a slug that is empty or taken or an unknown account, 409 with
-        the code of the quota when the account may not have another group.
+    :raises HTTPException: 422 for an empty slug or an unknown account, 409 for a taken slug and
+        with `quota_exceeded` when the account may not have another group.
     """
     try:
         group = create_group_as_admin(
             db, request.app.state.settings, admin, body.name, body.slug, body.account_id
         )
     except GroupCreateError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except QuotaExceededError as error:
         raise api_error(error) from error
     db.commit()
@@ -729,13 +783,14 @@ def add_quota_profile(body: QuotaProfileIn, admin: ApiAdminUser, db: DbSession) 
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The new profile.
-    :raises HTTPException: 400 for an empty or taken name or a limit that is not allowed.
+    :raises HTTPException: 422 for an empty name or a limit that is not allowed, 409 for a taken
+        name.
     """
     profile = QuotaProfile(name="")
     try:
         profiles.save_profile(db, profile, body.name, limits_of(body), body.modules)
     except (profiles.InvalidLimitError, profiles.QuotaProfileError) as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return profile_out(profile)
 
@@ -751,15 +806,15 @@ def save_quota_profile(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The saved profile.
-    :raises HTTPException: 404 for an unknown profile, 400 for an empty or taken name or a limit
-        that is not allowed.
+    :raises HTTPException: 404 for an unknown profile, 422 for an empty name or a limit that is
+        not allowed, 409 for a taken name.
     """
     profile = profile_or_404(db, profile_id)
     try:
         profiles.save_profile(db, profile, body.name, limits_of(body), body.modules)
     except (profiles.InvalidLimitError, profiles.QuotaProfileError) as error:
         db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return profile_out(profile)
 
@@ -812,17 +867,21 @@ def reference_piece_or_404(db: DbSession, piece_id: uuid.UUID) -> Piece:
 
 @router.get("/catalog", response_model=CatalogListOut)
 def list_catalog(
-    admin: ApiAdminUser, db: DbSession, q: Annotated[str, Query(description="Search text")] = ""
+    admin: ApiAdminUser,
+    db: DbSession,
+    paging: Paging,
+    q: Annotated[str, Query(max_length=MAX_QUERY_LENGTH, description="Search text")] = "",
 ) -> CatalogListOut:
     """Lists the reference pieces of the shared catalog.
 
     :param admin: The app admin.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param q: Search text, empty for all.
-    :return: At most 200 pieces and the number of all.
+    :return: The page.
     """
-    pieces, total = reference.list_reference_pieces(db, q, CATALOG_LIMIT)
-    return CatalogListOut(pieces=[piece_out(piece) for piece in pieces], total=total)
+    pieces = reference.list_reference_pieces(db, q, paging.per_page, paging.offset)
+    return CatalogListOut(**paging.of(pieces, reference.count_reference_pieces(db, q), piece_out))
 
 
 @router.post("/catalog", status_code=status.HTTP_201_CREATED, response_model=CatalogPieceOut)
@@ -833,12 +892,12 @@ def add_catalog_piece(body: CatalogPieceIn, admin: ApiAdminUser, db: DbSession) 
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The new piece.
-    :raises HTTPException: 400 for a title that is only blanks.
+    :raises HTTPException: 422 for a title that is only blanks.
     """
     try:
         piece = reference.save_reference_piece(db, None, body.title, body.model_dump())
     except reference.ReferencePieceError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return piece_out(piece)
 
@@ -854,13 +913,13 @@ def save_catalog_piece(
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: The saved piece.
-    :raises HTTPException: 404 for an unknown piece, 400 for a title that is only blanks.
+    :raises HTTPException: 404 for an unknown piece, 422 for a title that is only blanks.
     """
     piece = reference_piece_or_404(db, piece_id)
     try:
         reference.save_reference_piece(db, piece, body.title, body.model_dump())
     except reference.ReferencePieceError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return piece_out(piece)
 
@@ -873,13 +932,13 @@ def delete_catalog_piece(piece_id: uuid.UUID, admin: ApiAdminUser, db: DbSession
     :param admin: The app admin.
     :param db: Database session of the request.
     :return: Empty answer.
-    :raises HTTPException: 404 for an unknown piece, 400 when a score set still uses it.
+    :raises HTTPException: 404 for an unknown piece, 409 when a score set still uses it.
     """
     piece = reference_piece_or_404(db, piece_id)
     try:
         reference.delete_reference_piece(db, piece)
     except reference.ReferencePieceError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

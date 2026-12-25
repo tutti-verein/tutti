@@ -1,0 +1,92 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Start page of the module "Buchhaltung" (#691; accounting_index in routes.py): the steps of the setup while one is open
+   (#693), the search, what is still to do (#705), what lies on the money accounts and the sums of the fiscal year (#694).
+   Receives ``ctx``, ``steps`` (Checklist), ``books`` (journal.Overview), ``lock`` (locking.LockState), ``tasks`` (todo.Task,
+   each with its list), ``figures`` (what is left, stats.py), ``limit`` (sphere_report.CommercialLimit, #703), ``base``,
+   ``can_edit`` (setup), ``can_write`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "_overview_figures.html" import overview_figures with context %}
+{% from "buchhaltung/_entry_macros.html" import search_field with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchhaltung") }}</h1>
+    <p>{{ _("Einnahmen, Ausgaben und Belege des Vereins.") }}</p>
+  </div>
+  {% if can_write and books.year and books.balances %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/documents"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Belege") }}</a>
+    <a class="btn btn-primary" href="{{ base }}/entries/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Buchung erfassen") }}</a>
+  </div>
+  {% endif %}
+</div>
+{% if not lock.intact %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Prüfung der festgeschriebenen Bücher hat Abweichungen gefunden.") }} <a class="alert-link" href="{{ base }}/locking">{{ _("Ansehen") }}</a></div>{% endif %}
+{% if limit and limit.state.value != "ok" %}<div class="alert alert-{{ 'danger' if limit.state.value == 'exceeded' else 'warning' }}" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {% if limit.state.value == "exceeded" %}{{ _("Der wirtschaftliche Geschäftsbetrieb liegt %(year)s über der Besteuerungsgrenze.", year=limit.year) }}{% else %}{{ _("Der wirtschaftliche Geschäftsbetrieb hat %(year)s schon %(percent)s Prozent der Besteuerungsgrenze erreicht.", year=limit.year, percent=limit.percent) }}{% endif %} <a class="alert-link" href="{{ base }}/reports/spheres?year={{ books.year.id }}">{{ _("Ansehen") }}</a></div>{% endif %}
+{% if not steps.complete %}
+{# The steps in the order they are taken; a done one keeps its link #}
+{% set todo = [
+  (steps.chart, "/ledger-accounts", _("Kontenplan übernehmen oder anlegen"), _("Wofür Geld ein- und ausgeht, z. B. der SKR 42 für Vereine.")),
+  (steps.money_accounts, "/money-accounts", _("Geldkonten anlegen"), _("Bankkonto, Barkasse, PayPal.")),
+  (steps.fiscal_year, "/fiscal-years", _("Geschäftsjahr anlegen"), _("Der Zeitraum, für den ihr abrechnet. Den ersten Monat legst du unter „Allgemein“ fest.")),
+  (steps.opening_balances, "/fiscal-years", _("Anfangsbestände eintragen"), _("Was zu Beginn des ersten Geschäftsjahres auf jedem Geldkonto lag.")),
+  (steps.vat_status, "#umsatzsteuer", _("Umsatzsteuerstatus festlegen"), _("Kleinunternehmer oder Regelbesteuerung.")),
+] %}
+<section class="mb-4" aria-labelledby="steps-heading">
+  <h2 class="fs-5" id="steps-heading">{{ _("Erste Schritte") }}</h2>
+  <p class="nw-muted">{% if can_edit %}{{ _("Danach kann gebucht werden.") }}{% else %}{{ _("Die Buchhaltung wird gerade eingerichtet.") }}{% endif %}</p>
+  <ol class="nw-list">
+    {% for done, path, title, text in todo %}
+    <li class="nw-row">
+      <i class="bi {{ 'bi-check-circle-fill text-success' if done else 'bi-circle' }}" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <a class="fw-semibold" href="{{ base }}/setup{{ path }}">{{ title }}</a>{% if done %} <span class="visually-hidden">({{ _("erledigt") }})</span>{% endif %}
+        <small class="d-block nw-muted">{{ text }}</small>
+      </span>
+      <i class="bi bi-chevron-right nw-muted" aria-hidden="true"></i>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% if books.year and books.balances %}
+{{ search_field() }}
+{% if tasks or lock.expired %}
+<section class="mb-4" aria-labelledby="todo-heading">
+  <h2 class="fs-5" id="todo-heading">{{ _("Zu erledigen") }}</h2>
+  {% if tasks %}
+  <ul class="nw-figures">
+    {% for task in tasks %}<li><a class="nw-figure" href="{{ base }}{{ task.path }}"><span class="nw-figure-value">{{ task.count }}</span><span class="nw-figure-label">{{ labels.TASKS[task.kind.value] }}</span></a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if lock.expired %}<p class="mt-2 mb-0"><i class="bi bi-calendar-x" aria-hidden="true"></i> <a href="{{ base }}/locking">{{ _("Die Aufbewahrungsfrist ist abgelaufen: %(names)s", names=lock.expired|join(", ")) }}</a></p>{% endif %}
+</section>
+{% endif %}
+{# The balance is that of today; what is booked for later days stands next to it #}
+{% macro later(amount) %}{{ _("mit späterem Datum: %(amount)s", amount=amount|money_grouped) }}{% endmacro %}
+<section class="mb-4" aria-labelledby="money-heading">
+  <h2 class="fs-5" id="money-heading">{{ _("Geldkonten") }}</h2>
+  <ul class="nw-list">
+    {% for row in books.balances %}
+    <li>
+      <a href="{{ base }}/money-accounts/{{ row.money.id }}">
+        <i class="bi bi-{{ labels.MONEY_ICONS[row.money.kind] }}" aria-hidden="true"></i>
+        <span class="nw-grow"><strong>{{ row.money.name }}</strong><small>{{ labels.MONEY_KINDS[row.money.kind] }}{% if row.upcoming %} · {{ later(row.upcoming) }}{% endif %}</small></span>
+        <span class="nw-num nw-amount">{{ row.amount|money_grouped }}</span>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+    {% if books.balances|length > 1 %}<li class="nw-row"><span class="nw-grow">{{ _("Zusammen") }}{% if books.upcoming %}<small class="d-block nw-muted">{{ later(books.upcoming) }}</small>{% endif %}</span><span class="nw-num nw-amount">{{ books.total|money_grouped }}</span></li>{% endif %}
+  </ul>
+</section>
+<section aria-labelledby="year-heading">
+  <h2 class="fs-5" id="year-heading">{{ _("Geschäftsjahr %(name)s", name=books.year.name) }}</h2>
+  <dl class="nw-facts nw-facts-compact">
+    <div><dt>{{ _("Einnahmen") }}</dt><dd class="text-nowrap">{{ books.sums.income|money_grouped }}</dd></div>
+    <div><dt>{{ pgettext("money", "Ausgaben") }}</dt><dd class="text-nowrap">{{ books.sums.expenses|money_grouped }}</dd></div>
+    <div><dt>{{ _("Differenz") }}</dt><dd class="text-nowrap">{{ books.sums.difference|money_grouped }}</dd></div>
+  </dl>
+  {% if figures %}<div class="mt-3">{{ overview_figures(figures, ctx.group.slug) }}</div>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

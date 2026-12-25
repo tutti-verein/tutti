@@ -4,19 +4,18 @@
    Checklist items are lines of a text field. Changing an entry also offers deleting it. #}
 {% extends "admin/group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("%(label)s bearbeiten", label=label) if key else _("%(label)s hinzufügen", label=label) }}{% endblock %}
 {% block admin_content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {% macro offset(name, label, placeholder) %}
 <label class="form-label" for="{{ name }}">{{ label }}</label>
-<input class="form-control{{ invalid(name) }}" type="number" step="1" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
-{{ feedback(name) }}
+<input {{ field_attrs(errors, name) }} type="number" step="1" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
+{{ field_error(errors, name) }}
 {% endmacro %}
 {% macro clock(name, label) %}
 <label class="form-label" for="{{ name }}">{{ label }}</label>
-<input class="form-control{{ invalid(name) }}" type="time" step="900" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
-{{ feedback(name) }}
+<input {{ field_attrs(errors, name) }} type="time" step="900" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
+{{ field_error(errors, name) }}
 {% endmacro %}
 {{ back_link(back, template.name) }}
 <div class="nw-page-head">
@@ -26,49 +25,51 @@
   </div>
 </div>
 
-<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+{{ refusals(errors, besides=("form",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-nw-no-retry>
   {% include "_csrf.html" %}
+  {% include "organisation/_seen.html" %}
   <fieldset class="nw-card">
     <legend>{{ label }}</legend>
     <div class="row g-3">
       <div class="col-12 col-md-{{ '6' if kind != 'packages' else '12' }}">
         <label class="form-label" for="name">{{ _("Titel") if kind == "tasks" else _("Name") }}</label>
-        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
-        {{ feedback("name") }}
+        <input {{ field_attrs(errors, "name") }} id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ field_error(errors, "name") }}
       </div>
       {% if kind != "packages" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="package">{{ _("Arbeitspaket") }}</label>
-        <select class="form-select{{ invalid('package') }}" id="package" name="package">
+        <select {{ field_attrs(errors, "package", "form-select") }} id="package" name="package">
           <option value="">{{ _("– ohne Arbeitspaket –") }}</option>
           {% for package in packages %}
           <option value="{{ package.key }}" {{ "selected" if package.key == values.package }}>{{ package.name }}</option>
           {% endfor %}
         </select>
-        {{ feedback("package") }}
+        {{ field_error(errors, "package") }}
       </div>
       {% endif %}
       {% if kind in ("packages", "tasks") %}
       <div class="col-12">
         <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
-        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3">{{ values.description }}</textarea>
-        {{ feedback("description") }}
+        <textarea {{ field_attrs(errors, "description") }} id="description" name="description" rows="3">{{ values.description }}</textarea>
+        {{ field_error(errors, "description") }}
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="role">{{ _("Zuständig (Funktion)") }}</label>
-        <input class="form-control{{ invalid('role') }}" id="role" name="role" value="{{ values.role }}" maxlength="200" placeholder="{{ _('z. B. Kassier, Getränkewart') }}">
-        {{ feedback("role") }}
+        <input {{ field_attrs(errors, "role") }} id="role" name="role" value="{{ values.role }}" maxlength="200" placeholder="{{ _('z. B. Kassier, Getränkewart') }}">
+        {{ field_error(errors, "role") }}
       </div>
       {% endif %}
       {% if kind == "tasks" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="priority">{{ _("Priorität") }}</label>
-        <select class="form-select{{ invalid('priority') }}" id="priority" name="priority">
+        <select {{ field_attrs(errors, "priority", "form-select") }} id="priority" name="priority">
           {% for value, text in priority_labels.items() %}
           <option value="{{ value }}" {{ "selected" if value == values.priority }}>{{ text }}</option>
           {% endfor %}
         </select>
-        {{ feedback("priority") }}
+        {{ field_error(errors, "priority") }}
       </div>
       {% endif %}
     </div>
@@ -96,14 +97,14 @@
   {% endif %}
 
   {% if kind in ("tasks", "milestones") %}
-  <fieldset class="nw-card"{% if errors.get('depends_on') %} aria-describedby="depends_on-error"{% endif %}>
+  <fieldset class="nw-card">
     <legend>{{ _("Wartet auf") }}</legend>
-    {% if errors.get("depends_on") %}<div class="alert alert-danger py-2" id="depends_on-error" role="alert">{{ errors["depends_on"] }}</div>{% endif %}
+    {{ field_error(errors, "depends_on") }}
     {% if dependency_choices %}
     <div class="nw-depends-list">
       {% for choice_key, choice_label in dependency_choices %}
       <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice_key }}"{% if choice_key in values.depends_on %} checked{% endif %}>
+        <input {{ field_attrs(errors, "depends_on", "form-check-input") }} type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice_key }}"{% if choice_key in values.depends_on %} checked{% endif %}>
         <label class="form-check-label" for="depends-{{ loop.index }}">{{ choice_label }}</label>
       </div>
       {% endfor %}
@@ -118,9 +119,9 @@
   <fieldset class="nw-card">
     <legend>{{ _("Punkte") }}</legend>
     <label class="form-label" for="items">{{ _("Ein Punkt je Zeile") }}</label>
-    <textarea class="form-control font-monospace{{ invalid('items') }}" id="items" name="items" rows="10" aria-describedby="items-hint">{{ values.items }}</textarea>
+    <textarea {{ field_attrs(errors, "items", "form-control font-monospace", help="items-hint") }} id="items" name="items" rows="10">{{ values.items }}</textarea>
     <small class="form-text" id="items-hint">{{ _("Eine Uhrzeit steht vorne, die zuständige Funktion hinten nach einem senkrechten Strich, z. B. „15:00 Anstich | Vorsitz“.") }}</small>
-    {{ feedback("items") }}
+    {{ field_error(errors, "items") }}
   </fieldset>
   {% endif %}
 

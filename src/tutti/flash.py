@@ -17,11 +17,19 @@ from typing import Literal
 
 from fastapi import Request
 
+from tutti.error_codes import is_outdated
+from tutti.i18n import N_, _
+
 SESSION_FLASH_KEY = "flash"
 # More than a handful would cover the page, and the cookie has a size limit
 MAX_PENDING_MESSAGES = 5
 
 Level = Literal["success", "info", "warning", "danger"]
+
+# Added to the refusal of a dialog that shows an older state and holds a text
+KEEP_TEXT = N_(
+    "Steht dein Text noch im Dialog, kopiere ihn, lade die Seite neu und füge ihn dann wieder ein."
+)
 
 
 def flash(
@@ -43,7 +51,8 @@ def flash(
         open again with the input (``data-nw-refused`` on the toast). ``None`` means yes for
         ``danger`` (every route flashes it for an entry it refused, after a rollback), no otherwise.
         Pass ``False`` for a ``danger`` message that is not about the entry (a failed export, a
-        mail that could not be sent), so a modal the user just used does not open for it.
+        mail that could not be sent), so a modal the user just used does not open for it. The
+        refusal of a service goes through ``flash_refusal``.
     """
     entry = {"message": str(message), "level": level}
     if field:
@@ -54,6 +63,28 @@ def flash(
         entry["refused"] = "1"
     pending = [*request.session.get(SESSION_FLASH_KEY, []), entry]
     request.session[SESSION_FLASH_KEY] = pending[-MAX_PENDING_MESSAGES:]
+
+
+def flash_refusal(
+    request: Request, error: Exception, field: str | None = None, *, keep_text: bool = False
+) -> None:
+    """Queues the refusal of a service for the page a form leads back to.
+
+    A dialog of an older state stays closed (#1304, #1307): the page shows what is there now, and
+    the dialog opened on it sends the version of now. Opened again by itself it would hide the
+    change and send the old version, refused every time. With the version of now it would act on a
+    state nobody has looked at.
+
+    :param request: Current request with session.
+    :param error: What the service refused, its text is already translated.
+    :param field: Name of the form field it belongs to, see ``flash``.
+    :param keep_text: For a dialog with a text somebody wrote: it opens again even then, so the text
+        is not lost, and the message says how to go on. Its version stays the old one.
+    """
+    outdated, text = is_outdated(error), str(error)
+    if outdated and keep_text:
+        text = f"{text} {_(KEEP_TEXT)}"
+    flash(request, text, "danger", field=field, refused=keep_text or not outdated)
 
 
 def take_flashes(request: Request) -> list[dict[str, str]]:

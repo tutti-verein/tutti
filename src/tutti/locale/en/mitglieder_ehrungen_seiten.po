@@ -14,9 +14,6 @@ msgstr "The right for confidential items is missing."
 msgid "Ehrungskatalog"
 msgstr "Honours catalogue"
 
-msgid "Das Datum ist nicht möglich."
-msgstr "This date is not possible."
-
 msgid "%(count)d Ehrungen als vorgesehen markiert."
 msgstr "Marked as planned: %(count)d."
 

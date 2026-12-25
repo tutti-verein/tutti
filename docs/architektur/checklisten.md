@@ -29,6 +29,11 @@ dieses Ordners.
 - JavaScript nur als Datei in `static/js/`: kein Inline-Skript, kein `style="…"`, keine `on…`-Attribute.
 - Meldungen über `flash(…)` und `layout/_toasts.html`, Formularfehler am Feld. Rechte nur über `ctx.can("…")`.
 - Texte Deutsch, kurz, du-Form; Übersetzung in `src/tutti/locale/en/*.po`.
+- Daten, Beträge und Zahlen über `date_de`, `day_month`, `money` und `format_number`, nie über ein festes `strftime`,
+  sonst bleibt die englische Seite deutsch (`tests/test_i18n.py`).
+- Der Titel des Fensters kommt aus dem Eintrag im Menü. Die Seite eines Objekts nennt es selbst:
+  `{% set page_title = meeting.title %}` nach `extends`. Seiten über eine Person und vertrauliche Themen lassen das
+  weg, sie gehören nicht in den Verlauf des Browsers.
 - Touch-Ziele mindestens `--nw-touch` (44 px), sichtbarer Fokus, Label an jedem Feld, Kontrast mindestens 4.5:1.
   Drei Breiten (Handy 390 px, Tablet, Desktop), nichts läuft waagerecht über.
 - Aktionsbuttons in `<div class="nw-actions">`, auch ein einzelner; Haupt-Button `btn-primary` zuletzt. Reine
@@ -43,7 +48,8 @@ dieses Ordners.
 1. Geänderte Routen, Antwortmodelle, Parameter, Fehlercodes finden:
    `git diff --name-only origin/develop...HEAD -- src/tutti` (vor allem `src/tutti/api/` und die `*api*.py` der
    Module).
-2. `make api-schema`.
+2. `make api-schema`. Meldet `tests/test_api_contract.py` danach einen Bruch, die Änderung so umbauen, dass sie nur
+   erweitert, sonst gehört sie nach `/api/v2` (Regeln unter „Versionierung“ in `docs/api/README.md`).
 3. Deutsch nachziehen: `docs/api/endpunkte.md` (je Endpunkt `### METHODE /pfad` mit Rolle bzw. Berechtigung, Modul,
    Parametern, Antworten, Fehlern mit Statuscode und Anlass), `docs/api/modelle.md` (alle Felder mit Typ und
    Bedeutung, alle Aufzählungswerte), `docs/api/ablaeufe.md` nur bei geändertem Ablauf, `docs/api/README.md` nur bei
@@ -51,4 +57,5 @@ dieses Ordners.
 4. Dasselbe englisch in `docs/en/api/` (gleiche Stelle, gleiche Überschriften, Begriffe aus den `.po`-Dateien).
 5. Auch beschreiben, was kein Test prüft: Rechte, 404 für fremde Gruppen, 409-Fälle, ausgeschaltetes Modul (404).
    Beispiele nur mit erfundenen Daten.
-6. Prüfen: `uv run pytest -q tests/test_api_docs.py tests/test_api_schema.py tests/test_docs_english.py`.
+6. Prüfen: `uv run pytest -q tests/test_api_docs.py tests/test_api_schema.py tests/test_api_contract.py
+   tests/test_docs_english.py`.

@@ -24,10 +24,11 @@ from tests.factories import (
     make_group,
     make_user,
 )
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tests.test_ausschuss_meeting_pages import SECRET, with_permissions
 from tutti.access import load_group_context
 from tutti.config import Settings
+from tutti.history.service import record_event
 from tutti.models import (
     CommitteeMeeting,
     CommitteeSettings,
@@ -37,8 +38,10 @@ from tutti.models import (
     Membership,
 )
 from tutti.modules.ausschuss.access import CONFIDENTIAL, OWN, READ, RELEASE, TEMPLATES, WRITE
+from tutti.modules.ausschuss.history import MEETING_KIND
 from tutti.modules.ausschuss.meetings import (
     close_meeting,
+    reopen_meeting,
     start_meeting,
     submit_for_review,
 )
@@ -717,11 +720,55 @@ def test_the_history_names_who_signed_and_whose_signatures_lapsed(
         follow_redirects=False,
     )
 
-    history = client.get(f"{BASE}/{meeting.id}/history")
+    history = client.get(f"{BASE}/{meeting.id}/history", headers=HTMX)
 
     assert history.status_code == 200
     assert "Sitzungsleitung: Leitung" in history.text
     assert "Verfallen: Sitzungsleitung, Leitung" in history.text
+
+
+def test_the_history_names_the_status_before_and_after(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """``status`` names both sides, ``reopened`` still shows the lapsed signatures (#1258)."""
+    chair_user, chair = with_permissions(db_session, group, "Leitung", OWN)
+    _, keeper = with_permissions(db_session, group, "Schrift", OWN)
+    meeting = closed(db_session, group, chair=chair, keeper=keeper)
+    log_in(client, chair_user, settings)
+    post_sign(client, db_session, meeting, "chair", svg=PEN)
+    reopen_meeting(db_session, meeting, "Tippfehler")
+    for odd in (["planned", 10**400], [["x"], {"a": 1}], "kaputt", None):
+        record_event(
+            db_session,
+            group_id=group.id,
+            kind=MEETING_KIND,
+            object_id=meeting.id,
+            event="status",
+            data={"status": odd},
+        )
+    db_session.commit()
+    reader, _ = with_permissions(db_session, group, "Freigabe", READ, RELEASE)
+    log_in(client, reader, settings)
+
+    def shown(language: str) -> list[str]:
+        """Reads the lines of the history.
+
+        :param language: Language of the page.
+        :return: One text per line, newest event first.
+        """
+        page = client.get(
+            f"{BASE}/{meeting.id}/history?per_page=100",
+            headers={**HTMX, "Accept-Language": language},
+        )
+        assert page.status_code == 200
+        return re.findall(r"<li>(.*?)</li>", page.text)
+
+    german = shown("de")
+    assert german[:4] == ["Status: geändert"] * 4
+    assert german[4] == "Verfallen: Sitzungsleitung, Leitung"
+    assert german[5] == "Status: In Durchsicht → Wartet auf Unterschriften"
+    assert "Status: Geplant → Läuft" in german
+    assert shown("en")[5] == "Status: Under review → Awaiting signatures"
 
 
 def test_the_verification_page_marks_a_signature_changed_in_the_database(

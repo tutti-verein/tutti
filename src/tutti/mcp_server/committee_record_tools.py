@@ -32,9 +32,17 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from tutti.mcp_server.committee_setup_tools import named, pick, planned
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    refuse,
+)
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.shift_tools import Require
+from tutti.models import AppointmentStatus
 from tutti.modules.ausschuss.appointments_api import (
     CommitteeAppointmentInput,
     CommitteeAppointmentPatch,
@@ -133,7 +141,11 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         :return: The decision of the API.
         :raises ToolError: 404 when the member sees no such decision.
         """
-        return pick(await get(ctx, group, "/decisions"), decision_id, "Den Beschluss")
+        return pick(
+            await read_all(lambda page: get(ctx, group, "/decisions", page)),
+            decision_id,
+            "Den Beschluss",
+        )
 
     async def task_of(ctx: Context, group: str | None, task_id: uuid.UUID) -> Any:
         """Finds a task of a meeting.
@@ -144,7 +156,9 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         :return: The task of the API.
         :raises ToolError: 404 when the member sees no such task.
         """
-        return pick(await get(ctx, group, "/tasks"), task_id, "Die Aufgabe")
+        return pick(
+            await read_all(lambda page: get(ctx, group, "/tasks", page)), task_id, "Die Aufgabe"
+        )
 
     # --- Overview and projects to link --------------------------------------------------------
 
@@ -173,7 +187,7 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         ctx: Context,
         group: GroupArg = None,
         status: Annotated[
-            str | None,
+            AppointmentStatus | None,
             Field(description="Only this status: open, polling, accepted, declined, cancelled"),
         ] = None,
         from_day: Annotated[
@@ -185,9 +199,10 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
     ) -> dict[str, Any]:
         """List the appointments and invitations (Termine, Einladungen) of the committee by
         first day, each with hints for collisions with other dates."""
-        params = {"status": status, "from": from_day, "to": to_day}
-        rows = await get(
-            ctx, group, "/appointments", {k: v for k, v in params.items() if v is not None}
+        params = {"status": status, "starts_on": from_day, "ends_on": to_day}
+        rows = await read_all(
+            lambda page: get(ctx, group, "/appointments", page),
+            {k: v for k, v in params.items() if v is not None},
         )
         return listed("appointments", rows)
 
@@ -220,7 +235,11 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         entry as it is and the changes."""
         await require(ctx, group, "ausschuss.schreiben")
         body = changes_of(data)
-        current = pick(await get(ctx, group, "/appointments"), appointment_id, "Der Termin")
+        current = pick(
+            await read_all(lambda page: get(ctx, group, "/appointments", page)),
+            appointment_id,
+            "Der Termin",
+        )
         if dry_run:
             return planned(appointment=named(current, "starts_on", "status"), would_change=body)
         return done(
@@ -237,7 +256,11 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         """Delete an appointment or invitation; closed minutes keep it in their snapshot (needs
         ausschuss.schreiben). With dry_run=true (default) it only names the entry."""
         await require(ctx, group, "ausschuss.schreiben")
-        current = pick(await get(ctx, group, "/appointments"), appointment_id, "Der Termin")
+        current = pick(
+            await read_all(lambda page: get(ctx, group, "/appointments", page)),
+            appointment_id,
+            "Der Termin",
+        )
         if dry_run:
             return planned(would_delete=named(current, "starts_on", "status"))
         await write(ctx, group, "DELETE", f"/appointments/{appointment_id}")
@@ -253,9 +276,10 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         to_day: Annotated[str | None, Field(description="This day or earlier (YYYY-MM-DD)")] = None,
     ) -> dict[str, Any]:
         """List the birthdays the committee looks after (gift, serenade, visitors) by day."""
-        params = {"from": from_day, "to": to_day}
-        rows = await get(
-            ctx, group, "/birthdays", {k: v for k, v in params.items() if v is not None}
+        params = {"starts_on": from_day, "ends_on": to_day}
+        rows = await read_all(
+            lambda page: get(ctx, group, "/birthdays", page),
+            {k: v for k, v in params.items() if v is not None},
         )
         return listed("birthdays", rows)
 
@@ -290,7 +314,7 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         The year of birth is not part of the answer. take_committee_birthday_from_register
         takes one over."""
         await require(ctx, group, "ausschuss.schreiben")
-        params = {"from": from_day, "to": to_day}
+        params = {"starts_on": from_day, "ends_on": to_day}
         rows = await get(
             ctx, group, "/birthdays/register", {k: v for k, v in params.items() if v is not None}
         )
@@ -315,7 +339,9 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         refused with 409."""
         await require(ctx, group, "ausschuss.schreiben")
         if dry_run:
-            offered = await get(ctx, group, "/birthdays/register", {"from": day, "to": day})
+            offered = await get(
+                ctx, group, "/birthdays/register", {"starts_on": day, "ends_on": day}
+            )
             entry = next((row for row in offered if row["person_id"] == str(person_id)), None)
             if entry is None:
                 raise refuse(404, "Dieser Geburtstag steht nicht in der Liste.")
@@ -337,7 +363,11 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         dry_run=true (default) it shows the entry as it is and the changes."""
         await require(ctx, group, "ausschuss.schreiben")
         body = changes_of(data)
-        current = pick(await get(ctx, group, "/birthdays"), birthday_id, "Der Geburtstag")
+        current = pick(
+            await read_all(lambda page: get(ctx, group, "/birthdays", page)),
+            birthday_id,
+            "Der Geburtstag",
+        )
         if dry_run:
             return planned(birthday=named(current, "day"), would_change=body)
         return done(birthday=await write(ctx, group, "PATCH", f"/birthdays/{birthday_id}", body))
@@ -346,10 +376,14 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
     async def delete_committee_birthday(
         ctx: Context, birthday_id: BirthdayIdArg, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
-        """Delete a birthday; closed minutes keep it in their snapshot (needs
+        """Delete a birthday; only minutes closed before 2026-12-23 still show it (needs
         ausschuss.schreiben). With dry_run=true (default) it only names the entry."""
         await require(ctx, group, "ausschuss.schreiben")
-        current = pick(await get(ctx, group, "/birthdays"), birthday_id, "Der Geburtstag")
+        current = pick(
+            await read_all(lambda page: get(ctx, group, "/birthdays", page)),
+            birthday_id,
+            "Der Geburtstag",
+        )
         if dry_run:
             return planned(would_delete=named(current, "day"))
         await write(ctx, group, "DELETE", f"/birthdays/{birthday_id}")
@@ -366,7 +400,7 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change a decision (Beschluss); only the fields sent change, the number stays (needs
-        ausschuss.schreiben). Only `replaces` also works after the minutes are closed, every
+        ausschuss.schreiben). Only `replaces_ids` also works after the minutes are closed, every
         other field needs open minutes (409). Adopting a change of the statute from a decision is
         not possible for the assistant. With dry_run=true (default) it shows the decision as it
         is and the changes."""
@@ -574,7 +608,7 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
     ) -> dict[str, Any]:
         """Delete an agenda item with its result of an open meeting (needs ausschuss.schreiben);
         a topic only it had scheduled becomes open again. The API answers 409 for closed minutes
-        and 422 for a confidential item that still has decisions, tasks or documents. With
+        and for a confidential item that still has decisions, tasks or documents. With
         dry_run=true (default) it only names the item."""
         await require(ctx, group, "ausschuss.schreiben")
         meeting = await get(ctx, group, f"/meetings/{meeting_id}")
@@ -610,9 +644,9 @@ def register_committee_record_tools(server: MCPServer, call: CallApi, require: R
         await require(ctx, group, "organisation.lesen")
         links = await get(ctx, group, f"/items/{item_id}/links")
         if any(str(each.get("project_id")) == str(project_id) for each in links):
-            raise refuse(422, "Das Projekt ist mit dem Punkt schon verknüpft.")
+            raise refuse(409, "Das Projekt ist mit dem Punkt schon verknüpft.")
         if len(links) >= MAX_LINKS:
-            raise refuse(422, f"Ein Punkt kann höchstens {MAX_LINKS} Projekte verknüpfen.")
+            raise refuse(409, f"Ein Punkt kann höchstens {MAX_LINKS} Projekte verknüpfen.")
         if dry_run:
             return planned(existing_links=len(links), would_link_project=str(project_id))
         body = dump(CommitteeProjectLinkInput(project_id=project_id))

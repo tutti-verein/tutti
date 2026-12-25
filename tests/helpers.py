@@ -3,6 +3,7 @@
 
 import base64
 import json
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -21,6 +22,27 @@ from tutti.models import User
 from tutti.modules import all_permissions
 
 CSRF_TOKEN = "test-csrf-token"
+
+# Header of the requests htmx sends; a history without it leads to the page of its object (#1103)
+HTMX = {"HX-Request": "true"}
+
+
+# What differs from run to run and may hold any digits: ids and fractions of a second
+_RANDOM = re.compile(
+    r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b|(?<=:\d\d)\.\d{6}"
+)
+
+
+def without_ids(text: str) -> str:
+    """Takes ids and fractions of a second out of a text, before a test looks for a few digits.
+
+    "The page does not show 3201" fails now and then when a random id holds these digits. Only for
+    short pieces: look for a whole IBAN in the text as it is.
+
+    :param text: A page, an answer or data written as text.
+    :return: The text without them.
+    """
+    return _RANDOM.sub("", text)
 
 
 def rights_of_every_role() -> set[str]:

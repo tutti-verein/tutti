@@ -14,7 +14,7 @@ Every group has these ready-made roles:
   "Mitgliederwart" lacks ``mitglieder.beitraege``), e.g. "Notenwart" for the score
   archive and its import, "Inventarwart" for the inventory, "Organisation" for projects and
   events
-  (``ModuleSpec.role``).
+  (``ModuleSpec.roles``). The bookkeeping has two, "Kassier" and "Kassenprüfer" (#691).
 
 Their permissions are not edited by hand but derived from the catalog of the app, so a module
 that adds a permission reaches its role in every group at the next start
@@ -26,7 +26,7 @@ group, see ``access.load_group_context``.
 import logging
 import uuid
 
-from sqlalchemy import select, text
+from sqlalchemy import ARRAY, String, Uuid, cast, func, insert, select, text
 from sqlalchemy.orm import Session
 
 from tutti.display_text import shown
@@ -103,13 +103,29 @@ def create_standard_roles(db: Session, group: Group) -> dict[str, GroupRole]:
     :param group: Group that is already flushed, so it has an id.
     :return: The created roles by key.
     """
-    roles = {}
-    for key, (name, held) in standard_roles().items():
-        entry = GroupRole(group_id=group.id, key=key, name=name)
-        entry.permissions = [RolePermission(permission=permission) for permission in sorted(held)]
-        db.add(entry)
-        roles[key] = entry
+    catalog = standard_roles()
+    roles = {
+        key: GroupRole(group_id=group.id, key=key, name=name)
+        for key, (name, _held) in catalog.items()
+    }
+    db.add_all(roles.values())
     db.flush()
+    # More than two hundred rows: one statement instead of one each, so the trigger on the table
+    # raises ``groups.rights_version`` once. ``permissions`` of the roles loads on first use.
+    granted = [
+        (roles[key].id, permission)
+        for key, (_name, held) in catalog.items()
+        for permission in sorted(held)
+    ]
+    db.execute(
+        insert(RolePermission).from_select(
+            ["role_id", "permission"],
+            select(
+                func.unnest(cast([role_id for role_id, _ in granted], ARRAY(Uuid))),
+                func.unnest(cast([permission for _, permission in granted], ARRAY(String))),
+            ),
+        )
+    )
     return roles
 
 

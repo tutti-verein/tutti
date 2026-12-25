@@ -33,7 +33,7 @@ from tutti.groups.routes import redirect_to
 from tutti.i18n import N_, _, ngettext
 from tutti.loans.kinds import LoanKind
 from tutti.loans.reservations import IssueNotice, issue_notice
-from tutti.loans.routes import aligned, parse_day, parse_quantity
+from tutti.loans.routes import aligned, form_errors, parse_day, parse_quantity
 from tutti.loans.service import LoanError, loan_kind_for, open_loan_by_id
 from tutti.models import ItemCondition, Loan
 from tutti.modules.inventar.access import InventoryIssueAccess
@@ -256,6 +256,7 @@ def render_scan(
     *,
     message: str | None = None,
     error: str | None = None,
+    field_errors: dict[str, str] | None = None,
     problems: dict[uuid.UUID, str] | None = None,
     status_code: int = status.HTTP_200_OK,
     slip_loan_id: uuid.UUID | None = None,
@@ -269,6 +270,7 @@ def render_scan(
     :param ids: Scanned items in their order.
     :param message: What the last scan did.
     :param error: Why the last scan or the confirmation failed.
+    :param field_errors: Messages by field after a failed confirmation, shown below it.
     :param problems: Reasons per item after a failed confirmation.
     :param status_code: 200, or 422 when something failed.
     :param slip_loan_id: Loan of the issue just confirmed, for the link to its slip (#340).
@@ -293,6 +295,7 @@ def render_scan(
             "conditions": CONDITION_LABELS,
             "message": message,
             "error": error,
+            "field_errors": field_errors or {},
             "max_batch": MAX_BATCH,
             "slip_loan_id": slip_loan_id,
             "notice": notice,
@@ -376,7 +379,7 @@ def scan_post(
             db,
             form,
             ids,
-            error=str(failure),
+            **form_errors(failure, {"condition": "issue_condition"}),
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     if result.problems:
@@ -388,7 +391,7 @@ def scan_post(
             form,
             ids,
             error=_("Nichts gespeichert, bei diesen Gegenständen geht es nicht."),
-            problems={problem.item_id: problem.error for problem in result.problems},
+            problems={problem.object_id: problem.reason for problem in result.problems},
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     db.commit()
@@ -475,7 +478,8 @@ def _confirm(
     :param ids: The scanned items.
     :param mode: ``issue`` or ``return``.
     :return: What the batch did.
-    :raises LoanError: For a date or quantity that cannot be read or a missing recipient.
+    :raises LoanError: For a date or quantity that cannot be read, a missing recipient or a day
+        that is refused.
     """
     typed = _line_quantities(form)
     quantities = {item_id: parse_quantity(typed.get(str(item_id), "")) for item_id in ids}
@@ -489,8 +493,8 @@ def _confirm(
             ids,
             recipient=form.recipient.strip(),
             contact=form.contact,
-            issued_on=parse_day(form.issued_on),
-            due_on=parse_day(form.due_on),
+            issued_on=parse_day(form.issued_on, "issued_on"),
+            due_on=parse_day(form.due_on, "due_on"),
             condition=form.issue_condition,
             note=form.note,
             with_parts=form.with_parts,
@@ -511,7 +515,7 @@ def _confirm(
             )
             for item_id in ids
         ],
-        returned_on=parse_day(form.returned_on),
+        returned_on=parse_day(form.returned_on, "returned_on"),
         with_parts=form.with_parts,
     )
 

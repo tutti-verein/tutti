@@ -5,13 +5,18 @@ Nothing here is real sheet music. A part is a few staves with the instrument nam
 like the header of a printed part, so the import recognises it from the text layer. Receipts are
 plain invoices of invented shops, photos are coloured pictures with a label. A forScore setlist
 export (``forscore_export``) packs such parts with invented fields the way forScore does, a
-backup (``forscore_backup``) holds only fields and setlists, as a real one. All of it is drawn on
-the fly, so the repository holds no binary sample files.
+backup (``forscore_backup``) holds only fields and setlists, as a real one. A bank statement
+(``statement_camt``) lists invented transactions the way online banking exports them. All of it is
+drawn on the fly, so the repository holds no binary sample files.
 """
 
 import io
 import plistlib
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
 from functools import lru_cache
+from xml.sax.saxutils import escape
 
 import pymupdf
 from PIL import Image, ImageDraw
@@ -161,6 +166,46 @@ def portrait_jpeg(initials: str, colour: tuple[int, int, int]) -> bytes:
     buffer = io.BytesIO()
     picture.save(buffer, "JPEG", quality=80)
     return buffer.getvalue()
+
+
+def statement_camt(
+    iban: str, opening: Decimal, moves: Sequence[tuple[date, str, str, str, str]]
+) -> bytes:
+    """Writes an invented bank statement as CAMT.053.
+
+    :param iban: IBAN of the account.
+    :param opening: Balance before the first transaction.
+    :param moves: Day, amount with its sign, other side, its IBAN (may be empty) and purpose of
+        each transaction, the oldest first.
+    :return: The XML file.
+    """
+    closing = opening + sum(Decimal(amount) for _day, amount, *_rest in moves)
+    parts = []
+    for code, amount, day in (("OPBD", opening, moves[0][0]), ("CLBD", closing, moves[-1][0])):
+        side = "DBIT" if amount < 0 else "CRDT"
+        parts.append(
+            f"<Bal><Tp><CdOrPrtry><Cd>{code}</Cd></CdOrPrtry></Tp>"
+            f'<Amt Ccy="EUR">{abs(amount)}</Amt><CdtDbtInd>{side}</CdtDbtInd>'
+            f"<Dt><Dt>{day}</Dt></Dt></Bal>"
+        )
+    for number, (day, text, name, other, purpose) in enumerate(moves, start=1):
+        amount = Decimal(text)
+        side, role = ("DBIT", "Cdtr") if amount < 0 else ("CRDT", "Dbtr")
+        account = f"<{role}Acct><Id><IBAN>{other}</IBAN></Id></{role}Acct>" if other else ""
+        parts.append(
+            f'<Ntry><Amt Ccy="EUR">{abs(amount)}</Amt><CdtDbtInd>{side}</CdtDbtInd>'
+            f"<Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>{day}</Dt></BookgDt>"
+            f"<ValDt><Dt>{day}</Dt></ValDt><AcctSvcrRef>{day:%Y%m%d}-{number}</AcctSvcrRef>"
+            f'<NtryDtls><TxDtls><Amt Ccy="EUR">{abs(amount)}</Amt><RltdPties><{role}><Pty>'
+            f"<Nm>{escape(name)}</Nm></Pty></{role}>{account}</RltdPties>"
+            f"<RmtInf><Ustrd>{escape(purpose)}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>"
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt>'
+        f"<Id>1</Id><Acct><Id><IBAN>{iban}</IBAN></Id><Ccy>EUR</Ccy></Acct>{''.join(parts)}"
+        "</Stmt></BkToCstmrStmt></Document>"
+    ).encode()
 
 
 def forscore_export(lines: list[dict], files: list[tuple[str, dict, bytes]]) -> bytes:

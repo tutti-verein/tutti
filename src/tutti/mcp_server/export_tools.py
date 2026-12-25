@@ -2,7 +2,7 @@
 """Tools of the MCP server for the export of a single module of a group (#924).
 
 Three tools do what *Administration → Export* does on the web: list the parts of the group the
-member may export, list the exports of one part with their state, and start one. The ZIP itself is
+member may export, list the exports of one part with their status, and start one. The ZIP itself is
 a binary download and has no tool; the member fetches it in the app under *Verwaltung → Export*.
 
 The tools go through the API of the group (``call`` of ``tools.py``), so the rights of the member
@@ -20,8 +20,13 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from tutti.mcp_server.inventory_common import done, listed, plan
+from tutti.mcp_server.inventory_common import (
+    done,
+    listed,
+    plan,
+)
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 
 PartArg = Annotated[
     str,
@@ -49,19 +54,21 @@ def register_export_tools(server: MCPServer, call: CallApi) -> None:
     async def list_module_exports(
         ctx: Context, part: PartArg, group: GroupArg = None
     ) -> dict[str, Any]:
-        """List the exports of one part, newest first, with state, size and until when the file
+        """List the exports of one part, newest first, with status, size and until when the file
         can be downloaded. The ZIP is fetched in the app (Verwaltung → Export), not by a tool."""
-        return listed("exports", await call(ctx, group, "GET", f"/export/{part}"))
+        return listed(
+            "exports", await read_all(lambda page: call(ctx, group, "GET", f"/export/{part}", page))
+        )
 
     @server.tool(annotations=WRITE)
     async def start_module_export(
         ctx: Context, part: PartArg, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
-        """Start the export of one part in the background; the state shows in
+        """Start the export of one part in the background; the status shows in
         list_module_exports. One export per part runs at a time (409 while one does). The archive
         holds only what the member may read."""
-        existing = await call(ctx, group, "GET", f"/export/{part}")
-        running = [item for item in existing if item["state"] in ("queued", "running")]
+        existing = await read_all(lambda page: call(ctx, group, "GET", f"/export/{part}", page))
+        running = [item for item in existing if item["status"] in ("queued", "running")]
         if dry_run:
             if running:
                 raise ToolError("Tutti antwortet 409: Für dieses Modul läuft schon ein Export.")

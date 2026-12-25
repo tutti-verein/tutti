@@ -26,8 +26,11 @@ from tutti.models import (
     RegisterConsent,
     RegisterContact,
     RegisterPerson,
+    RegisterStatusPeriod,
+    RegisterValue,
     Role,
     User,
+    ValueKind,
 )
 from tutti.modules import switch_modules
 from tutti.modules.mitglieder import changes, consents
@@ -121,15 +124,19 @@ def test_the_page_shows_the_own_entry_and_nobody_elses(
     assert "Fremdweg" not in page and "b@muster.example" not in page and "Bernd" not in page
 
 
-def test_without_a_linked_record_the_page_and_every_post_are_404(
+def test_without_a_linked_record_the_page_explains_and_every_post_is_404(
     db_session: Session, group: Group, client: TestClient, settings: Settings
 ) -> None:
-    """A login that belongs to no record reaches nothing."""
+    """A login that belongs to no record reaches nothing, the page says who can link it (#1104)."""
     member(db_session, group, client, settings, link=False)
     other = other_person(db_session, group)
     contact = db_session.scalars(select(RegisterContact)).one()
 
-    assert client.get(ME).status_code == 404
+    page = client.get(ME)
+    assert page.status_code == 200
+    assert "noch mit keinem Eintrag der Mitgliederkartei verbunden" in page.text
+    assert "Fremdweg" not in page.text and "own-address-modal" not in page.text
+    assert client.get(f"{ME}/people/{other.id}").status_code == 404
     assert client.post(f"{ME}/address", data={"street": "x"}).status_code == 404
     assert (
         client.post(f"{ME}/contacts", data={"kind": "email", "value": "a@b.example"}).status_code
@@ -368,3 +375,39 @@ def test_a_member_with_only_the_notenwart_role_reaches_the_own_sheet(
 
     assert response.status_code == 200
     assert "Meine Daten" in response.text
+
+
+def test_without_membership_data_the_section_says_so(
+    db_session: Session, group: Group, client: TestClient, settings: Settings
+) -> None:
+    """A hint instead of an empty card without any entry; with a status there is none (#1248)."""
+    _, person = member(db_session, group, client, settings, link=True)
+    hint = "Noch keine Angaben zur Mitgliedschaft eingetragen."
+
+    def section() -> str:
+        """Reads the section "Mitgliedschaft".
+
+        :return: Its HTML.
+        """
+        return client.get(ME).text.split('id="membership-heading"')[1].split("</section>")[0]
+
+    assert hint in section() and "<dl" not in section()
+    active = db_session.scalars(
+        select(RegisterValue).where(
+            RegisterValue.account_id == group.account_id,
+            RegisterValue.kind == ValueKind.STATUS,
+            RegisterValue.name == "Aktiv",
+        )
+    ).one()
+    # Ended with an unknown start: no running entry, but the hint on the start says there was one
+    period = RegisterStatusPeriod(
+        person_id=person.id, value_id=active.id, valid_from=None, valid_to=date(2020, 1, 1)
+    )
+    db_session.add(period)
+    db_session.commit()
+    ended = section()
+    assert "ist der Beginn nicht bekannt" in ended
+    assert hint not in ended and "<dl" not in ended
+    period.valid_from, period.valid_to = date(2015, 1, 1), None
+    db_session.commit()
+    assert hint not in section() and "<dd>Aktiv</dd>" in section()

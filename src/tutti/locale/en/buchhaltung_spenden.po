@@ -1,0 +1,795 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the donations and donation receipts (#700).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Spenden"
+msgstr "Donations"
+
+msgid "Spendenbescheinigung"
+msgstr "Donation receipts"
+
+msgid "Spenden erfassen und Zuwendungsbestätigungen ausstellen."
+msgstr "Record donations and issue donation receipts."
+
+msgid "Angaben für Zuwendungsbestätigungen geändert"
+msgstr "Details for donation receipts changed"
+
+msgid "Unterschrift für Zuwendungsbestätigungen hinterlegt"
+msgstr "Signature for donation receipts stored"
+
+msgid "Unterschrift für Zuwendungsbestätigungen gelöscht"
+msgstr "Signature for donation receipts deleted"
+
+msgid "Zuwendungsbestätigung ausgestellt"
+msgstr "Donation receipt issued"
+
+msgid "Zuwendungsbestätigung storniert"
+msgstr "Donation receipt cancelled"
+
+msgid "Dieser Beleg gehört zu einer Sachspende. Entferne ihn zuerst dort."
+msgstr "This receipt belongs to a gift in kind. Remove it there first."
+
+msgid "Guten Tag %(name)s,"
+msgstr "Hello %(name)s,"
+
+msgid "vielen Dank für deine Unterstützung. Im Anhang ist die Zuwendungsbestätigung für %(year)s."
+msgstr "thank you for your support. The donation receipt for %(year)s is attached."
+
+msgid "Bitte hebe sie auf. Das Finanzamt kann sie verlangen."
+msgstr "Please keep it. The tax office may ask for it."
+
+msgid "Zuwendungsbestätigung %(receipt)s von %(club)s"
+msgstr "Donation receipt %(receipt)s from %(club)s"
+
+msgid "%(num)s Bestätigung ausgestellt."
+msgid_plural "%(num)s Bestätigungen ausgestellt."
+msgstr[0] "%(num)s donation receipt issued."
+msgstr[1] "%(num)s donation receipts issued."
+
+msgid "Für dieses Jahr ist alles bestätigt."
+msgstr "Everything is confirmed for this year."
+
+msgid "%(num)s Spender fehlt noch. Bitte stelle noch einmal aus."
+msgid_plural "%(num)s Spender fehlen noch. Bitte stelle noch einmal aus."
+msgstr[0] "%(num)s donor is still missing. Please issue once more."
+msgstr[1] "%(num)s donors are still missing. Please issue once more."
+
+msgid "Ohne Bestätigung, weil Anschrift oder Buchung fehlt: %(names)s"
+msgstr "Without a donation receipt because address or booking is missing: %(names)s"
+
+msgid "Für dieses Jahr gibt es keine Bestätigungen."
+msgstr "There are no donation receipts for this year."
+
+msgid "%(num)s Bestätigung wird verschickt."
+msgid_plural "%(num)s Bestätigungen werden verschickt."
+msgstr[0] "%(num)s donation receipt is being sent."
+msgstr[1] "%(num)s donation receipts are being sent."
+
+msgid "Bei %(num)s Bestätigung fehlt die E-Mail-Adresse des Spenders."
+msgid_plural "Bei %(num)s Bestätigungen fehlt die E-Mail-Adresse des Spenders."
+msgstr[0] "%(num)s donation receipt has no email address of the donor."
+msgstr[1] "%(num)s donation receipts have no email address of the donor."
+
+msgid "%(receipt)s storniert."
+msgstr "%(receipt)s cancelled."
+
+msgid "%(receipt)s wird verschickt."
+msgstr "%(receipt)s is being sent."
+
+msgid "Die Datei von %(receipt)s fehlt oder wurde verändert."
+msgstr "The file of %(receipt)s is missing or was changed."
+
+msgid "Mehr als %(max)s Bestätigungen passen nicht in eine Datei."
+msgstr "More than %(max)s donation receipts do not fit into one file."
+
+msgid "Schon mit %(receipt)s bestätigt."
+msgstr "Already confirmed with %(receipt)s."
+
+msgid "Die Anschrift des Spenders ist nicht vollständig."
+msgstr "The address of the donor is not complete."
+
+msgid "Der Geldeingang ist noch nicht gebucht."
+msgstr "The incoming money is not booked yet."
+
+msgid "Das Bild der Unterschrift lässt sich nicht lesen. Bitte lade es neu hoch."
+msgstr "The picture of the signature cannot be read. Please upload it again."
+
+msgid "Diese Bestätigung ist schon storniert."
+msgstr "This donation receipt is already cancelled."
+
+msgid "Bitte gib einen Grund an."
+msgstr "Please give a reason."
+
+msgid "Diese Bestätigung ist storniert."
+msgstr "This donation receipt is cancelled."
+
+msgid "Diese Bestätigung braucht eine Unterschrift von Hand. Bitte drucke sie aus und gib sie unterschrieben weiter."
+msgstr "This donation receipt needs a signature by hand. Please print it and hand it over signed."
+
+msgid "Der E-Mail-Versand ist auf dieser Instanz nicht eingerichtet."
+msgstr "Email delivery is not set up on this instance."
+
+msgid "Bitte gib eine gültige E-Mail-Adresse ein."
+msgstr "Please enter a valid email address."
+
+msgid "Das Ausstellen einer Zuwendungsbestätigung"
+msgstr "Issuing a donation receipt"
+
+msgid "Das Verschicken einer Zuwendungsbestätigung"
+msgstr "Sending a donation receipt"
+
+msgid "Das Stornieren einer Zuwendungsbestätigung"
+msgstr "Cancelling a donation receipt"
+
+msgid "Nur ein offener Geldeingang kann eine Spende werden."
+msgstr "Only an open incoming payment can become a donation."
+
+msgid "Spende eingetragen."
+msgstr "Donation recorded."
+
+msgid "Spende gelöscht."
+msgstr "Donation deleted."
+
+msgid "%(receipt)s ausgestellt."
+msgstr "%(receipt)s issued."
+
+msgid "Der Verein ist in der Einrichtung nicht als gemeinnützig eingetragen."
+msgstr "The club is not entered as non-profit in the setup."
+
+msgid "Name oder Anschrift des Vereins fehlen."
+msgstr "Name or address of the club is missing."
+
+msgid "Steuernummer oder Finanzamt fehlen."
+msgstr "Tax number or tax office is missing."
+
+msgid "Die begünstigten Zwecke fehlen."
+msgstr "The tax-privileged purposes are missing."
+
+msgid "Art oder Datum des Bescheids vom Finanzamt fehlen."
+msgstr "Kind or date of the notice from the tax office is missing."
+
+msgid "Der Bescheid vom Finanzamt ist seit dem %(day)s zu alt. Mit ihm darf der Verein keine Zuwendungsbestätigung mehr ausstellen."
+msgstr "The notice from the tax office has been too old since %(day)s. The club may no longer issue donation receipts with it."
+
+msgid "Der letzte Veranlagungszeitraum des Bescheids fehlt."
+msgstr "The last assessment period of the notice is missing."
+
+msgid "Bitte wähle ein Bild der Unterschrift als PNG oder JPEG, höchstens 2 MB groß."
+msgstr "Please choose a picture of the signature as PNG or JPEG, at most 2 MB."
+
+msgid "Bitte wähle ein Bild aus."
+msgstr "Please choose a picture."
+
+msgid "Unterschrift entfernt."
+msgstr "Signature removed."
+
+msgid "Bitte wähle eine Einnahme, die nicht storniert ist."
+msgstr "Please choose an income that is not reversed."
+
+msgid "Von dieser Buchung sind nur noch %(rest)s frei."
+msgstr "Only %(rest)s of this booking is still free."
+
+msgid "Bitte wähle einen Spender aus."
+msgstr "Please choose a donor."
+
+msgid "Bitte beschreibe die Sache genau."
+msgstr "Please describe the item exactly."
+
+msgid "Bitte gib den Zustand an."
+msgstr "Please enter its condition."
+
+msgid "Bitte gib an, woher die Sache stammt."
+msgstr "Please say where the item comes from."
+
+msgid "Bitte gib an, wie der Wert ermittelt wurde."
+msgstr "Please say how the value was found."
+
+msgid "Die Spende hat sich inzwischen geändert. Bitte sieh sie dir noch einmal an."
+msgstr "The donation has changed in the meantime. Please look at it once more."
+
+msgid "Die Spende ist mit %(receipt)s bestätigt. Storniere zuerst die Bestätigung."
+msgstr "The donation is confirmed with %(receipt)s. Cancel the donation receipt first."
+
+msgid "Art und Betrag kommen aus der Auslage und lassen sich hier nicht ändern."
+msgstr "Kind and amount come from the expense claim and cannot be changed here."
+
+msgid "Nur eine Geldspende gehört zu einer Buchung."
+msgstr "Only a gift of money belongs to a booking."
+
+msgid "Bitte wähle eine Buchung aus der Liste."
+msgstr "Please choose a booking from the list."
+
+msgid "Zu dieser Spende gibt es eine Zuwendungsbestätigung. Der Verein muss beides aufbewahren."
+msgstr "There is a donation receipt for this donation. The club has to keep both."
+
+msgid "Nur ein Geldeingang kann eine Spende sein."
+msgstr "Only incoming money can be a donation."
+
+msgid "Spende von %(name)s"
+msgstr "Donation from %(name)s"
+
+msgid "Spende laut Kontoauszug"
+msgstr "Donation by bank statement"
+
+msgid "%(name)s eingetragen."
+msgstr "%(name)s added."
+
+msgid "Spender gelöscht."
+msgstr "Donor deleted."
+
+msgid "Diese Person ist schon als Spender eingetragen."
+msgstr "This person is already a donor."
+
+msgid "Die E-Mail-Adresse ist ungültig."
+msgstr "The email address is not valid."
+
+msgid "Der Spender hat sich inzwischen geändert. Bitte sieh ihn dir noch einmal an."
+msgstr "The donor has changed in the meantime. Please look at them once more."
+
+msgid "Zu diesem Spender gibt es Spenden. Er lässt sich nicht löschen."
+msgstr "There are donations from this donor. They cannot be deleted."
+
+msgid "Buchhaltung, Zuwendungsbestätigungen"
+msgstr "Accounting, donation receipts"
+
+msgid "Zuwendungsbestätigung verschickt"
+msgstr "Donation receipt sent"
+
+msgid "Zuwendungsbestätigung nicht zugestellt"
+msgstr "Donation receipt not delivered"
+
+msgid "Spender"
+msgstr "Donors"
+
+msgid "Tag der Zuwendung"
+msgstr "Day of the donation"
+
+msgid "Kaufpreis"
+msgstr "Purchase price"
+
+msgid "Wertermittlung"
+msgstr "How the value was found"
+
+msgid "Geldspende"
+msgstr "Gift of money"
+
+msgid "Sachspende"
+msgstr "Gift in kind"
+
+msgid "Verzicht auf Erstattung"
+msgstr "Waived refund"
+
+msgid "Privatvermögen"
+msgstr "Private property"
+
+msgid "Betriebsvermögen"
+msgstr "Business property"
+
+msgid "Keine Angabe trotz Nachfrage"
+msgstr "Not given although asked"
+
+msgid "Buchung fehlt"
+msgstr "Booking missing"
+
+msgid "Noch nicht bestätigt"
+msgstr "Not confirmed yet"
+
+msgid "Bestätigt, Buchung fehlt"
+msgstr "Confirmed, booking missing"
+
+msgid "Geldzuwendung"
+msgstr "Gift of money"
+
+msgid "Sachzuwendung"
+msgstr "Gift in kind"
+
+msgid "Sammelbestätigung"
+msgstr "Collective receipt"
+
+msgid "Nicht verschickt"
+msgstr "Not sent"
+
+msgid "Wird verschickt"
+msgstr "Being sent"
+
+msgid "Per E-Mail verschickt"
+msgstr "Sent by email"
+
+msgid "E-Mail nicht zugestellt"
+msgstr "Email not delivered"
+
+msgid "Freistellungsbescheid"
+msgstr "Exemption notice"
+
+msgid "Anlage zum Körperschaftsteuerbescheid"
+msgstr "Annex to the corporate income tax notice"
+
+msgid "Feststellung nach § 60a AO"
+msgstr "Finding after § 60a AO"
+
+msgid "Aus der Mitgliederkartei (optional)"
+msgstr "From the member records (optional)"
+
+msgid "Nicht aus der Kartei"
+msgstr "Not from the member records"
+
+msgid "Name und Anschrift kommen dann von dort und bleiben aktuell."
+msgstr "Name and address then come from there and stay up to date."
+
+msgid "Straße und Hausnummer"
+msgstr "Street and number"
+
+msgid "Land (nur im Ausland)"
+msgstr "Country (only abroad)"
+
+msgid "E-Mail (optional)"
+msgstr "Email (optional)"
+
+msgid "Der Verein kann noch keine Zuwendungsbestätigung ausstellen:"
+msgstr "The club cannot issue a donation receipt yet:"
+
+msgid "Spendenbescheinigung einrichten"
+msgstr "Set up donation receipts"
+
+msgid "Anschrift fehlt"
+msgstr "Address missing"
+
+msgid "Kontoauszug reicht"
+msgstr "Bank statement is enough"
+
+msgid "von Hand unterschreiben"
+msgstr "sign by hand"
+
+msgid "Als Spende buchen"
+msgstr "Book as a donation"
+
+msgid "Buchung ändern"
+msgstr "Change booking"
+
+msgid "Buchung zuordnen"
+msgstr "Link a booking"
+
+msgid "Bestätigung ausstellen"
+msgstr "Issue donation receipt"
+
+msgid "Die Spende ist bestätigt, aber ihre Buchung wurde storniert oder fehlt. Ordne die richtige Buchung zu, oder storniere die Bestätigung, wenn das Geld nicht beim Verein geblieben ist."
+msgstr "The donation is confirmed, but its booking was reversed or is missing. Link the right booking, or cancel the donation receipt if the club did not keep the money."
+
+msgid "Bestätigen lässt sie sich, sobald der Geldeingang gebucht und hier zugeordnet ist."
+msgstr "It can be confirmed as soon as the incoming money is booked and linked here."
+
+msgid "Für eine Bestätigung fehlt die vollständige Anschrift."
+msgstr "The complete address is missing for a donation receipt."
+
+msgid "Zum Spender"
+msgstr "Go to the donor"
+
+msgid "Bis %(limit)s reicht dem Finanzamt der Kontoauszug des Spenders. Eine Bestätigung kannst du trotzdem ausstellen."
+msgstr "Up to %(limit)s the bank statement of the donor is enough for the tax office. You can still issue a donation receipt."
+
+msgid "Gespendet am"
+msgstr "Donated on"
+
+msgid "Genaue Bezeichnung"
+msgstr "Exact description"
+
+msgid "Damaliger Kaufpreis"
+msgstr "Purchase price at the time"
+
+msgid "Ermittlung des Werts"
+msgstr "How the value was found"
+
+msgid "Rechnung oder Gutachten"
+msgstr "Invoice or appraisal"
+
+msgid "Ausstellen"
+msgstr "Issue"
+
+msgid "Die Zuwendungsbestätigung über %(amount)s geht an:"
+msgstr "The donation receipt for %(amount)s goes to:"
+
+msgid "Danach lässt sie sich nicht mehr ändern, nur stornieren."
+msgstr "Afterwards it cannot be changed, only cancelled."
+
+msgid "Drucke sie aus und unterschreibe sie."
+msgstr "Print it and sign it."
+
+msgid "Mit welcher Buchung kam das Geld?"
+msgstr "With which booking did the money come in?"
+
+msgid "Noch keine"
+msgstr "None yet"
+
+msgid "Zur Auswahl stehen Einnahmen auf einem Sachkonto für Spenden, von denen noch mindestens %(amount)s frei sind."
+msgstr "You can choose income on a ledger account for donations that still has at least %(amount)s free."
+
+msgid "Spende löschen"
+msgstr "Delete donation"
+
+msgid "Die Spende wird gelöscht. Eine Buchung dazu bleibt bestehen."
+msgstr "The donation is deleted. A booking for it stays."
+
+msgid "Die Sache"
+msgstr "The item"
+
+msgid "z. B. Tuba in B, Messing lackiert, mit Koffer"
+msgstr "e.g. tuba in B flat, brass lacquered, with case"
+
+msgid "z. B. 6 Jahre"
+msgstr "e.g. 6 years"
+
+msgid "z. B. gut, spielbereit"
+msgstr "e.g. good, ready to play"
+
+msgid "Damaliger Kaufpreis in Euro (optional)"
+msgstr "Purchase price at the time in euros (optional)"
+
+msgid "Woher stammt sie?"
+msgstr "Where does it come from?"
+
+msgid "Frag den Spender. Aus einem Betrieb zählt der Wert, mit dem er sie entnommen hat."
+msgstr "Ask the donor. From a business the value counts at which they took it out."
+
+msgid "Wie wurde der Wert ermittelt?"
+msgstr "How was the value found?"
+
+msgid "z. B. Kaufpreis laut Rechnung, abzüglich 6 von 20 Jahren Nutzung"
+msgstr "e.g. purchase price by invoice, less 6 of 20 years of use"
+
+msgid "Rechnung oder Gutachten (optional)"
+msgstr "Invoice or appraisal (optional)"
+
+msgid "PDF, JPEG oder PNG, höchstens 10 MB. Der Verein muss den Nachweis über den Wert aufbewahren."
+msgstr "PDF, JPEG or PNG, at most 10 MB. The club has to keep the proof of the value."
+
+msgid "Spende bearbeiten"
+msgstr "Edit donation"
+
+msgid "Spende eintragen"
+msgstr "Record donation"
+
+msgid "Der Geldeingang wird gleich gebucht und dem Umsatz zugeordnet."
+msgstr "The incoming money is booked right away and linked to the transaction."
+
+msgid "Wer hat gespendet?"
+msgstr "Who donated?"
+
+msgid "Neuer Spender …"
+msgstr "New donor …"
+
+msgid "Zum Beispiel ein Honorar oder eine Fahrt, auf deren Bezahlung jemand verzichtet. Der Anspruch muss vorher vereinbart sein und der Verein müsste ihn bezahlen können."
+msgstr "For example a fee or a trip somebody does without being paid for. The claim must have been agreed beforehand, and the club would have to be able to pay it."
+
+msgid "Wert in Euro"
+msgstr "Value in euros"
+
+msgid "Wofür (optional)"
+msgstr "What for (optional)"
+
+msgid "z. B. Jugendarbeit"
+msgstr "e.g. youth work"
+
+msgid "Nur für euch, es steht nicht auf der Bestätigung."
+msgstr "Only for you, it is not on the donation receipt."
+
+msgid "Eine Geldspende lässt sich erst bestätigen, wenn ihr Eingang gebucht ist."
+msgstr "A gift of money can only be confirmed once it is booked as received."
+
+msgid "Zuwendungsbestätigungen"
+msgstr "Donation receipts"
+
+msgid "Per E-Mail schicken"
+msgstr "Send by email"
+
+msgid "Storniert am %(day)s: %(reason)s"
+msgstr "Cancelled on %(day)s: %(reason)s"
+
+msgid "Hat der Spender sie schon bekommen, sag ihm Bescheid und lass sie dir zurückgeben. Für Angaben, die nicht stimmen, haftet der Verein."
+msgstr "If the donor already has it, tell them and ask for it back. The club is liable for details that are not true."
+
+msgid "Die Buchung einer bestätigten Spende wurde storniert oder fehlt."
+msgstr "The booking of a confirmed donation was reversed or is missing."
+
+msgid "Drucke sie aus und unterschreibe sie, erst dann gilt sie. Eine Kopie musst du nicht ablegen, Tutti bewahrt sie auf."
+msgstr "Print it and sign it, only then it is valid. You need not file a copy, Tutti keeps it."
+
+msgid "Die E-Mail an %(address)s ließ sich nicht zustellen. Prüfe die Adresse und schick sie noch einmal."
+msgstr "The email to %(address)s could not be delivered. Check the address and send it once more."
+
+msgid "Ausgestellt für"
+msgstr "Made out to"
+
+msgid "Ausgestellt"
+msgstr "Issued"
+
+msgid "Bestätigte Spenden"
+msgstr "Confirmed donations"
+
+msgid "Bestätigung stornieren"
+msgstr "Cancel donation receipt"
+
+msgid "Sie behält ihre Nummer und bleibt mit dem Grund in der Liste. Die Spenden kannst du danach ändern und neu bestätigen."
+msgstr "It keeps its number and stays in the list with the reason. Afterwards you can change the donations and confirm them again."
+
+msgid "Der Spender hat sie schon per E-Mail bekommen. Sag ihm, dass sie nicht mehr gilt."
+msgstr "The donor already has it by email. Tell them that it is no longer valid."
+
+msgid "z. B. falsche Anschrift"
+msgstr "e.g. wrong address"
+
+msgid "Schicken"
+msgstr "Send"
+
+msgid "E-Mail-Adresse"
+msgstr "Email address"
+
+msgid "Die Bestätigung geht als PDF im Anhang hinaus."
+msgstr "The donation receipt goes out as a PDF attachment."
+
+msgid "Damit setzen Spender ihre Spende von der Steuer ab. Der Verein bewahrt jede zehn Jahre auf."
+msgstr "Donors use them to deduct their donation from tax. The club keeps each one for ten years."
+
+msgid "Alle drucken"
+msgstr "Print all"
+
+msgid "Alle verschicken"
+msgstr "Send all"
+
+msgid "Für %(year)s ausstellen"
+msgstr "Issue for %(year)s"
+
+msgid "%(num)s Spende über %(amount)s ist noch nicht bestätigt."
+msgid_plural "%(num)s Spenden über zusammen %(amount)s sind noch nicht bestätigt."
+msgstr[0] "%(num)s donation of %(amount)s is not confirmed yet."
+msgstr[1] "%(num)s donations of %(amount)s in total are not confirmed yet."
+
+msgid "Suche nach Spender oder Nummer"
+msgstr "Search by donor or number"
+
+msgid "%(num)s Bestätigung"
+msgid_plural "%(num)s Bestätigungen"
+msgstr[0] "%(num)s donation receipt"
+msgstr[1] "%(num)s donation receipts"
+
+msgid "Keine Bestätigung gefunden."
+msgstr "No donation receipt found."
+
+msgid "Für %(year)s gibt es noch keine Bestätigung."
+msgstr "There is no donation receipt for %(year)s yet."
+
+msgid "Noch keine Bestätigung."
+msgstr "No donation receipt yet."
+
+msgid "Du stellst sie einzeln bei der Spende aus oder am Jahresende hier für alle."
+msgstr "You issue them one by one at the donation or here for everybody at the end of the year."
+
+msgid "Bestätigungen für %(year)s ausstellen"
+msgstr "Issue donation receipts for %(year)s"
+
+msgid "Jeder Spender bekommt eine Bestätigung über alles, was noch nicht bestätigt ist. Mehrere Geldspenden kommen auf eine Sammelbestätigung, jede Sachspende bekommt ihre eigene."
+msgstr "Every donor gets a receipt for everything that is not confirmed yet. Several gifts of money go onto one collective receipt, every gift in kind gets its own."
+
+msgid "Wessen Anschrift fehlt oder wessen Geld noch nicht gebucht ist, der wird ausgelassen und danach genannt. In einem Durchgang sind es höchstens %(max)s Spender."
+msgstr "Whoever has no complete address or whose money is not booked yet is left out and named afterwards. One run takes at most %(max)s donors."
+
+msgid "Ausgestellte Bestätigungen lassen sich nicht mehr ändern, nur stornieren."
+msgstr "Issued donation receipts cannot be changed, only cancelled."
+
+msgid "Verschicken"
+msgstr "Send"
+
+msgid "%(num)s Bestätigung aus %(year)s geht als PDF an die E-Mail-Adresse des Spenders. Was schon verschickt ist, geht nicht noch einmal hinaus."
+msgid_plural "%(num)s Bestätigungen aus %(year)s gehen als PDF an die E-Mail-Adressen der Spender. Was schon verschickt ist, geht nicht noch einmal hinaus."
+msgstr[0] "%(num)s donation receipt from %(year)s goes as a PDF to the email address of the donor. What was already sent does not go out again."
+msgstr[1] "%(num)s donation receipts from %(year)s go as PDFs to the email addresses of the donors. What was already sent does not go out again."
+
+msgid "Was der Verein geschenkt bekommt, als Geld, als Sache oder weil jemand auf eine Erstattung verzichtet."
+msgstr "What the club is given: money, items, or because somebody does without a refund."
+
+msgid "Mit dem Bescheid vom Finanzamt darf der Verein nur noch bis zum %(day)s Spenden bestätigen. Kümmere dich rechtzeitig um einen neuen."
+msgstr "With this notice from the tax office the club may confirm donations only until %(day)s. See to a new one in time."
+
+msgid "%(num)s Spende"
+msgid_plural "%(num)s Spenden"
+msgstr[0] "%(num)s donation"
+msgstr[1] "%(num)s donations"
+
+msgid "Keine Spenden gefunden."
+msgstr "No donations found."
+
+msgid "%(year)s gibt es noch keine Spenden."
+msgstr "There are no donations for %(year)s yet."
+
+msgid "Noch keine Spenden."
+msgstr "No donations yet."
+
+msgid "Probiere einen anderen Filter."
+msgstr "Try another filter."
+
+msgid "Kommt das Geld aufs Konto, trägst du die Spende am einfachsten im Bankabgleich ein."
+msgstr "When the money arrives in the bank account, the easiest way is to record the donation in the bank matching."
+
+msgid "noch keine Spende"
+msgstr "no donation yet"
+
+msgid "Die Anschrift ist nicht vollständig, so lässt sich keine Bestätigung ausstellen."
+msgstr "The address is not complete, so no donation receipt can be issued."
+
+msgid "Sie kommt aus der Mitgliederkartei, ergänze sie dort."
+msgstr "It comes from the member records, complete it there."
+
+msgid "Name und Anschrift kommen von dort."
+msgstr "Name and address come from there."
+
+msgid "Hier stehen die neuesten %(count)s."
+msgstr "These are the latest %(count)s."
+
+msgid "Mehrere Geldspenden eines Jahres kommen auf eine Sammelbestätigung, jede Sachspende bekommt ihre eigene."
+msgstr "Several gifts of money of one year go onto one collective receipt, every gift in kind gets its own."
+
+msgid "Spenden aus dem Jahr"
+msgstr "Donations from the year"
+
+msgid "Spender löschen"
+msgstr "Delete donor"
+
+msgid "%(name)s wird aus der Liste gelöscht."
+msgstr "%(name)s is deleted from the list."
+
+msgid "Spender bearbeiten"
+msgstr "Edit donor"
+
+msgid "Spender eintragen"
+msgstr "Add donor"
+
+msgid "Schon ausgestellte Bestätigungen behalten Name und Anschrift von damals."
+msgstr "Donation receipts already issued keep the name and address of that time."
+
+msgid "Eine Bestätigung braucht Name und vollständige Anschrift."
+msgstr "A donation receipt needs name and complete address."
+
+msgid "Personen und Firmen, die dem Verein etwas gespendet haben, mit der Anschrift für die Bestätigung."
+msgstr "People and companies that donated to the club, with the address for the donation receipt."
+
+msgid "Suche nach Name, Ort oder E-Mail"
+msgstr "Search by name, town or email"
+
+msgid "zuletzt am %(day)s"
+msgstr "last on %(day)s"
+
+msgid "Keine Spender gefunden."
+msgstr "No donors found."
+
+msgid "Noch keine Spender."
+msgstr "No donors yet."
+
+msgid "Du kannst sie auch gleich mit ihrer ersten Spende eintragen."
+msgstr "You can also add them together with their first donation."
+
+msgid "Als Spende erfassen"
+msgstr "Record as a donation"
+
+msgid "Zur Spende"
+msgstr "Go to the donation"
+
+msgid "Unterschrift"
+msgstr "Signature"
+
+msgid "Ersetzen"
+msgstr "Replace"
+
+msgid "Eingescannte Unterschrift"
+msgstr "Scanned signature"
+
+msgid "Eine Unterschrift ist hinterlegt."
+msgstr "A signature is stored."
+
+msgid "Sie steht auf jeder Bestätigung über Geldspenden."
+msgstr "It is on every donation receipt for gifts of money."
+
+msgid "Sie wird erst gedruckt, wenn oben eingetragen ist, wann der Verein das Verfahren angezeigt hat."
+msgstr "It is only printed when the day the club reported the procedure is entered above."
+
+msgid "Keine hinterlegt. Bestätigungen werden ausgedruckt und von Hand unterschrieben."
+msgstr "None stored. Donation receipts are printed and signed by hand."
+
+msgid "Muster ansehen"
+msgstr "View sample"
+
+msgid "Prüfe die Angaben mit einem Muster, bevor du die erste Bestätigung ausstellst."
+msgstr "Check the details with a sample before you issue the first donation receipt."
+
+msgid "Muster gibt es, sobald nichts mehr fehlt."
+msgstr "A sample is available as soon as nothing is missing."
+
+msgid "Unterschrift hochladen"
+msgstr "Upload signature"
+
+msgid "PNG oder JPEG, höchstens 2 MB, eng zugeschnitten auf weißem Papier. Sehen kann es nur, wer die Buchhaltung einrichten darf."
+msgstr "PNG or JPEG, at most 2 MB, cropped tightly, on white paper. Only whoever may set up the accounting can see it."
+
+msgid "Was auf den Zuwendungsbestätigungen über den Verein steht. Die Angaben findest du im letzten Bescheid vom Finanzamt."
+msgstr "What the donation receipts say about the club. You find the details in the latest notice from the tax office."
+
+msgid "Unterschrift entfernen"
+msgstr "Remove signature"
+
+msgid "Neue Bestätigungen musst du dann wieder von Hand unterschreiben. Schon ausgestellte bleiben, wie sie sind."
+msgstr "You then have to sign new donation receipts by hand again. Those already issued stay as they are."
+
+msgid "Der Verein kann Spenden bestätigen, mit diesem Bescheid bis zum %(day)s."
+msgstr "The club can confirm donations, with this notice until %(day)s."
+
+msgid "Kümmere dich rechtzeitig um einen neuen."
+msgstr "See to a new one in time."
+
+msgid "Name wie in der Satzung"
+msgstr "Name as in the bylaws"
+
+msgid "Steuernummer: %(number)s, Finanzamt: %(office)s."
+msgstr "Tax number: %(number)s, tax office: %(office)s."
+
+msgid "Unter „Allgemein“ ändern"
+msgstr "Change under \"General\""
+
+msgid "Bescheid vom Finanzamt"
+msgstr "Notice from the tax office"
+
+msgid "Neue Vereine haben zuerst nur die Feststellung nach § 60a AO. Sie gilt drei Jahre, die anderen fünf."
+msgstr "New clubs first have only the finding after § 60a AO. It is valid for three years, the others for five."
+
+msgid "Letzter Zeitraum"
+msgstr "Last period"
+
+msgid "z. B. 2022 bis 2024"
+msgstr "e.g. 2022 bis 2024"
+
+msgid "Begünstigte Zwecke"
+msgstr "Tax-privileged purposes"
+
+msgid "z. B. von Kunst und Kultur"
+msgstr "e.g. von Kunst und Kultur"
+
+msgid "So eintragen, dass sie nach dem Wort „Förderung“ weitergehen, zum Beispiel „von Kunst und Kultur sowie der Heimatpflege“."
+msgstr "Enter them in German so that they continue after the word \"Förderung\", for example \"von Kunst und Kultur sowie der Heimatpflege\"."
+
+msgid "Auch Mitgliedsbeiträge sind steuerlich abziehbar"
+msgstr "Membership fees are deductible as well"
+
+msgid "Bei Musikvereinen in der Regel nicht, weil sie der Freizeitgestaltung dienen. Dann steht auf der Bestätigung, dass die Spende kein Beitrag ist."
+msgstr "Usually not for music clubs, because they serve leisure. The receipt then says that the donation is no fee."
+
+msgid "Ohne Unterschrift von Hand"
+msgstr "Without a signature by hand"
+
+msgid "Hat der Verein dem Finanzamt angezeigt, dass er Bestätigungen maschinell erstellt, reicht bei Geldspenden die eingescannte Unterschrift. Erst dann lassen sie sich auch per E-Mail verschicken. Sachspenden und den Verzicht auf eine Erstattung unterschreibst du immer von Hand."
+msgstr "When the club has reported to the tax office that it makes donation receipts by machine, the scanned signature is enough for gifts of money. Only then can they be sent by email as well. You always sign gifts in kind and waived refunds by hand."
+
+msgid "Dem Finanzamt angezeigt am"
+msgstr "Reported to the tax office on"
+
+msgid "Wer unterschreibt"
+msgstr "Who signs"
+
+msgid "z. B. Karin Klein, Kassierin"
+msgstr "e.g. Karin Klein, treasurer"
+
+msgid "Zu dieser Buchung gehören Spenden über %(amount)s. Sie muss eine Einnahme mindestens in dieser Höhe bleiben."
+msgstr "Donations of %(amount)s belong to this booking. It has to stay an income of at least that amount."
+
+msgid "Das Einrichten der Unterschrift für Zuwendungsbestätigungen"
+msgstr "Setting up the signature for donation receipts"
+
+msgid "Zu diesem Entwurf gehört eine Spende. Bitte lösche zuerst die Spende."
+msgstr "A donation belongs to this draft. Please delete the donation first."
+
+msgid "Das Geld kam am %(day)s, die Spende liegt in einem anderen Jahr. Bitte prüfe das Datum der Spende."
+msgstr "The money came in on %(day)s, the donation is in another year. Please check the date of the donation."
+
+msgid "Zu dieser Buchung gehört eine Spende vom %(day)s. Das neue Datum liegt in einem anderen Jahr."
+msgstr "A donation of %(day)s belongs to this entry. The new date is in another year."

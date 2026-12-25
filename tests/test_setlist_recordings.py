@@ -3,6 +3,7 @@
 group isolation, API and sync, print view and share link, account export and import, seeds."""
 
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.api_helpers import FakeIdp, bearer, use_fake_idp
+from tests.api_helpers import FakeIdp, bearer, seen, use_fake_idp
 from tests.factories import (
     add_member,
     add_piece_entry,
@@ -225,6 +226,66 @@ def test_editor_sets_changes_and_deletes_recordings_of_a_played_setlist(
     assert played.status == SetlistStatus.PLAYED
     assert json.dumps(played.played_snapshot, sort_keys=True) == snapshot
     assert len(played.entries) == 1
+
+
+def version_in_dialog(page: str) -> str:
+    """Reads the version the dialog of the recordings sends along.
+
+    :param page: Page of the setlist.
+    :return: The version.
+    """
+    dialog = page.split('id="recordings-modal"')[1].split("</form>")[0]
+    assert "data-nw-renew-version" in dialog
+    return re.search(r'type="hidden" name="version" value="([0-9a-f]+)"', dialog)[1]
+
+
+def test_the_later_of_two_saves_notices_the_first_and_replaces_it_only_the_second_time(
+    client: TestClient, settings: Settings, db_session: Session, editor: User, played: Setlist
+) -> None:
+    """Two windows are open; the second save is told of the first and has to be repeated (#1300)."""
+    log_in(client, editor, settings)
+    url = f"{BASE}/{played.id}/recordings"
+    before = version_in_dialog(client.get(f"{BASE}/{played.id}").text)
+
+    client.post(url, data={"url": [VIDEO, PLAYLIST], "version": before})
+    both = [{"label": None, "url": VIDEO}, {"label": None, "url": PLAYLIST}]
+    db_session.refresh(played)
+    assert played.recordings == both
+
+    late = {"label": ["Meine"], "url": [VIDEO]}
+    page = client.post(url, data=late | {"version": before}).text
+    db_session.refresh(played)
+    assert played.recordings == both
+    # The dialog opens again with the lines typed and takes the new version of this page
+    assert "Jemand hat inzwischen gespeichert." in page
+    assert 'data-field="version"' in page
+    assert version_in_dialog(page) != before
+
+    client.post(url, data=late | {"version": version_in_dialog(page)})
+    db_session.refresh(played)
+    assert played.recordings == [{"label": "Meine", "url": VIDEO}]
+
+
+def test_recordings_keep_what_others_changed_on_the_setlist(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, editor: User
+) -> None:
+    """As in the API the version covers the whole setlist; without one the dialog saves at once.
+    Either way only the recordings are written (#1300)."""
+    setlist = make_setlist(db_session, group, "Konzert")
+    log_in(client, editor, settings)
+    url = f"{BASE}/{setlist.id}/recordings"
+    before = version_in_dialog(client.get(f"{BASE}/{setlist.id}").text)
+    setlist.name = "Sommerkonzert"
+    db_session.commit()
+
+    page = client.post(url, data={"url": [VIDEO], "version": before}).text
+    assert "Jemand hat inzwischen gespeichert." in page
+    db_session.refresh(setlist)
+    assert setlist.recordings == []
+
+    client.post(url, data={"url": [VIDEO]})
+    db_session.refresh(setlist)
+    assert (setlist.name, setlist.recordings) == ("Sommerkonzert", [{"label": None, "url": VIDEO}])
 
 
 def test_form_refuses_a_script_address_and_keeps_the_old_list(
@@ -441,7 +502,7 @@ def test_api_reads_the_recordings_in_detail_and_list(
     headers = auth(idp, member)
     detail = client.get(f"{API}/setlists/{played.id}", headers=headers).json()
     assert detail["recordings"] == [{"label": "Mitschnitt", "url": VIDEO}]
-    listed = client.get(f"{API}/setlists", headers=headers).json()
+    listed = client.get(f"{API}/setlists", headers=headers).json()["items"]
     assert listed[0]["recordings"] == [{"label": "Mitschnitt", "url": VIDEO}]
 
 
@@ -455,7 +516,11 @@ def test_api_changes_only_the_recordings_of_a_played_setlist(
 
     changed = client.put(
         url,
-        json={**details, "recordings": [{"label": "Teil 1", "url": VIDEO}, {"url": PLAYLIST}]},
+        json={
+            **details,
+            "recordings": [{"label": "Teil 1", "url": VIDEO}, {"url": PLAYLIST}],
+            **seen(client, url, headers),
+        },
         headers=headers,
     )
     assert changed.status_code == 200, changed.text
@@ -465,14 +530,13 @@ def test_api_changes_only_the_recordings_of_a_played_setlist(
     ]
     assert changed.json()["status"] == "played"
 
+    details = {**details, **seen(client, url, headers)}
     kept = client.put(url, json=details, headers=headers)
     assert kept.status_code == 200
     assert len(kept.json()["recordings"]) == 2
 
     # Anything beyond the recordings is still refused, and nothing is saved then
-    renamed = client.put(
-        url, json={"name": "Anders", "kind": "event", "recordings": []}, headers=headers
-    )
+    renamed = client.put(url, json={**details, "name": "Anders", "recordings": []}, headers=headers)
     assert renamed.status_code == 409
     with_entries = client.put(
         url, json={**details, "entries": [], "recordings": []}, headers=headers
@@ -505,7 +569,12 @@ def test_api_refuses_invalid_recordings(
     """Bad addresses, empty ones, too many and long labels are 422 and change nothing."""
     response = client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "event", "recordings": recordings},
+        json={
+            "name": played.name,
+            "kind": "event",
+            "recordings": recordings,
+            **seen(client, f"{API}/setlists/{played.id}", auth(idp, editor)),
+        },
         headers=auth(idp, editor),
     )
     assert response.status_code == 422
@@ -520,12 +589,48 @@ def test_api_planned_setlist_saves_details_entries_and_recordings_together(
     setlist = make_setlist(db_session, group, "Frühjahrskonzert")
     response = client.put(
         f"{API}/setlists/{setlist.id}",
-        json={"name": "Frühjahr", "kind": "event", "recordings": [{"url": VIDEO}]},
+        json={
+            "name": "Frühjahr",
+            "kind": "event",
+            "recordings": [{"url": VIDEO}],
+            **seen(client, f"{API}/setlists/{setlist.id}", auth(idp, editor)),
+        },
         headers=auth(idp, editor),
     )
     assert response.status_code == 200
     db_session.refresh(setlist)
     assert (setlist.name, setlist.recordings) == ("Frühjahr", [{"label": None, "url": VIDEO}])
+
+
+def test_api_creates_a_setlist_with_its_recordings(
+    client: TestClient, idp: FakeIdp, editor: User
+) -> None:
+    """The recordings sent with a new setlist are stored and come back (#1235)."""
+    response = client.post(
+        f"{API}/setlists",
+        json={
+            "name": "Konzert",
+            "kind": "event",
+            "recordings": [{"label": "Teil 1", "url": VIDEO}],
+        },
+        headers=auth(idp, editor),
+    )
+    assert response.status_code == 201
+    assert response.json()["recordings"] == [{"label": "Teil 1", "url": VIDEO}]
+
+
+@pytest.mark.parametrize(("kind", "url"), [("event", "javascript:alert(1)"), ("repertoire", VIDEO)])
+def test_api_creates_nothing_with_refused_recordings(
+    client: TestClient, idp: FakeIdp, db_session: Session, editor: User, kind: str, url: str
+) -> None:
+    """A bad address and a folder with recordings are 422, no setlist stays behind (#1235)."""
+    response = client.post(
+        f"{API}/setlists",
+        json={"name": "Neu", "kind": kind, "recordings": [{"url": url}]},
+        headers=auth(idp, editor),
+    )
+    assert response.status_code == 422
+    assert db_session.scalar(select(Setlist.id).where(Setlist.name == "Neu")) is None
 
 
 def test_a_plain_member_may_not_write_recordings_through_the_api(
@@ -534,7 +639,12 @@ def test_a_plain_member_may_not_write_recordings_through_the_api(
     """Writing needs the right to edit setlists."""
     response = client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "event", "recordings": []},
+        json={
+            "name": played.name,
+            "kind": "event",
+            "recordings": [],
+            **seen(client, f"{API}/setlists/{played.id}", auth(idp, member)),
+        },
         headers=auth(idp, member),
     )
     assert response.status_code == 403
@@ -545,18 +655,23 @@ def test_a_change_of_the_recordings_reaches_the_offline_sync(
 ) -> None:
     """The setlist gets a new change number, so the next sync delivers it with its recordings."""
     headers = auth(idp, editor)
-    full = client.get(f"{API}/changes", headers=headers).json()
+    full = client.get(f"{API}/sync", headers=headers).json()
     assert [s["recordings"] for s in full["setlists"]] == [[{"label": "Mitschnitt", "url": VIDEO}]]
     before = played.change_seq
 
     client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "event", "recordings": [{"url": PLAYLIST}]},
+        json={
+            "name": played.name,
+            "kind": "event",
+            "recordings": [{"url": PLAYLIST}],
+            **seen(client, f"{API}/setlists/{played.id}", headers),
+        },
         headers=headers,
     )
     db_session.refresh(played)
     assert played.change_seq > before
-    delta = client.get(f"{API}/changes", params={"since": full["cursor"]}, headers=headers).json()
+    delta = client.get(f"{API}/sync", params={"since": full["cursor"]}, headers=headers).json()
     assert [s["recordings"] for s in delta["setlists"]] == [[{"label": None, "url": PLAYLIST}]]
 
 
@@ -690,6 +805,32 @@ def test_narrow_api_endpoint_replaces_only_the_recordings_of_a_played_setlist(
     assert cleared.status_code == 200 and cleared.json()["recordings"] == []
 
 
+def test_narrow_api_endpoint_compares_the_version_if_one_is_sent(
+    client: TestClient, idp: FakeIdp, db_session: Session, editor: User, played: Setlist
+) -> None:
+    """The later of two lists is refused with the version of before, without one it counts."""
+    headers = auth(idp, editor)
+    url = f"{API}/setlists/{played.id}/recordings"
+    read = client.get(f"{API}/setlists/{played.id}", headers=headers).json()["version"]
+
+    first = client.put(url, params={"version": read}, json=[{"url": VIDEO}], headers=headers)
+    late = client.put(url, params={"version": read}, json=[{"url": PLAYLIST}], headers=headers)
+    assert first.status_code == 200, first.text
+    assert late.status_code == 409, late.text
+    assert late.json()["detail"]["code"] == "version_conflict"
+    db_session.refresh(played)
+    assert [line["url"] for line in played.recordings] == [VIDEO]
+
+    again = client.put(
+        url,
+        params={"version": first.json()["version"]},
+        json=[{"url": PLAYLIST}],
+        headers=headers,
+    )
+    assert again.status_code == 200, again.text
+    assert client.put(url, json=[], headers=headers).json()["recordings"] == []
+
+
 @pytest.mark.parametrize(
     "recordings",
     [
@@ -749,7 +890,12 @@ def test_recordings_are_for_events_not_for_repertoire_folders(
     )
     general = client.put(
         f"{API}/setlists/{folder.id}",
-        json={"name": "Marschmappe", "kind": "repertoire", "recordings": [{"url": VIDEO}]},
+        json={
+            "name": "Marschmappe",
+            "kind": "repertoire",
+            "recordings": [{"url": VIDEO}],
+            **seen(client, f"{API}/setlists/{folder.id}", headers),
+        },
         headers=headers,
     )
     assert (narrow.status_code, general.status_code) == (422, 422)

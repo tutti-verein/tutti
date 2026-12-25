@@ -22,7 +22,8 @@ plan (#541). Everybody with the right sees every request, a filter shows "von mi
   ``REQUESTS_PART`` when the people come along.
 - Deleting a person anonymises their requests (person, note and wishes go, status and shifts
   stay for the figures). People nobody asked for ``retention_years`` years (3 unless the group
-  set another number) are suggested for deletion; deleting stays a click of a person.
+  set another number) and who were in no shift, duty or list to bring since are suggested for
+  deletion (#1058); deleting stays a click of a person.
 
 Shifts come from the shift plan (#541): ``shift_counts`` counts them for the card index and the
 request list, ``mismatch_of`` compares them with the promise ("zugesagt, nicht eingeteilt",
@@ -39,23 +40,32 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.orm import Session
 
-from tutti.clock import today
+from tutti.change_seq import lock_groups
+from tutti.clock import to_local, today
+from tutti.date_limits import check_days
+from tutti.db import lock_row
 from tutti.history.service import record_event
 from tutti.i18n import N_, _, _l, lazy_pgettext
 from tutti.models import (
     Group,
     Membership,
+    PlanningBringCategory,
+    PlanningBringPledge,
     PlanningPerson,
     PlanningProject,
     PlanningRequest,
     PlanningSettings,
+    PlanningShift,
+    PlanningShiftAssignment,
+    PlanningShiftDay,
+    PlanningShiftRole,
     RequestStatus,
     User,
 )
-from tutti.modules.organisation.blueprint import COPY_PARTS, CopyPart
+from tutti.modules.organisation.blueprint import COPY_PARTS, Anchor, CopyPart
 from tutti.modules.organisation.contacts import EMAIL, MAX_EMAIL, MAX_PHONE, PHONE
 from tutti.modules.organisation.register_link import RegisterData, add_people, register_data
 from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
@@ -65,7 +75,8 @@ from tutti.value_lists import CIRCLE, ValueListError, find_value, read_list, set
 REQUEST_KIND = "organisation.request"
 # Circles a group starts with until it saves its own list
 DEFAULT_CIRCLES = ("Aktiv", "Passiv", "Extern")
-# Years without a request after which a person is suggested for deletion (decision of 05.12.2026)
+# Years without a request, shift, duty or pledge after which a person is suggested for deletion
+# (decision of 05.12.2026)
 DEFAULT_RETENTION_YEARS = 3
 MAX_RETENTION_YEARS = 20
 MAX_PERSON_NAME = 100
@@ -154,12 +165,15 @@ class PersonRow:
     :param last_asked: Day of the latest request, ``None`` when nobody asked yet.
     :param register: Data of the linked register person (#721), ``None`` without a link or while
         the module is off.
+    :param last_helped: Latest day with a shift, duty or pledge, also one to come, ``None``
+        without any.
     """
 
     person: PlanningPerson
     member_name: str | None = None
     last_asked: date | None = None
     register: RegisterData | None = None
+    last_helped: date | None = None
 
     @property
     def phone(self) -> str | None:
@@ -419,7 +433,7 @@ def set_circles(db: Session, group: Group, values: Iterable[str]) -> list[str]:
 
 
 def retention_years(db: Session, group: Group) -> int:
-    """Gives the years without a request after which a person is suggested for deletion.
+    """Gives the years without a request or help after which a person is suggested for deletion.
 
     :param db: Database session.
     :param group: The group.
@@ -494,11 +508,52 @@ def last_asked(db: Session, group: Group) -> dict[uuid.UUID, date]:
     :param group: The group.
     :return: Day by person; people never on a list are missing.
     """
-    day = func.coalesce(PlanningRequest.requested_on, func.date(PlanningRequest.created_at))
+    listed = func.max(PlanningRequest.created_at).filter(PlanningRequest.requested_on.is_(None))
     rows = db.execute(
-        select(PlanningRequest.person_id, func.max(day))
+        select(PlanningRequest.person_id, func.max(PlanningRequest.requested_on), listed)
         .where(PlanningRequest.group_id == group.id, PlanningRequest.person_id.is_not(None))
         .group_by(PlanningRequest.person_id)
+    ).all()
+    return {
+        person_id: max(
+            day for day in (asked, to_local(created).date() if created else None) if day is not None
+        )
+        for person_id, asked, created in rows
+    }
+
+
+def last_helped(db: Session, group: Group) -> dict[uuid.UUID, date]:
+    """Gives the latest day each person of a group has a shift, a duty or something to bring.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: Day by person, also one to come; people never planned in are missing.
+    """
+    days = union_all(
+        select(PlanningShiftAssignment.person_id, PlanningShiftDay.day)
+        .join(PlanningShift, PlanningShift.id == PlanningShiftAssignment.shift_id)
+        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
+        .where(PlanningShiftAssignment.group_id == group.id),
+        # A duty names the entry of the card index or the member behind it
+        select(PlanningPerson.id, PlanningShiftDay.day)
+        .join(
+            PlanningShiftRole,
+            or_(
+                PlanningShiftRole.person_id == PlanningPerson.id,
+                PlanningShiftRole.membership_id == PlanningPerson.membership_id,
+            ),
+        )
+        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShiftRole.day_id)
+        .where(PlanningPerson.group_id == group.id, PlanningShiftRole.group_id == group.id),
+        select(PlanningBringPledge.person_id, PlanningShiftDay.day)
+        .join(PlanningBringCategory, PlanningBringCategory.id == PlanningBringPledge.category_id)
+        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningBringCategory.day_id)
+        .where(PlanningBringPledge.group_id == group.id),
+    ).subquery()
+    rows = db.execute(
+        select(days.c.person_id, func.max(days.c.day))
+        .where(days.c.person_id.is_not(None))
+        .group_by(days.c.person_id)
     ).all()
     return {row[0]: row[1] for row in rows}
 
@@ -511,11 +566,12 @@ def _rows(
     :param db: Database session.
     :param group: The group.
     :param people: The people.
-    :param with_last: Whether the day of the latest request is read.
+    :param with_last: Whether the days of the latest request and help are read.
     :return: The rows by last name.
     """
     names = member_names(db, group)
     asked = last_asked(db, group) if with_last else {}
+    helped = last_helped(db, group) if with_last else {}
     people = list(people)
     linked = register_data(
         db, group, [each.register_person_id for each in people if each.register_person_id]
@@ -526,6 +582,7 @@ def _rows(
             names.get(person.membership_id) if person.membership_id else None,
             asked.get(person.id),
             linked.get(person.register_person_id) if person.register_person_id else None,
+            helped.get(person.id),
         )
         for person in people
     ]
@@ -533,7 +590,7 @@ def _rows(
 
 
 def person_rows(db: Session, group: Group, found: Iterable[PlanningPerson]) -> list[PersonRow]:
-    """Builds the rows of some people without reading their latest request.
+    """Builds the rows of some people without reading their latest request and help.
 
     :param db: Database session.
     :param group: The group.
@@ -544,7 +601,7 @@ def person_rows(db: Session, group: Group, found: Iterable[PlanningPerson]) -> l
 
 
 def stale_since(db: Session, group: Group) -> date:
-    """Gives the day before which a person counts as not asked for too long.
+    """Gives the day before which a person counts as not asked and not planned in for too long.
 
     :param db: Database session.
     :param group: The group.
@@ -561,12 +618,13 @@ def stale_since(db: Session, group: Group) -> date:
 def is_stale(row: PersonRow, since: date) -> bool:
     """Tells whether a person is suggested for deletion.
 
-    :param row: The person with the day of the latest request.
+    :param row: The person with the days of the latest request and help.
     :param since: Day from ``stale_since``.
-    :return: ``True`` when the latest request (or, without one, the entry) is older.
+    :return: ``True`` when the latest request, shift, duty or pledge is older, without any of
+        them the entry itself.
     """
-    seen = row.last_asked or row.person.created_at.date()
-    return seen < since
+    known = [day for day in (row.last_asked, row.last_helped) if day is not None]
+    return max(known, default=to_local(row.person.created_at).date()) < since
 
 
 def people(
@@ -633,6 +691,19 @@ def person_row(db: Session, group: Group, person: PlanningPerson) -> PersonRow:
     :return: The row with member name and latest request.
     """
     return _rows(db, group, [person])[0]
+
+
+def rows_of(db: Session, group: Group, found: Iterable[PlanningPerson]) -> list[PersonRow]:
+    """Builds the rows of several people like ``person_row``, reading the group only once.
+
+    :param db: Database session.
+    :param group: The group.
+    :param found: The people, all of this group.
+    :return: The rows in the order of the people.
+    """
+    found = list(found)
+    rows = {row.person.id: row for row in _rows(db, group, found)}
+    return [rows[person.id] for person in found]
 
 
 def stale_count(db: Session, group: Group) -> int:
@@ -758,8 +829,15 @@ def delete_person(db: Session, person: PlanningPerson) -> int:
     :param person: The person, loaded with ``person_in_group``.
     :return: How many requests were anonymised.
     """
+    # Before reading, and everything as it is then: a note somebody writes at this moment goes as
+    # well, and a request that is gone already is not changed any more
+    lock_groups(db, [person.group_id])
     requests = list(
-        db.scalars(select(PlanningRequest).where(PlanningRequest.person_id == person.id))
+        db.scalars(
+            select(PlanningRequest)
+            .where(PlanningRequest.person_id == person.id)
+            .execution_options(populate_existing=True)
+        )
     )
     for request in requests:
         request.person_id = None
@@ -812,6 +890,8 @@ def add_members(
     :return: The new people, flushed.
     :raises PlanningError: for a membership of another group or an unknown circle.
     """
+    # Members added by somebody else at the same moment have to be seen, they are skipped
+    lock_groups(db, [group.id])
     names = member_names(db, group)
     open_ids = {key for key, _ in members_to_add(db, group)}
     chosen = _circle(db, group, circle, None)
@@ -852,11 +932,15 @@ def add_register_people(
     return add_people(db, group, register_ids, _circle(db, group, circle, None))
 
 
-def person_projects(db: Session, person: PlanningPerson) -> list[PersonProject]:
+def person_projects(
+    db: Session, person: PlanningPerson, *, offset: int = 0, limit: int | None = None
+) -> list[PersonProject]:
     """Lists the projects a person was asked for, with the answer, newest first.
 
     :param db: Database session.
     :param person: The person.
+    :param offset: Number of projects to skip.
+    :param limit: Most projects to load, ``None`` for all.
     :return: Project and request per project.
     """
     rows = db.execute(
@@ -870,6 +954,8 @@ def person_projects(db: Session, person: PlanningPerson) -> list[PersonProject]:
             PlanningProject.created_at.desc(),
             PlanningProject.id.desc(),
         )
+        .offset(offset)
+        .limit(limit)
     ).all()
     ids = [row[0].id for row in rows]
     planned = shift_counts(db, ids)
@@ -882,6 +968,16 @@ def person_projects(db: Session, person: PlanningPerson) -> list[PersonProject]:
         )
         for row in rows
     ]
+
+
+def person_project_count(db: Session, person: PlanningPerson) -> int:
+    """Counts the projects a person was asked for.
+
+    :param db: Database session.
+    :param person: The person.
+    :return: The number ``person_projects`` lists without a limit.
+    """
+    return db.scalar(select(func.count()).where(PlanningRequest.person_id == person.id)) or 0
 
 
 def shift_counts(
@@ -1178,6 +1274,24 @@ def _record(
         )
 
 
+def people_in_group(
+    db: Session, group: Group, person_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, PlanningPerson]:
+    """Loads people of the card index of the group in one query.
+
+    :param db: Database session.
+    :param group: Group of the request.
+    :param person_ids: Ids of the people.
+    :return: The people by id; those the group does not have are missing.
+    """
+    found = db.scalars(
+        select(PlanningPerson).where(
+            PlanningPerson.group_id == group.id, PlanningPerson.id.in_(list(person_ids))
+        )
+    )
+    return {person.id: person for person in found}
+
+
 def add_requests(
     db: Session,
     group: Group,
@@ -1199,19 +1313,20 @@ def add_requests(
     :return: The new requests, flushed.
     :raises PlanningError: for a person of another group.
     """
+    # Requests added by somebody else at the same moment have to be seen, they are skipped
+    lock_groups(db, [group.id])
     listed = set(
         db.scalars(
             select(PlanningRequest.person_id).where(PlanningRequest.project_id == project.id)
         )
     )
     created = []
-    for person_id in dict.fromkeys(person_ids):
-        try:
-            person = person_in_group(db, group, person_id)
-        except LookupError:
-            raise PlanningError(
-                _("Diese Person gibt es in der Kartei nicht."), "person_ids"
-            ) from None
+    wanted = list(dict.fromkeys(person_ids))
+    people = people_in_group(db, group, wanted)
+    for person_id in wanted:
+        person = people.get(person_id)
+        if person is None:
+            raise PlanningError(_("Diese Person gibt es in der Kartei nicht."), "person_ids")
         if person.id in listed:
             continue
         request = PlanningRequest(
@@ -1259,11 +1374,9 @@ def take_over_previous(db: Session, group: Group, project: PlanningProject) -> i
     """
     if has_previous(db, project) is None:
         raise PlanningError(_("Das Projekt hat kein Vorjahresprojekt."))
-    person_ids = [
-        person_id
-        for person_id, _ in _previous_requests(db, project).items()
-        if not person_in_group(db, group, person_id).archived
-    ]
+    previous = _previous_requests(db, project)
+    people = people_in_group(db, group, previous)
+    person_ids = [each for each in previous if each in people and not people[each].archived]
     return len(add_requests(db, group, project, person_ids))
 
 
@@ -1286,6 +1399,7 @@ def _apply_request(
         )
     if values.requested_on is not None and values.requested_on > today():
         raise PlanningError(_("Das Datum darf nicht in der Zukunft liegen."), "requested_on")
+    check_days(PlanningError, request, requested_on=values.requested_on)
     if values.requested_by_membership_id is not None:
         names = member_names(db, group)
         if values.requested_by_membership_id not in names:
@@ -1300,6 +1414,21 @@ def _apply_request(
     request.requested_on = values.requested_on or request.requested_on
     if request.status != RequestStatus.OPEN and asker is not None:
         _set_asker(request, asker)
+
+
+def lock_request(db: Session, request: PlanningRequest) -> None:
+    """Locks a request and reads it again before its form or its new values are looked at.
+
+    :param db: Database session, the locks hold until the commit.
+    :param request: The request as the route loaded it.
+    :raises PlanningError: when its person was deleted since then: what is written about them now
+        would stay although the card is gone.
+    """
+    had_person = request.person_id is not None
+    lock_groups(db, [request.group_id])
+    lock_row(db, request)
+    if had_person and request.person_id is None:
+        raise PlanningError(_("Diese Person gibt es in der Kartei nicht."))
 
 
 def update_request(
@@ -1317,8 +1446,9 @@ def update_request(
     :param values: Entered values.
     :param asker: Member making the change.
     :return: The request, flushed.
-    :raises PlanningError: when a value breaks a rule.
+    :raises PlanningError: when a value breaks a rule or the person was deleted meanwhile.
     """
+    lock_request(db, request)
     before = _snapshot(request)
     _apply_request(db, group, request, values, asker)
     db.flush()
@@ -1385,7 +1515,7 @@ def _write_part(
     group: Group,
     project: PlanningProject,
     data: Any,
-    anchor: date,
+    anchor: Anchor,
     keep_people: bool,
 ) -> None:
     """Puts the people of the copied project on the list of the copy, open.
@@ -1406,12 +1536,12 @@ def _write_part(
     ids = []
     for raw in data.get("people") or []:
         try:
-            person = person_in_group(db, group, uuid.UUID(str(raw)))
-        except (LookupError, ValueError):
+            ids.append(uuid.UUID(str(raw)))
+        except ValueError:
             continue
-        if not person.archived:
-            ids.append(person.id)
-    add_requests(db, group, project, ids)
+    people = people_in_group(db, group, ids)
+    known = [each for each in ids if each in people and not people[each].archived]
+    add_requests(db, group, project, known)
 
 
 def _check_part(data: Any) -> dict[str, Any]:

@@ -80,7 +80,7 @@ def test_limit_counts_across_two_instances(
     assert answers[:3] == [200, 200, 200]
     assert answers[3].status_code == 429
     assert answers[3].headers["retry-after"] == "60"
-    assert answers[3].json()["detail"].startswith("Zu viele Anfragen")
+    assert answers[3].json()["detail"]["message"].startswith("Zu viele Anfragen")
 
 
 def test_outage_of_valkey_falls_back_to_memory(

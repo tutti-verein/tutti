@@ -139,7 +139,9 @@ def contacts(db: Session, group: Group, query: str = "") -> list[PlanningContact
             PlanningContact.name.icontains(text, autoescape=True)
             | PlanningContact.company.icontains(text, autoescape=True)
         )
-    return list(db.scalars(statement.order_by(func.lower(PlanningContact.name))))
+    return list(
+        db.scalars(statement.order_by(func.lower(PlanningContact.name), PlanningContact.id))
+    )
 
 
 def _apply_contact(contact: PlanningContact, values: ContactValues) -> None:

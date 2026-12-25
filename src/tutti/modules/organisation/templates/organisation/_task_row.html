@@ -19,7 +19,7 @@
       {% include "_csrf.html" %}
       <input type="hidden" name="status" value="{{ 'open' if state == 'done' else 'done' }}">
       <input type="hidden" name="view" value="{{ view }}">
-      <button class="nw-task-check-btn" aria-label="{{ _('„%(title)s“ wieder öffnen', title=task.title) if state == 'done' else _('„%(title)s“ als erledigt abhaken', title=task.title) }}" title="{{ _('Wieder öffnen') if state == 'done' else _('Abhaken') }}">
+      <button id="task-check-{{ task.id }}" class="nw-task-check-btn" aria-label="{{ _('„%(title)s“ wieder öffnen', title=task.title) if state == 'done' else _('„%(title)s“ als erledigt abhaken', title=task.title) }}" title="{{ _('Wieder öffnen') if state == 'done' else _('Abhaken') }}">
         <i class="bi bi-{{ 'check-circle-fill' if state == 'done' else 'circle' }}" aria-hidden="true"></i>
       </button>
     </form>

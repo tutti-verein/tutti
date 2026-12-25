@@ -14,14 +14,20 @@ Everything refers to the record handed in, so the same services keep a child's s
 
 Every change goes through at once. It writes an event to the history of the person that names the
 changed field and never holds values (``history.py``), and it leaves a notice for the keeper
-(``changes.py``, "Geänderte Daten"). Nothing here commits; the caller owns the transaction. Bank
-data (#719) are not part of this module yet: ``masked_bank_rows`` is the hook and answers nothing
-until the bank data exist.
+(``changes.py``, "Geänderte Daten"). Nothing here commits; the caller owns the transaction.
+
+The bank data (#719) are read only and masked (``own_bank``, #1240), and only on the sheet of the
+member themselves. The sheet of a minor says nothing about them, whoever opens it
+(``bank_shown``): the fees of a child are usually paid from the account of a parent, which is
+neither the child's business nor that of the other guardian. A look at the own data is no entry of
+the access log (``bank_log.py``), which names who looked at those of
+others.
 """
 
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from sqlalchemy import select
@@ -29,26 +35,49 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.config import Settings
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import (
     ChangeGroup,
     ConsentKind,
+    PaymentMethod,
     RegisterContact,
     RegisterPerson,
+    User,
 )
-from tutti.modules.mitglieder import photos
+from tutti.modules.mitglieder import fees, photos
 from tutti.modules.mitglieder.access import account_scope, maintainable_people
 from tutti.modules.mitglieder.changes import note_change
 from tutti.modules.mitglieder.consents import ConsentRow, consent_rows, set_consents
 from tutti.modules.mitglieder.fields import FieldValueRow, sheet_values
 from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.people import MAX_CONTACTS, RegisterPersonError, clean_contacts
+from tutti.modules.mitglieder.people import MAX_CONTACTS, RegisterPersonError, clean_contact
+from tutti.modules.mitglieder.register import is_minor
 
 # The address columns a member may change
 ADDRESS_FIELDS = ("street", "postal_code", "city", "district", "country")
 # Contact columns that count as "Kontakt" when they change; ``sharing`` is its own part
 CONTACT_VALUE_FIELDS = ("kind", "scope", "value", "remark")
+
+
+@dataclass(frozen=True)
+class OwnBank:
+    """The bank data a member sees of themselves, without what only the treasurer needs.
+
+    :param payment_method: How the member pays.
+    :param iban_hint: Country and last four digits, empty without an IBAN.
+    :param holder_name: Account holder as entered; whether that is a person of the card index is
+        not said, their record is not the member's business.
+    :param mandate_date: Day the SEPA mandate was signed.
+    :param mandate_state: Whether the mandate holds today.
+    """
+
+    payment_method: PaymentMethod
+    iban_hint: str
+    holder_name: str
+    mandate_date: date | None
+    mandate_state: fees.MandateState
 
 
 @dataclass
@@ -58,7 +87,8 @@ class OwnSheet:
     :param person: The own record; the memo is not part of what the pages and the API show.
     :param contacts: The contacts in the stored order.
     :param consents: All four consents, also those never set.
-    :param bank_rows: Masked bank data lines; empty until the bank data of #719 exist.
+    :param bank: The masked bank data (``own_bank``), ``None`` for none and for a minor.
+    :param bank_shown: Whether the sheet has a section for bank data at all (``bank_shown``).
     :param photo: The photo of the card index or the profile picture, ``None`` without one (#716).
     :param fields: The custom fields with the visibility ``lesen`` and their values, read only.
     """
@@ -66,21 +96,48 @@ class OwnSheet:
     person: RegisterPerson
     contacts: list[RegisterContact]
     consents: list[ConsentRow]
-    bank_rows: list[str]
+    bank: OwnBank | None
     photo: photos.PhotoView | None
     fields: list[FieldValueRow]
+    bank_shown: bool
 
 
-def masked_bank_rows(person: RegisterPerson) -> list[str]:
-    """Names the bank data of a person for the own sheet, masked like ``DE…7158``.
+def bank_shown(user: User, person: RegisterPerson) -> bool:
+    """Tells whether a sheet may say anything about bank data, stored or not.
 
-    The record holds no bank data yet; #719 adds them and fills this function (IBAN only masked,
-    never in full on any page or in the API).
+    The age counts as in ``maintainable_people``: a person without a birth date is no minor, so
+    their own sheet shows the bank data.
 
-    :param person: The person.
-    :return: Lines to show, empty for now.
+    :param user: Who opened the sheet.
+    :param person: The person of the sheet.
+    :return: ``True`` for the member themselves unless they are a minor today.
     """
-    return []
+    return person.user_id == user.id and not is_minor(person)
+
+
+def own_bank(db: Session, user: User, person: RegisterPerson) -> OwnBank | None:
+    """Reads the bank data of a sheet for the member it belongs to, the IBAN only masked.
+
+    The hint is stored beside the encrypted IBAN, so nothing is decrypted here and a server
+    without ``DATA_ENCRYPTION_KEY`` answers the same.
+
+    :param db: Database session.
+    :param user: Who opened the sheet.
+    :param person: The person of the sheet.
+    :return: The data, ``None`` when nothing is stored and always when ``bank_shown`` says no.
+    """
+    if not bank_shown(user, person):
+        return None
+    row = fees.get_bank(db, person)
+    if row is None:
+        return None
+    return OwnBank(
+        payment_method=row.payment_method,
+        iban_hint=row.iban_hint if row.iban_token else "",
+        holder_name=row.holder_name,
+        mandate_date=row.mandate_date,
+        mandate_state=fees.mandate_state(row),
+    )
 
 
 def own_person(db: Session, ctx: GroupContext) -> RegisterPerson:
@@ -130,11 +187,12 @@ def maintained_person(
     raise RegisterPersonError("", 404)
 
 
-def own_sheet(db: Session, person: RegisterPerson) -> OwnSheet:
+def own_sheet(db: Session, user: User, person: RegisterPerson) -> OwnSheet:
     """Loads what the own sheet shows.
 
     :param db: Database session.
-    :param person: The own record.
+    :param user: Who opened the sheet.
+    :param person: The own record or the one of a maintained child.
     :return: The sheet.
     """
     contacts = list(
@@ -148,9 +206,10 @@ def own_sheet(db: Session, person: RegisterPerson) -> OwnSheet:
         person,
         contacts,
         consent_rows(db, person),
-        masked_bank_rows(person),
+        own_bank(db, user, person),
         photos.photo_view(db, person, sees_all=True),
         sheet_values(db, person, include_restricted=False),
+        bank_shown(user, person),
     )
 
 
@@ -244,10 +303,13 @@ def add_contact(
         db.scalars(select(RegisterContact.position).where(RegisterContact.person_id == person.id))
     )
     if len(existing) >= MAX_CONTACTS:
-        raise RegisterPersonError(
-            _("Höchstens %(max)d Kontakte je Person.") % {"max": MAX_CONTACTS}, 422
+        raise coded(
+            RegisterPersonError(
+                _("Höchstens %(max)d Kontakte je Person.") % {"max": MAX_CONTACTS}, 422
+            ),
+            "limit_reached",
         )
-    clean = clean_contacts([dict(entry)])[0]
+    clean = clean_contact(entry)
     contact = RegisterContact(
         person_id=person.id, position=(max(existing) + 1) if existing else 0, **clean
     )
@@ -289,7 +351,7 @@ def update_contact(
             if key in (*CONTACT_VALUE_FIELDS, "sharing")
         },
     }
-    clean = clean_contacts([merged])[0]
+    clean = clean_contact(merged)
     value_changed = any(getattr(contact, name) != clean[name] for name in CONTACT_VALUE_FIELDS)
     sharing_changed = contact.sharing != clean["sharing"]
     for name, value in clean.items():

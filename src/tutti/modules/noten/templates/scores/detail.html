@@ -2,6 +2,7 @@
 {# One score set of the group: facts of the piece, parts and lineup in one overview (scores/_parts.html) as the work area with the history below it, loan, notes, link and purchase in the side column (#732).
    Like the setlists: a back link to the list (#254), one main action, the rest in "Weitere Aktionen". #}
 {% extends "group_base.html" %}
+{% set page_title = score_set.piece.title %}
 {% from "_back.html" import back_link %}
 {% from "_loan.html" import loan_badge, loan_section with context %}
 {% from "_link.html" import link_section with context %}
@@ -91,7 +92,7 @@
       <div class="nw-note-head">
         <small>{{ comment.author.display_name if comment.author else _("Ehemaliges Mitglied") }} · {{ comment.created_at|datetime_de }}</small>
         {% if comment.author_id == ctx.user.id or ctx.can("noten.schreiben") %}
-        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments/{{ comment.id }}/delete">
+        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments/{{ comment.id }}/delete" data-confirm="{{ _("Anmerkung wirklich löschen?") }}">
           {% include "_csrf.html" %}
           <button class="btn btn-sm btn-link nw-danger-link">{{ _("Löschen") }}</button>
         </form>
@@ -132,7 +133,7 @@
 {% if short_code %}{{ link_section(ctx, short_code, short_url, ("/g/" ~ ctx.group.slug ~ "/scores/labels?id=" ~ score_set.id) if ctx.can("noten.schreiben") else None) }}{% endif %}
 
 {% if ctx.can("noten.schreiben") %}
-{{ purchase_section(ctx, score_set, "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id ~ "/receipt") }}
+{{ purchase_section(ctx, score_set, "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id ~ "/receipt", accounting) }}
 {% endif %}
 </aside>
 

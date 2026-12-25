@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Card index of helpers of the group (#542, helper_routes.list_helpers), only with organisation.helfer: everybody
    who helps or is asked at events, members and people without an account. Search and filters (circle, affiliation,
-   archived), a notice of people nobody asked for the retention years (stale) with the filter to delete them one by
+   archived), a notice of people nobody asked or planned in for the retention years (stale) with the filter to delete them one by
    one, phone and the latest request per person. Context: rows (PersonRow), filter,
    stale_count, stale_since, is_stale, years, base, list_filter (the shared filter form _list_filter.html, #609). #}
 {% extends "group_base.html" %}
@@ -24,12 +24,12 @@
 {% if stale_count and not filter.stale %}
 <p class="alert alert-warning" role="status">
   <i class="bi bi-clock-history" aria-hidden="true"></i>
-  {{ ngettext("%(num)s Person wurde", "%(num)s Personen wurden", stale_count) }} {{ ngettext("seit über %(num)s Jahr nicht mehr angefragt.", "seit über %(num)s Jahren nicht mehr angefragt.", years) }}
+  {{ ngettext("%(num)s Person wurde", "%(num)s Personen wurden", stale_count) }} {{ ngettext("seit über %(num)s Jahr weder angefragt noch eingeplant.", "seit über %(num)s Jahren weder angefragt noch eingeplant.", years) }}
   <a href="{{ base }}?stale=1">{{ _("Ansehen und löschen") }}</a>
 </p>
 {% endif %}
 {% if filter.stale %}
-<p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans date=stale_since|date_de, url=base %}Personen ohne Anfrage seit dem {{ date }}. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href="{{ url }}">Zurück zur Kartei</a>{% endtrans %}</p>
+<p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans date=stale_since|date_de, url=base %}Personen ohne Anfrage und Einsatz seit dem {{ date }}. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href="{{ url }}">Zurück zur Kartei</a>{% endtrans %}</p>
 {% endif %}
 
 {% include "organisation/_list_filter.html" %}

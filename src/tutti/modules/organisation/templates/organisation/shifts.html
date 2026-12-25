@@ -8,6 +8,7 @@
    everybody who reads the plan sees names only. Context: project, plan, grid (DayGrid or none), open_only, area_id, can_shifts, project_url,
    base, org_base and the labels. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Schichtplan") ~ " · " ~ project.name %}
 {% from "_back.html" import back_link %}
 {% block scripts %}{% if can_shifts %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}

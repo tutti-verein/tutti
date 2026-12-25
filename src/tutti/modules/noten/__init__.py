@@ -7,18 +7,23 @@ the exception: they must be in place before the first write, from wherever it co
 holds for the history of score sets, the loan listener and the alphabetical order of setlists.
 """
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
+from sqlalchemy.orm import Session, sessionmaker
 
+from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.i18n import _l
+from tutti.loans.erasure import loan_erasure
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 
 # Numbers every change of score sets and setlists for the offline sync, whatever writes them
 from tutti.modules.noten import sync  # noqa: F401
+from tutti.modules.noten.accounting import SCORE_PURCHASES
+from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, columns_of
+from tutti.modules.noten.catalog.service import format_duration
 from tutti.modules.noten.export_tables import NOTEN_TABLE_SCHEMAS, noten_tables
 from tutti.modules.noten.history import HISTORY_KIND
 from tutti.modules.noten.links import LINK_KIND
@@ -26,6 +31,7 @@ from tutti.modules.noten.loans import LEND, LOAN_KIND
 
 # Keeps alphabetical setlists sorted when a piece is renamed, whatever renames it
 from tutti.modules.noten.setlists import ordering  # noqa: F401
+from tutti.modules.noten.setlists.hints import heading_text
 from tutti.modules.noten.setlists.history import HISTORY_KIND as SETLIST_HISTORY_KIND
 from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.stats import (
@@ -35,6 +41,7 @@ from tutti.modules.noten.stats import (
     stat_snapshot,
 )
 from tutti.modules.noten.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.modules.noten.transfer import ACCOUNT_TRANSFER
 from tutti.permissions import Permission
 
 
@@ -119,23 +126,18 @@ def _load_public_routers() -> list[APIRouter]:
     return [share_router]
 
 
-def _start_workers(app: FastAPI) -> Callable[[], None] | None:
-    """Starts the thread that builds large folder downloads inside the web process (#408).
+def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[BackgroundWorker]:
+    """Names the thread that builds large folder downloads (#408).
 
-    It follows ``IMPORT_WORKER`` like the import: with several instances it runs in the worker
-    process (``python -m tutti.worker``) instead.
+    One thread is enough, they are rare and mostly wait on the disk.
 
-    :param app: The app, its state holds the settings and the session factory.
-    :return: Function that stops the thread, ``None`` when ``IMPORT_WORKER`` is off.
+    :param factory: Session factory of the process.
+    :param settings: Settings of the process.
+    :return: The workers, not started yet.
     """
     from tutti.modules.noten.folder.jobs import ExportWorker
 
-    settings = app.state.settings
-    if not settings.import_worker:
-        return None
-    worker = ExportWorker(app.state.session_factory, settings)
-    worker.start()
-    return worker.stop
+    return [ExportWorker(factory, settings)]
 
 
 def _housekeeping(db: Session, settings: Settings) -> int:
@@ -157,11 +159,11 @@ MODULE = ModuleSpec(
     load_routers=_load_routers,
     load_public_routers=_load_public_routers,
     load_api_routers=_load_api_routers,
-    start_workers=_start_workers,
+    workers=_workers,
     housekeeping=_housekeeping,
     default_enabled=True,
     # Ready-made role with every right of the score archive; the import adds its right to it
-    role=ModuleRole("editor", "Notenwart"),
+    roles=(ModuleRole("editor", "Notenwart"),),
     permissions=(
         Permission("noten.lesen", _l("Noten, Setlists und Mappe ansehen"), for_members=True),
         Permission("noten.schreiben", _l("Noten und Setlists anlegen, ändern und löschen")),
@@ -267,16 +269,31 @@ MODULE = ModuleSpec(
         ),
     ),
     template_dir=Path(__file__).parent / "templates",
+    template_globals={
+        "SCORE_COLUMNS": SCORE_COLUMNS,
+        "columns_of": columns_of,
+        "cell_text": cell_text,
+    },
+    template_filters={
+        "duration": format_duration,
+        # Headings of setlists with the prefix of a hint line translated (#581)
+        "setlist_heading": heading_text,
+    },
     suggest_fields=SUGGEST_FIELDS,
     history_kinds=(HISTORY_KIND, SETLIST_HISTORY_KIND),
     loan_kinds=(LOAN_KIND,),
+    # Names on the loans go when the card index erases the person (#1152)
+    erasure=loan_erasure((LOAN_KIND,)),
     link_kinds=(LINK_KIND,),
     # Projects of the organisation name the setlists of their concerts (#453)
     reference_kinds=(SETLIST_REFERENCE,),
+    # What a score set costs is proposed to the bookkeeping (#697)
+    accounting_sources=(SCORE_PURCHASES,),
     stat_figures=STAT_FIGURES,
     stat_snapshot=stat_snapshot,
     overview_figures=overview_figures,
     overview_charts=overview_charts,
+    account_transfer=ACCOUNT_TRANSFER,
     table_export=noten_tables,
     # Whoever writes in the archive sets it up (#728); nothing in its tables is restricted
     export_permission="noten.schreiben",

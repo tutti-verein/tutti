@@ -25,13 +25,15 @@ parameters are described in their ``Field``.
 
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
+from itertools import batched
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
+from tutti.api.models import Shown
 from tutti.mcp_server.organisation_tools import (
     BASE,
     READ,
@@ -41,7 +43,9 @@ from tutti.mcp_server.organisation_tools import (
     GroupArg,
     ProjectIdArg,
 )
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold, match_members
+from tutti.models import PlanningShift, PlanningShiftAssignment
 from tutti.modules.organisation.blueprint import MAX_OFFSET
 from tutti.modules.organisation.contacts import EMAIL, MAX_EMAIL, MAX_PHONE, PHONE
 from tutti.modules.organisation.helpers import MAX_PERSON_NAME
@@ -51,9 +55,14 @@ from tutti.modules.organisation.service import (
     PlanningError,
     check_time,
 )
+from tutti.modules.organisation.shift_api import (
+    MAX_LOOKED_UP,
+    AreaColor,
+    ShiftElsewhereOut,
+    ShiftText,
+)
 from tutti.modules.organisation.shifts import (
     AREA_COLORS,
-    CLOSING,
     MAX_AREAS,
     MAX_ASSIGNED,
     MAX_DAYS,
@@ -61,6 +70,9 @@ from tutti.modules.organisation.shifts import (
     MAX_PLACES,
     MAX_ROLES,
     MAX_SHIFTS,
+    check_own_time,
+    interval,
+    own_span,
 )
 
 # Checks a permission of the member in a group before a dry run: (ctx, group, permission) -> None
@@ -88,16 +100,16 @@ def clock(value: str | None) -> str | None:
     return value[:5] if value else None
 
 
-def span_text(starts_at: str, ends_at: str | None, until_close: bool) -> str:
+def span_text(start_time: str, end_time: str | None, until_close: bool) -> str:
     """Writes a time span as the app does, e.g. ``16:30–21:00`` or ``21:00–Schluss``.
 
-    :param starts_at: Start as the API writes it.
-    :param ends_at: End as the API writes it, ``None`` with „bis Schluss“.
+    :param start_time: Start as the API writes it.
+    :param end_time: End as the API writes it, ``None`` with „bis Schluss“.
     :param until_close: Whether the span runs until close.
     :return: The text.
     """
-    end = UNTIL_CLOSE if until_close or not ends_at else clock(ends_at)
-    return f"{clock(starts_at)}–{end}"
+    end = UNTIL_CLOSE if until_close or not end_time else clock(end_time)
+    return f"{clock(start_time)}–{end}"
 
 
 def compact_shift_plan(plan: dict[str, Any], open_only: bool = False) -> dict[str, Any]:
@@ -128,11 +140,11 @@ def compact_shift_plan(plan: dict[str, Any], open_only: bool = False) -> dict[st
             }
             if entry["places"] > 1:
                 person["places"] = entry["places"]
-            if entry["starts_at"] or entry["ends_at"]:
+            if entry["start_time"] or entry["end_time"]:
                 person["own_time"] = span_text(
-                    entry["starts_at"] or shift["starts_at"],
-                    entry["ends_at"] or shift["ends_at"],
-                    entry["ends_at"] is None and shift["until_close"],
+                    entry["start_time"] or shift["start_time"],
+                    entry["end_time"] or shift["end_time"],
+                    entry["end_time"] is None and shift["until_close"],
                 )
             people.append(person)
         shifts.append(
@@ -140,7 +152,7 @@ def compact_shift_plan(plan: dict[str, Any], open_only: bool = False) -> dict[st
                 "id": shift["id"],
                 "day": day_of.get(shift["day_id"]),
                 "area": area_of.get(shift["area_id"]),
-                "time": span_text(shift["starts_at"], shift["ends_at"], shift["until_close"]),
+                "time": span_text(shift["start_time"], shift["end_time"], shift["until_close"]),
                 "label": shift["label"],
                 "needed": shift["needed"],
                 "open": shift["figures"]["open"],
@@ -190,7 +202,7 @@ class AreaDraft(BaseModel):
     """An area of the plan to enter with ``create_shifts``."""
 
     name: str = Field(min_length=1, max_length=MAX_NAME, description="E.g. Kasse, Theke, Spülen")
-    color: str | None = Field(None, description="blau, orange, gruen or akzent")
+    color: AreaColor | None = Field(None, description="blau, orange, gruen or akzent")
 
 
 class ShiftDraft(BaseModel):
@@ -202,12 +214,14 @@ class ShiftDraft(BaseModel):
         max_length=MAX_NAME,
         description="Name of the area; a name the plan lacks adds the area",
     )
-    starts_at: time = Field(description="HH:MM on a quarter of an hour")
-    ends_at: time | None = Field(
+    start_time: time = Field(description="HH:MM on a quarter of an hour")
+    end_time: time | None = Field(
         None, description="HH:MM on a quarter of an hour; earlier than the start: next day"
     )
-    until_close: bool = Field(False, description="Lasts „bis Schluss“, then without ends_at")
-    needed: int = Field(1, description=f"Places needed, 1 to {MAX_NEEDED}")
+    until_close: bool = Field(False, description="Lasts „bis Schluss“, then without end_time")
+    needed: Annotated[int, Shown(maximum=MAX_NEEDED)] = Field(
+        1, description=f"Places needed, 1 to {MAX_NEEDED}"
+    )
     label: str | None = Field(None, max_length=MAX_NAME, description="E.g. „Aufbau Zelt“")
 
 
@@ -221,8 +235,8 @@ def shift_problem(draft: ShiftDraft) -> str | None:
     :return: The German message of the first broken rule, ``None`` when it passes.
     """
     try:
-        starts = check_time(draft.starts_at, "starts_at")
-        ends = check_time(draft.ends_at, "ends_at")
+        starts = check_time(draft.start_time, "start_time")
+        ends = check_time(draft.end_time, "end_time")
     except PlanningError as error:
         return str(error)
     if draft.until_close and ends is not None:
@@ -237,20 +251,20 @@ def shift_problem(draft: ShiftDraft) -> str | None:
 
 
 def shift_key(
-    day: str, area: str, starts_at: str, ends_at: str | None, until_close: bool, label: str | None
+    day: str, area: str, start_time: str, end_time: str | None, until_close: bool, label: str | None
 ) -> tuple[str, ...]:
     """Builds what makes a shift the same as another, to find one entered twice.
 
     :param day: Day ``YYYY-MM-DD``.
     :param area: Name of the area.
-    :param starts_at: Start ``HH:MM``.
-    :param ends_at: End ``HH:MM`` or ``None``.
+    :param start_time: Start ``HH:MM``.
+    :param end_time: End ``HH:MM`` or ``None``.
     :param until_close: Whether it lasts „bis Schluss“.
     :param label: Name of the shift or ``None``.
     :return: The key.
     """
-    end = UNTIL_CLOSE if until_close else (ends_at or "")
-    return (day, fold(area), starts_at, end, fold(label or ""))
+    end = UNTIL_CLOSE if until_close else (end_time or "")
+    return (day, fold(area), start_time, end, fold(label or ""))
 
 
 def draft_text(draft: ShiftDraft) -> str:
@@ -259,8 +273,8 @@ def draft_text(draft: ShiftDraft) -> str:
     :param draft: The shift.
     :return: The text.
     """
-    ends = draft.ends_at.strftime("%H:%M") if draft.ends_at else None
-    span = span_text(draft.starts_at.strftime("%H:%M"), ends, draft.until_close)
+    ends = draft.end_time.strftime("%H:%M") if draft.end_time else None
+    span = span_text(draft.start_time.strftime("%H:%M"), ends, draft.until_close)
     return f"{draft.day.isoformat()} {draft.area} {span}"
 
 
@@ -287,6 +301,28 @@ class HelperDraft(BaseModel):
         None, max_length=MAX_NAME, description="Where the person is known from"
     )
     note: str | None = Field(None, max_length=MAX_DESCRIPTION)
+
+
+def overlaps_with_projects(
+    people: list[dict[str, Any]], places: dict[tuple[str, str], str]
+) -> list[dict[str, Any]]:
+    """Picks the overlaps of new places with shifts of other projects (#1182).
+
+    :param people: Answer of ``GET …/shift-plan/people``.
+    :param places: Text of the shift by person and shift of the new places.
+    :return: Per place with an overlap the person, the shift and the shifts of the other projects.
+    """
+    return [
+        {
+            "person_id": person["person_id"],
+            "name": person["name"],
+            "shift": places[person["person_id"], duty["shift_id"]],
+            "with": duty["overlaps_elsewhere"],
+        }
+        for person in people
+        for duty in person["duties"]
+        if duty["overlaps_elsewhere"] and (person["person_id"], duty["shift_id"]) in places
+    ]
 
 
 def split_name(draft: HelperDraft) -> tuple[str | None, str | None]:
@@ -434,20 +470,24 @@ class PlaceDraft(BaseModel):
     """A place to fill with ``assign_helpers``."""
 
     shift_id: uuid.UUID | None = Field(
-        None, description="UUID of the shift (see get_shift_plan); or day, area and starts_at"
+        None, description="UUID of the shift (see get_shift_plan); or day, area and start_time"
     )
     day: date | None = None
     area: str | None = Field(None, max_length=MAX_NAME, description="Name of the area")
-    starts_at: time | None = Field(None, description="Start of the shift, HH:MM")
-    label: str | None = Field(None, description="Name of the shift when several start together")
+    start_time: time | None = Field(None, description="Start of the shift, HH:MM")
+    label: ShiftText | None = Field(
+        None, description="Name of the shift when several start together"
+    )
     person: str | None = Field(None, description="Name of a person of the card index")
     person_id: uuid.UUID | None = Field(None, description="Person of the card index, wins")
     placeholder: str | None = Field(
         None, max_length=MAX_NAME, description="Group a placeholder stands for, e.g. „Jugend“"
     )
-    places: int = Field(1, description=f"Places of a placeholder, 1 to {MAX_PLACES}")
-    own_starts_at: time | None = Field(None, description="Own start inside the shift")
-    own_ends_at: time | None = Field(None, description="Own end inside the shift")
+    places: Annotated[int, Shown(maximum=MAX_PLACES)] = Field(
+        1, description=f"Places of a placeholder, 1 to {MAX_PLACES}"
+    )
+    own_start_time: time | None = Field(None, description="Own start inside the shift")
+    own_end_time: time | None = Field(None, description="Own end inside the shift")
     tentative: bool = Field(False, description="Only „vorläufig“, shown with a „?“")
 
 
@@ -465,47 +505,44 @@ class DutyDraft(BaseModel):
     role: str | None = Field(None, max_length=MAX_NAME, description="Function, e.g. Thekenchef")
 
 
-def minutes_of(value: str) -> int:
-    """Turns ``HH:MM`` (or ``HH:MM:SS``) into minutes after midnight.
+def service_rows(
+    start_time: str, end_time: str | None, own_start: time | None, own_end: time | None
+) -> tuple[PlanningShift, PlanningShiftAssignment]:
+    """Carries the times of a place to the rules of the service; the rows are never stored.
 
-    :param value: The time.
-    :return: Minutes.
+    :param start_time: Start of the shift ``HH:MM``.
+    :param end_time: End of the shift, ``None`` until close.
+    :param own_start: Own start or ``None``.
+    :param own_end: Own end or ``None``.
+    :return: The shift and the place.
     """
-    hours, mins = value[:5].split(":")
-    return int(hours) * 60 + int(mins)
+    shift = PlanningShift(
+        starts_at=time.fromisoformat(start_time),
+        ends_at=time.fromisoformat(end_time) if end_time else None,
+        until_close=not end_time,
+    )
+    return shift, PlanningShiftAssignment(starts_at=own_start, ends_at=own_end)
 
 
 def busy_span(
-    day: str, starts_at: str, ends_at: str | None, own_start: str | None, own_end: str | None
+    day: str, start_time: str, end_time: str | None, own_start: str | None, own_end: str | None
 ) -> tuple[datetime, datetime]:
-    """Gives the wall-clock span a person is in a shift, as ``shifts.own_span`` does.
+    """Gives the wall-clock span a person is in a shift, by the rule of the service.
 
     :param day: Day of the shift ``YYYY-MM-DD``.
-    :param starts_at: Start of the shift.
-    :param ends_at: End of the shift, ``None`` until close.
+    :param start_time: Start of the shift.
+    :param end_time: End of the shift, ``None`` until close.
     :param own_start: Own start or ``None``.
     :param own_end: Own end or ``None``.
     :return: Start and end; „bis Schluss“ ends at ``CLOSING`` on the next day.
     """
-    first = minutes_of(starts_at)
-    start = first
-    end: int | None = None
-    if ends_at:
-        end = minutes_of(ends_at)
-        if end <= first:
-            end += 24 * 60
-    if own_start:
-        own = minutes_of(own_start)
-        start = own + 24 * 60 if own < first else own
-    if own_end:
-        own = minutes_of(own_end)
-        end = own + 24 * 60 if own <= first else own
-    midnight = datetime.combine(date.fromisoformat(day), time())
-    begins = midnight + timedelta(minutes=start)
-    if end is None:
-        closing = datetime.combine(date.fromisoformat(day) + timedelta(days=1), CLOSING)
-        return begins, max(closing, begins + timedelta(hours=1))
-    return begins, midnight + timedelta(minutes=end)
+    rows = service_rows(
+        start_time,
+        end_time,
+        time.fromisoformat(own_start) if own_start else None,
+        time.fromisoformat(own_end) if own_end else None,
+    )
+    return interval(date.fromisoformat(day), *own_span(*rows))
 
 
 def find_shift(
@@ -514,7 +551,7 @@ def find_shift(
     """Picks the shift a place belongs to.
 
     :param draft: The place.
-    :param shifts: Shifts of ``compact_shift_plan``, each with ``starts_at`` of the API.
+    :param shifts: Shifts of ``compact_shift_plan``, each with ``start_time`` of the API.
     :return: The shift and ``None``, or ``None`` and the German message why none fits.
     """
     if draft.shift_id is not None:
@@ -522,9 +559,9 @@ def find_shift(
         if not found:
             return None, "Diese Schicht gibt es im Schichtplan des Projekts nicht."
         return found[0], None
-    if draft.day is None or not draft.area or draft.starts_at is None:
-        return None, "Bitte shift_id angeben oder day, area und starts_at."
-    start = draft.starts_at.strftime("%H:%M")
+    if draft.day is None or not draft.area or draft.start_time is None:
+        return None, "Bitte shift_id angeben oder day, area und start_time."
+    start = draft.start_time.strftime("%H:%M")
     found = [
         shift
         for shift in shifts
@@ -544,39 +581,16 @@ def find_shift(
 def own_time_problem(shift: dict[str, Any], draft: PlaceDraft) -> str | None:
     """Checks an own time of a place: quarter hours and inside the shift.
 
-    :param shift: The shift, with ``starts_at`` and ``ends_at`` of the API.
+    :param shift: The shift, with ``start_time`` and ``end_time`` of the API.
     :param draft: The place.
     :return: The German message of the first broken rule, ``None`` when it passes.
     """
+    own = (draft.own_start_time, draft.own_end_time)
+    row, _place = service_rows(shift["start_time"], shift["end_time"], *own)
     try:
-        check_time(draft.own_starts_at, "starts_at")
-        check_time(draft.own_ends_at, "ends_at")
+        check_own_time(row, *own)
     except PlanningError as error:
         return str(error)
-    if draft.own_starts_at is None and draft.own_ends_at is None:
-        return None
-    # The same arithmetic as shifts.own_span and shifts._check_own_time, in minutes of the day
-    first = minutes_of(shift["starts_at"])
-    last: int | None = None
-    if shift["ends_at"]:
-        last = minutes_of(shift["ends_at"])
-        if last <= first:
-            last += 24 * 60
-    own_first, own_last = first, last
-    if draft.own_starts_at is not None:
-        own = minutes_of(draft.own_starts_at.strftime("%H:%M"))
-        own_first = own + 24 * 60 if own < first else own
-    if draft.own_ends_at is not None:
-        own = minutes_of(draft.own_ends_at.strftime("%H:%M"))
-        own_last = own + 24 * 60 if own <= first else own
-        if own_last <= own_first:
-            own_last += 24 * 60
-    if own_first < first or (last is not None and own_first >= last):
-        return "Die eigene Zeit muss in der Schicht liegen."
-    # "bis Schluss" ends at CLOSING on the next day at the latest
-    limit = last if last is not None else 24 * 60 + CLOSING.hour * 60 + CLOSING.minute
-    if own_last is not None and (own_last <= own_first or own_last > limit):
-        return "Die eigene Zeit muss in der Schicht liegen."
     return None
 
 
@@ -603,6 +617,40 @@ def overlaps(spans: dict[str, list[Span]], names: dict[str, str]) -> list[dict[s
                     break
                 if new or other_new:
                     found.append({"name": names.get(key, key), "shifts": [text, other_text]})
+    return found
+
+
+def overlaps_ahead(
+    spans: dict[str, list[Span]], names: dict[str, str], elsewhere: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Finds the overlaps of places not written yet with shifts of other projects (#1257).
+
+    :param spans: Per person id the busy spans, as for ``overlaps``.
+    :param names: Name per person id; the id itself without ``organisation.helfer``.
+    :param elsewhere: Answer of ``GET …/shift-plan/elsewhere`` for the people of the new places.
+    :return: The same entries as ``overlaps_with_projects`` gives after writing.
+    """
+    others: dict[str, list[tuple[datetime, datetime, dict[str, Any]]]] = {}
+    for row in elsewhere:
+        others.setdefault(row["person_id"], []).append(
+            (
+                datetime.fromisoformat(f"{row['starts_on']}T{row['start_time']}"),
+                datetime.fromisoformat(f"{row['ends_on']}T{row['end_time']}"),
+                {field: row[field] for field in ShiftElsewhereOut.model_fields},
+            )
+        )
+    found = []
+    for key in sorted(others, key=lambda each: names[each].casefold()):
+        for begins, ends, text, new in sorted(spans[key]):
+            same_time = [
+                shift
+                for other_begins, other_ends, shift in others[key]
+                if new and other_begins < ends and begins < other_ends
+            ]
+            if same_time:
+                found.append(
+                    {"person_id": key, "name": names[key], "shift": text, "with": same_time}
+                )
     return found
 
 
@@ -701,8 +749,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             shift_key(
                 day_of[shift["day_id"]],
                 area_of[shift["area_id"]],
-                clock(shift["starts_at"]) or "",
-                clock(shift["ends_at"]),
+                clock(shift["start_time"]) or "",
+                clock(shift["end_time"]),
                 shift["until_close"],
                 shift["label"],
             )
@@ -752,8 +800,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             key = shift_key(
                 day_key,
                 area_name,
-                draft.starts_at.strftime("%H:%M"),
-                iso_time(draft.ends_at),
+                draft.start_time.strftime("%H:%M"),
+                iso_time(draft.end_time),
                 draft.until_close,
                 draft.label,
             )
@@ -790,7 +838,7 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "day": draft.day.isoformat(),
                 "area": " ".join(draft.area.split()),
                 "time": span_text(
-                    draft.starts_at.strftime("%H:%M"), iso_time(draft.ends_at), draft.until_close
+                    draft.start_time.strftime("%H:%M"), iso_time(draft.end_time), draft.until_close
                 ),
                 "needed": draft.needed,
                 "label": draft.label,
@@ -839,8 +887,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             body = {
                 "day_id": day_id,
                 "area_id": area_id,
-                "starts_at": iso_time(draft.starts_at),
-                "ends_at": None if draft.until_close else iso_time(draft.ends_at),
+                "start_time": iso_time(draft.start_time),
+                "end_time": None if draft.until_close else iso_time(draft.end_time),
                 "until_close": draft.until_close,
                 "needed": draft.needed,
                 "label": draft.label,
@@ -880,8 +928,10 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
         Needs the permission organisation.helfer."""
         await require(ctx, group, HELPERS_RIGHT)
         settings = await call(ctx, group, "GET", f"{BASE}/helpers/settings")
-        known = await call(ctx, group, "GET", f"{BASE}/helpers")
-        archived = await call(ctx, group, "GET", f"{BASE}/helpers", {"archived": True})
+        known = await read_all(lambda page: call(ctx, group, "GET", f"{BASE}/helpers", page))
+        archived = await read_all(
+            lambda page: call(ctx, group, "GET", f"{BASE}/helpers", page), {"archived": True}
+        )
         by_name = {fold(entry["name"]): entry for entry in [*known, *archived]}
         errors: list[dict[str, str]] = []
         existing = []
@@ -957,7 +1007,7 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             list[PlaceDraft] | None,
             Field(
                 max_length=MAX_SHIFT_BATCH,
-                description="Places to fill: a shift (shift_id, or day, area and starts_at) "
+                description="Places to fill: a shift (shift_id, or day, area and start_time) "
                 "with a person of the card index or a placeholder",
             ),
         ] = None,
@@ -978,9 +1028,10 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
         nothing is written (add missing people with create_helpers first). The dry run checks
         the rules (person twice in a shift, own time inside the shift and on quarter hours,
         placeholder places 1 to 99) and warns about overlapping shifts of a person, which are
-        allowed. With dry_run=false the places are written one by one, refused ones are listed
-        under failed. Needs organisation.schichten; names need organisation.helfer to read the
-        card index."""
+        allowed. overlaps_elsewhere names shifts of the same person at the same time in other
+        open projects of the group, already in the dry run; they are only a hint as well. With
+        dry_run=false the places are written one by one, refused ones are listed under failed.
+        Needs organisation.schichten; names need organisation.helfer to read the card index."""
         if not places and not duties:
             raise ToolError("Keine Plätze und keine Dienste angegeben.")
         await require(ctx, group, SHIFTS_RIGHT)
@@ -990,8 +1041,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
         shifts = [
             {
                 **shift,
-                "starts_at": clock(raw[shift["id"]]["starts_at"]),
-                "ends_at": clock(raw[shift["id"]]["ends_at"]),
+                "start_time": clock(raw[shift["id"]]["start_time"]),
+                "end_time": clock(raw[shift["id"]]["end_time"]),
             }
             for shift in compact["shifts"]
         ]
@@ -1003,10 +1054,14 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
         card = CardIndex([], check_ids=False)
         if by_name:
             # Names need the card index and so organisation.helfer; a 403 ends the call here
-            card = CardIndex(await call(ctx, group, "GET", f"{BASE}/helpers"))
+            card = CardIndex(
+                await read_all(lambda page: call(ctx, group, "GET", f"{BASE}/helpers", page))
+            )
         elif with_ids:
             try:
-                card = CardIndex(await call(ctx, group, "GET", f"{BASE}/helpers"))
+                card = CardIndex(
+                    await read_all(lambda page: call(ctx, group, "GET", f"{BASE}/helpers", page))
+                )
             except ToolError as error:
                 if "403" not in str(error):
                     raise
@@ -1036,10 +1091,10 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                     )
                     begins, ends = busy_span(
                         shift["day"],
-                        shift["starts_at"],
-                        shift["ends_at"],
-                        clock(raw_entry["starts_at"]),
-                        clock(raw_entry["ends_at"]),
+                        shift["start_time"],
+                        shift["end_time"],
+                        clock(raw_entry["start_time"]),
+                        clock(raw_entry["end_time"]),
                     )
                     spans.setdefault(person["person_id"], []).append(
                         (begins, ends, f"{shift['day']} {shift['area']} {shift['time']}", False)
@@ -1049,7 +1104,7 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             where = (
                 f"{shift['day']} {shift['area']} {shift['time']}"
                 if shift
-                else str(draft.shift_id or f"{draft.day} {draft.area} {draft.starts_at}")
+                else str(draft.shift_id or f"{draft.day} {draft.area} {draft.start_time}")
             )
             if shift is None:
                 errors.append({"shift": where, "error": problem or ""})
@@ -1089,10 +1144,10 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 in_shift.add((shift["id"], person["person_id"]))
                 begins, ends = busy_span(
                     shift["day"],
-                    shift["starts_at"],
-                    shift["ends_at"],
-                    iso_time(draft.own_starts_at),
-                    iso_time(draft.own_ends_at),
+                    shift["start_time"],
+                    shift["end_time"],
+                    iso_time(draft.own_start_time),
+                    iso_time(draft.own_end_time),
                 )
                 names.setdefault(person["person_id"], person["name"])
                 spans.setdefault(person["person_id"], []).append((begins, ends, where, True))
@@ -1101,8 +1156,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 "person_id": person["person_id"] if person else None,
                 "placeholder": placeholder,
                 "places": draft.places if placeholder else 1,
-                "starts_at": iso_time(draft.own_starts_at),
-                "ends_at": iso_time(draft.own_ends_at),
+                "start_time": iso_time(draft.own_start_time),
+                "end_time": iso_time(draft.own_end_time),
                 "tentative": draft.tentative,
             }
             planned_places.append((where, shift["id"], person, body))
@@ -1184,6 +1239,27 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             }
         warnings = overlaps(spans, names)
         if dry_run:
+            ahead: list[dict[str, Any]] = []
+            new_people = list(
+                dict.fromkeys(person["person_id"] for _, _, person, _ in planned_places if person)
+            )
+            try:
+                busy = [
+                    row
+                    for chunk in batched(new_people, MAX_LOOKED_UP, strict=False)
+                    for row in await call(
+                        ctx,
+                        group,
+                        "GET",
+                        f"{BASE}/projects/{project_id}/shift-plan/elsewhere",
+                        {"person_ids": list(chunk)},
+                    )
+                ]
+            except ToolError as error:
+                # Only a hint is missing; the checks above still hold
+                notes.append(f"Überschneidungen mit anderen Projekten nicht geprüft: {error}")
+            else:
+                ahead = overlaps_ahead(spans, names, busy)
             return {
                 "dry_run": True,
                 "written": False,
@@ -1194,8 +1270,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                         "placeholder": body["placeholder"],
                         "places": body["places"],
                         "own_time": (
-                            f"{body['starts_at'] or ''}–{body['ends_at'] or ''}"
-                            if body["starts_at"] or body["ends_at"]
+                            f"{body['start_time'] or ''}–{body['end_time'] or ''}"
+                            if body["start_time"] or body["end_time"]
                             else None
                         ),
                         "tentative": body["tentative"],
@@ -1212,12 +1288,16 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                     for where, person, body in planned_duties
                 ],
                 "overlaps": warnings,
+                "overlaps_elsewhere": ahead,
                 "notes": notes,
                 "note": "Nichts geschrieben. Zum Eintragen noch einmal mit dry_run=false aufrufen."
-                + (" Überschneidungen sind erlaubt, aber prüfenswert." if warnings else ""),
+                + (
+                    " Überschneidungen sind erlaubt, aber prüfenswert." if warnings or ahead else ""
+                ),
             }
         written = []
         failed = []
+        new_places: dict[tuple[str, str], str] = {}
         for where, shift_id, person, body in planned_places:
             try:
                 await call(ctx, group, "POST", f"{BASE}/shifts/{shift_id}/assignments", body=body)
@@ -1227,6 +1307,8 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
             written.append(
                 {"shift": where, "person": person["name"] if person else body["placeholder"]}
             )
+            if person:
+                new_places[person["person_id"], shift_id] = where
         duties_written = []
         for where, person, body in planned_duties:
             try:
@@ -1237,11 +1319,28 @@ def register_shift_tools(server: MCPServer, call: CallApi, require: Require) -> 
                 failed.append({"duty": where, "error": str(error)})
                 continue
             duties_written.append({"duty": where, "person": person["name"] if person else None})
+        elsewhere: list[dict[str, Any]] = []
+        if new_places:
+            try:
+                people = await call(
+                    ctx,
+                    group,
+                    "GET",
+                    f"{BASE}/projects/{project_id}/shift-plan/people",
+                    {"overlaps": True},
+                )
+            except ToolError as error:
+                # The places are written; a failed look at the other projects must not hide that
+                notes.append(f"Überschneidungen mit anderen Projekten nicht geprüft: {error}")
+            else:
+                elsewhere = overlaps_with_projects(people, new_places)
         return {
             "dry_run": False,
             "written": bool(written or duties_written),
             "places": written,
             "duties": duties_written,
             "overlaps": warnings,
+            "overlaps_elsewhere": elsewhere,
             "failed": failed,
+            "notes": notes,
         }

@@ -1,0 +1,86 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Counting a cash register (#698, cash_routes._render_count), made for a phone: one number per note and coin, the sum of
+   each and of all of them as one types (cash-register.js) in a bar that stays in view. For the change the sum alone is
+   enough. Without JavaScript the server adds up all the same. #}
+{% extends "group_base.html" %}
+{% set page_title = kind_label %}
+{% from "_back.html" import back_link %}
+{% from "organisation/_cash_people.html" import people_fields %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block scripts %}<script src="{{ url_for('static', path='js/cash-register.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ back_link(back, register.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ kind_label }}</h1>
+    <p>{{ register.name }}</p>
+  </div>
+</div>
+
+{{ refusals(errors, besides=("outdated",)) }}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved data-cash-count data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="kind" value="{{ kind.value }}">
+  <input type="hidden" name="version" value="{{ values.version }}">
+  {% include "organisation/_outdated.html" %}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Scheine und Münzen") }}</legend>
+    <p class="nw-muted">
+      {%- if kind.value == "float" %}{{ _("Was am Anfang als Wechselgeld in die Kasse kommt.") }}
+      {%- elif kind.value == "skim" %}{{ _("Was zwischendurch aus der Kasse genommen und sicher verwahrt wird.") }}
+      {%- else %}{{ _("Alles, was am Ende in der Kasse liegt, auch das Wechselgeld.") }}{% endif %} {{ _("Trage ein, wie viele Stück es sind.") }}</p>
+    <div class="nw-cash-grid">
+      {% for piece in pieces %}
+      {% set field = "piece_" ~ piece.value %}
+      <div class="nw-cash-piece">
+        <label for="piece-{{ piece.value }}">{{ piece.label }}</label>
+        <input {{ field_attrs(errors, field) }} id="piece-{{ piece.value }}" name="piece" value="{{ piece.number }}" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="0" data-cash-value="{{ piece.value }}">
+        <output class="nw-num" for="piece-{{ piece.value }}" data-cash-part></output>
+        {{ field_error(errors, field) }}
+      </div>
+      {% endfor %}
+    </div>
+    {% if kind.value == "float" %}
+    <div class="mt-3">
+      <label class="form-label" for="amount">{{ _("Oder nur die Summe") }}</label>
+      <input {{ field_attrs(errors, "amount", help="amount-hint") }} id="amount" name="amount" value="{{ values.amount }}" inputmode="decimal" autocomplete="off" placeholder="0,00">
+      {{ field_error(errors, "amount") }}
+      <small class="form-text" id="amount-hint">{{ _("Reicht, wenn das Wechselgeld abgezählt bereitliegt.") }}</small>
+    </div>
+    {% endif %}
+  </fieldset>
+
+  <div class="nw-cash-total" hidden data-cash-total-bar>
+    <span>{{ _("Summe") }}</span>
+    <output class="nw-cash-sum" aria-live="polite" data-cash-total></output>
+  </div>
+
+  {{ people_fields(chosen, values.names, members, errors, _("Gezählt von"), _("Mehrere Namen mit Komma trennen. Am besten zählt ihr zu zweit.")) }}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zeitpunkt und Notiz") }}</legend>
+    <div class="row g-3">
+      <div class="col-7 col-md-4">
+        <label class="form-label" for="day">{{ _("Tag") }}</label>
+        <input {{ field_attrs(errors, "counted_at") }} type="date" id="day" name="day" value="{{ values.day }}" required>
+        {{ field_error(errors, "counted_at") }}
+      </div>
+      <div class="col-5 col-md-2">
+        <label class="form-label" for="time">{{ _("Uhrzeit") }}</label>
+        <input {{ field_attrs(errors, "counted_at") }} type="time" id="time" name="time" value="{{ values.time }}" required>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="note">{{ _("Notiz") }}</label>
+        <input {{ field_attrs(errors, "note") }} id="note" name="note" value="{{ values.note }}" maxlength="{{ max_note }}">
+        {{ field_error(errors, "note") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

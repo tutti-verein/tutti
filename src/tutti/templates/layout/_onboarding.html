@@ -15,7 +15,7 @@
   </div>
   <form method="post" action="/me/onboarding" class="nw-onboarding-actions">
     {% include "_csrf.html" %}
-    <input type="hidden" name="next" value="{{ request.url.path }}">
+    <input type="hidden" name="next" value="{{ return_page(request) }}">
     <a class="btn btn-primary" href="{{ profile_url }}">{{ _("Profil einrichten") }}</a>
     <button class="btn btn-outline-secondary" name="state" value="open">{{ _("Später") }}</button>
     <button class="btn btn-link" name="state" value="skipped">{{ _("Überspringen") }}</button>
@@ -24,7 +24,7 @@
 {% else %}
 <form method="post" action="/me/onboarding" class="nw-onboarding-hint" aria-label="{{ _("Profil einrichten") }}">
   {% include "_csrf.html" %}
-  <input type="hidden" name="next" value="{{ request.url.path }}">
+  <input type="hidden" name="next" value="{{ return_page(request) }}">
   <span><i class="bi bi-person-gear" aria-hidden="true"></i>{{ _("Dein Profil ist noch nicht eingerichtet:") }} {% for step, done in onboarding.steps if not done %}<a href="{{ profile_url }}">{{ step.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
   <button class="btn btn-link btn-sm" name="state" value="skipped">{{ _("Nicht mehr anzeigen") }}</button>
 </form>

@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A date with its label and, when it was refused, the message right below it (_field_error.html).
+   ``errors`` are messages by the name of the field, ``help`` is the id of a hint below the field.
+   The field has no ``min`` or ``max``: a day stored earlier must not block the form (#1183). #}
+{% from "_field_error.html" import field_attrs, field_error %}
+{% macro day_field(name, label, value, errors, help="") %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<input {{ field_attrs(errors, name, help=help) }} type="date" id="{{ name }}" name="{{ name }}" value="{{ value }}">
+{{ field_error(errors, name) }}
+{%- endmacro %}

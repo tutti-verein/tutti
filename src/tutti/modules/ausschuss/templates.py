@@ -18,6 +18,8 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
+from tutti.error_codes import coded
 from tutti.history.service import record_event
 from tutti.i18n import _
 from tutti.models import (
@@ -178,17 +180,18 @@ def _section_state(db: Session, template: CommitteeTemplate) -> list[list[object
     ]
 
 
-def _checked_blocks(blocks: Sequence[str]) -> list[str]:
+def _checked_blocks(blocks: Sequence[str], field: str) -> list[str]:
     """Checks the building blocks of a rubric and drops repeats.
 
     :param blocks: Entered blocks.
+    :param field: Path of the list in the request, for the message.
     :return: The blocks in the order entered, each once.
     :raises CommitteeError: for a block that does not exist.
     """
     checked: list[str] = []
     for block in blocks:
         if block not in BLOCKS:
-            raise CommitteeError(_("Dieser Baustein ist unbekannt."), "blocks")
+            raise CommitteeError(_("Dieser Baustein ist unbekannt."), field)
         if block not in checked:
             checked.append(block)
     return checked
@@ -225,11 +228,18 @@ def _write_sections(
     for position, entered in enumerate(sections):
         rubric = rubric_in_group(db, group, entered.rubric_id)
         if rubric.id in seen:
-            raise CommitteeError(_("Eine Rubrik kommt in der Vorlage nur einmal vor."), "sections")
+            raise CommitteeError(
+                _("Eine Rubrik kommt in der Vorlage nur einmal vor."),
+                f"sections.{position}.rubric_id",
+            )
         seen.add(rubric.id)
         if rubric.archived and not allow_archived and rubric.id not in listed:
-            raise CommitteeError(
-                _("Die Rubrik „{name}“ ist archiviert.").format(name=rubric.name), "sections"
+            raise coded(
+                CommitteeError(
+                    _("Die Rubrik „{name}“ ist archiviert.").format(name=rubric.name),
+                    f"sections.{position}.rubric_id",
+                ),
+                "archived",
             )
         rows.append(
             CommitteeTemplateSection(
@@ -237,8 +247,10 @@ def _write_sections(
                 template_id=template.id,
                 rubric_id=rubric.id,
                 position=position,
-                blocks=_checked_blocks(entered.blocks),
-                preset=text_or_none(entered.preset, "preset", _("Die Textvorgabe"), MAX_TEXT),
+                blocks=_checked_blocks(entered.blocks, f"sections.{position}.blocks"),
+                preset=text_or_none(
+                    entered.preset, f"sections.{position}.preset", _("Die Textvorgabe"), MAX_TEXT
+                ),
             )
         )
     for section, _rubric in template_sections(db, template):
@@ -273,6 +285,7 @@ def _make_default(db: Session, group: Group, template: CommitteeTemplate) -> Non
     :param group: Group of the committee.
     :param template: The new default.
     """
+    lock_groups(db, [group.id])  # The bulk update writes before a flush would lock it
     db.execute(
         update(CommitteeTemplate)
         .where(

@@ -49,6 +49,7 @@ from tutti.models import (
 from tutti.modules.inventar.access import SHARE
 from tutti.modules.inventar.attachment_storage import archive_name, file_key
 from tutti.modules.inventar.german import german
+from tutti.modules.inventar.maintenance import reporter_of, with_reporter
 from tutti.modules.inventar.sharing import visible_items
 from tutti.modules.inventar.types import TYPES_BY_KEY
 
@@ -224,7 +225,9 @@ COUNT_ENTRIES_SCHEMA = TableSchema(
         ExportColumn("name", "Bezeichnung", _TEXT),
         ExportColumn("unit", "Einheit", _TEXT),
         ExportColumn("single", "Einzelner Gegenstand", _BOOL),
+        ExportColumn("listed", "Von Anfang an auf der Liste", _BOOL),
         ExportColumn("expected_quantity", "Soll", _INT),
+        ExportColumn("shelf_quantity", "Soll beim Zählen", _INT),
         ExportColumn("counted_quantity", "Gezählt", _INT),
         ExportColumn("condition", "Zustand", _TEXT),
         ExportColumn("note", "Bemerkungen", _TEXT),
@@ -400,11 +403,15 @@ def _attachment_tables(
         )
     )
     names = _user_names(db, {a.created_by_id for a in attachments})
+    members = _members(db, group)
+    unnamed = _unnamed_reports(db, group)
     files: list[ExportFile] = []
     rows = []
     for a in attachments:
         item = items.get(a.item_id)
         path = f"inventar/{archive_name(a)}"
+        shown = a.created_by_id in members and a.maintenance_id not in unnamed
+        creator = a.created_by_id if shown else None
         files.append(ExportFile(file_key(a), path, "item_attachments", "file"))
         rows.append(
             {
@@ -422,14 +429,51 @@ def _attachment_tables(
                 "position": a.position,
                 "is_cover": a.is_cover,
                 "purchase_receipt": a.purchase_receipt,
-                "created_by_id": a.created_by_id,
-                "created_by_name": names.get(a.created_by_id, "") if a.created_by_id else "",
+                "created_by_id": creator,
+                "created_by_name": names.get(creator, "") if creator else "",
                 "created_at": a.created_at,
                 "updated_at": a.updated_at,
                 "file": path,
             }
         )
     return ExportTable.from_schema(ATTACHMENTS_SCHEMA, rows), files
+
+
+def _members(db: Session, group: Group) -> set[uuid.UUID]:
+    """Reads who belongs to the group, the only ones its export names as uploaders (#1074).
+
+    A member of a partner group uploads the photo of a damage report, or any file with a grant
+    to edit. The report may be deleted and the photo untied from it later, so the uploader
+    decides and not the report.
+
+    :param db: Database session.
+    :param group: The group that owns the items.
+    :return: Ids of the users.
+    """
+    return set(db.scalars(select(Membership.user_id).where(Membership.group_id == group.id)))
+
+
+def _unnamed_reports(db: Session, group: Group) -> set[uuid.UUID]:
+    """Finds the reports whose reporter the table ``maintenance`` does not name.
+
+    Somebody in both groups may report through the partner group. Their photo hangs on the
+    report, so naming them there would tell what the report keeps back (#1074).
+
+    :param db: Database session.
+    :param group: The group that owns the items.
+    :return: Ids of the records.
+    """
+    return set(
+        db.scalars(
+            select(InventoryMaintenance.id)
+            .outerjoin(InventoryMaintenance.reported_by)
+            .where(
+                InventoryMaintenance.group_id == group.id,
+                InventoryMaintenance.report_kind.is_not(None),
+                Membership.group_id.is_distinct_from(group.id),
+            )
+        )
+    )
 
 
 def _maintenance_rows(
@@ -445,13 +489,14 @@ def _maintenance_rows(
     records = db.scalars(
         select(InventoryMaintenance)
         .where(InventoryMaintenance.group_id == group.id)
-        .options(selectinload(InventoryMaintenance.reported_by).selectinload(Membership.user))
+        .options(with_reporter())
         .order_by(InventoryMaintenance.reported_on, InventoryMaintenance.created_at)
     )
     rows = []
     for r in records:
         item = items.get(r.item_id)
-        reporter = r.reported_by
+        reporter = reporter_of(r)
+        named = reporter is not None and reporter.name is not None
         rows.append(
             {
                 "id": r.id,
@@ -471,8 +516,10 @@ def _maintenance_rows(
                 "check_kind": r.check_kind,
                 "note": r.note,
                 "report_kind": _enum(r.report_kind),
-                "reported_by_id": reporter.user_id if reporter else None,
-                "reported_by_name": reporter.user.display_name if reporter else "",
+                "reported_by_id": r.reported_by.user_id if named else None,
+                "reported_by_name": (reporter.name or reporter.group_name or "")
+                if reporter
+                else "",
                 "report_text": r.report_text,
                 "created_at": r.created_at,
                 "updated_at": r.updated_at,
@@ -579,7 +626,9 @@ def _count_tables(db: Session, group: Group) -> tuple[ExportTable, ExportTable]:
             "name": e.name,
             "unit": e.unit,
             "single": e.single,
+            "listed": e.listed,
             "expected_quantity": e.expected_quantity,
+            "shelf_quantity": e.shelf_quantity,
             "counted_quantity": e.counted_quantity,
             "condition": _enum(e.condition),
             "note": e.note,

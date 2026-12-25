@@ -651,8 +651,8 @@ def test_the_api_runs_an_election_from_the_result_to_the_seat(
     assert adopted.status_code == 200, adopted.text
     assert adopted.json()["adopted"] is True
     assert again.json()["adopted_seat_id"] == adopted.json()["adopted_seat_id"]
-    assert changed.status_code == 422
-    assert client.delete(f"{path}/{election_id}", headers=maintainer).status_code == 422
+    assert changed.status_code == 409
+    assert client.delete(f"{path}/{election_id}", headers=maintainer).status_code == 409
 
 
 def test_the_assistant_cannot_adopt(
@@ -792,7 +792,7 @@ def test_a_member_with_only_the_statute_right_reads_the_published_agenda_and_the
     base = f"{BASE}/assemblies"
 
     hidden = client.get(f"{base}/{meeting.id}", headers=headers)
-    assert client.get(base, headers=headers).json() == []
+    assert client.get(base, headers=headers).json()["items"] == []
     meeting.published_on = today() - timedelta(days=1)
     db_session.commit()
     shown = client.get(f"{base}/{meeting.id}", headers=headers)
@@ -803,7 +803,12 @@ def test_a_member_with_only_the_statute_right_reads_the_published_agenda_and_the
     assert titles == ["Wahl des Obmanns"]
     assert client.get(f"{base}/{committee.id}", headers=headers).status_code == 404
     assert client.get(f"{BASE}/meetings/{meeting.id}", headers=headers).status_code == 403
-    assert [each["id"] for each in client.get(base, headers=headers).json()] == [str(meeting.id)]
+    listed = client.get(base, headers=headers).json()
+    assert [each["id"] for each in listed["items"]] == [str(meeting.id)]
+    # The hidden ones do not count, and a page beyond the last is empty
+    assert listed["total"] == 1
+    beyond = client.get(base, headers=headers, params={"page": 2, "per_page": 1}).json()
+    assert (beyond["items"], beyond["total"]) == ([], 1)
 
 
 def test_the_member_api_hides_confidential_parts_even_from_a_holder_of_the_right(
@@ -1115,6 +1120,6 @@ def test_the_preset_is_idempotent_by_kind_and_refuses_a_same_named_other_kind(
     first = client.post(url, headers=maintainer)
     second = client.post(url, headers=maintainer)
 
-    assert refused.status_code == 422, refused.text
+    assert refused.status_code == 409, refused.text
     assert (first.json()["created"], second.json()["created"]) == (True, False)
     assert first.json()["template"]["id"] == second.json()["template"]["id"]

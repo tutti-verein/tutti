@@ -21,6 +21,8 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.api.models import ListPlace
+from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
 
@@ -105,7 +107,7 @@ def register_setlist_type_tools(server: MCPServer, call: CallApi) -> None:
         ],
         group: GroupArg = None,
         position: Annotated[
-            int | None,
+            ListPlace | None,
             Field(ge=0, description="Place in the list counted from 0; left out means last"),
         ] = None,
         dry_run: DryRunArg = True,
@@ -133,7 +135,7 @@ def register_setlist_type_tools(server: MCPServer, call: CallApi) -> None:
             str | None, Field(max_length=100, description="New name; left out keeps it")
         ] = None,
         position: Annotated[
-            int | None,
+            ListPlace | None,
             Field(ge=0, description="New place in the list counted from 0; left out keeps it"),
         ] = None,
         dry_run: DryRunArg = True,
@@ -158,7 +160,7 @@ def register_setlist_type_tools(server: MCPServer, call: CallApi) -> None:
         changed = await call(ctx, group, "PUT", f"{BASE}/{current['id']}", body=body)
         return {"dry_run": False, "written": True, "type": compact_type(changed)}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_setlist_type(
         ctx: Context,
         setlist_type: TypeArg,

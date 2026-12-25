@@ -1,0 +1,15 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What a form was filled with (seen_form.SeenForm, #1052), sent along so that saving notices a change somebody else
+   made meanwhile, and the message about it. Include it right after _csrf.html.
+   Context: values (the form), errors (``form`` holds the message), stored_url (page with the stored
+   state; without it the edit page below the address the form was sent to). #}
+{% if values.seen %}
+<input type="hidden" name="seen" value="{{ values.seen }}">
+<input type="hidden" name="seen_quick" value="{{ values.seen_quick }}">
+{% endif %}
+{% if errors.get("form") %}
+<div class="alert alert-warning" role="alert">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ errors["form"] }}
+  <a class="alert-link" href="{{ stored_url or request.url.path ~ "/edit" }}" target="_blank" rel="noopener">{{ _("Gespeicherten Stand ansehen") }}</a>
+</div>
+{% endif %}

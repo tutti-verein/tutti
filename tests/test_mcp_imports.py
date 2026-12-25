@@ -130,7 +130,7 @@ def test_confirm_dry_run_and_write(
             {**args, "data": {"title": "Alter Kamerad", "parts": []}, "dry_run": False},
         )
         done = run(client, idp, "confirm_import", {**args, "dry_run": False})
-    assert "400" in error_text(bad)
+    assert "422" in error_text(bad)
     assert done["written"] is True and done["score_set_id"]
     assert db_session.scalar(select(func.count()).select_from(ScoreSet)) == 1
 

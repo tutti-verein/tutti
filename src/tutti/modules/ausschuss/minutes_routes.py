@@ -12,6 +12,7 @@ the module, writing ``ausschuss.schreiben`` (403 without), closing and reopening
 the answer is 409 with both versions (JSON) or a page that shows both (form).
 """
 
+from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
@@ -35,7 +36,8 @@ from tutti.modules.ausschuss.common import (
     Person,
 )
 from tutti.modules.ausschuss.document_views import meeting_documents
-from tutti.modules.ausschuss.items import ITEM_OUTCOME_LABELS, save_result
+from tutti.modules.ausschuss.history_text import ATTENDANCE_STATUS_LABELS, ITEM_OUTCOME_LABELS
+from tutti.modules.ausschuss.items import save_result
 from tutti.modules.ausschuss.loading import template_in_group
 from tutti.modules.ausschuss.meeting_routes import (
     ItemByPath,
@@ -44,7 +46,6 @@ from tutti.modules.ausschuss.meeting_routes import (
     parse_version,
 )
 from tutti.modules.ausschuss.meetings import (
-    ATTENDANCE_STATUS_LABELS,
     MEETING_STATUS_LABELS,
     MeetingValues,
     find_attendance,
@@ -99,6 +100,13 @@ class HeaderForm(BaseModel):
     chair_name: str = ""
     minutes_by_member: str = ""
     minutes_by_name: str = ""
+
+
+# What the dialog of the times and people calls the members
+HEADER_FIELDS = {
+    "chair_membership_id": "chair_member",
+    "minutes_by_membership_id": "minutes_by_member",
+}
 
 
 class StatusForm(BaseModel):
@@ -161,18 +169,25 @@ def parse_outcome(value: str) -> ItemOutcome | None:
         raise CommitteeError(_("Unbekannter Stand des Punkts."), "outcome") from None
 
 
-def fail(request: Request, error: CommitteeError, target: str, code: int = 422):
+def fail(
+    request: Request,
+    error: CommitteeError,
+    target: str,
+    code: int = 422,
+    names: Mapping[str, str] | None = None,
+):
     """Answers a refused entry: JSON with the message, or a toast and back to the page.
 
     :param request: Current request.
     :param error: What the service refused.
     :param target: Path to return to without JSON.
     :param code: Status of the JSON answer.
+    :param names: Name in the form by the name the service gives a field, where they differ.
     :return: The response.
     """
     if wants_json(request):
         return JSONResponse({"ok": False, "message": str(error)}, status_code=code)
-    return refuse(request, error, target)
+    return refuse(request, error, target, names)
 
 
 @router.get("/meetings/{meeting_id}/minutes", response_class=HTMLResponse)
@@ -355,7 +370,7 @@ def set_attendance_route(
             result = {"ok": True, "removed": False, "status": answer.value}
     except CommitteeError as error:
         db.rollback()
-        return fail(request, error, target)
+        return fail(request, error, target, names={"membership_id": "membership"})
     db.commit()
     if wants_json(request):
         return JSONResponse(result)
@@ -381,9 +396,11 @@ def save_header_route(
     :return: Redirect to the page, with a toast.
     """
     try:
-        chair_id = parse_uuid(form.chair_member, "chair", _("Dieses Mitglied gibt es nicht."))
+        chair_id = parse_uuid(
+            form.chair_member, "chair_member", _("Dieses Mitglied gibt es nicht.")
+        )
         keeper_id = parse_uuid(
-            form.minutes_by_member, "minutes_by", _("Dieses Mitglied gibt es nicht.")
+            form.minutes_by_member, "minutes_by_member", _("Dieses Mitglied gibt es nicht.")
         )
         update_meeting(
             db,
@@ -402,7 +419,7 @@ def save_header_route(
         )
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, minutes_path(ctx, meeting))
+        return refuse(request, error, minutes_path(ctx, meeting), HEADER_FIELDS)
     db.commit()
     flash(request, _("Kopf des Protokolls gespeichert."))
     return redirect_to(minutes_path(ctx, meeting))
@@ -466,7 +483,7 @@ def change_status_route(
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from None
     except CommitteeError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, {"next_meeting.day": "next_day"})
     db.commit()
     messages = {
         MeetingStatus.PLANNED: _("Die Sitzung ist wieder geplant."),

@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -138,6 +139,9 @@ def build_world(db: Session) -> World:
         ),
     )
     count = counts.start_count(db, a, None, "event", None, "Jahresinventur")
+    # Only stocks have it, any entry will do to see it arrive in the import
+    count.entries[0].shelf_quantity = 3
+    count.entries[0].listed = False
     counts.finish_count(db, count, None)
     sharing.set_grant(db, a, b.id, ShareLevel.ISSUE)
     db.commit()
@@ -287,6 +291,8 @@ def test_inventory_round_trips_through_export_and_import(
     ).one()
     assert count.finished_at is not None and count.note == "Jahresinventur"
     assert [entry.item_id for entry in count.entries] == [items["VA-0001"].id]
+    assert count.entries[0].shelf_quantity == 3
+    assert not count.entries[0].listed
     share = db_session.scalars(
         select(InventoryShare).where(InventoryShare.group_id == new_a.id)
     ).one()
@@ -779,6 +785,40 @@ def test_broken_count_entries_are_skipped_and_the_rest_of_the_import_goes_throug
     assert [c.note for c in counts_found] == ["Gute Inventur"]
     assert [entry.item_id for entry in counts_found[0].entries] == [item.id]
     assert sum("Inventur" in note and "übersprungen" in note for note in notes) == 4
+
+
+@pytest.mark.parametrize(
+    ("line", "listed"),
+    [
+        ({"expected_quantity": 1}, True),
+        ({"expected_quantity": 0}, False),
+        ({"expected_quantity": 0, "listed": "ja"}, False),
+        ({"expected_quantity": 0, "listed": True}, True),
+        ({"expected_quantity": 1, "listed": False}, False),
+    ],
+)
+def test_count_entry_of_an_older_export_is_listed_when_it_had_a_target(
+    db_session: Session, settings: Settings, tmp_path: Path, line: dict[str, object], listed: bool
+) -> None:
+    """Exports before #1148 do not say whether an entry was on the list: its target tells."""
+    entry = {"item": "i1", "number": "OK-1", "name": "Gut", "single": False, **line}
+    inventory = {
+        "items": [item_entry("OK-1", "Gut", id="i1")],
+        "counts": [{"area": "other", "note": "Inventur", "entries": [entry]}],
+    }
+
+    new_account, _notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    count = db_session.scalars(
+        select(InventoryCount).where(InventoryCount.group_id == group.id)
+    ).one()
+    assert [found.listed for found in count.entries] == [listed]
 
 
 def test_second_category_with_the_same_name_is_skipped_and_its_items_have_no_category(

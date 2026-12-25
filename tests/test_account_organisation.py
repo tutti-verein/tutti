@@ -3,12 +3,12 @@
 
 The round trip exports the demo plan of the festival group (``tutti.seed.organisation``: projects,
 packages, tasks, milestones, dependencies, checklists, notes, documents, contacts, templates,
-helpers, shift plan, list to bring, reservations of items and a setlist reference) and imports it
-into a fresh account; every table of the planning must hold the same plan afterwards. Members are
-not imported, so assignees arrive as names. Further tests cover hostile entries, which become
-notes, the deletion of an account, which takes the plan and its files along, and the feedback
-entries (#620): author linked by display name, merged entries, photos, the template changed and the
-origin of template entries.
+helpers, shift plan, list to bring, reservations of items, a setlist reference, cash registers)
+and imports it into a fresh account; every table of the planning must hold the same plan
+afterwards. Members are not imported, so assignees arrive as names. Further tests cover hostile
+entries, which become notes, the deletion of an account, which takes the plan and its files along,
+and the feedback entries (#620): author linked by display name, merged entries, photos, the template
+changed and the origin of template entries.
 """
 
 import random
@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import pytest
 from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
@@ -23,18 +24,22 @@ from tests.factories import make_group, make_setlist, make_user
 from tests.test_account_inventory import import_groups, item_entry, new_groups
 from tests.test_accounts import exported_archive, second_account
 from tutti.config import Settings
+from tutti.db import SETTINGS
 from tutti.filestore import file_store
 from tutti.groups.account_deletion import delete_account
 from tutti.groups.account_import import import_archive
 from tutti.models import (
     Account,
     AccountState,
-    AttachmentKind,
+    CashRegisterStatus,
     Group,
     InventoryItem,
     Membership,
     PlanningAttachment,
     PlanningBringSlipTemplate,
+    PlanningCashConfirmation,
+    PlanningCashPerson,
+    PlanningCashRegister,
     PlanningChecklistItem,
     PlanningDependency,
     PlanningInfoSheet,
@@ -52,6 +57,7 @@ from tutti.modules import MODULES
 from tutti.modules.organisation.documents import file_key
 from tutti.modules.organisation.print_templates import INFO_SHEET, group_texts, set_group_texts
 from tutti.seed.inventar import seed_inventory
+from tutti.seed.kassen import seed_cash_registers
 from tutti.seed.members import seed_members
 from tutti.seed.organisation import FESTIVAL_GROUP, seed_organisation
 
@@ -79,6 +85,16 @@ PLANNING_TABLES = sorted(
 )
 
 
+@pytest.fixture(autouse=True)
+def session_with_settings(db_session: Session, settings: Settings) -> None:
+    """Names the file store to the session, as the session factory of the app does.
+
+    :param db_session: Database session.
+    :param settings: Settings of the test.
+    """
+    db_session.info[SETTINGS] = settings
+
+
 def build_plan(db: Session, settings: Settings) -> tuple[Account, Group]:
     """Creates an account whose festival group holds the whole demo plan.
 
@@ -94,6 +110,7 @@ def build_plan(db: Session, settings: Settings) -> tuple[Account, Group]:
     seed_inventory(db, group)
     make_setlist(db, group, "Jahreskonzert")
     seed_organisation(db, settings, group, members)
+    seed_cash_registers(db, settings, group)
     db.commit()
     return account, group
 
@@ -140,13 +157,20 @@ def fingerprint(db: Session, group: Group) -> dict[str, list[tuple]]:
         columns = inspect(table).columns
         rows = []
         for row in db.scalars(select(table).where(table.group_id == group.id)):
+            # Without its account nobody could tell who confirmed an open register already (#698)
+            if (
+                table is PlanningCashConfirmation
+                and db.get(PlanningCashRegister, row.register_id).status == CashRegisterStatus.OPEN
+            ):
+                continue
             values: dict[str, Any] = {}
             for column in columns:
                 key, value = column.key, getattr(row, column.key)
                 if key in SKIPPED or key == "group_id" or _names_a_user(column):
                     continue
-                # A card index entry keeps its name; the link to the member needs the member
-                if table is PlanningPerson and key == "membership_id":
+                # A card index entry keeps its name; the link needs the member. So does who is
+                # responsible for a cash register or counted it (#698)
+                if table in (PlanningPerson, PlanningCashPerson) and key == "membership_id":
                     continue
                 if key.endswith("membership_id") or key == "person_id":
                     who = key.removesuffix("membership_id").removesuffix("person_id")
@@ -160,7 +184,7 @@ def fingerprint(db: Session, group: Group) -> dict[str, list[tuple]]:
                     continue
                 if isinstance(value, uuid.UUID):
                     continue
-                if key in PROCESSED and getattr(row, "kind", None) == AttachmentKind.PHOTO:
+                if key in PROCESSED and str(getattr(row, "content_type", "")).startswith("image/"):
                     continue
                 # The picture of a slip template is stored again under a new name (#608)
                 if table is PlanningBringSlipTemplate and key == "image_name":
@@ -494,3 +518,36 @@ def test_feedback_keeps_author_merges_photos_and_template(
         )
     ).all()
     assert origins
+
+
+def test_a_feedback_photo_without_its_entry_stays_out(
+    db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is private; among the documents of the project everybody would see it (#1051)."""
+    from tests.factories import add_member
+    from tests.test_inventar_attachments_routes import jpeg_bytes
+    from tutti.modules.organisation import feedback, transfer
+
+    account, group = build_plan(db_session, settings)
+    author = make_user(db_session, "Frieda Feedback")
+    add_member(db_session, group, author)
+    project = db_session.scalars(
+        select(PlanningProject).where(PlanningProject.group_id == group.id)
+    ).first()
+    entry, _new = feedback.create_feedback(db_session, group, project, "Strom fehlte", author)
+    feedback.add_feedback_photo(
+        db_session, settings, project, entry, jpeg_bytes(), "strom.jpg", author
+    )
+    db_session.commit()
+    archive = exported_archive(db_session, settings, account)
+    monkeypatch.setattr(transfer, "_feedback_of", lambda *args: None)
+
+    new_account, notes = import_archive(db_session, settings, archive, [make_user(db_session)])
+    db_session.commit()
+
+    new = new_groups(db_session, new_account)["Stadtkapelle Beispielstadt"]
+    names = db_session.scalars(
+        select(PlanningAttachment.filename).where(PlanningAttachment.group_id == new.id)
+    ).all()
+    assert names and "strom.jpg" not in names
+    assert any("Foto" in note for note in notes)

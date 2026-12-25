@@ -3,12 +3,12 @@
 
 ``GET /bylaws/{bylaw_id}/versions/{version_id}.pdf`` draws a version,
 ``GET /bylaws/{bylaw_id}/current.pdf`` the version in force (404 while none is), ``GET
-/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf?to={id}`` the comparison of two versions, both in
-the print design of the group (the comparison is meant as an attachment of the invitation to the
-general assembly). The rights and the visibility are those of ``bylaws_api``: reading needs
-``ausschuss.satzung``, ``ausschuss.lesen`` or ``ausschuss.vorlagen``, a draft or an adopted version
-exists for ``ausschuss.vorlagen`` only (404 for everybody else). This router comes before the one of
-``bylaws_api`` so ``…/{version_id}.pdf`` is not taken for a version id.
+/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf?to_version_id={id}`` the comparison of two
+versions, both in the print design of the group (the comparison is meant as an attachment of the
+invitation to the general assembly). The rights and the visibility are those of ``bylaws_api``:
+reading needs ``ausschuss.satzung``, ``ausschuss.lesen`` or ``ausschuss.vorlagen``, a draft or an
+adopted version exists for ``ausschuss.vorlagen`` only (404 for everybody else). This router comes
+before the one of ``bylaws_api`` so ``…/{version_id}.pdf`` is not taken for a version id.
 """
 
 import uuid
@@ -75,7 +75,9 @@ def get_diff_pdf(
     db: DbSession,
     bylaw: BylawByPath,
     version: VersionByPath,
-    to: Annotated[uuid.UUID, Query(description="Id of the later version of the same regulation")],
+    to_version_id: Annotated[
+        uuid.UUID, Query(description="Id of the later version of the same regulation")
+    ],
 ) -> Response:
     """Draws the comparison of two versions of a regulation as a PDF.
 
@@ -84,8 +86,10 @@ def get_diff_pdf(
     :param db: Database session of the request.
     :param bylaw: The regulation of the path.
     :param version: The earlier version of the path.
-    :param to: The version to compare with.
-    :return: The PDF (`application/pdf`); 404 when `to` is not a version of this regulation the
-        caller may see.
+    :param to_version_id: The version to compare with.
+    :return: The PDF (`application/pdf`); 404 when `to_version_id` is not a version of this
+        regulation the caller may see.
     """
-    return draw_compare_answer(request, db, ctx, bylaw, version, get_version(to, bylaw, ctx, db))
+    return draw_compare_answer(
+        request, db, ctx, bylaw, version, get_version(to_version_id, bylaw, ctx, db)
+    )

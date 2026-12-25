@@ -18,13 +18,22 @@ from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.models import CommitteeRubric, CommitteeTopic, TopicStatus
+from tutti.models import (
+    CommitteeRubric,
+    CommitteeTaskStatus,
+    CommitteeTopic,
+    DecisionResult,
+    ItemOutcome,
+    TopicStatus,
+)
 from tutti.modules.ausschuss.access import CONFIDENTIAL, ApiCommitteeWriteAccess
 from tutti.modules.ausschuss.api import (
     CommitteeResponsibleOut,
@@ -38,6 +47,7 @@ from tutti.modules.ausschuss.common import (
     CommitteeError,
     Person,
     label_from,
+    lock_and_reread,
     membership_names,
 )
 from tutti.modules.ausschuss.decisions import decision_number
@@ -49,6 +59,7 @@ from tutti.modules.ausschuss.responsibles import (
     set_topic_responsibles,
 )
 from tutti.modules.ausschuss.topic_planning import (
+    MAX_TAKE,
     TopicHistoryEntry,
     suggestions,
     take_into_meeting,
@@ -71,7 +82,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 # --- Answers ---------------------------------------------------------------------------------
 
 
-class CommitteeTopicPersonOut(BaseModel):
+class CommitteeTopicPersonOut(ResponseModel):
     """Who submitted a topic."""
 
     membership_id: uuid.UUID | None = Field(description="Member of the group, `null` for a name")
@@ -79,7 +90,7 @@ class CommitteeTopicPersonOut(BaseModel):
     display_name: str | None = Field(description="Name of the member or the free text")
 
 
-class CommitteeTopicOut(BaseModel):
+class CommitteeTopicOut(ResponseModel):
     """A topic of the topic store."""
 
     id: uuid.UUID
@@ -116,25 +127,29 @@ class CommitteeTopicOut(BaseModel):
     updated_at: datetime
 
 
-class CommitteeTopicDecisionOut(BaseModel):
+class CommitteeTopicPage(PageOut[CommitteeTopicOut]):
+    """One page of the topic store."""
+
+
+class CommitteeTopicDecisionOut(ResponseModel):
     """A decision taken while a topic was on the agenda."""
 
     id: uuid.UUID
     number: str | None = Field(description="`2026-007`; `null` while the minutes are open")
     text: str
-    result: str = Field(description="`accepted` or `rejected`")
+    result: DecisionResult = Field(description="`accepted` or `rejected`")
 
 
-class CommitteeTopicTaskOut(BaseModel):
+class CommitteeTopicTaskOut(ResponseModel):
     """A task that came out of a topic's item."""
 
     id: uuid.UUID
     title: str
-    status: str = Field(description="`open`, `in_progress`, `done` or `dropped`")
+    status: CommitteeTaskStatus = Field(description="`open`, `in_progress`, `done` or `dropped`")
     due_on: date | None
 
 
-class CommitteeTopicHistoryOut(BaseModel):
+class CommitteeTopicHistoryOut(ResponseModel):
     """What happened with a topic in one meeting."""
 
     meeting_id: uuid.UUID
@@ -143,7 +158,7 @@ class CommitteeTopicHistoryOut(BaseModel):
     section_name: str
     item_id: uuid.UUID
     item_title: str
-    outcome: str = Field(description="`open`, `done` or `deferred`")
+    outcome: ItemOutcome = Field(description="`open`, `done` or `deferred`")
     preparation: str | None = Field(description="Markdown")
     result: str | None = Field(description="Markdown")
     decisions: list[CommitteeTopicDecisionOut]
@@ -274,7 +289,7 @@ def history_out(entries: list[TopicHistoryEntry]) -> list[CommitteeTopicHistoryO
 # --- Inputs ----------------------------------------------------------------------------------
 
 
-class CommitteeTopicInput(BaseModel):
+class CommitteeTopicInput(RequestModel):
     """A new topic; the caller is noted as the one who submitted it."""
 
     title: str = Field(min_length=1, max_length=MAX_NAME)
@@ -292,35 +307,35 @@ class CommitteeTopicInput(BaseModel):
     motion_by: str | None = Field(None, max_length=MAX_NAME, description="Who put the motion")
 
 
-class CommitteeTopicPatch(BaseModel):
+class CommitteeTopicPatch(RequestModel):
     """Changes to a topic; only the fields sent change."""
 
-    title: str | None = Field(None, min_length=1, max_length=MAX_NAME)
+    title: Omittable[str] = Field(None, min_length=1, max_length=MAX_NAME)
     description: str | None = Field(None, max_length=MAX_TEXT, description="Markdown")
     rubric_id: uuid.UUID | None = None
     wanted_for: date | None = None
-    confidential: bool | None = Field(None, description="Needs `ausschuss.vertraulich`")
-    is_motion: bool | None = None
+    confidential: Omittable[bool] = Field(None, description="Needs `ausschuss.vertraulich`")
+    is_motion: Omittable[bool] = None
     received_on: date | None = None
     motion_by: str | None = Field(None, max_length=MAX_NAME)
-    responsible_ids: list[uuid.UUID] | None = Field(
+    responsible_ids: Omittable[list[uuid.UUID]] = Field(
         None,
         max_length=MAX_RESPONSIBLES,
         description="Members of the group responsible for the topic in addition to those of its "
         "rubric (#842); replaces the list, `[]` empties it, a member of another group is `422`",
     )
-    status: TopicStatus | None = Field(
+    status: Omittable[TopicStatus] = Field(
         None,
         description="Only `requested` (take a finished topic back) or `done` (settle it); "
         "`scheduled` and `deferred` come from the agenda, and a `scheduled` topic cannot be "
-        "changed by hand (`422`)",
+        "changed by hand (`409`)",
     )
 
 
-class CommitteeTopicsInput(BaseModel):
+class CommitteeTopicsInput(RequestModel):
     """Topics to put on the agenda of a meeting."""
 
-    topic_ids: list[uuid.UUID] = Field(
+    topic_ids: Annotated[list[uuid.UUID], Shown(max_items=MAX_TAKE)] = Field(
         min_length=1, description="Topics in the order they are put on the agenda"
     )
 
@@ -382,11 +397,12 @@ def _check_rubric(db: Session, ctx: ApiGroupAccess, rubric_id: uuid.UUID | None)
 def list_topics_api(
     ctx: ApiGroupAccess,
     db: DbSession,
+    paging: Paging,
     status_filter: Annotated[
         TopicStatus | None,
         Query(alias="status", description="Only this status; without, everything not `done`"),
     ] = None,
-    rubric: Annotated[uuid.UUID | None, Query(description="Only topics of this rubric")] = None,
+    rubric_id: Annotated[uuid.UUID | None, Query(description="Only topics of this rubric")] = None,
     wanted_month: Annotated[
         str | None,
         Query(
@@ -394,19 +410,16 @@ def list_topics_api(
             description="Only topics noted for this month, `YYYY-MM`",
         ),
     ] = None,
-    limit: Annotated[int, Query(ge=1, le=500, description="Topics per page")] = 100,
-    offset: Annotated[int, Query(ge=0, description="Topics to skip")] = 0,
-) -> list[CommitteeTopicOut]:
+) -> CommitteeTopicPage:
     """Lists the topics of the topic store, by wanted day (those without one last).
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
+    :param paging: Wanted page.
     :param status_filter: Only this status (query parameter ``status``).
-    :param rubric: Only topics of this rubric.
+    :param rubric_id: Only topics of this rubric.
     :param wanted_month: Only topics noted for this month.
-    :param limit: Topics per page.
-    :param offset: Topics to skip.
-    :return: The topics; confidential ones are missing without ``ausschuss.vertraulich``.
+    :return: The page; confidential ones are missing without ``ausschuss.vertraulich``.
     """
     month = date.fromisoformat(f"{wanted_month}-01") if wanted_month else None
     found = list_topics(
@@ -414,12 +427,10 @@ def list_topics_api(
         ctx.group,
         ctx.can(CONFIDENTIAL),
         statuses=(status_filter,) if status_filter is not None else None,
-        rubric_id=rubric,
+        rubric_id=rubric_id,
         wanted_month=month,
-        limit=limit,
-        offset=offset,
     )
-    return topics_out(db, found)
+    return CommitteeTopicPage(**paging.of(topics_out(db, paging.slice(found)), len(found)))
 
 
 @router.post("/topics", status_code=status.HTTP_201_CREATED)
@@ -499,16 +510,6 @@ def update_topic_api(
         cannot be empty, or a status other than `requested` and `done`.
     """
     sent = body.model_dump(exclude_unset=True)
-    empty = sorted(
-        key
-        for key in ("title", "confidential", "status", "responsible_ids")
-        if key in sent and sent[key] is None
-    )
-    if empty:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Diese Felder dürfen nicht leer sein: {fields}.").format(fields=", ".join(empty)),
-        )
     _require_confidential(ctx, sent.get("confidential"))
     if "rubric_id" in sent:
         _check_rubric(db, ctx, sent["rubric_id"])
@@ -527,15 +528,19 @@ def update_topic_api(
             )
             if key in sent
         }
+        lock_and_reread(db, topic)  # The fields not sent stay as they are by now
         if changes:
             update_topic(db, ctx.group, topic, replace(values_from_topic(topic), **changes))
         if "status" in sent:
             set_topic_status(db, topic, body.status)  # type: ignore[arg-type]
         if "responsible_ids" in sent:
             set_topic_responsibles(db, ctx.group, topic, body.responsible_ids or [])
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     except CommitteeError as error:
         db.rollback()
-        raise refused(error) from None
+        raise refused(error, {"membership_id": "responsible_ids"}) from None
     db.commit()
     return topics_out(db, [topic])[0]
 
@@ -549,7 +554,11 @@ def delete_topic_api(ctx: ApiCommitteeWriteAccess, db: DbSession, topic: TopicBy
     :param topic: Topic from the path.
     :return: Empty answer.
     """
-    delete_topic(db, topic)
+    try:
+        delete_topic(db, topic)
+    except LookupError:
+        db.rollback()
+        raise not_found() from None
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

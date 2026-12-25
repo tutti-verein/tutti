@@ -294,6 +294,9 @@ def test_board_sees_every_scope_and_saves_one(
     again = client.get(PAGE)
     assert "Zuletzt geändert von Vera Vorstand am" in again.text
     assert CLOTHING_TEXT in again.text
+    # The areas are named in the language of the page, like everything around them (#1103)
+    english = client.get(PAGE, headers={"Accept-Language": "en"}).text
+    assert ">Clothing</label>" in english and "Bekleidung" not in english
 
 
 def test_inventory_keeper_changes_the_areas_and_reads_the_scores(
@@ -492,7 +495,7 @@ def test_api_lists_every_scope_for_every_member(
         "key": "noten",
         "label": "Noten",
         "module": "noten",
-        "text": "",
+        "text": None,
         "updated_at": None,
         "editable": False,
     }
@@ -522,13 +525,13 @@ def test_api_put_saves_deletes_and_checks_scope_and_permission(
     assert scores.status_code == 403
     assert unknown.status_code == 404
     assert too_long.status_code == 422
-    assert "Höchstens" in too_long.json()["detail"]
+    assert "Höchstens" in too_long.json()["detail"]["message"]
     assert stored(db_session, group) == {"inventar.clothing": CLOTHING_TEXT}
 
     deleted = client.put(f"{url}/inventar.clothing", json={"text": ""}, headers=header(idp, keeper))
 
     assert deleted.status_code == 200
-    assert (deleted.json()["text"], deleted.json()["updated_at"]) == ("", None)
+    assert (deleted.json()["text"], deleted.json()["updated_at"]) == (None, None)
     assert stored(db_session, group) == {}
 
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tests.test_score_files import instrument_named, make_pdf, upload
 from tutti.config import Settings
 from tutti.groups.role_admin import Actor, create_role, set_member_roles
@@ -287,7 +287,7 @@ def test_editor_reads_the_history_page(
     """The Notenwart gets the part "Verlauf" with the event names."""
     log_in(client, editor, settings)
 
-    response = client.get(f"{WEB}/{score_set.id}/history")
+    response = client.get(f"{WEB}/{score_set.id}/history", headers=HTMX)
 
     assert response.status_code == 200
     assert "Angelegt" in response.text
@@ -325,7 +325,9 @@ def test_web_history_shows_the_cost_the_german_way(
     db_session.commit()
     log_in(client, editor, settings)
 
-    response = client.get(f"{WEB}/{score_set.id}/history", params={"event": "updated"})
+    response = client.get(
+        f"{WEB}/{score_set.id}/history", params={"event": "updated"}, headers=HTMX
+    )
 
     assert events_of(db_session, score_set, "updated")[0].data["changes"] == {
         "purchase_cost": [None, "1299.00"]
@@ -341,7 +343,9 @@ def test_history_filter_shows_only_the_chosen_event(
     db_session.commit()
     log_in(client, editor, settings)
 
-    response = client.get(f"{WEB}/{score_set.id}/history", params={"event": "updated"})
+    response = client.get(
+        f"{WEB}/{score_set.id}/history", params={"event": "updated"}, headers=HTMX
+    )
 
     body = response.text.split("</form>", 1)[1]
     assert "Regal 3" in body
@@ -400,8 +404,10 @@ def test_history_page_size_is_chosen_in_the_form(
     add_corrections(db_session, score_set, editor, 30)
     log_in(client, editor, settings)
 
-    default = client.get(f"{WEB}/{score_set.id}/history").text
-    small = client.get(f"{WEB}/{score_set.id}/history", params={"per_page": "10"}).text
+    default = client.get(f"{WEB}/{score_set.id}/history", headers=HTMX).text
+    small = client.get(
+        f"{WEB}/{score_set.id}/history", params={"per_page": "10"}, headers=HTMX
+    ).text
 
     assert default.count('class="nw-note"') == 5
     assert "Seite 1 von 7" in default
@@ -426,7 +432,9 @@ def test_history_ignores_other_page_sizes(
     add_corrections(db_session, score_set, editor, 30)
     log_in(client, editor, settings)
 
-    response = client.get(f"{WEB}/{score_set.id}/history", params={"per_page": per_page[:8]})
+    response = client.get(
+        f"{WEB}/{score_set.id}/history", params={"per_page": per_page[:8]}, headers=HTMX
+    )
 
     assert response.status_code == 200
     assert response.text.count('class="nw-note"') == 5
@@ -438,13 +446,13 @@ def test_history_ignores_other_page_sizes(
 def test_api_lists_events_as_a_page(
     client: TestClient, idp: FakeIdp, db_session: Session, score_set: ScoreSet, editor: User
 ) -> None:
-    """GET events returns items, total, page and pages, newest first."""
+    """GET events returns a page of the common shape, newest first."""
     score_set.storage_location = "Regal 3"
     db_session.commit()
 
     body = client.get(f"{API}/{score_set.id}/events", headers=auth(idp, editor)).json()
 
-    assert (body["total"], body["page"], body["pages"]) == (2, 1, 1)
+    assert (body["total"], body["page"], body["per_page"]) == (2, 1, 50)
     assert [item["event"] for item in body["items"]] == ["updated", "created"]
     assert body["items"][0]["data"]["changes"] == {"storage_location": [None, "Regal 3"]}
     assert body["items"][1]["label"] == "Angelegt"
@@ -587,7 +595,7 @@ def test_web_history_hides_recipient_data_from_a_writer_without_loan_permission(
     """Without noten.ausleihen the page shows no recipient, contact, condition or note."""
     log_in(client, writer, settings)
 
-    response = client.get(f"{WEB}/{lent_and_returned.id}/history")
+    response = client.get(f"{WEB}/{lent_and_returned.id}/history", headers=HTMX)
 
     assert response.status_code == 200
     for hidden in (SECRET_NAME, SECRET_CONTACT, SECRET_NOTE, SECRET_CONDITION):
@@ -601,7 +609,7 @@ def test_web_history_shows_recipient_data_to_the_editor(
     """The Notenwart (with noten.ausleihen) sees recipient name and note in the history."""
     log_in(client, editor, settings)
 
-    response = client.get(f"{WEB}/{lent_and_returned.id}/history")
+    response = client.get(f"{WEB}/{lent_and_returned.id}/history", headers=HTMX)
 
     assert response.status_code == 200
     assert SECRET_NAME in response.text

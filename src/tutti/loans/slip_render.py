@@ -35,6 +35,7 @@ from tutti.labels.render import (
     draw_qr,
     fit_text,
     keep_balanced,
+    measuring_font,
     wrap_all,
     wrap_text,
 )
@@ -259,6 +260,33 @@ class Writer:
         :param color: RGB from 0 to 1.
         """
         self.page.draw_line((MARGIN, self.y), (PAGE_WIDTH - MARGIN, self.y), color=color, width=0.6)
+
+
+def write_right(
+    writer: Writer, edge: float, text: str, weight: str, width: float, size: float = SIZES["terms"]
+) -> None:
+    """Writes a text that ends at an edge.
+
+    :param writer: Position on the page.
+    :param edge: Right edge in points.
+    :param text: The text.
+    :param weight: ``regular`` or ``bold``.
+    :param width: Available width.
+    :param size: Font size.
+    """
+    length = measuring_font(weight).text_length(text, fontsize=size)
+    writer.text(max(edge - length, edge - width), text, weight, size, width + 1)
+
+
+def draw_rule(writer: Writer, left: float = MARGIN, width: float = CONTENT_WIDTH) -> None:
+    """Draws a thin line a little below the current baseline.
+
+    :param writer: Position on the page.
+    :param left: Left edge.
+    :param width: Length.
+    """
+    y = writer.y + 3
+    writer.page.draw_line((left, y), (left + width, y), color=RULE, width=0.5)
 
 
 def render_slip(slip: Slip) -> bytes:

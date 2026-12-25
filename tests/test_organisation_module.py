@@ -24,6 +24,7 @@ MODULE_PERMISSIONS = {
     "organisation.helfer",
     "organisation.schichten",
     "organisation.feedback",
+    "organisation.kasse",
 }
 MEMBER_PERMISSIONS = {"organisation.lesen", "organisation.eigene"}
 
@@ -112,13 +113,19 @@ def test_outsider_gets_404_even_with_the_module_on(
 def test_standard_roles_hold_the_organisation_permissions_after_sync(
     db_session: Session, group: Group
 ) -> None:
-    """After the sync Organisation holds all four rights, Mitglied reading and own tasks."""
+    """After the sync Organisation holds all its rights and the budgets, Mitglied what it reads.
+
+    The budgets of the bookkeeping (#691) are the only right of another module: whoever runs a
+    project sees what it cost.
+    """
     sync_standard_roles(db_session)
     db_session.expire_all()
 
     organisation = standard_role(db_session, group.id, "organisation")
     assert organisation.name == "Organisation"
-    assert organisation.permission_keys - rights_of_every_role() == MODULE_PERMISSIONS
+    assert organisation.permission_keys - rights_of_every_role() == MODULE_PERMISSIONS | {
+        "buchhaltung.budget"
+    }
     assert (
         standard_role(db_session, group.id, Role.MEMBER).permission_keys & MODULE_PERMISSIONS
         == MEMBER_PERMISSIONS

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import make_group
+from tests.markup import refused_fields
 from tests.test_ausschuss_assembly import (
     DAY,
     _assembly_meeting,
@@ -179,6 +180,17 @@ def test_the_publication_day_is_set_by_htmx_and_the_warning_goes(
         headers=HTMX,
     )
     assert 'data-warning="notice_late"' in late.text
+
+    # Only the timeline is swapped, with the day marked and its message on top of the part (#1264)
+    after = writer.post(
+        f"{BASE}/meetings/{meeting.id}/assembly/publish",
+        data={"published_on": "2099-01-01"},
+        headers=HTMX,
+    )
+    assert "<html" not in after.text
+    assert list(refused_fields(after.text)) == ["published_on"]
+    assert 'data-nw-refusal="published_on-error"' in after.text
+    assert 'value="2099-01-01"' in after.text
 
     writer.post(f"{BASE}/meetings/{meeting.id}/assembly/publish", data={"published_on": ""})
     db_session.expire_all()

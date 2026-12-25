@@ -5,7 +5,7 @@ The two-column print layout depends on measured row heights, which only a browse
 tests build a static page in the markup of ``setlists/print.html`` (invented pieces of the
 Stadtkapelle Beispielstadt), load the real script and stylesheet and look at the tables.
 They need Playwright (dependency group ``screenshots``) and a Chromium and are skipped where
-either is missing, as in the CI job. Run them with
+either is missing, except in CI (job ``browser``). Run them with
 ``uv run --group screenshots pytest tests/test_setlist_print_columns_browser.py``.
 
 #895 (Safari printed a blank sheet): the layout is computed once per print and held, resize and

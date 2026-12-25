@@ -11,13 +11,16 @@ club 404.
 """
 
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refusal
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
 from tutti.db import DbSession
+from tutti.input_limits import MAX_COUNTER
 from tutti.models import FieldKind, FieldVisibility, RegisterField
 from tutti.modules.mitglieder import fields as service
 from tutti.modules.mitglieder.access import (
@@ -34,10 +37,16 @@ values_router = APIRouter(
 )
 
 # What a client may send as the value of a field; ``null`` or blank text removes the value
-RawValue = str | int | float | bool | None
+RawValue = (
+    Annotated[str, Shown(max_length=service.MAX_VALUE)]
+    | Annotated[int, Shown(minimum=-MAX_COUNTER, maximum=MAX_COUNTER)]
+    | Annotated[float, Shown(minimum=-MAX_COUNTER, maximum=MAX_COUNTER)]
+    | bool
+    | None
+)
 
 
-class FieldOut(BaseModel):
+class FieldOut(ResponseModel):
     """A custom field of the card index."""
 
     id: uuid.UUID
@@ -52,12 +61,16 @@ class FieldOut(BaseModel):
     usage: int = Field(description="Number of people with a value in this field")
 
 
-class FieldIn(BaseModel):
+# An option of a choice field, checked by the service
+Choice = Annotated[str, Shown(max_length=service.MAX_NAME)]
+
+
+class FieldIn(RequestModel):
     """A new field at the end of the list."""
 
     name: str = Field(max_length=service.MAX_NAME)
     kind: FieldKind
-    choices: list[str] = Field(
+    choices: list[Choice] = Field(
         default_factory=list,
         max_length=service.MAX_CHOICES,
         description="Options, required for `choice` and ignored for every other kind",
@@ -65,21 +78,21 @@ class FieldIn(BaseModel):
     visibility: FieldVisibility = FieldVisibility.READ
 
 
-class FieldPatch(BaseModel):
+class FieldPatch(RequestModel):
     """Changes of a field; fields left out stay. The kind cannot change (422)."""
 
-    name: str | None = Field(None, max_length=service.MAX_NAME)
-    kind: FieldKind | None = Field(None, description="Only the stored kind is accepted")
-    choices: list[str] | None = Field(
+    name: Omittable[str] = Field(None, max_length=service.MAX_NAME)
+    kind: Omittable[FieldKind] = Field(None, description="Only the stored kind is accepted")
+    choices: Omittable[list[Choice]] = Field(
         None,
         max_length=service.MAX_CHOICES,
         description="New list of options of a `choice` field; an option that values still use "
         "cannot be removed (409)",
     )
-    visibility: FieldVisibility | None = None
+    visibility: Omittable[FieldVisibility] = None
 
 
-class FieldOrder(BaseModel):
+class FieldOrder(RequestModel):
     """The new order of the fields."""
 
     ids: list[uuid.UUID] = Field(
@@ -88,7 +101,7 @@ class FieldOrder(BaseModel):
     )
 
 
-class FieldValueOut(BaseModel):
+class FieldValueOut(ResponseModel):
     """The value of one custom field for one person."""
 
     field_id: uuid.UUID
@@ -102,7 +115,7 @@ class FieldValueOut(BaseModel):
     )
 
 
-class FieldValuesIn(BaseModel):
+class FieldValuesIn(RequestModel):
     """New values of fields of one person."""
 
     values: dict[uuid.UUID, RawValue] = Field(
@@ -118,7 +131,7 @@ def refuse(error: service.RegisterFieldError | RegisterPersonError) -> HTTPExcep
     :param error: The error of a service.
     :return: The exception to raise; a 404 carries no text.
     """
-    return HTTPException(error.status, str(error) or None)
+    return refusal(error.status, error)
 
 
 def field_out(field: RegisterField, usage: int) -> FieldOut:
@@ -210,7 +223,7 @@ def post_field(ctx: ApiRegisterSetupAccess, db: DbSession, body: FieldIn) -> Fie
 
 
 @router.put("/order", response_model=list[FieldOut])
-def put_order(ctx: ApiRegisterSetupAccess, db: DbSession, body: FieldOrder) -> list[FieldOut]:
+def put_field_order(ctx: ApiRegisterSetupAccess, db: DbSession, body: FieldOrder) -> list[FieldOut]:
     """Sets the order of the fields.
 
     :param ctx: Group context with ``mitglieder.einrichten``.

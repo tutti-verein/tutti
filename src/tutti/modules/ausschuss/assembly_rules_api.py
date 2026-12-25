@@ -10,14 +10,15 @@ adds the publication day, the head counts and the timeline with its warnings.
 import uuid
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import Omittable, RequestModel, ResponseModel
 from tutti.models import CommitteeMeeting, MeetingKind
 from tutti.modules.ausschuss.assembly import AssemblyWarning, MotionRow, Timeline
 from tutti.modules.ausschuss.assembly_rules import MAX_DAYS, AssemblyRules, assembly_rules_of
 
 
-class AssemblyRulesOut(BaseModel):
+class AssemblyRulesOut(ResponseModel):
     """The kind of a meeting and the rules of a general meeting."""
 
     kind: MeetingKind = Field(description="`committee` or `general_assembly`")
@@ -31,20 +32,24 @@ class AssemblyRulesOut(BaseModel):
     extraordinary: bool = Field(description="An extraordinary general meeting")
 
 
-class AssemblyRulesInput(BaseModel):
+class AssemblyRulesInput(RequestModel):
     """Kind and rules of a general meeting; what is left out stays as it is.
 
     `notice_days`, `notice_form` and `motion_days` may be emptied with `null`.
     """
 
-    kind: MeetingKind | None = Field(None, description="Default `committee`")
+    kind: Omittable[MeetingKind] = Field(None, description="Default `committee`")
     notice_days: int | None = Field(None, ge=0, le=MAX_DAYS)
     notice_form: str | None = Field(None, max_length=200)
     motion_days: int | None = Field(None, ge=0, le=MAX_DAYS)
-    extraordinary: bool | None = Field(None, description="Default `false`")
+    extraordinary: Omittable[bool] = Field(None, description="Default `false`")
 
 
-class AssemblyWarningOut(BaseModel):
+# Where a request that carries the rules in ``assembly`` has the fields the services refuse
+ASSEMBLY_NAMES = {name: f"assembly.{name}" for name in AssemblyRulesInput.model_fields}
+
+
+class AssemblyWarningOut(ResponseModel):
     """A hint about the preparation of a general meeting; it blocks nothing."""
 
     code: str = Field(
@@ -57,7 +62,7 @@ class AssemblyWarningOut(BaseModel):
     decision_id: uuid.UUID | None = Field(description="Decision the hint is about")
 
 
-class AssemblyMotionOut(BaseModel):
+class AssemblyMotionOut(ResponseModel):
     """A motion of a member for the meeting."""
 
     topic_id: uuid.UUID
@@ -67,7 +72,7 @@ class AssemblyMotionOut(BaseModel):
     late: bool = Field(description="Came in after the period for motions: a late one")
 
 
-class AssemblyTimelineOut(BaseModel):
+class AssemblyTimelineOut(ResponseModel):
     """The periods of a general meeting."""
 
     meeting_day: date
@@ -86,7 +91,7 @@ class AssemblyTimelineOut(BaseModel):
     warnings: list[AssemblyWarningOut]
 
 
-class MeetingAssemblyOut(BaseModel):
+class MeetingAssemblyOut(ResponseModel):
     """What a general meeting adds to a meeting."""
 
     rules: AssemblyRulesOut
@@ -116,17 +121,14 @@ def merged_assembly(base: AssemblyRules, entered: AssemblyRulesInput | None) -> 
 
     :param base: Rules to start from.
     :param entered: What the request sent, ``None`` when it sent none.
-    :return: The rules to write. A field that was sent as ``null`` is emptied if it may be
-        (periods, form of publication), a ``null`` for ``kind`` or ``extraordinary`` counts as
-        not sent.
+    :return: The rules to write. A field that was sent as ``null`` is emptied (periods, form of
+        publication).
     """
     if entered is None:
         return base
     values = dict(vars(base))
     for name in entered.model_fields_set:
         value = getattr(entered, name)
-        if value is None and name in ("kind", "extraordinary"):
-            continue
         values[name] = value
     return AssemblyRules(**values)
 

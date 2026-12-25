@@ -34,7 +34,7 @@
   {% endif %}
   {% if can_shifts %}
   <div class="nw-shift-actions">
-    <a class="btn btn-sm btn-outline-secondary" href="{{ cell_url }}/assign" hx-get="{{ cell_url }}/assign" hx-target="#shift-assign-body" hx-swap="innerHTML" data-bs-toggle="modal" data-bs-target="#shift-assign-modal"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Einteilen") }}</a>
+    <a class="btn btn-sm btn-outline-secondary" data-nw-own-error href="{{ cell_url }}/assign" hx-get="{{ cell_url }}/assign" hx-target="#shift-assign-body" hx-swap="innerHTML" data-bs-toggle="modal" data-bs-target="#shift-assign-modal"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Einteilen") }}</a>
   </div>
   {% endif %}
 </div>

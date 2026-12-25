@@ -1,0 +1,83 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The entries of the period of an audit by number (#704; audit_entries_page in audit_routes.py), missing numbers between
+   them, a table from desktop width and a list below. Receives ``audit``, ``label``, ``path``, ``result``
+   (audit_view.AuditPage), ``show`` (the filter), ``shown`` (names of the filters), ``states``, ``numbers_text``, ``query``,
+   ``base`` and ``labels``. #}
+{% extends "group_base.html" %}
+{% from "buchhaltung/_entry_macros.html" import signed, title, ledgers, badges, pager with context %}
+{% from "buchhaltung/_audit_macros.html" import mark_badges with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% macro gap(row) %}<i class="bi bi-exclamation-triangle-fill text-danger" aria-hidden="true"></i> {{ ngettext("Nummer fehlt:", "Nummern fehlen:", row.missing_before|length) }} {{ numbers_text(audit.fiscal_year.name, row.missing_before) }}{% endmacro %}
+{% block content %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ base }}/audit">{{ _("Kassenprüfung") }}</a></li><li class="breadcrumb-item"><a href="{{ path }}">{{ label }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ _("Buchungen") }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchungen im Prüfzeitraum") }}</h1>
+    <p>{{ audit.starts_on|date_de }} – {{ audit.ends_on|date_de }}, {{ _("nach Belegnummer") }}</p>
+  </div>
+</div>
+<form class="nw-filters mb-3" method="get" action="{{ path }}/entries" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-5 col-lg-4">
+      <label class="form-label" for="audit-show">{{ _("Anzeigen") }}</label>
+      <select class="form-select" id="audit-show" name="show">
+        {% for value, text in shown.items() %}<option value="{{ value.value }}"{% if value == show %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="nw-list-filter-buttons">
+    <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+      <i class="bi bi-funnel" aria-hidden="true"></i>
+      <span data-list-filter-clean>{{ _("Anzeigen") }}</span>
+      <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+    </button>
+  </div>
+</form>
+<p class="nw-muted">{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", result.total) }}</p>
+{% if result.rows %}
+<div class="nw-table d-none d-lg-block">
+  <table class="table mb-0">
+    <thead>
+      <tr>
+        <th scope="col">{{ _("Nummer") }}</th>
+        <th scope="col">{{ _("Datum") }}</th>
+        <th scope="col">{{ _("Buchung") }}</th>
+        <th scope="col">{{ pgettext("accounting", "Prüfung") }}</th>
+        <th scope="col" class="text-end">{{ _("Betrag") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in result.rows %}
+      {% if row.missing_before and show.value == "all" %}<tr><td colspan="5" class="fw-semibold">{{ gap(row) }}</td></tr>{% endif %}
+      <tr>
+        <td class="text-nowrap">{{ row.entry.display_number }}</td>
+        <td class="text-nowrap">{{ row.entry.booked_on|date_de }}</td>
+        <td><a href="{{ base }}/entries/{{ row.entry.id }}">{{ title(row.entry) }}</a><small class="d-block nw-muted">{{ ledgers(row.entry) }}</small><span class="nw-list-badges nw-list-badges-below">{{ badges(row.entry) }}</span></td>
+        <td><span class="nw-list-badges">{{ mark_badges(row.mark, row.stale, states) }}</span></td>
+        <td class="nw-num nw-amount text-end">{{ signed(row.entry) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-lg-none">
+  {% for row in result.rows %}
+  {% if row.missing_before and show.value == "all" %}<li class="nw-row fw-semibold"><span class="nw-grow">{{ gap(row) }}</span></li>{% endif %}
+  <li>
+    <a href="{{ base }}/entries/{{ row.entry.id }}">
+      <span class="nw-grow">
+        <strong>{{ title(row.entry) }}</strong>
+        <small>{{ row.entry.display_number }} · {{ row.entry.booked_on|date_de }}</small>
+        <small>{{ ledgers(row.entry) }}</small>
+        <span class="nw-list-badges nw-list-badges-below">{{ mark_badges(row.mark, row.stale, states) }}{{ badges(row.entry) }}</span>
+      </span>
+      <span class="nw-num nw-amount">{{ signed(row.entry) }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{{ pager(result, query) }}
+{% else %}
+<div class="nw-empty"><i class="bi bi-journal-text" aria-hidden="true"></i><strong>{{ _("Keine Buchung passt dazu.") }}</strong></div>
+{% endif %}
+{% endblock %}

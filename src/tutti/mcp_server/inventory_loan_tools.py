@@ -26,6 +26,7 @@ from pydantic import Field
 from tutti.loans.api import ExtendInput, WriteOffInput
 from tutti.loans.batch_api import LoanManyInput
 from tutti.mcp_server.inventory_common import (
+    DELETE,
     ItemArg,
     compact_item,
     done,
@@ -40,7 +41,7 @@ from tutti.modules.inventar.loans_api import IssueInput, ItemReturnInput
 
 BASE = "/inventory"
 LoanIdArg = Annotated[uuid.UUID, Field(description="UUID of the loan (see list_loans)")]
-Page = Annotated[int, Field(ge=1, le=200)]
+PerPage = Annotated[int, Field(ge=1, le=200)]
 
 
 def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
@@ -73,8 +74,8 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
         recipient: Annotated[str | None, Field(description="Part of the recipient name")] = None,
         overdue: Annotated[bool, Field(description="Only overdue loans")] = False,
         returned: Annotated[bool, Field(description="Returned loans instead of open")] = False,
-        limit: Annotated[int, Field(ge=1, le=200)] = 50,
-        offset: Annotated[int, Field(ge=0)] = 0,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: PerPage = 50,
     ) -> Any:
         """List the inventory items the group has issued (needs inventar.ausgeben), by return
         date, or the returned ones newest first. Each loan has an id for return_inventory_loan,
@@ -83,8 +84,8 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
             "recipient": recipient,
             "overdue": overdue,
             "returned": returned,
-            "limit": limit,
-            "offset": offset,
+            "page": page,
+            "per_page": per_page,
         }
         return await call(ctx, group, "GET", f"{BASE}/loans", params)
 
@@ -103,7 +104,7 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
         member may."""
         current = await find_item(call, ctx, group, item)
         if current["retired_on"]:
-            raise refuse(422, "Der Gegenstand ist ausgemustert.")
+            raise refuse(409, "Der Gegenstand ist ausgemustert.")
         if current["free_quantity"] == 0:
             raise refuse(409, "Der Gegenstand ist schon ausgegeben.")
         if data.quantity > current["free_quantity"]:
@@ -150,7 +151,7 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
         loan = await call(ctx, group, "POST", f"{BASE}/loans/{loan_id}/extend", body=body)
         return done(loan=loan)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def write_off_inventory_loan(
         ctx: Context,
         loan_id: LoanIdArg,
@@ -193,16 +194,16 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context, data: LoanManyInput, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
         """Issue several objects of one kind (score sets or inventory items, kind) to one
-        recipient, one loan each and as one handover. Objects that cannot go out are skipped and
-        named in skipped, the others go; when none can nothing is written (422). The dry run only
-        shows what would be sent."""
+        recipient, one loan each and as one handover, all or nothing. When one object cannot go
+        out nothing is written and the 422 names every such object in problems; send the others
+        again without them. The dry run only shows what would be sent."""
         body = dump(data)
         if dry_run:
             return plan(kind=data.kind, count=len(data.items), would_send=body)
         result = await call(ctx, group, "POST", "/loans/batch", body=body)
         return done(**result)
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def write_off_loan(
         ctx: Context,
         loan_id: LoanIdArg,
@@ -225,12 +226,12 @@ def register_inventory_loan_tools(server: MCPServer, call: CallApi) -> None:
         group: GroupArg = None,
         query: Annotated[str | None, Field(max_length=200, description="Part of the name")] = None,
         overdue: Annotated[bool, Field(description="Only people with an overdue loan")] = False,
-        limit: Page = 50,
-        offset: Annotated[int, Field(ge=0)] = 0,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: PerPage = 50,
     ) -> Any:
         """List everyone who has open loans of the group (members and people without account)
         with the number of open, overdue and unconfirmed loans and the earliest return date."""
-        params = {"q": query, "overdue": overdue, "limit": limit, "offset": offset}
+        params = {"q": query, "overdue": overdue, "page": page, "per_page": per_page}
         return await call(ctx, group, "GET", "/loans/people", params)
 
     @server.tool(annotations=READ)

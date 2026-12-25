@@ -22,6 +22,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
 
@@ -91,14 +92,14 @@ def refuse_spelling_taken(items: list[dict[str, Any]], text: str) -> None:
 
     :param items: The instruments of the list.
     :param text: The wanted name or synonym.
-    :raises ToolError: With status 400 in the text when the spelling exists (ignoring case).
+    :raises ToolError: With status 409 in the text when the spelling exists (ignoring case).
     """
     wanted = fold(text.strip())
     for item in items:
         spellings = [item["name"], *(s["synonym"] for s in item["synonyms"])]
         if any(fold(spelling) == wanted for spelling in spellings):
             raise ToolError(
-                f"Tutti antwortet 400: „{text.strip()}“ gibt es schon ({item['name']})."
+                f"Tutti antwortet 409: „{text.strip()}“ gibt es schon ({item['name']})."
             )
 
 
@@ -142,7 +143,7 @@ def register_instrument_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Add an instrument to the shared list (needs noten.schreiben). Refused with 403 when
         the installation has several accounts (only the app admin changes the list then), with
-        400 when the name exists or carries a tuning."""
+        409 when the name exists, 422 when it carries a tuning."""
         listing = await call(ctx, group, "GET", BASE)
         refuse_shared_list(listing)
         refuse_spelling_taken(listing["instruments"], name)
@@ -239,7 +240,7 @@ def register_instrument_tools(server: MCPServer, call: CallApi) -> None:
         refuse_shared_list(listing)
         ids = [find_instrument(listing["instruments"], item)["id"] for item in instruments]
         if len(set(ids)) != len(ids):
-            raise ToolError("Tutti antwortet 400: Ein Instrument steht mehrfach in der Liste.")
+            raise ToolError("Tutti antwortet 422: Ein Instrument steht mehrfach in der Liste.")
         if dry_run:
             return {"dry_run": True, "written": False, "would_put_first": len(ids)}
         ordered = await call(ctx, group, "PUT", f"{BASE}/order", body={"ids": ids})
@@ -260,7 +261,7 @@ def register_instrument_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Add a spelling to an instrument that counts in the account of the group (needs
-        noten.schreiben). Refused with 400 when an instrument or a synonym that counts there has
+        noten.schreiben). Refused with 409 when an instrument or a synonym that counts there has
         the spelling already."""
         listing = await call(ctx, group, "GET", BASE)
         current = find_instrument(listing["instruments"], instrument)
@@ -277,7 +278,7 @@ def register_instrument_tools(server: MCPServer, call: CallApi) -> None:
         )
         return {"dry_run": False, "written": True, "instrument": compact_instrument(changed)}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_instrument_synonym(
         ctx: Context,
         instrument: InstrumentArg,

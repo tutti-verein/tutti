@@ -123,7 +123,7 @@
   {% endif %}
 </div>
 {% endif %}
-{% if "birthdays" in blocks %}
+{% if "birthdays" in blocks and (view.birthdays or not view.closed) %}
 <div class="nw-block mt-3" data-block="birthdays">
   <h4 class="fs-6">{{ _("Geburtstage bis zur nächsten Sitzung") }}</h4>
   {% if view.birthdays %}

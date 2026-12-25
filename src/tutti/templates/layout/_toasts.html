@@ -2,9 +2,12 @@
 {# Messages after an action (see tutti.flash). The region exists on every page so screen
    readers announce what is added to it. The toasts carry "show", so they are visible without
    JavaScript too; toasts.js then lets them fade out. Errors and warnings stay until closed.
-   data-nw-refused marks the refusal of an entry, data-field names its form field: modal-retry.js reopens the modal and moves the message there (#790). -#}
+   data-nw-refused marks the refusal of an entry, data-field names its form field: modal-retry.js reopens the modal and moves the message there (#790).
+   data-error-*: texts toasts.js shows when a request of htmx fails (#1101). -#}
 {%- set flashes = take_flashes(request) -%}
-<div class="toast-container nw-toasts" role="region" aria-label="{{ _("Meldungen") }}" data-close-label="{{ _("Meldung schließen") }}">
+<div class="toast-container nw-toasts" role="region" aria-label="{{ _("Meldungen") }}" data-close-label="{{ _("Meldung schließen") }}"
+     data-error-save="{{ _("Nicht gespeichert. Bitte versuche es noch einmal.") }}" data-error-load="{{ _("Das lässt sich gerade nicht laden. Bitte versuche es noch einmal.") }}"
+     data-error-offline="{{ _("Keine Verbindung. Bitte versuche es noch einmal.") }}">
   {% for item in flashes %}
   {% set sticky = item.level in ("warning", "danger") %}
   <div class="toast show nw-toast nw-toast-{{ item.level }}" role="{{ 'alert' if sticky else 'status' }}" aria-atomic="true"{% if item.field %} data-field="{{ item.field }}"{% endif %}{% if item.refused %} data-nw-refused{% endif %}

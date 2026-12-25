@@ -183,6 +183,19 @@ def test_readers_and_own_things_do_not_open_the_statistics(
     assert stats_module_keys(ctx) == frozenset()
 
 
+def test_a_right_without_reading_does_not_open_the_figures(db_session: Session, club: Club) -> None:
+    """Who only sees the budget of projects learns nothing about the bookkeeping (#705)."""
+    from tests.test_charts import context_with
+
+    club.group.enabled_modules = [*club.group.enabled_modules, "buchhaltung"]
+    ctx = context_with(db_session, club.group, "buchhaltung.budget", "buchhaltung.freigeben")
+    assert not may_see_stats(ctx)
+    assert stats_module_keys(ctx) == frozenset()
+
+    reader = context_with(db_session, club.group, "buchhaltung.lesen", "buchhaltung.buchen")
+    assert stats_module_keys(reader) == {"buchhaltung"}
+
+
 def test_a_right_in_a_switched_off_module_does_not_count(db_session: Session, club: Club) -> None:
     """The right to write counts only in a module the group has on."""
     from tests.test_charts import context_with
@@ -203,7 +216,8 @@ def test_the_statistics_filter_keeps_each_module_to_its_writers(
     assert stats_module_keys(context_for(db_session, club, "committee")) == {
         module.key
         for module in MODULES
-        if module.key != "mitglieder"  # committee only reads there
+        # committee only reads in the member records and stays out of the bookkeeping
+        if module.key not in {"mitglieder", "buchhaltung"}
     }
 
 

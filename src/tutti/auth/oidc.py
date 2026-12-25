@@ -16,6 +16,7 @@ import httpx2
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.avatars import refresh_picture
@@ -86,6 +87,15 @@ class LoginNotAllowedError(Exception):
     """The identity is valid, but holds none of the groups in ``OIDC_REQUIRED_GROUPS``."""
 
 
+class PartialClaims(dict[str, Any]):
+    """Claims of a token that the identity provider could not be asked to complete.
+
+    A claim missing here says nothing: the provider may know an address or a name and just not
+    put it into this token. What is stored about the user therefore stays (#1043). In an ordinary
+    ``dict`` of claims a missing one means that the provider has none.
+    """
+
+
 async def read_claims(
     client: Any,
     token: dict[str, Any],
@@ -104,7 +114,8 @@ async def read_claims(
     :param token: Token response of the login, including the parsed ID token.
     :param groups_claim: Claim with the groups or roles (``OIDC_GROUPS_CLAIM``).
     :param want_picture: Whether a missing ``picture`` claim is looked up at the userinfo endpoint.
-    :return: Claims with ``sub`` and, if the IdP provides them, email, name, groups and picture.
+    :return: Claims with ``sub`` and, if the IdP provides them, email, name, groups and picture;
+        ``PartialClaims`` when the userinfo endpoint was not asked or gave no usable answer.
     :raises OAuthError: When ``sub`` is missing, userinfo names another subject, or the groups
         claim is missing and userinfo cannot be asked.
     """
@@ -119,15 +130,18 @@ async def read_claims(
 
     wanted = {"email", "picture"} if want_picture else {"email"}
     if wanted <= id_token_claims.keys():
-        return id_token_claims
+        return PartialClaims(id_token_claims)
     try:
         userinfo_claims = dict(await client.userinfo(token=token))
+    except KeyError:
+        # Authlib raises it when the IdP names no userinfo endpoint: the ID token is all it says
+        logger.info("The identity provider has no userinfo endpoint for email or picture")
+        return id_token_claims
     except Exception as error:  # email and picture are optional, nothing here may stop the login
-        # Authlib raises a KeyError when the IdP names no userinfo endpoint at all
         logger.info("Userinfo not available for email or picture: %r", error)
-        return id_token_claims
+        return PartialClaims(id_token_claims)
     if userinfo_claims.get("sub") != id_token_claims["sub"]:
-        return id_token_claims
+        return PartialClaims(id_token_claims)
     return {**userinfo_claims, **id_token_claims}
 
 
@@ -145,6 +159,16 @@ def read_groups(claims: dict[str, Any], claim: str = "groups") -> set[str]:
     if not isinstance(groups, list):
         return set()
     return {group for group in groups if isinstance(group, str)}
+
+
+def names_groups(claims: dict[str, Any], claim: str = "groups") -> bool:
+    """Tells whether claims say which groups the user is in, also that there are none.
+
+    :param claims: Claims of a token, completed from userinfo where the provider allows it.
+    :param claim: Name of the claim with groups or roles (``OIDC_GROUPS_CLAIM``).
+    :return: ``False`` when the claim is missing or malformed, so nobody knows.
+    """
+    return isinstance(claims.get(claim), (str, list))
 
 
 def read_email(claims: dict[str, Any], settings: Settings) -> tuple[str | None, str | None]:
@@ -172,17 +196,27 @@ def read_email(claims: dict[str, Any], settings: Settings) -> tuple[str | None, 
     return None, None
 
 
-def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> User:
+def apply_claims(
+    db: Session, claims: dict[str, Any], settings: Settings, *, login: bool = False
+) -> User:
     """Creates or updates the user of a set of claims and sets the admin flag from the groups.
 
     Web login and API token share this code, so both grant exactly the same rights from the same
-    claims. A user created here starts the onboarding (#534). The email address and its claim
-    come from ``read_email``. Neither the picture nor the time of the login is touched here.
+    claims. Only the web login stores that somebody is app admin; a token decides for its own
+    request. One that names groups and no admin group among them, also an empty list, ends the
+    stored right as well: the calendar feed and others read it, and whoever only uses the app never
+    logs in on the web again. One without the claim says nothing about the stored right, the
+    client of an assistant may lack the groups (#1081). A user created here starts the onboarding
+    (#534). The email address and its claim come from ``read_email``. Neither the picture nor the
+    time of the login is touched here.
+    ``PartialClaims`` leave the stored address and name alone where they carry none (#1043).
 
     :param db: Database session, the caller commits.
     :param claims: Claims of the identity, the subject claim of the provider is required
         (``sub``, ``oid`` for Entra).
     :param settings: Settings with the provider, the groups claim, the required and admin groups.
+    :param login: Whether this is a web login; otherwise ``True`` for the admin flag counts for
+        the returned object only.
     :return: The user, flushed so memberships can refer to them.
     :raises LoginNotAllowedError: When the subject claim is missing or starts with
         ``SERVICE_SUBJECT_PREFIX`` (service users of the MCP server), or ``OIDC_REQUIRED_GROUPS``
@@ -206,18 +240,73 @@ def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> Use
     if settings.oidc_required_groups and oidc_groups.isdisjoint(allowed):
         raise LoginNotAllowedError
 
+    display_name = claims.get("name") or claims.get("preferred_username") or email or subject
     user = db.scalar(select(User).where(User.oidc_subject == subject))
     if user is None:
-        # A first login leads to the profile (#534); users from before start as "done"
-        user = User(oidc_subject=subject, onboarding=OnboardingState.WELCOME)
-        db.add(user)
+        user = _create_user(db, subject, display_name)
 
-    user.email = email
-    user.email_claim = email_claim
-    user.display_name = claims.get("name") or claims.get("preferred_username") or email or subject
-    user.is_admin = not oidc_groups.isdisjoint(settings.oidc_admin_groups)
+    partial = isinstance(claims, PartialClaims)
+    # A stored name that only stood in for a missing one (id, address) is not worth keeping
+    keeps_name = user.display_name not in (subject, user.email)
+    # An address from the user name does not replace the real one either
+    keeps_email = email is None or user.email_claim == "email"
+    if not (partial and "email" not in claims and keeps_email):
+        user.email = email
+        user.email_claim = email_claim
+    if not (partial and "name" not in claims and keeps_name):
+        user.display_name = display_name
+    is_admin = not oidc_groups.isdisjoint(settings.oidc_admin_groups)
+    if login:
+        user.is_admin = is_admin
+    else:
+        if not is_admin and names_groups(claims, settings.oidc_groups_claim):
+            user.is_admin = False
+        user.decide_admin(is_admin)
     db.flush()
     return user
+
+
+def _create_user(db: Session, subject: str, display_name: str) -> User:
+    """Stores a new user, or finds the one a parallel request stored first (#1043).
+
+    An app sends several requests at once right after the first login, each of them meets an
+    unknown subject.
+
+    :param db: Database session.
+    :param subject: Subject of the identity.
+    :param display_name: Name to start with.
+    :return: The user, flushed.
+    """
+    # Write what is pending first, so only the new user runs inside the savepoint
+    db.flush()
+    # A first login leads to the profile (#534); users from before start as "done"
+    user = User(oidc_subject=subject, display_name=display_name, onboarding=OnboardingState.WELCOME)
+    try:
+        with db.begin_nested():
+            db.add(user)
+            db.flush()
+    except IntegrityError:
+        # The subject is the only unique value of the row
+        return db.scalars(select(User).where(User.oidc_subject == subject)).one()
+    return user
+
+
+def _picture_unknown(user: User, claims: dict[str, Any], settings: Settings) -> bool:
+    """Tells whether a missing picture claim says nothing about the stored picture (#1043).
+
+    :param user: User who logs in.
+    :param claims: Claims of the login.
+    :param settings: Settings with the picture source.
+    :return: ``True`` when the provider could not be asked and a picture is there to be kept.
+    """
+    return (
+        isinstance(claims, PartialClaims)
+        and "picture" not in claims
+        and settings.oidc_fetch_picture
+        # The Graph photo is fetched on its own, whatever the claims say
+        and not settings.graph_photo_enabled
+        and user.picture_type is not None
+    )
 
 
 def sign_in(
@@ -229,7 +318,8 @@ def sign_in(
 ) -> User:
     """Creates or updates the user of a login, with admin flag and picture.
 
-    :param db: Database session, committed at the end.
+    :param db: Database session, committed before the picture is fetched, before the modules run
+        and at the end.
     :param claims: Claims of the login, ``sub`` is required.
     :param settings: Settings with the OIDC admin groups and the picture setting.
     :param http_client: HTTP client for the profile picture, tests pass one with a fake transport.
@@ -237,9 +327,14 @@ def sign_in(
         Graph (``OIDC_GRAPH_PHOTO``), neither stored nor logged.
     :return: The logged-in user.
     """
-    user = apply_claims(db, claims, settings)
+    user = apply_claims(db, claims, settings, login=True)
     user.last_login_at = utc_now()
-    refresh_picture(user, claims.get("picture"), settings, http_client, access_token)
+    # A new name holds the groups of the user; nobody waits for them while a provider takes its
+    # time (#1227), and the hooks need others and take all by id (#1213)
+    db.commit()
+    if not _picture_unknown(user, claims, settings):
+        refresh_picture(user, claims.get("picture"), settings, http_client, access_token)
+    db.commit()
     # Modules bring their memberships up to date (#713); imported here, the registry imports auth
     from tutti.modules import run_login_hooks
 

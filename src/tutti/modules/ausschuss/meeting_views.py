@@ -30,7 +30,7 @@ from tutti.modules.ausschuss.access import CONFIDENTIAL, RELEASE, TEMPLATES, WRI
 from tutti.modules.ausschuss.agenda import carry_over_candidates, previous_meeting
 from tutti.modules.ausschuss.appointment_views import BlockView, block_view
 from tutti.modules.ausschuss.common import LOCKED_STATUSES, person_label
-from tutti.modules.ausschuss.meetings import OWN_ATTENDANCE, may_answer
+from tutti.modules.ausschuss.meetings import OWN_ATTENDANCE, keeps_minutes, may_answer
 from tutti.modules.ausschuss.responsibles import effective_responsibles_of
 from tutti.modules.ausschuss.rubrics import rubrics_of
 from tutti.modules.ausschuss.templates import default_template, templates_of
@@ -163,7 +163,8 @@ class MeetingPage:
     :param candidates: Open items of the meeting before that can be taken over.
     :param previous: The meeting before, ``None`` for the first one.
     :param rubrics: Rubrics a section can be added from (not archived, not yet in the meeting).
-    :param can_release: Whether the reader may delete the meeting.
+    :param can_release: Whether the reader may delete the meeting and nothing keeps it
+        (``meetings.keeps_minutes``).
     :param can_templates: Whether the reader may save the meeting as a template.
     :param item_total: Number of items the reader sees.
     :param candidate_sections: Names of the sections the candidates come from by item id.
@@ -273,7 +274,9 @@ def meeting_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> M
         and may_answer(db, meeting, ctx.membership),
         editable=editable,
         previous=previous_meeting(db, meeting),
-        can_release=ctx.can(RELEASE) and meeting.status not in LOCKED_STATUSES,
+        can_release=ctx.can(RELEASE)
+        and meeting.status not in LOCKED_STATUSES
+        and not keeps_minutes(db, meeting),
         can_templates=ctx.can(TEMPLATES),
         item_total=len(items),
         topic_ids=topic_ids,

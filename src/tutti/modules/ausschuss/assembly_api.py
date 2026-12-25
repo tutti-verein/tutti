@@ -13,15 +13,17 @@ Tutti itself. Members who only read the regulations see the general meeting thro
 
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
+from tutti.api.models import Omittable, RequestModel, ResponseModel, Shown
+from tutti.date_limits import HistoricDay
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.models import CommitteeElection, CommitteeMeeting
+from tutti.models import BylawStatus, CommitteeElection, CommitteeMeeting
 from tutti.modules.ausschuss import assembly
 from tutti.modules.ausschuss.access import (
     CONFIDENTIAL,
@@ -30,11 +32,12 @@ from tutti.modules.ausschuss.access import (
     refuse_assistant,
 )
 from tutti.modules.ausschuss.api import not_found, refused, unprocessable
+from tutti.modules.ausschuss.assembly import MAX_CANDIDATES
 from tutti.modules.ausschuss.assembly_rules_api import (
     MeetingAssemblyOut,
     meeting_assembly_out,
 )
-from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError, Person
+from tutti.modules.ausschuss.common import MAX_HEADS, MAX_NAME, CommitteeError, Person
 from tutti.modules.ausschuss.loading import decision_in_group, election_in_group, meeting_in_group
 from tutti.modules.ausschuss.meetings_api import MeetingByPath
 from tutti.modules.ausschuss.setup_api import CommitteeTemplateOut, template_out
@@ -42,7 +45,7 @@ from tutti.modules.ausschuss.setup_api import CommitteeTemplateOut, template_out
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-class ElectionCandidateOut(BaseModel):
+class ElectionCandidateOut(ResponseModel):
     """A candidate of an election."""
 
     id: uuid.UUID
@@ -53,7 +56,7 @@ class ElectionCandidateOut(BaseModel):
     elected: bool = Field(description="The elected person; at most one per election")
 
 
-class ElectionOut(BaseModel):
+class ElectionOut(ResponseModel):
     """The result of one election of a general meeting."""
 
     id: uuid.UUID
@@ -72,16 +75,23 @@ class ElectionOut(BaseModel):
     candidates: list[ElectionCandidateOut]
 
 
-class ElectionCandidateInput(BaseModel):
+# People or votes counted; the service checks the bound (#1233)
+HeadCount = Annotated[int, Shown(maximum=MAX_HEADS)]
+
+
+class ElectionCandidateInput(RequestModel):
     """A candidate of an election: a member or a name."""
 
     membership_id: uuid.UUID | None = None
     name: str | None = Field(None, max_length=MAX_NAME)
-    votes: int | None = Field(None, ge=0)
+    votes: HeadCount | None = Field(None, ge=0)
     elected: bool = False
 
 
-class ElectionInput(BaseModel):
+Candidates = Annotated[list[ElectionCandidateInput], Shown(max_items=MAX_CANDIDATES)]
+
+
+class ElectionInput(RequestModel):
     """The result of an election to note."""
 
     office_id: uuid.UUID | None = Field(None, description="Office of the group, if there is one")
@@ -90,27 +100,29 @@ class ElectionInput(BaseModel):
     )
     seat_id: uuid.UUID | None = Field(None, description="Seat of the predecessor")
     by_election: bool = False
-    term_starts_on: date | None = None
+    term_starts_on: HistoricDay | None = None
     accepted: bool | None = None
-    candidates: list[ElectionCandidateInput] = Field(default_factory=list)
+    candidates: Candidates = Field(default_factory=list)
 
 
-class ElectionPatch(BaseModel):
+class ElectionPatch(RequestModel):
     """Changes to an election; only the fields sent change, `candidates` replaces the list."""
 
     office_id: uuid.UUID | None = None
-    office_name: str | None = Field(None, max_length=MAX_NAME)
+    office_name: Omittable[str] = Field(None, max_length=MAX_NAME)
     seat_id: uuid.UUID | None = None
-    by_election: bool | None = None
-    term_starts_on: date | None = None
+    by_election: Omittable[bool] = None
+    term_starts_on: HistoricDay | None = None
     accepted: bool | None = None
-    candidates: list[ElectionCandidateInput] | None = None
+    candidates: Omittable[Candidates] = None
 
 
-class ElectionPointOut(BaseModel):
+class ElectionPointOut(ResponseModel):
     """A seat or place the general meeting has to elect on the day of the meeting."""
 
-    kind: str = Field(description="`seat` (a term that ends) or `vacancy` (a place missing)")
+    kind: Literal["seat", "vacancy"] = Field(
+        description="`seat` (a term that ends) or `vacancy` (a place missing)"
+    )
     office_id: uuid.UUID | None
     office_name: str
     seat_id: uuid.UUID | None
@@ -118,7 +130,7 @@ class ElectionPointOut(BaseModel):
     missing: int | None = Field(description="Places missing, for a `vacancy`")
 
 
-class AssemblyOut(BaseModel):
+class AssemblyOut(ResponseModel):
     """The preparation of a general meeting."""
 
     assembly: MeetingAssemblyOut
@@ -128,18 +140,18 @@ class AssemblyOut(BaseModel):
     elections: list[ElectionOut]
 
 
-class AssemblyTemplateOut(BaseModel):
+class AssemblyTemplateOut(ResponseModel):
     """The template of the general meeting."""
 
     created: bool = Field(description="`false` when the group had one already")
     template: CommitteeTemplateOut
 
 
-class BylawAdoptedOut(BaseModel):
+class BylawAdoptedOut(ResponseModel):
     """The version adopted by a decision."""
 
     version_id: uuid.UUID
-    status: str
+    status: BylawStatus
     adopted_on: date | None
 
 
@@ -307,7 +319,7 @@ def general_assembly_default_api(
 
 
 @router.get("/meetings/{meeting_id}/assembly")
-def get_assembly_api(
+def get_meeting_assembly_api(
     ctx: ApiCommitteeWriteAccess, db: DbSession, meeting: MeetingByPath
 ) -> AssemblyOut:
     """Reads the preparation of a general meeting: periods, warnings, elections to hold.
@@ -512,7 +524,7 @@ def adopt_bylaw_api(
 
     The decision needs the kind `bylaw_change`, a draft, the result `accepted` and at least a
     two-thirds majority; the version is adopted on the day of the meeting. Putting it in force
-    stays a separate step (`POST /bylaws/versions/{id}/put-in-force`).
+    stays a separate step (`POST …/bylaws/{bylaw_id}/versions/{version_id}/status`).
 
     :param decision_id: Id of the decision.
     :param ctx: Group context with ``ausschuss.vorlagen``.

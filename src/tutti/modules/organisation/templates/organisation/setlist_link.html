@@ -2,6 +2,7 @@
 {# Page to link a setlist of the score archive to a project (#453): the coming setlists first, a search by name, one
    button per setlist. Reached only while the score archive is on and readable. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import refusals %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {{ back_link(back, project.name) }}
@@ -11,7 +12,7 @@
     <p>{{ project.name }}</p>
   </div>
 </div>
-{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+{{ refusals({"form": error}) }}
 
 <form method="get" class="nw-card nw-inline mb-3" role="search">
   <div class="nw-grow">
@@ -27,7 +28,7 @@
   <li class="nw-row">
     <i class="bi bi-list-ol nw-milestone-icon" aria-hidden="true"></i>
     <span class="nw-grow"><strong>{{ target.label }}</strong>{% if target.detail %}<small class="d-block nw-muted">{{ target.detail }}</small>{% endif %}</span>
-    <form method="post" action="{{ action }}">
+    <form method="post" action="{{ action }}" data-nw-no-retry>
       {% include "_csrf.html" %}
       <input type="hidden" name="object_id" value="{{ object_id }}">
       <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Verknüpfen") }}</button>

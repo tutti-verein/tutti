@@ -83,7 +83,9 @@ class ImportJob(Base):
     suggested_arranger: Mapped[str | None]
     suggestion_confidence: Mapped[float | None]
     # Piece of the catalog that probably is this one, so the editor reuses it
-    suggested_piece_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pieces.id"))
+    suggested_piece_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pieces.id", ondelete="SET NULL")
+    )
     # Score set chosen at the upload (for example from its detail page); the review preselects it.
     # It is checked against the group when set and again when confirming
     target_score_set_id: Mapped[uuid.UUID | None] = mapped_column(

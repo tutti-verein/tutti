@@ -19,6 +19,7 @@ from tutti.auth.oidc import apply_claims
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
+from tutti.loadtest.accounting import OPEN_CLAIMS
 from tutti.loadtest.identities import group_slug, identity
 from tutti.loadtest.seed import (
     CHECK_KINDS,
@@ -34,6 +35,11 @@ from tutti.loadtest.seed import (
     seed,
 )
 from tutti.models import (
+    AccountingDocument,
+    AccountingDonationReceipt,
+    AccountingEntry,
+    AccountingEntryLine,
+    AccountingExpenseClaim,
     CommitteeDocument,
     Group,
     InventoryItem,
@@ -56,6 +62,9 @@ from tutti.models import (
     SetlistTemplate,
     User,
 )
+from tutti.modules.buchhaltung import bank_matching
+from tutti.modules.buchhaltung.audit import check_books
+from tutti.modules.buchhaltung.setup import settings_of
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, categories
 from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.forscore_sync.service import Selection, analyze
@@ -200,11 +209,36 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         )
     )
     assert photos
+    # ... and the receipts of the books (#692)
+    accounting = db_session.scalars(
+        select(AccountingDocument.size).where(
+            AccountingDocument.account_id == group.account_id,
+            # The receipt of a claim is stored only once, at the claim
+            AccountingDocument.source_storage_key.is_(None),
+        )
+    ).all()
+    assert len(accounting) == SMALL.bookings / 8
+    # ... and those of the expense claims (#699), paid back and waiting
+    claims = db_session.scalars(
+        select(AccountingExpenseClaim).where(AccountingExpenseClaim.account_id == group.account_id)
+    ).all()
+    assert {claim.status.value for claim in claims} == {"reimbursed", "submitted", "approved"}
+    assert len({claim.number for claim in claims}) == len(claims) > OPEN_CLAIMS
+    # ... and the donation receipts (#700)
+    confirmed = db_session.scalars(
+        select(AccountingDonationReceipt.size).where(
+            AccountingDonationReceipt.account_id == group.account_id
+        )
+    ).all()
+    assert confirmed
     assert current(db_session, group.account_id, QuotaMetric.STORAGE) == (
         sum(row[0].size_bytes for row in files)
         + sum(documents)
         + sum(row.size_bytes for row in meeting_documents)
         + photos
+        + sum(accounting)
+        + sum(claim.size for claim in claims)
+        + sum(confirmed)
     )
 
     assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
@@ -798,7 +832,7 @@ def test_seed_saves_templates_and_a_copy_with_its_origin(db_session: Session, se
 
 
 def test_seed_writes_a_card_index_per_group_with_running_and_ended_statuses(
-    db_session: Session,
+    db_session: Session, settings: Settings
 ) -> None:
     """Each account has ``register`` people, linked members and ended statuses (#709)."""
     from tutti.models import (
@@ -849,6 +883,25 @@ def test_seed_writes_a_card_index_per_group_with_running_and_ended_statuses(
             .select_from(RegisterAccessLink)
             .where(RegisterAccessLink.account_id == group.account_id)
         )
+        # A closed fee run with open and paid charges, and a draft that has something to show (#720)
+        from tutti.models import RegisterFeeCharge, RegisterFeeRun
+        from tutti.modules.mitglieder import fee_preview
+
+        runs = {
+            str(run.status): run
+            for run in db_session.scalars(
+                select(RegisterFeeRun).where(RegisterFeeRun.account_id == group.account_id)
+            )
+        }
+        assert runs.keys() == {"draft", "closed"}
+        assert set(
+            db_session.scalars(
+                select(RegisterFeeCharge.status).where(
+                    RegisterFeeCharge.account_id == group.account_id
+                )
+            )
+        ) == {"open", "paid", "waived"}
+        assert fee_preview.build(db_session, settings, runs["draft"]).positions
         # Consents "Geburtstag in Listen" and open notices of changed data (#715)
         from tutti.models import RegisterChangeNotice, RegisterConsent
 
@@ -966,3 +1019,44 @@ def test_seed_writes_relations_parents_and_minors_without_a_guardian(
             )
         )
         assert people_without_guardian(db_session, everyone)
+
+
+def test_seed_writes_books_whose_lines_and_numbers_add_up(
+    db_session: Session, seeded: dict
+) -> None:
+    """The bulk rows (#692) keep the rules of the services: sums, numbers without gaps, drafts."""
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    entries = db_session.scalars(
+        select(AccountingEntry).where(AccountingEntry.account_id == group.account_id)
+    ).all()
+    sums = dict(
+        db_session.execute(
+            select(AccountingEntryLine.entry_id, func.sum(AccountingEntryLine.amount)).group_by(
+                AccountingEntryLine.entry_id
+            )
+        ).all()
+    )
+
+    assert len(entries) == SMALL.bookings
+    assert all(sums[entry.id] == entry.amount for entry in entries)
+    assert sum(entry.number is None for entry in entries) == 5
+    numbers: dict[str, list[int]] = {}
+    for entry in entries:
+        if entry.number is not None:
+            numbers.setdefault(entry.fiscal_year.name, []).append(entry.number)
+    assert all(sorted(found) == list(range(1, len(found) + 1)) for found in numbers.values())
+    # Everything but the last months is locked, and the checksums hold (#695)
+    locked_until = settings_of(db_session, group.account_id).locked_until
+    assert locked_until is not None
+    assert all((entry.booked_on <= locked_until) == bool(entry.locked_at) for entry in entries)
+    assert check_books(db_session, group.account_id) is None
+    # Transactions of the bank (#696): assigned ones have an entry, some wait with a suggestion
+    account_id = group.account_id
+    done = bank_matching.list_transactions(
+        db_session, account_id, bank_matching.TransactionFilter(is_open=False)
+    )
+    waiting = bank_matching.list_transactions(
+        db_session, account_id, bank_matching.TransactionFilter(is_open=True)
+    )
+    assert done.total and all(row.entries for row in done.rows)
+    assert bank_matching.suggest(db_session, account_id, waiting.rows)

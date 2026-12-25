@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Proposals of the module Buchhaltung from purchases, repairs (#697) and cash registers (#698)
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Vorschlag abgelehnt."
+msgstr "Suggestion rejected."
+
+msgid "Der Vorschlag ist wieder offen."
+msgstr "The suggestion is open again."
+
+msgid "Erledigt, die Buchung bleibt wie sie ist."
+msgstr "Done, the booking stays as it is."
+
+msgid "Mit der Buchung verknüpft."
+msgstr "Linked to the booking."
+
+msgid "Nichts Neues gefunden."
+msgstr "Nothing new found."
+
+msgid "Der Vorschlag hat sich inzwischen geändert. Bitte sieh ihn dir noch einmal an."
+msgstr "The suggestion has changed in the meantime. Please look at it again."
+
+msgid "Bitte gib an, warum du ablehnst."
+msgstr "Please say why you reject it."
+
+msgid "Diese Buchung passt nicht: Das Geld geht in die andere Richtung."
+msgstr "This booking does not fit: the money goes the other way."
+
+msgid "Das Ende liegt vor dem Anfang."
+msgstr "The end is before the start."
+
+msgid "Über 800 € netto kann das eine Anschaffung sein, die über mehrere Jahre abgeschrieben wird. Wähle dann ein Anlagekonto und frag im Zweifel euer Steuerbüro."
+msgstr "Above €800 net this may be an asset that is written off over several years. Then choose an asset account and ask your tax adviser when in doubt."
+
+msgid "Warum wird das nicht gebucht?"
+msgstr "Why is this not booked?"
+
+msgid "Privat bezahlt"
+msgstr "Paid privately"
+
+msgid "War schon vor der Umstellung gebucht"
+msgstr "Was already booked before the switch"
+
+msgid "Doppelt erfasst"
+msgstr "Entered twice"
+
+msgid "Den Grund sehen nur Personen, die die Buchhaltung lesen dürfen. Du kannst den Vorschlag später wieder öffnen."
+msgstr "Only people who may read the accounting see the reason. You can open the suggestion again later."
+
+msgid "Trage unter „Bezahlt am“ den Tag ein, an dem das Geld wirklich geflossen ist."
+msgstr "Under “Paid on”, enter the day the money really moved."
+
+msgid "Damit buchen"
+msgstr "Book with it"
+
+msgid "Schon gebucht?"
+msgstr "Booked already?"
+
+msgid "Zum Beispiel, wenn eine Rechnung mehrere Käufe enthält. Wähle die Buchung, der Beleg kommt dazu, solange sie sich noch ändern lässt."
+msgstr "For example when one invoice covers several purchases. Choose the booking; the receipt is added as long as it can still be changed."
+
+msgid "Mit Buchung verknüpfen"
+msgstr "Link to booking"
+
+msgid "Vorschlag ablehnen"
+msgstr "Reject suggestion"
+
+msgid "Reparatur öffnen"
+msgstr "Open repair"
+
+msgid "Kauf öffnen"
+msgstr "Open purchase"
+
+msgid "Ablehnen"
+msgstr "Reject"
+
+msgid "Die Buchung dazu wurde storniert:"
+msgstr "Its booking was reversed:"
+
+msgid "Abgelehnt, weil"
+msgstr "Rejected because"
+
+msgid "Entschieden"
+msgstr "Decided"
+
+msgid "Nach dem Buchen geändert"
+msgstr "Changed after booking"
+
+msgid "Nach dem Buchen gelöscht"
+msgstr "Deleted after booking"
+
+msgid "Die Buchung ist geblieben, wie sie war. Stimmt sie nicht mehr, ändere oder storniere sie. Passt sie, bestätige das hier."
+msgstr "The booking has stayed as it was. If it is no longer right, change or reverse it. If it fits, confirm that here."
+
+msgid "Den Eintrag im anderen Modul gibt es nicht mehr. Buchung und Beleg sind geblieben. Prüfe, ob das so richtig ist."
+msgstr "The record in the other module no longer exists. Booking and receipt have stayed. Check whether that is right."
+
+msgid "Angabe"
+msgstr "Detail"
+
+msgid "Jetzt"
+msgstr "Now"
+
+msgid "Käufe nachholen"
+msgstr "Catch up on purchases"
+
+msgid "Hat sich nach dem Buchen geändert."
+msgstr "Has changed after booking."
+
+msgid "Wurde nach dem Buchen gelöscht."
+msgstr "Was deleted after booking."
+
+msgid "Grund: %(reason)s"
+msgstr "Reason: %(reason)s"
+
+msgid "%(name)s buchen"
+msgstr "Book %(name)s"
+
+msgid "%(name)s ablehnen"
+msgstr "Reject %(name)s"
+
+msgid "Änderung an %(name)s ansehen"
+msgstr "View change to %(name)s"
+
+msgid "Nichts offen."
+msgstr "Nothing open."
+
+msgid "Noch nichts übernommen."
+msgstr "Nothing booked yet."
+
+msgid "Nichts abgelehnt."
+msgstr "Nothing rejected."
+
+msgid "Was du ablehnst, steht hier mit seinem Grund."
+msgstr "What you reject is listed here with its reason."
+
+msgid "Nachholen"
+msgstr "Catch up"
+
+msgid "Käufe in einem abgeschlossenen oder noch nicht angelegten Geschäftsjahr werden übersprungen."
+msgstr "Purchases in a closed fiscal year or one that does not exist yet are skipped."
+
+msgid "Kauf von Inventar"
+msgstr "Purchase of inventory"
+
+msgid "noch nicht gebucht"
+msgstr "not booked yet"
+
+msgid "wird nicht gebucht"
+msgstr "will not be booked"
+
+msgid "Ohne Datum entsteht kein Vorschlag, bitte nachtragen."
+msgstr "Without a date there is no suggestion, please add it."
+
+msgid "kein Vorschlag"
+msgstr "no suggestion"
+
+msgid "gebucht am %(day)s"
+msgstr "booked on %(day)s"
+
+msgid "%(num)s Vorschlag angelegt."
+msgid_plural "%(num)s Vorschläge angelegt."
+msgstr[0] "%(num)s suggestion created."
+msgstr[1] "%(num)s suggestions created."
+
+msgid "%(num)s Kauf liegt in keinem offenen Geschäftsjahr."
+msgid_plural "%(num)s Käufe liegen in keinem offenen Geschäftsjahr."
+msgstr[0] "%(num)s purchase is in no open fiscal year."
+msgstr[1] "%(num)s purchases are in no open fiscal year."
+
+msgid "%(num)s Vorschlag"
+msgid_plural "%(num)s Vorschläge"
+msgstr[0] "%(num)s suggestion"
+msgstr[1] "%(num)s suggestions"
+
+msgid "Den neuen Beleg %(name)s zur Buchung dazulegen"
+msgstr "Add the new receipt %(name)s to the booking"
+
+msgid "Buchung öffnen"
+msgstr "Open booking"
+
+msgid "Buchung passt"
+msgstr "Booking fits"
+
+msgid "Passende Kontoumsätze"
+msgstr "Matching bank transactions"
+
+msgid "%(num)s Kauf fehlt noch, hol ihn mit demselben Zeitraum nach."
+msgid_plural "%(num)s Käufe fehlen noch, hol sie mit demselben Zeitraum nach."
+msgstr[0] "%(num)s purchase is still missing, catch up again with the same period."
+msgstr[1] "%(num)s purchases are still missing, catch up again with the same period."
+
+msgid "Bei %(num)s Kauf ging etwas schief, versuch es später noch einmal."
+msgid_plural "Bei %(num)s Käufen ging etwas schief, versuch es später noch einmal."
+msgstr[0] "Something went wrong with %(num)s purchase, try again later."
+msgstr[1] "Something went wrong with %(num)s purchases, try again later."
+
+msgid "Käufe, Reparaturen und Kassenabrechnungen anderer Module buchen."
+msgstr "Book purchases, repairs and cash reports from other modules."
+
+msgid "Der Vorschlag nennt jetzt %(amount)s, hier steht ein anderer Betrag. Prüfe, welcher stimmt."
+msgstr "The suggestion now says %(amount)s, here is a different amount. Check which one is right."
+
+msgid "Offene Vorschläge"
+msgstr "Open suggestions"
+
+msgid "Kassenabrechnung öffnen"
+msgstr "Open cash report"
+
+msgid "Ohne Text"
+msgstr "Without text"
+
+msgid "Sachkonto noch offen"
+msgstr "Ledger account still open"
+
+msgid "Im anderen Modul gibt es dafür zurzeit keinen Betrag, etwa weil eine Kasse wieder geöffnet wurde. Die Buchung ist geblieben. Warte ab, ob die Angaben noch einmal kommen, oder bestätige das hier."
+msgstr "The other module has no amount for this at the moment, for example because a cash register was reopened. The booking has stayed. Wait and see whether the details come again, or confirm it here."
+
+msgid "Sobald jemand einen Kauf mit Kosten und Kaufdatum einträgt oder eine Kasse abrechnet, steht das hier. Älteres holst du mit „Käufe nachholen“ dazu."
+msgstr "As soon as someone enters a purchase with its cost and date or settles a cash register, it appears here. Add older ones with “Catch up on purchases”."
+
+msgid "Hier steht, was schon in den Büchern ist."
+msgstr "This is what is already in the books."
+
+msgid "Sucht in allen Gruppen des Vereins nach Käufen, Reparaturen und Kassenabrechnungen in diesem Zeitraum, für die es noch keinen Vorschlag gibt. Gebucht wird dabei nichts."
+msgstr "Looks in all groups of the club for purchases, repairs and cash reports in this period that have no suggestion yet. Nothing is booked."

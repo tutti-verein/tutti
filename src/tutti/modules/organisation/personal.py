@@ -16,7 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.date_limits import any_day
 from tutti.display_text import shown
+from tutti.error_codes import coded, passed_on
 from tutti.i18n import _
 from tutti.models import PlanningProject, PlanningTask
 from tutti.modules.organisation.access import OWN, READ, WRITE
@@ -110,21 +112,26 @@ def _accept(db: Session, ctx: GroupContext, handover: TaskHandover) -> TaskRefer
     """
     project = project_in_group(db, ctx.group, handover.target_id)
     if project.status not in OPEN_STATUSES:
-        raise TaskTargetError(_("Das Projekt ist abgeschlossen, es nimmt keine Aufgabe mehr an."))
-    try:
-        task = create_task(
-            db,
-            ctx.group,
-            project,
-            TaskValues(
-                title=handover.title,
-                description=handover.description,
-                assignee=Person(membership_id=handover.membership_id, name=handover.name),
-                due_on=handover.due_on,
-            ),
+        raise coded(
+            TaskTargetError(_("Das Projekt ist abgeschlossen, es nimmt keine Aufgabe mehr an.")),
+            "closed",
         )
+    try:
+        # The day comes from the task that is handed over, nobody enters it here
+        with any_day():
+            task = create_task(
+                db,
+                ctx.group,
+                project,
+                TaskValues(
+                    title=handover.title,
+                    description=handover.description,
+                    assignee=Person(membership_id=handover.membership_id, name=handover.name),
+                    due_on=handover.due_on,
+                ),
+            )
     except PlanningError as error:
-        raise TaskTargetError(str(error)) from None
+        raise passed_on(TaskTargetError(str(error)), error) from None
     return _reference(task, project)
 
 

@@ -1,0 +1,107 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of entries and receipts share (#694). #}
+
+{# Amount of an entry with its sign: money out is negative. A transfer has a sign only on one of its money accounts (``money_id``). #}
+{% macro signed(entry, money_id=none) %}
+{%- set out = entry.direction.value == "out" or (entry.direction.value == "transfer" and money_id == entry.money_account_id) -%}
+{{ (-entry.amount if out else entry.amount)|money_grouped }}
+{%- endmacro %}
+
+{# What the entry is called in a list; a transfer names its way when it has no text #}
+{% macro title(entry) %}
+{%- if entry.text %}{{ entry.text }}{% elif entry.counterparty %}{{ entry.counterparty }}{% elif entry.transfer_money_account %}{{ entry.money_account.name }} → {{ entry.transfer_money_account.name }}{% elif entry.lines %}{{ entry.lines[0].ledger_account.name }}{% else %}{{ labels.DIRECTIONS[entry.direction] }}{% endif -%}
+{% endmacro %}
+
+{# Ledger accounts of an entry in one line #}
+{% macro ledgers(entry) %}
+{%- if entry.transfer_money_account %}{{ entry.money_account.name }} → {{ entry.transfer_money_account.name }}{% elif entry.lines %}{{ entry.lines[0].ledger_account.number }} {{ entry.lines[0].ledger_account.name }}{% if entry.lines|length > 1 %} {{ ngettext("und %(num)s weitere Zeile", "und %(num)s weitere Zeilen", entry.lines|length - 1) }}{% endif %}{% else %}{{ _("noch kein Sachkonto") }}{% endif -%}
+{% endmacro %}
+
+{# What stands out about an entry #}
+{% macro badges(entry) %}
+{% if entry.status.value == "draft" %}<span class="nw-badge nw-badge-accent">{{ _("Entwurf") }}</span>{% endif %}
+{% if entry.reversal_of_id %}<span class="nw-badge nw-badge-muted">{{ _("Storno") }}</span>{% endif %}
+{% if entry.reversed_by %}<span class="nw-badge nw-badge-warn">{{ _("storniert") }}</span>{% endif %}
+{% if entry.locked_at %}<span class="nw-badge nw-badge-muted"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("festgeschrieben") }}</span>{% endif %}
+{% if not entry.documents %}<span class="nw-badge nw-badge-warn">{{ _("ohne Beleg") }}</span>{% endif %}
+{% endmacro %}
+
+{# Icon of a receipt by the type of its file #}
+{% macro file_icon(document) %}<i class="bi {{ 'bi-file-earmark-pdf' if document.content_type == 'application/pdf' else 'bi-file-earmark-image' if document.content_type.startswith('image/') else 'bi-file-earmark-spreadsheet' }}" aria-hidden="true"></i>{% endmacro %}
+
+{# Entries as a list of links; ``money_id`` as in ``signed`` #}
+{% macro entry_list(entries, money_id=none, extra_class="") %}
+<ul class="nw-list{% if extra_class %} {{ extra_class }}{% endif %}">
+  {% for entry in entries %}
+  <li>
+    <a href="{{ base }}/entries/{{ entry.id }}">
+      <span class="nw-grow">
+        <strong>{{ title(entry) }}</strong>
+        <small>{{ entry.booked_on|date_de }}{% if entry.display_number %} · {{ entry.display_number }}{% endif %} · {{ ledgers(entry) }}</small>
+        <span class="nw-list-badges nw-list-badges-below">{{ badges(entry) }}</span>
+      </span>
+      <span class="nw-num nw-amount">{{ signed(entry, money_id) }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# Receipts (documents.DocumentRow) as a list of links; ``path`` is the page of the receipts #}
+{% macro document_list(rows, path) %}
+<ul class="nw-list">
+  {% for row in rows %}
+  {% set document = row.document %}
+  <li>
+    <a href="{{ path }}/{{ document.id }}">
+      {{ file_icon(document) }}
+      <span class="nw-grow">
+        <strong>{{ document.filename }}</strong>
+        <small>{{ labels.DOCUMENT_KINDS[document.kind] }}{% if document.document_date %} · {{ document.document_date|date_de }}{% endif %}{% if document.issuer %} · {{ document.issuer }}{% endif %}</small>
+        <span class="nw-list-badges nw-list-badges-below">
+          {% if document.file_error_at %}<span class="nw-badge nw-badge-danger">{{ _("Datei beschädigt") }}</span>{% endif %}
+          {% for entry in row.entries %}<span class="nw-badge nw-badge-muted">{{ entry.display_number or _("Entwurf") }}</span>{% else %}{% if row.bank_import_id %}<span class="nw-badge nw-badge-muted">{{ _("eingelesen") }}</span>{% else %}<span class="nw-badge nw-badge-accent">{{ _("ohne Buchung") }}</span>{% endif %}{% endfor %}
+        </span>
+      </span>
+      {% if document.amount is not none %}<span class="nw-num nw-amount">{{ document.amount|money_grouped }}</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# Search over entries, receipts and donations, on the start page and the page of the search #}
+{% macro search_field(q="") %}
+<form class="mb-4" method="get" action="{{ base }}/search" role="search" aria-label="{{ _("Buchhaltung durchsuchen") }}">
+  <label class="form-label" for="accounting-q">{{ _("Suche nach Betrag, Text, Name oder Nummer") }}</label>
+  <div class="d-flex gap-2">
+    <div class="nw-search flex-grow-1">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <input class="form-control" type="search" id="accounting-q" name="q" value="{{ q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+    </div>
+    <button class="btn btn-outline-secondary" type="submit">{{ _("Suchen") }}</button>
+  </div>
+</form>
+{% endmacro %}
+
+{# Pages of a list; ``query`` is the encoded filter #}
+{% macro pager(result, query) %}
+{% if result.pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if result.page > 1 %}<a class="btn btn-outline-secondary" href="?{{ query }}&page={{ result.page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(count)s", page=result.page, count=result.pages) }}</span>
+  {% if result.page < result.pages %}<a class="btn btn-outline-secondary" href="?{{ query }}&page={{ result.page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{# Fields to upload receipts. A phone or tablet also gets a button for its camera; the camera field takes one photo at a time #}
+{% macro upload_fields(prefix) %}
+<div class="nw-camera-only mb-3">
+  <label class="form-label" for="{{ prefix }}-photos">{{ _("Foto aufnehmen") }}</label>
+  <input class="form-control" type="file" id="{{ prefix }}-photos" name="photos" accept="image/jpeg,image/png" capture="environment">
+</div>
+<label class="form-label" for="{{ prefix }}-files">{{ _("Dateien") }}</label>
+<input class="form-control" type="file" id="{{ prefix }}-files" name="files" accept="application/pdf,image/jpeg,image/png" multiple aria-describedby="{{ prefix }}-files-help">
+<div class="form-text" id="{{ prefix }}-files-help">{{ _("PDF, JPEG oder PNG, höchstens 10 MB je Datei.") }}</div>
+{% endmacro %}

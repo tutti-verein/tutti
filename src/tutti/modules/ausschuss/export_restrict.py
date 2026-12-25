@@ -15,7 +15,8 @@ snapshots (``snapshot_sha256``) stay as stored and then no longer match the shor
 """
 
 import json
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Collection
 from typing import Any
 
 from tutti.groups.table_export import ExportTable, ModuleTables
@@ -33,10 +34,11 @@ def _rows(tables: ModuleTables, name: str) -> list[dict[str, Any]]:
     return next((table.rows for table in tables.tables if table.name == name), [])
 
 
-def _snapshot_text(text: str) -> str:
+def _snapshot_text(text: str, hidden: Collection[uuid.UUID]) -> str:
     """Takes the confidential entries out of a snapshot cell.
 
     :param text: JSON text of a snapshot as the export writes it, may be empty.
+    :param hidden: Ids of the topics, items, decisions and tasks that are confidential today.
     :return: The JSON text of the snapshot without confidential entries; unreadable text becomes
         empty, as nothing can be said about what it holds.
     """
@@ -49,7 +51,7 @@ def _snapshot_text(text: str) -> str:
     if not isinstance(data, dict):
         return ""
     return json.dumps(
-        visible_snapshot(data, False), ensure_ascii=False, sort_keys=True, default=str
+        visible_snapshot(data, False, hidden), ensure_ascii=False, sort_keys=True, default=str
     )
 
 
@@ -70,6 +72,7 @@ def restrict_committee(tables: ModuleTables, may: Callable[[str | None], bool]) 
     }
     hidden_decisions = decisions
     task_ids = {row["id"] for row in _rows(tables, "committee_tasks") if row["item_id"] in items}
+    hidden = topics | items | decisions | task_ids | tables.hidden_ids
     documents = {
         row["id"]
         for row in _rows(tables, "committee_documents")
@@ -121,7 +124,7 @@ def restrict_committee(tables: ModuleTables, may: Callable[[str | None], bool]) 
             ):
                 row["replaced_by_id"] = ""
             if table.name in ("committee_meetings", "committee_meeting_versions"):
-                row["snapshot"] = _snapshot_text(row["snapshot"])
+                row["snapshot"] = _snapshot_text(row["snapshot"], hidden)
         result.tables.append(
             ExportTable(table.name, table.title, table.columns, rows, table.requires)
         )

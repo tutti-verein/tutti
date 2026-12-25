@@ -12,10 +12,12 @@ reader.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.errors import refused_field
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.modules.inventar.access import ISSUE, WRITE
@@ -24,7 +26,7 @@ from tutti.modules.inventar.sizes import has_sizes, size_overview
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
 
-class SizeRowOut(BaseModel):
+class SizeRowOut(ResponseModel):
     """Stock of one part (items with the same name) in one size."""
 
     name: str = Field(description="Name of the items, e.g. `Uniformjacke`")
@@ -44,7 +46,7 @@ class SizeRowOut(BaseModel):
     )
 
 
-class SizeGroupOut(BaseModel):
+class SizeGroupOut(ResponseModel):
     """Stock of one category, per part and size."""
 
     category_id: uuid.UUID | None = Field(description="Empty for items without category")
@@ -55,7 +57,7 @@ class SizeGroupOut(BaseModel):
     )
 
 
-class SizesOut(BaseModel):
+class SizesOut(ResponseModel):
     """Stock per category, part and size of one area."""
 
     area: str = Field(description="Key of the area, see `AreaOut.key`")
@@ -78,9 +80,7 @@ def get_sizes(
     :raises HTTPException: 422 for an area without sizes.
     """
     if not has_sizes(area):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("In diesem Bereich gibt es keine Größen.")
-        )
+        raise refused_field("area", _("In diesem Bereich gibt es keine Größen."))
     may_issue = ctx.can(ISSUE)
     may_write = ctx.can(WRITE)
     return SizesOut(

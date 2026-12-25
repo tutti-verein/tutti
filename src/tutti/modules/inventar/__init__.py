@@ -13,13 +13,20 @@ from fastapi import APIRouter
 
 from tutti.history.kinds import HistoryKind
 from tutti.i18n import _l
+from tutti.loans.erasure import loan_erasure
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.inventar.access import ISSUE, OWN, READ, SHARE, WRITE
+from tutti.modules.inventar.accounting import ITEM_PURCHASES, REPAIRS
 from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
 from tutti.modules.inventar.links import LINK_KIND
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.mine import MINE_PATH, personal_tiles
-from tutti.modules.inventar.sharing import present_share_event
+from tutti.modules.inventar.retire_reason import missing_reason_text, shown_reason
+from tutti.modules.inventar.sharing import (
+    check_group_leaves,
+    check_module_off,
+    present_share_event,
+)
 from tutti.modules.inventar.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -148,7 +155,7 @@ MODULE = ModuleSpec(
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
     # Not for members by default: the inventory is run by those who look after it
-    role=ModuleRole("inventar", "Inventarwart"),
+    roles=(ModuleRole("inventar", "Inventarwart"),),
     permissions=(
         Permission(READ, _l("Inventar ansehen")),
         Permission(WRITE, _l("Inventar anlegen, ändern und aussondern")),
@@ -179,6 +186,9 @@ MODULE = ModuleSpec(
         ),
     ),
     read_permission=READ,
+    # Partner groups first take back what they have issued (#1110)
+    check_disable=check_module_off,
+    check_leave_account=check_group_leaves,
     # The shop of an item comes from the shop list of the group (#490)
     shop_permission=WRITE,
     # Start page plus one entry "Bestand" for all areas (#466): it opens the first area, the list
@@ -304,13 +314,21 @@ MODULE = ModuleSpec(
         ),
     ),
     template_dir=Path(__file__).parent / "templates",
+    # Reason text of a missing count in a stocktaking, in the language of the page (#586)
+    template_globals={"count_missing_reason": missing_reason_text},
+    # Reason of a retirement, also the one a stocktaking writes (#586)
+    template_filters={"retired_reason": shown_reason},
     overview_figures=overview_figures,
     overview_charts=overview_charts,
     suggest_fields=SUGGEST_FIELDS,
     # Issuing single items to members and others (#209), shared ones at the level "issue" too
     loan_kinds=(LOAN_KIND,),
+    # Names on the loans go when the card index erases the person (#1152)
+    erasure=loan_erasure((LOAN_KIND,)),
     # Short links and QR codes of own items (#217)
     link_kinds=(LINK_KIND,),
+    # What items and their repairs cost is proposed to the bookkeeping (#697)
+    accounting_sources=(ITEM_PURCHASES, REPAIRS),
     stat_figures=STAT_FIGURES,
     stat_snapshot=stat_snapshot,
     # Categories, items, maintenance, counts and grants move with the account (#293)

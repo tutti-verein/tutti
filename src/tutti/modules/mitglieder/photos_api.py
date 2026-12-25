@@ -11,13 +11,16 @@ photo in the sheets use ``PhotoOut``; a person of another club answers 404 like 
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.answers import JPEG, PNG, WEBP, file_answer
+from tutti.api.errors import refused_field
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.models import RegisterPerson
 from tutti.modules.mitglieder import photos
@@ -31,10 +34,10 @@ from tutti.storage import RejectedUploadError
 router = APIRouter(prefix="/api/v1/g/{slug}/register/people/{person_id}/photo", tags=["register"])
 
 
-class PhotoOut(BaseModel):
+class PhotoOut(ResponseModel):
     """The photo a caller gets for a person (#716)."""
 
-    source: str = Field(
+    source: Literal["register", "profile"] = Field(
         description="`register` for the photo of the card index, `profile` for the profile picture "
         "of the linked login (shown when the person has no photo of their own)"
     )
@@ -101,14 +104,16 @@ def store_upload(
         )
     except RejectedUploadError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, error.message) from error
+        raise refused_field("file", str(error)) from error
     except QuotaExceededError as error:
         db.rollback()
         raise api_error(error) from error
     db.commit()
 
 
-@router.get("", response_class=Response, responses={200: {"content": {"image/*": {}}}})
+@router.get(
+    "", response_class=Response, responses=file_answer(PNG, JPEG, WEBP, ranges=True, etag=True)
+)
 def get_photo(
     request: Request, ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID
 ) -> Response:

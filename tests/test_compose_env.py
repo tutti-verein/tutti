@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from tutti.config import Settings
+
 ROOT = Path(__file__).parent.parent
 
 # Variables of .env.example meant for compose itself or for running outside Docker, not the app
@@ -42,6 +44,13 @@ NOT_FOR_THE_APP = {
     "WALG_S3_REGION",
 }
 
+# Settings an operator never sets in the environment of the example
+FIXED = {
+    # The image fixes both
+    "DATA_DIR",
+    "SOURCE_URL",
+}
+
 VARIABLE = re.compile(r"^#?\s?([A-Z][A-Z0-9_]+)=", re.MULTILINE)
 
 
@@ -69,7 +78,35 @@ def test_compose_passes_every_documented_setting() -> None:
     assert not missing, f"compose.yaml does not pass these to the container: {sorted(missing)}"
 
 
+def test_every_setting_reaches_the_operator() -> None:
+    """Every field of ``Settings`` stands in ``.env.example``, the compose file and the docs.
+
+    Secrets are only named in a comment of ``.env.example``, their place is ``.env.local``.
+    """
+    settings = {name.upper() for name in Settings.model_fields}
+    example = (ROOT / ".env.example").read_text()
+    pages = [(ROOT / "docs" / part / "konfiguration.md").read_text() for part in ("", "en")]
+
+    assert sorted(settings - passed_variables() - FIXED) == []
+    for name in sorted(settings):
+        assert name in FIXED or re.search(rf"^#?.*\b{name}\b", example, re.MULTILINE), name
+        assert all(f"`{name}`" in page for page in pages), name
+
+
 def test_the_exceptions_still_exist() -> None:
     """The exception list names only variables that ``.env.example`` still documents."""
     names = set(VARIABLE.findall((ROOT / ".env.example").read_text()))
     assert names >= NOT_FOR_THE_APP, sorted(NOT_FOR_THE_APP - names)
+
+
+def test_documented_commands_name_existing_services() -> None:
+    """Every ``docker compose exec`` in the docs names a service of ``compose.yaml`` (#1095)."""
+    services = set(yaml.safe_load((ROOT / "compose.yaml").read_text())["services"])
+    pages = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+    pages.append(ROOT / "src" / "tutti" / "mail" / "__main__.py")
+    command = re.compile(r"docker compose exec (?:-\S+ )*([a-z][a-z-]*)")
+
+    named = {(page.name, name) for page in pages for name in command.findall(page.read_text())}
+
+    assert named
+    assert sorted((page, name) for page, name in named if name not in services) == []

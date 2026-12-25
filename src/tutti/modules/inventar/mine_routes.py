@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import HTMLResponse, Response
 
 from tutti.access import GroupContext
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
@@ -35,8 +36,6 @@ from tutti.loans.statement import count_open
 from tutti.loans.statement_routes import statement_response
 from tutti.models import ReportKind
 from tutti.modules.inventar.access import InventoryOwnAccess
-from tutti.modules.inventar.attachment_files import AttachmentFileError
-from tutti.modules.inventar.attachments import read_upload
 from tutti.modules.inventar.damage import MAX_REPORT_LENGTH, report
 from tutti.modules.inventar.maintenance import REPORT_LABELS
 from tutti.modules.inventar.mine import (
@@ -195,6 +194,7 @@ def render_item(
     description: str = "",
     error: str | None = None,
     error_field: str | None = None,
+    choose_again: bool = False,
 ) -> HTMLResponse:
     """Renders the page of one issued item, with the message of a refused report at the form.
 
@@ -205,7 +205,8 @@ def render_item(
     :param description: Text typed into the report form.
     :param error: Message of a refused report, 422 when given.
     :param error_field: Field the message belongs to (``report_kind``, ``description``,
-        ``photo``), ``None`` shows it above the form.
+        ``photo``), ``None`` for the report as a whole.
+    :param choose_again: Whether a photo came with the refused report and was not the reason.
     :return: The page.
     """
     return templates.TemplateResponse(
@@ -220,6 +221,7 @@ def render_item(
             "max_report_length": MAX_REPORT_LENGTH,
             "report_error": error,
             "report_error_field": error_field,
+            "choose_again": choose_again,
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else status.HTTP_200_OK,
     )
@@ -311,6 +313,7 @@ def report_my_item(
             description=description,
             error=error,
             error_field=error_field,
+            choose_again=upload is not None and error_field != "photo",
         )
     db.commit()
     flash(request, _("Danke, deine Meldung ist beim Inventar eingegangen."))

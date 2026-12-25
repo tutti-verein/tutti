@@ -3,14 +3,20 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import Field
+from sqlalchemy import func, select
 
+from tutti.api.answers import PNG, file_answer
+from tutti.api.errors import ApiError, refusal
+from tutti.api.models import RequestModel, ResponseModel, Shown
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
+from tutti.forscore.metadata import MAX_TEXT_LENGTH
 from tutti.i18n import _
 from tutti.models import (
     ImportJob,
@@ -21,8 +27,11 @@ from tutti.models import (
 )
 from tutti.modules.importer.access import ApiImportAccess
 from tutti.modules.importer.confirm import (
+    MAX_PAGES,
+    MAX_PARTS,
     ConfirmError,
     ConfirmInput,
+    ImportGoneError,
     PartInput,
     confirm_import,
 )
@@ -45,16 +54,17 @@ from tutti.modules.importer.service import (
     queue_positions,
     review_target_sets,
 )
-from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, part_as_number
+from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
 from tutti.storage import RejectedUploadError
+from tutti.upload_limit import MAX_FORM_FILES
 
 router = APIRouter(prefix="/api/v1/g/{slug}/imports", tags=["import"])
 
 
-class ImportJobOut(BaseModel):
+class ImportJobOut(ResponseModel):
     """A job of the import assistant."""
 
     id: uuid.UUID
@@ -109,6 +119,10 @@ class ImportJobOut(BaseModel):
         )
 
 
+class ImportJobPage(PageOut[ImportJobOut]):
+    """One page of the import jobs."""
+
+
 def get_job(job_id: uuid.UUID, ctx: ApiImportAccess, db: DbSession) -> ImportJob:
     """Loads the job of the path, restricted to the group of the token's user.
 
@@ -127,20 +141,40 @@ def get_job(job_id: uuid.UUID, ctx: ApiImportAccess, db: DbSession) -> ImportJob
 
 
 @router.get("")
-def list_imports(ctx: ApiImportAccess, db: DbSession) -> list[ImportJobOut]:
+def list_imports(ctx: ApiImportAccess, db: DbSession, paging: Paging) -> ImportJobPage:
     """Lists the jobs of the group, newest first.
 
     :param ctx: Group context, editor role.
     :param db: Database session of the request.
+    :param paging: The page.
     :return: The jobs.
     """
+    of_group = ImportJob.group_id == ctx.group.id
+    total = db.scalar(select(func.count()).select_from(ImportJob).where(of_group)) or 0
     jobs = db.scalars(
         select(ImportJob)
-        .where(ImportJob.group_id == ctx.group.id)
+        .where(of_group)
         .order_by(ImportJob.created_at.desc(), ImportJob.id.desc())
-    )
+        .offset(paging.offset)
+        .limit(paging.per_page)
+    ).all()
     positions = queue_positions(db, ctx.group.id)
-    return [ImportJobOut.of(job, positions) for job in jobs]
+    return ImportJobPage(**paging.of(jobs, total, lambda job: ImportJobOut.of(job, positions)))
+
+
+def refused_upload(place: int, message: str) -> ApiError:
+    """Refuses one of the uploaded files.
+
+    :param place: Its place among them, counted from 0.
+    :param message: Text for the user with the name of the file.
+    :return: The 422 to raise.
+    """
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "invalid",
+        message,
+        fields=[(f"files.{place}", message)],
+    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -148,7 +182,7 @@ def upload_imports(
     request: Request,
     ctx: ApiImportAccess,
     db: DbSession,
-    files: Annotated[list[UploadFile], File()],
+    files: Annotated[list[UploadFile], File(), Shown(max_items=MAX_FORM_FILES)],
     target_score_set_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> list[ImportJobOut]:
     """Stores the uploaded PDFs and queues a job for each; a refused file stops the call.
@@ -163,7 +197,7 @@ def upload_imports(
     :param target_score_set_id: Optional score set of the group the parts should be added to;
         the PDFs of a forScore export ignore it.
     :return: The queued jobs.
-    :raises HTTPException: 400 when a file is too large, no valid PDF or no setlist export
+    :raises HTTPException: 422 when a file is too large, no valid PDF or no setlist export
         (earlier files stay queued, a setlist stays with the jobs queued so far), 403 for a
         setlist export without ``noten.schreiben``, 404 when the target score set is not one of
         the group (nothing is queued), 409 when a quota is used up, 429 after too many uploads.
@@ -177,7 +211,7 @@ def upload_imports(
             status.HTTP_404_NOT_FOUND, _("Der Notensatz gehört nicht zu dieser Gruppe.")
         )
     jobs = []
-    for upload in files:
+    for place, upload in enumerate(files):
         name = upload.filename or ""
         try:
             if is_backup(name):
@@ -197,7 +231,7 @@ def upload_imports(
                 if isinstance(outcome.failure, QuotaExceededError):
                     raise outcome.failure
                 if outcome.failure is not None:
-                    raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name}: {outcome.error}")
+                    raise refused_upload(place, f"{name}: {outcome.error}")
                 continue
             upload.file.seek(0)
             job = create_job(
@@ -210,7 +244,7 @@ def upload_imports(
                 target_score_set_id,
             )
         except RejectedUploadError as error:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name}: {error.message}") from error
+            raise refused_upload(place, f"{name}: {error.message}") from error
         except QuotaExceededError as error:
             raise api_error(error) from error
         jobs.append(job)
@@ -245,7 +279,7 @@ def delete_import(request: Request, ctx: ApiImportAccess, job: GroupJob, db: DbS
     :raises HTTPException: 409 while the job is running.
     """
     if job.status == ImportJobStatus.RUNNING:
-        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import läuft gerade."))
+        raise ApiError(status.HTTP_409_CONFLICT, "running", _("Der Import läuft gerade."))
     delete_job(db, request.app.state.settings, job)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -253,7 +287,7 @@ def delete_import(request: Request, ctx: ApiImportAccess, job: GroupJob, db: DbS
 # --- the review ------------------------------------------------------------------------------
 
 
-class ReviewPart(BaseModel):
+class ReviewPart(ResponseModel):
     """A part the assistant found, as the review shows it."""
 
     id: uuid.UUID
@@ -261,11 +295,8 @@ class ReviewPart(BaseModel):
     instrument_id: uuid.UUID | None
     tuning: str | None = Field(description="Recognized tuning, e.g. `B` (#282)")
     part: str | None = Field(description="Recognized part designation, e.g. `2` (#282)")
-    part_number: int | None = Field(
-        description="`part` as a number, empty for words (kept for older clients)"
-    )
     pages: list[int]
-    confidence: float
+    confidence: Decimal = Field(description="How sure the reading is, 0 to 1")
     uncertain: bool
     vision_suggested: bool = Field(
         description="The instrument was suggested by the vision fallback"
@@ -273,7 +304,7 @@ class ReviewPart(BaseModel):
     header_text: str = Field(description="Text read from the header of the first page")
 
 
-class ReviewInstrument(BaseModel):
+class ReviewInstrument(ResponseModel):
     """An instrument to choose from."""
 
     id: uuid.UUID
@@ -281,7 +312,7 @@ class ReviewInstrument(BaseModel):
     is_score: bool
 
 
-class ReviewTarget(BaseModel):
+class ReviewTarget(ResponseModel):
     """A score set of the group the parts can be added to."""
 
     id: uuid.UUID
@@ -289,7 +320,7 @@ class ReviewTarget(BaseModel):
     archive_number: str | None
 
 
-class ForscoreFields(BaseModel):
+class ForscoreFields(ResponseModel):
     """What forScore says about the PDF of a setlist export (#390)."""
 
     title: str | None = Field(description="Title in forScore, often with the part in it")
@@ -308,14 +339,16 @@ class ForscoreFields(BaseModel):
     )
 
 
-class Review(BaseModel):
+class Review(ResponseModel):
     """Everything the review of a finished import shows."""
 
     job: ImportJobOut
     suggested_title: str | None
     suggested_composer: str | None
     suggested_arranger: str | None
-    suggestion_confidence: float | None
+    suggestion_confidence: Decimal | None = Field(
+        description="How sure the suggestion is, 0 to 1; `null` without one"
+    )
     suggested_piece_id: uuid.UUID | None = Field(
         description="Catalog piece that probably is this one"
     )
@@ -329,33 +362,36 @@ class Review(BaseModel):
     )
 
 
-class PartBody(BaseModel):
+class PartBody(RequestModel):
     """A part as the client leaves it after the review."""
 
     instrument_id: uuid.UUID | None = None
     part: str | None = Field(default=None, max_length=MAX_PART_LENGTH)
     tuning: str | None = Field(default=None, max_length=MAX_TUNING_LENGTH)
-    part_number: int | None = Field(
-        default=None, ge=1, le=99, description="Part number of older clients, `part` wins"
-    )
-    pages: list[int]
+    pages: Annotated[
+        list[Annotated[int, Shown(minimum=1, maximum=MAX_PAGES)]], Shown(max_items=MAX_PAGES)
+    ] = Field(description="Pages of the PDF, none beyond its last one")
     discard: bool = False
     learn_synonym: str | None = Field(default=None, max_length=60)
 
 
-class ConfirmBody(BaseModel):
+# A text of a new piece or score set, checked when it is saved
+PieceText = Annotated[str, Shown(max_length=MAX_TEXT_LENGTH)]
+
+
+class ConfirmBody(RequestModel):
     """What the client confirms: the piece and the parts to save."""
 
-    title: str = ""
-    composer: str | None = None
-    arranger: str | None = None
-    archive_number: str | None = None
+    title: PieceText = ""
+    composer: PieceText | None = None
+    arranger: PieceText | None = None
+    archive_number: PieceText | None = None
     piece_id: uuid.UUID | None = None
     target_score_set_id: uuid.UUID | None = None
-    parts: list[PartBody]
+    parts: Annotated[list[PartBody], Shown(max_items=MAX_PARTS)]
 
 
-class Confirmed(BaseModel):
+class Confirmed(ResponseModel):
     """Result of a confirmation."""
 
     score_set_id: uuid.UUID
@@ -368,12 +404,23 @@ def finished(job: GroupJob) -> ImportJob:
     :return: The job.
     :raises HTTPException: 409 while the job is queued, running or failed.
     """
+    if job.status == ImportJobStatus.FAILED:
+        raise ApiError(status.HTTP_409_CONFLICT, "failed", _("Der Import ist gescheitert."))
     if job.status != ImportJobStatus.DONE:
-        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import ist noch nicht fertig."))
+        raise ApiError(status.HTTP_409_CONFLICT, "running", _("Der Import ist noch nicht fertig."))
     return job
 
 
 FinishedJob = Annotated[ImportJob, Depends(finished)]
+
+
+def _share(value: float | None) -> Decimal | None:
+    """Writes how sure the assistant is as decimal text with at most three places.
+
+    :param value: 0 to 1 as stored, ``None`` without a suggestion.
+    :return: The same share without the noise of a binary number.
+    """
+    return None if value is None else Decimal(str(round(value, 3)))
 
 
 @router.get("/{job_id}/review")
@@ -400,7 +447,7 @@ def get_review(ctx: ApiImportAccess, job: FinishedJob, db: DbSession) -> Review:
         suggested_title=job.suggested_title,
         suggested_composer=job.suggested_composer,
         suggested_arranger=job.suggested_arranger,
-        suggestion_confidence=job.suggestion_confidence,
+        suggestion_confidence=_share(job.suggestion_confidence),
         suggested_piece_id=piece_id,
         target_score_sets=[
             ReviewTarget(id=s.id, title=s.piece.title, archive_number=s.archive_number)
@@ -413,9 +460,8 @@ def get_review(ctx: ApiImportAccess, job: FinishedJob, db: DbSession) -> Review:
                 instrument_id=p.instrument_id,
                 tuning=p.tuning,
                 part=p.part,
-                part_number=part_as_number(p.part),
                 pages=p.pages,
-                confidence=p.confidence,
+                confidence=_share(p.confidence),
                 uncertain=p.uncertain,
                 vision_suggested=p.vision_suggested,
                 header_text=headers.get(p.pages[0], ""),
@@ -430,7 +476,9 @@ def get_review(ctx: ApiImportAccess, job: FinishedJob, db: DbSession) -> Review:
     )
 
 
-@router.get("/{job_id}/pages/{page}/preview.png", response_class=Response)
+@router.get(
+    "/{job_id}/pages/{page}/preview.png", response_class=Response, responses=file_answer(PNG)
+)
 def get_page_preview(request: Request, ctx: ApiImportAccess, job: GroupJob, page: int) -> Response:
     """Sends a small picture of a page of the uploaded PDF.
 
@@ -460,7 +508,8 @@ def confirm_review(
     :param db: Database session of the request.
     :param body: The confirmed piece and parts.
     :return: The id of the score set that got the parts.
-    :raises HTTPException: 400 for invalid input, a taken archive number included.
+    :raises HTTPException: 422 for invalid input, 409 for a taken archive number, 404 when the
+        import was confirmed or deleted meanwhile, or its score set was deleted right away.
     """
     data = ConfirmInput(
         title=body.title,
@@ -472,7 +521,7 @@ def confirm_review(
         parts=[
             PartInput(
                 instrument_id=part.instrument_id,
-                part=part.part if part.part else part.part_number,
+                part=part.part,
                 tuning=part.tuning,
                 pages=part.pages,
                 discard=part.discard,
@@ -483,6 +532,8 @@ def confirm_review(
     )
     try:
         score_set = confirm_import(db, request.app.state.settings, job, data)
+    except ImportGoneError as error:
+        raise refusal(status.HTTP_404_NOT_FOUND, error) from error
     except ConfirmError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     return Confirmed(score_set_id=score_set.id)

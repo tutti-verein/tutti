@@ -28,6 +28,8 @@ from tutti.i18n import _
 MAX_ROWS = 2000
 MAX_COLUMNS = 40
 MAX_CELL_LENGTH = 500
+# Longest choice of columns as JSON, far more than names for every column of every sheet need
+MAX_PLAN_LENGTH = 100_000
 MAX_SHEETS = 30
 MAX_SHEET_NAME_LENGTH = 100
 CSV_DELIMITERS = ";,\t|"
@@ -52,11 +54,12 @@ class Table:
         return {"headers": list(self.headers), "rows": [list(row) for row in self.rows]}
 
     @classmethod
-    def from_json(cls, data: object, allow_empty: bool = False) -> "Table":
+    def from_json(cls, data: object, allow_empty: bool = False, whole: bool = False) -> "Table":
         """Restores a table from its JSON form and applies the same limits as a file.
 
         :param data: Value from ``to_json``, possibly tampered with.
         :param allow_empty: Whether a table without data rows is accepted (sheets of a workbook).
+        :param whole: See ``checked_table``.
         :return: The table.
         :raises ImportFileError: When the structure or the limits are wrong.
         """
@@ -67,7 +70,9 @@ class Table:
             raise ImportFileError(
                 _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
             ) from error
-        return checked_table(headers, [list(row) for row in rows], allow_empty=allow_empty)
+        return checked_table(
+            headers, [list(row) for row in rows], allow_empty=allow_empty, whole=whole
+        )
 
 
 @dataclass(frozen=True)
@@ -118,16 +123,25 @@ def normalize_header(header: str) -> str:
 
 
 def checked_table(
-    headers: Sequence[str], rows: list[list[str]], allow_empty: bool = False
+    headers: Sequence[str],
+    rows: list[list[str]],
+    allow_empty: bool = False,
+    max_columns: int = MAX_COLUMNS,
+    whole: bool = False,
 ) -> Table:
     """Applies the limits, trims cells and drops empty rows.
 
     :param headers: Header cells.
     :param rows: Data rows.
     :param allow_empty: Whether a table without data rows is accepted.
+    :param max_columns: Most columns, for a file whose many columns are known.
+    :param whole: Whether cells right of the header stay as columns without a header, and empty
+        rows between others so that the numbers of the lines are right.
     :return: The table with equally long rows.
     :raises ImportFileError: When there are too many columns or rows or nothing at all.
     """
+    if whole:
+        headers = [*headers, *[""] * (max(map(len, rows), default=0) - len(headers))]
     # Excel often keeps formatted but empty columns at the right; without a header and without a
     # value in any row they are no columns
     width = len(headers)
@@ -140,14 +154,16 @@ def checked_table(
     headers = list(headers[:width])
     if not width or not any(h.strip() for h in headers):
         raise ImportFileError(_("Die Datei hat keine Kopfzeile."))
-    if width > MAX_COLUMNS:
-        raise ImportFileError(_("Die Tabelle hat mehr als {max} Spalten.").format(max=MAX_COLUMNS))
+    if width > max_columns:
+        raise ImportFileError(_("Die Tabelle hat mehr als {max} Spalten.").format(max=max_columns))
     cleaned = []
     for row in rows:
         cells = [cell.strip()[:MAX_CELL_LENGTH] for cell in row[:width]]
         cells += [""] * (width - len(cells))
-        if any(cells):
+        if whole or any(cells):
             cleaned.append(tuple(cells))
+    while cleaned and not any(cleaned[-1]):
+        cleaned.pop()
     if len(cleaned) > MAX_ROWS:
         raise ImportFileError(
             _("Die Tabelle hat mehr als {max} Zeilen. Bitte teile sie auf.").format(max=MAX_ROWS)
@@ -186,17 +202,19 @@ def _decode(content: bytes) -> str:
         return content.decode("cp1252", errors="replace")
 
 
-def _csv_rows(content: bytes) -> list[list[str]]:
+def csv_rows(content: bytes, sample_lines: int = 1) -> list[list[str]]:
     """Splits a CSV file into rows; the delimiter (semicolon, comma, tab, pipe) is detected.
 
     :param content: Raw file content.
+    :param sample_lines: How many lines decide the delimiter, more than one for a file with notes
+        above its header.
     :return: All rows including the header.
     :raises ImportFileError: When the file is empty.
     """
     text = _decode(content)
-    first_line = text.split("\n", 1)[0]
-    delimiter = max(CSV_DELIMITERS, key=first_line.count) if first_line else ";"
-    if not first_line.count(delimiter):
+    sample = "\n".join(text.split("\n", sample_lines)[:sample_lines])
+    delimiter = max(CSV_DELIMITERS, key=sample.count) if sample else ";"
+    if not sample.count(delimiter):
         delimiter = ";"
     rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     if not rows:
@@ -211,7 +229,7 @@ def parse_csv(content: bytes) -> Table:
     :return: The table.
     :raises ImportFileError: When the file is empty or exceeds the limits.
     """
-    rows = _csv_rows(content)
+    rows = csv_rows(content)
     return checked_table(rows[0], rows[1:])
 
 
@@ -304,7 +322,9 @@ def parse_table(filename: str, content: bytes) -> Table:
     return parse_csv(content)
 
 
-def parse_workbook(filename: str, content: bytes, csv_name: str = "Tabelle") -> tuple[Sheet, ...]:
+def parse_workbook(
+    filename: str, content: bytes, csv_name: str = "Tabelle", whole: bool = False
+) -> tuple[Sheet, ...]:
     """Reads every sheet of an uploaded workbook; a CSV file becomes one sheet.
 
     Sheets without a header row are left out, sheets with a header but no rows are kept, so the
@@ -313,6 +333,8 @@ def parse_workbook(filename: str, content: bytes, csv_name: str = "Tabelle") -> 
     :param filename: Name of the upload, only the ending counts.
     :param content: Raw file content.
     :param csv_name: Name given to the single sheet of a CSV file.
+    :param whole: Whether nothing may get lost without a word: a sheet may start with empty rows,
+        and see ``checked_table``.
     :return: The sheets in the order of the file.
     :raises ImportFileError: When the file cannot be read, exceeds the limits or has no rows.
     """
@@ -322,12 +344,14 @@ def parse_workbook(filename: str, content: bytes, csv_name: str = "Tabelle") -> 
     if lower.endswith(".xlsx"):
         raw = _xlsx_sheets(content, first_only=False)
     else:
-        raw = [(csv_name, _csv_rows(content))]
+        raw = [(csv_name, csv_rows(content))]
     sheets = []
     for name, rows in raw:
+        while whole and rows and not any(cell.strip() for cell in rows[0]):
+            rows = rows[1:]
         if not rows or not any(cell.strip() for cell in rows[0]):
             continue
-        table = checked_table(rows[0], rows[1:], allow_empty=True)
+        table = checked_table(rows[0], rows[1:], allow_empty=True, whole=whole)
         sheets.append(Sheet(name.strip()[:MAX_SHEET_NAME_LENGTH] or csv_name, table))
     if not sheets:
         raise ImportFileError(_("Die Datei hat keine Kopfzeile."))

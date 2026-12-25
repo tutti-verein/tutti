@@ -10,11 +10,14 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.answers import PDF, file_answer
+from tutti.api.errors import ApiError, refused_field
+from tutti.api.models import RequestModel
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
+from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS, LayoutKey
 from tutti.labels.render import MAX_LABELS, render_labels
 from tutti.models import ScoreSetStatus
 from tutti.modules.noten.access import ApiWriteAccess
@@ -25,15 +28,15 @@ from tutti.ratelimit import enforce
 router = APIRouter(prefix="/api/v1/g/{slug}/scores/labels", tags=["noten"])
 
 
-class LabelInput(BaseModel):
+class LabelInput(RequestModel):
     """Which score sets get a label, in which format."""
 
-    layout: str = Field(DEFAULT_LAYOUT, description="Key from GET /api/v1/labels/layouts")
+    layout: LayoutKey = Field(DEFAULT_LAYOUT, description="Key from GET /api/v1/labels/layouts")
     start: int = Field(1, ge=1, le=100, description="Position of the first label on the sheet")
     score_set_ids: list[uuid.UUID] = Field(
         [], max_length=MAX_LABELS, description="Chosen score sets; when given, filters are ignored"
     )
-    query: str = Field("", max_length=200, description="Search term of the score list")
+    q: str = Field("", max_length=200, description="Search term of the score list")
     composer: str = Field("", max_length=200)
     genre: str = Field("", max_length=200)
     status: ScoreSetStatus | None = None
@@ -46,7 +49,7 @@ class LabelInput(BaseModel):
     )
 
 
-@router.post("", response_class=Response)
+@router.post("", response_class=Response, responses=file_answer(PDF))
 def score_set_label_pdf(
     request: Request, ctx: ApiWriteAccess, db: DbSession, data: LabelInput
 ) -> Response:
@@ -64,18 +67,15 @@ def score_set_label_pdf(
     enforce(request, "labels", str(ctx.user.id))
     layout = LAYOUTS.get(data.layout)
     if layout is None:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekanntes Etikettenformat.")
-        )
+        raise refused_field("layout", _("Unbekanntes Etikettenformat."))
     if data.start > layout.per_page:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            _("Die Startposition liegt zwischen 1 und {max}.").format(max=layout.per_page),
+        raise refused_field(
+            "start", _("Die Startposition liegt zwischen 1 und {max}.").format(max=layout.per_page)
         )
     selection = LabelSelection(
         ids=tuple(data.score_set_ids),
         filters=ScoreFilters(
-            query=data.query.strip(),
+            query=data.q.strip(),
             composer=data.composer,
             genre=data.genre,
             status=data.status,
@@ -86,9 +86,10 @@ def score_set_label_pdf(
     )
     score_sets = selected_score_sets(db, ctx.group.id, selection)
     if not score_sets:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Keine Notensätze in dieser Auswahl.")
-        )
+        message = _("Keine Notensätze in dieser Auswahl.")
+        # The filters find nothing only together, none of them is the wrong one
+        fields = [("score_set_ids", message)] if data.score_set_ids else []
+        raise ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid", message, fields=fields)
     if len(score_sets) > MAX_LABELS:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

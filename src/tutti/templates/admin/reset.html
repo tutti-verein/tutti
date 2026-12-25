@@ -2,6 +2,7 @@
 {# Factory reset of the whole instance (#531): first the export of every account as a backup, then
    the variant and the name of the instance as confirmation. Only for app admins, not in the demo. #}
 {% extends "admin/app_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block admin_title %}{{ _("Zurücksetzen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -10,7 +11,7 @@
     <p>{{ _("Setzt die ganze Installation in den Auslieferungszustand zurück. Einzelne Gruppen löschst du stattdessen in ihrer Verwaltung.") }}</p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{{ refusals(errors) }}
 
 <section class="nw-section" aria-labelledby="reset-backup">
   <h2 id="reset-backup">{{ _("1. Vorher sichern") }}</h2>
@@ -31,23 +32,31 @@
 
 <section class="nw-section" aria-labelledby="reset-run">
   <h2 id="reset-run">{{ _("2. Zurücksetzen") }}</h2>
-  <form method="post" action="/admin/reset" class="nw-card nw-form" data-confirm="{{ _("Tutti jetzt zurücksetzen? Das lässt sich nicht rückgängig machen.") }}">
+  {% if kept %}
+  <div class="alert alert-warning" role="status">
+    <p class="mb-1">{{ _("Zurücksetzen geht noch nicht:") }}</p>
+    <ul class="mb-1">{% for text in kept %}<li>{{ text }}</li>{% endfor %}</ul>
+    <p class="mb-0">{{ _("Die Löschsperre hebst du in der Verwaltung des jeweiligen Kontos auf.") }}</p>
+  </div>
+  {% endif %}
+  <form method="post" action="/admin/reset" class="nw-card nw-form" data-confirm="{{ _("Tutti jetzt zurücksetzen? Das lässt sich nicht rückgängig machen.") }}" data-nw-no-retry>
     {% include "_csrf.html" %}
     <fieldset>
       <legend class="form-label">{{ _("Was soll gelöscht werden?") }}</legend>
       <div class="form-check">
-        <input class="form-check-input" type="radio" name="variant" value="{{ variants.CONTENT.value }}" id="variant-content" checked>
+        <input class="form-check-input" type="radio" name="variant" value="{{ variants.CONTENT.value }}" id="variant-content"{% if chosen == variants.CONTENT %} checked{% endif %}>
         <label class="form-check-label" for="variant-content">{% trans %}<strong>Nur Inhalte</strong>: alle Gruppen mit ihren Daten und Dateien, alle Konten mit ihren Stücken und Exporten. Benutzer, Instrumente, Referenzkatalog und Kontingente bleiben.{% endtrans %}</label>
       </div>
       <div class="form-check">
-        <input class="form-check-input" type="radio" name="variant" value="{{ variants.EVERYTHING.value }}" id="variant-everything">
+        <input class="form-check-input" type="radio" name="variant" value="{{ variants.EVERYTHING.value }}" id="variant-everything"{% if chosen == variants.EVERYTHING %} checked{% endif %}>
         <label class="form-check-label" for="variant-everything">{% trans %}<strong>Alles</strong>: auch Benutzer und Einstellungen. Danach ist Tutti wie frisch installiert.{% endtrans %}</label>
       </div>
     </fieldset>
     <p class="mb-0">{{ _("Danach sind alle im Browser abgemeldet, auch du. Wer sich wieder anmeldet, beginnt wie nach einer neuen Installation. Apps und KI-Assistenten melden sich mit Tokens des Anmeldedienstes an, die bis zu ihrem Ablauf gültig bleiben. Sie sehen danach nur, was nach dem Zurücksetzen noch da ist.") }}</p>
     <div>
       <label class="form-label" for="reset-confirmation">{% trans name=instance_name %}Zum Bestätigen den Namen der Installation eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
-      <input class="form-control" id="reset-confirmation" name="confirmation" autocomplete="off" required>
+      <input {{ field_attrs(errors, "confirmation") }} id="reset-confirmation" name="confirmation" autocomplete="off" required>
+      {{ field_error(errors, "confirmation") }}
     </div>
     <div class="nw-actions"><button class="btn btn-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</button></div>
   </form>

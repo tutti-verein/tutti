@@ -11,7 +11,7 @@ several groups (the card index), whose history passes ``group_ids`` to ``events_
 """
 
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -20,19 +20,22 @@ from enum import Enum
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import Connection, func, literal, select, update
+from sqlalchemy import Connection, Text, func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.history.actor import ACTOR_KEY
-from tutti.history.anonymous import ANONYMOUS
+from tutti.history.anonymous import ANONYMOUS, DELETED_PERSON
 from tutti.history.kinds import HistoryKind
-from tutti.models import ObjectEvent
+from tutti.models import Group, ObjectEvent
 from tutti.models.base import utc_now
 
 # Key in ``Session.info``
 SUSPENDED_KEY = "tutti.history.suspended"
+
+# Detail of a loan event: the person of the card index a member was (``note_recipient``)
+FORMER_PERSON = "recipient_register_person_id"
 
 # Events per page in the API (the web part shows 5, views.WEB_PAGE_SIZE)
 PAGE_SIZE = 25
@@ -228,23 +231,25 @@ def add_correction(
     )
 
 
-def anonymise_recipients(connection: Connection, kind: str, object_id: uuid.UUID) -> None:
-    """Removes the names of recipients without an account from the history of an object.
+def anonymise_recipients(
+    connection: Connection, kind: str, object_ids: Collection[uuid.UUID]
+) -> None:
+    """Removes the names of recipients without an account from the history of some objects.
 
-    Called when the object is deleted or retired. The events stay, name, contact and the note of
+    Called when the objects are deleted or retired. The events stay, name, contact and the note of
     loans to free-text recipients go, because a note may name the person too; the condition
     stays, it describes the object. Who entered an event stays for good.
 
     :param connection: Connection of the transaction (also usable during a flush).
-    :param kind: Kind of the object.
-    :param object_id: Id of the object.
+    :param kind: Kind of the objects.
+    :param object_ids: Their ids.
     """
     table = ObjectEvent.__table__
     connection.execute(
         update(table)
         .where(
             table.c.kind == kind,
-            table.c.object_id == object_id,
+            table.c.object_id.in_(list(object_ids)),
             table.c.data["recipient_kind"].astext.in_(("text", "register")),
         )
         .values(
@@ -253,4 +258,87 @@ def anonymise_recipients(connection: Connection, kind: str, object_id: uuid.UUID
             ),
             note=None,
         )
+    )
+
+
+def note_recipient(
+    connection: Connection, kind: str, object_id: uuid.UUID, people: Mapping[uuid.UUID, uuid.UUID]
+) -> None:
+    """Notes on the events of loans which person of the card index had the object.
+
+    Called when the object is deleted and its loans go with it: the names of members stay in the
+    history, and only these events could still tell whose they are (#1152).
+
+    :param connection: Connection of the transaction (also usable during a flush).
+    :param kind: Kind of the object.
+    :param object_id: Its id.
+    :param people: The person by the id of the loan.
+    """
+    table = ObjectEvent.__table__
+    for loan_id, person_id in people.items():
+        connection.execute(
+            update(table)
+            .where(
+                table.c.kind == kind,
+                table.c.object_id == object_id,
+                table.c.data["loan_id"].astext == str(loan_id),
+                table.c.data.has_key("recipient_name"),
+            )
+            .values(data=table.c.data.op("||")(literal({FORMER_PERSON: str(person_id)}, JSONB)))
+        )
+
+
+def forget_former_recipient(
+    db: Session, account_id: uuid.UUID, kinds: Collection[str], person_id: uuid.UUID
+) -> None:
+    """Removes the name of a person from the events of objects that are gone (``note_recipient``).
+
+    :param db: Database session; flushed, not committed.
+    :param account_id: The club; only the history of its groups is touched.
+    :param kinds: Kinds of the objects.
+    :param person_id: The person of the card index.
+    """
+    data = ObjectEvent.data
+    db.execute(
+        update(ObjectEvent)
+        .where(
+            ObjectEvent.group_id.in_(select(Group.id).where(Group.account_id == account_id)),
+            ObjectEvent.kind.in_(list(kinds)),
+            data[FORMER_PERSON].astext == str(person_id),
+        )
+        .values(
+            data=data.op("-", return_type=JSONB)(literal(FORMER_PERSON, Text)).op("||")(
+                literal({"recipient_name": DELETED_PERSON, "recipient_contact": None}, JSONB)
+            )
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def forget_recipient(db: Session, loans: Mapping[uuid.UUID, uuid.UUID]) -> None:
+    """Removes the name and the contact of a recipient from the events of some loans (#1152).
+
+    Called when the data of the recipient are erased. Everything else stays: the event, its note,
+    the dates and who entered it.
+
+    :param db: Database session; flushed, not committed.
+    :param loans: The object of each loan by the id of the loan.
+    """
+    if not loans:
+        return
+    data = ObjectEvent.data
+    db.execute(
+        update(ObjectEvent)
+        .where(
+            ObjectEvent.object_id.in_(set(loans.values())),
+            data["loan_id"].astext.in_([str(loan_id) for loan_id in loans]),
+            # A partner group's event about a shared object never named the recipient
+            data.has_key("recipient_name"),
+        )
+        .values(
+            data=data.op("||")(
+                literal({"recipient_name": DELETED_PERSON, "recipient_contact": None}, JSONB)
+            )
+        )
+        .execution_options(synchronize_session=False)
     )

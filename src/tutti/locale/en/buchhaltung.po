@@ -1,0 +1,549 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the module "Buchhaltung" (#691).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Buchhaltung"
+msgstr "Accounting"
+
+msgid "Einnahmen und Ausgaben des Vereins mit Belegen, Auswertungen und Kassenprüfung. Die Buchhaltung gehört dem ganzen Verein und läuft in genau einer Gruppe, deren Rollen entscheiden, wer sie sieht."
+msgstr "Income and expenses of the club with receipts, reports and the audit. The books belong to the whole club and run in exactly one group, whose roles decide who sees them."
+
+msgid "Einnahmen, Ausgaben und Belege des Vereins."
+msgstr "Income, expenses and receipts of the club."
+
+msgid "Buchungen, Belege und Auswertungen des Vereins ansehen"
+msgstr "View the club's bookings, receipts and reports"
+
+msgid "Buchungen und Belege anlegen und ändern"
+msgstr "Create and change bookings and receipts"
+
+msgid "Buchungen festschreiben und Geschäftsjahre abschließen"
+msgstr "Lock bookings and close fiscal years"
+
+msgid "Kontenrahmen, Geldkonten und Geschäftsjahre einrichten"
+msgstr "Set up the chart of accounts, money accounts and fiscal years"
+
+msgid "Kasse prüfen: Belege abhaken und Prüfbericht erstellen"
+msgstr "Audit the books: tick off receipts and create the audit report"
+
+msgid "Plan und Ist je Kostenstelle als Summen sehen, ohne einzelne Buchungen"
+msgstr "See planned and actual totals per cost center, without individual bookings"
+
+msgid "Eigene Auslagen einreichen und ihren Stand sehen"
+msgstr "Submit your own expenses and see their status"
+
+msgid "Noch keine Buchungen."
+msgstr "No bookings yet."
+
+msgid "Buchhaltung einrichten"
+msgstr "Set up accounting"
+
+msgid "Kontenplan"
+msgstr "Chart of accounts"
+
+msgid "Geldkonten"
+msgstr "Money accounts"
+
+msgid "Kostenstellen"
+msgstr "Cost centers"
+
+msgid "Geschäftsjahre"
+msgstr "Fiscal years"
+
+msgid "Bitte gib eine ganze Zahl ein."
+msgstr "Please enter a whole number."
+
+msgid "Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY, die IBAN wurde nicht gespeichert."
+msgstr "The key DATA_ENCRYPTION_KEY is missing on the server, the IBAN was not saved."
+
+msgid "Diese Kostenstelle wird benutzt. Archiviere sie, statt sie zu löschen."
+msgstr "This cost center is in use. Archive it instead of deleting it."
+
+msgid "Einnahmen"
+msgstr "Income"
+
+msgid "Durchlaufende Posten"
+msgstr "Transitory items"
+
+msgid "Umsatzsteuer-Zahlungen"
+msgstr "VAT payments"
+
+msgid "Ideeller Bereich"
+msgstr "Ideal sphere"
+
+msgid "Vermögensverwaltung"
+msgstr "Asset management"
+
+msgid "Zweckbetrieb"
+msgstr "Purpose-related business"
+
+msgid "Wirtschaftlicher Geschäftsbetrieb"
+msgstr "Commercial business"
+
+msgid "Bankkonto"
+msgstr "Bank account"
+
+msgid "Barkasse"
+msgstr "Cash box"
+
+msgid "Anderes Geldkonto"
+msgstr "Other money account"
+
+msgid "Eigene Kostenstellen"
+msgstr "Custom cost centers"
+
+msgid "Kleinunternehmer (§ 19 UStG)"
+msgstr "Small business (§ 19 UStG)"
+
+msgid "Regelbesteuerung (Umsatzsteuer ausweisen)"
+msgstr "Standard taxation (charging VAT)"
+
+msgid "abgeschlossen"
+msgstr "closed"
+
+msgid "Kauf von Noten"
+msgstr "Purchase of sheet music"
+
+msgid "Kauf im Inventar"
+msgstr "Purchase for the inventory"
+
+msgid "Einnahmen einer Festkasse"
+msgstr "Takings of a festival cash desk"
+
+msgid "Auf dieses Konto ist schon gebucht. Seine Nummer bleibt."
+msgstr "There are bookings on this account. Its number stays."
+
+msgid "Dieses Konto wird schon benutzt. Seine Art bleibt."
+msgstr "This account is in use. Its kind stays."
+
+msgid "Dieses Konto gehört zu einem Geldkonto. Archiviere zuerst das Geldkonto."
+msgstr "This account belongs to a money account. Archive the money account first."
+
+msgid "Dieses Konto wird schon benutzt. Archiviere es, statt es zu löschen."
+msgstr "This account is in use. Archive it instead of deleting it."
+
+msgid "Auf diesem Geldkonto ist schon gebucht. Sein Finanzkonto bleibt."
+msgstr "There are bookings on this money account. Its ledger account stays."
+
+msgid "Auf diesem Geldkonto ist schon gebucht. Archiviere es, statt es zu löschen."
+msgstr "There are bookings on this money account. Archive it instead of deleting it."
+
+msgid "Das Konto %(number)s gehört schon zu einem Geldkonto."
+msgstr "The account %(number)s already belongs to a money account."
+
+msgid "Die Nummer besteht aus %(min)s bis %(max)s Ziffern und beginnt nicht mit 0."
+msgstr "The number has %(min)s to %(max)s digits and does not start with 0."
+
+msgid "Bitte wähle einen Monat."
+msgstr "Please choose a month."
+
+msgid "Kontonummern haben %(min)s bis %(max)s Ziffern."
+msgstr "Account numbers have %(min)s to %(max)s digits."
+
+msgid "Die Länge der Kontonummern lässt sich nur ändern, solange es keine Sachkonten gibt."
+msgstr "The length of the account numbers can only be changed while there are no ledger accounts."
+
+msgid "Der Text darf höchstens %(max)s Zeichen lang sein."
+msgstr "The text can have at most %(max)s characters."
+
+msgid "%(num)s Buchung passt nicht zum Umsatzsteuerstatus ihres Tages."
+msgid_plural "%(num)s Buchungen passen nicht zum Umsatzsteuerstatus ihres Tages."
+msgstr[0] "%(num)s booking does not fit the VAT status of its day."
+msgstr[1] "%(num)s bookings do not fit the VAT status of their day."
+
+msgid "Eintrag entfernt."
+msgstr "Entry removed."
+
+msgid "Kontenrahmen übernommen."
+msgstr "Chart of accounts taken over."
+
+msgid "Konto gelöscht."
+msgstr "Account deleted."
+
+msgid "Geldkonto angelegt."
+msgstr "Money account added."
+
+msgid "Geldkonto gelöscht."
+msgstr "Money account deleted."
+
+msgid "Kostenstelle angelegt."
+msgstr "Cost center added."
+
+msgid "Kostenstelle gelöscht."
+msgstr "Cost center deleted."
+
+msgid "Bitte gib ein Jahr zwischen 2000 und 2100 ein."
+msgstr "Please enter a year between 2000 and 2100."
+
+msgid "Geschäftsjahr angelegt."
+msgstr "Fiscal year added."
+
+msgid "Geschäftsjahr gelöscht."
+msgstr "Fiscal year deleted."
+
+msgid "Kontenplan übernehmen oder anlegen"
+msgstr "Take over or create a chart of accounts"
+
+msgid "Wofür Geld ein- und ausgeht, z. B. der SKR 42 für Vereine."
+msgstr "What money comes in and goes out for, e.g. the SKR 42 for clubs."
+
+msgid "Geldkonten anlegen"
+msgstr "Add money accounts"
+
+msgid "Bankkonto, Barkasse, PayPal."
+msgstr "Bank account, cash box, PayPal."
+
+msgid "Geschäftsjahr anlegen"
+msgstr "Add a fiscal year"
+
+msgid "Anfangsbestände eintragen"
+msgstr "Enter opening balances"
+
+msgid "Was zu Beginn des ersten Geschäftsjahres auf jedem Geldkonto lag."
+msgstr "What was on each money account at the start of the first fiscal year."
+
+msgid "Umsatzsteuerstatus festlegen"
+msgstr "Set the VAT status"
+
+msgid "Kleinunternehmer oder Regelbesteuerung."
+msgstr "Small business or standard taxation."
+
+msgid "Erste Schritte"
+msgstr "First steps"
+
+msgid "Danach kann gebucht werden."
+msgstr "After that you can start booking."
+
+msgid "Die Buchhaltung wird gerade eingerichtet."
+msgstr "The accounting is being set up."
+
+msgid "erledigt"
+msgstr "done"
+
+msgid "Dafür braucht es zuerst einen Kontenplan."
+msgstr "This needs a chart of accounts first."
+
+msgid "Zum Kontenplan"
+msgstr "To the chart of accounts"
+
+msgid "Umsatzsteuerstatus ändern"
+msgstr "Change VAT status"
+
+msgid "Gültig ab"
+msgstr "Valid from"
+
+msgid "Es zählt der Tag der Leistung, ohne ihn das Belegdatum. Buchungen davor behalten ihren Status."
+msgstr "What counts is the day of the service, without it the date of the receipt. Bookings before that keep their status."
+
+msgid "Eintrag entfernen"
+msgstr "Remove entry"
+
+msgid "ab"
+msgstr "from"
+
+msgid "Danach gilt wieder der Status davor."
+msgstr "After that the status before it applies again."
+
+msgid "Angaben zum Verein und zum Steuerberater. Sie gelten für den ganzen Verein, nicht nur für diese Gruppe."
+msgstr "Details of the club and for the tax adviser. They apply to the whole club, not just to this group."
+
+msgid "Geschäftsjahr beginnt im"
+msgstr "Fiscal year starts in"
+
+msgid "Gilt für das nächste Geschäftsjahr, das angelegt wird. Bestehende bleiben."
+msgstr "Applies to the next fiscal year that is added. Existing ones stay."
+
+msgid "Stellen der Kontonummern"
+msgstr "Digits of the account numbers"
+
+msgid "Steht fest, solange es Sachkonten gibt."
+msgstr "Fixed while there are ledger accounts."
+
+msgid "Der SKR 42 hat fünf Stellen."
+msgstr "The SKR 42 has five digits."
+
+msgid "Der Verein ist als gemeinnützig anerkannt"
+msgstr "The club is recognised as non-profit"
+
+msgid "Davon hängt ab, ob die Besteuerungsgrenze für den wirtschaftlichen Geschäftsbetrieb gilt."
+msgstr "This decides whether the tax threshold for the commercial business applies."
+
+msgid "Steuernummer"
+msgstr "Tax number"
+
+msgid "Finanzamt"
+msgstr "Tax office"
+
+msgid "Beraternummer (DATEV)"
+msgstr "Consultant number (DATEV)"
+
+msgid "Mandantennummer (DATEV)"
+msgstr "Client number (DATEV)"
+
+msgid "Beide Nummern gibt der Steuerberater vor. Sie werden erst für den Export gebraucht."
+msgstr "Both numbers come from the tax adviser. They are only needed for the export."
+
+msgid "Heute gilt: %(status)s"
+msgstr "Today: %(status)s"
+
+msgid "ab %(day)s"
+msgstr "from %(day)s"
+
+msgid "Eintrag vom %(day)s entfernen"
+msgstr "Remove the entry of %(day)s"
+
+msgid "Noch nichts festgelegt. Bis dahin gilt der Verein als Kleinunternehmer."
+msgstr "Nothing set yet. Until then the club counts as a small business."
+
+msgid "Kleinunternehmer ist, wer im Vorjahr höchstens %(previous)s und im laufenden Jahr höchstens %(current)s Umsatz hat. Wird die zweite Grenze überschritten, gilt die Regelbesteuerung ab diesem Umsatz, auch mitten im Jahr."
+msgstr "A small business had a turnover of at most %(previous)s in the previous year and at most %(current)s in the current year. Once the second limit is exceeded, standard taxation applies from that sale on, even in the middle of the year."
+
+msgid "Stand der Werte: %(year)s"
+msgstr "Values as of %(year)s"
+
+msgid "Konten für Vorschläge"
+msgstr "Accounts for proposals"
+
+msgid "Andere Module schlagen Buchungen vor, etwa für einen Notenkauf. Hier steht, welches Konto ein Vorschlag bekommt. Beim Buchen lässt es sich ändern."
+msgstr "Other modules propose bookings, e.g. for a purchase of sheet music. This is the account a proposal gets. You can change it when booking."
+
+msgid "Kein Konto"
+msgstr "No account"
+
+msgid "Kostenstellen sagen, wer oder welches Projekt Geld einnimmt oder ausgibt. Jede Gruppe des Vereins hat eine."
+msgstr "Cost centers tell who or which project earns or spends money. Every group of the club has one."
+
+msgid "Kostenstelle anlegen"
+msgstr "Add cost center"
+
+msgid "%(num)s Buchungszeile"
+msgid_plural "%(num)s Buchungszeilen"
+msgstr[0] "%(num)s booking line"
+msgstr[1] "%(num)s booking lines"
+
+msgid "Kostenstelle bearbeiten"
+msgstr "Edit cost center"
+
+msgid "Noch keine. Ein Projekt wird auf seiner Seite in der Organisation als Kostenstelle eingeschaltet."
+msgstr "None yet. A project becomes a cost center on its page in the organisation."
+
+msgid "Noch keine."
+msgstr "None yet."
+
+msgid "Für den Export an den Steuerberater, z. B. JUGEND. Buchstaben ohne Umlaute, Ziffern und $ & %% * + - /."
+msgstr "For the export to the tax adviser, e.g. YOUTH. Letters without umlauts, digits and $ & %% * + - /."
+
+msgid "Kostenstelle löschen"
+msgstr "Delete cost center"
+
+msgid "Diese Kostenstelle wirklich löschen?"
+msgstr "Really delete this cost center?"
+
+msgid "Die Sachkonten sagen, wofür Geld ein- oder ausgeht. Bereich und Steuer sind Vorschläge, eine Buchung darf davon abweichen."
+msgstr "The ledger accounts tell what money comes in or goes out for. Sphere and tax are suggestions, a booking may differ."
+
+msgid "Aus dem SKR 42 ergänzen"
+msgstr "Add from the SKR 42"
+
+msgid "Noch keine Sachkonten."
+msgstr "No ledger accounts yet."
+
+msgid "Der Verein kann mit einem Auszug aus dem DATEV-Kontenrahmen SKR 42 für Vereine beginnen und ihn danach frei ändern, oder jedes Konto selbst anlegen."
+msgstr "The club can start with an excerpt of the DATEV chart of accounts SKR 42 for clubs and change it freely afterwards, or create every account itself."
+
+msgid "SKR 42 übernehmen"
+msgstr "Take over SKR 42"
+
+msgid "Konto bearbeiten"
+msgstr "Edit account"
+
+msgid "Bereich (optional)"
+msgstr "Sphere (optional)"
+
+msgid "Bei der Buchung wählen"
+msgstr "Choose when booking"
+
+msgid "Steuer (optional)"
+msgstr "Tax (optional)"
+
+msgid "Ausgaben und Anschaffungen"
+msgstr "Expenses and acquisitions"
+
+msgid "So, wie es bei Regelbesteuerung wäre. Als Kleinunternehmer bucht der Verein von selbst ohne Umsatzsteuer."
+msgstr "As it would be with standard taxation. As a small business the club books without VAT automatically."
+
+msgid "Nummer und Art stehen fest, sobald auf das Konto gebucht ist."
+msgstr "Number and kind are fixed once there are bookings on the account."
+
+msgid "Konto löschen"
+msgstr "Delete account"
+
+msgid "Dieses Konto wirklich löschen?"
+msgstr "Really delete this account?"
+
+msgid "Übernimmt einen Auszug aus dem Kontenrahmen SKR 42 mit den Konten, die ein Musikverein üblicherweise braucht. Nummern, die es schon gibt, bleiben unverändert."
+msgstr "Takes over an excerpt of the chart of accounts SKR 42 with the accounts a music club usually needs. Numbers that already exist stay unchanged."
+
+msgid "Lass die Auswahl der Konten und die Steuer einmal vom Steuerberater prüfen, bevor ihr das erste Jahr damit abschließt."
+msgstr "Have a tax adviser check the choice of accounts and the tax once before you close the first year with it."
+
+msgid "Konto im Kontenplan"
+msgstr "Account in the chart of accounts"
+
+msgid "Steht fest, weil auf dem Geldkonto schon gebucht ist."
+msgstr "Fixed, because there are bookings on the money account."
+
+msgid "Jedes Geldkonto hat ein eigenes Konto der Art „Geldkonten“."
+msgstr "Every money account has its own account of the kind “Money accounts”."
+
+msgid "IBAN (optional, nur Bankkonto)"
+msgstr "IBAN (optional, bank account only)"
+
+msgid "Gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY."
+msgstr "Locked: the key DATA_ENCRYPTION_KEY is missing on the server."
+
+msgid "Leer lassen, um die gespeicherte zu behalten."
+msgstr "Leave empty to keep the stored one."
+
+msgid "Wird verschlüsselt gespeichert, angezeigt werden nur die letzten vier Stellen."
+msgstr "Stored encrypted, only the last four digits are shown."
+
+msgid "Wo das Geld des Vereins liegt: Bankkonten, Barkassen und Bezahldienste."
+msgstr "Where the money of the club is: bank accounts, cash boxes and payment services."
+
+msgid "Geldkonto anlegen"
+msgstr "Add money account"
+
+msgid "Für ein neues Geldkonto braucht es ein freies Konto der Art „Geldkonten“ im Kontenplan."
+msgstr "A new money account needs a free account of the kind “Money accounts” in the chart of accounts."
+
+msgid "Konto %(number)s"
+msgstr "Account %(number)s"
+
+msgid "%(num)s Buchung"
+msgid_plural "%(num)s Buchungen"
+msgstr[0] "%(num)s booking"
+msgstr[1] "%(num)s bookings"
+
+msgid "Noch keine Geldkonten."
+msgstr "No money accounts yet."
+
+msgid "Geldkonto bearbeiten"
+msgstr "Edit money account"
+
+msgid "Geldkonto löschen"
+msgstr "Delete money account"
+
+msgid "„%(name)s“ wirklich löschen? Auch die Anfangsbestände dieses Geldkontos gehen dabei verloren."
+msgstr "Really delete “%(name)s”? The opening balances of this money account are lost too."
+
+msgid "Anfangsbestände"
+msgstr "Opening balances"
+
+msgid "Was am %(day)s auf jedem Geldkonto lag, laut Kontoauszug oder gezählt."
+msgstr "What was on each money account on %(day)s, according to the bank statement or counted."
+
+msgid "Vorschlag, noch nicht gespeichert: Endbestand des Vorjahres"
+msgstr "Suggestion, not saved yet: closing balance of the previous year"
+
+msgid "Weicht vom Endbestand des Vorjahres ab: %(amount)s"
+msgstr "Differs from the closing balance of the previous year: %(amount)s"
+
+msgid "Gleich dem Endbestand des Vorjahres"
+msgstr "Same as the closing balance of the previous year"
+
+msgid "Lege zuerst ein Geldkonto an."
+msgstr "Add a money account first."
+
+msgid "Zu den Geldkonten"
+msgstr "To the money accounts"
+
+msgid "Geschäftsjahr %(name)s"
+msgstr "Fiscal year %(name)s"
+
+msgid "Pfad"
+msgstr "Path"
+
+msgid "Jede Buchung gehört in ein Geschäftsjahr und bekommt dort ihre Belegnummer."
+msgstr "Every booking belongs to a fiscal year and gets its document number there."
+
+msgid "letzte Belegnummer %(number)s"
+msgstr "last document number %(number)s"
+
+msgid "Noch keine Geschäftsjahre."
+msgstr "No fiscal years yet."
+
+msgid "Das nächste Geschäftsjahr geht vom %(start)s bis zum %(end)s."
+msgstr "The next fiscal year runs from %(start)s to %(end)s."
+
+msgid "Anderes Jahr (optional)"
+msgstr "Another year (optional)"
+
+msgid "Leer lassen für das nächste. Ein früheres Jahr muss direkt vor dem ersten liegen."
+msgstr "Leave empty for the next one. An earlier year must be directly before the first one."
+
+msgid "Beginnt im Jahr"
+msgstr "Starts in the year"
+
+msgid "Das Geschäftsjahr beginnt im %(month)s. Das lässt sich unter „Buchhaltung einrichten“ ändern."
+msgstr "The fiscal year starts in %(month)s. You can change that under “Set up accounting”."
+
+msgid "Geschäftsjahr löschen"
+msgstr "Delete fiscal year"
+
+msgid "Zwischen den Geschäftsjahren darf keine Lücke bleiben."
+msgstr "There must be no gap between the fiscal years."
+
+msgid "Im Geschäftsjahr %(name)s ist schon gebucht. Es bleibt."
+msgstr "There are bookings in the fiscal year %(name)s. It stays."
+
+msgid "Keine Gruppe des Vereins hat die Buchhaltung an."
+msgstr "No group of the club has accounting switched on."
+
+msgid "Das Projekt ist jetzt eine Kostenstelle."
+msgstr "The project is a cost center now."
+
+msgid "Das Projekt ist keine Kostenstelle mehr."
+msgstr "The project is no longer a cost center."
+
+msgid "Das Projekt ist eine Kostenstelle, Einnahmen und Ausgaben lassen sich ihm zuordnen."
+msgstr "The project is a cost center, income and expenses can be assigned to it."
+
+msgid "Kürzel:"
+msgstr "Code:"
+
+msgid "Als Kostenstelle lassen sich Einnahmen und Ausgaben diesem Projekt zuordnen. Lohnt sich für Feste und größere Vorhaben."
+msgstr "As a cost center, income and expenses can be assigned to this project. Worth it for festivals and larger ventures."
+
+msgid "Nicht mehr als Kostenstelle führen"
+msgstr "No longer use as a cost center"
+
+msgid "In der Buchhaltung als Kostenstelle führen"
+msgstr "Use as a cost center in accounting"
+
+msgid "Schon Gebuchtes bleibt dem Projekt zugeordnet."
+msgstr "What is already booked stays assigned to the project."
+
+msgid "Dieses Geldkonto hat einen festgeschriebenen Anfangsbestand. Archiviere es, statt es zu löschen."
+msgstr "This money account has a locked opening balance. Archive it instead of deleting it."
+
+msgid "4 bis 7 Ziffern"
+msgstr "4 to 7 digits"
+
+msgid "1 bis 5 Ziffern"
+msgstr "1 to 5 digits"
+
+#: modules/buchhaltung/money_accounts.py:313
+msgid "Die Kasse einer Veranstaltung nutzt dieses Geldkonto. Archiviere es, statt es zu löschen."
+msgstr "The cash register of an event uses this money account. Archive it instead of deleting it."
+
+msgid "Das Ändern der Art eines Geldkontos mit IBAN"
+msgstr "Changing the kind of a money account with an IBAN"
+
+msgid "Das Löschen eines Geldkontos mit IBAN"
+msgstr "Deleting a money account with an IBAN"

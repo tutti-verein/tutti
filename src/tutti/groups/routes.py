@@ -29,7 +29,7 @@ from tutti.access import (
     READ_ONLY_MESSAGE,
     AdminUser,
     GroupAccess,
-    GroupAccessForLeaving,
+    GroupAccessAlsoReadOnly,
     GroupContext,
     MemberAccess,
 )
@@ -72,7 +72,7 @@ from tutti.models import (
     OnboardingState,
     User,
 )
-from tutti.modules import OverviewSection, overview_sections
+from tutti.modules import OverviewSection, overview_sections, suggested_instruments
 from tutti.onboarding import choose_state, onboarding_status
 from tutti.overview_edit import (
     OverviewNotCustomizable,
@@ -524,7 +524,7 @@ def upload_own_avatar(
     try:
         save_own_picture(request, user, picture)
     except RejectedUploadError as error:
-        flash(request, error.message, "danger")
+        flash(request, error.message, "danger", field="picture")
     else:
         db.commit()
         flash(request, _("Profilbild gespeichert."))
@@ -613,7 +613,7 @@ MemberOfGroup = Annotated[Membership, Depends(get_member_of_group)]
 
 
 @group_router.post("/leave")
-def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Response:
+def leave(request: Request, ctx: GroupAccessAlsoReadOnly, db: DbSession) -> Response:
     """Lets the user leave the group; the last owner cannot.
 
     Open loans do not stop it (#424): the message after leaving names what is still to give back.
@@ -622,6 +622,7 @@ def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Respon
     :param ctx: Group context of the user.
     :param db: Database session of the request.
     :return: Redirect to the start page, or back to the profile with the reason.
+    :raises HTTPException: 404 for an app admin outside the group.
     """
     if not ctx.is_member:
         # The app admin outside the group has nothing to leave
@@ -763,9 +764,6 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
     :param db: Database session of the request.
     :return: Rendered profile page.
     """
-    # Imported here: the module package imports this one while the application is built
-    from tutti.modules.mitglieder.lineup import suggested_instruments
-
     instruments = db.scalars(select(Instrument).order_by(Instrument.sort_order)).all()
     return templates.TemplateResponse(
         request,

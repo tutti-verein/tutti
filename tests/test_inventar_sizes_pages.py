@@ -565,10 +565,10 @@ def test_api_post_category_stores_size_options(
     assert created.size_options == ["50", "48"]
 
 
-def test_api_patch_category_keeps_left_out_sizes_and_null_clears_them(
+def test_api_patch_category_keeps_left_out_sizes_and_an_empty_list_clears_them(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """PATCH without the size fields keeps them; ``null`` clears the sizes."""
+    """PATCH without the size fields keeps them; ``[]`` clears the sizes, ``null`` is refused."""
     jackets = clothing_category(db_session, group)
     url = f"{API}/categories/{jackets.id}"
 
@@ -576,7 +576,9 @@ def test_api_patch_category_keeps_left_out_sizes_and_null_clears_them(
     assert kept.status_code == 200
     assert kept.json()["size_options"] == ["48", "50", "52"]
 
-    cleared = client.patch(url, json={"size_options": None}, headers=auth(idp, keeper))
+    refused = client.patch(url, json={"size_options": None}, headers=auth(idp, keeper))
+    assert refused.status_code == 422
+    cleared = client.patch(url, json={"size_options": []}, headers=auth(idp, keeper))
     assert cleared.status_code == 200
     assert cleared.json()["size_options"] == []
     again = stored(db_session, jackets)

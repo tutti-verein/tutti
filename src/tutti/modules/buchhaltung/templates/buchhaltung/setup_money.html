@@ -1,0 +1,88 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Money accounts (#693; money_page in setup_routes.py). Receives ``rows`` (money account and how many entries it has),
+   ``free`` (ledger accounts for money that are not taken) and ``bank_available`` (the key for IBANs is set). The IBAN
+   is never on the page, only its hint. #}
+{% extends "admin/group_base.html" %}
+{% from "buchhaltung/_setup_macros.html" import dialog, options with context %}
+{% block admin_title %}{{ _("Geldkonten") }}{% endblock %}
+{# Fields of the dialogs; ``row`` is None for a new account #}
+{% macro fields(prefix, row) %}
+{% set item = row.money if row else none %}
+<label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+<input class="form-control" id="{{ prefix }}-name" name="name" maxlength="100" autocomplete="off" required autofocus value="{{ item.name if item else '' }}">
+<label class="form-label mt-3" for="{{ prefix }}-kind">{{ _("Art") }}</label>
+<select class="form-select" id="{{ prefix }}-kind" name="kind">{{ options(labels.MONEY_KINDS, item.kind if item else none) }}</select>
+<label class="form-label mt-3" for="{{ prefix }}-ledger">{{ _("Konto im Kontenplan") }}</label>
+{% if row and row.entries %}
+<input class="form-control" id="{{ prefix }}-ledger" value="{{ item.ledger_account.number }} {{ item.ledger_account.name }}" disabled>
+<div class="form-text">{{ _("Steht fest, weil auf dem Geldkonto schon gebucht ist.") }}</div>
+{% else %}
+<select class="form-select" id="{{ prefix }}-ledger" name="ledger_account_id" required>
+  {% if item %}<option value="{{ item.ledger_account_id }}" selected>{{ item.ledger_account.number }} {{ item.ledger_account.name }}</option>{% else %}<option value="">{{ _("Bitte wählen") }}</option>{% endif %}
+  {% for ledger in free %}<option value="{{ ledger.id }}">{{ ledger.number }} {{ ledger.name }}</option>{% endfor %}
+</select>
+<div class="form-text">{{ _("Jedes Geldkonto hat ein eigenes Konto der Art „Geldkonten“.") }}</div>
+{% endif %}
+<label class="form-label mt-3" for="{{ prefix }}-iban">{{ _("IBAN (optional, nur Bankkonto)") }}</label>
+<input class="form-control" id="{{ prefix }}-iban" name="iban" maxlength="60" autocomplete="off" spellcheck="false"{% if not bank_available %} disabled{% endif %}{% if item and item.iban_hint %} placeholder="{{ item.iban_hint }}"{% endif %} aria-describedby="{{ prefix }}-iban-help">
+<div class="form-text" id="{{ prefix }}-iban-help">{% if not bank_available %}{{ _("Gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY.") }}{% elif item and item.iban_hint %}{{ _("Leer lassen, um die gespeicherte zu behalten.") }}{% else %}{{ _("Wird verschlüsselt gespeichert, angezeigt werden nur die letzten vier Stellen.") }}{% endif %}</div>
+{% if item %}
+{% if item.iban_hint %}
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-clear" name="clear_iban" value="1">
+  <label class="form-check-label" for="{{ prefix }}-clear">{{ _("Gespeicherte IBAN entfernen") }}</label>
+</div>
+{% endif %}
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-archived" name="archived" value="1"{% if item.archived %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-archived">{{ _("Archiviert (wird nicht mehr angeboten)") }}</label>
+</div>
+{% endif %}
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geldkonten") }}</h1>
+    <p>{{ _("Wo das Geld des Vereins liegt: Bankkonten, Barkassen und Bezahldienste.") }}</p>
+  </div>
+  {% if can_edit and free %}
+  <div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#money-new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Geldkonto anlegen") }}</button></div>
+  {% endif %}
+</div>
+{% if can_edit and not free %}
+<div class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Für ein neues Geldkonto braucht es ein freies Konto der Art „Geldkonten“ im Kontenplan.") }} <a class="alert-link" href="{{ base }}/ledger-accounts">{{ _("Zum Kontenplan") }}</a></div>
+{% endif %}
+<ul class="nw-list">
+  {% for row in rows %}
+  {% set item = row.money %}
+  <li class="nw-row nw-setup-row">
+    <i class="bi bi-{{ labels.MONEY_ICONS[item.kind] }}" aria-hidden="true"></i>
+    <div class="nw-grow">
+      <span class="nw-inline-strong">{{ item.name }}</span>
+      {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
+      <small class="d-block nw-muted">{{ labels.MONEY_KINDS[item.kind] }} · {{ _("Konto %(number)s", number=item.ledger_account.number) }}{% if item.iban_hint %} · {{ item.iban_hint }}{% endif %}{% if row.entries %} · {{ ngettext("%(num)s Buchung", "%(num)s Buchungen", row.entries) }}{% endif %}</small>
+    </div>
+    {% if can_edit %}
+    <div class="nw-setup-row-actions">
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#money-{{ item.id }}" aria-label="{{ _("%(name)s bearbeiten", name=item.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      {% if not row.entries %}<button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#money-delete-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>{% endif %}
+    </div>
+    {% endif %}
+  </li>
+  {% else %}
+  <li class="nw-row"><span class="nw-muted">{{ _("Noch keine Geldkonten.") }}</span></li>
+  {% endfor %}
+</ul>
+{% if can_edit %}
+{% call dialog("money-new", _("Geldkonto anlegen"), _("Anlegen"), action=base ~ "/money-accounts") %}{{ fields("money-new", none) }}{% endcall %}
+{% for row in rows %}
+{% set item = row.money %}
+{% call dialog("money-" ~ item.id, _("Geldkonto bearbeiten"), _("Speichern"), action=base ~ "/money-accounts/" ~ item.id) %}{{ fields("money-" ~ item.id, row) }}{% endcall %}
+{% if not row.entries %}
+{% call dialog("money-delete-" ~ item.id, _("Geldkonto löschen"), _("Löschen"), action=base ~ "/money-accounts/" ~ item.id ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("„%(name)s“ wirklich löschen? Auch die Anfangsbestände dieses Geldkontos gehen dabei verloren.", name=item.name) }}</p>
+{% endcall %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endblock %}

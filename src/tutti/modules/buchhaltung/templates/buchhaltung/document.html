@@ -1,0 +1,96 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A receipt (#694; document_page in document_routes.py): preview, facts, entries and history. Receives ``document``,
+   ``row`` (with its entries), ``twin`` (another receipt with the same file), ``base`` (its path), ``books`` (path of the
+   books), ``can_write``, ``can_edit``, ``can_delete`` and ``labels``. A PDF shows in a frame from tablet width on, phones
+   open it in the viewer of the device. The file of a statement (XML, ZIP, CSV) has no preview (#696). #}
+{% extends "group_base.html" %}
+{% set page_title = document.filename %}
+{% from "buchhaltung/_entry_macros.html" import title, badges, signed with context %}
+{% from "buchhaltung/_setup_macros.html" import dialog, options with context %}
+{% block content %}
+{% set is_statement = document.content_type != "application/pdf" and not document.content_type.startswith("image/") %}
+{% set is_pdf = document.content_type == "application/pdf" %}
+<nav aria-label="{{ _("Pfad") }}"><ol class="breadcrumb nw-crumbs"><li class="breadcrumb-item"><a href="{{ books }}/documents">{{ _("Belege") }}</a></li><li class="breadcrumb-item active" aria-current="page">{{ document.filename }}</li></ol></nav>
+<div class="nw-page-head">
+  <div>
+    <h1>{{ document.filename }}</h1>
+    <p>{{ labels.DOCUMENT_KINDS[document.kind] }}{% if document.issuer %} · {{ document.issuer }}{% endif %}</p>
+  </div>
+  <div class="nw-actions">
+    {% if can_delete %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#document-delete"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>{% endif %}
+    {% if can_edit %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#document-edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/file?download=1"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Herunterladen") }}</a>
+    {% if can_write and not row.entries and not is_statement %}<a class="btn btn-primary" href="{{ books }}/entries/new?document={{ document.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Buchung erfassen") }}</a>{% endif %}
+  </div>
+</div>
+{% if document.file_error_at %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Datei fehlt oder ist nicht mehr die, die hochgeladen wurde (geprüft am %(moment)s). Bitte wende dich an den Betreiber, er kann sie aus einer Sicherung zurückholen.", moment=document.file_error_at|datetime_de) }}</div>{% endif %}
+{% if twin %}<div class="alert alert-warning" role="status"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Genau diese Datei gibt es noch einmal:") }} <a class="alert-link" href="{{ books }}/documents/{{ twin.id }}">{{ twin.filename }}</a></div>{% endif %}
+<dl class="nw-facts">
+  <div><dt>{{ _("Belegdatum") }}</dt><dd>{{ document.document_date|date_de if document.document_date else "–" }}</dd></div>
+  <div><dt>{{ _("Betrag") }}</dt><dd class="text-nowrap">{{ document.amount|money_grouped if document.amount is not none else "–" }}</dd></div>
+  <div><dt>{{ _("Hochgeladen") }}</dt><dd>{{ document.created_at|datetime_de }}</dd></div>
+</dl>
+
+<section class="nw-section" aria-labelledby="entries-heading">
+  <h2 id="entries-heading">{{ _("Buchungen") }}</h2>
+  {% if row.entries %}
+  <ul class="nw-list">
+    {% for entry in row.entries %}
+    <li>
+      <a href="{{ books }}/entries/{{ entry.id }}">
+        <span class="nw-grow">
+          <strong>{{ entry.text or entry.counterparty or labels.DIRECTIONS[entry.direction] }}</strong>
+          <small>{{ entry.booked_on|date_de }} · {{ entry.display_number or _("Entwurf") }}</small>
+        </span>
+        <span class="nw-num nw-amount">{{ signed(entry) }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif row.bank_import_id %}
+  <p class="nw-muted">{{ _("Eingelesener Kontoauszug, seine Umsätze stehen im Bankabgleich.") }} <a href="{{ books }}/bank?status=all&import={{ row.bank_import_id }}">{{ _("Umsätze ansehen") }}</a></p>
+  {% elif is_statement %}
+  <p class="nw-muted">{{ _("Dieser Kontoauszug ist noch nicht eingelesen. Lösche ihn oder lies ihn im Bankabgleich noch einmal ein.") }}</p>
+  {% else %}
+  <p class="nw-muted">{{ _("Dieser Beleg wartet noch auf seine Buchung.") }}</p>
+  {% endif %}
+</section>
+
+{% if not is_statement %}
+<section class="nw-section" aria-labelledby="preview-heading">
+  <h2 id="preview-heading">{{ _("Vorschau") }}</h2>
+  {% if is_pdf %}
+  <iframe class="nw-receipt-frame d-none d-md-block" src="{{ base }}/file" title="{{ _("Vorschau von %(name)s", name=document.filename) }}" loading="lazy"></iframe>
+  <a class="btn btn-outline-secondary mt-2" href="{{ base }}/file" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _("PDF öffnen") }}</a>
+  {% else %}
+  <a href="{{ base }}/file" target="_blank" rel="noopener"><img class="nw-receipt-image" src="{{ base }}/file" alt="{{ _("Vorschau von %(name)s", name=document.filename) }}" loading="lazy"></a>
+  {% endif %}
+</section>
+{% endif %}
+
+<div id="verlauf" hx-get="{{ base }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
+
+{% if can_edit %}
+{% call dialog("document-edit", _("Beleg bearbeiten"), _("Speichern"), action=base) %}
+<label class="form-label" for="document-kind">{{ _("Art") }}</label>
+<select class="form-select" id="document-kind" name="kind">{{ options(labels.DOCUMENT_KINDS, document.kind) }}</select>
+<label class="form-label mt-3" for="document-issuer">{{ _("Aussteller") }}</label>
+<input class="form-control" id="document-issuer" name="issuer" maxlength="200" value="{{ document.issuer }}" autocomplete="off">
+<div class="row g-3 mt-0">
+  <div class="col-6">
+    <label class="form-label" for="document-date">{{ _("Belegdatum") }}</label>
+    <input class="form-control" type="date" id="document-date" name="document_date" value="{{ document.document_date or '' }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="document-amount">{{ _("Betrag in Euro") }}</label>
+    <input class="form-control" id="document-amount" name="amount" inputmode="decimal" maxlength="20" value="{{ ('%.2f'|format(document.amount)).replace('.', ',') if document.amount is not none else '' }}" autocomplete="off">
+  </div>
+</div>
+{% endcall %}
+{% endif %}
+{% if can_delete %}
+{% call dialog("document-delete", _("Beleg löschen"), _("Löschen"), action=base ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("„%(name)s“ wirklich löschen? Die Datei ist danach weg.", name=document.filename) }}</p>
+{% endcall %}
+{% endif %}
+{% endblock %}

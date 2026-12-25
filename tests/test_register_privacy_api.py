@@ -46,8 +46,8 @@ def test_bank_log_lists_the_entries_without_a_value_and_needs_its_right(env: Env
     env.give(BOARD_KEY)
     body = env.client.get(f"{BASE}/bank-log", headers=env.headers).json()
     assert body["total"] == 1
-    assert body["rows"][0]["member_number"] == "7"
-    assert body["rows"][0]["action"] == "view"
+    assert body["items"][0]["member_number"] == "7"
+    assert body["items"][0]["action"] == "view"
 
     env.give("mitglieder")
     assert env.client.get(f"{BASE}/bank-log", headers=env.headers).status_code == 403
@@ -66,7 +66,7 @@ def test_person_events_are_paged_and_foreign_people_are_404(env: Env) -> None:
     anna = env.person("1", "Anna", "Beispiel")
     answer = env.client.get(f"{BASE}/people/{anna.id}/events", headers=env.headers)
     assert answer.status_code == 200
-    assert set(answer.json()) >= {"items", "total", "page", "pages"}
+    assert set(answer.json()) >= {"items", "total", "page", "per_page"}
     unknown = env.client.get(f"{BASE}/people/{uuid.uuid4()}/events", headers=env.headers)
     assert unknown.status_code == 404
 
@@ -114,9 +114,12 @@ def test_put_privacy_replaces_the_settings_and_checks_the_ranges(env: Env) -> No
     assert saved.json() == body
     assert env.client.get(f"{BASE}/privacy", headers=env.headers).json()["retention"] == body
 
-    # Left out means never for the deceased and not keeping the chronicle
+    # Left out means never for the deceased, and the chronicle stays as for a new club (#1071)
     again = env.client.put(f"{BASE}/privacy", json={"left_months": 12}, headers=env.headers)
-    assert again.json() == {"left_months": 12, "deceased_months": None, "keep_chronicle": False}
+    assert again.json() == {"left_months": 12, "deceased_months": None, "keep_chronicle": True}
+    body["keep_chronicle"] = False
+    assert env.client.put(f"{BASE}/privacy", json=body, headers=env.headers).json() == body
+    env.client.put(f"{BASE}/privacy", json={"left_months": 12}, headers=env.headers)
     bad_bodies = (
         {"left_months": 0},
         {"left_months": 241},

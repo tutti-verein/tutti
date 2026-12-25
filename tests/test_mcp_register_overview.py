@@ -106,10 +106,10 @@ def test_person_correction_tool_shows_the_note_before_it_writes(
     assert after["total"] == before["total"] + 1
 
 
-def test_privacy_tools_save_the_settings_and_erase_after_a_dry_run(
+def test_privacy_tools_save_the_settings_and_never_erase(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """The settings are replaced; erasing says who is due first and refuses a person not yet due."""
+    """The settings are replaced; a person who is due is named, erasing stays with a person."""
     keeper_setup(db_session)
     group = db_session.scalars(select(Group)).one()
     gone = RegisterPerson(
@@ -118,33 +118,38 @@ def test_privacy_tools_save_the_settings_and_erase_after_a_dry_run(
     recent = RegisterPerson(
         account_id=group.account_id, member_number="8", first_name="Rita", last_name="Recht"
     )
-    db_session.add_all([gone, recent])
+    undated = RegisterPerson(
+        account_id=group.account_id, member_number="7", first_name="Uta", last_name="Ungewiss"
+    )
+    db_session.add_all([gone, recent, undated])
     db_session.flush()
     leave(db_session, group, gone, "Ausgetreten", LEFT)
+    leave(db_session, group, undated, "Ausgetreten", None)
     with mcp_client(app, settings, db_session, idp) as client:
-        saved = run(client, idp, "set_register_privacy", {**GROUP, "left_months": 12})
-        assert saved == {"left_months": 12, "deceased_months": None, "keep_chronicle": False}
+        # Nobody who leaves the chronicle out loses it (#1071)
+        new = {"left_months": 12, "deceased_months": None, "keep_chronicle": True}
+        before = run(client, idp, "get_register_privacy", GROUP)["retention"]
+        planned = run(client, idp, "set_register_privacy", {**GROUP, "left_months": 12})
+        assert (planned["written"], planned["would_set"]) == (False, new)
+        assert planned["settings"] == before != new
+        assert run(client, idp, "get_register_privacy", GROUP)["retention"] == before
+        saved = run(
+            client, idp, "set_register_privacy", {**GROUP, "left_months": 12, "dry_run": False}
+        )
+        assert saved["settings"] == new
 
-        plan = run(client, idp, "erase_register_person", {**GROUP, "person_id": str(gone.id)})
-        assert plan["dry_run"] is True and plan["due"] is True
-        assert plan["would_erase"]["person_id"] == str(gone.id)
-        assert db_session.get(RegisterPerson, gone.id).erased_on is None
-
+        privacy = run(client, idp, "get_register_privacy", GROUP)
+        assert [row["person_id"] for row in privacy["due"]] == [str(gone.id)]
+        # Nobody knows when this one left, so there is no period (#1256)
+        unknown = [(row["person_id"], row["status"]) for row in privacy["left_on_unknown"]]
+        assert unknown == [(str(undated.id), "Ausgetreten")]
+        path = f"/register/privacy/{gone.id}/erase"
         refused = call_tool(
             client,
             token(idp),
-            "erase_register_person",
-            {**GROUP, "person_id": str(recent.id), "dry_run": False},
+            "call_api",
+            {**GROUP, "method": "POST", "path": path, "dry_run": False},
         )
-        assert "409" in error_text(refused)
-
-        erased = run(
-            client,
-            idp,
-            "erase_register_person",
-            {**GROUP, "person_id": str(gone.id), "dry_run": False},
-        )
-        assert erased["written"] is True and erased["erased"]["member_number"] == "9"
+        assert "KI-Assistenten" in error_text(refused)
     db_session.expire_all()
-    # keep_chronicle is off after the save, so the whole record is gone
-    assert db_session.get(RegisterPerson, gone.id) is None
+    assert db_session.get(RegisterPerson, gone.id).erased_on is None

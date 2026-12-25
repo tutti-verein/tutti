@@ -15,7 +15,7 @@ from datetime import time
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from tutti.models import Group, Membership, User
 
@@ -105,7 +105,9 @@ def group_rows(db: Session, model: Any, group: Group, *order: Any) -> list[Any]:
     :param order: Columns to sort by, ending in a unique one so the order is stable.
     :return: The rows.
     """
-    return list(db.scalars(select(model).where(model.group_id == group.id).order_by(*order)))
+    # With every column, also those a list leaves out: an export writes them all
+    query = select(model).where(model.group_id == group.id).options(undefer("*"))
+    return list(db.scalars(query.order_by(*order)))
 
 
 class Names:

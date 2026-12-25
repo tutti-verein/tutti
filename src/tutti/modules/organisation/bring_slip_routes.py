@@ -18,18 +18,18 @@ A template, project or pledge of another group answers 404. Phone numbers never 
 """
 
 import uuid
-from datetime import date
 from typing import Annotated
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.forms import day_or_none
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import PlanningBringSlipTemplate, QuotaMetric
@@ -57,6 +57,7 @@ from tutti.modules.organisation.bring_slips import (
     delete_slip_template,
     ingredients_of,
     ingredients_text,
+    lock_template,
     numbers_of,
     parse_ingredients,
     pick_slips,
@@ -68,6 +69,7 @@ from tutti.modules.organisation.bring_slips import (
 )
 from tutti.modules.organisation.print_templates import MAX_TEXT
 from tutti.modules.organisation.routes import ProjectByPath, project_path
+from tutti.modules.organisation.seen_form import SeenForm, refuse_stale
 from tutti.modules.organisation.service import MAX_NAME, PlanningError
 from tutti.modules.organisation.shift_routes import org_path
 from tutti.print_sheets import FORMAT_LABELS, PRINTER_HINT, SheetFormat, format_of
@@ -79,7 +81,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
 
 
-class SlipTemplateForm(BaseModel):
+class SlipTemplateForm(SeenForm):
     """Fields of a slip template, as text; ingredients one per line."""
 
     name: str = Field("", max_length=1000)
@@ -140,6 +142,20 @@ def get_slip_template(
 SlipTemplateByPath = Annotated[PlanningBringSlipTemplate, Depends(get_slip_template)]
 
 
+def slip_form_of(template: PlanningBringSlipTemplate) -> SlipTemplateForm:
+    """Fills the form with the values of a template, the inverse of ``_values``.
+
+    :param template: The template.
+    :return: The form.
+    """
+    return SlipTemplateForm(
+        name=template.name,
+        title=template.title or "",
+        body=template.body or "",
+        ingredients=ingredients_text(ingredients_of(template)),
+    )
+
+
 def _values(form: SlipTemplateForm) -> SlipTemplateValues:
     """Turns the sent form into values.
 
@@ -176,12 +192,10 @@ def render_template_form(
     :return: The page, status 422 with a message.
     """
     if form is None and template is not None:
-        form = SlipTemplateForm(
-            name=template.name,
-            title=template.title or "",
-            body=template.body or "",
-            ingredients=ingredients_text(ingredients_of(template)),
-        )
+        form = slip_form_of(template).stamped()
+    if error is not None and error.field is not None:
+        # The ingredients are one text of the page, whichever of them is meant
+        error.field = error.field.partition(".")[0]
     stamp = int(template.updated_at.timestamp()) if template is not None else 0
     return templates.TemplateResponse(
         request,
@@ -220,7 +234,7 @@ def create_example_route(
     settings = request.app.state.settings
     store = file_store(settings)
     try:
-        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE, ctx.group.id)
         template = create_example(db, store, ctx.group)
     except QuotaExceededError as error:
         db.rollback()
@@ -311,6 +325,7 @@ def update_template_route(
     :return: Redirect to the template, or the form with the message.
     """
     try:
+        refuse_stale(db, ctx.group.id, form, lambda: slip_form_of(template))
         update_slip_template(db, ctx.group, template, _values(form))
     except PlanningError as error:
         db.rollback()
@@ -365,6 +380,8 @@ def upload_image_route(
     settings = request.app.state.settings
     store = file_store(settings)
     try:
+        # Before the counter, as when its picture is removed
+        lock_template(db, template)
         ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
         set_image(db, store, template, image.file.read(MAX_IMAGE_BYTES + 1))
     except QuotaExceededError as error:
@@ -434,18 +451,6 @@ def template_preview(
 # --- Printing -----------------------------------------------------------------------------------
 
 
-def _day(value: str) -> date | None:
-    """Reads a day of the query.
-
-    :param value: ``YYYY-MM-DD`` or empty.
-    :return: The day, ``None`` for none or nonsense.
-    """
-    try:
-        return date.fromisoformat(value) if value else None
-    except ValueError:
-        return None
-
-
 def _ids(values: list[str]) -> tuple[uuid.UUID, ...]:
     """Reads ids of the query, skipping nonsense.
 
@@ -494,7 +499,7 @@ def slips_print_page(
     """
     current = bring_list(db, ctx.group, project)
     with_categories = [each for each in current.days if each.views]
-    chosen = _day(day)
+    chosen = day_or_none(day)
     shown = next((each for each in with_categories if each.day.day == chosen), None)
     if shown is None and with_categories:
         shown = with_categories[0]
@@ -560,7 +565,7 @@ def slips_pdf(
     back = slips_path(ctx, project.id) + (f"?{urlencode({'day': day})}" if day else "")
     chosen_category = _ids([category_id])
     choice = SlipChoice(
-        day=_day(day),
+        day=day_or_none(day),
         category_id=chosen_category[0] if chosen_category else None,
         pledge_ids=_ids(pledge_id or []),
         tentative=bool(tentative),

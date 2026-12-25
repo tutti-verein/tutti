@@ -142,12 +142,12 @@
 {% endif %}
 
 {% if can_write %}
-<div class="modal fade" id="new-appointment-modal" tabindex="-1" aria-labelledby="new-appointment-title" aria-hidden="true">
+<div class="modal fade" id="new-appointment-modal" tabindex="-1" aria-labelledby="new-appointment-heading" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
     <form class="modal-content" method="post" action="{{ page_url }}">
       {% include "_csrf.html" %}
       <div class="modal-header">
-        <h2 class="modal-title fs-5" id="new-appointment-title">{{ _("Neuer Termin") }}</h2>
+        <h2 class="modal-title fs-5" id="new-appointment-heading">{{ _("Neuer Termin") }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
       </div>
       <div class="modal-body">

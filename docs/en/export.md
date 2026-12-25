@@ -6,6 +6,8 @@ Tutti writes the data of a group as tables that open in Excel, LibreOffice, or a
 
 ```
 export.json                              complete data for the import into Tutti
+files/<Group>/buchhaltung/buchhaltung.json    the books for the import, with IBANs in clear text
+files/<Group>/mitglieder/mitglieder.json      the member records for the import, with IBANs in clear text
 tables/<Group>/<module>.xlsx             all tables of a module, one sheet per table
 tables/<Group>/<module>/<table>.csv      the same tables as CSV
 files/<Group>/…                          files (parts, logos, photos, receipts) the tables refer to
@@ -39,7 +41,7 @@ Every row has its `id` in the first column. A reference to another row is called
 
 ## Export of a single module
 
-Besides the account export, the administration of every module (and "General") has the page **Export** at `/g/<slug>/admin/export/<module>`. The button "Export" builds a ZIP in the background with just that module of that group: the same tables (`tables/<group>/<module>.xlsx` and the CSV files) and the files they refer to (`files/<group>/…`), without `export.json`. The ZIP appears in the list of the page with state, time, size, expiry date and download. Like the account export it is available for 7 days and deleted afterwards; only one export per module and group runs at a time.
+Besides the account export, the administration of every module (and "General") has the page **Export** at `/g/<slug>/admin/export/<module>`. The button "Export" builds a ZIP in the background with just that module of that group: the same tables (`tables/<group>/<module>.xlsx` and the CSV files) and the files they refer to (`files/<group>/…`), without `export.json`. The ZIP appears in the list of the page with state, time, size, expiry date and download. Like the account export it is available for 7 days and deleted in the night after that; only one export per module and group runs at a time. Exporting also works in an account that is read-only. If a running export gives no sign of life for 15 minutes, for example after a restart of the server, it counts as failed and a new one can start.
 
 | Module | Setup right | Also needed |
 |---|---|---|
@@ -50,12 +52,13 @@ Besides the account export, the administration of every module (and "General") h
 | Organization | `organisation.vorlagen` | `organisation.lesen` |
 | Committee | `ausschuss.vorlagen` | `ausschuss.lesen` |
 | Member records | `mitglieder.einrichten` | `mitglieder.lesen` |
+| Accounting | `buchhaltung.einrichten` | `buchhaltung.lesen` |
 
 The export needs the setup right **and** the read right of the module, because it never holds more than the person sees in the app. Without one of them the page answers 403 (view, start and download), and the entry "Export" is not in the sidebar. A foreign group or a module that is switched off answers 404. The download checks the rights again and also requires the restricted rights the export was built with: whoever lacks one of them (or no longer holds it) does not see the export in the list, and the download answers 404. If someone switches the module off between start and run, the export ends as failed. While an export of the module runs (also one of someone else) the page disables the button and only says that one is running; a module export does not block the account export.
 
 The same steps work through the API under `/api/v1/g/<slug>/export` (name the parts, list exports, start, download the ZIP), with the same rights and answers; see [API](api/endpunkte.md).
 
-What a person may not see is not in the export of its module; the account export always holds everything and is reserved for the owners of the account. Without the respective right the following is left out:
+What a person may not see is not in the export of its module; the account export holds everything except a few personal details (in the accounting expense claims somebody has begun and remembered bank data) and is reserved for the owners of the account. Without the respective right the following is left out:
 
 | Module | Right | Left out of the export |
 |---|---|---|
@@ -63,13 +66,15 @@ What a person may not see is not in the export of its module; the account export
 | Organization | `organisation.helfer` | the tables `org_people` (card index of helpers) and `org_requests` (requests to helpers) and phone, email and note in `org_contacts` |
 | Organization | `organisation.schichten` | the tables `org_info_sheets` and `org_info_sheet_prints` (info sheets with the phone of the contact person) and the default texts `print_texts` in `org_settings` |
 | Organization | `organisation.feedback` | the table `org_feedback` and documents and photos that belong to a feedback entry (rows in `org_attachments` with their files) |
+| Organization | `organisation.kasse` | the tables of the cash registers (`org_cash_registers`, `org_cash_lines`, `org_cash_counts`, `org_cash_expenses`, `org_cash_people`, `org_cash_confirmations`) and the drinks (`org_drink_articles`, `org_drink_deliveries`, `org_drink_delivery_items`), and the receipts and sheets of the registers (rows in `org_attachments` with their files) |
 | Organization | `inventar.lesen`, `noten.lesen` | rows of `org_reservations` and `org_references` that point to objects of the inventory or the score archive, as long as the person may not read that module |
 | Inventory | `inventar.freigeben` | the table `shares` (grants to other groups) |
 | General | per kind | the table `history` only holds events of kinds whose history the person may read (for agenda items, topics, decisions and tasks of the committee that means `ausschuss.vertraulich`, for requests to helpers `organisation.helfer`), `loans` only loans of kinds they may see |
+| General | `mitglieder.beitraege` | in the history of the members (`history`) fees only say that they changed, not which fee kind and which days |
 
 Sheet music and Import have no such restrictions: whoever may export them sees everything stored there in the app.
 
-- For new modules: a table, column or file can demand a permission in its schema (`requires`), a row rule comes through `ModuleSpec.export_restrict`; the rights a module looks at are named by `ModuleSpec.export_rights`.
+- For new modules: a table, column or file can demand a permission in its schema (`requires`), a row rule comes through `ModuleSpec.export_restrict`, a field of the history through `HistoryKind.restricted`; the rights a module looks at are named by `ModuleSpec.export_rights`.
 
 ## What is never exported
 
@@ -596,7 +601,7 @@ The photos and documents of the items (manuals, invoices, inspection reports). T
 | `position` | number | Place in the order on the item |
 | `is_cover` | yes/no | Whether the photo is the cover shown in lists |
 | `purchase_receipt` | yes/no | Whether the document is the receipt of the purchase |
-| `created_by_id` | ID | ID of the user who uploaded the file |
+| `created_by_id` | ID | ID of the user who uploaded the file; empty when they are no member of this group (they left or belong to a partner group) |
 | `created_by_name` | text | Name of that user |
 | `created_at` | time | When the file was uploaded |
 | `updated_at` | time | Time of the last change |
@@ -625,8 +630,8 @@ Services, repairs, and inspections of the items, plus the damage and loss report
 | `check_kind` | text | Kind of inspection for inspections |
 | `note` | text | Notes |
 | `report_kind` | text | For a member's report: `damage` or `loss`, otherwise empty |
-| `reported_by_id` | ID | User ID of the member who reported; empty when they left the group |
-| `reported_by_name` | text | Name of that member |
+| `reported_by_id` | ID | User ID of the member who reported; empty when they left the group or belong to a partner group |
+| `reported_by_name` | text | Name of that member; for a partner group only the name of the group |
 | `report_text` | text | Text of the report as the member sent it |
 | `created_at` | time | When the record was created |
 | `updated_at` | time | Time of the last change |
@@ -678,7 +683,9 @@ The lines of the stocktakings, one per item. Number, name, and unit are those fr
 | `name` | text | Name at the start |
 | `unit` | text | Unit |
 | `single` | yes/no | Whether it is a single item (found or missing) rather than a stock |
+| `listed` | yes/no | Whether the item was on the list from the start; “no” means it was found and added while counting |
 | `expected_quantity` | number | Target quantity at the start |
+| `shelf_quantity` | number | Target quantity of a stock at the moment it was counted (stock without issued units), otherwise empty |
 | `counted_quantity` | number | Quantity counted, 0 means missing, empty while not checked |
 | `condition` | text | Condition seen while counting, as a key |
 | `note` | text | Remark or measure |
@@ -688,7 +695,7 @@ The lines of the stocktakings, one per item. Number, name, and unit are those fr
 
 ## Committee
 
-Workbook `ausschuss.xlsx`. All tables start with `committee_`. The documents are files in `files/<Group>/ausschuss/documents/`, the column `file` names their path in the archive (links have no file, only the address in `url`). Confidential topics, agenda items and documents are included and carry the column `confidential` set to `ja`, because the account export is for the owners of the account. Points in time (`created_at`, `signed_at` and others) are in the local time of the instance, times of day without a date are text `HH:MM`. Not exported: the deletion records for the sync of the app and the preview images of the documents (they are made from the original again).
+Workbook `ausschuss.xlsx`. All tables start with `committee_`. The documents are files in `files/<Group>/ausschuss/documents/`, the column `file` names their path in the archive (links have no file, only the address in `url`). Confidential topics, agenda items and documents are included and carry the column `confidential` set to `ja`, because the account export is for the owners of the account. Points in time (`created_at`, `signed_at` and others) are in the local time of the instance, times of day without a date are text `HH:MM`. Not exported: the deletion records for the sync of the app, what former ids in imported minutes mean (`committee_stored_ids`, it travels in `export.json`) and the preview images of the documents (they are made from the original again).
 
 ### committee_offices
 
@@ -863,7 +870,7 @@ The meetings with status, leadership, rules and, once closed, the snapshot of th
 | `finalised_at` | time | Time the minutes were closed |
 | `finalised_by_id` | ID | ID of the user (closing) |
 | `finalised_by_name` | text | Name of the user (closing) |
-| `snapshot` | text | State when closed (appointments, birthdays, attendance, tasks) as JSON |
+| `snapshot` | text | State when closed (appointments, attendance, tasks; birthdays only in minutes closed before 2026-12-23) as JSON |
 | `created_at` | time | Time it was created |
 | `updated_at` | time | Time of the last change |
 
@@ -1188,7 +1195,11 @@ The signatures under the minutes, revoked ones too. A drawn signature is stored 
 | `kind` | text | `drawn` or `confirmed` |
 | `drawing` | text | Path data of the drawn signature |
 | `snapshot_sha256` | text | SHA-256 of the state of the minutes that was signed |
-| `fields_sha256` | text | SHA-256 over the fields of the signature |
+| `signer_name` | text | name of the person when signing, stays after they leave |
+| `signer_membership_ref` | text | ID of the membership when signing, stays after they leave |
+| `signer_account_ref` | text | ID of the account when signing, empty for a signature on a device |
+| `device_account_ref` | text | ID of the account on whose device it was signed |
+| `fields_sha256` | text | SHA-256 over the fields of the signature that never change |
 | `signed_at` | time | Time of the signature |
 | `revoked_at` | time | Time of the revocation, empty while valid |
 | `revoked_reason` | text | Reason for the revocation |
@@ -1477,7 +1488,7 @@ The notes of the projects.
 
 ### org_attachments
 
-Documents and photos of the projects. The files are in the archive, the column `file` names the path. The preview images are not exported, they are made from the original again. Photos of a feedback entry (`feedback_id`) are as private as the entry.
+Documents and photos of the projects. The files are in the archive, the column `file` names the path. The preview images are not exported, they are made from the original again. Photos of a feedback entry (`feedback_id`) are as private as the entry, receipts and sheets of a cash register (`cash_register_id`) belong to the register.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -1487,6 +1498,7 @@ Documents and photos of the projects. The files are in the archive, the column `
 | `task_id` | ID | ID of the task it belongs to |
 | `task_title` | text | Name of the task it belongs to |
 | `feedback_id` | ID | ID of the feedback entry the photo belongs to |
+| `cash_register_id` | ID | ID of the cash register the receipt or sheet belongs to |
 | `kind` | text | Kind: `document` or `photo` |
 | `title` | text | Title |
 | `filename` | text | Name of the uploaded file |
@@ -1669,6 +1681,7 @@ The card index of helpers: people who help at events, members or outsiders. Hold
 | `membership_id` | ID | ID of the membership when the person is a member |
 | `membership_name` | text | Name of the membership when the person is a member |
 | `register_person_id` | ID | ID of the person in the member register (`register_people`) when the helper is linked there (#721) |
+| `former_register_person_id` | ID | ID of the person in the member register the card belonged to when their membership ended or their login was unlinked (#1152) |
 | `archived` | yes/no | The person is archived |
 | `created_at` | time | When it was created |
 | `updated_at` | time | When it was last changed |
@@ -1701,7 +1714,7 @@ The settings of the module, exactly one row (defaults when nothing is stored).
 | Column | Type | Meaning |
 |---|---|---|
 | `id` | ID | ID of the group |
-| `helper_retention_years` | number | Years without a request after which the card index suggests deleting a person |
+| `helper_retention_years` | number | Years without a request or duty after which the card index suggests deleting a person |
 | `print_texts` | text | Default texts of the printed sheets by kind, as JSON |
 | `updated_at` | time | When it was last changed |
 
@@ -1964,6 +1977,178 @@ Feedback entries on a project (what went well, what to change). The rows may be 
 | `created_at` | time | When it was created |
 | `updated_at` | time | When it was last changed |
 
+### org_cash_registers
+
+Cash registers of events with their result: income = counted − change + expenses.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the register |
+| `project_id` | ID | ID of the project |
+| `project_name` | text | Name of the project |
+| `name` | text | Name of the register |
+| `position` | number | Order within the project |
+| `area_id` | ID | ID of the area of the shift plan |
+| `area_name` | text | Name of the area |
+| `money_account_id` | ID | ID of the money account of the accounting the income goes to |
+| `money_account_name` | text | Name of the money account |
+| `status` | text | `open` or `closed` |
+| `start_amount` | decimal | Change at the start in euros |
+| `counted_amount` | decimal | What was taken out and what was left at the end, in euros |
+| `expenses_amount` | decimal | Expenses paid out of the register in euros |
+| `income_amount` | decimal | Income in euros |
+| `split_basis` | text | What the split into several lines is based on |
+| `closed_at` | time | When it was closed |
+| `protocol_id` | ID | ID of the stored sheet in `org_attachments` |
+| `version` | number | Counter, goes up with every change |
+| `created_at` | time | When it was created |
+| `updated_at` | time | When it was last changed |
+
+### org_cash_lines
+
+Income lines of the registers, for example food and drinks.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the line |
+| `register_id` | ID | ID of the register |
+| `register_name` | text | Name of the register |
+| `position` | number | Order within the register |
+| `text` | text | What it is |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_name` | text | Number and name of the ledger account |
+| `sphere` | text | Area of the club (sphere): `ideal`, `asset_management`, `purpose_business`, `commercial`, empty where none applies |
+| `tax_key` | text | Tax key: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `amount` | decimal | Share of the income in euros, empty before the split |
+
+### org_cash_counts
+
+Counts of the registers: change, money taken out and the end.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the count |
+| `register_id` | ID | ID of the register |
+| `register_name` | text | Name of the register |
+| `kind` | text | `float` (change), `skim` (taken out) or `final` (end) |
+| `pieces` | text | Number of each note and coin as JSON, the key is its value in cents |
+| `amount` | decimal | Sum in euros |
+| `counted_at` | time | When it was counted |
+| `note` | text | Note |
+| `client_id` | ID | ID under which the app created it, empty for one entered on the web |
+| `created_by_id` | ID | ID of the user who entered it |
+| `created_by_name` | text | Name of the user who entered it |
+| `created_at` | time | When it was created |
+| `updated_at` | time | When it was last changed |
+
+### org_cash_expenses
+
+Expenses paid in cash out of a register.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the expense |
+| `register_id` | ID | ID of the register |
+| `register_name` | text | Name of the register |
+| `text` | text | What was bought |
+| `amount` | decimal | Amount in euros |
+| `receipt_id` | ID | ID of the receipt in `org_attachments` |
+| `client_id` | ID | ID under which the app created it, empty for one entered on the web |
+| `created_by_id` | ID | ID of the user who entered it |
+| `created_by_name` | text | Name of the user who entered it |
+| `created_at` | time | When it was created |
+| `updated_at` | time | When it was last changed |
+
+### org_cash_people
+
+Who is responsible for a register (without `count_id`) or did a count.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `register_id` | ID | ID of the register |
+| `register_name` | text | Name of the register |
+| `count_id` | ID | ID of the count, empty for whoever is responsible |
+| `position` | number | Order |
+| `membership_id` | ID | ID of the membership, empty for a name typed in |
+| `name` | text | Name of the person |
+
+### org_cash_confirmations
+
+Who confirmed the figures of a register.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the confirmation |
+| `register_id` | ID | ID of the register |
+| `register_name` | text | Name of the register |
+| `user_id` | ID | ID of the user |
+| `name` | text | Name at the time of the confirmation |
+| `counted` | yes/no | Whether the person took part in the count: counted, or entered or changed a count |
+| `confirmed_at` | time | When it was confirmed |
+
+### org_drink_articles
+
+Drinks of events with quantities, consumption and expected income.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the item |
+| `project_id` | ID | ID of the project |
+| `project_name` | text | Name of the project |
+| `name` | text | Name of the item |
+| `position` | number | Order within the project |
+| `container` | text | Container: `keg`, `crate` or `bottle` |
+| `portions` | decimal | Servings per container |
+| `price` | decimal | Selling price per serving in euros |
+| `purchase_price` | decimal | Purchase price per container without deposit in euros |
+| `deposit` | decimal | Deposit per container in euros |
+| `register_id` | ID | ID of the cash register it is compared with |
+| `register_name` | text | Name of the register |
+| `line_id` | ID | ID of the income line of the register when only that one counts |
+| `line_text` | text | What the line is |
+| `area_id` | ID | ID of the area of the shift plan instead of a register |
+| `area_name` | text | Name of the area |
+| `delivered` | number | Containers of all deliveries |
+| `returned` | number | Containers returned full |
+| `leftover` | decimal | Left over in servings |
+| `free` | decimal | Free drinks in servings |
+| `broken` | decimal | Broken in servings |
+| `used` | decimal | Servings used: delivered without returned full and left over |
+| `expected_amount` | decimal | Expected income in euros, without free and broken |
+| `cost_amount` | decimal | Cost of goods in euros, empty without a purchase price |
+| `version` | number | Counter, goes up with every change |
+| `created_at` | time | When it was created |
+| `updated_at` | time | When it was last changed |
+
+### org_drink_deliveries
+
+Deliveries of drinks.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the delivery |
+| `project_id` | ID | ID of the project |
+| `project_name` | text | Name of the project |
+| `delivered_on` | date | Day of the delivery |
+| `note` | text | Supplier or number of the delivery note |
+| `version` | number | Counter, goes up with every change |
+| `created_at` | time | When it was created |
+| `updated_at` | time | When it was last changed |
+
+### org_drink_delivery_items
+
+What came with a delivery.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `delivery_id` | ID | ID of the delivery |
+| `delivered_on` | date | Day of the delivery |
+| `article_id` | ID | ID of the item |
+| `article_name` | text | Name of the item |
+| `quantity` | number | Containers delivered |
+
 ## Member records
 
 Workbook `mitglieder.xlsx`.
@@ -1979,6 +2164,7 @@ The value lists of the club: statuses, areas and functions, one row per entry.
 | `id` | ID | ID of the entry |
 | `kind` | text | List: `status`, `area`, `function`, `qualification` or `relation` |
 | `name` | text | Name of the entry |
+| `meaning` | text | Statuses only: what it means whatever its name, `active`, `supporting`, `honorary`, `external`, `helper`, `guest`, `left` or `deceased`; empty for a membership without a rule of its own |
 | `position` | number | Place in the list, from 0; the first running status is the main status |
 | `group_id` | ID | Areas only: ID of the group the area stands for |
 | `group_name` | text | Name of that group |
@@ -1987,6 +2173,7 @@ The value lists of the club: statuses, areas and functions, one row per entry.
 | `archived` | yes/no | Whether the entry is no longer offered |
 | `reverse_name` | text | Relation kinds only: the name seen from the other side, empty when both sides carry the same name |
 | `guardian` | yes/no | Relation kinds only: person A is guardian of person B |
+| `association_name` | text | Functions only: what the association calls it, empty when it uses the same name |
 
 ### register_people
 
@@ -2048,7 +2235,7 @@ The statuses of the people with their period, several at the same time are possi
 | `person_name` | text | Name of the person |
 | `value_id` | ID | ID of the status in `register_values` |
 | `value_name` | text | Name of the status |
-| `valid_from` | date | First day |
+| `valid_from` | date | First day, empty when unknown |
 | `valid_to` | date | Last day, empty while it runs |
 | `remark` | text | Remark |
 | `counts_for_honours` | yes/no | Whether the time counts towards the years of membership for honours |
@@ -2064,7 +2251,7 @@ The areas (instrument groups, youth, supporters) a person belongs to.
 | `person_name` | text | Name of the person |
 | `value_id` | ID | ID of the area in `register_values` |
 | `value_name` | text | Name of the area |
-| `valid_from` | date | First day |
+| `valid_from` | date | First day, empty when unknown |
 | `valid_to` | date | Last day, empty while it runs |
 | `remark` | text | Remark |
 
@@ -2079,7 +2266,7 @@ The functions (chair, treasurer, conductor) a person holds for a time.
 | `person_name` | text | Name of the person |
 | `value_id` | ID | ID of the function in `register_values` |
 | `value_name` | text | Name of the function |
-| `valid_from` | date | First day |
+| `valid_from` | date | First day, empty when unknown |
 | `valid_to` | date | Last day, empty while it runs |
 | `remark` | text | Remark |
 
@@ -2258,7 +2445,7 @@ The qualifications of the people (#718), one row per entry: a badge, a course or
 | `person_name` | text | Name of the person |
 | `kind_value_id` | ID | ID of the qualification in `register_values` (list `qualification`) |
 | `kind_name` | text | Name of the qualification |
-| `obtained_on` | date | Day it was earned or, for a certificate of good conduct, inspected |
+| `obtained_on` | date | Day it was earned or, for a certificate of good conduct, inspected; empty when unknown |
 | `valid_to` | date | Last day it counts, empty when it never expires |
 | `remark` | text | Remark |
 | `has_proof` | yes/no | Whether a proof is stored |
@@ -2285,7 +2472,7 @@ The teacher data of the people (#718), one row per person who teaches. The hourl
 
 ### register_fee_kinds
 
-The fee kinds of the club (#719), one row per fee kind. The export holds the four tables on fees and bank data only for members with the right “Fees and bank data”.
+The fee kinds of the club (#719), one row per fee kind. The export holds the tables on fees and bank data (up to `register_fee_debit_charges`) only for members with the right “Fees and bank data”.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -2340,15 +2527,128 @@ The bank data of the people (#719), one row per person with bank data. The IBAN 
 | `mandate_date` | date | Day the SEPA mandate was signed |
 | `mandate_first_used` | date | Day of the first direct debit |
 | `mandate_last_used` | date | Day of the last direct debit |
+| `mandate_outdated` | yes/no | Whether the IBAN changed since the mandate, nothing is collected then until there is a new one |
+| `last_mandate_reference` | text | Reference of the last mandate that was entered completely, kept when the day of signature is emptied |
+| `last_mandate_date` | date | Day of signature of that mandate |
 | `updated_at` | time | Time of the last change |
 
 ### register_settings
 
-The settings of the card index (#719), one row once the creditor ID is set.
+The settings of the card index (#719, #720), one row once the creditor ID or the account of the club is set.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `creditor_id` | text | Creditor identifier of the club for SEPA direct debits |
+| `iban_hint` | text | Country and last four digits of the IBAN the bank credits collected fees to |
+| `account_holder` | text | Holder of that account, empty for the name of the club |
+
+### register_fee_runs
+
+The fee runs (#720), one row per run, drafts included. The file for the bank is not in the export because it holds the IBANs of the payers.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the run |
+| `title` | text | Name of the run |
+| `group_id` | ID | ID of the group it was made in |
+| `group_name` | text | Name of that group |
+| `status` | text | `draft`, `closed` or `cancelled` (taken back) |
+| `fee_kind_names` | text | Names of the fee kinds, separated by `; ` |
+| `due_from` | date | First due day |
+| `due_to` | date | Last due day |
+| `collect_on` | date | Day of the collection |
+| `reference` | text | Reference of the file, empty for a draft |
+| `creditor_id` | text | Creditor identifier in the file, empty without a direct debit |
+| `charge_count` | number | Number of charges |
+| `charge_total` | text | Sum of the charges in euros |
+| `debit_count` | number | Number of direct debits |
+| `debit_total` | text | Sum of the direct debits in euros |
+| `created_at` | time | Created |
+| `closed_at` | time | Closed, empty for a draft |
+| `cancelled_at` | time | Taken back, empty if not |
+
+### register_fee_run_exclusions
+
+Which payers were taken out of a run by hand (#720).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `run_id` | ID | ID of the run |
+| `person_id` | ID | ID of the person who does not pay in this run |
+| `person_name` | text | Name of that person |
+
+### register_fee_charges
+
+What the members owe, paid or no longer have to pay (#720), one row per fee and period.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the charge |
+| `run_id` | ID | ID of the run that charged it |
+| `payer_person_id` | ID | ID of the person who pays, empty once they were deleted |
+| `payer_name` | text | Name of that person when it was charged |
+| `payer_number` | text | Member number of that person |
+| `person_id` | ID | ID of the person the fee is for, empty once they were deleted |
+| `person_name` | text | Name of that person |
+| `person_number` | text | Member number of that person |
+| `fee_kind_id` | ID | ID of the fee kind, empty for the fee of a returned debit |
+| `title` | text | Name of the fee kind when it was charged |
+| `period_from` | date | First day of the period |
+| `period_to` | date | Last day of the period |
+| `due_on` | date | Due day |
+| `amount` | text | Amount in euros |
+| `status` | text | `open`, `paid` or `waived` |
+| `to_collect` | yes/no | Whether the next run collects it by direct debit |
+| `paid_on` | date | Day it was paid |
+| `paid_via` | text | `direct_debit`, `transfer` or `cash` |
+| `waived_on` | date | Day it was waived (#1225) |
+| `waive_reason` | text | Why it was waived, empty once the data of the person are erased |
+| `created_at` | time | Created |
+
+### register_fee_coverage
+
+For whom which period of a fee kind is charged (#720), for a family fee one row per person of the family. A period listed here is not charged again.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `person_id` | ID | ID of the person the fee is for |
+| `person_name` | text | Name of that person |
+| `fee_kind_id` | ID | ID of the fee kind |
+| `period_from` | date | First day of the period |
+| `period_to` | date | Last day of the period |
+| `charge_id` | ID | ID of the charge for it |
+
+### register_fee_debits
+
+The direct debits of the closed runs (#720), one row per payer and run, without the IBAN.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the direct debit |
+| `run_id` | ID | ID of the run |
+| `payer_person_id` | ID | ID of the person who pays, empty once they were deleted |
+| `payer_name` | text | Name of that person when the run was closed |
+| `payer_number` | text | Member number of that person |
+| `holder_name` | text | Account holder |
+| `mandate_reference` | text | Mandate reference |
+| `mandate_date` | date | Day the mandate was signed |
+| `sequence` | text | `first` (first debit) or `recurring` (recurrent debit) |
+| `amount` | text | Amount in euros |
+| `end_to_end_id` | text | Reference on the statement |
+| `purpose` | text | Purpose |
+| `returned_on` | date | Day the bank gave it back, empty if it did not |
+| `return_reason` | text | Reason given by the bank |
+| `return_fee` | text | Fee of the bank in euros |
+
+### register_fee_debit_charges
+
+Which charges a direct debit collected (#720).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `debit_id` | ID | ID of the direct debit |
+| `charge_id` | ID | ID of the charge |
+| `active` | yes/no | No after a returned debit, the charge can then be collected again |
 
 ### register_retention
 
@@ -2362,13 +2662,766 @@ The retention periods of the card index (#724), one row once they have been save
 
 ### register_bank_access
 
-Who looked at, changed, deleted or took bank data into an information file (#724), only with `mitglieder.protokoll`. The bank data themselves are not in it.
+Who looked at, changed, deleted, took bank data into an information file or downloaded them with the file of a fee run (#724, #720), only with `mitglieder.protokoll`. The bank data themselves are not in it.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `at` | time | Time |
-| `action` | text | `view`, `change`, `delete` or `information` |
+| `action` | text | `view`, `change`, `delete`, `information` or `collect` (file of a fee run) |
 | `person_id` | ID | ID of the person, empty if they were deleted |
 | `member_number` | text | Member number of the person |
 | `user_id` | ID | ID of the user, empty if they were deleted |
 | `user_name` | text | Name of the user |
+
+### register_import_matches
+
+What was assigned when member lists were imported (#722), so the next import suggests it again.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `kind` | text | `column`, `status`, `area`, `function`, `qualification`, `instrument`, `salutation` or `person` |
+| `source` | text | Name in the list, for a person only a checksum of the row |
+| `target` | text | Role of the column, chosen salutation or `skip` for "not taken" |
+| `person_id` | ID | ID of the person |
+| `value_id` | ID | ID of the entry of the value list |
+| `instrument_id` | ID | ID of the instrument |
+
+## Accounting
+
+Workbook `buchhaltung.xlsx`.
+
+All tables start with `accounting_`. The books belong to the club (the account) and are therefore in the export once, in the folder of the leading group. The receipts are below `files/<group>/buchhaltung/documents/`, also those whose file lies in another module. Not exported are the IBANs of the money accounts and members (only country and last four digits) and the internal keys of the file store.
+
+### accounting_settings
+
+The settings of the books, one row.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `fiscal_year_start_month` | number | Month in which the fiscal year starts (1 to 12) |
+| `nonprofit` | yes/no | Whether the club is a non-profit |
+| `tax_number` | text | Tax number of the club |
+| `tax_office` | text | Tax office in charge |
+| `datev_consultant_number` | text | Consultant number of the tax adviser at DATEV |
+| `datev_client_number` | text | Client number of the club at DATEV |
+| `account_number_length` | number | How many digits an account number has |
+| `chart` | text | Chart the list of accounts started with (`skr42` or empty) |
+| `locked_until` | date | Last locked day, empty while nothing is locked |
+| `integrity_checked_at` | time | When the audit log and the locked bookings were checked last |
+| `integrity_findings` | text | What that check found, as JSON; empty when all is unchanged |
+| `second_approval_from` | decimal | Amount from which an expense claim needs a second approval, empty for never |
+| `expenses_told_on` | date | When the treasurer last got a mail about expense claims |
+| `last_claim_number` | number | Number given to an expense claim last, also a deleted one |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_vat_periods
+
+The VAT status with the day from which it applies. Before the first row the club counts as a small business.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `valid_from` | date | First day on which the status applies |
+| `status` | text | `small_business` (§ 19 UStG) or `standard` (regular taxation) |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_fiscal_years
+
+The fiscal years.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `name` | text | Name, e.g. `2026` or `2026-27` |
+| `starts_on` | date | First day |
+| `ends_on` | date | Last day |
+| `status` | text | `open` or `closed` |
+| `closed_at` | time | When the year was closed |
+| `closed_by_id` | ID | ID of the person who closed it |
+| `closed_by_name` | text | Name of that person |
+| `last_number` | number | Running number given out last |
+| `retain_until` | date | Last day the data has to be kept |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_ledger_groups
+
+The account groups for the budget and the reports.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `direction` | text | `in` (income) or `out` (expenses) |
+| `position` | number | Place among the groups of the same direction, from 1 |
+| `name` | text | Name |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_ledger_accounts
+
+The chart of accounts: what money comes in and goes out for.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `number` | text | Account number |
+| `name` | text | Name of the account |
+| `kind` | text | `income`, `expense`, `asset` (purchase for years), `money` (belongs to a money account), `transit` (passing through) or `tax` (VAT with the tax office) |
+| `sphere` | text | Area of the club (sphere): `ideal`, `asset_management`, `purpose_business`, `commercial`, empty where none applies |
+| `default_tax_key` | text | Tax key a line with this account gets first |
+| `ledger_group_id` | ID | ID of the account group |
+| `ledger_group_name` | text | Name of the account group, empty for none |
+| `from_chart` | yes/no | Whether the account comes from the shipped chart |
+| `archived` | yes/no | Whether the entry is no longer offered |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_proposal_accounts
+
+Which ledger account a proposal of another module gets, one row per occasion.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `topic` | text | Occasion: `score_purchase` (sheet music bought), `item_purchase` (something bought for the inventory), `repair` (repair and maintenance), `cash_desk` (takings of a cash desk), `expense` (expense claim of a member) or `membership_fee` (membership fees) |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_money_accounts
+
+The money accounts: bank accounts, cash boxes and PayPal. The IBAN itself is not in the export.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `name` | text | Name of the money account |
+| `kind` | text | `bank`, `cash`, `paypal` or `other` |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `has_iban` | yes/no | Whether an IBAN is stored |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `csv_mapping` | text | Which columns the CSV files of the bank have, as JSON; empty while only the known layouts are read |
+| `archived` | yes/no | Whether the entry is no longer offered |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_opening_balances
+
+The opening balances, one row per fiscal year and money account.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `fiscal_year_id` | ID | ID of the fiscal year |
+| `fiscal_year_name` | text | Name of the fiscal year |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `amount` | decimal | Balance on the first day in euros, negative for a debt |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_cost_centers
+
+The cost centers: groups, projects and custom ones.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `code` | text | Code, at most 36 characters |
+| `name` | text | Name |
+| `kind` | text | `group`, `project` or `custom` |
+| `group_id` | ID | ID of the group it stands for |
+| `group_name` | text | Name of the group |
+| `planning_project_id` | ID | ID of the project of the module Organisation |
+| `planning_project_name` | text | Name of that project |
+| `archived` | yes/no | Whether the entry is no longer offered |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_budget_lines
+
+The budget: one planned amount per fiscal year, cost center and ledger account or account group.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `fiscal_year_id` | ID | ID of the fiscal year |
+| `fiscal_year_name` | text | Name of the fiscal year |
+| `ledger_account_id` | ID | ID of the ledger account, empty for a plan of a group |
+| `ledger_account_number` | text | Account number |
+| `ledger_group_id` | ID | ID of the account group |
+| `ledger_group_name` | text | Name of the account group, empty for none |
+| `cost_center_id` | ID | ID of the cost center, empty for entries without one |
+| `cost_center_code` | text | Code of the cost center |
+| `amount` | decimal | Planned amount in euros, always positive; the account or the group tells whether it is income or an expense |
+| `note` | text | Note |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_documents
+
+The receipts.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `filename` | text | File name at the upload |
+| `file` | text | Path of the file in the archive |
+| `content_type` | text | File type |
+| `size` | number | Size in bytes |
+| `sha256` | text | Checksum of the file, to compare it with the archive |
+| `file_error_at` | time | When a check found the file missing or changed, empty when all is well |
+| `from_other_module` | yes/no | Whether the file lies in another module, e.g. with a score set |
+| `kind` | text | `invoice`, `receipt`, `bank_statement`, `cash_count`, `donation` or `other` |
+| `document_date` | date | Date on the receipt |
+| `amount` | decimal | Amount on the receipt in euros |
+| `issuer` | text | Who issued the receipt |
+| `datev_guid` | ID | Identifier under which DATEV finds the receipt |
+| `uploaded_by_id` | ID | ID of the person who uploaded it |
+| `uploaded_by_name` | text | Name of that person |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_entries
+
+The bookings with their head, drafts and reversals included. What the money was for is in `accounting_entry_lines`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `display_number` | text | Receipt number of fiscal year and running number, e.g. `2026-0001`, empty for a draft |
+| `status` | text | `draft` or `booked` (posted) |
+| `fiscal_year_id` | ID | ID of the fiscal year |
+| `fiscal_year_name` | text | Name of the fiscal year |
+| `number` | number | Running number in the fiscal year, without gaps |
+| `booked_on` | date | Day on which the money moved |
+| `document_date` | date | Date on the receipt |
+| `service_date` | date | Day of the service, if it differs from the date of the receipt |
+| `document_number` | text | Own receipt number of the club |
+| `external_reference` | text | Invoice number of the other party |
+| `counterparty` | text | Who paid or received the money |
+| `text` | text | Booking text |
+| `no_document_reason` | text | Why there is no receipt, empty with one |
+| `direction` | text | `in` (income), `out` (expense) or `transfer` (between two money accounts) |
+| `amount` | decimal | Amount in euros, gross; negative only for a reversal |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `transfer_money_account_id` | ID | Transfers only: ID of the money account the money went to |
+| `transfer_money_account_name` | text | Name of that money account |
+| `reversal_of_id` | ID | Reversals only: ID of the booking it cancels |
+| `reversal_of_number` | text | Reversals only: receipt number of that booking |
+| `recurring_entry_id` | ID | ID of the recurring booking it was made from |
+| `recurring_entry_name` | text | Name of that recurring booking |
+| `recurring_on` | date | Date it was made for |
+| `booked_at` | time | When it was posted |
+| `booked_by_id` | ID | ID of the person who posted it |
+| `booked_by_name` | text | Name of that person |
+| `locked_at` | time | When the booking was locked |
+| `exported_at` | time | When it was handed over to DATEV |
+| `version` | number | Counts up with every change |
+| `created_by_id` | ID | ID of the person who created it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_entry_lines
+
+The split of the bookings, one row per ledger account. The amounts of the lines add up to the amount of the booking, a transfer has no lines.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `entry_id` | ID | ID of the booking |
+| `entry_number` | text | Receipt number of the booking, empty for a draft |
+| `position` | number | Order, from 1 |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `ledger_account_name` | text | Name of the ledger account |
+| `cost_center_id` | ID | ID of the cost center, empty without one |
+| `cost_center_code` | text | Code of the cost center |
+| `sphere` | text | Area of the club (sphere): `ideal`, `asset_management`, `purpose_business`, `commercial`, empty where none applies |
+| `tax_key` | text | Tax key: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `tax_rate` | decimal | Tax rate in percent on the day of the booking |
+| `amount` | decimal | Amount in euros, gross |
+| `net_amount` | decimal | Net in euros |
+| `tax_amount` | decimal | Tax in euros, on top of the amount for `reverse_charge` |
+| `text` | text | Text of the line |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_entry_documents
+
+Which receipt belongs to which booking. One receipt may belong to several bookings.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `entry_id` | ID | ID of the booking |
+| `entry_number` | text | Receipt number of the booking, empty for a draft |
+| `document_id` | ID | ID of the receipt |
+| `document_name` | text | File name of the receipt |
+| `created_at` | time | Created |
+
+### accounting_proposals
+
+Proposals for bookings from other modules.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `status` | text | `open`, `accepted`, `rejected` or `changed` (the source changed after it was accepted) |
+| `source_kind` | text | Kind of the object the proposal comes from |
+| `source_id` | ID | ID of that object |
+| `group_id` | ID | ID of the group |
+| `group_name` | text | Name of the group |
+| `direction` | text | `in` (income), `out` (expense) or `transfer` (between two money accounts) |
+| `amount` | decimal | Amount in euros, gross |
+| `occurred_on` | date | Day of the purchase |
+| `text` | text | Proposed booking text |
+| `counterparty` | text | Who paid or received the money |
+| `external_reference` | text | Invoice number |
+| `money_account_id` | ID | ID of the proposed money account |
+| `money_account_name` | text | Name of the proposed money account |
+| `document_id` | ID | ID of the receipt |
+| `document_name` | text | File name of the receipt |
+| `entry_id` | ID | ID of the booking made from it |
+| `entry_number` | text | Receipt number of that booking |
+| `reason` | text | Why it was rejected |
+| `withdrawn` | yes/no | Whether the object is gone or has no amount any more |
+| `decided_at` | time | When it was decided last |
+| `decided_by_id` | ID | ID of the person who decided |
+| `decided_by_name` | text | Their name |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_proposal_lines
+
+The proposed split, for example of a festival cash box into food and drinks.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `proposal_id` | ID | ID of the proposal |
+| `position` | number | Order, from 1 |
+| `text` | text | Text of the line |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `cost_center_id` | ID | ID of the cost center, empty without one |
+| `cost_center_code` | text | Code of the cost center |
+| `sphere` | text | Area of the club (sphere): `ideal`, `asset_management`, `purpose_business`, `commercial`, empty where none applies |
+| `tax_key` | text | Tax key: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `amount` | decimal | Amount in euros, gross |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_recurring_entries
+
+Recurring bookings (#1004); on every date a draft is made of them.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the recurring booking |
+| `name` | text | Name |
+| `rhythm` | text | How often: `monthly`, `quarterly`, `half_yearly`, `yearly` |
+| `next_on` | date | Next date |
+| `due_day` | number | Day of the month the dates follow; shorter months take their last day |
+| `ends_on` | date | Last day a draft is made for, empty without an end |
+| `paused` | yes/no | Whether no drafts are made at the moment |
+| `direction` | text | `in`, `out`, `transfer` |
+| `amount` | decimal | Amount in euros, gross |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `transfer_money_account_id` | ID | Transfers only: ID of the target |
+| `transfer_money_account_name` | text | Transfers only: name of the target |
+| `counterparty` | text | Payer or payee |
+| `text` | text | Text of the booking |
+| `no_document_reason` | text | Reason when there is never a receipt |
+| `created_by_id` | ID | ID of the person who added it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_recurring_lines
+
+The split every draft gets.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `recurring_entry_id` | ID | ID of the recurring booking |
+| `position` | number | Order, from 1 |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `cost_center_id` | ID | ID of the cost center, empty without one |
+| `cost_center_code` | text | Code of the cost center |
+| `sphere` | text | Area of the club (sphere): `ideal`, `asset_management`, `purpose_business`, `commercial`; empty for the usual one of the ledger account |
+| `tax_key` | text | Tax key: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax`; empty for the usual one of the ledger account |
+| `amount` | decimal | Amount in euros, gross |
+| `text` | text | Text of the line |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_bank_imports
+
+The imported bank statements (#696). The file itself is in `accounting_documents`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `document_id` | ID | ID of the receipt with the file |
+| `document_name` | text | File name |
+| `file_format` | text | `camt` or `csv` |
+| `starts_on` | date | First day |
+| `ends_on` | date | Last day |
+| `opening_balance` | decimal | Opening balance, empty when the file names none |
+| `closing_balance` | decimal | Closing balance, empty when the file names none |
+| `turnover` | decimal | Sum of all transactions of the file |
+| `transaction_count` | number | Transactions in the file |
+| `duplicate_count` | number | How many of them were there already |
+| `ignored_count` | number | Rows left out |
+| `created_by_id` | ID | ID of the person who imported it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Imported |
+
+### accounting_bank_transactions
+
+The transactions of the bank statements. The IBAN of the other side is only there in short.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `import_id` | ID | ID of the statement it came with first |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `position` | number | Order in the file, from 0 |
+| `booked_on` | date | Booking day |
+| `value_date` | date | Value date |
+| `amount` | decimal | Amount in euros, negative for money out |
+| `fee` | decimal | Fee that is part of the amount, empty without one |
+| `counterparty` | text | Name of the other side |
+| `has_iban` | yes/no | Whether an IBAN is stored |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `purpose` | text | Purpose |
+| `booking_text` | text | Kind of the transaction as the bank wrote it |
+| `reference` | text | Reference of the bank |
+| `payment_reference` | text | Reference of the payment file (#699), empty without one |
+| `status` | text | `open`, `matched` (assigned to an entry) or `booked` (an entry was made from it) |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_bank_links
+
+Which transaction belongs to which entry.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `transaction_id` | ID | ID of the transaction |
+| `entry_id` | ID | ID of the entry |
+| `entry_number` | text | Number of the entry, empty for a draft |
+| `created_by_id` | ID | ID of the person who assigned them |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Assigned |
+
+### accounting_bank_rules
+
+The bank rules: where transactions of an IBAN or with a text belong.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `direction` | text | `in` (income) or `out` (expense) |
+| `has_iban` | yes/no | Whether an IBAN is stored |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `counterparty` | text | Name behind the IBAN |
+| `search_text` | text | Text in name, purpose or kind |
+| `ledger_account_id` | ID | ID of the ledger account |
+| `ledger_account_number` | text | Number of the ledger account |
+| `cost_center_id` | ID | ID of the cost center, empty without one |
+| `cost_center_code` | text | Code of the cost center |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_expense_claims
+
+The expense claims of the members (#699). The receipts are in `files/<group>/buchhaltung/expenses/`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `number` | number | Running number within the club |
+| `label` | text | Number as it is shown (`AL-00017`) |
+| `user_id` | ID | ID of the member, empty when the user was deleted |
+| `member_name` | text | Name of the member |
+| `status` | text | `submitted`, `question`, `second_approval` (waits for the second approval), `approved`, `handed_over` (in a payment file), `reimbursed`, `rejected` or `donated` |
+| `amount` | decimal | Amount in euros |
+| `spent_on` | date | Day on the receipt |
+| `purpose` | text | What the money was for |
+| `cost_center_id` | ID | ID of the cost center, empty without one |
+| `cost_center_code` | text | Code of the cost center |
+| `has_iban` | yes/no | Whether an IBAN is still stored |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `account_holder` | text | Account holder |
+| `donate` | yes/no | Whether the member does without the money |
+| `filename` | text | File name of the receipt |
+| `content_type` | text | File type of the receipt |
+| `size` | number | Size of the receipt in bytes |
+| `file` | text | Path of the receipt in the archive |
+| `client_id` | ID | ID under which the app created it, empty for one entered on the web |
+| `question` | text | Last question of the treasurer |
+| `answer` | text | Answer of the member |
+| `reason` | text | Reason of the rejection |
+| `ledger_account_id` | ID | ID of the ledger account, empty before the approval |
+| `ledger_account_number` | text | Number of the ledger account |
+| `approved_at` | time | When it was approved |
+| `approved_by_id` | ID | ID of who approved it |
+| `approved_by_name` | text | Name of that person |
+| `second_approved_at` | time | When the second approval came |
+| `second_approved_by_id` | ID | ID of the second person |
+| `second_approved_by_name` | text | Name of the second person |
+| `payment_id` | ID | ID of the payment file |
+| `payment_reference` | text | Reference of the payment file |
+| `done_at` | time | When it was reimbursed, rejected or donated |
+| `told_at` | time | When the treasurer last got a mail about it |
+| `notice` | text | Which mail to the member is still due, else empty |
+| `notice_tries` | number | How often Tutti tried to send that mail |
+| `created_by_id` | ID | ID of who entered it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Handed in |
+| `updated_at` | time | Last changed |
+
+### accounting_expense_payments
+
+The payment files for expense claims. The file itself is stored nowhere.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `reference` | text | Reference of the file, the bank shows it too. It counts on when a claim is taken out (`…-2`) |
+| `money_account_id` | ID | ID of the money account |
+| `money_account_name` | text | Name of the money account |
+| `execute_on` | date | Day to carry it out |
+| `debtor_name` | text | Name of the club as it is in the file, empty for older imports |
+| `has_iban` | yes/no | Whether the IBAN the file pays from is stored |
+| `iban_hint` | text | Country and last four digits of that IBAN |
+| `created_by_id` | ID | ID of who made it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Made, or a claim was last taken out |
+
+### accounting_payout_details
+
+Bank data members keep for their next claim.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `user_id` | ID | ID of the member |
+| `user_name` | text | Name of the member |
+| `iban_hint` | text | Country and last four digits of the IBAN |
+| `account_holder` | text | Account holder |
+| `updated_at` | time | Last changed |
+
+### accounting_donation_settings
+
+What the donation receipts say about the club (#700), one row. The picture of the signature is not exported.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `club_name` | text | Name of the club in its statutes |
+| `street` | text | Street and house number |
+| `postal_code` | text | Postal code |
+| `city` | text | City |
+| `notice_kind` | text | `exemption` (exemption notice), `assessment` (annex to the corporation tax assessment) or `statutes` (finding under § 60a AO), empty without one |
+| `notice_date` | date | Date of the notice |
+| `notice_period` | text | Last assessment period |
+| `purposes` | text | Purposes the club promotes |
+| `fees_deductible` | yes/no | Whether membership fees are tax deductible |
+| `machine_reported_on` | date | When the tax office was told about receipts without a signature by hand |
+| `signer` | text | Name and office of who signs |
+| `has_signature` | yes/no | Whether a picture of the signature is stored |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_donors
+
+Who gave something to the club.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `person_id` | ID | ID of the person in the member register, empty without a link |
+| `user_id` | ID | ID of the member who waived the refund of an expense, else empty |
+| `name` | text | Name of the person or company |
+| `street` | text | Street and house number |
+| `postal_code` | text | Postal code |
+| `city` | text | City |
+| `country` | text | Country, empty for Germany |
+| `email` | text | Email address |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_donations
+
+The donations to the club. The columns from `description` to `document_name` are only for a thing.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `donor_id` | ID | ID of the donor |
+| `donor_name` | text | Name of the donor |
+| `kind` | text | `money`, `in_kind` (a thing) or `expense_waiver` (waived refund of an expense) |
+| `amount` | decimal | Amount or value of the thing in euros |
+| `donated_on` | date | Day of the donation |
+| `purpose` | text | Note what it is for |
+| `entry_id` | ID | ID of the booking that holds the money |
+| `entry_number` | text | Number of the booking |
+| `claim_id` | ID | ID of the expense claim that was waived |
+| `claim_number` | text | Number of the expense claim |
+| `description` | text | What the thing is |
+| `age` | text | Age of the thing |
+| `condition` | text | Condition of the thing |
+| `purchase_price` | decimal | Former purchase price in euros |
+| `origin` | text | `business` (out of a business), `private` or `unknown` (the donor did not say) |
+| `valuation` | text | How the value was found |
+| `document_id` | ID | ID of the document about the value |
+| `document_name` | text | File name of the document |
+| `created_by_id` | ID | ID of who entered it |
+| `created_by_name` | text | Name of that person |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_donation_receipts
+
+The donation receipts, with the cancelled ones. The PDFs are in `files/<group>/buchhaltung/donation-receipts/`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `year` | number | Year of the donations |
+| `number` | number | Running number within the year |
+| `label` | text | Number as it is on the receipt (`ZB-2026-0001`) |
+| `kind` | text | Official template: `money`, `in_kind` (a thing) or `collective` (several donations) |
+| `donor_id` | ID | ID of the donor |
+| `donor_name` | text | Name on the day of issue |
+| `donor_street` | text | Street on the day of issue |
+| `donor_postal_code` | text | Postal code on the day of issue |
+| `donor_city` | text | City on the day of issue |
+| `donor_country` | text | Country, empty for Germany |
+| `amount` | decimal | Confirmed amount in euros |
+| `period_start` | date | First day of the period |
+| `period_end` | date | Last day of the period |
+| `issued_on` | date | Day of issue |
+| `issued_by_id` | ID | ID of who issued it |
+| `issued_by_name` | text | Name of that person at that time |
+| `machine_made` | yes/no | Whether it is valid without a signature by hand |
+| `size` | number | Size of the PDF in bytes |
+| `sha256` | text | Checksum of the PDF |
+| `file` | text | Path of the PDF in the archive |
+| `replaces_id` | ID | ID of the cancelled receipt it replaces |
+| `replaces_number` | text | Number of the replaced receipt |
+| `cancelled_at` | time | When it was cancelled |
+| `cancelled_by_id` | ID | ID of who cancelled it |
+| `cancelled_by_name` | text | Name of that person |
+| `cancel_reason` | text | Reason of the cancellation |
+| `mail_state` | text | `none` (not sent), `queued` (about to go out), `sent` or `failed` |
+| `mail_to` | text | Email address it went or goes to |
+| `mail_tries` | number | How often Tutti tried to send the mail |
+| `mailed_at` | time | When it was sent |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_donation_receipt_items
+
+Which donations a receipt confirms.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `receipt_id` | ID | ID of the receipt |
+| `receipt_number` | text | Number of the receipt |
+| `donation_id` | ID | ID of the donation |
+
+### accounting_audits
+
+The audits of the books (#704), with the running ones. The audit reports are in `files/<group>/buchhaltung/audits/`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `label` | text | Name of the fiscal year, or the days when only a part of it is audited |
+| `fiscal_year_id` | ID | ID of the fiscal year |
+| `fiscal_year_name` | text | Name of the fiscal year |
+| `starts_on` | date | First day of the audited period |
+| `ends_on` | date | Last day of the audited period |
+| `first_auditor_id` | ID | ID of the auditor, empty once their account is deleted |
+| `first_auditor_name` | text | Name of the auditor when the audit was started |
+| `second_auditor_id` | ID | ID of the second auditor |
+| `second_auditor_name` | text | Name of the second auditor, empty when only one person audits |
+| `advice` | text | Recommendation to the general assembly: `discharge` or `no_discharge`, empty while the audit is running |
+| `findings` | text | What the auditors wrote themselves |
+| `closed_at` | time | When the audit was closed |
+| `closed_by_id` | ID | ID of the person who closed it |
+| `closed_by_name` | text | Name of the person |
+| `size` | number | Size of the audit report in bytes |
+| `sha256` | text | Checksum of the audit report |
+| `file` | text | Path of the audit report in the archive |
+| `created_by_id` | ID | ID of the person who started it |
+| `created_by_name` | text | Name of the person |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_audit_samples
+
+The samples of the audits. A random one can be repeated: the bookings with the smallest SHA-256 checksum of `<seed>:<running number>` were drawn.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `audit_id` | ID | ID of the audit |
+| `audit_label` | text | Name of the audit |
+| `kind` | text | `random` or `amount` (all from an amount on) |
+| `seed` | number | Seed of the random draw |
+| `size` | number | Number that was asked for in a random draw |
+| `min_amount` | decimal | Amount in euros from which on all were drawn |
+| `population` | number | Bookings of the period at that moment |
+| `drawn` | number | Bookings that were drawn |
+| `created_at` | time | Drawn |
+
+### accounting_audit_marks
+
+What the auditors noted about a booking, with question and answer.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `audit_id` | ID | ID of the audit |
+| `audit_label` | text | Name of the audit |
+| `entry_id` | ID | ID of the booking |
+| `entry_number` | text | Number of the booking |
+| `sampled` | yes/no | Whether the booking is part of a sample |
+| `state` | text | `open` (drawn, not looked at yet), `checked`, `question` (waiting for an answer), `answered` or `finding` (objected to) |
+| `notes` | text | History as JSON, the oldest note first: kind, time, person and text |
+| `entry_digest` | text | Checksum of the booking when an auditor looked at it last |
+| `created_at` | time | Created |
+| `updated_at` | time | Last changed |
+
+### accounting_audit_log
+
+The audit log of the books (#695): who booked, changed, reversed, locked or closed what. Every row carries a checksum over itself and the row before, so any later change shows.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `seq` | number | Number of the row, without gaps |
+| `occurred_at` | time | When |
+| `actor_id` | ID | ID of the person, empty for Tutti itself |
+| `actor_name` | text | Name of the person at that time |
+| `action` | text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted` or `imported` (taken over from an account export) |
+| `object_kind` | text | `buchhaltung.entry` (booking), `buchhaltung.document` (receipt), `buchhaltung.fiscal_year` (fiscal year), `buchhaltung.donation_receipt` (donation receipt), `buchhaltung.audit` (audit) or `buchhaltung.books` (the books) |
+| `object_id` | ID | ID of the object, empty for a period |
+| `label` | text | What people know it by, e.g. the receipt number |
+| `data` | text | Details as JSON, for a change the old and the new value |
+| `prev_hash` | text | Checksum of the row before |
+| `hash` | text | Checksum of the row (SHA-256) |
+| `origin_account_id` | ID | ID of the account the checksum was computed with: the account the row was written in. After a move that is the former account for old rows |

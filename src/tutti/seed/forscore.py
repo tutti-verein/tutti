@@ -175,5 +175,5 @@ def seed_forscore_sync(db: Session, group: Group) -> None:
     """
     texts = TEXTS_EN if english(group) else TEXTS
     source = read_source(texts.file_name, demo_backup(texts), MAX_BYTES)
-    report = analyze(db, group, source, Selection(texts.library, (0,)))
+    report = analyze(db, group, source, Selection(texts.library, (0,)), for_writing=True)
     apply_sync(db, group, report)

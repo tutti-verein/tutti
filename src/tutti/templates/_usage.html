@@ -2,7 +2,7 @@
 {# Usage of an account per counter with its limit; ``lines`` are UsageLine objects. At 80 percent
    a hint appears, at 100 percent the counter is full and new uploads and imports are refused. #}
 {% set labels = {"storage": _("Speicher"), "members": _("Mitglieder"), "groups": _("Gruppen"), "import_pages": _("Importseiten (Monat)"), "vision_pages": _("Bildanalyse-Seiten (Monat)")} %}
-{% macro amount(line, value) %}{% if line.metric.value == "storage" %}{{ (value / 1073741824) | round(2) }} GB{% else %}{{ value }}{% endif %}{% endmacro %}
+{% macro amount(line, value) %}{% if line.metric.value == "storage" %}{{ format_number(value / 1073741824, 2) }} GB{% else %}{{ value }}{% endif %}{% endmacro %}
 <div class="table-responsive">
 <table class="table nw-usage">
   <thead><tr><th scope="col">{{ _("Zähler") }}</th><th scope="col">{{ _("Verbrauch") }}</th><th scope="col">{{ _("Grenze") }}</th><th scope="col"></th></tr></thead>

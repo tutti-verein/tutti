@@ -17,6 +17,7 @@ from sqlalchemy import Connection, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from tutti.change_seq import lock_groups
 from tutti.clock import today as local_today
 from tutti.config import Settings
 from tutti.i18n import N_, _
@@ -44,6 +45,8 @@ class QuotaExceededError(Exception):
     :param limit: Its limit.
     :param used: Its current value.
     """
+
+    api_code = "quota_exceeded"
 
     def __init__(self, metric: QuotaMetric, limit: int, used: int) -> None:
         """Stores what is full and builds the German message.
@@ -212,7 +215,13 @@ def current(db: Session, account_id: uuid.UUID, metric: QuotaMetric) -> int:
 
 
 def ensure_room(
-    db: Session, settings: Settings, account_id: uuid.UUID, metric: QuotaMetric
+    db: Session,
+    settings: Settings,
+    account_id: uuid.UUID,
+    metric: QuotaMetric,
+    group_id: uuid.UUID | None = None,
+    *,
+    lock: bool = True,
 ) -> None:
     """Refuses an action once the account has reached the limit of a counter.
 
@@ -224,6 +233,11 @@ def ensure_room(
     :param settings: App settings.
     :param account_id: The account.
     :param metric: The counter the action adds to.
+    :param group_id: Group the action goes on to change. It is locked before the counter, as whoever
+        deletes a file of it does (#1085); without a limit nothing is locked. ``None`` when the
+        caller holds the group already or changes none.
+    :param lock: ``False`` only looks, before a file is prepared; the check that counts follows
+        with the lock.
     :raises QuotaExceededError: when the counter has already reached its limit.
     """
     if not limits_enforced(settings):
@@ -231,12 +245,17 @@ def ensure_room(
     limit = entitlements_for(settings).limits_for(db, account_id).limit(metric)
     if limit is None:
         return
-    if metric in LIVE:
-        # Members and groups are counted from the tables, so the account row is the lock: parallel
-        # joins or new groups of one account queue up here and see each other's result
-        db.execute(select(Account.id).where(Account.id == account_id).with_for_update())
-    else:
-        lock_counter(db, account_id, metric)
+    if lock:
+        if group_id is not None:
+            lock_groups(db, [group_id])
+        if metric in LIVE:
+            # Members and groups are counted from the tables, so the account row is the lock:
+            # parallel joins or new groups of one account queue up here and see each other's result.
+            # In full, not FOR NO KEY UPDATE: a group that moves in or an import takes no such
+            # lock, it only refers to the account. Waiting for that reference is what counts it
+            db.execute(select(Account.id).where(Account.id == account_id).with_for_update())
+        else:
+            lock_counter(db, account_id, metric)
     used = current(db, account_id, metric)
     if used >= limit:
         raise QuotaExceededError(metric, limit, used)

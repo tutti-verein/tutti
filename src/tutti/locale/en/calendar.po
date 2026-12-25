@@ -41,8 +41,8 @@ msgstr "Calendars check for changes on their own schedule, Google often only aft
 msgid "Das Abo ist nur zum Lesen: Abhaken und Ändern geht weiter nur in Tutti."
 msgstr "The subscription is read only: ticking off and changing still happen in Tutti."
 
-msgid "Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti."
-msgstr "Each entry holds only title, day or time, place, group and a link to Tutti. Descriptions, notes and names of others stay in Tutti."
+msgid "Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und meist ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti."
+msgstr "Each entry holds only title, day or time, place, group and usually a link to Tutti. Descriptions, notes and names of others stay in Tutti."
 
 msgid "Verlierst du ein Recht oder verlässt eine Gruppe, verschwinden ihre Einträge beim nächsten Abruf."
 msgstr "If you lose a permission or leave a group, its entries disappear at the next refresh."
@@ -127,3 +127,15 @@ msgstr "What the calendar shows"
 
 msgid "Einträge im Kalender"
 msgstr "Entries in the calendar"
+
+msgid "Meine Aufgaben aus Sitzungen mit Frist"
+msgstr "My tasks from meetings with a due date"
+
+msgid "Sitzungen des Ausschusses"
+msgstr "Meetings of the committee"
+
+msgid "Zugesagte Termine des Ausschusses"
+msgstr "Accepted dates of the committee"
+
+msgid "Vertrauliches steht nie im Kalender, auch keine eigene Aufgabe dazu. Du findest sie in Tutti unter „Für mich“."
+msgstr "Confidential matters are never in the calendar, not even a task of your own about them. You find it in Tutti under “For me”."

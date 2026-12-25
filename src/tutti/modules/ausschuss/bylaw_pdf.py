@@ -19,7 +19,8 @@ they are called, they never load a version themselves.
 """
 
 import re
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 import pymupdf
@@ -99,14 +100,21 @@ def _version_name(version: CommitteeBylawVersion) -> str:
 class BylawDrawing(Drawing):
     """Draws a version or a comparison of regulations on the pages of the committee PDF."""
 
-    def __init__(self, content: Content, status: BylawStatus | None) -> None:
+    def __init__(
+        self,
+        content: Content,
+        version: CommitteeBylawVersion,
+        statuses: Mapping[uuid.UUID, BylawStatus],
+    ) -> None:
         """Starts the first page.
 
         :param content: Sheet and options; the document is not used.
-        :param status: Status of the version drawn, decides the watermark; ``None`` for none.
+        :param version: The version drawn (the later one of a comparison), decides the watermark.
+        :param statuses: Status of each version today (``bylaws.shown_statuses``).
         """
         super().__init__(content)
-        self.status = status
+        self.statuses = statuses
+        self.status = statuses[version.id]
         # Text of the footer on every page; empty for the title of the sheet
         self.footer_title = ""
 
@@ -226,7 +234,7 @@ class BylawDrawing(Drawing):
         :param version: The version.
         :param label: Label of the first fact; the status label stays when empty.
         """
-        self.fact(label or _("Status"), self.status_name(version.status))
+        self.fact(label or _("Status"), self.status_name(self.statuses[version.id]))
         if version.adopted_on:
             self.fact(_("Beschlossen am"), localized_day(version.adopted_on))
         self.fact(_("Beschlossen von"), version.adopted_by or "")
@@ -315,7 +323,7 @@ class BylawDrawing(Drawing):
         :return: The PDF file.
         """
         self.title_block(_version_name(version))
-        self.notice(version.status)
+        self.notice(self.status)
         self.version_facts(version)
         for section in outline:
             self.section_line(
@@ -328,7 +336,7 @@ class BylawDrawing(Drawing):
                     paragraph.number,
                     lambda x, width, text=paragraph.text: self.text_blocks(text, x, width),
                 )
-        return self.finish(version.status != BylawStatus.IN_FORCE)
+        return self.finish(self.status != BylawStatus.IN_FORCE)
 
     # --- A comparison -----------------------------------------------------------------------
 
@@ -360,9 +368,11 @@ class BylawDrawing(Drawing):
         :return: The PDF file.
         """
         self.title_block(_("Vergleich der Fassungen"))
-        self.notice(later.status)
-        self.fact(_("Bisher"), f"{_version_name(earlier)} ({self.status_name(earlier.status)})")
-        self.fact(_("Neu"), f"{_version_name(later)} ({self.status_name(later.status)})")
+        self.notice(self.status)
+        self.fact(
+            _("Bisher"), f"{_version_name(earlier)} ({self.status_name(self.statuses[earlier.id])})"
+        )
+        self.fact(_("Neu"), f"{_version_name(later)} ({self.status_name(self.status)})")
         if later.adopted_on:
             self.fact(_("Beschlossen am"), localized_day(later.adopted_on))
         self.fact(_("Beschlossen von"), later.adopted_by or "")
@@ -392,7 +402,7 @@ class BylawDrawing(Drawing):
                     paragraph.number,
                     lambda x, width, entry=paragraph: self.changed_text(entry, x, width),
                 )
-        return self.finish(later.status != BylawStatus.IN_FORCE)
+        return self.finish(self.status != BylawStatus.IN_FORCE)
 
     def changed_text(self, entry: ParagraphChange, x: float, width: float) -> None:
         """Writes one changed paragraph with the kind of change in front.
@@ -448,6 +458,16 @@ def _sheet(db: Session, ctx: GroupContext, title: str, settings: Settings | None
     )
 
 
+def _statuses(db: Session, bylaw: CommitteeBylaw) -> dict[uuid.UUID, BylawStatus]:
+    """Reads what each version of a regulation counts as today.
+
+    :param db: Database session.
+    :param bylaw: The regulation.
+    :return: Status by version, see ``bylaws.shown_statuses``.
+    """
+    return bylaws.shown_statuses(bylaws.list_versions(db, bylaw), today())
+
+
 def version_pdf(
     db: Session,
     ctx: GroupContext,
@@ -466,7 +486,7 @@ def version_pdf(
     """
     sheet = _sheet(db, ctx, bylaw.title, settings)
     content = Content("bylaw", {}, sheet, RenderOptions())
-    drawing = BylawDrawing(content, version.status)
+    drawing = BylawDrawing(content, version, _statuses(db, bylaw))
     drawing.footer_title = f"{bylaw.title} · {_version_name(version)}"
     data = drawing.draw_version(version, bylaws.outline_of(db, version))
     return data, _filename(bylaw, _version_name(version))
@@ -492,7 +512,8 @@ def compare_pdf(
     """
     changes = bylaws.compare(bylaws.outline_of(db, earlier), bylaws.outline_of(db, later))
     sheet = _sheet(db, ctx, bylaw.title, settings)
-    drawing = BylawDrawing(Content("bylaw", {}, sheet, RenderOptions()), later.status)
+    content = Content("bylaw", {}, sheet, RenderOptions())
+    drawing = BylawDrawing(content, later, _statuses(db, bylaw))
     drawing.footer_title = f"{bylaw.title} · {_('Vergleich der Fassungen')}"
     data = drawing.draw_compare(earlier, later, changes)
     return data, _filename(bylaw, _("Vergleich"), _version_name(earlier), _version_name(later))

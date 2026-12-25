@@ -100,7 +100,7 @@ def test_delete_section_removes_an_empty_one_only(
     removed = client.delete(f"{BASE}/meetings/{meeting.id}/sections/{empty.id}", headers=writer)
     shown = client.get(f"{BASE}/meetings/{meeting.id}", headers=writer).json()
 
-    assert refused.status_code == 422
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "in_use"
     assert removed.status_code == 204
     assert names(shown) == ["Vorstand"]
 
@@ -164,7 +164,7 @@ def test_order_offices_puts_the_listed_first(
     )
     db_session.commit()
 
-    response = client.post(
+    response = client.put(
         f"{BASE}/offices/order", headers=maintainer, json={"ids": [str(third.id), str(second.id)]}
     )
     listed = client.get(f"{BASE}/offices", headers=maintainer).json()
@@ -183,10 +183,10 @@ def test_order_offices_refuses_a_double_and_a_foreign_office(
     foreign = create_office(db_session, other, OfficeValues("Fremdes Amt"))
     db_session.commit()
 
-    twice = client.post(
+    twice = client.put(
         f"{BASE}/offices/order", headers=maintainer, json={"ids": [str(mine.id), str(mine.id)]}
     )
-    stranger = client.post(
+    stranger = client.put(
         f"{BASE}/offices/order", headers=maintainer, json={"ids": [str(foreign.id)]}
     )
 
@@ -198,6 +198,6 @@ def test_order_offices_needs_the_right_for_templates(
     client: TestClient, db_session: Session, group: Group, writer: dict[str, str]
 ) -> None:
     """Planning meetings is not enough to change the offices."""
-    response = client.post(f"{BASE}/offices/order", headers=writer, json={"ids": []})
+    response = client.put(f"{BASE}/offices/order", headers=writer, json={"ids": []})
 
     assert response.status_code == 403

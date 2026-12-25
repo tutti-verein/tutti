@@ -47,6 +47,7 @@ from tutti.groups.table_export import (
     TableSchema,
     restrict,
 )
+from tutti.history.service import record_event
 from tutti.models import (
     Account,
     AccountExport,
@@ -264,6 +265,45 @@ def test_core_export_leaves_out_history_of_confidential_kinds(
     assert any(name.endswith("/allgemein.xlsx") for name in archive.namelist())
     assert "Geheimer Vermerk" not in text_of(archive)
     assert "ausschuss.item" not in text_of(archive)
+
+
+@pytest.mark.parametrize("sees_fees", [False, True])
+def test_core_export_names_no_fees_without_the_right(
+    client: TestClient,
+    db_session: Session,
+    settings: Settings,
+    background_session: None,  # noqa: F811
+    sees_fees: bool,
+) -> None:
+    """Who keeps the card index without the fees reads that they changed, not which (#1224)."""
+    group = make_group(db_session, "alpha")
+    group.enabled_modules = {"mitglieder"}
+    rights = ["gruppe.verwalten", "mitglieder.lesen", "mitglieder.bearbeiten"]
+    admin = role_member(db_session, group, "Verwalter", *rights)
+    reader = role_member(db_session, group, "Kassier", *rights, "mitglieder.beitraege")
+    record_event(
+        db_session,
+        group_id=group.id,
+        kind="mitglieder.person",
+        object_id=group.id,
+        event="updated",
+        data={"fees": [None, "Familienbeitrag ab 2026-01-01"], "statuses": [None, "Passiv"]},
+    )
+    db_session.commit()
+    log_in(client, reader if sees_fees else admin, settings)
+
+    export, archive = run_export_of(client, db_session, group, "allgemein")
+
+    text = text_of(archive)
+    assert "Passiv" in text
+    assert '"fees"' in text.replace('""', '"')
+    assert ("Familienbeitrag" in text) is sees_fees
+    assert ("mitglieder.beitraege" in export.granted) is sees_fees
+    if sees_fees:
+        # Built with a right the other one lacks, so it is not theirs to download
+        log_in(client, admin, settings)
+        listed = client.get(f"/g/{group.slug}/admin/export/allgemein")
+        assert str(export.id) not in listed.text
 
 
 def test_noten_export_holds_the_score_tables(

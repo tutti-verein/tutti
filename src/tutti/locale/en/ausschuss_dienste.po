@@ -13,8 +13,8 @@ msgstr "The end is before the start."
 msgid "Das Protokoll ist abgeschlossen und kann nicht mehr geändert werden. Zum Ändern muss die Sitzung wieder geöffnet werden."
 msgstr "The minutes are closed and can no longer be changed. Reopen the meeting to change them."
 
-msgid "Der Punkt wurde inzwischen von jemand anderem geändert. Er ist neu geladen, bitte prüfen und noch einmal versuchen."
-msgstr "Somebody else has changed the item in the meantime. It has been reloaded, please check and try again."
+msgid "Der Punkt wurde inzwischen von jemand anderem geändert. Bitte sieh ihn dir noch einmal an."
+msgstr "Somebody else has changed the item in the meantime. Please look at it again."
 
 msgid "Stimmen können nicht negativ sein."
 msgstr "Votes cannot be negative."
@@ -219,6 +219,9 @@ msgstr "The item can no longer be changed once the meeting is closed."
 
 msgid "Eine Person ist ein Mitglied, ein Platz oder ein Name."
 msgstr "A person is a member, a seat or a name."
+
+msgid "Die Sitzung hat eine abgeschlossene Fassung des Protokolls oder nummerierte Beschlüsse und kann deshalb nicht gelöscht werden."
+msgstr "The meeting has a closed version of its minutes or numbered decisions and therefore cannot be deleted."
 
 msgid "Ein nummerierter Beschluss kann nicht gelöscht werden. Heben Sie ihn stattdessen auf oder ersetzen Sie ihn."
 msgstr "A numbered decision cannot be deleted. Revoke or replace it instead."

@@ -4,19 +4,18 @@
    section "Bestand" of inventory/form.html and, swapped out of band (`oob`), of the answer of the route …/{type_path}/fields
    (inventory/_category_fields.html), so it follows the category. Context: listed (forms.ListedFields with `unit`), errors, ctx.
    Without JavaScript the text field is always visible and wins when filled. #}
+{% from "_field_error.html" import field_attrs, field_error %}
 {% set choice = listed.unit %}
-{% set message = errors.get("unit") if errors else none %}
 <div class="col-6 col-md-3" id="unit-field"{% if oob %} hx-swap-oob="true"{% endif %}>
   <label class="form-label" for="unit">{{ choice.label }}</label>
-  <select class="form-select{{ ' is-invalid' if message }}" id="unit" name="unit"
-          {% if choice.free %}data-other-field="unit-other-box"{% endif %}
-          {% if message or choice.hint %}aria-describedby="{% if message %}unit-error {% endif %}{% if choice.hint %}unit-hint{% endif %}"{% endif %}>
+  <select {{ field_attrs(errors, "unit", "form-select", help="unit-hint" if choice.hint else "") }} id="unit" name="unit"
+          {% if choice.free %}data-other-field="unit-other-box"{% endif %}>
     {% for value, text in choice.options %}
     <option value="{{ value }}" {{ "selected" if value == choice.selected }}>{{ text }}</option>
     {% endfor %}
     {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>{{ _("Andere…") }}</option>{% endif %}
   </select>
-  {% if message %}<div class="invalid-feedback" id="unit-error">{{ message }}</div>{% endif %}
+  {{ field_error(errors, "unit") }}
   {% if choice.free %}
   <div class="nw-other-value" id="unit-other-box">
     <label class="form-label nw-muted" for="unit_other">{{ _("%(label)s: andere", label=choice.label) }}</label>

@@ -11,9 +11,6 @@ msgstr ""
 msgid "Organisation"
 msgstr "Organization"
 
-msgid "Projekte und Veranstaltungen planen: Arbeitspakete, Aufgaben, Meilensteine, Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne und Mitbringlisten, mit Material aus dem Inventar und Setlists aus den Noten."
-msgstr "Plan projects and events: work packages, tasks, milestones, checklists, notes, documents, contacts, helpers, shift plans and bring lists, with equipment from the inventory and setlists from the sheet music."
-
 msgid "Projekte, Zeitpläne und Checklisten ansehen"
 msgstr "View projects, schedules and checklists"
 
@@ -247,9 +244,6 @@ msgstr "How far along are you, what is still missing?"
 msgid "Diesen Filter gibt es nicht."
 msgstr "There is no such filter."
 
-msgid "Das Feld {field} braucht einen Wert."
-msgstr "The field {field} needs a value."
-
 msgid "Telefon, E-Mail und Notizen sehen nur Personen, die Kontakte pflegen."
 msgstr "Phone, email and notes are visible only to people who maintain contacts."
 
@@ -413,9 +407,6 @@ msgstr "Photo"
 
 msgid "Dokument"
 msgstr "Document"
-
-msgid "Die Datei ist zu groß (höchstens {size} MB)."
-msgstr "The file is too large (at most {size} MB)."
 
 msgid "KW {week}"
 msgstr "Wk {week}"
@@ -1594,3 +1585,6 @@ msgstr "Projects, tasks and shifts for events and concerts."
 
 msgid "Aufgaben, die dir zugeteilt sind."
 msgstr "Tasks assigned to you."
+
+msgid "Projekte und Veranstaltungen planen: Arbeitspakete, Aufgaben, Meilensteine, Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne, Mitbringlisten und Kassen, mit Material aus dem Inventar und Setlists aus den Noten."
+msgstr "Plan projects and events: work packages, tasks, milestones, checklists, notes, documents, contacts, helpers, shift plans, bring lists and cash registers, with equipment from the inventory and setlists from the sheet music."

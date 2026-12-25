@@ -9,8 +9,9 @@ from step to step.
 
 - A person whose name (first and last name, any case) is already in the card index is not added
   again; a name that appears twice in the file is taken once.
-- The status of the file becomes the circle. A circle the list of the group lacks is added to it,
-  an import never refuses a row for it.
+- The status of the file becomes the circle. A circle the list of the group lacks is added to it
+  while it has room, an import never refuses a row for it.
+- A phone number or email address the form would refuse goes to the note, the report says so.
 - With a project chosen, the answer column ("Offen", "Angefragt", "Ja", "Nein") puts every row on
   the request list of that project, also people already in the card index.
 
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from tutti.i18n import _, _l
 from tutti.models import Group, PlanningPerson, PlanningProject, PlanningRequest, RequestStatus
+from tutti.modules.organisation.contacts import EMAIL, MAX_EMAIL, MAX_PHONE, PHONE
 from tutti.modules.organisation.helpers import (
     MAX_PERSON_NAME,
     PersonValues,
@@ -38,7 +40,7 @@ from tutti.modules.organisation.helpers import (
 )
 from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
 from tutti.table_import import ImportFileError, Table, normalize_header
-from tutti.value_lists import CIRCLE, MAX_LENGTH, extend_list, find_value
+from tutti.value_lists import CIRCLE, MAX_LENGTH, MAX_VALUES, extend_list, find_value
 
 # Fields of the mapping form, in its order
 FIELDS = {
@@ -147,6 +149,7 @@ class ImportRow:
     :param answer: Status for the request list of the chosen project.
     :param messages: German notes for the report.
     :param existing_id: The person of the card index for ``existing``.
+    :param invalid: Whether phone or email are invalid and left out of the fields.
     """
 
     number: int
@@ -155,6 +158,7 @@ class ImportRow:
     answer: RequestStatus = RequestStatus.OPEN
     messages: list[str] = field(default_factory=list)
     existing_id: uuid.UUID | None = None
+    invalid: bool = False
 
     @property
     def name(self) -> str:
@@ -272,7 +276,13 @@ def analyze(
         messages: list[str] = []
         circle_text = " ".join(_cell(raw, mapping, "circle").split())[:MAX_LENGTH]
         circle = find_value([*circle_list, *new_circles], circle_text) if circle_text else None
-        if circle_text and circle is None:
+        if circle_text and circle is None and len(circle_list) + len(new_circles) >= MAX_VALUES:
+            messages.append(
+                _("Die Liste der Kreise ist voll, „{name}“ wird weggelassen.").format(
+                    name=circle_text
+                )
+            )
+        elif circle_text and circle is None:
             new_circles.append(circle_text)
             circle = circle_text
             messages.append(_("Neuer Kreis „{name}“.").format(name=circle_text))
@@ -285,14 +295,16 @@ def analyze(
                 )
             )
             answer = RequestStatus.OPEN
-        values = PersonValues(
-            last_name=last,
-            first_name=first,
-            phone=_cell(raw, mapping, "phone") or None,
-            email=_cell(raw, mapping, "email") or None,
-            circle=circle,
-            affiliation=_cell(raw, mapping, "affiliation") or None,
-            note=_cell(raw, mapping, "note") or None,
+        values, notes = _reachable(
+            PersonValues(
+                last_name=last,
+                first_name=first,
+                phone=_cell(raw, mapping, "phone") or None,
+                email=_cell(raw, mapping, "email") or None,
+                circle=circle,
+                affiliation=_cell(raw, mapping, "affiliation") or None,
+                note=_cell(raw, mapping, "note") or None,
+            )
         )
         key = _key(first, last)
         if key in seen:
@@ -315,8 +327,35 @@ def analyze(
         except PlanningError as error:
             rows.append(ImportRow(index, values, "error", answer, [str(error)]))
             continue
-        rows.append(ImportRow(index, values, "create", answer, messages))
+        rows.append(
+            ImportRow(index, values, "create", answer, [*messages, *notes], invalid=bool(notes))
+        )
     return ImportReport(rows, new_circles, project)
+
+
+def _reachable(values: PersonValues) -> tuple[PersonValues, list[str]]:
+    """Moves a phone number or email address the form would refuse into the note.
+
+    Old lists hold "0171 123 (abends)" or two numbers in one cell. Nobody may be lost over that,
+    and nobody may lose the number without being told (#1053).
+
+    :param values: The person as read.
+    :return: The person with valid values only, and what the report says about the others.
+    """
+    messages = []
+    for name, label, pattern, limit in (
+        ("phone", _("Telefon"), PHONE, MAX_PHONE),
+        ("email", _("E-Mail"), EMAIL, MAX_EMAIL),
+    ):
+        text = getattr(values, name)
+        if text is None or (len(text) <= limit and pattern.match(text)):
+            continue
+        # Cells are cut at 500 characters, so the note has room for all of them
+        note = "\n".join(part for part in (values.note, f"{label}: {text}") if part)
+        values = replace(values, note=note, **{name: None})
+        message = _("{field} „{text}“ ist ungültig und kommt in die Notiz.")
+        messages.append(message.format(field=label, text=text))
+    return values, messages
 
 
 def _check(values: PersonValues) -> None:
@@ -337,7 +376,7 @@ class ImportOutcome:
 
     :param created: New people.
     :param requests: New requests of the chosen project.
-    :param skipped: Rows with an invalid phone or email that were left out.
+    :param skipped: New people whose phone or email was invalid and is missing in their fields.
     """
 
     created: int
@@ -348,9 +387,6 @@ class ImportOutcome:
 def apply_import(db: Session, group: Group, report: ImportReport) -> ImportOutcome:
     """Writes the people and requests of a report.
 
-    Phone and email are checked like in the form; a row whose phone or email does not pass is
-    taken without them, so no person is lost over a typing error in the old list.
-
     :param db: Database session, the caller commits.
     :param group: Group of the card index.
     :param report: Report of ``analyze``.
@@ -360,18 +396,10 @@ def apply_import(db: Session, group: Group, report: ImportReport) -> ImportOutco
         extend_list(db, group.id, CIRCLE, "", circles(db, group) + report.new_circles)
     created = 0
     requests = 0
-    skipped = 0
     by_status: dict[RequestStatus, list[uuid.UUID]] = {}
     for row in report.rows:
         if row.action == "create" and row.values is not None:
-            try:
-                person = create_person(db, group, row.values)
-            except PlanningError:
-                try:
-                    person = create_person(db, group, replace(row.values, phone=None, email=None))
-                except PlanningError:
-                    skipped += 1
-                    continue
+            person = create_person(db, group, row.values)
             created += 1
             by_status.setdefault(row.answer, []).append(person.id)
         elif row.action == "existing" and row.existing_id is not None:
@@ -379,6 +407,7 @@ def apply_import(db: Session, group: Group, report: ImportReport) -> ImportOutco
     if report.project is not None:
         for status, ids in by_status.items():
             requests += len(add_requests(db, group, report.project, ids, status))
+    skipped = sum(1 for row in report.rows if row.invalid)
     return ImportOutcome(created, requests, skipped)
 
 

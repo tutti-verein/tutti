@@ -78,7 +78,7 @@ def test_member_gets_areas_with_stable_keys_and_relative_paths(
         "path": "/music",
         "hidden": False,
     }
-    assert [area["order"] for area in body] == sorted(area["order"] for area in body)
+    assert [area["position"] for area in body] == sorted(area["position"] for area in body)
 
 
 def test_member_without_own_things_has_no_mine_area(
@@ -205,7 +205,7 @@ def test_hidden_equipment_tile_stays_hidden_with_and_without_count(
     assert mine() == ["folder"]
 
 
-def test_tile_without_description_has_an_empty_one_in_english(
+def test_tile_without_description_has_none_in_english(
     client: TestClient, idp: FakeIdp, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = ModuleSpec(
@@ -226,7 +226,7 @@ def test_tile_without_description_has_an_empty_one_in_english(
         headers={**bearer(idp.token()), "Accept-Language": "en"},
     )
 
-    assert response.json()[0]["tiles"][0]["description"] == ""
+    assert response.json()[0]["tiles"][0]["description"] is None
 
 
 PREFS = "/api/v1/g/beispielstadt/overview/preferences"
@@ -260,7 +260,7 @@ def test_get_marks_hidden_tiles_and_follows_the_personal_order(
     url = "/api/v1/g/beispielstadt/overview"
     again = client.get(url, headers=headers, params={"include_hidden": "true"}).json()
     assert again == response.json()
-    assert [area["order"] for area in again] == list(range(len(again)))
+    assert [area["position"] for area in again] == list(range(len(again)))
     # Without the parameter the hidden tile is gone and nothing is marked
     plain = client.get(url, headers=headers).json()
     plain_music = next(area for area in plain if area["key"] == "music")
@@ -328,7 +328,7 @@ def test_bylaws_holder_gets_the_statute_tile_and_can_hide_it(
     assert committee_tiles(include_hidden="true")["ausschuss-satzung"] is True
 
 
-def test_area_order_is_the_order_of_the_sidebar_and_areas_are_ignored(
+def test_area_order_is_the_order_of_the_sidebar(
     client: TestClient, idp: FakeIdp, db_session: Session
 ) -> None:
     group = make_group(db_session, "beispielstadt")
@@ -351,12 +351,13 @@ def test_area_order_is_the_order_of_the_sidebar_and_areas_are_ignored(
     assert list(default)[-1] == "loans"
     last = list(default)[-1]
 
-    # A client that still sends "areas" is not rejected, and nothing changes in the order
-    body = client.put(PREFS, headers=headers, json={"areas": [last, "music"]})
+    # The order cannot be sent, a client that still does is told so
+    refused = client.put(PREFS, headers=headers, json={"areas": [last, "music"]})
 
-    assert body.status_code == 200
-    assert list(keys(body.json())) == list(default)
-    assert [area["order"] for area in body.json()] == list(range(len(default)))
+    assert refused.status_code == 422
+    after = client.get("/api/v1/g/beispielstadt/overview", headers=headers).json()
+    assert list(keys(after)) == list(default)
+    assert [area["position"] for area in after] == list(range(len(default)))
 
 
 def test_delete_restores_the_default(client: TestClient, idp: FakeIdp, db_session: Session) -> None:

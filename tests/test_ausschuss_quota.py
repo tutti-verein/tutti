@@ -11,8 +11,9 @@ from tests.test_accounts import second_account
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import AttachmentKind, CommitteeDocument, Group, QuotaMetric
+from tutti.modules.ausschuss import documents
 from tutti.quotas.reconcile import refresh_storage, storage_total
-from tutti.quotas.usage import current
+from tutti.quotas.usage import QuotaExceededError, current
 
 
 @pytest.fixture
@@ -95,3 +96,24 @@ def test_another_account_does_not_count_the_documents(db_session: Session, group
     add_document(db_session, group)
 
     assert storage_total(db_session, None, other.account_id) == before  # type: ignore[arg-type]
+
+
+def test_a_full_account_is_refused_before_anything_is_written(
+    db_session: Session, settings: Settings, group: Group, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No preview is drawn, no file is stored and nobody waits for the counter (#1227)."""
+    group.account.quota_overrides = {"storage": 1}
+    add_document(db_session, group)
+    monkeypatch.setattr(documents, "prepare_file", lambda *args: pytest.fail("prepared"))
+    full = settings.model_copy(update={"quotas_enabled": True})
+
+    with pytest.raises(QuotaExceededError):
+        documents.store_file(
+            db_session,
+            full,
+            group.id,
+            uuid.uuid4(),
+            AttachmentKind.DOCUMENT,
+            b"0123456789",
+            "a.pdf",
+        )

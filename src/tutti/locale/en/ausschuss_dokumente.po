@@ -90,8 +90,8 @@ msgstr "The email contains the agenda and a link to the meeting."
 msgid "Vertrauliche Punkte werden nie per E-Mail verschickt."
 msgstr "Confidential items are never sent by email."
 
-msgid "Es stehen die Personen der aktuellen Besetzung zur Wahl, die eine E-Mail-Adresse haben und das Protokoll lesen dürfen."
-msgstr "The people of the current line-up who have an email address and may read the minutes can be chosen."
+msgid "Zur Wahl stehen die Personen der Besetzung, die eine E-Mail-Adresse haben und das Protokoll lesen dürfen."
+msgstr "The people of the line-up who have an email address and may read the minutes can be chosen."
 
 msgid "PDF anhängen"
 msgstr "Attach PDF"

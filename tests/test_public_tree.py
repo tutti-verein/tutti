@@ -62,6 +62,7 @@ PUBLIC_HOSTS = frozenset(
         "sts.windows.net",
         "www.gnu.org",
         "www.gravatar.com",
+        "www.iso20022.org",
         "www.steinberg.net",
         "www.w3.org",
     }

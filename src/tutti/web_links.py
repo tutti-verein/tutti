@@ -18,7 +18,12 @@ URL_TOO_LONG = N_("Die Webadresse darf höchstens {max} Zeichen lang sein.")
 
 
 class InvalidUrlError(ValueError):
-    """The text is no usable web address; the message can be shown to the user."""
+    """The text is no usable web address; the message can be shown to the user.
+
+    ``field`` names the field it was entered in, once the caller has said which.
+    """
+
+    field: str | None = None
 
 
 def clean_url(value: str | None) -> str | None:

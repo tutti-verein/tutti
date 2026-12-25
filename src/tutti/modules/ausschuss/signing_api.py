@@ -24,11 +24,13 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, status
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext, RequireApiRight
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
@@ -53,6 +55,7 @@ from tutti.modules.ausschuss.meetings_api import MeetingByPath
 from tutti.modules.ausschuss.minutes import document_of_snapshot
 from tutti.modules.ausschuss.minutes_api import CommitteeMinutesOut
 from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
+from tutti.modules.ausschuss.signature_checksum import shown_name
 from tutti.modules.ausschuss.signature_drawing import MAX_DRAWING
 from tutti.modules.ausschuss.signing import (
     SignatureConflict,
@@ -85,7 +88,7 @@ SUPERSEDED = "superseded"
 # --- Inputs and answers ---------------------------------------------------------------------
 
 
-class CommitteeSignInput(BaseModel):
+class CommitteeSignInput(RequestModel):
     """The own signature under the minutes."""
 
     role: SignatureRole = Field(description="The line to sign: `chair` or `minutes`")
@@ -107,7 +110,7 @@ class CommitteeSignInput(BaseModel):
     )
 
 
-class CommitteeSignatureOut(BaseModel):
+class CommitteeSignatureOut(ResponseModel):
     """A signature under the minutes."""
 
     id: uuid.UUID
@@ -131,7 +134,7 @@ class CommitteeSignatureOut(BaseModel):
     revoked_reason: str | None
 
 
-class CommitteeRequiredSignatureOut(BaseModel):
+class CommitteeRequiredSignatureOut(ResponseModel):
     """A line somebody has to sign."""
 
     role: SignatureRole = Field(description="`chair` or `minutes`")
@@ -148,7 +151,7 @@ class CommitteeRequiredSignatureOut(BaseModel):
     on_device: bool = Field(description="The person has no account: it is signed on a device")
 
 
-class CommitteeSignaturesOut(BaseModel):
+class CommitteeSignaturesOut(ResponseModel):
     """The state of the signatures of a meeting."""
 
     status: MeetingStatus
@@ -164,7 +167,7 @@ class CommitteeSignaturesOut(BaseModel):
     )
 
 
-class CommitteeVerifySignatureOut(BaseModel):
+class CommitteeVerifySignatureOut(ResponseModel):
     """The check of one valid signature."""
 
     id: uuid.UUID
@@ -174,7 +177,7 @@ class CommitteeVerifySignatureOut(BaseModel):
     matches: bool = Field(description="It is the checksum of the snapshot stored now")
 
 
-class CommitteeVerifyOut(BaseModel):
+class CommitteeVerifyOut(ResponseModel):
     """Whether the stored checksums fit the snapshot as stored now."""
 
     status: MeetingStatus
@@ -187,7 +190,7 @@ class CommitteeVerifyOut(BaseModel):
     missing: list[SignatureRole] = Field(description="Lines still to sign")
 
 
-class CommitteeMeetingVersionOut(BaseModel):
+class CommitteeMeetingVersionOut(ResponseModel):
     """An earlier closed version of reopened minutes."""
 
     id: uuid.UUID
@@ -200,7 +203,7 @@ class CommitteeMeetingVersionOut(BaseModel):
     )
 
 
-class CommitteeSigningSettingsBody(BaseModel):
+class CommitteeSigningSettingsBody(RequestModel):
     """What the group allows when signing the minutes."""
 
     sign_without_drawing: bool = Field(
@@ -244,7 +247,7 @@ def signature_out(
         id=each.id,
         role=each.role,
         label=each.role_label or role_label(meeting, each.role.value),
-        person=person_label(db, each.membership_id, each.name),
+        person=person_label(db, each.membership_id, shown_name(each)),
         membership_id=each.membership_id,
         kind=each.kind,
         drawing=each.drawing if with_drawing else None,
@@ -423,10 +426,10 @@ def post_signature(
         )
     except SignatureForbidden as error:
         db.rollback()
-        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from None
+        raise refusal(status.HTTP_403_FORBIDDEN, error) from None
     except SignatureConflict as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+        raise refusal(status.HTTP_409_CONFLICT, error) from None
     except CommitteeError as error:
         db.rollback()
         raise unprocessable(error) from None
@@ -472,7 +475,7 @@ def verification_out(
             CommitteeVerifySignatureOut(
                 id=check.signature.id,
                 role=check.signature.role,
-                person=person_label(db, check.signature.membership_id, check.signature.name),
+                person=person_label(db, check.signature.membership_id, shown_name(check.signature)),
                 snapshot_sha256=check.signature.snapshot_sha256,
                 matches=check.matches,
             )
@@ -486,7 +489,7 @@ def verification_out(
 
 
 @router.get("/meetings/{meeting_id}/versions")
-def list_versions(
+def list_minutes_versions(
     ctx: ApiGroupAccess, db: DbSession, meeting: MeetingByPath
 ) -> list[CommitteeMeetingVersionOut]:
     """Lists the earlier closed versions of the minutes, kept when they were opened again.

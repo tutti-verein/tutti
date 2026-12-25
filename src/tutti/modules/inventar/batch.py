@@ -31,16 +31,21 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind
+from tutti.loans.many import SkippedLine
 from tutti.loans.reservations import ReservedError
 from tutti.loans.service import (
     LoanError,
+    check_issue_days,
+    check_return_day,
     issue_companions,
     issue_loan,
+    lock_returning,
     return_companions,
     return_loan,
 )
 from tutti.models import InventoryItem, ItemCondition, Loan
 from tutti.modules.inventar.access import ISSUE, WRITE
+from tutti.modules.inventar.events import lock_items
 from tutti.modules.inventar.links import scanned_item
 from tutti.modules.inventar.loans import check_item, free_of, item_stocks, label_of, open_item_loans
 from tutti.modules.inventar.sharing import (
@@ -80,23 +85,6 @@ def too_many() -> str:
 
 
 @dataclass(frozen=True)
-class Problem:
-    """Why one item of a batch cannot be issued or taken back.
-
-    :param item_id: The item.
-    :param label: Inventory number and name, for the message.
-    :param error: German reason.
-    :param reserved: Whether a project reserved the item for the period (#453) and the user may
-        override that; the page then offers the confirmation.
-    """
-
-    item_id: uuid.UUID
-    label: str
-    error: str
-    reserved: bool = False
-
-
-@dataclass(frozen=True)
 class ReturnLine:
     """One item to take back, with what was seen.
 
@@ -125,7 +113,7 @@ class BatchResult:
     loans: list[Loan] = field(default_factory=list)
     parts: list[Loan] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
-    problems: list[Problem] = field(default_factory=list)
+    problems: list[SkippedLine] = field(default_factory=list)
 
 
 def find_scanned(
@@ -192,7 +180,7 @@ def _ordered(
     seen = items_by_id(db, ctx.group, ids)
     for item_id in ids:
         if item_id not in seen:
-            result.problems.append(Problem(item_id, "", _(UNKNOWN)))
+            result.problems.append(SkippedLine(item_id, "", _(UNKNOWN)))
     return [seen[item_id] for item_id in ids if item_id in seen]
 
 
@@ -243,11 +231,14 @@ def issue_batch(
     :param override_reservation: Issue items reserved by a project too (#453), for users who may;
         otherwise such an item is a problem naming project and period.
     :return: Loans, parts, skipped parts and problems.
+    :raises LoanError: With the field, for an issue in the future or a year out of range; these
+        days hold for the whole batch.
     """
+    check_issue_days(issued_on, due_on)
     result = BatchResult()
     quantities = quantities or {}
     if len(item_ids) > MAX_BATCH:
-        result.problems.append(Problem(item_ids[MAX_BATCH], "", too_many()))
+        result.problems.append(SkippedLine(item_ids[MAX_BATCH], "", too_many()))
         return result
     items = _ordered(db, ctx, item_ids, result)
     if items:
@@ -258,6 +249,7 @@ def issue_batch(
     for visible in items:
         reason = problem_of(db, ctx, visible, ISSUE_MODE)
         reserved = False
+        refused = "object_id"
         # A part going out with its main item is only checked here; it was sent, so it must go
         if reason is None and visible.item.id not in along:
             try:
@@ -279,12 +271,12 @@ def issue_batch(
             except ReservedError as error:
                 reason, reserved = str(error), error.may_override
             except LoanError as error:
-                reason = str(error)
+                reason, refused = str(error), error.field or refused
             else:
                 result.loans.append(loan)
         if reason is not None:
             result.problems.append(
-                Problem(visible.item.id, label_of(visible.item), reason, reserved)
+                SkippedLine(visible.item.id, label_of(visible.item), reason, reserved, refused)
             )
     if with_parts and not result.problems:
         for loan in result.loans:
@@ -297,7 +289,7 @@ def issue_batch(
         for visible in items:
             if visible.item.id in along and visible.item.id not in gone_out:
                 result.problems.append(
-                    Problem(visible.item.id, label_of(visible.item), _(NOT_WITH_SET))
+                    SkippedLine(visible.item.id, label_of(visible.item), _(NOT_WITH_SET))
                 )
     return result
 
@@ -323,26 +315,31 @@ def return_batch(
     :param returned_on: Day of return, today by default.
     :param with_parts: Take back the parts of sets along with their main items.
     :return: Loans, parts and problems.
+    :raises LoanError: With the field, for a return in the future.
     """
+    check_return_day(returned_on)
     result = BatchResult()
     if len(lines) > MAX_BATCH:
-        result.problems.append(Problem(lines[MAX_BATCH].item_id, "", too_many()))
+        result.problems.append(SkippedLine(lines[MAX_BATCH].item_id, "", too_many()))
         return result
     by_id = {line.item_id: line for line in lines}
     items = _ordered(db, ctx, [line.item_id for line in lines], result)
     found = open_item_loans(db, [visible.item.id for visible in items])
     # Only items this group issued once: a stock out to several recipients is a problem below
-    loans = _locked(
-        db,
-        {
-            item_id: own[0]
-            for item_id, item_loans in found.items()
-            if len(own := [loan for loan in item_loans if loan.group_id == ctx.group.id]) == 1
-        },
-    )
+    once = {
+        item_id: own[0]
+        for item_id, item_loans in found.items()
+        if len(own := [loan for loan in item_loans if loan.group_id == ctx.group.id]) == 1
+    }
+    lock_returning(db, ctx, kind, once.values(), with_companions=with_parts)
+    loans = _still_open(db, once)
+    # After the loans the groups of all items in one go: one return after the other would lock
+    # them in whatever order the items were scanned (#1259)
+    lock_items(db, loans)
     for visible in items:
         line = by_id[visible.item.id]
         reason = problem_of(db, ctx, visible, RETURN_MODE)
+        refused = "object_id"
         if reason is None and visible.item.id not in loans:
             reason = _(NOT_ISSUED_HERE)
         if reason is None:
@@ -359,28 +356,27 @@ def return_batch(
                         quantity=line.quantity,
                     )
             except LoanError as error:
-                reason = str(error)
+                reason, refused = str(error), error.field or refused
             else:
                 # The returned part, after a partial return of a stock not the loan still open
                 result.loans.append(back)
                 _note_condition(ctx, visible, line.condition)
         if reason is not None:
-            result.problems.append(Problem(visible.item.id, label_of(visible.item), reason))
+            result.problems.append(
+                SkippedLine(visible.item.id, label_of(visible.item), reason, field=refused)
+            )
     if with_parts and not result.problems:
         for loan in list(result.loans):
             result.parts.extend(return_companions(db, ctx, kind, loan))
     return result
 
 
-def _locked(db: Session, loans: dict[uuid.UUID, Loan]) -> dict[uuid.UUID, Loan]:
-    """Locks the open loans of a return, so two returns at once cannot both pass.
+def _still_open(db: Session, loans: dict[uuid.UUID, Loan]) -> dict[uuid.UUID, Loan]:
+    """Reads the loans of a return again under their lock, so two returns cannot both pass.
 
-    Locked in the order of their ids, so two batches with the same scanned items wait for each
-    other instead of deadlocking; the parts taken back afterwards (``return_companions``) are
-    locked one by one, two batches with crossing sets can still deadlock and one of them fails. A
-    loan returned in the meantime drops out (``problem_of`` reads the current state afterwards).
+    A loan returned in the meantime drops out (``problem_of`` reads the current state afterwards).
 
-    :param db: Database session.
+    :param db: Database session with the loans locked (``lock_returning``).
     :param loans: Open loans per item id.
     :return: The loans still open, per item id, read again under the lock.
     """
@@ -389,8 +385,6 @@ def _locked(db: Session, loans: dict[uuid.UUID, Loan]) -> dict[uuid.UUID, Loan]:
     locked = db.scalars(
         select(Loan)
         .where(Loan.id.in_([loan.id for loan in loans.values()]), Loan.returned_on.is_(None))
-        .order_by(Loan.id)
-        .with_for_update()
         .execution_options(populate_existing=True)
     ).all()
     return {loan.object_id: loan for loan in locked}

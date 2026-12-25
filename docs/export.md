@@ -6,6 +6,8 @@ Tutti schreibt die Daten einer Gruppe als Tabellen, die sich in Excel, LibreOffi
 
 ```
 export.json                              vollständige Daten für den Import in Tutti
+files/<Gruppe>/buchhaltung/buchhaltung.json   die Buchhaltung für den Import, mit IBANs im Klartext
+files/<Gruppe>/mitglieder/mitglieder.json     die Mitgliederkartei für den Import, mit IBANs im Klartext
 tables/<Gruppe>/<modul>.xlsx             alle Tabellen eines Moduls, ein Blatt je Tabelle
 tables/<Gruppe>/<modul>/<tabelle>.csv    dieselben Tabellen als CSV
 files/<Gruppe>/…                         Dateien (Stimmen, Logos, Fotos, Belege), auf die die Tabellen verweisen
@@ -39,7 +41,7 @@ Jede Zeile hat in der ersten Spalte ihre `id`. Ein Verweis auf eine andere Zeile
 
 ## Export eines einzelnen Moduls
 
-Neben dem Kontoexport gibt es in der Verwaltung jedes Moduls (und für „Allgemein“) die Seite **Export** unter `/g/<Kurzname>/admin/export/<modul>`. Der Knopf „Exportieren“ baut im Hintergrund ein ZIP mit genau diesem Modul dieser Gruppe: dieselben Tabellen (`tables/<Gruppe>/<modul>.xlsx` und die CSV-Dateien) und die Dateien, auf die sie verweisen (`files/<Gruppe>/…`), aber ohne `export.json`. Das ZIP erscheint in der Liste der Seite mit Zustand, Zeitpunkt, Größe, Ablaufdatum und Download. Es liegt wie der Kontoexport 7 Tage bereit und wird danach gelöscht; pro Modul und Gruppe läuft immer nur ein Export.
+Neben dem Kontoexport gibt es in der Verwaltung jedes Moduls (und für „Allgemein“) die Seite **Export** unter `/g/<Kurzname>/admin/export/<modul>`. Der Knopf „Exportieren“ baut im Hintergrund ein ZIP mit genau diesem Modul dieser Gruppe: dieselben Tabellen (`tables/<Gruppe>/<modul>.xlsx` und die CSV-Dateien) und die Dateien, auf die sie verweisen (`files/<Gruppe>/…`), aber ohne `export.json`. Das ZIP erscheint in der Liste der Seite mit Zustand, Zeitpunkt, Größe, Ablaufdatum und Download. Es liegt wie der Kontoexport 7 Tage bereit und wird in der Nacht danach gelöscht; pro Modul und Gruppe läuft immer nur ein Export. Exportieren geht auch in einem Konto, das nur lesbar ist. Gibt ein laufender Export 15 Minuten lang kein Lebenszeichen, etwa nach einem Neustart des Servers, gilt er als fehlgeschlagen, und ein neuer kann starten.
 
 | Modul | Einrichtungsrecht | zusätzlich nötig |
 |---|---|---|
@@ -50,12 +52,13 @@ Neben dem Kontoexport gibt es in der Verwaltung jedes Moduls (und für „Allgem
 | Organisation | `organisation.vorlagen` | `organisation.lesen` |
 | Ausschuss | `ausschuss.vorlagen` | `ausschuss.lesen` |
 | Mitgliederverwaltung | `mitglieder.einrichten` | `mitglieder.lesen` |
+| Buchhaltung | `buchhaltung.einrichten` | `buchhaltung.lesen` |
 
 Der Export braucht das Einrichtungsrecht **und** das Leserecht des Moduls, denn er enthält nie mehr, als die Person in der App sieht. Fehlt eines davon, antwortet die Seite mit 403 (Anzeige, Start und Download), und der Eintrag „Export“ steht nicht in der Seitenleiste. Eine fremde Gruppe oder ein ausgeschaltetes Modul antwortet mit 404. Auch der Download prüft die Rechte noch einmal und verlangt zusätzlich die eingeschränkten Rechte, mit denen der Export gebaut wurde: Wer eines davon nicht (mehr) hat, sieht den Export nicht in der Liste, und der Download antwortet mit 404. Schaltet jemand das Modul zwischen Start und Lauf aus, endet der Export als fehlgeschlagen. Läuft schon ein Export des Moduls (auch von jemand anderem), sperrt die Seite den Knopf und nennt nur, dass einer läuft; ein Modulexport blockiert den Kontoexport nicht.
 
 Dieselben Schritte gehen über die API unter `/api/v1/g/<Kurzname>/export` (Teile nennen, Exporte listen, starten, ZIP laden), mit denselben Rechten und Antworten; siehe [API](api/endpunkte.md).
 
-Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoexport enthält immer alles und ist den Besitzern des Kontos vorbehalten. Ohne das jeweilige Recht fehlt:
+Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoexport enthält alles bis auf wenige persönliche Angaben (in der Buchhaltung angefangene Auslagen und gemerkte Bankverbindungen) und ist den Besitzern des Kontos vorbehalten. Ohne das jeweilige Recht fehlt:
 
 | Modul | Recht | Es fehlt im Export |
 |---|---|---|
@@ -63,13 +66,15 @@ Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoex
 | Organisation | `organisation.helfer` | die Tabellen `org_people` (Helferkartei) und `org_requests` (Anfragen an Helfer) sowie Telefon, E-Mail und Notiz in `org_contacts` |
 | Organisation | `organisation.schichten` | die Tabellen `org_info_sheets` und `org_info_sheet_prints` (Info-Blätter mit Telefon der Ansprechperson) und die Standardtexte `print_texts` in `org_settings` |
 | Organisation | `organisation.feedback` | die Tabelle `org_feedback` sowie Dokumente und Fotos, die zu einer Rückmeldung gehören (Zeilen in `org_attachments` samt Dateien) |
+| Organisation | `organisation.kasse` | die Tabellen der Kassen (`org_cash_registers`, `org_cash_lines`, `org_cash_counts`, `org_cash_expenses`, `org_cash_people`, `org_cash_confirmations`) und der Getränke (`org_drink_articles`, `org_drink_deliveries`, `org_drink_delivery_items`) sowie die Belege und Abrechnungen der Kassen (Zeilen in `org_attachments` samt Dateien) |
 | Organisation | `inventar.lesen`, `noten.lesen` | Zeilen von `org_reservations` und `org_references`, die auf Objekte des Inventars bzw. der Noten verweisen, solange die Person das jeweilige Modul nicht lesen darf |
 | Inventar | `inventar.freigeben` | die Tabelle `shares` (Freigaben an andere Gruppen) |
 | Allgemein | je Art | die Tabelle `history` enthält nur Ereignisse von Arten, deren Verlauf die Person lesen darf (bei Tagesordnungspunkten, Themen, Beschlüssen und Aufgaben des Ausschusses also nur mit `ausschuss.vertraulich`, bei Anfragen an Helfer mit `organisation.helfer`), `loans` nur Ausleihen von Arten, die sie sehen darf |
+| Allgemein | `mitglieder.beitraege` | im Verlauf der Mitglieder (`history`) steht bei Beiträgen nur, dass sie sich geändert haben, nicht welche Beitragsart und welche Tage |
 
 Noten und Import haben keine solchen Einschränkungen: Wer sie exportieren darf, sieht in der App alles, was darin steht.
 
-- Für neue Module: Eine Tabelle, Spalte oder Datei kann in ihrem Schema eine Berechtigung verlangen (`requires`), eine Zeilenregel kommt über `ModuleSpec.export_restrict`; die Rechte, auf die ein Modul achtet, nennt `ModuleSpec.export_rights`.
+- Für neue Module: Eine Tabelle, Spalte oder Datei kann in ihrem Schema eine Berechtigung verlangen (`requires`), eine Zeilenregel kommt über `ModuleSpec.export_restrict`, ein Feld im Verlauf über `HistoryKind.restricted`; die Rechte, auf die ein Modul achtet, nennt `ModuleSpec.export_rights`.
 
 ## Was nie exportiert wird
 
@@ -596,7 +601,7 @@ Die Fotos und Dokumente der Gegenstände (Handbücher, Rechnungen, Prüfberichte
 | `position` | Zahl | Stelle in der Reihenfolge am Gegenstand |
 | `is_cover` | ja/nein | Ob das Foto das Titelbild in Listen ist |
 | `purchase_receipt` | ja/nein | Ob das Dokument der Beleg des Kaufs ist |
-| `created_by_id` | ID | ID des Benutzers, der die Datei hochgeladen hat |
+| `created_by_id` | ID | ID des Benutzers, der die Datei hochgeladen hat; leer, wenn er kein Mitglied dieser Gruppe ist (ausgetreten oder aus einer Partnergruppe) |
 | `created_by_name` | Text | Name dieses Benutzers |
 | `created_at` | Zeit | Zeitpunkt des Hochladens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
@@ -625,8 +630,8 @@ Wartungen, Reparaturen und Prüfungen der Gegenstände, dazu die Schaden- und Ve
 | `check_kind` | Text | Art der Prüfung bei Prüfungen |
 | `note` | Text | Bemerkungen |
 | `report_kind` | Text | Bei einer Meldung eines Mitglieds: `damage` (Schaden) oder `loss` (Verlust), sonst leer |
-| `reported_by_id` | ID | Benutzer-ID des meldenden Mitglieds; leer, wenn es die Gruppe verlassen hat |
-| `reported_by_name` | Text | Name dieses Mitglieds |
+| `reported_by_id` | ID | Benutzer-ID des meldenden Mitglieds; leer, wenn es die Gruppe verlassen hat oder zu einer Partnergruppe gehört |
+| `reported_by_name` | Text | Name dieses Mitglieds; bei einer Partnergruppe nur der Name der Gruppe |
 | `report_text` | Text | Text der Meldung, wie das Mitglied ihn geschickt hat |
 | `created_at` | Zeit | Zeitpunkt, an dem der Eintrag angelegt wurde |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
@@ -678,7 +683,9 @@ Die Zeilen der Inventuren, eine je Gegenstand. Nummer, Bezeichnung und Einheit s
 | `name` | Text | Bezeichnung beim Beginn |
 | `unit` | Text | Einheit |
 | `single` | ja/nein | Ob es ein einzelner Gegenstand ist (gefunden oder fehlt) und kein Bestand |
+| `listed` | ja/nein | Ob der Gegenstand von Anfang an auf der Liste stand; „nein“ heißt, er wurde beim Zählen gefunden und ergänzt |
 | `expected_quantity` | Zahl | Soll-Anzahl beim Beginn |
+| `shelf_quantity` | Zahl | Soll-Anzahl eines Bestands in dem Moment, in dem er gezählt wurde (Bestand ohne ausgegebene Einheiten), sonst leer |
 | `counted_quantity` | Zahl | Gezählte Anzahl, 0 heißt fehlt, leer solange nicht geprüft |
 | `condition` | Text | Zustand, der beim Zählen gesehen wurde, als Schlüssel |
 | `note` | Text | Bemerkung oder Maßnahme |
@@ -688,7 +695,7 @@ Die Zeilen der Inventuren, eine je Gegenstand. Nummer, Bezeichnung und Einheit s
 
 ## Ausschuss
 
-Arbeitsmappe `ausschuss.xlsx`. Alle Tabellen beginnen mit `committee_`. Die Dokumente liegen als Dateien unter `files/<Gruppe>/ausschuss/documents/`, die Spalte `file` nennt ihren Pfad im Archiv (Links haben keine Datei, nur die Adresse in `url`). Vertrauliche Themen, Tagesordnungspunkte und Dokumente sind enthalten und tragen die Spalte `confidential` mit `ja`, denn der Kontoexport ist für die Besitzer des Kontos. Zeitpunkte (`created_at`, `signed_at` u. a.) stehen in der Ortszeit der Instanz, Uhrzeiten ohne Datum als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App und die Vorschaubilder der Dokumente (sie entstehen aus dem Original neu).
+Arbeitsmappe `ausschuss.xlsx`. Alle Tabellen beginnen mit `committee_`. Die Dokumente liegen als Dateien unter `files/<Gruppe>/ausschuss/documents/`, die Spalte `file` nennt ihren Pfad im Archiv (Links haben keine Datei, nur die Adresse in `url`). Vertrauliche Themen, Tagesordnungspunkte und Dokumente sind enthalten und tragen die Spalte `confidential` mit `ja`, denn der Kontoexport ist für die Besitzer des Kontos. Zeitpunkte (`created_at`, `signed_at` u. a.) stehen in der Ortszeit der Instanz, Uhrzeiten ohne Datum als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App, die Zuordnung alter Ids in importierten Protokollen (`committee_stored_ids`, sie reist in `export.json` mit) und die Vorschaubilder der Dokumente (sie entstehen aus dem Original neu).
 
 ### committee_offices
 
@@ -863,7 +870,7 @@ Die Sitzungen und Versammlungen mit Status, Leitung, Regeln und, nach dem Abschl
 | `finalised_at` | Zeit | Zeitpunkt des Abschlusses |
 | `finalised_by_id` | ID | ID des Benutzers (Abschluss) |
 | `finalised_by_name` | Text | Name des Benutzers (Abschluss) |
-| `snapshot` | Text | Stand beim Abschluss (Termine, Geburtstage, Anwesenheit, Aufgaben) als JSON |
+| `snapshot` | Text | Stand beim Abschluss (Termine, Anwesenheit, Aufgaben; Geburtstage nur in vor dem 23.12.2026 abgeschlossenen Protokollen) als JSON |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
@@ -1188,7 +1195,11 @@ Die Unterschriften unter den Protokollen, auch widerrufene. Das Bild einer gezei
 | `kind` | Text | `drawn` (gezeichnet) oder `confirmed` (bestätigt) |
 | `drawing` | Text | Pfaddaten der gezeichneten Unterschrift |
 | `snapshot_sha256` | Text | SHA-256 des Protokollstands, der unterschrieben wurde |
-| `fields_sha256` | Text | SHA-256 über die Felder der Unterschrift |
+| `signer_name` | Text | Name der Person beim Unterschreiben, bleibt nach einem Austritt |
+| `signer_membership_ref` | Text | ID der Mitgliedschaft beim Unterschreiben, bleibt nach einem Austritt |
+| `signer_account_ref` | Text | ID des Kontos beim Unterschreiben, leer bei einer Unterschrift am Gerät |
+| `device_account_ref` | Text | ID des Kontos, an dessen Gerät unterschrieben wurde |
+| `fields_sha256` | Text | SHA-256 über die unveränderlichen Felder der Unterschrift |
 | `signed_at` | Zeit | Zeitpunkt der Unterschrift |
 | `revoked_at` | Zeit | Zeitpunkt des Widerrufs, leer solange gültig |
 | `revoked_reason` | Text | Grund des Widerrufs |
@@ -1477,7 +1488,7 @@ Die Notizen der Projekte.
 
 ### org_attachments
 
-Dokumente und Fotos der Projekte. Die Dateien liegen im Archiv, die Spalte `file` nennt den Pfad. Die Vorschaubilder werden nicht exportiert, sie entstehen aus dem Original neu. Fotos zu einer Rückmeldung (`feedback_id`) sind so vertraulich wie die Rückmeldung.
+Dokumente und Fotos der Projekte. Die Dateien liegen im Archiv, die Spalte `file` nennt den Pfad. Die Vorschaubilder werden nicht exportiert, sie entstehen aus dem Original neu. Fotos zu einer Rückmeldung (`feedback_id`) sind so vertraulich wie die Rückmeldung, Belege und Abrechnungen einer Kasse (`cash_register_id`) gehören zur Kasse.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
@@ -1487,6 +1498,7 @@ Dokumente und Fotos der Projekte. Die Dateien liegen im Archiv, die Spalte `file
 | `task_id` | ID | ID der Aufgabe, zu der es gehört |
 | `task_title` | Text | Name der Aufgabe, zu der es gehört |
 | `feedback_id` | ID | ID der Rückmeldung, zu der das Foto gehört |
+| `cash_register_id` | ID | ID der Kasse, zu der der Beleg oder die Abrechnung gehört |
 | `kind` | Text | Art: `document` (Dokument) oder `photo` (Foto) |
 | `title` | Text | Titel |
 | `filename` | Text | Name der hochgeladenen Datei |
@@ -1669,6 +1681,7 @@ Die Helferkartei: Personen, die bei Veranstaltungen helfen, Mitglieder oder Exte
 | `membership_id` | ID | ID der Mitgliedschaft, wenn die Person Mitglied ist |
 | `membership_name` | Text | Name der Mitgliedschaft, wenn die Person Mitglied ist |
 | `register_person_id` | ID | ID der Person in der Mitgliederkartei (`register_people`), wenn die Helferin oder der Helfer dort verknüpft ist (#721) |
+| `former_register_person_id` | ID | ID der Person in der Mitgliederkartei, zu der die Karte gehörte, als ihre Mitgliedschaft endete oder ihr Konto gelöst wurde (#1152) |
 | `archived` | ja/nein | Die Person ist archiviert |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
@@ -1701,7 +1714,7 @@ Die Einstellungen des Moduls, genau eine Zeile (Standardwerte, wenn nichts gespe
 | Spalte | Typ | Bedeutung |
 |---|---|---|
 | `id` | ID | ID der Gruppe |
-| `helper_retention_years` | Zahl | Jahre ohne Anfrage, nach denen die Kartei das Löschen einer Person vorschlägt |
+| `helper_retention_years` | Zahl | Jahre ohne Anfrage und Einsatz, nach denen die Kartei das Löschen einer Person vorschlägt |
 | `print_texts` | Text | Standardtexte der Druckblätter je Art als JSON |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
@@ -1964,6 +1977,178 @@ Rückmeldungen zu einem Projekt (was lief gut, was ändern wir). Die Zeilen kön
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
+### org_cash_registers
+
+Kassen von Veranstaltungen mit ihrem Ergebnis: Einnahmen = Gezählt − Wechselgeld + Ausgaben.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Kasse |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `name` | Text | Name der Kasse |
+| `position` | Zahl | Reihenfolge im Projekt |
+| `area_id` | ID | ID des Bereichs im Schichtplan |
+| `area_name` | Text | Name des Bereichs |
+| `money_account_id` | ID | ID des Geldkontos der Buchhaltung, auf das die Einnahmen gehen |
+| `money_account_name` | Text | Name des Geldkontos |
+| `status` | Text | `open` (offen) oder `closed` (abgeschlossen) |
+| `start_amount` | Dezimalzahl | Wechselgeld am Anfang in Euro |
+| `counted_amount` | Dezimalzahl | Abschöpfungen und Endstand zusammen in Euro |
+| `expenses_amount` | Dezimalzahl | Aus der Kasse bezahlte Ausgaben in Euro |
+| `income_amount` | Dezimalzahl | Einnahmen in Euro |
+| `split_basis` | Text | Grundlage der Aufteilung auf mehrere Zeilen |
+| `closed_at` | Zeit | Zeitpunkt des Abschlusses |
+| `protocol_id` | ID | ID der gespeicherten Abrechnung in `org_attachments` |
+| `version` | Zahl | Zähler, steigt mit jeder Änderung |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_cash_lines
+
+Einnahmen-Zeilen der Kassen, etwa Speisen und Getränke.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `register_id` | ID | ID der Kasse |
+| `register_name` | Text | Name der Kasse |
+| `position` | Zahl | Reihenfolge in der Kasse |
+| `text` | Text | Bezeichnung |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_name` | Text | Nummer und Name des Sachkontos |
+| `sphere` | Text | Bereich des Vereins: `ideal`, `asset_management`, `purpose_business`, `commercial`, leer wo keiner gilt |
+| `tax_key` | Text | Steuerschlüssel: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `amount` | Dezimalzahl | Anteil an den Einnahmen in Euro, leer vor dem Aufteilen |
+
+### org_cash_counts
+
+Zählungen der Kassen: Wechselgeld, Abschöpfungen und Endstand.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zählung |
+| `register_id` | ID | ID der Kasse |
+| `register_name` | Text | Name der Kasse |
+| `kind` | Text | `float` (Wechselgeld), `skim` (Abschöpfung) oder `final` (Endstand) |
+| `pieces` | Text | Anzahl je Schein und Münze als JSON, Schlüssel ist der Wert in Cent |
+| `amount` | Dezimalzahl | Summe in Euro |
+| `counted_at` | Zeit | Zeitpunkt der Zählung |
+| `note` | Text | Notiz |
+| `client_id` | ID | ID, unter der die App sie angelegt hat, leer für eine Eingabe im Web |
+| `created_by_id` | ID | ID des Benutzers, der sie eingetragen hat |
+| `created_by_name` | Text | Name des Benutzers, der sie eingetragen hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_cash_expenses
+
+Ausgaben, die bar aus einer Kasse bezahlt wurden.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Ausgabe |
+| `register_id` | ID | ID der Kasse |
+| `register_name` | Text | Name der Kasse |
+| `text` | Text | Bezeichnung |
+| `amount` | Dezimalzahl | Betrag in Euro |
+| `receipt_id` | ID | ID des Belegs in `org_attachments` |
+| `client_id` | ID | ID, unter der die App sie angelegt hat, leer für eine Eingabe im Web |
+| `created_by_id` | ID | ID des Benutzers, der sie eingetragen hat |
+| `created_by_name` | Text | Name des Benutzers, der sie eingetragen hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_cash_people
+
+Wer für eine Kasse zuständig ist (ohne `count_id`) oder eine Zählung gemacht hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `register_id` | ID | ID der Kasse |
+| `register_name` | Text | Name der Kasse |
+| `count_id` | ID | ID der Zählung, leer bei Zuständigen |
+| `position` | Zahl | Reihenfolge |
+| `membership_id` | ID | ID der Mitgliedschaft, leer bei einem frei eingetragenen Namen |
+| `name` | Text | Name der Person |
+
+### org_cash_confirmations
+
+Wer die Abrechnung einer Kasse bestätigt hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Bestätigung |
+| `register_id` | ID | ID der Kasse |
+| `register_name` | Text | Name der Kasse |
+| `user_id` | ID | ID des Benutzers |
+| `name` | Text | Name zum Zeitpunkt der Bestätigung |
+| `counted` | ja/nein | Ob die Person an der Zählung beteiligt war: gezählt oder eine Zählung eingetragen oder geändert hat |
+| `confirmed_at` | Zeit | Zeitpunkt der Bestätigung |
+
+### org_drink_articles
+
+Getränke von Veranstaltungen mit Mengen, Verbrauch und Soll-Einnahmen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Artikels |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `name` | Text | Name des Artikels |
+| `position` | Zahl | Reihenfolge im Projekt |
+| `container` | Text | Gebinde: `keg` (Fass), `crate` (Kiste) oder `bottle` (Flasche) |
+| `portions` | Dezimalzahl | Portionen je Gebinde |
+| `price` | Dezimalzahl | Verkaufspreis je Portion in Euro |
+| `purchase_price` | Dezimalzahl | Einkaufspreis je Gebinde ohne Pfand in Euro |
+| `deposit` | Dezimalzahl | Pfand je Gebinde in Euro |
+| `register_id` | ID | ID der Kasse, mit der verglichen wird |
+| `register_name` | Text | Name der Kasse |
+| `line_id` | ID | ID der Einnahmenzeile der Kasse, wenn nur sie zählt |
+| `line_text` | Text | Bezeichnung der Zeile |
+| `area_id` | ID | ID des Bereichs im Schichtplan statt einer Kasse |
+| `area_name` | Text | Name des Bereichs |
+| `delivered` | Zahl | Gelieferte Gebinde aus allen Lieferungen |
+| `returned` | Zahl | Voll zurückgegebene Gebinde |
+| `leftover` | Dezimalzahl | Angebrochener Rest in Portionen |
+| `free` | Dezimalzahl | Freigetränke in Portionen |
+| `broken` | Dezimalzahl | Bruch in Portionen |
+| `used` | Dezimalzahl | Verbrauch in Portionen: geliefert ohne voll zurück und Rest |
+| `expected_amount` | Dezimalzahl | Soll-Einnahmen in Euro, ohne Freigetränke und Bruch |
+| `cost_amount` | Dezimalzahl | Wareneinsatz in Euro, leer ohne Einkaufspreis |
+| `version` | Zahl | Zähler, steigt mit jeder Änderung |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_drink_deliveries
+
+Lieferungen von Getränken.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Lieferung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `delivered_on` | Datum | Tag der Lieferung |
+| `note` | Text | Lieferant oder Nummer des Lieferscheins |
+| `version` | Zahl | Zähler, steigt mit jeder Änderung |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_drink_delivery_items
+
+Was mit einer Lieferung kam.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `delivery_id` | ID | ID der Lieferung |
+| `delivered_on` | Datum | Tag der Lieferung |
+| `article_id` | ID | ID des Artikels |
+| `article_name` | Text | Name des Artikels |
+| `quantity` | Zahl | Gelieferte Gebinde |
+
 ## Mitgliederverwaltung
 
 Arbeitsmappe `mitglieder.xlsx`.
@@ -1979,6 +2164,7 @@ Die Wertelisten des Vereins: Status, Bereiche und Funktionen, je Eintrag eine Ze
 | `id` | ID | ID des Eintrags |
 | `kind` | Text | Liste: `status`, `area`, `function`, `qualification` oder `relation` |
 | `name` | Text | Name des Eintrags |
+| `meaning` | Text | Nur bei Status: Bedeutung unabhängig vom Namen, `active`, `supporting`, `honorary`, `external`, `helper`, `guest`, `left` oder `deceased`; leer für eine Mitgliedschaft ohne besondere Regel |
 | `position` | Zahl | Stelle in der Liste, ab 0; der erste laufende Status ist der Hauptstatus |
 | `group_id` | ID | Nur bei Bereichen: ID der Gruppe, für die der Bereich steht |
 | `group_name` | Text | Name dieser Gruppe |
@@ -1987,6 +2173,7 @@ Die Wertelisten des Vereins: Status, Bereiche und Funktionen, je Eintrag eine Ze
 | `archived` | ja/nein | Ob der Eintrag nicht mehr angeboten wird |
 | `reverse_name` | Text | Nur bei Beziehungsarten: der Name von der anderen Seite, leer wenn beide Seiten gleich heißen |
 | `guardian` | ja/nein | Nur bei Beziehungsarten: Person A ist erziehungsberechtigt für Person B |
+| `association_name` | Text | Nur bei Funktionen: wie der Verband sie nennt, leer wenn er denselben Namen benutzt |
 
 ### register_people
 
@@ -2048,7 +2235,7 @@ Die Status der Personen mit Zeitraum, mehrere gleichzeitig möglich.
 | `person_name` | Text | Name der Person |
 | `value_id` | ID | ID des Status in `register_values` |
 | `value_name` | Text | Name des Status |
-| `valid_from` | Datum | Erster Tag |
+| `valid_from` | Datum | Erster Tag, leer wenn unbekannt |
 | `valid_to` | Datum | Letzter Tag, leer solange er läuft |
 | `remark` | Text | Bemerkung |
 | `counts_for_honours` | ja/nein | Ob die Zeit für die Jahre der Mitgliedschaft bei Ehrungen zählt |
@@ -2064,7 +2251,7 @@ Die Bereiche (Registergruppen, Jugend, Förderer), zu denen eine Person gehört.
 | `person_name` | Text | Name der Person |
 | `value_id` | ID | ID des Bereichs in `register_values` |
 | `value_name` | Text | Name des Bereichs |
-| `valid_from` | Datum | Erster Tag |
+| `valid_from` | Datum | Erster Tag, leer wenn unbekannt |
 | `valid_to` | Datum | Letzter Tag, leer solange er läuft |
 | `remark` | Text | Bemerkung |
 
@@ -2079,7 +2266,7 @@ Die Funktionen (Vorsitz, Kassier, Dirigent), die eine Person für eine Zeit inne
 | `person_name` | Text | Name der Person |
 | `value_id` | ID | ID der Funktion in `register_values` |
 | `value_name` | Text | Name der Funktion |
-| `valid_from` | Datum | Erster Tag |
+| `valid_from` | Datum | Erster Tag, leer wenn unbekannt |
 | `valid_to` | Datum | Letzter Tag, leer solange sie läuft |
 | `remark` | Text | Bemerkung |
 
@@ -2258,7 +2445,7 @@ Die Qualifikationen der Personen (#718), je Eintrag eine Zeile: ein Abzeichen, e
 | `person_name` | Text | Name der Person |
 | `kind_value_id` | ID | ID der Qualifikation in `register_values` (Liste `qualification`) |
 | `kind_name` | Text | Name der Qualifikation |
-| `obtained_on` | Datum | Tag, an dem sie erworben oder (beim Führungszeugnis) eingesehen wurde |
+| `obtained_on` | Datum | Tag, an dem sie erworben oder (beim Führungszeugnis) eingesehen wurde, leer wenn unbekannt |
 | `valid_to` | Datum | Letzter Tag, an dem sie gilt, leer wenn sie nie abläuft |
 | `remark` | Text | Bemerkung |
 | `has_proof` | Ja/Nein | Ob ein Nachweis gespeichert ist |
@@ -2285,7 +2472,7 @@ Die Ausbilder-Angaben der Personen (#718), eine Zeile je Person, die unterrichte
 
 ### register_fee_kinds
 
-Die Beitragsarten des Vereins (#719), eine Zeile je Beitragsart. Die vier Tabellen zu Beiträgen und Bankdaten enthält der Export nur für Mitglieder mit dem Recht „Beiträge und Bankdaten“.
+Die Beitragsarten des Vereins (#719), eine Zeile je Beitragsart. Die Tabellen zu Beiträgen und Bankdaten (bis einschließlich `register_fee_debit_charges`) enthält der Export nur für Mitglieder mit dem Recht „Beiträge und Bankdaten“.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
@@ -2340,15 +2527,128 @@ Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Die IBAN 
 | `mandate_date` | Datum | Tag der Unterschrift unter das SEPA-Mandat |
 | `mandate_first_used` | Datum | Tag der ersten Lastschrift |
 | `mandate_last_used` | Datum | Tag der letzten Lastschrift |
+| `mandate_outdated` | Ja/Nein | Ob sich die IBAN seit dem Mandat geändert hat, eingezogen wird dann erst mit einem neuen |
+| `last_mandate_reference` | Text | Referenz des zuletzt vollständig eingetragenen Mandats, bleibt stehen, wenn der Tag der Unterschrift geleert wird |
+| `last_mandate_date` | Datum | Tag der Unterschrift dieses Mandats |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
 ### register_settings
 
-Die Einstellungen der Kartei (#719), eine Zeile, sobald die Gläubiger-ID gesetzt ist.
+Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID oder das Konto des Vereins gesetzt ist.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
 | `creditor_id` | Text | Gläubiger-Identifikationsnummer des Vereins für SEPA-Lastschriften |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN, auf die die Bank eingezogene Beiträge gutschreibt |
+| `account_holder` | Text | Inhaber dieses Kontos, leer für den Namen des Vereins |
+
+### register_fee_runs
+
+Die Beitragsläufe (#720), eine Zeile je Lauf, auch Entwürfe. Die Datei für die Bank steht nicht im Export, weil sie die IBANs der Zahler enthält.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Laufs |
+| `title` | Text | Name des Laufs |
+| `group_id` | ID | ID der Gruppe, in der er angelegt wurde |
+| `group_name` | Text | Name dieser Gruppe |
+| `status` | Text | `draft`, `closed` oder `cancelled` (zurückgenommen) |
+| `fee_kind_names` | Text | Namen der Beitragsarten, mit `; ` getrennt |
+| `due_from` | Datum | Erste Fälligkeit |
+| `due_to` | Datum | Letzte Fälligkeit |
+| `collect_on` | Datum | Tag des Einzugs |
+| `reference` | Text | Kennung der Datei, leer bei einem Entwurf |
+| `creditor_id` | Text | Gläubiger-ID in der Datei, leer ohne Lastschrift |
+| `charge_count` | Zahl | Zahl der Forderungen |
+| `charge_total` | Text | Summe der Forderungen in Euro |
+| `debit_count` | Zahl | Zahl der Lastschriften |
+| `debit_total` | Text | Summe der Lastschriften in Euro |
+| `created_at` | Zeit | Angelegt |
+| `closed_at` | Zeit | Abgeschlossen, leer bei einem Entwurf |
+| `cancelled_at` | Zeit | Zurückgenommen, leer ohne |
+
+### register_fee_run_exclusions
+
+Welche Zahler von Hand aus einem Lauf genommen wurden (#720).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `run_id` | ID | ID des Laufs |
+| `person_id` | ID | ID der Person, die in diesem Lauf nicht zahlt |
+| `person_name` | Text | Name dieser Person |
+
+### register_fee_charges
+
+Was die Mitglieder schulden, bezahlt haben oder nicht mehr zahlen müssen (#720), eine Zeile je Beitrag und Zeitraum.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Forderung |
+| `run_id` | ID | ID des Laufs, der sie berechnet hat |
+| `payer_person_id` | ID | ID der Person, die zahlt, leer nach deren Löschung |
+| `payer_name` | Text | Name dieser Person beim Berechnen |
+| `payer_number` | Text | Mitgliedsnummer dieser Person |
+| `person_id` | ID | ID der Person, für die der Beitrag ist, leer nach deren Löschung |
+| `person_name` | Text | Name dieser Person |
+| `person_number` | Text | Mitgliedsnummer dieser Person |
+| `fee_kind_id` | ID | ID der Beitragsart, leer bei der Gebühr einer Rücklastschrift |
+| `title` | Text | Name der Beitragsart beim Berechnen |
+| `period_from` | Datum | Erster Tag des Zeitraums |
+| `period_to` | Datum | Letzter Tag des Zeitraums |
+| `due_on` | Datum | Fällig am |
+| `amount` | Text | Betrag in Euro |
+| `status` | Text | `open`, `paid` oder `waived` (erlassen) |
+| `to_collect` | ja/nein | Ob der nächste Lauf sie per Lastschrift einzieht |
+| `paid_on` | Datum | Bezahlt am |
+| `paid_via` | Text | `direct_debit`, `transfer` oder `cash` |
+| `waived_on` | Datum | Erlassen am (#1225) |
+| `waive_reason` | Text | Grund des Erlasses, leer nach dem Löschen der Personendaten |
+| `created_at` | Zeit | Angelegt |
+
+### register_fee_coverage
+
+Für wen welcher Zeitraum einer Beitragsart berechnet ist (#720), bei einem Familienbeitrag eine Zeile je Person der Familie. Ein Zeitraum, der hier steht, wird nicht noch einmal berechnet.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | ID | ID der Person, für die der Beitrag gilt |
+| `person_name` | Text | Name dieser Person |
+| `fee_kind_id` | ID | ID der Beitragsart |
+| `period_from` | Datum | Erster Tag des Zeitraums |
+| `period_to` | Datum | Letzter Tag des Zeitraums |
+| `charge_id` | ID | ID der Forderung, die ihn berechnet |
+
+### register_fee_debits
+
+Die Lastschriften der abgeschlossenen Läufe (#720), eine Zeile je Zahler und Lauf, ohne IBAN.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Lastschrift |
+| `run_id` | ID | ID des Laufs |
+| `payer_person_id` | ID | ID der Person, die zahlt, leer nach deren Löschung |
+| `payer_name` | Text | Name dieser Person beim Abschließen |
+| `payer_number` | Text | Mitgliedsnummer dieser Person |
+| `holder_name` | Text | Kontoinhaber |
+| `mandate_reference` | Text | Mandatsreferenz |
+| `mandate_date` | Datum | Tag der Unterschrift unter das Mandat |
+| `sequence` | Text | `first` (Erstlastschrift) oder `recurring` (Folgelastschrift) |
+| `amount` | Text | Betrag in Euro |
+| `end_to_end_id` | Text | Referenz auf dem Kontoauszug |
+| `purpose` | Text | Verwendungszweck |
+| `returned_on` | Datum | Tag der Rücklastschrift, leer ohne |
+| `return_reason` | Text | Grund laut Bank |
+| `return_fee` | Text | Gebühr der Bank in Euro |
+
+### register_fee_debit_charges
+
+Welche Forderungen eine Lastschrift eingezogen hat (#720).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `debit_id` | ID | ID der Lastschrift |
+| `charge_id` | ID | ID der Forderung |
+| `active` | ja/nein | Nein nach einer Rücklastschrift, die Forderung lässt sich dann wieder einziehen |
 
 ### register_retention
 
@@ -2362,13 +2662,766 @@ Die Aufbewahrungsfristen der Kartei (#724), eine Zeile, sobald sie gespeichert w
 
 ### register_bank_access
 
-Wer Bankdaten angesehen, geändert, gelöscht oder in eine Auskunft übernommen hat (#724), nur mit `mitglieder.protokoll`. Die Bankdaten selbst stehen nicht darin.
+Wer Bankdaten angesehen, geändert, gelöscht, in eine Auskunft übernommen oder mit der Datei eines Beitragslaufs heruntergeladen hat (#724, #720), nur mit `mitglieder.protokoll`. Die Bankdaten selbst stehen nicht darin.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
 | `at` | Zeit | Zeitpunkt |
-| `action` | Text | `view`, `change`, `delete` oder `information` |
+| `action` | Text | `view`, `change`, `delete`, `information` oder `collect` (Datei eines Beitragslaufs) |
 | `person_id` | ID | ID der Person, leer wenn sie gelöscht wurde |
 | `member_number` | Text | Mitgliedsnummer der Person |
 | `user_id` | ID | ID des Benutzers, leer wenn er gelöscht wurde |
 | `user_name` | Text | Name des Benutzers |
+
+### register_import_matches
+
+Was beim Import von Mitgliederlisten zugeordnet wurde (#722), damit der nächste Import es wieder vorschlägt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `column` (Spalte), `status`, `area`, `function`, `qualification`, `instrument`, `salutation` oder `person` |
+| `source` | Text | Name in der Liste, bei einer Person nur eine Prüfsumme der Zeile |
+| `target` | Text | Rolle der Spalte, gewählte Anrede oder `skip` für „nicht übernehmen“ |
+| `person_id` | ID | ID der Person |
+| `value_id` | ID | ID des Eintrags der Werteliste |
+| `instrument_id` | ID | ID des Instruments |
+
+## Buchhaltung
+
+Arbeitsmappe `buchhaltung.xlsx`.
+
+Alle Tabellen beginnen mit `accounting_`. Die Bücher gehören dem Verein (dem Konto) und stehen deshalb einmal im Export, im Ordner der führenden Gruppe. Die Belege liegen unter `files/<Gruppe>/buchhaltung/documents/`, auch die, deren Datei in einem anderen Modul liegt. Nicht exportiert werden die IBAN der Geldkonten und Mitglieder (nur Land und letzte vier Stellen) und die internen Schlüssel im Dateispeicher.
+
+### accounting_settings
+
+Die Einstellungen der Buchhaltung, eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `fiscal_year_start_month` | Zahl | Monat, in dem das Geschäftsjahr beginnt (1 bis 12) |
+| `nonprofit` | ja/nein | Ob der Verein gemeinnützig ist |
+| `tax_number` | Text | Steuernummer des Vereins |
+| `tax_office` | Text | Zuständiges Finanzamt |
+| `datev_consultant_number` | Text | Beraternummer der Steuerberatung bei DATEV |
+| `datev_client_number` | Text | Mandantennummer des Vereins bei DATEV |
+| `account_number_length` | Zahl | Wie viele Ziffern eine Kontonummer hat |
+| `chart` | Text | Kontenrahmen, mit dem der Kontenplan begann (`skr42` oder leer) |
+| `locked_until` | Datum | Letzter festgeschriebener Tag, leer, solange nichts festgeschrieben ist |
+| `integrity_checked_at` | Zeit | Wann Protokoll und festgeschriebene Buchungen zuletzt geprüft wurden |
+| `integrity_findings` | Text | Was diese Prüfung fand, als JSON; leer, wenn alles unverändert ist |
+| `second_approval_from` | Dezimalzahl | Betrag, ab dem eine Auslage eine zweite Freigabe braucht, leer für nie |
+| `expenses_told_on` | Datum | Wann der Kassier zuletzt eine E-Mail zu Auslagen bekam |
+| `last_claim_number` | Zahl | Zuletzt vergebene Nummer einer Auslage, auch einer gelöschten |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_vat_periods
+
+Der Umsatzsteuerstatus mit dem Tag, ab dem er gilt. Vor der ersten Zeile gilt der Verein als Kleinunternehmer.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `valid_from` | Datum | Erster Tag, an dem der Status gilt |
+| `status` | Text | `small_business` (Kleinunternehmer, § 19 UStG) oder `standard` (Regelbesteuerung) |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_fiscal_years
+
+Die Geschäftsjahre.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name, z. B. `2026` oder `2026-27` |
+| `starts_on` | Datum | Erster Tag |
+| `ends_on` | Datum | Letzter Tag |
+| `status` | Text | `open` oder `closed` (abgeschlossen) |
+| `closed_at` | Zeit | Wann das Jahr abgeschlossen wurde |
+| `closed_by_id` | ID | ID der Person, die es abgeschlossen hat |
+| `closed_by_name` | Text | Name dieser Person |
+| `last_number` | Zahl | Zuletzt vergebene laufende Nummer |
+| `retain_until` | Datum | Letzter Tag, an dem die Daten aufbewahrt werden müssen |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_ledger_groups
+
+Die Kontengruppen für Budget und Berichte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `direction` | Text | `in` (Einnahmen) oder `out` (Ausgaben) |
+| `position` | Zahl | Platz unter den Gruppen derselben Richtung, ab 1 |
+| `name` | Text | Name |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_ledger_accounts
+
+Der Kontenplan: wofür Geld kommt und geht.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `number` | Text | Kontonummer |
+| `name` | Text | Name des Kontos |
+| `kind` | Text | `income` (Einnahme), `expense` (Ausgabe), `asset` (Anschaffung), `money` (Finanzkonto), `transit` (durchlaufend) oder `tax` (Umsatzsteuer mit dem Finanzamt) |
+| `sphere` | Text | Bereich des Vereins: `ideal`, `asset_management`, `purpose_business`, `commercial`, leer wo keiner gilt |
+| `default_tax_key` | Text | Steuerschlüssel, den eine Zeile mit diesem Konto zuerst bekommt |
+| `ledger_group_id` | ID | ID der Kontengruppe |
+| `ledger_group_name` | Text | Name der Kontengruppe, leer für keine |
+| `from_chart` | ja/nein | Ob das Konto aus dem mitgelieferten Kontenrahmen stammt |
+| `archived` | ja/nein | Ob der Eintrag nicht mehr angeboten wird |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_proposal_accounts
+
+Welches Sachkonto ein Vorschlag eines anderen Moduls bekommt, je Anlass eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `topic` | Text | Anlass: `score_purchase` (Notenkauf), `item_purchase` (Anschaffung im Inventar), `repair` (Reparatur und Wartung), `cash_desk` (Einnahmen einer Kasse), `expense` (Auslage eines Mitglieds) oder `membership_fee` (Mitgliedsbeiträge) |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_money_accounts
+
+Die Geldkonten: Bankkonten, Kassen und PayPal. Die IBAN selbst steht nicht im Export.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name des Geldkontos |
+| `kind` | Text | `bank`, `cash` (Bargeld), `paypal` oder `other` |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `has_iban` | ja/nein | Ob eine IBAN hinterlegt ist |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `csv_mapping` | Text | Welche Spalten die CSV-Dateien der Bank haben, als JSON; leer, solange nur die bekannten Formate gelesen werden |
+| `archived` | ja/nein | Ob der Eintrag nicht mehr angeboten wird |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_opening_balances
+
+Die Anfangsbestände, je Geschäftsjahr und Geldkonto eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `fiscal_year_id` | ID | ID des Geschäftsjahrs |
+| `fiscal_year_name` | Text | Name des Geschäftsjahrs |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `amount` | Dezimalzahl | Bestand am ersten Tag in Euro, negativ bei einem Minus |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_cost_centers
+
+Die Kostenstellen: Gruppen, Projekte und eigene.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `code` | Text | Kürzel, höchstens 36 Zeichen |
+| `name` | Text | Name |
+| `kind` | Text | `group`, `project` oder `custom` (eigene) |
+| `group_id` | ID | ID der Gruppe, für die sie steht |
+| `group_name` | Text | Name der Gruppe |
+| `planning_project_id` | ID | ID des Projekts aus dem Modul Organisation |
+| `planning_project_name` | Text | Name dieses Projekts |
+| `archived` | ja/nein | Ob der Eintrag nicht mehr angeboten wird |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_budget_lines
+
+Das Budget: ein geplanter Betrag je Geschäftsjahr, Kostenstelle und Sachkonto oder Kontengruppe.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `fiscal_year_id` | ID | ID des Geschäftsjahrs |
+| `fiscal_year_name` | Text | Name des Geschäftsjahrs |
+| `ledger_account_id` | ID | ID des Sachkontos, leer bei einem Plan für eine Gruppe |
+| `ledger_account_number` | Text | Kontonummer |
+| `ledger_group_id` | ID | ID der Kontengruppe |
+| `ledger_group_name` | Text | Name der Kontengruppe, leer für keine |
+| `cost_center_id` | ID | ID der Kostenstelle, leer für Buchungen ohne eine |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `amount` | Dezimalzahl | Geplanter Betrag in Euro, immer positiv; ob Einnahme oder Ausgabe, folgt aus Konto oder Gruppe |
+| `note` | Text | Notiz |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_documents
+
+Die Belege.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `filename` | Text | Dateiname beim Hochladen |
+| `file` | Text | Pfad der Datei im Archiv |
+| `content_type` | Text | Dateityp |
+| `size` | Zahl | Größe in Byte |
+| `sha256` | Text | Prüfsumme der Datei, zum Vergleich mit dem Archiv |
+| `file_error_at` | Zeit | Wann eine Prüfung die Datei vermisst oder verändert fand, leer, wenn alles stimmt |
+| `from_other_module` | ja/nein | Ob die Datei in einem anderen Modul liegt, z. B. bei einem Notensatz |
+| `kind` | Text | `invoice` (Rechnung), `receipt` (Quittung), `bank_statement` (Kontoauszug), `cash_count` (Zählprotokoll), `donation` (Spende) oder `other` |
+| `document_date` | Datum | Datum auf dem Beleg |
+| `amount` | Dezimalzahl | Betrag auf dem Beleg in Euro |
+| `issuer` | Text | Wer den Beleg ausgestellt hat |
+| `datev_guid` | ID | Kennung, unter der DATEV den Beleg wiederfindet |
+| `uploaded_by_id` | ID | ID der Person, die ihn hochgeladen hat |
+| `uploaded_by_name` | Text | Name dieser Person |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_entries
+
+Die Buchungen mit ihrem Kopf, auch Entwürfe und Stornos. Wofür das Geld war, steht in `accounting_entry_lines`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `display_number` | Text | Belegnummer aus Geschäftsjahr und laufender Nummer, z. B. `2026-0001`, leer bei einem Entwurf |
+| `status` | Text | `draft` (Entwurf) oder `booked` (gebucht) |
+| `fiscal_year_id` | ID | ID des Geschäftsjahrs |
+| `fiscal_year_name` | Text | Name des Geschäftsjahrs |
+| `number` | Zahl | Laufende Nummer im Geschäftsjahr, ohne Lücken |
+| `booked_on` | Datum | Tag, an dem das Geld geflossen ist |
+| `document_date` | Datum | Datum auf dem Beleg |
+| `service_date` | Datum | Tag der Leistung, wenn er vom Belegdatum abweicht |
+| `document_number` | Text | Eigene Belegnummer des Vereins |
+| `external_reference` | Text | Rechnungsnummer des Zahlungspartners |
+| `counterparty` | Text | Wer gezahlt oder das Geld bekommen hat |
+| `text` | Text | Buchungstext |
+| `no_document_reason` | Text | Warum es keinen Beleg gibt, leer mit Beleg |
+| `direction` | Text | `in` (Einnahme), `out` (Ausgabe) oder `transfer` (Umbuchung zwischen zwei Geldkonten) |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto; negativ nur bei einem Storno |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `transfer_money_account_id` | ID | Nur bei Umbuchungen: ID des Geldkontos, auf das das Geld ging |
+| `transfer_money_account_name` | Text | Name dieses Geldkontos |
+| `reversal_of_id` | ID | Nur bei einem Storno: ID der aufgehobenen Buchung |
+| `reversal_of_number` | Text | Nur bei einem Storno: Belegnummer dieser Buchung |
+| `recurring_entry_id` | ID | ID der wiederkehrenden Buchung, aus der sie entstanden ist |
+| `recurring_entry_name` | Text | Name dieser wiederkehrenden Buchung |
+| `recurring_on` | Datum | Termin, für den sie entstanden ist |
+| `booked_at` | Zeit | Wann gebucht wurde |
+| `booked_by_id` | ID | ID der Person, die gebucht hat |
+| `booked_by_name` | Text | Name dieser Person |
+| `locked_at` | Zeit | Wann die Buchung festgeschrieben wurde |
+| `exported_at` | Zeit | Wann sie an DATEV übergeben wurde |
+| `version` | Zahl | Zählt mit jeder Änderung hoch |
+| `created_by_id` | ID | ID der Person, die sie angelegt hat |
+| `created_by_name` | Text | Name dieser Person |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_entry_lines
+
+Die Aufteilung der Buchungen, je Sachkonto eine Zeile. Die Beträge der Zeilen ergeben den Betrag der Buchung, eine Umbuchung hat keine Zeilen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `entry_id` | ID | ID der Buchung |
+| `entry_number` | Text | Belegnummer der Buchung, leer bei einem Entwurf |
+| `position` | Zahl | Reihenfolge, ab 1 |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `ledger_account_name` | Text | Name des Sachkontos |
+| `cost_center_id` | ID | ID der Kostenstelle, leer ohne |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `sphere` | Text | Bereich des Vereins: `ideal`, `asset_management`, `purpose_business`, `commercial`, leer wo keiner gilt |
+| `tax_key` | Text | Steuerschlüssel: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `tax_rate` | Dezimalzahl | Steuersatz in Prozent am Tag der Buchung |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto |
+| `net_amount` | Dezimalzahl | Netto in Euro |
+| `tax_amount` | Dezimalzahl | Steuer in Euro, bei `reverse_charge` zusätzlich zum Betrag |
+| `text` | Text | Text der Zeile |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_entry_documents
+
+Welcher Beleg zu welcher Buchung gehört. Ein Beleg kann zu mehreren Buchungen gehören.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `entry_id` | ID | ID der Buchung |
+| `entry_number` | Text | Belegnummer der Buchung, leer bei einem Entwurf |
+| `document_id` | ID | ID des Belegs |
+| `document_name` | Text | Dateiname des Belegs |
+| `created_at` | Zeit | Angelegt |
+
+### accounting_proposals
+
+Buchungsvorschläge aus anderen Modulen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `status` | Text | `open` (offen), `accepted` (übernommen), `rejected` (abgelehnt) oder `changed` (Quelle nach der Übernahme geändert) |
+| `source_kind` | Text | Art des Objekts, aus dem der Vorschlag stammt |
+| `source_id` | ID | ID dieses Objekts |
+| `group_id` | ID | ID der Gruppe |
+| `group_name` | Text | Name der Gruppe |
+| `direction` | Text | `in` (Einnahme), `out` (Ausgabe) oder `transfer` (Umbuchung zwischen zwei Geldkonten) |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto |
+| `occurred_on` | Datum | Tag des Kaufs |
+| `text` | Text | Vorgeschlagener Buchungstext |
+| `counterparty` | Text | Wer gezahlt oder das Geld bekommen hat |
+| `external_reference` | Text | Rechnungsnummer |
+| `money_account_id` | ID | ID des vorgeschlagenen Geldkontos |
+| `money_account_name` | Text | Name des vorgeschlagenen Geldkontos |
+| `document_id` | ID | ID des Belegs |
+| `document_name` | Text | Dateiname des Belegs |
+| `entry_id` | ID | ID der Buchung, die daraus entstand |
+| `entry_number` | Text | Belegnummer dieser Buchung |
+| `reason` | Text | Grund der Ablehnung |
+| `withdrawn` | ja/nein | Ob es das Objekt nicht mehr gibt oder es keinen Betrag mehr hat |
+| `decided_at` | Zeit | Wann zuletzt entschieden wurde |
+| `decided_by_id` | ID | ID der Person, die entschieden hat |
+| `decided_by_name` | Text | Ihr Name |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_proposal_lines
+
+Die vorgeschlagene Aufteilung, etwa einer Festkasse in Speisen und Getränke.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `proposal_id` | ID | ID des Vorschlags |
+| `position` | Zahl | Reihenfolge, ab 1 |
+| `text` | Text | Text der Zeile |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `cost_center_id` | ID | ID der Kostenstelle, leer ohne |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `sphere` | Text | Bereich des Vereins: `ideal`, `asset_management`, `purpose_business`, `commercial`, leer wo keiner gilt |
+| `tax_key` | Text | Steuerschlüssel: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax` |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_recurring_entries
+
+Wiederkehrende Buchungen (#1004), aus denen an jedem Termin ein Entwurf entsteht.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der wiederkehrenden Buchung |
+| `name` | Text | Name |
+| `rhythm` | Text | Wie oft: `monthly`, `quarterly`, `half_yearly`, `yearly` |
+| `next_on` | Datum | Nächster Termin |
+| `due_day` | Zahl | Tag im Monat, nach dem die Termine gerechnet werden; kürzere Monate nehmen ihren letzten Tag |
+| `ends_on` | Datum | Letzter Tag, für den ein Entwurf entsteht, leer ohne Ende |
+| `paused` | Ja/Nein | Ob gerade keine Entwürfe entstehen |
+| `direction` | Text | `in`, `out`, `transfer` |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `transfer_money_account_id` | ID | Nur bei einer Umbuchung: ID des Ziels |
+| `transfer_money_account_name` | Text | Nur bei einer Umbuchung: Name des Ziels |
+| `counterparty` | Text | Zahlungspartner |
+| `text` | Text | Buchungstext |
+| `no_document_reason` | Text | Begründung, wenn nie ein Beleg kommt |
+| `created_by_id` | ID | ID der Person, die sie angelegt hat |
+| `created_by_name` | Text | Name dieser Person |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_recurring_lines
+
+Die Aufteilung, die jeder Entwurf bekommt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `recurring_entry_id` | ID | ID der wiederkehrenden Buchung |
+| `position` | Zahl | Reihenfolge, ab 1 |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `cost_center_id` | ID | ID der Kostenstelle, leer ohne |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `sphere` | Text | Bereich des Vereins: `ideal`, `asset_management`, `purpose_business`, `commercial`; leer für den üblichen des Sachkontos |
+| `tax_key` | Text | Steuerschlüssel: `not_taxable`, `exempt`, `exempt_counting`, `small_business`, `output_reduced`, `output_standard`, `input_reduced`, `input_standard`, `reverse_charge`, `no_input_tax`; leer für den üblichen des Sachkontos |
+| `amount` | Dezimalzahl | Betrag in Euro, brutto |
+| `text` | Text | Text der Zeile |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_bank_imports
+
+Die eingelesenen Kontoauszüge (#696). Die Datei selbst steht unter `accounting_documents`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `document_id` | ID | ID des Belegs mit der Datei |
+| `document_name` | Text | Dateiname |
+| `file_format` | Text | `camt` oder `csv` |
+| `starts_on` | Datum | Erster Tag |
+| `ends_on` | Datum | Letzter Tag |
+| `opening_balance` | Dezimalzahl | Anfangssaldo, leer, wenn die Datei keinen nennt |
+| `closing_balance` | Dezimalzahl | Endsaldo, leer, wenn die Datei keinen nennt |
+| `turnover` | Dezimalzahl | Summe aller Umsätze der Datei |
+| `transaction_count` | Zahl | Umsätze in der Datei |
+| `duplicate_count` | Zahl | Wie viele davon schon da waren |
+| `ignored_count` | Zahl | Ausgelassene Zeilen |
+| `created_by_id` | ID | ID der Person, die ihn eingelesen hat |
+| `created_by_name` | Text | Name dieser Person |
+| `created_at` | Zeit | Eingelesen |
+
+### accounting_bank_transactions
+
+Die Umsätze aus den Kontoauszügen. Die IBAN der Gegenseite steht nur verkürzt da.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `import_id` | ID | ID des Kontoauszugs, mit dem er zuerst kam |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `position` | Zahl | Reihenfolge in der Datei, ab 0 |
+| `booked_on` | Datum | Buchungstag |
+| `value_date` | Datum | Wertstellung |
+| `amount` | Dezimalzahl | Betrag in Euro, negativ, wenn Geld abging |
+| `fee` | Dezimalzahl | Gebühr, die im Betrag steckt, leer ohne |
+| `counterparty` | Text | Name der Gegenseite |
+| `has_iban` | ja/nein | Ob eine IBAN gespeichert ist |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `purpose` | Text | Verwendungszweck |
+| `booking_text` | Text | Art des Umsatzes laut Bank |
+| `reference` | Text | Referenz der Bank |
+| `payment_reference` | Text | Kennung der Zahlungsdatei (#699), leer ohne |
+| `status` | Text | `open` (offen), `matched` (einer Buchung zugeordnet) oder `booked` (Buchung daraus entstanden) |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_bank_links
+
+Welcher Umsatz zu welcher Buchung gehört.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `transaction_id` | ID | ID des Umsatzes |
+| `entry_id` | ID | ID der Buchung |
+| `entry_number` | Text | Belegnummer, leer bei einem Entwurf |
+| `created_by_id` | ID | ID der Person, die zugeordnet hat |
+| `created_by_name` | Text | Name dieser Person |
+| `created_at` | Zeit | Zugeordnet |
+
+### accounting_bank_rules
+
+Die Bankregeln: wohin Umsätze einer IBAN oder mit einem Text gehören.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `direction` | Text | `in` (Einnahme) oder `out` (Ausgabe) |
+| `has_iban` | ja/nein | Ob eine IBAN gespeichert ist |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `counterparty` | Text | Name zur IBAN |
+| `search_text` | Text | Text in Name, Verwendungszweck oder Art |
+| `ledger_account_id` | ID | ID des Sachkontos |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `cost_center_id` | ID | ID der Kostenstelle, leer ohne |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_expense_claims
+
+Die Auslagen der Mitglieder (#699). Die Belege liegen unter `files/<Gruppe>/buchhaltung/expenses/`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `number` | Zahl | Laufende Nummer im Verein |
+| `label` | Text | Nummer, wie sie angezeigt wird (`AL-00017`) |
+| `user_id` | ID | ID des Mitglieds, leer, wenn der Benutzer gelöscht wurde |
+| `member_name` | Text | Name des Mitglieds |
+| `status` | Text | `submitted` (eingereicht), `question` (Rückfrage), `second_approval` (wartet auf die zweite Freigabe), `approved` (freigegeben), `handed_over` (in einer Zahlungsdatei), `reimbursed` (erstattet), `rejected` (abgelehnt) oder `donated` (gespendet) |
+| `amount` | Dezimalzahl | Betrag in Euro |
+| `spent_on` | Datum | Tag auf dem Beleg |
+| `purpose` | Text | Wofür das Geld war |
+| `cost_center_id` | ID | ID der Kostenstelle, leer ohne |
+| `cost_center_code` | Text | Kürzel der Kostenstelle |
+| `has_iban` | ja/nein | Ob noch eine IBAN gespeichert ist |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `account_holder` | Text | Kontoinhaber |
+| `donate` | ja/nein | Ob das Mitglied auf das Geld verzichtet |
+| `filename` | Text | Dateiname des Belegs |
+| `content_type` | Text | Dateityp des Belegs |
+| `size` | Zahl | Größe des Belegs in Byte |
+| `file` | Text | Pfad des Belegs im Archiv |
+| `client_id` | ID | ID, unter der die App sie angelegt hat, leer für eine Eingabe im Web |
+| `question` | Text | Letzte Rückfrage des Kassiers |
+| `answer` | Text | Antwort des Mitglieds |
+| `reason` | Text | Grund der Ablehnung |
+| `ledger_account_id` | ID | ID des Sachkontos, leer vor der Freigabe |
+| `ledger_account_number` | Text | Nummer des Sachkontos |
+| `approved_at` | Zeit | Wann sie freigegeben wurde |
+| `approved_by_id` | ID | ID der Person, die freigegeben hat |
+| `approved_by_name` | Text | Name der Person |
+| `second_approved_at` | Zeit | Wann die zweite Freigabe kam |
+| `second_approved_by_id` | ID | ID der zweiten Person |
+| `second_approved_by_name` | Text | Name der zweiten Person |
+| `payment_id` | ID | ID der Zahlungsdatei |
+| `payment_reference` | Text | Kennung der Zahlungsdatei |
+| `done_at` | Zeit | Wann sie erstattet, abgelehnt oder gespendet wurde |
+| `told_at` | Zeit | Wann der Kassier zuletzt dazu eine E-Mail bekam |
+| `notice` | Text | Welche E-Mail an das Mitglied noch aussteht, sonst leer |
+| `notice_tries` | Zahl | Wie oft Tutti diese E-Mail schon versucht hat |
+| `created_by_id` | ID | ID der Person, die sie eingetragen hat |
+| `created_by_name` | Text | Name der Person |
+| `created_at` | Zeit | Eingereicht |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_expense_payments
+
+Die Zahlungsdateien für Auslagen. Die Datei selbst wird nirgends gespeichert.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `reference` | Text | Kennung der Datei, steht auch bei der Bank. Nach dem Herausnehmen einer Auslage zählt sie weiter (`…-2`) |
+| `money_account_id` | ID | ID des Geldkontos |
+| `money_account_name` | Text | Name des Geldkontos |
+| `execute_on` | Datum | Tag der Ausführung |
+| `debtor_name` | Text | Name des Vereins, wie er in der Datei steht, leer bei älteren Übernahmen |
+| `has_iban` | ja/nein | Ob die IBAN gespeichert ist, von der die Datei überweist |
+| `iban_hint` | Text | Land und letzte vier Stellen dieser IBAN |
+| `created_by_id` | ID | ID der Person, die sie erstellt hat |
+| `created_by_name` | Text | Name der Person |
+| `created_at` | Zeit | Erstellt oder zuletzt eine Auslage herausgenommen |
+
+### accounting_payout_details
+
+Bankverbindungen, die Mitglieder für die nächste Auslage gemerkt haben.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `user_id` | ID | ID des Mitglieds |
+| `user_name` | Text | Name des Mitglieds |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN |
+| `account_holder` | Text | Kontoinhaber |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_donation_settings
+
+Was auf den Zuwendungsbestätigungen über den Verein steht (#700), eine Zeile. Das Bild der Unterschrift wird nicht exportiert.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `club_name` | Text | Name des Vereins laut Satzung |
+| `street` | Text | Straße und Hausnummer |
+| `postal_code` | Text | Postleitzahl |
+| `city` | Text | Ort |
+| `notice_kind` | Text | `exemption` (Freistellungsbescheid), `assessment` (Anlage zum Körperschaftsteuerbescheid) oder `statutes` (Feststellung nach § 60a AO), leer ohne |
+| `notice_date` | Datum | Datum des Bescheids |
+| `notice_period` | Text | Letzter Veranlagungszeitraum |
+| `purposes` | Text | Geförderte Zwecke |
+| `fees_deductible` | ja/nein | Ob Mitgliedsbeiträge abziehbar sind |
+| `machine_reported_on` | Datum | Wann dem Finanzamt das maschinelle Verfahren angezeigt wurde |
+| `signer` | Text | Name und Amt der Person, die unterschreibt |
+| `has_signature` | ja/nein | Ob ein Bild der Unterschrift gespeichert ist |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_donors
+
+Wer dem Verein etwas gespendet hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `person_id` | ID | ID der Person in der Kartei, leer ohne Verknüpfung |
+| `user_id` | ID | ID des Mitglieds, das auf die Erstattung einer Auslage verzichtet hat, sonst leer |
+| `name` | Text | Name der Person oder Firma |
+| `street` | Text | Straße und Hausnummer |
+| `postal_code` | Text | Postleitzahl |
+| `city` | Text | Ort |
+| `country` | Text | Land, leer für Deutschland |
+| `email` | Text | E-Mail-Adresse |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_donations
+
+Die Spenden an den Verein. Die Spalten von `description` bis `document_name` gibt es nur bei einer Sachspende.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `donor_id` | ID | ID des Spenders |
+| `donor_name` | Text | Name des Spenders |
+| `kind` | Text | `money` (Geld), `in_kind` (Sache) oder `expense_waiver` (Verzicht auf Erstattung) |
+| `amount` | Dezimalzahl | Betrag oder Wert der Sache in Euro |
+| `donated_on` | Datum | Tag der Spende |
+| `purpose` | Text | Notiz, wofür die Spende ist |
+| `entry_id` | ID | ID der Buchung mit dem Geld |
+| `entry_number` | Text | Nummer der Buchung |
+| `claim_id` | ID | ID der Auslage, auf deren Erstattung verzichtet wurde |
+| `claim_number` | Text | Nummer der Auslage |
+| `description` | Text | Genaue Bezeichnung der Sache |
+| `age` | Text | Alter der Sache |
+| `condition` | Text | Zustand der Sache |
+| `purchase_price` | Dezimalzahl | Früherer Kaufpreis in Euro |
+| `origin` | Text | `business` (aus einem Betrieb), `private` (aus dem Privatvermögen) oder `unknown` (keine Angabe) |
+| `valuation` | Text | Wie der Wert ermittelt wurde |
+| `document_id` | ID | ID der Unterlage zum Wert |
+| `document_name` | Text | Dateiname der Unterlage |
+| `created_by_id` | ID | ID der Person, die sie eingetragen hat |
+| `created_by_name` | Text | Name der Person |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_donation_receipts
+
+Die Zuwendungsbestätigungen, auch die stornierten. Die PDFs liegen unter `files/<Gruppe>/buchhaltung/donation-receipts/`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `year` | Zahl | Jahr der Spenden |
+| `number` | Zahl | Laufende Nummer im Jahr |
+| `label` | Text | Nummer, wie sie auf der Bestätigung steht (`ZB-2026-0001`) |
+| `kind` | Text | Amtliches Muster: `money` (Geld), `in_kind` (Sache) oder `collective` (Sammelbestätigung) |
+| `donor_id` | ID | ID des Spenders |
+| `donor_name` | Text | Name am Tag der Ausstellung |
+| `donor_street` | Text | Straße am Tag der Ausstellung |
+| `donor_postal_code` | Text | Postleitzahl am Tag der Ausstellung |
+| `donor_city` | Text | Ort am Tag der Ausstellung |
+| `donor_country` | Text | Land, leer für Deutschland |
+| `amount` | Dezimalzahl | Bestätigter Betrag in Euro |
+| `period_start` | Datum | Erster Tag des Zeitraums |
+| `period_end` | Datum | Letzter Tag des Zeitraums |
+| `issued_on` | Datum | Tag der Ausstellung |
+| `issued_by_id` | ID | ID der Person, die sie ausgestellt hat |
+| `issued_by_name` | Text | Name der Person zu diesem Zeitpunkt |
+| `machine_made` | ja/nein | Ob sie ohne eigenhändige Unterschrift gilt |
+| `size` | Zahl | Größe der PDF in Byte |
+| `sha256` | Text | Prüfsumme der PDF |
+| `file` | Text | Pfad der PDF im Archiv |
+| `replaces_id` | ID | ID der stornierten Bestätigung, die sie ersetzt |
+| `replaces_number` | Text | Nummer der ersetzten Bestätigung |
+| `cancelled_at` | Zeit | Wann sie storniert wurde |
+| `cancelled_by_id` | ID | ID der Person, die storniert hat |
+| `cancelled_by_name` | Text | Name der Person |
+| `cancel_reason` | Text | Grund der Stornierung |
+| `mail_state` | Text | `none` (nicht verschickt), `queued` (wird verschickt), `sent` (verschickt) oder `failed` (fehlgeschlagen) |
+| `mail_to` | Text | E-Mail-Adresse, an die sie ging oder geht |
+| `mail_tries` | Zahl | Wie oft Tutti die E-Mail versucht hat |
+| `mailed_at` | Zeit | Wann sie verschickt wurde |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_donation_receipt_items
+
+Welche Spenden eine Bestätigung bestätigt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `receipt_id` | ID | ID der Bestätigung |
+| `receipt_number` | Text | Nummer der Bestätigung |
+| `donation_id` | ID | ID der Spende |
+
+### accounting_audits
+
+Die Kassenprüfungen (#704), auch die laufenden. Die Prüfberichte liegen unter `files/<Gruppe>/buchhaltung/audits/`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `label` | Text | Name des Geschäftsjahrs oder die Tage, wenn nur ein Teil geprüft wird |
+| `fiscal_year_id` | ID | ID des Geschäftsjahrs |
+| `fiscal_year_name` | Text | Name des Geschäftsjahrs |
+| `starts_on` | Datum | Erster Tag des Prüfzeitraums |
+| `ends_on` | Datum | Letzter Tag des Prüfzeitraums |
+| `first_auditor_id` | ID | ID der Person, die prüft, leer, wenn ihr Konto gelöscht ist |
+| `first_auditor_name` | Text | Name der Person beim Anlegen |
+| `second_auditor_id` | ID | ID der zweiten Person |
+| `second_auditor_name` | Text | Name der zweiten Person, leer, wenn nur eine prüft |
+| `advice` | Text | Empfehlung an die Mitgliederversammlung: `discharge` (entlasten) oder `no_discharge` (nicht entlasten), leer, solange die Prüfung läuft |
+| `findings` | Text | Was die Kassenprüfer selbst geschrieben haben |
+| `closed_at` | Zeit | Wann die Prüfung abgeschlossen wurde |
+| `closed_by_id` | ID | ID der Person, die abgeschlossen hat |
+| `closed_by_name` | Text | Name der Person |
+| `size` | Zahl | Größe des Prüfberichts in Byte |
+| `sha256` | Text | Prüfsumme des Prüfberichts |
+| `file` | Text | Pfad des Prüfberichts im Archiv |
+| `created_by_id` | ID | ID der Person, die sie angelegt hat |
+| `created_by_name` | Text | Name der Person |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_audit_samples
+
+Die Stichproben der Kassenprüfungen. Eine zufällige lässt sich nachrechnen: Gezogen sind die Buchungen mit der kleinsten SHA-256-Prüfsumme über `<Startwert>:<laufende Nummer>`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `audit_id` | ID | ID der Kassenprüfung |
+| `audit_label` | Text | Name der Kassenprüfung |
+| `kind` | Text | `random` (zufällig) oder `amount` (alle ab einem Betrag) |
+| `seed` | Zahl | Startwert der zufälligen Auswahl |
+| `size` | Zahl | Gewünschte Anzahl bei einer zufälligen Auswahl |
+| `min_amount` | Dezimalzahl | Betrag in Euro, ab dem alle gezogen wurden |
+| `population` | Zahl | Gebuchte Buchungen des Zeitraums in diesem Moment |
+| `drawn` | Zahl | Gezogene Buchungen |
+| `created_at` | Zeit | Gezogen |
+
+### accounting_audit_marks
+
+Was die Kassenprüfer zu einer Buchung vermerkt haben, mit Rückfrage und Antwort.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `audit_id` | ID | ID der Kassenprüfung |
+| `audit_label` | Text | Name der Kassenprüfung |
+| `entry_id` | ID | ID der Buchung |
+| `entry_number` | Text | Belegnummer der Buchung |
+| `sampled` | ja/nein | Ob die Buchung zu einer Stichprobe gehört |
+| `state` | Text | `open` (gezogen, noch nicht angesehen), `checked` (geprüft), `question` (Rückfrage offen), `answered` (beantwortet) oder `finding` (beanstandet) |
+| `notes` | Text | Verlauf als JSON, der älteste Vermerk zuerst: Art, Zeit, Person und Text |
+| `entry_digest` | Text | Prüfsumme der Buchung, als ein Kassenprüfer sie zuletzt angesehen hat |
+| `created_at` | Zeit | Angelegt |
+| `updated_at` | Zeit | Zuletzt geändert |
+
+### accounting_audit_log
+
+Das Protokoll der Bücher (#695): wer was gebucht, geändert, storniert, festgeschrieben oder abgeschlossen hat. Jede Zeile trägt eine Prüfsumme über sich und die Zeile davor, so fällt jede nachträgliche Änderung auf.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `seq` | Zahl | Nummer der Zeile, ohne Lücken |
+| `occurred_at` | Zeit | Wann |
+| `actor_id` | ID | ID der Person, leer für Tutti selbst |
+| `actor_name` | Text | Name der Person zu diesem Zeitpunkt |
+| `action` | Text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted` oder `imported` (aus einem Kontoexport übernommen) |
+| `object_kind` | Text | `buchhaltung.entry` (Buchung), `buchhaltung.document` (Beleg), `buchhaltung.fiscal_year` (Geschäftsjahr), `buchhaltung.donation_receipt` (Zuwendungsbestätigung), `buchhaltung.audit` (Kassenprüfung) oder `buchhaltung.books` (die Bücher) |
+| `object_id` | ID | ID des Objekts, leer bei einem Zeitraum |
+| `label` | Text | Woran man es erkennt, z. B. die Belegnummer |
+| `data` | Text | Einzelheiten als JSON, bei einer Änderung alter und neuer Wert |
+| `prev_hash` | Text | Prüfsumme der Zeile davor |
+| `hash` | Text | Prüfsumme der Zeile (SHA-256) |
+| `origin_account_id` | ID | ID des Kontos, mit der die Prüfsumme gerechnet ist: das Konto, in dem die Zeile entstand. Nach einem Umzug ist das für alte Zeilen das frühere Konto |

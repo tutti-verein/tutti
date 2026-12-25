@@ -41,7 +41,8 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.conditions import Condition, map_condition
-from tutti.i18n import N_, _, format_day
+from tutti.date_limits import any_day
+from tutti.i18n import N_, _, format_day, format_money
 from tutti.loans.service import record_loan, resolve_recipient
 from tutti.models import (
     Group,
@@ -80,6 +81,7 @@ from tutti.modules.inventar.service import (
     MAX_LENGTHS,
     MAX_NOTE_LENGTH,
     MAX_QUANTITY,
+    InventoryConflict,
     InventoryError,
     ItemValues,
     categories,
@@ -90,6 +92,7 @@ from tutti.modules.inventar.service import (
     retire_item,
     update_item,
 )
+from tutti.modules.inventar.sharing import check_partner_loans, issued_by_partners
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, ItemType
 from tutti.purchase import MAX_COST, PurchaseError, PurchaseValues, parse_cost, parse_purchase
 from tutti.table_import import Sheet, normalize_header
@@ -332,6 +335,8 @@ GERMAN_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$")
 
 class ImportConflictError(Exception):
     """The import clashed with a change made in the meantime; nothing was written."""
+
+    api_code = "version_conflict"
 
 
 # --- plan of the sheets ----------------------------------------------------------------------
@@ -1401,7 +1406,7 @@ def _shown(value: object) -> str:
     """Writes a value for the list of changes.
 
     :param value: A value of ``ItemValues``.
-    :return: German text, empty for nothing.
+    :return: Text in the language of the page, empty for nothing.
     """
     if value is None:
         return ""
@@ -1410,7 +1415,7 @@ def _shown(value: object) -> str:
     if isinstance(value, date):
         return format_day(value)
     if isinstance(value, Decimal):
-        return f"{value:.2f} €".replace(".", ",")
+        return format_money(value)
     return str(value)
 
 
@@ -1885,6 +1890,28 @@ def _plan_maintenance_row(
     item.maintenance.append(planned)
 
 
+def _check_new_category(
+    db: Session, group: Group, existing: InventoryItem, result: ItemResult
+) -> None:
+    """Reports a category that would hide the item from a partner group at its row (#1074).
+
+    Saving refuses it as well, but then the whole import fails without naming the row.
+
+    :param db: Database session.
+    :param group: Group that owns the item.
+    :param existing: The item, issued by a partner group.
+    :param result: The row with its values; gets the error.
+    """
+    assert result.values is not None
+    if result.category_key is None and result.values.category_id == existing.category_id:
+        return
+    try:
+        # A category the import creates has no grant yet, so its missing id asks the right thing
+        check_partner_loans(db, [existing.id], group.id, result.values.category_id)
+    except InventoryConflict as error:
+        result.errors.append(str(error))
+
+
 def analyze(
     db: Session,
     group: Group,
@@ -1908,6 +1935,7 @@ def analyze(
     ctx = _context(db, group, may_issue, create_categories)
     items: list[ItemResult] = []
     by_number: dict[str, ItemResult] = {}
+    with_partners = issued_by_partners(db, group)
     for record in _collect(sheets, plans):
         existing = ctx.items.get(record.number.lower()) if record.number else None
         result = ItemResult(
@@ -1959,6 +1987,8 @@ def analyze(
             result.values = _values(ctx, result, TYPES_BY_KEY[area], existing)
         if existing is not None:
             result.item_id = existing.id
+            if existing.id in with_partners and result.values is not None:
+                _check_new_category(db, group, existing, result)
         if result.errors:
             result.action = "error"
             result.values = None
@@ -2133,6 +2163,7 @@ def _write_loan(
     )
 
 
+@any_day()
 def apply_import(
     db: Session, group: Group, report: InventoryReport, user_id: uuid.UUID | None
 ) -> ImportOutcome:

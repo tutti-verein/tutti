@@ -11,9 +11,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiUser
+from tutti.api.answers import PNG, SVG, file_answer
+from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.links.qr import MAX_PNG_SIZE, MIN_PNG_SIZE, qr_png, qr_svg
@@ -24,7 +26,7 @@ from tutti.ratelimit import enforce
 router = APIRouter(prefix="/api/v1/links", tags=["links"])
 
 
-class LinkOut(BaseModel):
+class LinkOut(ResponseModel):
     """What a short link leads to."""
 
     code: str = Field(description="The code in stored form, upper case")
@@ -73,7 +75,7 @@ def resolve_link(request: Request, user: ApiUser, db: DbSession, code: str) -> L
     )
 
 
-@router.get("/{code}/qr", response_class=Response)
+@router.get("/{code}/qr", response_class=Response, responses=file_answer(PNG, SVG))
 def link_qr(
     request: Request,
     user: ApiUser,

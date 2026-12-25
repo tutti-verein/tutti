@@ -434,7 +434,10 @@ class InventoryCountEntry(Base):
 
     Number, name and unit are copied at the start, so the list stays readable when the item is
     deleted later (``item_id`` becomes empty then). ``counted_quantity`` is empty until the item is
-    checked, 0 means missing. Items found that were not on the list get an entry with target 0.
+    checked, 0 means missing. Items found that were not on the list get an entry that is not
+    ``listed``, with target 0; a stock that was out completely is on the list with target 0 (#1148).
+    ``shelf_quantity`` is what should have lain in the store when a stock was counted, because units
+    go out and come back while a count is open (#1075).
     """
 
     __tablename__ = "inventory_count_entries"
@@ -443,6 +446,7 @@ class InventoryCountEntry(Base):
         Index("uq_inventory_count_entries_count_id_item_id", "count_id", "item_id", unique=True),
         CheckConstraint("expected_quantity >= 0", name="expected_not_negative"),
         CheckConstraint("counted_quantity >= 0", name="counted_not_negative"),
+        CheckConstraint("shelf_quantity >= 0", name="shelf_not_negative"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -457,8 +461,12 @@ class InventoryCountEntry(Base):
     unit: Mapped[str] = mapped_column(String(20))
     # Single item (quantity 1 at the start): found or missing; otherwise a stock that is counted
     single: Mapped[bool]
+    # On the list from the start; an item found that was not on it has no target (#1148)
+    listed: Mapped[bool]
     expected_quantity: Mapped[int] = mapped_column(Integer)
     counted_quantity: Mapped[int | None] = mapped_column(Integer)
+    # Stock minus the units out at the moment of counting; empty for single and unchecked items
+    shelf_quantity: Mapped[int | None] = mapped_column(Integer)
     # Condition seen while counting, written to the item when the count is finished
     condition: Mapped[ItemCondition | None] = mapped_column(string_enum(ItemCondition))
     # Remark or measure ("Maßnahme/Bemerkung" of the sheet)

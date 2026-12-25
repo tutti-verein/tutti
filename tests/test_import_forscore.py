@@ -430,7 +430,7 @@ def test_backup_is_refused_with_a_hint_to_export_the_setlist(
         API, files=[("files", ("Sicherung.4sb", b"x", "application/octet-stream"))], headers=headers
     )
     assert web.status_code == 400 and BACKUP_REFUSED in web.text
-    assert api.status_code == 400 and BACKUP_REFUSED in api.json()["detail"]
+    assert api.status_code == 422 and BACKUP_REFUSED in api.json()["detail"]["message"]
     assert jobs_of(db_session) == []
 
 
@@ -490,7 +490,7 @@ def count_setlists(db: Session) -> int:
 def test_export_larger_than_the_upload_limit_is_refused(
     client: TestClient, app: FastAPI, settings: Settings, db_session: Session, editor: User
 ) -> None:
-    """A .4ss above MAX_UPLOAD_MB gets 400 on web and API; no setlist exists afterwards."""
+    """A .4ss above MAX_UPLOAD_MB gets 400 (web) or 422 (API); no setlist exists afterwards."""
     app.state.settings = small = settings.model_copy(update={"max_upload_mb": 1})
     log_in(client, editor, small)
     # Random bytes after the gzip magic do not compress and exceed 1 MB
@@ -500,7 +500,7 @@ def test_export_larger_than_the_upload_limit_is_refused(
     api = api_post(client, app, small, editor, data, "Gross.4ss")
 
     assert web.status_code == 400
-    assert api.status_code == 400
+    assert api.status_code == 422
     assert count_setlists(db_session) == 0
     assert jobs_of(db_session) == []
 
@@ -523,8 +523,8 @@ def test_broken_pdf_in_the_middle_stops_the_jobs_but_keeps_setlist_and_first_job
 
     api = api_post(client, app, settings, editor, data, "Zweiter.4ss")
 
-    assert api.status_code == 400
-    assert "m2.pdf" in api.json()["detail"]
+    assert api.status_code == 422
+    assert "m2.pdf" in api.json()["detail"]["message"]
     assert count_setlists(db_session) == 2
 
 
@@ -549,14 +549,14 @@ def test_more_pdfs_than_allowed_are_refused_without_setlist_or_job(
     editor: User,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Above MAX_PDFS the export gets 400 on web and API and creates nothing."""
+    """Above MAX_PDFS the export gets 400 on the web and 422 on the API and creates nothing."""
     monkeypatch.setattr(forscore_upload, "MAX_PDFS", 1)
     log_in(client, editor, settings)
 
     web = upload_web(client, quota_export())
     api = api_post(client, app, settings, editor, quota_export(), "Viele.4ss")
 
-    assert web.status_code == 400 and api.status_code == 400
+    assert web.status_code == 400 and api.status_code == 422
     assert count_setlists(db_session) == 0
     assert jobs_of(db_session) == []
 

@@ -5,6 +5,7 @@
    right, so nothing here has to hide them. Forms are modals (#760); sorting is up and down buttons. The preparation is
    plain text with line breaks: the repo has no Markdown renderer yet. #}
 {% extends "group_base.html" %}
+{% set page_title = meeting.title %}
 {% from "_back.html" import back_link %}
 {% from "ausschuss/_meeting_badge.html" import badge, imported_badge %}
 {% from "ausschuss/_appointments.html" import section_blocks with context %}
@@ -126,6 +127,9 @@
   {% endif %}
   {% for entry in page.sections %}
   {% set section = entry.section %}
+  {# A closed meeting holds no birthdays (#1112): a section with nothing else is left out, as in its minutes #}
+  {% set only_birthdays = section.blocks == ["birthdays"] and not entry.items and not (assembly and assembly.elections_section == section.id) %}
+  {% if not (page.blocks.closed and only_birthdays and not page.blocks.birthdays) %}
   <div class="nw-card mb-3" id="section-{{ section.id }}">
     <div class="nw-agenda-head d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
       <h3 class="fs-5 m-0">{{ section.name }}</h3>
@@ -193,6 +197,7 @@
     {% if section.blocks %}{{ section_blocks(section.blocks, page.blocks, base) }}{% endif %}
     {% if assembly and assembly.elections_section == section.id %}{{ elections_block(meeting, assembly, base) }}{% endif %}
   </div>
+  {% endif %}
   {% else %}
   <div class="nw-empty">
     <i class="bi bi-list-ol" aria-hidden="true"></i>

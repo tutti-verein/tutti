@@ -466,7 +466,7 @@ def test_api_receipt_returns_the_pdf_and_refuses_by_rights_and_state(
     assert allowed.headers["content-type"] == "application/pdf"
     assert "Böhmischer Traum" in pdf_text(allowed.content)
     assert still.status_code == 409
-    assert "noch nicht zurückgenommen" in still.json()["detail"]
+    assert "noch nicht zurückgenommen" in still.json()["detail"]["message"]
     assert refused.status_code == 403
     assert outside.status_code == 404
 

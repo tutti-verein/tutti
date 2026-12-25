@@ -7,7 +7,7 @@
 # APP_PORT and DATA_DIR of the environment set (they win over .env).
 ENV_RUN = sh scripts/dev-env.sh run --
 
-.PHONY: services dex down clean icons screenshots api-schema dev migrate seed test lint format loadtest
+.PHONY: services dex down clean icons screenshots api-schema api-freeze dev migrate seed test lint format loadtest
 
 # Starts the Postgres of this environment (and the shared Dex if it is not running); --wait blocks
 # until the health check passes, so the following migration finds a ready database
@@ -38,6 +38,11 @@ screenshots:
 # Rewrites docs/api/openapi-v1.json after a change to the API; a test checks the file
 api-schema:
 	uv run python scripts/export_openapi.py
+
+# Before a release: takes the schema over as the released one (docs/api/openapi-v1-released.json),
+# refuses while a change breaks installed apps
+api-freeze:
+	uv run python scripts/freeze_api.py
 
 migrate:
 	$(ENV_RUN) uv run alembic upgrade head

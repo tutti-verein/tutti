@@ -7,9 +7,10 @@ off by default and needs the mail relay of the installation.
 """
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess
+from tutti.api.models import RequestModel
 from tutti.db import DbSession
 from tutti.modules.ausschuss.access import ApiCommitteeTemplatesAccess
 from tutti.modules.ausschuss.api import unprocessable
@@ -27,7 +28,7 @@ from tutti.modules.ausschuss.reminders import (
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 
 
-class CommitteeReminderSettingsBody(BaseModel):
+class CommitteeReminderSettingsBody(RequestModel):
     """Whether and when the responsible members get a reminder before a meeting."""
 
     enabled: bool = Field(
@@ -73,6 +74,8 @@ def put_reminder_settings(
     try:
         store_reminder_settings(db, ctx.group, ReminderSettings(**body.model_dump()))
     except CommitteeError as error:
-        raise unprocessable(error) from None
+        raise unprocessable(
+            error, {"reminder_days_before": "days_before", "reminder_hour": "hour"}
+        ) from None
     db.commit()
     return CommitteeReminderSettingsBody(**vars(reminder_settings(db, ctx.group)))

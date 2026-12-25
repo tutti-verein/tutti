@@ -22,8 +22,11 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
+from tutti.modules.noten.api import Location, TypeName
 
 BASE = "/setlist-templates"
 API_KIND = {"setlist": "event", "folder": "repertoire"}
@@ -132,7 +135,7 @@ def register_setlist_template_tools(server: MCPServer, call: CallApi) -> None:
         """Save the pieces and headings of a setlist or folder, also a played one, as a template
         of the same kind (needs noten.schreiben). Type, date and place are not kept. Refused
         with 409 when a template of this kind has the name already."""
-        found = await call(ctx, group, "GET", "/setlists")
+        found = await read_all(lambda page: call(ctx, group, "GET", "/setlists", page))
         current = find_by_id_or_name(found, setlist, "Die Setlist")
         wanted = name.strip()
         templates = await call(ctx, group, "GET", BASE)
@@ -176,7 +179,7 @@ def register_setlist_template_tools(server: MCPServer, call: CallApi) -> None:
         changed = await call(ctx, group, "PUT", f"{BASE}/{current['id']}", body={"name": name})
         return {"dry_run": False, "written": True, "template": compact_template(changed)}
 
-    @server.tool(annotations=WRITE)
+    @server.tool(annotations=DELETE)
     async def delete_setlist_template(
         ctx: Context,
         template: TemplateArg,
@@ -206,13 +209,14 @@ def register_setlist_template_tools(server: MCPServer, call: CallApi) -> None:
         setlist: SetlistArg,
         group: GroupArg = None,
         name: Annotated[
-            str | None, Field(description="Name of the copy; left out gives 'Kopie von <name>'")
+            TypeName | None,
+            Field(description="Name of the copy; left out gives 'Kopie von <name>'"),
         ] = None,
         event_date: Annotated[
             str | None, Field(description="Date of the copy (YYYY-MM-DD); not for a folder")
         ] = None,
         location: Annotated[
-            str | None, Field(description="Place of the copy; not for a folder")
+            Location | None, Field(description="Place of the copy; not for a folder")
         ] = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
@@ -220,7 +224,7 @@ def register_setlist_template_tools(server: MCPServer, call: CallApi) -> None:
         noten.schreiben). The copy takes pieces, headings, type and sort order, but not the
         recordings, the share link, the played state, nor date and place of the original; a
         folder stays a folder and takes only the name."""
-        found = await call(ctx, group, "GET", "/setlists")
+        found = await read_all(lambda page: call(ctx, group, "GET", "/setlists", page))
         current = find_by_id_or_name(found, setlist, "Die Setlist")
         # The default name depends on the language of the group, so a dry run only names the pattern
         wanted = (

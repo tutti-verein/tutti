@@ -26,13 +26,16 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.answers import JPEG, UPLOADED, file_answer
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.models import AttachmentKind, PlanningAttachment
-from tutti.modules.inventar.attachment_files import AttachmentFileError
 from tutti.modules.organisation.access import ApiOrganisationWriteAccess
 from tutti.modules.organisation.api import ProjectByPath
 from tutti.modules.organisation.documents import (
@@ -43,7 +46,6 @@ from tutti.modules.organisation.documents import (
     documents,
     file_key,
     preview_key,
-    read_upload,
     update_document,
 )
 from tutti.quotas.guard import api_error
@@ -57,7 +59,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"]
 FILE_HEADERS = {"Cache-Control": "private, max-age=86400"}
 
 
-class DocumentOut(BaseModel):
+class DocumentOut(ResponseModel):
     """A document or photo of a project."""
 
     id: uuid.UUID
@@ -73,13 +75,13 @@ class DocumentOut(BaseModel):
     content_type: str = Field(description="Media type of the stored file")
     size_bytes: int
     sha256: str = Field(description="Checksum of the stored file, hex")
-    file_url: str = Field(description="Path of the file, answers Range")
-    preview_url: str | None = Field(description="Path of a JPEG preview, `null` without one")
+    file_path: str = Field(description="Path of the file, answers Range")
+    preview_path: str | None = Field(description="Path of a JPEG preview, `null` without one")
     created_at: datetime
     updated_at: datetime
 
 
-class DocumentPatch(BaseModel):
+class DocumentPatch(RequestModel):
     """Changes to a document; only the fields sent change."""
 
     title: str | None = Field(None, max_length=TITLE_LENGTH, description="Empty removes it")
@@ -105,8 +107,8 @@ def document_out(ctx: GroupContext, document: PlanningAttachment) -> DocumentOut
         content_type=document.content_type,
         size_bytes=document.size_bytes,
         sha256=document.sha256,
-        file_url=f"{base}/file",
-        preview_url=f"{base}/preview" if document.preview_stored_name else None,
+        file_path=f"{base}/file",
+        preview_path=f"{base}/preview" if document.preview_stored_name else None,
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -129,15 +131,6 @@ def get_document(document_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> 
 
 
 DocumentByPath = Annotated[PlanningAttachment, Depends(get_document)]
-
-
-def _refused(error: AttachmentFileError) -> HTTPException:
-    """Turns a refused file or value into the answer of the API.
-
-    :param error: Error with a German message.
-    :return: 422 with the message.
-    """
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
 
 
 @router.get("/projects/{project_id}/documents")
@@ -202,7 +195,7 @@ def upload_document(
         raise api_error(error) from error
     except AttachmentFileError as error:
         db.rollback()
-        raise _refused(error) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     except LookupError:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
@@ -245,7 +238,7 @@ def change_document(
         )
     except AttachmentFileError as error:
         db.rollback()
-        raise _refused(error) from error
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from error
     db.commit()
     return document_out(ctx, document)
 
@@ -267,7 +260,11 @@ def remove_document(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/documents/{document_id}/file")
+@router.get(
+    "/documents/{document_id}/file",
+    response_class=Response,
+    responses=file_answer(UPLOADED, ranges=True),
+)
 def document_file(request: Request, ctx: ApiGroupAccess, document: DocumentByPath) -> Response:
     """Sends the file of a document, answering ``Range`` with ``206``.
 
@@ -290,7 +287,11 @@ def document_file(request: Request, ctx: ApiGroupAccess, document: DocumentByPat
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
 
 
-@router.get("/documents/{document_id}/preview")
+@router.get(
+    "/documents/{document_id}/preview",
+    response_class=Response,
+    responses=file_answer(JPEG, ranges=True),
+)
 def document_preview(request: Request, ctx: ApiGroupAccess, document: DocumentByPath) -> Response:
     """Sends the JPEG preview of a document.
 

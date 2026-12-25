@@ -43,6 +43,11 @@ from tutti.models.base import utc_now
 from tutti.modules.ausschuss import reminders as reminders_module
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, TEMPLATES
 from tutti.modules.ausschuss.common import CommitteeError
+from tutti.modules.ausschuss.meetings import (
+    cancel_meeting,
+    reinstate_meeting,
+    reschedule_meeting,
+)
 from tutti.modules.ausschuss.reminders import (
     ReminderSettings,
     due_reminders,
@@ -649,3 +654,30 @@ def test_the_offices_page_has_no_warning_with_a_relay(
     html = client.get(f"{BASE}/offices").text
     assert 'id="reminders-heading"' in html
     assert "Der Versand von E-Mails ist nicht eingerichtet" not in html
+
+
+def test_a_moved_or_reinstated_meeting_is_reminded_of_again(
+    db_session: Session, group: Group, mail_settings: Settings
+) -> None:
+    """The mail sent before names the wrong day; another hour alone sends nothing new (#1089)."""
+    anna = person(db_session, group, "Anna", READ)
+    topic = make_committee_topic(db_session, group, "Probenraum")
+    set_topic_responsibles(db_session, group, topic, [anna.id])
+    meeting = agenda(db_session, group, topic)
+    enable(db_session, group)
+    assert send_reminders(db_session, mail_settings, DUE) == 1
+
+    reschedule_meeting(db_session, group, meeting, meeting.day, starts_at=time(20, 30))
+    db_session.commit()
+    assert send_reminders(db_session, mail_settings, DUE) == 0
+
+    reschedule_meeting(db_session, group, meeting, meeting.day + timedelta(days=21))
+    db_session.commit()
+    later = DUE + timedelta(days=21)
+    assert send_reminders(db_session, mail_settings, later) == 1
+    assert send_reminders(db_session, mail_settings, later) == 0
+
+    cancel_meeting(db_session, meeting)
+    reinstate_meeting(db_session, meeting)
+    db_session.commit()
+    assert send_reminders(db_session, mail_settings, later) == 1

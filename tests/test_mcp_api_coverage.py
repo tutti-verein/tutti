@@ -13,8 +13,13 @@ without the prefix ``/api/v1`` and ``/g/{slug}``) and sorts it into one of three
 
 A new or changed route fails the test until it is in ``COVERED`` (with its tool) or, with a
 reason, in ``EXCEPTIONS``. Entries that point to a route or a tool that is gone fail as well.
+
+The handbook page of the MCP server is held to the same list (#1272): ``docs/mcp.md`` and its
+English copy describe every tool and none that is gone.
 """
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,7 +27,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp
-from tests.test_mcp_server import idp, mcp_client, rpc, token  # noqa: F401
+from tests.test_mcp_server import all_tools, idp, mcp_client, rpc, token  # noqa: F401
 from tutti.config import Settings
 
 API_PREFIX = "/api/v1"
@@ -37,6 +42,30 @@ RIGHTS_LOCK = "refuse_assistant: rights change (#865), roles and rights are read
 MEMBERSHIP_LOCK = (
     "refuse_assistant (#919): who is in a group is decided by a person, as with rights"
 )
+NO_WAY_BACK = (
+    "refuse_assistant (#1078): a person deletes for good, hands out a login link and drops the "
+    "confirmations of a cash register"
+)
+SECOND_PERSON = (
+    "locked for the assistant (#699): the second approval of an expense is a second person looking"
+)
+PAYMENT_FILE = (
+    "refuse_assistant (#699): the payment file holds the bank data of the members, a person "
+    "downloads and releases it"
+)
+FEE_RUN = (
+    "refuse_assistant (#720): closing a fee run lets money leave the accounts of the members, a "
+    "person looks at the preview, closes it and takes it back"
+)
+DONATION_RECEIPT = (
+    "refuse_assistant (#700): the club is liable for a wrong donation receipt, a person issues, "
+    "cancels and sends it"
+)
+AUDIT_RESULT = (
+    "refuse_assistant (#704): the auditors sign the result with their name, a person closes or "
+    "deletes an audit"
+)
+SIGNATURE = "the picture of the signature is set and removed together by a person in the app (#700)"
 SECRET_LINK = "returns the secret calendar link, a credential that stays with the member (#865)"
 APP_ADMIN = (
     "app administration of the installation (#920, #921): the routes lie outside any group, the "
@@ -115,6 +144,8 @@ COVERED: dict[str, str] = {
     "POST /inventory/counts": "create_inventory_count",
     "DELETE /inventory/counts/{count_id}": "delete_inventory_count",
     "GET /inventory/counts/{count_id}": "get_inventory_count",
+    "GET /inventory/counts/{count_id}/entries": "list_count_entries",
+    "GET /inventory/counts/{count_id}/entries/{count_entry_id}": "list_count_entries",
     "PATCH /inventory/counts/{count_id}/entries/{count_entry_id}": "update_count_entry",
     "POST /inventory/counts/{count_id}/finish": "finish_inventory_count",
     "POST /inventory/counts/{count_id}/retire": "retire_inventory_count",
@@ -194,6 +225,154 @@ COVERED: dict[str, str] = {
     "PUT /slip-settings": "set_slip_settings",
     "GET /stats": "get_statistics",
     "GET /accounts": "list_accounts",
+    "GET /accounting": "get_accounting_info",
+    "GET /accounting/overview": "get_accounting_overview",
+    "GET /accounting/search": "search_accounting",
+    "GET /accounting/entries": "list_accounting_entries",
+    "POST /accounting/entries": "create_accounting_entry",
+    "GET /accounting/entries/{accounting_entry_id}": "get_accounting_entry",
+    "PATCH /accounting/entries/{accounting_entry_id}": "update_accounting_entry",
+    "DELETE /accounting/entries/{accounting_entry_id}": "delete_accounting_entry",
+    "POST /accounting/entries/{accounting_entry_id}/book": "book_accounting_entry",
+    "GET /accounting/locking": "get_accounting_locking",
+    "POST /accounting/integrity": "check_accounting_integrity",
+    "GET /accounting/audit-log": "list_accounting_audit_log",
+    "GET /accounting/entries/{accounting_entry_id}/events": "list_history_events",
+    "POST /accounting/entries/{accounting_entry_id}/events": "add_history_correction",
+    "GET /accounting/money-accounts/{money_account_id}/ledger": "get_accounting_ledger",
+    "GET /accounting/documents": "list_accounting_documents",
+    "GET /accounting/documents/{accounting_document_id}": "get_accounting_document",
+    "PATCH /accounting/documents/{accounting_document_id}": "update_accounting_document",
+    "DELETE /accounting/documents/{accounting_document_id}": "delete_accounting_document",
+    "GET /accounting/documents/{accounting_document_id}/events": "list_history_events",
+    "POST /accounting/documents/{accounting_document_id}/events": "add_history_correction",
+    "GET /accounting/setup/settings": "get_accounting_setup",
+    "PATCH /accounting/setup/settings": "update_accounting_settings",
+    "GET /accounting/setup/checklist": "get_accounting_setup",
+    "GET /accounting/setup/vat-periods": "get_accounting_setup",
+    "POST /accounting/setup/vat-periods": "set_accounting_vat_status",
+    "DELETE /accounting/setup/vat-periods/{vat_period_id}": "delete_accounting_vat_status",
+    "GET /accounting/setup/tax-keys": "list_accounting_tax_keys",
+    "GET /accounting/setup/ledger-accounts": "list_accounting_ledger_accounts",
+    "POST /accounting/setup/ledger-accounts": "create_accounting_ledger_account",
+    "POST /accounting/setup/ledger-accounts/load-chart": "load_accounting_chart",
+    "PATCH /accounting/setup/ledger-accounts/{ledger_account_id}": "update_accounting_ledger_account",  # noqa: E501
+    "DELETE /accounting/setup/ledger-accounts/{ledger_account_id}": "delete_accounting_ledger_account",  # noqa: E501
+    "GET /accounting/setup/ledger-groups": "list_accounting_ledger_groups",
+    "POST /accounting/setup/ledger-groups": "create_accounting_ledger_group",
+    "PATCH /accounting/setup/ledger-groups/{ledger_group_id}": "update_accounting_ledger_group",
+    "DELETE /accounting/setup/ledger-groups/{ledger_group_id}": "delete_accounting_ledger_group",
+    "GET /accounting/setup/fiscal-years/{fiscal_year_id}/budget": "get_accounting_budget",
+    "POST /accounting/setup/fiscal-years/{fiscal_year_id}/budget": "create_accounting_budget_line",
+    "POST /accounting/setup/fiscal-years/{fiscal_year_id}/budget/take-over": "take_over_accounting_budget",  # noqa: E501
+    "PATCH /accounting/setup/budget-lines/{budget_line_id}": "update_accounting_budget_line",
+    "DELETE /accounting/setup/budget-lines/{budget_line_id}": "delete_accounting_budget_line",
+    "GET /accounting/audits": "list_accounting_audits",
+    "POST /accounting/audits": "start_accounting_audit",
+    "GET /accounting/audits/{accounting_audit_id}": "get_accounting_audit",
+    "GET /accounting/audits/{accounting_audit_id}/entries": "list_accounting_audit_entries",
+    "POST /accounting/audits/{accounting_audit_id}/samples": "draw_accounting_audit_sample",
+    "POST /accounting/audits/{accounting_audit_id}/entries/{accounting_entry_id}/mark": "ask_accounting_audit_question",  # noqa: E501
+    "POST /accounting/audits/{accounting_audit_id}/entries/{accounting_entry_id}/answer": "answer_accounting_audit_question",  # noqa: E501
+    "GET /accounting/reports/budget": "get_accounting_budget_report",
+    "GET /accounting/reports/annual": "get_accounting_annual_report",
+    "GET /accounting/reports/spheres": "get_accounting_sphere_report",
+    "GET /accounting/setup/proposal-accounts": "get_accounting_setup",
+    "PATCH /accounting/setup/proposal-accounts": "set_accounting_proposal_account",
+    "GET /accounting/setup/money-accounts": "list_accounting_money_accounts",
+    "POST /accounting/setup/money-accounts": "create_accounting_money_account",
+    "PATCH /accounting/setup/money-accounts/{money_account_id}": "update_accounting_money_account",
+    "DELETE /accounting/setup/money-accounts/{money_account_id}": "delete_accounting_money_account",
+    "GET /accounting/setup/cost-centers": "list_accounting_cost_centers",
+    "POST /accounting/setup/cost-centers": "create_accounting_cost_center",
+    "PATCH /accounting/setup/cost-centers/{cost_center_id}": "update_accounting_cost_center",
+    "DELETE /accounting/setup/cost-centers/{cost_center_id}": "delete_accounting_cost_center",
+    "GET /accounting/setup/recurring-entries": "list_accounting_recurring_entries",
+    "POST /accounting/setup/recurring-entries": "create_accounting_recurring_entry",
+    "GET /accounting/setup/recurring-entries/{recurring_entry_id}": "list_accounting_recurring_entries",  # noqa: E501
+    "PATCH /accounting/setup/recurring-entries/{recurring_entry_id}": "update_accounting_recurring_entry",  # noqa: E501
+    "DELETE /accounting/setup/recurring-entries/{recurring_entry_id}": "delete_accounting_recurring_entry",  # noqa: E501
+    "POST /accounting/setup/recurring-entries/{recurring_entry_id}/skip": "skip_accounting_recurring_date",  # noqa: E501
+    "GET /accounting/bank": "get_accounting_bank_status",
+    "GET /accounting/bank-transactions": "list_accounting_bank_transactions",
+    "GET /accounting/bank-transactions/{bank_transaction_id}": "get_accounting_bank_transaction",
+    "GET /accounting/bank-transactions/{bank_transaction_id}/candidates": "get_accounting_bank_transaction",  # noqa: E501
+    "POST /accounting/bank-transactions/{bank_transaction_id}/match": "match_accounting_bank_transaction",  # noqa: E501
+    "DELETE /accounting/bank-transactions/{bank_transaction_id}/match": "release_accounting_bank_transaction",  # noqa: E501
+    "GET /accounting/bank-imports": "list_accounting_bank_imports",
+    "GET /accounting/bank-imports/{bank_import_id}": "list_accounting_bank_imports",
+    "DELETE /accounting/bank-imports/{bank_import_id}": "delete_accounting_bank_import",
+    "GET /accounting/setup/money-accounts/{money_account_id}/csv-mapping": "get_accounting_csv_mapping",  # noqa: E501
+    "PUT /accounting/setup/money-accounts/{money_account_id}/csv-mapping": "set_accounting_csv_mapping",  # noqa: E501
+    "DELETE /accounting/setup/money-accounts/{money_account_id}/csv-mapping": "delete_accounting_csv_mapping",  # noqa: E501
+    "GET /accounting-status": "get_accounting_status",
+    "GET /accounting/proposals": "list_accounting_proposals",
+    "GET /accounting/proposals/{accounting_proposal_id}": "get_accounting_proposal",
+    "GET /accounting/proposals/{accounting_proposal_id}/candidates": "get_accounting_proposal",
+    "POST /accounting/proposals/{accounting_proposal_id}/reject": "reject_accounting_proposal",
+    "POST /accounting/proposals/{accounting_proposal_id}/reopen": "reopen_accounting_proposal",
+    "POST /accounting/proposals/{accounting_proposal_id}/link": "link_accounting_proposal",
+    "POST /accounting/proposals/{accounting_proposal_id}/confirm": "confirm_accounting_proposal",
+    "POST /accounting/proposals/catch-up": "catch_up_accounting_proposals",
+    "GET /accounting/my-expenses": "list_my_expenses",
+    "GET /accounting/my-expenses/cost-centers": "list_my_expense_cost_centers",
+    "GET /accounting/my-expenses/payout-details": "get_my_payout_details",
+    "DELETE /accounting/my-expenses/payout-details": "forget_my_payout_details",
+    "GET /accounting/my-expenses/drafts": "list_my_expense_drafts",
+    "POST /accounting/my-expenses/drafts": "create_my_expense_draft",
+    "GET /accounting/my-expenses/drafts/{accounting_expense_draft_id}": "get_my_expense_draft",
+    "PATCH /accounting/my-expenses/drafts/{accounting_expense_draft_id}": "update_my_expense_draft",
+    "DELETE /accounting/my-expenses/drafts/{accounting_expense_draft_id}": "delete_my_expense_draft",  # noqa: E501
+    "POST /accounting/my-expenses/drafts/{accounting_expense_draft_id}/submit": "submit_my_expense_draft",  # noqa: E501
+    "GET /accounting/my-expenses/{accounting_expense_claim_id}": "get_my_expense",
+    "PATCH /accounting/my-expenses/{accounting_expense_claim_id}": "update_my_expense",
+    "DELETE /accounting/my-expenses/{accounting_expense_claim_id}": "delete_my_expense",
+    "GET /accounting/expenses": "list_accounting_expenses",
+    "GET /accounting/expenses/members": "list_accounting_expense_members",
+    "GET /accounting/expenses/{accounting_expense_claim_id}": "get_accounting_expense",
+    "PATCH /accounting/expenses/{accounting_expense_claim_id}": "update_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/ask": "ask_about_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/approve": "approve_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/take-back": "take_back_accounting_expense",  # noqa: E501
+    "POST /accounting/expenses/{accounting_expense_claim_id}/reject": "reject_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/pay": "pay_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/take-out": "take_accounting_expense_out",  # noqa: E501
+    "GET /accounting/expenses/{accounting_expense_claim_id}/events": "get_accounting_expense",
+    "POST /accounting/expenses/{accounting_expense_claim_id}/events": "add_history_correction",
+    "GET /accounting/expense-payments": "list_accounting_expense_payments",
+    "POST /accounting/expense-payments": "create_accounting_expense_payment",
+    "GET /accounting/expense-payments/{accounting_expense_payment_id}": "book_accounting_expense_payment",  # noqa: E501
+    "POST /accounting/expense-payments/{accounting_expense_payment_id}/book": "book_accounting_expense_payment",  # noqa: E501
+    "DELETE /accounting/expense-payments/{accounting_expense_payment_id}": "cancel_accounting_expense_payment",  # noqa: E501
+    "GET /accounting/donors": "list_accounting_donors",
+    "GET /accounting/donors/people": "list_accounting_donor_people",
+    "POST /accounting/donors": "create_accounting_donor",
+    "GET /accounting/donors/{accounting_donor_id}": "update_accounting_donor",
+    "PATCH /accounting/donors/{accounting_donor_id}": "update_accounting_donor",
+    "DELETE /accounting/donors/{accounting_donor_id}": "delete_accounting_donor",
+    "GET /accounting/donations": "list_accounting_donations",
+    "GET /accounting/donations/entries": "list_accounting_donation_entries",
+    "POST /accounting/donations": "create_accounting_donation",
+    "GET /accounting/donations/{accounting_donation_id}": "get_accounting_donation",
+    "PATCH /accounting/donations/{accounting_donation_id}": "update_accounting_donation",
+    "DELETE /accounting/donations/{accounting_donation_id}": "delete_accounting_donation",
+    "PUT /accounting/donations/{accounting_donation_id}/entry": "link_accounting_donation",
+    "GET /accounting/donations/{accounting_donation_id}/events": "get_accounting_donation",
+    "POST /accounting/donations/{accounting_donation_id}/events": "add_history_correction",
+    "POST /accounting/bank-transactions/{bank_transaction_id}/donation": "donate_accounting_bank_transaction",  # noqa: E501
+    "GET /accounting/donation-receipts": "list_accounting_donation_receipts",
+    "GET /accounting/donation-receipts/{accounting_donation_receipt_id}": "get_accounting_donation_receipt",  # noqa: E501
+    "GET /accounting/setup/donations": "get_accounting_donation_setup",
+    "PATCH /accounting/setup/donations": "update_accounting_donation_setup",
+    "GET /accounting/setup/bank-rules": "list_accounting_bank_rules",
+    "POST /accounting/setup/bank-rules": "create_accounting_bank_rule",
+    "PATCH /accounting/setup/bank-rules/{bank_rule_id}": "update_accounting_bank_rule",
+    "DELETE /accounting/setup/bank-rules/{bank_rule_id}": "delete_accounting_bank_rule",
+    "GET /accounting/setup/fiscal-years": "list_accounting_fiscal_years",
+    "POST /accounting/setup/fiscal-years": "create_accounting_fiscal_year",
+    "DELETE /accounting/setup/fiscal-years/{fiscal_year_id}": "delete_accounting_fiscal_year",
+    "GET /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances": "get_accounting_opening_balances",  # noqa: E501
+    "PUT /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances": "set_accounting_opening_balance",  # noqa: E501
     "GET /accounts/{account_id}/exports": "list_account_exports",
     "POST /accounts/{account_id}/exports": "start_account_export",
     "GET /accounts/{account_id}/stats": "get_account_stats",
@@ -254,7 +433,7 @@ COVERED: dict[str, str] = {
     "GET /committee/meetings/{meeting_id}/elections/{election_id}": "list_elections",
     "PATCH /committee/meetings/{meeting_id}/elections/{election_id}": "update_election",
     "GET /committee/meetings/{meeting_id}/minutes": "get_minutes",
-    "POST /committee/meetings/{meeting_id}/order": "order_meeting",
+    "PUT /committee/meetings/{meeting_id}/order": "order_meeting",
     "GET /committee/meetings/{meeting_id}/recipients": "get_meeting_recipients",
     "POST /committee/meetings/{meeting_id}/reinstate": "reinstate_meeting",
     "POST /committee/meetings/{meeting_id}/save-as-template": "save_meeting_as_template",
@@ -310,6 +489,35 @@ COVERED: dict[str, str] = {
     "GET /organisation/helpers/settings": "create_helpers",
     "POST /organisation/shifts/{shift_id}/assignments": "assign_helpers",
     "POST /organisation/projects/{project_id}/shift-roles": "assign_helpers",
+    "GET /organisation/cash-registers": "list_cash_registers",
+    "GET /organisation/projects/{project_id}/cash-registers": "list_cash_registers",
+    "POST /organisation/projects/{project_id}/cash-registers": "save_cash_register",
+    "GET /organisation/cash-choices": "get_cash_register_choices",
+    "GET /organisation/cash-registers/{cash_register_id}": "get_cash_register",
+    "PUT /organisation/cash-registers/{cash_register_id}": "save_cash_register",
+    "DELETE /organisation/cash-registers/{cash_register_id}": "delete_cash_register",
+    "POST /organisation/cash-registers/{cash_register_id}/counts": "save_cash_count",
+    "PUT /organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}": "save_cash_count",
+    "DELETE /organisation/cash-registers/{cash_register_id}/counts/{cash_count_id}": "delete_cash_register_part",  # noqa: E501
+    "POST /organisation/cash-registers/{cash_register_id}/expenses": "save_cash_expense",
+    "PUT /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}": "save_cash_expense",  # noqa: E501
+    "DELETE /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}": "delete_cash_register_part",  # noqa: E501
+    "DELETE /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}/receipt": "delete_cash_register_part",  # noqa: E501
+    "POST /organisation/cash-registers/{cash_register_id}/split": "split_cash_register",
+    "GET /organisation/cash-registers/{cash_register_id}/events": "list_history_events",
+    "POST /organisation/cash-registers/{cash_register_id}/events": "add_history_correction",
+    "GET /organisation/projects/{project_id}/drinks": "get_drinks",
+    "POST /organisation/projects/{project_id}/drinks/articles": "save_drink_article",
+    "PUT /organisation/drink-articles/{drink_article_id}": "save_drink_article",
+    "DELETE /organisation/drink-articles/{drink_article_id}": "delete_drink_article",
+    "GET /organisation/projects/{project_id}/drinks/sources": "list_drink_sources",
+    "POST /organisation/projects/{project_id}/drinks/copy": "copy_drink_articles",
+    "POST /organisation/projects/{project_id}/drinks/deliveries": "save_drink_delivery",
+    "PUT /organisation/drink-deliveries/{drink_delivery_id}": "save_drink_delivery",
+    "DELETE /organisation/drink-deliveries/{drink_delivery_id}": "delete_drink_delivery",
+    "PUT /organisation/projects/{project_id}/drinks/rest": "save_drinks_rest",
+    "GET /organisation/projects/{project_id}/drinks/events": "list_history_events",
+    "POST /organisation/projects/{project_id}/drinks/events": "add_history_correction",
     "GET /organisation/projects/{project_id}/feedback": "get_feedback",
     "POST /organisation/projects/{project_id}/feedback": "add_feedback",
     "PATCH /organisation/feedback/{feedback_id}": "evaluate_feedback",
@@ -322,6 +530,9 @@ COVERED: dict[str, str] = {
     "POST /organisation/projects/{project_id}/bring-categories": "add_project_bring_category",
     "GET /organisation/projects/{project_id}/bring-list": "get_project_bring_list",
     "GET /organisation/projects/{project_id}/committee": "get_project_committee",
+    "GET /organisation/projects/{project_id}/budget": "get_project_budget",
+    "GET /organisation/projects/{project_id}/cost-center": "get_project_cost_center",
+    "PUT /organisation/projects/{project_id}/cost-center": "set_project_cost_center",
     "GET /organisation/projects/{project_id}/contacts": "list_project_contacts",
     "POST /organisation/projects/{project_id}/contacts": "add_project_contact",
     "POST /organisation/projects/{project_id}/copy": "copy_project",
@@ -343,6 +554,7 @@ COVERED: dict[str, str] = {
     "GET /organisation/projects/{project_id}/setlists": "list_project_setlists",
     "POST /organisation/projects/{project_id}/setlists": "add_project_setlist",
     "POST /organisation/projects/{project_id}/shift": "move_project_days",
+    "GET /organisation/projects/{project_id}/shift-plan/elsewhere": "assign_helpers",
     "GET /organisation/projects/{project_id}/shift-plan/people": "list_shift_plan_people",
     "POST /organisation/projects/{project_id}/template": "save_project_as_template",
     "GET /organisation/projects/{project_id}/timeline": "get_project_timeline",
@@ -437,8 +649,6 @@ COVERED: dict[str, str] = {
     "POST /register/people": "create_register_person",
     "GET /register/people/{person_id}": "get_register_person",
     "PATCH /register/people/{person_id}": "update_register_person",
-    "DELETE /register/people/{person_id}": "delete_register_person",
-    "POST /register/people/{person_id}/access-link": "create_register_access_link",
     "DELETE /register/people/{person_id}/access-link": "revoke_register_access_link",
     "GET /register/users": "list_register_user_candidates",
     "PUT /register/people/{person_id}/user": "link_register_user",
@@ -477,9 +687,9 @@ COVERED: dict[str, str] = {
     "DELETE /register/people/{person_id}/honours/{honour_entry_id}/certificate": "delete_register_certificate",  # noqa: E501
     "GET /register/honours/due": "list_due_register_honours",
     "GET /register/upcoming": "get_register_upcoming",
+    "GET /register/people/{person_id}/erasure": "check_register_person_erasure",
     "GET /register/privacy": "get_register_privacy",
     "PUT /register/privacy": "set_register_privacy",
-    "POST /register/privacy/{person_id}/erase": "erase_register_person",
     "GET /register/bank-log": "get_register_bank_log",
     "GET /register/lineup": "get_register_lineup",
     "GET /register/people/{person_id}/events": "get_register_person_history",
@@ -496,13 +706,30 @@ COVERED: dict[str, str] = {
     "DELETE /register/fee-kinds/{fee_kind_id}": "delete_register_fee_kind",
     "GET /register/fee-settings": "get_register_fee_settings",
     "PATCH /register/fee-settings": "update_register_fee_settings",
+    "GET /register/fee-runs": "list_register_fee_runs",
+    "POST /register/fee-runs": "create_register_fee_run",
+    "GET /register/fee-runs/{fee_run_id}": "get_register_fee_run",
+    "GET /register/fee-runs/{fee_run_id}/preview": "get_register_fee_run",
+    "GET /register/fee-runs/{fee_run_id}/debits": "get_register_fee_run",
+    "PATCH /register/fee-runs/{fee_run_id}": "update_register_fee_run",
+    "DELETE /register/fee-runs/{fee_run_id}": "delete_register_fee_run",
+    "PUT /register/fee-runs/{fee_run_id}/exclusions/{person_id}": "exclude_from_register_fee_run",
+    "DELETE /register/fee-runs/{fee_run_id}/exclusions/{person_id}": "exclude_from_register_fee_run",  # noqa: E501
+    "POST /register/fee-runs/{fee_run_id}/debits/{fee_debit_id}/return": "return_register_fee_debit",  # noqa: E501
+    "GET /register/fee-charges": "list_register_fee_charges",
+    "GET /register/fee-charges/bank-matches": "list_register_fee_bank_matches",
+    "POST /register/fee-charges/payments": "record_register_fee_payment",
+    "DELETE /register/fee-charges/{fee_charge_id}/payment": "undo_register_fee_payment",
+    "POST /register/fee-charges/{fee_charge_id}/waiver": "waive_register_fee_charge",
+    "DELETE /register/fee-charges/{fee_charge_id}/waiver": "undo_register_fee_waiver",
+    "PATCH /register/fee-charges/{fee_charge_id}": "update_register_fee_charge",
+    "GET /register/people/{person_id}/fee-account": "get_register_person_fee_account",
     "GET /register/people/{person_id}/fees": "list_register_person_fees",
     "POST /register/people/{person_id}/fees": "add_register_person_fee",
     "PATCH /register/people/{person_id}/fees/{fee_id}": "update_register_person_fee",
     "DELETE /register/people/{person_id}/fees/{fee_id}": "delete_register_person_fee",
     "GET /register/people/{person_id}/bank": "get_register_person_bank",
     "PATCH /register/people/{person_id}/bank": "update_register_person_bank",
-    "DELETE /register/people/{person_id}/bank": "delete_register_person_bank",
     # Qualifications and teacher data (#718)
     "GET /register/qualifications": "list_register_qualifications",
     "GET /register/people/{person_id}/qualifications": "list_register_person_qualifications",
@@ -567,13 +794,13 @@ COVERED: dict[str, str] = {
     "PUT /committee/reminder-settings": "set_committee_reminder_settings",
     "POST /committee/rubrics": "create_committee_rubric",
     "POST /committee/rubrics/defaults": "create_default_committee_rubrics",
-    "POST /committee/rubrics/order": "order_committee_rubrics",
+    "PUT /committee/rubrics/order": "order_committee_rubrics",
     "DELETE /committee/rubrics/{rubric_id}": "delete_committee_rubric",
     "GET /committee/rubrics/{rubric_id}": "get_committee_rubric",
     "PATCH /committee/rubrics/{rubric_id}": "update_committee_rubric",
     "POST /committee/seats": "create_committee_seat",
-    "POST /committee/seats/order": "order_committee_seats",
-    "POST /committee/offices/order": "order_committee_offices",
+    "PUT /committee/seats/order": "order_committee_seats",
+    "PUT /committee/offices/order": "order_committee_offices",
     "POST /committee/meetings/{meeting_id}/sections": "add_meeting_section",
     "DELETE /committee/meetings/{meeting_id}/sections/{section_id}": "delete_meeting_section",
     "DELETE /committee/seats/{seat_id}": "delete_committee_seat",
@@ -599,6 +826,9 @@ EXCEPTIONS: dict[str, str] = {
     # Photos of the member records (#716): the picture is binary, the upload is multipart
     "GET /register/people/{person_id}/photo": BINARY,
     "POST /register/people/{person_id}/photo": UPLOAD,
+    "POST /register/import/analyze": UPLOAD,
+    "POST /register/import/apply": UPLOAD,
+    "POST /register/import/photos": UPLOAD,
     "GET /register/me/photo": BINARY,
     "POST /register/me/photo": UPLOAD,
     "GET /register/me/people/{person_id}/photo": BINARY,
@@ -640,7 +870,18 @@ EXCEPTIONS: dict[str, str] = {
     "POST /admin/instruments/{instrument_id}/synonyms": APP_ADMIN,
     "DELETE /admin/instruments/{instrument_id}/synonyms/{synonym_id}": APP_ADMIN,
     # Locked for the assistant by decision (`refuse_assistant`, #602): a person does this
+    "POST /accounting/locking": ASSISTANT_LOCK,
+    "POST /organisation/cash-registers/{cash_register_id}/reopen": NO_WAY_BACK,
+    "DELETE /register/people/{person_id}": NO_WAY_BACK,
+    "POST /register/people/{person_id}/access-link": NO_WAY_BACK,
+    "POST /register/privacy/{person_id}/erase": NO_WAY_BACK,
+    "DELETE /register/people/{person_id}/bank": NO_WAY_BACK,
+    "POST /accounting/entries/{accounting_entry_id}/reverse": ASSISTANT_LOCK,
+    "POST /accounting/setup/fiscal-years/{fiscal_year_id}/close": ASSISTANT_LOCK,
+    "POST /accounting/setup/fiscal-years/{fiscal_year_id}/delete-expired": ASSISTANT_LOCK,
+    "POST /organisation/cash-registers/{cash_register_id}/confirm": ASSISTANT_LOCK,
     "POST /committee/bylaws/{bylaw_id}/versions/{version_id}/status": ASSISTANT_LOCK,
+    "PUT /accounts/{account_id}/modules/{key}/group": RIGHTS_LOCK,
     "POST /committee/decisions/{decision_id}/adopt-bylaw": ASSISTANT_LOCK,
     "POST /committee/meetings/{meeting_id}/elections/{election_id}/adopt": ASSISTANT_LOCK,
     "POST /committee/meetings/{meeting_id}/import-close": ASSISTANT_LOCK,
@@ -681,6 +922,9 @@ EXCEPTIONS: dict[str, str] = {
     "GET /organisation/bring-slip-templates/{slip_template_id}/image": BINARY,
     "GET /organisation/documents/{document_id}/file": BINARY,
     "GET /organisation/documents/{document_id}/preview": BINARY,
+    "GET /organisation/cash-registers/{cash_register_id}/files/{cash_file_id}": BINARY,
+    "GET /organisation/cash-registers/{cash_register_id}/sheet": BINARY,
+    "GET /organisation/projects/{project_id}/drinks/sheet": BINARY,
     "GET /organisation/feedback/{feedback_id}/photos/{photo_id}/file": BINARY,
     "GET /organisation/feedback/{feedback_id}/photos/{photo_id}/preview": BINARY,
     "GET /organisation/mine/info-sheet.pdf": BINARY,
@@ -695,6 +939,40 @@ EXCEPTIONS: dict[str, str] = {
     "GET /setlists/{setlist_id}/gema.csv": BINARY,
     "GET /setlists/{setlist_id}/toc": BINARY,
     # File upload (multipart): a tool cannot carry the file
+    "POST /accounting/bank-imports": UPLOAD,
+    "POST /accounting/documents": UPLOAD,
+    "GET /accounting/documents/{accounting_document_id}/file": BINARY,
+    "POST /accounting/my-expenses": UPLOAD,
+    "GET /accounting/my-expenses/drafts/{accounting_expense_draft_id}/file": BINARY,
+    "PUT /accounting/my-expenses/drafts/{accounting_expense_draft_id}/file": UPLOAD,
+    "GET /accounting/my-expenses/{accounting_expense_claim_id}/file": BINARY,
+    "PUT /accounting/my-expenses/{accounting_expense_claim_id}/file": UPLOAD,
+    "POST /accounting/expenses": UPLOAD,
+    "GET /accounting/expenses/{accounting_expense_claim_id}/file": BINARY,
+    "PUT /accounting/expenses/{accounting_expense_claim_id}/file": UPLOAD,
+    "POST /accounting/expenses/{accounting_expense_claim_id}/approve-second": SECOND_PERSON,
+    "GET /accounting/expense-payments/{accounting_expense_payment_id}/file": PAYMENT_FILE,
+    "GET /register/fee-runs/{fee_run_id}/file": PAYMENT_FILE,
+    "POST /register/fee-runs/{fee_run_id}/close": FEE_RUN,
+    "POST /register/fee-runs/{fee_run_id}/cancel": FEE_RUN,
+    "POST /accounting/donations/{accounting_donation_id}/receipt": DONATION_RECEIPT,
+    "POST /accounting/donation-receipts": DONATION_RECEIPT,
+    "POST /accounting/donation-receipts/mail": DONATION_RECEIPT,
+    "POST /accounting/donation-receipts/{accounting_donation_receipt_id}/cancel": DONATION_RECEIPT,
+    "POST /accounting/donation-receipts/{accounting_donation_receipt_id}/mail": DONATION_RECEIPT,
+    "GET /accounting/donation-receipts/file": BINARY,
+    "POST /accounting/audits/{accounting_audit_id}/close": AUDIT_RESULT,
+    "DELETE /accounting/audits/{accounting_audit_id}": AUDIT_RESULT,
+    "GET /accounting/audits/{accounting_audit_id}/report": BINARY,
+    "GET /accounting/audits/{accounting_audit_id}/receipts": BINARY,
+    "GET /accounting/reports/budget/export": BINARY,
+    "GET /accounting/reports/annual/export": BINARY,
+    "GET /accounting/reports/spheres/export": BINARY,
+    "GET /accounting/donation-receipts/{accounting_donation_receipt_id}/file": BINARY,
+    "GET /accounting/setup/donations/signature": BINARY,
+    "GET /accounting/setup/donations/sample": BINARY,
+    "PUT /accounting/setup/donations/signature": UPLOAD,
+    "DELETE /accounting/setup/donations/signature": SIGNATURE,
     "POST /committee/meetings/import": UPLOAD,
     "GET /members/candidates": MEMBERSHIP_LOCK,
     "POST /members": MEMBERSHIP_LOCK,
@@ -713,13 +991,16 @@ EXCEPTIONS: dict[str, str] = {
     "POST /inventory/mine/{item_id}/reports": UPLOAD,
     "PUT /me/avatar": UPLOAD,
     "PUT /organisation/bring-slip-templates/{slip_template_id}/image": UPLOAD,
+    "PUT /organisation/cash-registers/{cash_register_id}/expenses/{cash_expense_id}/receipt": UPLOAD,  # noqa: E501
     "POST /organisation/feedback/{feedback_id}/photo": UPLOAD,
     "POST /organisation/projects/{project_id}/documents": UPLOAD,
     "POST /scores/{score_set_id}/files": UPLOAD,
     "PUT /scores/{score_set_id}/receipt": UPLOAD,
     "POST /stock-import": UPLOAD,
     # Only for the apps or the login: sync cursors, forScore, demo login, server data, links
-    "GET /changes": APP_ONLY,
+    "GET /accounting/my-expenses/sync": APP_ONLY,
+    "GET /accounting/sync": APP_ONLY,
+    "GET /sync": APP_ONLY,
     "GET /committee/sync": APP_ONLY,
     "GET /register/sync": APP_ONLY,
     "POST /demo/token": APP_ONLY,
@@ -731,12 +1012,12 @@ EXCEPTIONS: dict[str, str] = {
     "GET /folder/{setlist_id}/forscore": APP_ONLY,
     "GET /folder/{setlist_id}/parts": APP_ONLY,
     "POST /forscore-sync": APP_ONLY,
-    "GET /inventory/changes": APP_ONLY,
+    "GET /inventory/sync": APP_ONLY,
     "GET /links/{code}": APP_ONLY,
     "GET /links/{code}/qr": APP_ONLY,
     "GET /me/avatar": APP_ONLY,
     "PUT /me/onboarding": APP_ONLY,
-    "GET /organisation/changes": APP_ONLY,
+    "GET /organisation/sync": APP_ONLY,
     "GET /ping": APP_ONLY,
     "GET /server": APP_ONLY,
     "PUT /committee/signing-settings": ASSISTANT_LOCK,
@@ -849,11 +1130,152 @@ def test_every_covering_tool_exists(
 ) -> None:
     """The tool named in COVERED is registered on the MCP server, so a rename is noticed."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
     names = {tool["name"] for tool in tools}
     missing = sorted({tool for tool in COVERED.values() if tool not in names})
 
     assert not missing, f"COVERED nennt Tools, die der MCP-Server nicht anbietet: {missing}"
+
+
+DOCS = Path(__file__).resolve().parent.parent / "docs"
+# A name in backticks, the way the handbook writes tools, arguments and fields
+CODE_NAME = re.compile(r"`([a-z][a-z0-9_]*)`")
+
+
+def table_tools(page: str) -> set[str]:
+    """Reads the tools the table of the section "Tools" describes.
+
+    :param page: Markdown of the page.
+    :return: The names in the first column of the table.
+    """
+    section = page.split("\n## Tools\n", 1)[1].split("\n### ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("| `")]
+    return {name for row in rows for name in CODE_NAME.findall(row.split(" | ", 1)[0])}
+
+
+def argument_names(schema: Any) -> set[str]:
+    """Collects the names of all arguments in an input schema, also of nested objects.
+
+    :param schema: The ``inputSchema`` of a tool or a part of it.
+    :return: The names of the properties.
+    """
+    if isinstance(schema, list):
+        return {name for part in schema for name in argument_names(part)}
+    if not isinstance(schema, dict):
+        return set()
+    properties = schema.get("properties")
+    own = set(properties) if isinstance(properties, dict) else set()
+    return own | {name for part in schema.values() for name in argument_names(part)}
+
+
+def unknown_tools(page: str, tools: set[str], others: set[str]) -> set[str]:
+    """Finds names on the page that are meant as a tool although the server has none.
+
+    Outside the first column a name counts as a tool when it begins with a verb the tools use
+    (``list_…``, ``update_…``) and the server does not know it as something else.
+
+    :param page: Markdown of the page.
+    :param tools: Names of the tools of the server.
+    :param others: Prompts and arguments, some look like tools (``plan_event``,
+        ``confirm_duplicate``).
+    :return: The names without a tool.
+    """
+    verbs = {name.split("_", 1)[0] for name in tools if "_" in name}
+    named = {
+        name for name in CODE_NAME.findall(page) if "_" in name and name.split("_", 1)[0] in verbs
+    }
+    return (table_tools(page) - tools) | (named - tools - others)
+
+
+@pytest.mark.parametrize("path", ["mcp.md", "en/mcp.md"])
+def test_the_handbook_describes_every_tool_and_no_other(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,  # noqa: F811
+    path: str,
+) -> None:
+    """A new tool needs its row in both languages, a removed or renamed one loses it (#1272)."""
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        listed = all_tools(test_client, db_session, idp)
+        # The member with all rights that ``all_tools`` creates
+        prompts = rpc(test_client, token(idp, "alle-rechte"), "prompts/list", {})["prompts"]
+    tools = {tool["name"] for tool in listed}
+    others = {prompt["name"] for prompt in prompts}
+    others |= {name for tool in listed for name in argument_names(tool["inputSchema"])}
+    page = (DOCS / path).read_text(encoding="utf-8")
+    missing = sorted(tools - set(CODE_NAME.findall(page)))
+    unknown = sorted(unknown_tools(page, tools, others))
+
+    assert not missing, f"{len(missing)} Tools fehlen in docs/{path}: {missing}"
+    assert not unknown, f"docs/{path} nennt Tools, die es nicht gibt: {unknown}"
+
+
+def test_an_unknown_tool_on_the_page_is_found() -> None:
+    """The check sees a wrong name in the table and in a sentence, but no argument or prompt."""
+    page = (
+        "# MCP\n\n## Tools\n\n| Tool | Zweck |\n|---|---|\n"
+        "| `lend`, `borrow` | Mit `dry_run`, danach `list_ghosts` |\n\n"
+        "### Planen\n\nDer Prompt `list_event` und das Tool `list_loans`.\n"
+    )
+
+    assert table_tools(page) == {"lend", "borrow"}
+    assert unknown_tools(page, {"lend", "list_loans"}, {"list_event"}) == {"borrow", "list_ghosts"}
+
+
+def test_no_description_names_a_tool_that_is_gone(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,  # noqa: F811
+) -> None:
+    """An assistant would call the tool a description sends it to, so it has to exist (#1276)."""
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        listed = all_tools(test_client, db_session, idp)
+    tools = {tool["name"] for tool in listed}
+    verbs = {name.split("_", 1)[0] for name in tools if "_" in name}
+    arguments = {name for tool in listed for name in argument_names(tool["inputSchema"])}
+    unknown = {
+        (tool["name"], name)
+        for tool in listed
+        # The whole tool: the arguments have descriptions of their own
+        for name in re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", str(tool))
+        if name.split("_", 1)[0] in verbs and name not in tools | arguments
+    }
+
+    assert not unknown, f"Beschreibungen nennen Tools, die es nicht gibt: {sorted(unknown)}"
+
+
+# Beginnings of the names of tools that delete something or cannot be taken back
+DESTRUCTIVE = ("delete_", "remove_", "erase_", "write_off_", "book_")
+# Final as well, though the name does not say so
+ALSO_DESTRUCTIVE = {
+    "draw_accounting_audit_sample",
+    "finish_inventory_count",
+    "retire_inventory_count",
+    "retire_inventory_item",
+    "share_setlist",
+}
+
+
+def test_destructive_tools_say_so(
+    app: FastAPI,
+    settings: Settings,
+    db_session: Session,
+    idp: FakeIdp,  # noqa: F811
+) -> None:
+    """A client asks the member only for tools with ``destructiveHint`` (#1080)."""
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        tools = all_tools(test_client, db_session, idp)
+    harmless = sorted(
+        tool["name"]
+        for tool in tools
+        if (tool["name"].startswith(DESTRUCTIVE) or tool["name"] in ALSO_DESTRUCTIVE)
+        and not tool["annotations"].get("destructiveHint")
+    )
+
+    assert {tool["name"] for tool in tools} >= ALSO_DESTRUCTIVE
+    assert not harmless, f"Diese Tools brauchen annotations=DELETE: {harmless}"
 
 
 def test_every_exception_has_a_reason() -> None:

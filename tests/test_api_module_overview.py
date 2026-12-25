@@ -9,6 +9,7 @@ Groups, names and dates are invented.
 
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -319,5 +320,23 @@ def test_charts_come_as_data_without_markup(
         assert len(chart["details"]) == len(chart["categories"])
         for series in chart["series"]:
             assert len(series["values"]) == len(chart["categories"])
+            # Counts and euros alike, the unit tells which (#1275)
+            assert all(isinstance(value, str) for value in series["values"])
         assert "<" not in str(chart)
         assert "color" not in chart
+
+
+def test_a_chart_in_euros_always_has_cents(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group
+) -> None:
+    """A month without spending is written like the others, a count stays a whole number (#1275)."""
+    tuba = make_inventory_item(db_session, group, "Tuba")
+    tuba.purchase_date, tuba.purchase_cost = today(), Decimal("840")
+    db_session.commit()
+    join(db_session, group, Role.EDITOR)
+
+    charts = client.get(INVENTORY, headers=bearer(idp.token())).json()["charts"]
+
+    spent = {chart["unit"]: chart["series"][0]["values"] for chart in charts}
+    assert spent["€"] == ["0.00"] * 11 + ["840.00"]
+    assert set(spent[None]) == {"0"}

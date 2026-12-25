@@ -16,9 +16,11 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.api.models import Omittable, RequestModel, ResponseModel
+from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
@@ -54,7 +56,7 @@ from tutti.modules.inventar.sharing import visible_items
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
 
-class MaintenanceOut(BaseModel):
+class MaintenanceOut(ResponseModel):
     """A service, repair or inspection of an item."""
 
     id: uuid.UUID
@@ -96,7 +98,11 @@ class MaintenanceOut(BaseModel):
     updated_at: datetime
 
 
-class MaintenanceInput(BaseModel):
+class MaintenanceRecordPage(PageOut[MaintenanceOut]):
+    """One page of the records of an item."""
+
+
+class MaintenanceInput(RequestModel):
     """A new record, or all fields of a changed one."""
 
     kind: MaintenanceKind
@@ -120,13 +126,13 @@ class MaintenanceInput(BaseModel):
     )
 
 
-class MaintenancePatch(BaseModel):
+class MaintenancePatch(RequestModel):
     """Changes to a record; fields left out stay, ``null`` clears an optional field."""
 
-    kind: MaintenanceKind | None = None
-    status: MaintenanceStatus | None = None
-    description: str | None = Field(None, min_length=1, max_length=500)
-    reported_on: date | None = None
+    kind: Omittable[MaintenanceKind] = None
+    status: Omittable[MaintenanceStatus] = None
+    description: Omittable[str] = Field(None, min_length=1, max_length=500)
+    reported_on: Omittable[date] = None
     done_on: date | None = None
     result: str | None = Field(None, max_length=5000)
     provider: str | None = Field(None, max_length=200)
@@ -142,7 +148,7 @@ class MaintenancePatch(BaseModel):
     )
 
 
-class DueItemOut(BaseModel):
+class DueItemOut(ResponseModel):
     """An item of the list "Fällig"."""
 
     urgency: Literal["overdue", "due"] | None = Field(
@@ -152,7 +158,7 @@ class DueItemOut(BaseModel):
     item: ItemOut
 
 
-class DueListOut(BaseModel):
+class DueListOut(ResponseModel):
     """Own items whose inspection is overdue or due, then those only in repair."""
 
     items: list[DueItemOut]
@@ -288,15 +294,18 @@ def list_due(ctx: ApiInventoryWriteAccess, db: DbSession) -> DueListOut:
 
 
 @router.get("/items/{item_id}/maintenance")
-def list_records(ctx: ApiGroupAccess, db: DbSession, item: OwnItem) -> list[MaintenanceOut]:
+def list_records(
+    ctx: ApiGroupAccess, db: DbSession, item: OwnItem, paging: Paging
+) -> MaintenanceRecordPage:
     """Lists the records of an item, open ones first, then the newest.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
     :param item: Own item from the path.
+    :param paging: The page.
     :return: The records.
     """
-    return [record_out(record) for record in records_of(db, item)]
+    return MaintenanceRecordPage(**paging.cut(records_of(db, item), record_out))
 
 
 @router.post("/items/{item_id}/maintenance", status_code=status.HTTP_201_CREATED)

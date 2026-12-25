@@ -30,6 +30,7 @@ from tutti.modules.ausschuss.quorum import (
     quorum_of,
     suggested_chair,
 )
+from tutti.parts import short_number
 
 # Shares offered by the form of a template; anything else is entered as numerator and denominator
 SHARE_CHOICES: tuple[tuple[int, int], ...] = ((1, 2), (2, 3), (1, 3), (3, 4))
@@ -196,10 +197,7 @@ def parse_count(value: str) -> int | None:
     :param value: Text of the field.
     :return: The number, ``None`` when empty, negative or no whole number.
     """
-    text = value.strip()
-    if not text.isdigit():
-        return None
-    return int(text)
+    return short_number(value.strip(), 9)
 
 
 def parse_majority(value: str, fallback: Majority) -> Majority:

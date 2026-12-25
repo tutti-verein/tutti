@@ -5,7 +5,7 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Fehler") }} · Tutti{% endblock %}
 {% block content %}
-<div class="nw-empty nw-notice" role="alert"{% if refused_form %} data-nw-form-error="{{ message }}"{% if refused_field %} data-field="{{ refused_field }}"{% endif %}{% endif %}>
+<div class="nw-empty nw-notice" role="alert" data-nw-reason="{{ message }}"{% if refused_form %} data-nw-form-error="{{ message }}"{% if refused_field %} data-field="{{ refused_field }}"{% endif %}{% endif %}>
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
   <h1>{{ _("Das hat nicht geklappt") }}</h1>
   <p>{{ message }}</p>

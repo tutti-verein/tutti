@@ -2,6 +2,7 @@
 {# Print labels with QR codes for score sets: choose format and start position, preview of the first
    sheet, PDF download. Works without JavaScript, the preview is a plain image of the same query. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Etiketten drucken") %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/scores" %}

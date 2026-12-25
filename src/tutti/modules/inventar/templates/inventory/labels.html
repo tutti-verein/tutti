@@ -3,6 +3,7 @@
    first sheet, PDF download. Works without JavaScript, the preview is a plain image of the same query.
    Mirrors noten's scores/labels.html. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Etiketten drucken") %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/inventory" %}

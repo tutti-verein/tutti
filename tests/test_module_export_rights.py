@@ -9,6 +9,7 @@ drops what the pages show only with the helper, shift or feedback right, the inv
 grants without the right to share.
 """
 
+import json
 import uuid
 import zipfile
 from pathlib import Path
@@ -184,11 +185,22 @@ def test_core_history_and_loans_of_unknown_kinds_are_dropped() -> None:
     )
     loans = _table("loans", ("kind",), [{"kind": "nobody.knows"}])
 
-    result = _restrict_core(ModuleTables(tables=[history, loans]), lambda permission: True)
+    group = Group(enabled_modules=["ausschuss"])
+    result = _restrict_core(ModuleTables(tables=[history, loans]), group, lambda permission: True)
 
     by_name = {table.name: table.rows for table in result.tables}
     assert [row["kind"] for row in by_name["history"]] == ["ausschuss.item"]
     assert by_name["loans"] == []
+
+
+def test_core_history_of_the_club_needs_the_module_in_the_group() -> None:
+    """A group that got the history of one that left (#1041) does not read it without the module."""
+    history = _table("history", ("kind",), [{"kind": "buchhaltung.entry"}])
+    for modules, expected in ((["noten"], 0), (["noten", "buchhaltung"], 1)):
+        result = _restrict_core(
+            ModuleTables(tables=[history]), Group(enabled_modules=modules), lambda permission: True
+        )
+        assert len(result.tables[0].rows) == expected
 
 
 def test_bylaw_version_loses_the_id_of_a_hidden_decision() -> None:
@@ -218,6 +230,45 @@ def test_bylaw_version_loses_the_id_of_a_hidden_decision() -> None:
 
     rows = next(t.rows for t in result.tables if t.name == "committee_bylaw_versions")
     assert [row["decision_id"] for row in rows] == ["", shown]
+
+
+def test_stored_minutes_lose_what_became_confidential_later() -> None:
+    """A stored version drops the item, decision and topic that are confidential today (#1087)."""
+    item, topic, decision, open_item = (uuid.uuid4() for _ in range(4))
+    snapshot = {
+        "items": [
+            {"id": str(item), "confidential": False},
+            {"id": str(open_item), "confidential": False},
+        ],
+        "decisions": [
+            {"id": str(decision), "item_id": str(item)},
+            {"id": "gone", "item_id": str(open_item)},
+        ],
+        "topics": [{"id": str(topic), "confidential": False}],
+    }
+    tables = ModuleTables(
+        tables=[
+            _table("committee_topics", ("id", "confidential"), [{"id": topic, "confidential": 1}]),
+            _table(
+                "committee_items",
+                ("id", "confidential", "topic_id", "topic_title"),
+                [{"id": item, "confidential": True, "topic_id": topic, "topic_title": "Geheim"}],
+            ),
+            _table(
+                "committee_meeting_versions",
+                ("id", "snapshot"),
+                [{"id": 1, "snapshot": json.dumps(snapshot)}],
+            ),
+        ]
+    )
+
+    result = restrict_committee(tables, lambda permission: False)
+
+    rows = next(t.rows for t in result.tables if t.name == "committee_meeting_versions")
+    kept = json.loads(rows[0]["snapshot"])
+    assert [each["id"] for each in kept["items"]] == [str(open_item)]
+    assert [each["id"] for each in kept["decisions"]] == ["gone"]
+    assert kept["topics"] == []
 
 
 # --- organisation: what the pages show only with helpers, shifts or feedback -------------------

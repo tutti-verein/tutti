@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import make_committee_item, make_committee_section, make_template
-from tests.helpers import log_in
+from tests.helpers import HTMX, log_in
 from tests.test_ausschuss_offices_web import (  # noqa: F401 - fixture and helpers of the offices
     BASE,
     group,
@@ -528,6 +528,20 @@ def test_eight_yes_and_five_no_fail_a_two_thirds_majority(
     assert "data-tie" not in failed
 
 
+@pytest.mark.parametrize("votes", ["²", "x"])
+def test_votes_that_are_no_number_count_as_an_empty_field(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, votes: str
+) -> None:
+    """While somebody types, the proposal goes on without what cannot be read."""
+    meeting = running_meeting(db_session, group, present=7)
+    writer = sign_in(client, settings, db_session, group, READ, WRITE)
+
+    typed, empty = (
+        proposal(writer, meeting, votes_yes=value, votes_no="5") for value in (votes, "")
+    )
+    assert typed == empty
+
+
 def test_the_proposal_starts_with_the_majority_of_the_rules(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
@@ -1021,7 +1035,7 @@ def test_the_history_of_a_template_names_the_rules_in_plain_words(
         data={"quorum_mode": "any", "default_majority": "three_quarters"},
     )
 
-    history = maintainer.get(f"{BASE}/templates/{template.id}/history").text
+    history = maintainer.get(f"{BASE}/templates/{template.id}/history", headers=HTMX).text
 
     assert "Einfache Mehrheit → 2/3-Mehrheit" in history
     assert "2/3-Mehrheit → 3/4-Mehrheit" in history

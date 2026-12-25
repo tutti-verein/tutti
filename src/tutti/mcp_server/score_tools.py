@@ -24,15 +24,17 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
+from tutti.api.models import Shown
 from tutti.history.views import CorrectionInput
 from tutti.mcp_server.inventory_common import DELETE, done, dump, not_found, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.modules.noten.api import (
     CommentInput,
-    LineupInputBody,
+    LineupLineInput,
     ScoreFilePatch,
     ScoreSetInput,
 )
+from tutti.modules.noten.scores.lineup import MAX_LINES
 
 CallUser = Callable[..., Awaitable[Any]]
 
@@ -204,7 +206,7 @@ def register_score_tools(server: MCPServer, call: CallApi, call_user: CallUser) 
         event: Annotated[str | None, Field(max_length=32, description="Only this event")] = None,
         page: Annotated[int, Field(ge=1, le=10000)] = 1,
     ) -> Any:
-        """Read the history of a score set, newest first, 25 events per page (needs
+        """Read the history of a score set, newest first, 50 events per page (needs
         noten.schreiben)."""
         params = {"event": event, "page": page}
         return await call(ctx, group, "GET", f"/scores/{score_set_id}/events", params)
@@ -274,7 +276,10 @@ def register_score_tools(server: MCPServer, call: CallApi, call_user: CallUser) 
     async def set_score_lineup(
         ctx: Context,
         score_set_id: ScoreSetArg,
-        data: LineupInputBody,
+        lines: Annotated[
+            Annotated[list[LineupLineInput], Shown(max_items=MAX_LINES)],
+            Field(description="The complete lineup, an empty list removes it"),
+        ],
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
@@ -283,13 +288,15 @@ def register_score_tools(server: MCPServer, call: CallApi, call_user: CallUser) 
         are removed, an empty list removes the lineup. Refused with 422 for an unknown or
         repeated instrument."""
         current = await load(ctx, group, score_set_id)
-        body = dump(data)
+        body = {"lines": [dump(line) for line in lines]}
         if dry_run:
             return plan(
                 score_set=compact_score_set(current),
                 current_lineup=current["lineup"],
                 would_set=body,
             )
+        # A save between reading and writing is refused with 409
+        body |= {"version": current["version"]}
         changed = await call(ctx, group, "PUT", f"/scores/{score_set_id}/lineup", body=body)
         return done(score_set=changed)
 

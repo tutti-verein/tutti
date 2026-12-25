@@ -78,9 +78,20 @@ def test_consent_and_the_foreign_club_decide_what_the_lists_show(env: Env) -> No
     birthdays = env.client.get(f"{BASE}/lists/birthdays", headers=env.headers).json()
     names = " ".join(" ".join(row) for row in birthdays["rows"])
     assert "Treu" in names and "Stumm" not in names and "Fremd" not in names
+    period = f"starts_on={soon.isoformat()}&ends_on={(soon + timedelta(days=9)).isoformat()}"
+    chosen = env.client.get(f"{BASE}/lists/birthdays?{period}", headers=env.headers).json()
+    assert f"starts_on={chosen['starts_on']}&ends_on={chosen['ends_on']}" == period
     address = env.client.get(f"{BASE}/lists/address", headers=env.headers).json()
     assert "Fremd" not in " ".join(" ".join(row) for row in address["rows"])
     body = env.client.get(f"{BASE}/upcoming", headers=env.headers).json()
     shown = " ".join(o["name"] for o in body["occasions"])
     assert "Stumm" not in shown and "Fremd" not in shown
     assert body["mandates"] == [] and body["open_changes"] == 0 and body["erasures_due"] == 0
+
+
+def test_a_year_out_of_reach_is_422(env: Env) -> None:
+    """The period of a list needs a year between 1900 and 2200 (#1071)."""
+    for query in ("birthdays?starts_on=9998-01-01", "anniversaries?on=9999-12-31"):
+        answer = env.client.get(f"{BASE}/lists/{query}", headers=env.headers)
+        assert answer.status_code == 422
+        assert "zwischen 1900 und 2200" in answer.json()["detail"]["message"]

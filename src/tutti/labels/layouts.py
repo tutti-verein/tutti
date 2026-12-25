@@ -7,7 +7,9 @@ never change; new formats get new keys.
 """
 
 from dataclasses import dataclass
+from typing import Annotated
 
+from tutti.api.models import Shown
 from tutti.i18n import _l
 
 # Size of an A4 page in millimetres
@@ -81,6 +83,9 @@ def _roll(key: str, label: str, width: float, height: float) -> LabelLayout:
         page_height=height,
     )
 
+
+# Key of a format in a request; the routes answer an unknown one with 422
+LayoutKey = Annotated[str, Shown(one_of=lambda: LAYOUTS)]
 
 LAYOUTS: dict[str, LabelLayout] = {
     layout.key: layout

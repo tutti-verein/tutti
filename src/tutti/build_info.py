@@ -27,7 +27,7 @@ DEVELOPMENT_VERSION = N_("Entwicklungsstand")
 # Release stage of the project, shown next to the version in the sidebar and in the release
 # notes of the public release workflow (.github/workflows/release.yaml reads this line with sed,
 # keep it on one line in this form). Empty once Tutti is stable.
-RELEASE_STAGE = "Alpha"
+RELEASE_STAGE = "Beta"
 # Categories of the changelog in display order, the stable keys of scripts/release_notes.sh
 # (#682; the table there is the only place that maps labels to categories, a test compares the
 # keys). "other" collects changes without label and keys this version does not know.

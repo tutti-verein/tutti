@@ -5,9 +5,8 @@
    function. Context: project, plan, day, roles, values, errors, people, members, base, org_base and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% block content %}
-{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
-{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
 {{ back_link(base ~ ("?day=" ~ day.day.isoformat() if day else ""), _("Schichtplan")) }}
 <div class="nw-page-head">
   <div>
@@ -45,42 +44,42 @@
 <p class="nw-muted">{{ _("An diesem Tag sind noch keine Dienste eingetragen.") }}</p>
 {% endif %}
 
-<form class="nw-card mt-3" method="post" action="{{ org_base }}/projects/{{ project.id }}/shift-roles">
+<form class="nw-card mt-3" method="post" action="{{ org_base }}/projects/{{ project.id }}/shift-roles" data-nw-no-retry>
   {% include "_csrf.html" %}
   <input type="hidden" name="day_id" value="{{ day.id }}">
   <fieldset>
     <legend class="fs-6 fw-semibold">{{ _("Dienst eintragen") }}</legend>
-    {% if errors.get("day_id") %}<div class="alert alert-danger">{{ errors["day_id"] }}</div>{% endif %}
+    {{ refusals(errors) }}
     <div class="row g-3">
       <div class="col-12 col-md-4">
         <label class="form-label" for="kind">{{ _("Dienst") }}</label>
-        <select class="form-select{{ invalid('kind') }}" id="kind" name="kind">
+        <select {{ field_attrs(errors, "kind", "form-select") }} id="kind" name="kind">
           {% for value, label in role_kind_labels.items() %}<option value="{{ value }}"{% if value == values.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
-        {{ feedback("kind") }}
+        {{ field_error(errors, "kind") }}
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="area_id">{{ _("Bereich") }}</label>
-        <select class="form-select{{ invalid('area_id') }}" id="area_id" name="area_id" aria-describedby="area-hint">
+        <select {{ field_attrs(errors, "area_id", "form-select", help="area-hint") }} id="area_id" name="area_id">
           <option value="">{{ _("ganze Veranstaltung") }}</option>
           {% for area in plan.areas %}<option value="{{ area.id }}"{% if area.id|string == values.area_id %} selected{% endif %}>{{ area.name }}</option>{% endfor %}
         </select>
-        {{ feedback("area_id") }}
+        {{ field_error(errors, "area_id") }}
         <small class="form-text" id="area-hint">{{ _("Verantwortliche gehören immer zu einem Bereich.") }}</small>
       </div>
       <div class="col-12 col-md-4">
         <label class="form-label" for="person">{{ _("Person") }}</label>
-        <select class="form-select{{ invalid('person') }}{{ invalid('person_id') }}" id="person" name="person">
+        <select {{ field_attrs(errors, "person_id" if errors.get("person_id") else "person", "form-select") }} id="person" name="person">
           <option value="">{{ _("– noch offen –") }}</option>
           {% if people %}<optgroup label="{{ _('Helferkartei') }}">{% for person_id, name, unused in people %}<option value="p:{{ person_id }}"{% if values.person == "p:" ~ person_id %} selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>{% endif %}
           {% if members %}<optgroup label="{{ _('Mitglieder') }}">{% for membership_id, name in members %}<option value="m:{{ membership_id }}"{% if values.person == "m:" ~ membership_id %} selected{% endif %}>{{ name }}</option>{% endfor %}</optgroup>{% endif %}
         </select>
-        {{ feedback("person") }}{{ feedback("person_id") }}
+        {{ field_error(errors, "person") }}{{ field_error(errors, "person_id") }}
       </div>
       <div class="col-12">
         <label class="form-label" for="role">{{ _("Funktion (optional)") }}</label>
-        <input class="form-control{{ invalid('role') }}" id="role" name="role" value="{{ values.role }}" maxlength="200" placeholder="{{ _('z. B. Thekenchef, Vorstand') }}" aria-describedby="role-hint">
-        {{ feedback("role") }}
+        <input {{ field_attrs(errors, "role", help="role-hint") }} id="role" name="role" value="{{ values.role }}" maxlength="200" placeholder="{{ _('z. B. Thekenchef, Vorstand') }}">
+        {{ field_error(errors, "role") }}
         <small class="form-text" id="role-hint">{{ _("Vorlagen behalten nur die Funktion der Verantwortlichen, nie die Person.") }}</small>
       </div>
     </div>

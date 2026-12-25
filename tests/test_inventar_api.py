@@ -198,7 +198,7 @@ def test_list_filters_by_origin_shared(client, db_session, group, youth, idp):
         # The key before #494 is refused like any unknown one (breaking change in the alpha)
         {"area": "uniform"},
         {"sort": "colour"},
-        {"per_page": 7},
+        {"per_page": 201},
         {"origin": "foreign"},
         {"status": "x"},
     ],
@@ -404,6 +404,19 @@ def test_post_item_rejects_invalid_values_with_422(
     assert db_session.scalars(select(InventoryItem)).all() == []
 
 
+@pytest.mark.parametrize("day", [None, "0026-01-01"], ids=["future", "year"])
+def test_a_wrong_day_of_the_purchase_names_its_field(client, group, keeper, api, day):
+    """The path leads into ``purchase``, for a day of the future and one of a wrong year (#1260)."""
+    purchase = {"purchase_date": day or future_day()}
+    body = {"area": "instrument", "name": "Tuba", "purchase": purchase}
+
+    response = client.post(f"{BASE}/items", json=body, headers=api)
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]["errors"]
+    assert error["field"] == "purchase.purchase_date"
+
+
 def test_post_item_without_a_name_answers_422(client, group, keeper, api):
     """A body without ``name`` is refused as well."""
     response = client.post(f"{BASE}/items", json={"area": "instrument"}, headers=api)
@@ -555,7 +568,7 @@ def test_retire_of_an_issued_item_answers_409_and_works_after_the_return(
     blocked = client.post(f"{BASE}/items/{item.id}/retire", json={}, headers=api)
 
     assert blocked.status_code == 409
-    assert "ausgegeben" in blocked.json()["detail"]
+    assert "ausgegeben" in blocked.json()["detail"]["message"]
     db_session.refresh(item)
     assert item.retired_on is None
     loan.returned_on = date(2026, 1, 20)
@@ -820,16 +833,15 @@ def test_patch_with_purchase_replaces_all_four_fields(client, db_session, group,
 
 
 @pytest.mark.parametrize("number", [None, ""], ids=["null", "empty"])
-def test_patch_with_an_empty_number_keeps_the_number(
-    client, db_session, group, keeper, api, number
-):
-    """``number: null`` and ``number: ""`` keep the label number of the item."""
+def test_patch_with_an_empty_number_answers_422(client, db_session, group, keeper, api, number):
+    """``number: null`` and ``number: ""`` are refused, the item keeps its label number."""
     item = make_inventory_item(db_session, group, "Tuba", number="BL-7")
 
     response = client.patch(f"{BASE}/items/{item.id}", json={"number": number}, headers=api)
 
-    assert response.status_code == 200
-    assert response.json()["number"] == "BL-7"
+    assert response.status_code == 422
+    db_session.refresh(item)
+    assert item.number == "BL-7"
 
 
 @pytest.mark.parametrize("field", ["name", "quantity"])
@@ -896,7 +908,7 @@ def test_api_answers_in_german_for_values_stored_as_keys(client, db_session, gro
     horn = make_inventory_item(db_session, group, "Horn", number="I-9")
     count = start_count(db_session, group, None, None, None)
     for entry in count.entries:
-        check_entry(entry, EntryValues(0), None)
+        check_entry(db_session, entry, EntryValues(0), None)
     db_session.flush()
     finish_count(db_session, count, None)
     retire_missing(db_session, count)

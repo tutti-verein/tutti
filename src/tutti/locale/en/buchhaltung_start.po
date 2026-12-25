@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the start page and the search of the accounting (#705).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Buchungen, Belege und Spenden aller Jahre auf einmal durchsuchen."
+msgstr "Search bookings, receipts and donations of all years at once."
+
+msgid "Offene Auslagen"
+msgstr "Open expenses"
+
+msgid "Auslagen zu zahlen"
+msgstr "Expenses to pay"
+
+msgid "Wiederkehrende ohne Entwurf"
+msgstr "Recurring without a draft"
+
+msgid "Monate festzuschreiben"
+msgstr "Months to lock"
+
+msgid "%(num)s Rückfrage an dich"
+msgid_plural "%(num)s Rückfragen an dich"
+msgstr[0] "%(num)s question for you"
+msgstr[1] "%(num)s questions for you"
+
+msgid "%(num)s wartet auf Freigabe"
+msgid_plural "%(num)s warten auf Freigabe"
+msgstr[0] "%(num)s waits for approval"
+msgstr[1] "%(num)s wait for approval"
+
+msgid "%(num)s wird ausgezahlt"
+msgid_plural "%(num)s werden ausgezahlt"
+msgstr[0] "%(num)s will be paid out"
+msgstr[1] "%(num)s will be paid out"
+
+msgid "Meine Auslagen ({count})"
+msgstr "My expenses ({count})"
+
+msgid "über der Steuergrenze %(year)s"
+msgstr "above the tax limit %(year)s"
+
+msgid "bis zur Steuergrenze %(year)s"
+msgstr "to the tax limit %(year)s"
+
+msgid "Buchungen im laufenden Geschäftsjahr"
+msgstr "Bookings in the current fiscal year"
+
+msgid "Auslagen im laufenden Jahr"
+msgstr "Expenses in the current year"
+
+msgid "Spenden im laufenden Jahr"
+msgstr "Donations in the current year"
+
+msgid "Buchhaltung durchsuchen"
+msgstr "Search the accounting"
+
+msgid "Suche nach Betrag, Text, Name oder Nummer"
+msgstr "Search by amount, text, name or number"
+
+msgid "Suche nach Spender, Zweck, Nummer oder Betrag"
+msgstr "Search by donor, purpose, number or amount"
+
+msgid "Nur noch änderbare"
+msgstr "Only what can still be changed"
+
+msgid "Überfällige Monate"
+msgstr "Overdue months"
+
+msgid "Kein Monat ist überfällig."
+msgstr "No month is overdue."
+
+msgid "Alle offenen Monate anzeigen"
+msgstr "Show all open months"
+
+msgid "Geändert (%(count)s)"
+msgstr "Changed (%(count)s)"
+
+msgid "Nichts geändert."
+msgstr "Nothing has changed."
+
+msgid "Ändert jemand einen Kauf, den du schon gebucht hast, steht er hier."
+msgstr "If someone changes a purchase that you have already booked, it shows up here."
+
+msgid "Hier stehen nur die, für deren Termin kein Entwurf entstehen konnte."
+msgstr "Only those for whose date no draft could be made are shown here."
+
+msgid "Alle anzeigen"
+msgstr "Show all"
+
+msgid "Nichts wartet."
+msgstr "Nothing is waiting."
+
+msgid "Durchsucht Buchungen, Belege und Spenden aller Jahre. Kennst du den Betrag nur ungefähr, setze eine Tilde davor, zum Beispiel ~50."
+msgstr "Searches bookings, receipts and donations of all years. If you only know the amount roughly, put a tilde in front of it, for example ~50."
+
+msgid "Gesucht: %(low)s bis %(high)s"
+msgstr "Searched for: %(low)s to %(high)s"
+
+msgid "Auch ähnliche Beträge suchen (%(low)s bis %(high)s)"
+msgstr "Also search for similar amounts (%(low)s to %(high)s)"
+
+msgid "Alle %(count)s Buchungen anzeigen"
+msgstr "Show all %(count)s bookings"
+
+msgid "Alle %(count)s Belege anzeigen"
+msgstr "Show all %(count)s receipts"
+
+msgid "Alle %(count)s Spenden anzeigen"
+msgstr "Show all %(count)s donations"
+
+msgid "Probiere einen anderen Begriff oder nur einen Teil davon."
+msgstr "Try another term or only a part of it."
+
+msgid "Zum Beispiel einen Namen, eine Rechnungsnummer oder einen Betrag wie 49,90."
+msgstr "For example a name, an invoice number or an amount such as 49.90."
+
+msgid "mit späterem Datum: %(amount)s"
+msgstr "with a later date: %(amount)s"

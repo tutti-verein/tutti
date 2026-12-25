@@ -8,6 +8,7 @@ Services (status rules, order, hints, blocks, retention) and the routes below
 import uuid
 from datetime import date, time, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -48,6 +49,7 @@ from tutti.modules.ausschuss.appointments import (
     update_appointment,
     values_from,
 )
+from tutti.modules.ausschuss.appointments_api import block_birthday_out
 from tutti.modules.ausschuss.birthdays import (
     BirthdayValues,
     block_birthdays,
@@ -55,7 +57,7 @@ from tutti.modules.ausschuss.birthdays import (
     purge_old_birthdays,
 )
 from tutti.modules.ausschuss.common import CommitteeError
-from tutti.modules.ausschuss.snapshot import BLOCK_APPOINTMENTS, BLOCK_BIRTHDAYS
+from tutti.modules.ausschuss.snapshot import BLOCK_APPOINTMENTS, BLOCK_BIRTHDAYS, build_snapshot
 
 BASE = "/api/v1/g/beispiel/committee"
 DAY = date(2027, 5, 12)
@@ -472,13 +474,13 @@ def test_api_appointments_round_trip(client: TestClient, group: Group, writer: d
             "host": "Stadt",
             "starts_on": "2027-12-30",
             "ends_on": "2028-01-02",
-            "starts_at": "14:00",
+            "start_time": "14:00",
             "terms": "Gage 300 Euro",
         },
     )
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["status"] == "open" and body["project"] is None and body["starts_at"] == "14:00"
+    assert body["status"] == "open" and body["project"] is None and body["start_time"] == "14:00"
 
     patched = client.patch(
         f"{BASE}/appointments/{body['id']}", headers=writer, json={"status": "accepted"}
@@ -489,14 +491,19 @@ def test_api_appointments_round_trip(client: TestClient, group: Group, writer: d
     )
     assert sent.json()["reply_sent"] is True
     listed = client.get(
-        f"{BASE}/appointments", headers=writer, params={"status": "accepted", "from": "2028-01-01"}
-    ).json()
+        f"{BASE}/appointments",
+        headers=writer,
+        params={"status": "accepted", "starts_on": "2028-01-01"},
+    ).json()["items"]
     assert [a["id"] for a in listed] == [body["id"]]
     assert (
-        client.get(f"{BASE}/appointments", headers=writer, params={"to": "2027-12-01"}).json() == []
+        client.get(f"{BASE}/appointments", headers=writer, params={"ends_on": "2027-12-01"}).json()[
+            "items"
+        ]
+        == []
     )
     assert client.delete(f"{BASE}/appointments/{body['id']}", headers=writer).status_code == 204
-    assert client.get(f"{BASE}/appointments", headers=writer).json() == []
+    assert client.get(f"{BASE}/appointments", headers=writer).json()["items"] == []
 
 
 def test_api_refuses_wrong_values_and_readers_cannot_write(
@@ -546,13 +553,13 @@ def test_project_is_named_only_with_the_right_to_read_the_organisation(
 
     assert refused.status_code == 422
     assert created.json()["project"] == {"id": str(project.id), "name": "Sommerfest"}
-    seen = client.get(f"{BASE}/appointments", headers=reader).json()[0]
+    seen = client.get(f"{BASE}/appointments", headers=reader).json()["items"][0]
     assert seen["project"] is None
     # A writer without the right keeps the link when changing something else
     client.patch(
         f"{BASE}/appointments/{created.json()['id']}", headers=writer, json={"title": "Neu"}
     )
-    again = client.get(f"{BASE}/appointments", headers=planner).json()[0]
+    again = client.get(f"{BASE}/appointments", headers=planner).json()["items"][0]
     assert again["title"] == "Neu" and again["project"]["name"] == "Sommerfest"
     cleared = client.patch(
         f"{BASE}/appointments/{created.json()['id']}", headers=planner, json={"project_id": None}
@@ -582,8 +589,17 @@ def test_api_birthdays_round_trip(client: TestClient, group: Group, writer: dict
         f"{BASE}/birthdays/{body['id']}", headers=writer, json={"member_kind": "König"}
     )
     assert invalid.status_code == 422
-    listed = client.get(f"{BASE}/birthdays", headers=writer, params={"from": "2027-06-02"}).json()
-    assert listed == []
+    client.post(f"{BASE}/birthdays", headers=writer, json={"name": "Bo", "day": "2027-07-01"})
+
+    def names(**params: Any) -> tuple[list[str], int]:
+        """Reads a page of the list."""
+        page = client.get(f"{BASE}/birthdays", headers=writer, params=params).json()
+        return [row["name"] for row in page["items"]], page["total"]
+
+    assert names(starts_on="2027-06-02") == (["Bo"], 1)
+    assert names(ends_on="2027-06-30") == (["Hanna Beispiel"], 1)
+    assert names(per_page=1) == (["Hanna Beispiel"], 2)
+    assert names(per_page=1, page=2) == (["Bo"], 2) and names(per_page=1, page=3) == ([], 2)
     assert client.delete(f"{BASE}/birthdays/{body['id']}", headers=writer).status_code == 204
 
 
@@ -641,7 +657,7 @@ def test_api_writer_without_organisation_cannot_change_the_project_link(
     assert stored.link_id == project.id
 
 
-def test_housekeeping_deletes_old_birthdays_but_closed_minutes_keep_them(
+def test_birthdays_leave_with_the_housekeeping_and_never_enter_closed_minutes(
     client: TestClient,
     db_session: Session,
     group: Group,
@@ -649,7 +665,7 @@ def test_housekeeping_deletes_old_birthdays_but_closed_minutes_keep_them(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Housekeeping purges a year-old birthday; the snapshot of a closed meeting stays."""
+    """A birthday shows while the meeting is open; closing leaves it out, later it is deleted."""
     from tutti.modules.ausschuss import MODULE
     from tutti.modules.ausschuss.meetings import add_section
 
@@ -661,11 +677,17 @@ def test_housekeeping_deletes_old_birthdays_but_closed_minutes_keep_them(
     add_section(db_session, group, meeting, name="Termine", blocks=(BLOCK_BIRTHDAYS,))
     create_birthday(db_session, group, BirthdayValues(name="Anna", day=DAY + timedelta(days=3)))
     db_session.commit()
-    for step in ("running", "review", "final"):
+    for step in ("running", "review"):
         answer = client.post(
             f"{BASE}/meetings/{meeting.id}/status", headers=headers, json={"status": step}
         )
         assert answer.status_code == 200, answer.text
+    review = client.get(f"{BASE}/meetings/{meeting.id}/minutes", headers=headers).json()
+    assert [entry["name"] for entry in review["birthdays"]] == ["Anna"]
+    answer = client.post(
+        f"{BASE}/meetings/{meeting.id}/status", headers=headers, json={"status": "final"}
+    )
+    assert answer.status_code == 200, answer.text
 
     monkeypatch.setattr("tutti.clock.today", lambda: DAY + timedelta(days=3 + 366))
     assert MODULE.housekeeping is not None
@@ -673,4 +695,46 @@ def test_housekeeping_deletes_old_birthdays_but_closed_minutes_keep_them(
 
     assert db_session.scalars(select(CommitteeBirthday.id)).all() == []
     closed = client.get(f"{BASE}/meetings/{meeting.id}", headers=headers).json()
-    assert closed["sections"][0]["birthdays"][0]["name"] == "Anna"
+    assert closed["sections"][0]["birthdays"] == []
+    db_session.refresh(meeting)
+    assert meeting.snapshot is not None
+    assert meeting.snapshot["birthdays"] == [] and "Anna" not in str(meeting.snapshot)
+
+
+def test_minutes_closed_with_birthdays_keep_them(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp
+) -> None:
+    """Minutes closed before #1112 stay as they are: signatures cover their snapshot."""
+    from tutti.modules.ausschuss.meetings import add_section
+
+    headers = bearer(idp.token())
+    membership = api_member(db_session, group, Role.MEMBER)
+    membership.roles = [standard_role(db_session, group.id, COMMITTEE_KEY)]
+    meeting = make_committee_meeting(db_session, group, DAY)
+    add_section(db_session, group, meeting, name="Termine", blocks=(BLOCK_BIRTHDAYS,))
+    create_birthday(db_session, group, BirthdayValues(name="Anna", day=DAY + timedelta(days=3)))
+    db_session.commit()
+    meeting.snapshot = build_snapshot(db_session, meeting)
+    meeting.status = MeetingStatus.FINAL
+    db_session.commit()
+
+    closed = client.get(f"{BASE}/meetings/{meeting.id}", headers=headers).json()
+
+    assert [entry["name"] for entry in closed["sections"][0]["birthdays"]] == ["Anna"]
+
+
+def test_closed_minutes_keep_the_words_of_their_time() -> None:
+    """A snapshot from before the fixed kinds of membership is still readable (#1063)."""
+    entry = {
+        "id": str(uuid.uuid4()),
+        "name": "Anna",
+        "day": "2025-05-03",
+        "age": 60,
+        "member_kind": "Ehrenmitglied",
+        "gift_amount": None,
+        "serenade": None,
+        "visitors": None,
+        "done": None,
+    }
+
+    assert block_birthday_out(entry).member_kind == "Ehrenmitglied"

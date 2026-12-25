@@ -405,7 +405,7 @@ def test_api_patch_changes_only_the_sent_fields(
 
     body = response.json()
     assert response.status_code == 200
-    assert (body["tuning"], body["part"], body["part_number"]) == ("B", "3", 3)
+    assert (body["tuning"], body["part"]) == ("B", "3")
     assert body["label"] == "Trompete in B 3"
 
 

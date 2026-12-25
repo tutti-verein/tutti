@@ -3,6 +3,7 @@
    import of a JSON file. Receives ``rows`` (plan_templates.TemplateRow), ``base``, ``kind_labels``, ``can_write`` and
    ``import_error``. Tutti brings no templates of its own (decision of 05.12.2026). #}
 {% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error %}
 {% block admin_title %}{{ _("Vorlagen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -46,11 +47,11 @@
 
 <section class="nw-section" aria-labelledby="import-heading">
   <h2 id="import-heading">{{ _("Vorlage importieren") }}</h2>
-  <form method="post" action="{{ base }}/import" enctype="multipart/form-data" class="nw-card">
+  <form method="post" action="{{ base }}/import" enctype="multipart/form-data" class="nw-card" data-nw-no-retry>
     {% include "_csrf.html" %}
     <label class="form-label" for="import-file">{{ _("JSON-Datei einer exportierten Vorlage") }}</label>
-    <input class="form-control{% if import_error %} is-invalid{% endif %}" type="file" id="import-file" name="file" accept="application/json,.json" required{% if import_error %} aria-describedby="import-error"{% endif %}>
-    {% if import_error %}<div class="invalid-feedback" id="import-error">{{ import_error }}</div>{% endif %}
+    <input {{ field_attrs({"import": import_error}, "import") }} type="file" id="import-file" name="file" accept="application/json,.json" required>
+    {{ field_error({"import": import_error}, "import") }}
     <p class="form-text">{{ _("Die Datei wird geprüft wie ein Formular. Sie enthält nur Funktionen, keine Personen.") }}</p>
     <div class="nw-actions">
       <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Importieren") }}</button>

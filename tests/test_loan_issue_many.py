@@ -683,11 +683,13 @@ def test_a_mistake_in_the_shared_data_keeps_every_row(
     )
 
     assert response.status_code == 422
-    assert 'class="form-control is-invalid" id="recipient"' in response.text
-    assert 'aria-describedby="recipient-help recipient-error" aria-invalid="true"' in response.text
     assert (
-        '<div class="invalid-feedback" id="recipient-error">Bitte angeben, wer es bekommt.</div>'
-        in response.text
+        'class="form-control is-invalid" aria-describedby="recipient-help recipient-error" '
+        'aria-invalid="true" id="recipient"' in response.text
+    )
+    assert (
+        '<div class="invalid-feedback d-block" id="recipient-error">'
+        "Bitte angeben, wer es bekommt.</div>" in response.text
     )
     assert response.text.count('name="object_id"') == 3
     assert '<option value="used" selected>Gebraucht</option>' in response.text
@@ -725,7 +727,7 @@ def test_wrong_dates_stand_at_their_field(
 
     assert response.status_code == 422
     assert f'aria-describedby="{field}-error" aria-invalid="true"' in response.text
-    assert f'<div class="invalid-feedback" id="{field}-error">' in response.text
+    assert f'<div class="invalid-feedback d-block" id="{field}-error">' in response.text
     assert open_loans(db_session) == []
 
 
@@ -919,7 +921,7 @@ def test_score_list_of_a_plain_member_has_no_selection_bar(
 # API
 
 
-def test_api_issues_and_reports_skipped_objects(
+def test_api_issues_every_object(
     client: TestClient,
     db_session: Session,
     idp: FakeIdp,
@@ -927,14 +929,12 @@ def test_api_issues_and_reports_skipped_objects(
     erika: Membership,
     uniform: list,
 ) -> None:
-    """201 with the loans, an unknown id in ``skipped``."""
-    made_up = uuid.uuid4()
+    """201 with one loan per object, in the order sent."""
     body = {
         "kind": ITEM,
         "membership_id": str(erika.id),
         "items": [
             {"object_id": str(uniform[0].id), "condition": "Gut"},
-            {"object_id": str(made_up)},
             {"object_id": str(uniform[1].id)},
         ],
     }
@@ -951,28 +951,28 @@ def test_api_issues_and_reports_skipped_objects(
     assert data["loans"][0]["recipient_membership_id"] == str(erika.id)
     assert data["loans"][0]["object_label"].endswith("Uniformjacke")
     assert data["parts"] == []
-    assert data["skipped"] == [
-        {
-            "object_id": str(made_up),
-            "label": NOT_FOUND_LABEL,
-            "reason": NOT_FOUND,
-            "reserved": False,
-        }
-    ]
+    assert data["skipped"] == []
 
 
-def test_api_refuses_when_nothing_could_go_out(
+def test_api_writes_nothing_when_one_object_cannot_go_out(
     client: TestClient, db_session: Session, idp: FakeIdp, keeper: User, uniform: list
 ) -> None:
-    """422 with ``skipped`` in the detail, nothing written."""
-    body = {"kind": ITEM, "recipient": "Paul Gast", "items": [{"object_id": str(uuid.uuid4())}]}
+    """422 with the object in ``problems``; the others stay as well (all or nothing)."""
+    made_up = str(uuid.uuid4())
+    body = {
+        "kind": ITEM,
+        "recipient": "Paul Gast",
+        "items": [{"object_id": str(uniform[0].id)}, {"object_id": made_up}],
+    }
 
     response = client.post(API, json=body, headers=auth(idp, keeper))
 
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert detail["message"].startswith("Nichts ausgegeben")
-    assert detail["skipped"][0]["reason"] == NOT_FOUND
+    assert detail["message"].startswith("Nichts gespeichert")
+    assert detail["problems"] == [
+        {"object_id": made_up, "label": NOT_FOUND_LABEL, "error": NOT_FOUND, "reserved": False}
+    ]
     assert open_loans(db_session) == []
 
 
@@ -1022,7 +1022,7 @@ def test_api_refuses_a_membership_of_another_group(
     response = client.post(API, json=body, headers=auth(idp, keeper))
 
     assert response.status_code == 422
-    assert response.json()["detail"] == UNKNOWN_MEMBER
+    assert response.json()["detail"]["message"] == UNKNOWN_MEMBER
     assert open_loans(db_session) == []
 
 

@@ -11,6 +11,7 @@ Groups, names and dates are invented.
 
 # ruff: noqa: F811
 import json
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -30,20 +31,20 @@ from tests.factories import (
     make_user,
 )
 from tests.test_mcp_server import (
+    all_tools,
     call_tool,
     error_text,
     idp,  # noqa: F401
     mcp_client,
     member,
     payload,
-    rpc,
     token,
 )
 from tutti.access import get_api_group_context, load_group_context
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
-from tutti.mcp_server.committee_tools import clip, compact_hit, seat_candidates
+from tutti.mcp_server.committee_tools import clip, compact_hit, find_item, seat_candidates
 from tutti.mcp_server.people import People, match_members
 from tutti.models import CommitteeMeeting, Group, Membership, Role
 from tutti.modules.ausschuss.access import CONFIDENTIAL, own_confidential_visible
@@ -54,6 +55,16 @@ from tutti.modules.ausschuss.tasks import AssigneeValues, TaskValues, create_tas
 
 BASE = "/api/v1/g/beispielstadt/committee"
 SECRET_WORDS = ("Personalfrage", "Gehaltserhöhung", "Vertrag prüfen", "Gehalt abstimmen")
+
+
+def test_an_agenda_item_is_found_by_number_and_not_by_another_digit() -> None:
+    """A superscript two is no reference to item 2, and no error either (#1189)."""
+    items = [
+        {"id": str(uuid.uuid4()), "number": number, "title": title}
+        for number, title in ((1, "Begrüßung"), (2, "Notenpulte"))
+    ]
+    assert find_item(items, "#2") == items[1]
+    assert find_item(items, "²") is None
 
 
 class Minutes:
@@ -214,13 +225,17 @@ def api(client: TestClient, idp: FakeIdp, method: str, path: str, **arguments: A
 def entries(result: dict[str, Any]) -> list[Any]:
     """Reads the entries of a ``call_api`` result for a route that lists.
 
-    The server sends a list as one block per entry, none for an empty list.
+    The server sends a list as one block per entry, none for an empty list, and a page as one
+    block with its ``items``.
 
     :param result: ``result`` of a tool call.
     :return: The parsed entries.
     """
     assert not result["isError"], result
-    return [json.loads(block["text"]) for block in result["content"]]
+    blocks = [json.loads(block["text"]) for block in result["content"]]
+    if len(blocks) == 1 and "per_page" in blocks[0]:
+        return blocks[0]["items"]
+    return blocks
 
 
 def assert_nothing_secret(value: Any) -> None:
@@ -241,7 +256,7 @@ def test_committee_tools_are_listed(
 ) -> None:
     """The reading tools of the committee are offered, all marked as read only."""
     with mcp_client(app, settings, db_session, idp) as test_client:
-        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        tools = all_tools(test_client, db_session, idp)
     by_name = {tool["name"]: tool for tool in tools}
     for name in (
         "list_meetings",
@@ -367,7 +382,7 @@ def test_search_minutes_finds_the_open_item_and_never_the_confidential_one(
     assert {"item", "decision"} <= kinds
     assert any("**" in hit.get("excerpt", "") for hit in found["hits"])
     assert all("meeting_id" in hit for hit in found["hits"])
-    assert secret == {"total": 0, "offset": 0, "count": 0, "hits": []}
+    assert secret == {"total": 0, "page": 1, "count": 0, "hits": []}
     assert secret_title["total"] == 0
 
 
@@ -632,7 +647,7 @@ def test_normal_api_still_shows_the_confidential_item_and_ignores_headers(
             assert meeting.status_code == 200, meeting.text
             titles = [i["title"] for s in meeting.json()["sections"] for i in s["items"]]
             assert titles == ["Neue Notenpulte", "Personalfrage"]
-            assert len(tasks.json()) == 3
+            assert len(tasks.json()["items"]) == 3
             assert search.json()["total"] >= 1
 
 

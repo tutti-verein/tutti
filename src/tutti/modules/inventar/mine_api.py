@@ -18,9 +18,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from tutti.access import refuse_assistant
+from tutti.api.answers import UNCHANGED
+from tutti.api.errors import refusal
+from tutti.api.models import RequestModel, ResponseModel
+from tutti.attachment_files import AttachmentFileError, read_upload
 from tutti.conditions import Condition
 from tutti.db import DbSession
 from tutti.i18n import _
@@ -29,8 +33,6 @@ from tutti.loans.service import TermsChangedError, own_loan_kinds
 from tutti.loans.statement_routes import statement_response
 from tutti.models import MaintenanceStatus, ReportKind
 from tutti.modules.inventar.access import ApiInventoryOwnAccess
-from tutti.modules.inventar.attachment_files import AttachmentFileError
-from tutti.modules.inventar.attachments import read_upload
 from tutti.modules.inventar.damage import (
     MAX_REPORT_LENGTH,
     MyReport,
@@ -42,30 +44,26 @@ from tutti.modules.inventar.service import InventoryError
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
-
-# Code in the detail of a 409 when the terms changed after they were read
-TERMS_CHANGED_CODE = "terms_changed"
-# Code in the detail of a 409 over the limits of reports per item (#425)
-TOO_MANY_REPORTS_CODE = "too_many_reports"
+from tutti.responses import json_with_etag
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
 
-class MyItemDetailOut(BaseModel):
+class MyItemDetailOut(ResponseModel):
     """One filled extra field of the item's area."""
 
     label: str = Field(description="German name of the field, e.g. `Größe`")
     value: str
 
 
-class MyItemTermsOut(BaseModel):
+class MyItemTermsOut(ResponseModel):
     """Loan terms of the item's area as they apply now (#419)."""
 
     label: str = Field(description="German name of the scope, e.g. `Instrumente`")
     text: str = Field(description="Plain text; a line starting with `# ` is a heading")
 
 
-class MyReportOut(BaseModel):
+class MyReportOut(ResponseModel):
     """Damage or loss the member reported about the item (#425), as the member may see it."""
 
     id: uuid.UUID = Field(description="Id of the maintenance record the report became")
@@ -78,7 +76,7 @@ class MyReportOut(BaseModel):
     done_on: date | None = Field(description="Day it was dealt with, empty before")
 
 
-class MyItemOut(BaseModel):
+class MyItemOut(ResponseModel):
     """An item issued to the member, with the fields a member may see."""
 
     item_id: uuid.UUID
@@ -124,7 +122,7 @@ class MyItemOut(BaseModel):
     )
 
 
-class ConfirmLineInput(BaseModel):
+class ConfirmLineInput(RequestModel):
     """One item to confirm, with the terms the member was shown."""
 
     item_id: uuid.UUID
@@ -136,7 +134,7 @@ class ConfirmLineInput(BaseModel):
     )
 
 
-class ConfirmInput(BaseModel):
+class ConfirmInput(RequestModel):
     """Items whose receipt and loan terms the member confirms."""
 
     items: list[ConfirmLineInput] = Field(min_length=1, max_length=MAX_CONFIRM)
@@ -211,15 +209,16 @@ def get_my_entry(item_id: uuid.UUID, ctx: ApiInventoryOwnAccess, db: DbSession) 
 MyEntryByPath = Annotated[MyItem, Depends(get_my_entry)]
 
 
-@router.get("/mine")
-def get_my_equipment(ctx: ApiInventoryOwnAccess, db: DbSession) -> list[MyItemOut]:
+@router.get("/mine", response_model=list[MyItemOut], responses=UNCHANGED)
+def get_my_equipment(request: Request, ctx: ApiInventoryOwnAccess, db: DbSession) -> Response:
     """Lists the items the group issued to the member and has not taken back.
 
+    :param request: Current request, with ``If-None-Match`` when the app has an answer.
     :param ctx: Group context with ``inventar.eigene``.
     :param db: Database session of the request.
     :return: The items, the next return first; empty for an app admin without membership.
     """
-    return [my_item_out(entry) for entry in my_items(db, ctx)]
+    return json_with_etag(request, [my_item_out(entry) for entry in my_items(db, ctx)])
 
 
 @router.get(
@@ -275,9 +274,7 @@ def confirm_my_equipment(
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
     except TermsChangedError as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, {"code": TERMS_CHANGED_CODE, "message": str(error)}
-        ) from None
+        raise refusal(status.HTTP_409_CONFLICT, error) from None
     db.commit()
     return [my_item_out(entry) for entry in confirmed]
 
@@ -331,12 +328,14 @@ def report_my_item(
         raise api_error(error) from error
     except ReportLimitError as error:
         db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, {"code": TOO_MANY_REPORTS_CODE, "message": str(error)}
-        ) from None
-    except (InventoryError, AttachmentFileError) as error:
+        raise refusal(status.HTTP_409_CONFLICT, error) from None
+    except AttachmentFileError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+        error.field = "photo"
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from None
+    except InventoryError as error:
+        db.rollback()
+        raise refusal(status.HTTP_422_UNPROCESSABLE_CONTENT, error) from None
     except LookupError:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None

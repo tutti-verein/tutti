@@ -17,6 +17,7 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.error_codes import coded
 from tutti.i18n import _
 from tutti.models import (
     CommitteeDecision,
@@ -35,6 +36,9 @@ from tutti.modules.ausschuss.loading import topic_in_group
 from tutti.modules.ausschuss.meetings import add_section
 from tutti.modules.ausschuss.topics import month_bounds
 from tutti.modules.ausschuss.visibility import topic_items, visible_topics
+
+# Most topics taken onto an agenda at once, so a pasted list cannot make hundreds of items
+MAX_TAKE = 50
 
 
 class SuggestionReason(StrEnum):
@@ -183,18 +187,23 @@ def take_into_meeting(
     :return: The new items in the order of ``topic_ids``, flushed.
     :raises MeetingLocked: when the minutes are closed.
     :raises CommitteeError: when the meeting is not ``planned`` or ``running``, an id is listed
-        twice or a topic is already scheduled or done.
+        twice, a topic is already scheduled or done or there are more than ``MAX_TAKE``.
     :raises LookupError: for an id that is no topic of the group or a confidential one for a
         reader without the right.
     """
     locked = writable_meeting(db, meeting.id)
     if locked.status not in (MeetingStatus.PLANNED, MeetingStatus.RUNNING):
-        raise CommitteeError(
-            _("Themen lassen sich nur in eine geplante oder laufende Sitzung aufnehmen."),
-            "meeting",
+        raise coded(
+            CommitteeError(
+                _("Themen lassen sich nur in eine geplante oder laufende Sitzung aufnehmen."),
+                "meeting",
+            ),
+            "conflict",
         )
     if not topic_ids:
         raise CommitteeError(_("Es ist kein Thema genannt."), "topic_ids")
+    if len(topic_ids) > MAX_TAKE:
+        raise CommitteeError(_("Es sind zu viele Themen ausgewählt."), "topic_ids")
     if len(set(topic_ids)) != len(topic_ids):
         raise CommitteeError(_("Ein Thema ist mehrfach genannt."), "topic_ids")
     topics = [
@@ -213,8 +222,11 @@ def take_into_meeting(
     if any(
         topic.status not in (TopicStatus.REQUESTED, TopicStatus.DEFERRED) for topic in locked_topics
     ):
-        raise CommitteeError(
-            _("Dieses Thema steht schon auf einer Tagesordnung oder ist erledigt."), "topic_ids"
+        raise coded(
+            CommitteeError(
+                _("Dieses Thema steht schon auf einer Tagesordnung oder ist erledigt."), "topic_ids"
+            ),
+            "already_done",
         )
     return [
         schedule_topic(db, group, topic, _section_for_topic(db, group, locked, topic))

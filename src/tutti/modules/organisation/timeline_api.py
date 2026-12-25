@@ -11,12 +11,13 @@ permission of the module (checked by the registry); a project of another group a
 """
 
 import uuid
-from datetime import date, time
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from tutti.api.models import ClockTime, ResponseModel
 from tutti.db import DbSession
 from tutti.modules.organisation.api import ProgressOut, ProjectByPath
 from tutti.modules.organisation.milestone_api import DependencyIn
@@ -32,7 +33,7 @@ from tutti.modules.organisation.timeline import (
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
 
-class TimelineRowOut(BaseModel):
+class TimelineRowOut(ResponseModel):
     """One row of the schedule: a work package, task or milestone with its computed period."""
 
     kind: Literal["package", "task", "milestone"] = Field(
@@ -57,8 +58,10 @@ class TimelineRowOut(BaseModel):
             "day set, else the latest day of its tasks and milestones; `null` without any"
         )
     )
-    start_time: str | None = Field(description="Time of day of the first day of a task, `HH:MM`")
-    end_time: str | None = Field(
+    start_time: ClockTime | None = Field(
+        description="Time of day of the first day of a task, `HH:MM`"
+    )
+    end_time: ClockTime | None = Field(
         description="Time of day of the due day of a task or of a milestone, `HH:MM`"
     )
     state: RowState = Field(
@@ -78,7 +81,7 @@ class TimelineRowOut(BaseModel):
     )
 
 
-class TimelineLinkOut(BaseModel):
+class TimelineLinkOut(ResponseModel):
     """A dependency between two rows, drawn as an arrow."""
 
     predecessor: DependencyIn = Field(description="What is waited for")
@@ -88,18 +91,18 @@ class TimelineLinkOut(BaseModel):
     )
 
 
-class TimelineOut(BaseModel):
+class TimelineOut(ResponseModel):
     """The schedule of a project for a Gantt chart."""
 
     project_id: uuid.UUID
     today: date = Field(description="Today in the time zone of the instance")
-    first_day: date | None = Field(
+    starts_on: date | None = Field(
         description=(
             "First day the chart shows: the earliest day of rows, event and planning period; "
             "`null` when nothing has a day"
         )
     )
-    last_day: date | None = Field(
+    ends_on: date | None = Field(
         description="Last day the chart shows; up to today while the project is not over"
     )
     scale: TimelineScale | None = Field(
@@ -112,15 +115,6 @@ class TimelineOut(BaseModel):
     event_ends_on: date | None = Field(description="Last day of the event, `null` without")
     rows: list[TimelineRowOut]
     dependencies: list[TimelineLinkOut]
-
-
-def _clock(value: time | None) -> str | None:
-    """Writes a time of day.
-
-    :param value: The time or ``None``.
-    :return: ``HH:MM`` or ``None``.
-    """
-    return value.strftime("%H:%M") if value else None
 
 
 def _progress(progress: Progress | None) -> ProgressOut | None:
@@ -150,8 +144,8 @@ def row_out(row: TimelineRow) -> TimelineRowOut:
         package_id=row.package_id,
         starts_on=row.starts_on,
         ends_on=row.ends_on,
-        start_time=_clock(row.start_time),
-        end_time=_clock(row.end_time),
+        start_time=row.start_time,
+        end_time=row.end_time,
         state=row.state,
         assignee=row.assignee,
         progress=_progress(row.progress),
@@ -184,8 +178,8 @@ def get_timeline(project: ProjectByPath, db: DbSession) -> TimelineOut:
     return TimelineOut(
         project_id=project.id,
         today=timeline.day,
-        first_day=timeline.first,
-        last_day=timeline.last,
+        starts_on=timeline.first,
+        ends_on=timeline.last,
         scale=None if timeline.empty else timeline.scale,
         event_starts_on=timeline.event_starts_on,
         event_ends_on=timeline.event_ends_on,

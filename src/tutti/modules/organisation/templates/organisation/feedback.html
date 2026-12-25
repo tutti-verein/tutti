@@ -5,6 +5,7 @@
    (the first ticked one stays). The list shows its empty text through CSS (data-empty), so the first entry added by
    htmx replaces it without script. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Feedback") ~ " · " ~ project.name %}
 {% from "_back.html" import back_link %}
 {% block scripts %}
 <script src="{{ url_for('static', path='js/organisation-feedback.js') }}" defer></script>

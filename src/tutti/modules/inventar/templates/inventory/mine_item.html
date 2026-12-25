@@ -5,8 +5,11 @@
    (#421): while unconfirmed, the terms that apply now with the button; once confirmed, when, and
    the text as it read then (folded). Below, the member reports damage or loss (#425,
    report_my_item): their reports of the item with status, never costs or company, and the form
-   with kind, text and an optional photo; ``report_error`` is the message of a refused report. #}
+   with kind, text and an optional photo; ``report_error`` is the message of a refused report,
+   ``choose_again`` tells that a photo came with it. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, file_again, refusals %}
+{% set page_title = entry.item.name %}
 {% from "_back.html" import back_link %}
 {% from "_terms.html" import terms_text %}
 {% block content %}
@@ -110,30 +113,28 @@
     {% endfor %}
   </ul>
   {% endif %}
-  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/{{ item.id }}/report" enctype="multipart/form-data" class="nw-card">
+  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/{{ item.id }}/report" enctype="multipart/form-data" class="nw-card" data-nw-no-retry>
     {% include "_csrf.html" %}
-    {# A message without field stands above the form, the others at their field #}
-    {% set field_error = report_error if report_error and report_error_field in ("report_kind", "description", "photo") else None %}
-    {% if report_error and not field_error %}<div class="alert alert-danger" role="alert" id="report_error">{{ report_error }}</div>{% endif %}
+    {% set errors = {report_error_field or "form": report_error} if report_error else {} %}
+    {{ refusals(errors) }}
+    {{ file_again(choose_again) }}
     <fieldset class="mb-3">
       <legend class="form-label fs-6">{{ _("Was ist passiert?") }}</legend>
       {% for value, label in report_labels.items() %}
       <div class="form-check form-check-inline">
-        <input class="form-check-input" type="radio" name="report_kind" id="report_kind_{{ value.value }}" value="{{ value.value }}"{% if report_kind == value.value %} checked{% endif %}>
+        <input {{ field_attrs(errors, "report_kind", "form-check-input") }} type="radio" name="report_kind" id="report_kind_{{ value.value }}" value="{{ value.value }}"{% if report_kind == value.value %} checked{% endif %}>
         <label class="form-check-label" for="report_kind_{{ value.value }}">{{ label }}</label>
       </div>
       {% endfor %}
-      {% if field_error and report_error_field == "report_kind" %}<div class="invalid-feedback d-block" id="report_kind_error">{{ report_error }}</div>{% endif %}
+      {{ field_error(errors, "report_kind") }}
     </fieldset>
     <label class="form-label" for="report_description">{{ _("Beschreibung") }}</label>
-    {% set description_error = field_error and report_error_field == "description" %}
-    <textarea class="form-control{% if description_error %} is-invalid{% endif %}" id="report_description" name="description" rows="3" maxlength="{{ max_report_length }}" required placeholder="{{ _("z. B. Delle im Schallbecher nach der Probe am Freitag") }}" aria-describedby="report_description_help{% if description_error %} report_description_error{% elif report_error and not field_error %} report_error{% endif %}"{% if description_error %} aria-invalid="true"{% endif %}>{{ description }}</textarea>
-    {% if description_error %}<div class="invalid-feedback" id="report_description_error">{{ report_error }}</div>{% endif %}
+    <textarea {{ field_attrs(errors, "description", help="report_description_help") }} id="report_description" name="description" rows="3" maxlength="{{ max_report_length }}" required placeholder="{{ _("z. B. Delle im Schallbecher nach der Probe am Freitag") }}">{{ description }}</textarea>
+    {{ field_error(errors, "description") }}
     <div class="form-text" id="report_description_help">{{ _("Höchstens %(max)s Zeichen. Wer das Inventar betreut, sieht deine Meldung.", max=max_report_length) }}</div>
     <label class="form-label mt-3" for="report_photo">{{ _("Foto (optional)") }}</label>
-    {% set photo_error = field_error and report_error_field == "photo" %}
-    <input class="form-control{% if photo_error %} is-invalid{% endif %}" type="file" id="report_photo" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="report_photo_help{% if photo_error %} report_photo_error{% endif %}"{% if photo_error %} aria-invalid="true"{% endif %}>
-    {% if photo_error %}<div class="invalid-feedback" id="report_photo_error">{{ report_error }}</div>{% endif %}
+    <input {{ field_attrs(errors, "photo", help="report_photo_help") }} type="file" id="report_photo" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+    {{ field_error(errors, "photo") }}
     <div class="form-text" id="report_photo_help">{{ _("JPEG, PNG, WebP oder HEIC. Ortsangaben und andere Metadaten werden entfernt.") }}</div>
     <div class="nw-actions mt-3">
       <button class="btn btn-primary"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Melden") }}</button>

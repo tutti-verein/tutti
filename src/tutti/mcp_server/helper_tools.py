@@ -32,8 +32,15 @@ from tutti.mcp_server.edit_common import (
     patch_entry,
     planned,
 )
-from tutti.mcp_server.inventory_common import DELETE, done, dump, listed, refuse
+from tutti.mcp_server.inventory_common import (
+    DELETE,
+    done,
+    dump,
+    listed,
+    refuse,
+)
 from tutti.mcp_server.organisation_tools import BASE, READ, WRITE, CallApi, DryRunArg, GroupArg
+from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.shift_tools import HELPERS_RIGHT
 from tutti.modules.organisation.helper_api import (
     HelperPatch,
@@ -43,6 +50,7 @@ from tutti.modules.organisation.helper_api import (
     RegisterInput,
     RegisterLinkInput,
 )
+from tutti.modules.organisation.register_link import REGISTER_READ
 
 HelperIdArg = Annotated[
     uuid.UUID, Field(description="UUID of the person in the card index (see create_helpers)")
@@ -135,7 +143,8 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
     ) -> Any:
         """List the projects a person was asked for, newest first, each with the answer, the
         shifts promised and the shifts planned (needs organisation.helfer)."""
-        rows = await call(ctx, group, "GET", f"{BASE}/helpers/{helper_id}/requests")
+        path = f"{BASE}/helpers/{helper_id}/requests"
+        rows = await read_all(lambda page: call(ctx, group, "GET", path, page))
         return listed("projects", rows)
 
     @server.tool(annotations=WRITE)
@@ -155,7 +164,10 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
             known = {
                 row["membership_id"]
                 for archived in (False, True)
-                for row in await call(ctx, group, "GET", f"{BASE}/helpers", {"archived": archived})
+                for row in await read_all(
+                    lambda page: call(ctx, group, "GET", f"{BASE}/helpers", page),
+                    {"archived": archived},
+                )
                 if row["membership_id"]
             }
             wanted = [str(each) for each in data.membership_ids]
@@ -191,8 +203,10 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
     async def list_helper_register_candidates(ctx: Context, group: GroupArg = None) -> Any:
         """List the people of the member register (module Mitgliederverwaltung) that are not in
         the helper card index yet, and helpers without a link whose name matches exactly one
-        register person (needs organisation.helfer). Needs the module switched on."""
+        register person (needs organisation.helfer and mitglieder.lesen). People who left or died
+        are not offered. Needs the module switched on."""
         await require(ctx, group, HELPERS_RIGHT)
+        await require(ctx, group, REGISTER_READ)
         return await call(ctx, group, "GET", f"{BASE}/helpers/register-candidates")
 
     @server.tool(annotations=WRITE)
@@ -204,10 +218,11 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
     ) -> dict[str, Any]:
         """Take people of the member register into the helper card index, linked so name, phone
         and e-mail come from the register (phone and e-mail only when the person shares them with
-        the club; needs organisation.helfer). People already in it are skipped.
+        the club; needs organisation.helfer and mitglieder.lesen). People already in it are skipped.
         register_person_ids come from list_helper_register_candidates;
         circle is a circle of the list in the settings."""
         await require(ctx, group, HELPERS_RIGHT)
+        await require(ctx, group, REGISTER_READ)
         body = dump(data)
         if dry_run:
             offered = {
@@ -240,12 +255,14 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Link a person of the helper card index to a person of the member register, or remove
-        the link with register_person_id null (needs organisation.helfer). Linked people show
-        name, phone and e-mail from the register."""
+        the link with register_person_id null (needs organisation.helfer, for a new link also
+        mitglieder.lesen). Linked people show name, phone and e-mail from the register."""
         await require(ctx, group, HELPERS_RIGHT)
         body = dump(data)
+        current = await helper_of(ctx, group, helper_id)
+        if body["register_person_id"] not in (None, current["register_person_id"]):
+            await require(ctx, group, REGISTER_READ)
         if dry_run:
-            current = await helper_of(ctx, group, helper_id)
             return planned(
                 helper=named_helper(current),
                 register_person_id=body["register_person_id"],
@@ -263,8 +280,8 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Change the circles of the helper card index and the years without a request until a
-        person is suggested for deletion (needs organisation.helfer). circles replaces the whole
+        """Change the circles of the helper card index and the years without a request or duty until
+        a person is suggested for deletion (needs organisation.helfer). circles replaces the whole
         list; people keep a circle that leaves it."""
         await require(ctx, group, HELPERS_RIGHT)
         body = changed_body(data)
@@ -315,7 +332,8 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
         (default) it only names the person and the projects it was asked for."""
 
         async def projects(current: dict[str, Any]) -> str | None:
-            rows = await call(ctx, group, "GET", f"{BASE}/helpers/{helper_id}/requests")
+            path = f"{BASE}/helpers/{helper_id}/requests"
+            rows = await read_all(lambda page: call(ctx, group, "GET", path, page))
             names = ", ".join(row["project_name"] for row in rows)
             return f"Angefragt für {len(rows)} Projekte: {names}." if rows else None
 
@@ -397,7 +415,7 @@ def register_helper_tools(server: MCPServer, call: CallApi, require: Require) ->
         event: Annotated[str | None, Field(max_length=32, description="Only this event")] = None,
         page: Annotated[int, Field(ge=1, le=10000)] = 1,
     ) -> Any:
-        """Read the history of a request, newest first, 25 events per page (needs
+        """Read the history of a request, newest first, 50 events per page (needs
         organisation.helfer)."""
         params = {"event": event, "page": page}
         return await call(ctx, group, "GET", f"{BASE}/helper-requests/{request_id}/events", params)

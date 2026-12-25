@@ -26,6 +26,8 @@ from tutti.modules.mitglieder.access import account_scope, can_read_register, re
 PAGE = "/g/beispiel/register"
 API = "/api/v1/g/beispiel/register"
 NAV_LINK = 'href="/g/beispiel/register"'
+# Every standard role may hand in own expenses (#691)
+OWN_EXPENSES = {"buchhaltung.auslagen"}
 MODULE_PERMISSIONS = {
     "mitglieder.lesen",
     "mitglieder.bearbeiten",
@@ -113,7 +115,7 @@ def test_api_info_for_a_reader_and_403_for_a_plain_member(
 
     response = client.get(API, headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"module": "mitglieder", "enabled": True, "scope": "account"}
+    assert response.json() == {"module": "mitglieder", "scope": "account"}
 
 
 def test_plain_member_sees_neither_menu_nor_tile_and_gets_403(
@@ -147,7 +149,7 @@ def test_standard_roles_hold_the_permissions_after_sync(db_session: Session, gro
 
     keeper = standard_role(db_session, group.id, KEEPER_KEY)
     assert keeper.name == "Mitgliederwart"
-    assert keeper.permission_keys == MODULE_PERMISSIONS - {"mitglieder.beitraege"}
+    assert keeper.permission_keys == MODULE_PERMISSIONS - {"mitglieder.beitraege"} | OWN_EXPENSES
     assert standard_role(db_session, group.id, "board").permission_keys >= MODULE_PERMISSIONS
     committee = standard_role(db_session, group.id, COMMITTEE_KEY).permission_keys
     assert committee & MODULE_PERMISSIONS == {"mitglieder.lesen", "mitglieder.selbst"}
@@ -175,7 +177,7 @@ def test_keeper_role_is_created_in_an_existing_group_at_the_next_start(
     db_session.expire_all()
 
     assert standard_role(db_session, group.id, KEEPER_KEY).permission_keys == (
-        MODULE_PERMISSIONS - {"mitglieder.beitraege"}
+        MODULE_PERMISSIONS - {"mitglieder.beitraege"} | OWN_EXPENSES
     )
 
 

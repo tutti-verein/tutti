@@ -424,7 +424,7 @@ def test_photo_of_an_entry_is_hidden_from_other_readers_everywhere(
     file = client.get(f"{BASE}/documents/{photo['id']}/file", headers=auth)
     preview = client.get(f"{BASE}/documents/{photo['id']}/preview", headers=auth)
     via_entry = client.get(f"{BASE}/feedback/{entry['id']}/photos/{photo['id']}/file", headers=auth)
-    full = client.get(f"{BASE}/changes", headers=auth).json()
+    full = client.get(f"{BASE}/sync", headers=auth).json()
     patch = client.patch(f"{BASE}/documents/{photo['id']}", headers=auth, json={"title": "x"})
 
     assert [each["id"] for each in listed] == [plain["id"]]
@@ -448,7 +448,7 @@ def test_evaluators_and_the_lead_see_every_photo_of_their_project(
     for auth in (planner, headers(idp, lead)):
         listed = client.get(f"{BASE}/projects/{project.id}/documents", headers=auth).json()
         file = client.get(f"{BASE}/documents/{photo['id']}/file", headers=auth)
-        synced = client.get(f"{BASE}/changes", headers=auth).json()["documents"]
+        synced = client.get(f"{BASE}/sync", headers=auth).json()["documents"]
         assert [each["id"] for each in listed] == [photo["id"]]
         assert file.status_code == 200
         assert [each["id"] for each in synced] == [photo["id"]]
@@ -469,13 +469,13 @@ def test_author_without_read_permission_gets_the_photo_through_the_entry(
     entry, photo = photo_of_entry(client, auth, project, "Wechselgeld fehlte")
 
     read = client.get(f"{BASE}/feedback/{entry['id']}", headers=auth).json()
-    file = client.get(read["photos"][0]["file_url"], headers=auth)
-    preview = client.get(read["photos"][0]["preview_url"], headers=auth)
+    file = client.get(read["photos"][0]["file_path"], headers=auth)
+    preview = client.get(read["photos"][0]["preview_path"], headers=auth)
     as_document = client.get(f"{BASE}/documents/{photo['id']}/file", headers=auth)
     foreign = client.get(f"{BASE}/feedback/{entry['id']}/photos/{uuid4()}/file", headers=auth)
 
     assert (
-        read["photos"][0]["file_url"] == f"{BASE}/feedback/{entry['id']}/photos/{photo['id']}/file"
+        read["photos"][0]["file_path"] == f"{BASE}/feedback/{entry['id']}/photos/{photo['id']}/file"
     )
     assert (file.status_code, preview.status_code) == (200, 200)
     assert as_document.status_code == 403
@@ -660,7 +660,7 @@ def test_apply_refuses_entry_not_marked_adopt(client, db_session, group, planner
     )
 
     assert response.status_code == 422
-    assert "Übernehmen" in response.json()["detail"]
+    assert "Übernehmen" in response.json()["detail"]["message"]
 
 
 @pytest.fixture
@@ -751,7 +751,7 @@ def test_apply_refuses_unknown_key_and_row_ids(client, db_session, group, planne
         (by_row, "package_id"),
     ):
         assert response.status_code == 422
-        assert field in response.json()["detail"]
+        assert field in response.json()["detail"]["message"]
     db_session.expire_all()
     assert [each.title for each in read_template(db_session, template).tasks] == ["Bühne aufbauen"]
 

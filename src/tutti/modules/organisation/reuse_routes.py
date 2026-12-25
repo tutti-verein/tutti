@@ -29,6 +29,7 @@ from tutti.groups.routes import redirect_to
 from tutti.i18n import _, ngettext
 from tutti.models import PlanningProject, PlanningTemplate, ProjectKind
 from tutti.modules.organisation.access import (
+    CASH,
     HELPERS,
     WRITE,
     OrganisationTemplatesAccess,
@@ -51,21 +52,22 @@ from tutti.modules.organisation.plan_templates import (
     project_from_template,
     save_as_template,
     shift_project,
+    shift_project_to,
     suggest_lead,
     suggest_people,
     template_in_group,
     templates,
 )
-from tutti.modules.organisation.routes import ProjectByPath, get_project, project_path
+from tutti.modules.organisation.routes import ProjectByPath, _day, get_project, project_path
 from tutti.modules.organisation.service import (
     PROJECT_KIND_LABELS,
     Person,
     PlanningError,
+    add_days,
     member_choices,
 )
 from tutti.modules.organisation.template_routes import (
     TemplateByPath,
-    _day,
     _errors,
     _int,
     template_path,
@@ -151,6 +153,12 @@ def _render_use(
         anchor = _day(form.anchor, "anchor")
     except PlanningError as error:
         errors = {**(errors or {}), "anchor": str(error)}
+    preview = None
+    if anchor is not None:
+        try:
+            preview = plan_preview(plan, anchor)
+        except PlanningError as error:
+            errors = {**(errors or {}), **_errors(error)}
     roles = plan.roles()
     if filled:
         sent = {
@@ -172,7 +180,7 @@ def _render_use(
             "plan": plan,
             "values": form,
             "errors": errors or {},
-            "preview": plan_preview(plan, anchor) if anchor else None,
+            "preview": preview,
             "previous": previous,
             "people": people,
             "lead": lead,
@@ -382,6 +390,7 @@ def save_project_as_template(
             target,
             # Functions land in the project only for those who may change it
             write_back=ctx.can(WRITE),
+            keep_drinks=not ctx.can(CASH),
         )
     except PlanningError as error:
         db.rollback()
@@ -484,7 +493,10 @@ def copy_project_form(
     :return: The page.
     """
     old = anchor_of(project)
-    new = date.fromordinal(old.toordinal() + 364) if old else None
+    try:
+        new = add_days(old, 364) if old else None
+    except PlanningError:
+        new = None  # The project lies in the last year there is, somebody mistyped it
     form = CopyForm(
         name=_next_name(project.name, old, new),
         anchor=new.isoformat() if new else "",
@@ -605,21 +617,21 @@ def shift_project_route(
     :return: Redirect to the project, or the form with the error at its field.
     """
     try:
-        anchor = anchor_of(project)
         new = _day(form.anchor, "anchor")
-        if anchor is not None and new is None:
-            raise PlanningError(_("Bitte den neuen Tag angeben."), "anchor")
-        if anchor is not None and new is not None:
-            days = (new - anchor).days
-        else:
+        if anchor_of(project) is None:
             days = _int(form.days, "days") or 0
-        shift_project(db, project, days)
+            shift_project(db, project, days)
+        elif new is None:
+            raise PlanningError(_("Bitte den neuen Tag angeben."), "anchor")
+        else:
+            days = shift_project_to(db, project, new)
     except PlanningError as error:
         db.rollback()
         project = project_in_group_or_404(db, ctx, project.id)
         errors = _errors(error)
-        if "days" in errors and anchor_of(project) is not None:
-            errors = {"anchor": _("Der neue Tag ist derselbe wie bisher.")}
+        if "anchor" in errors and anchor_of(project) is None:
+            # The form of a project without any day has only the number of days
+            errors = {"days": errors["anchor"]}
         return _render_shift(request, ctx, project, form, errors)
     db.commit()
     flash(

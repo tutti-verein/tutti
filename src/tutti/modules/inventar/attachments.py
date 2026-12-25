@@ -21,12 +21,13 @@ Every write goes through these functions, the web pages (``attachment_routes.py`
 
 import uuid
 from collections.abc import Collection
-from typing import BinaryIO
 
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
+from tutti.attachment_files import AttachmentFileError, prepare_file
 from tutti.config import Settings
+from tutti.error_codes import coded
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import file_store
 from tutti.i18n import _, _l
@@ -40,8 +41,8 @@ from tutti.models import (
     User,
 )
 from tutti.modules.inventar.access import WRITE
-from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
 from tutti.modules.inventar.attachment_storage import file_key, preview_key
+from tutti.modules.inventar.events import lock_items
 from tutti.modules.inventar.sharing import VisibleItem, allowed_permissions
 from tutti.purchase import clean_filename
 from tutti.quotas.usage import ensure_room
@@ -49,7 +50,6 @@ from tutti.quotas.usage import ensure_room
 # Attachments per item; a type plate, a few views and the papers fit easily
 MAX_ATTACHMENTS = 50
 TITLE_LENGTH = 200
-CHUNK_BYTES = 1024 * 1024
 KIND_LABELS = {AttachmentKind.PHOTO: _l("Foto"), AttachmentKind.DOCUMENT: _l("Dokument")}
 
 
@@ -67,31 +67,6 @@ def may_see_documents(visible: VisibleItem, permissions: frozenset[str]) -> bool
     return WRITE in allowed_permissions(visible, permissions)
 
 
-def read_upload(upload: BinaryIO, settings: Settings) -> bytes:
-    """Reads an upload into memory up to ``MAX_UPLOAD_MB``.
-
-    Pictures are decoded in memory anyway; the limit keeps one upload from taking more.
-
-    :param upload: Readable binary stream.
-    :param settings: Settings with the limit.
-    :return: The bytes.
-    :raises AttachmentError: When the file is larger than the limit.
-    """
-    limit = settings.max_upload_mb * 1024 * 1024
-    chunks: list[bytes] = []
-    size = 0
-    while chunk := upload.read(CHUNK_BYTES):
-        size += len(chunk)
-        if size > limit:
-            raise AttachmentError(
-                _("Die Datei ist zu groß (höchstens {size} MB).").format(
-                    size=settings.max_upload_mb
-                )
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 def clean_title(title: str | None) -> str | None:
     """Trims a title, empty becomes ``None``.
 
@@ -102,7 +77,8 @@ def clean_title(title: str | None) -> str | None:
     title = (title or "").strip()
     if len(title) > TITLE_LENGTH:
         raise AttachmentError(
-            _("Der Titel darf höchstens {limit} Zeichen haben.").format(limit=TITLE_LENGTH)
+            _("Der Titel darf höchstens {limit} Zeichen haben.").format(limit=TITLE_LENGTH),
+            "title",
         )
     return title or None
 
@@ -208,18 +184,14 @@ def lock_item(db: Session, item_id: uuid.UUID) -> None:
     Parallel uploads then count one after the other, and two requests never move the cover or the
     receipt mark at the same time (the partial unique indexes would answer with an error).
 
-    The row of the item's group is locked first. The flush raises ``groups.change_seq`` anyway
-    (``tutti.change_seq``), and moving items or changing sets lock group before item too, so all
-    of them take the locks in the same order and cannot deadlock.
+    The groups that see the item are locked first (``events.lock_items``), like everywhere in the
+    inventory, so all changes take the locks in the same order and cannot deadlock.
 
     :param db: Database session, the locks hold until the commit.
     :param item_id: The item.
     :raises LookupError: When the item was deleted in the meantime.
     """
-    group_id = db.scalar(select(InventoryItem.group_id).where(InventoryItem.id == item_id))
-    if group_id is None:
-        raise LookupError(item_id)
-    db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+    lock_items(db, [item_id])
     found = db.execute(
         select(InventoryItem.id).where(InventoryItem.id == item_id).with_for_update()
     ).first()
@@ -262,7 +234,7 @@ def add_attachment(
     :param settings: Settings naming the file store and the quota.
     :param item: The item.
     :param kind: Photo or document.
-    :param content: Uploaded bytes (``read_upload``).
+    :param content: Uploaded bytes (``attachment_files.read_upload``).
     :param filename: Name of the upload.
     :param title: Title shown instead of the file name.
     :param user: Who uploads it.
@@ -280,7 +252,9 @@ def add_attachment(
     """
     title = clean_title(title)
     if purchase_receipt and kind is not AttachmentKind.DOCUMENT:
-        raise AttachmentError(_("Nur ein Dokument kann die Rechnung des Kaufs sein."))
+        raise AttachmentError(
+            _("Nur ein Dokument kann die Rechnung des Kaufs sein."), "purchase_receipt"
+        )
     lock_item(db, item.id)
     count, last, has_cover = db.execute(
         select(
@@ -290,8 +264,11 @@ def add_attachment(
         ).where(InventoryAttachment.item_id == item.id)
     ).one()
     if count >= MAX_ATTACHMENTS:
-        raise AttachmentError(
-            _("Ein Gegenstand hat höchstens {limit} Anhänge.").format(limit=MAX_ATTACHMENTS)
+        raise coded(
+            AttachmentError(
+                _("Ein Gegenstand hat höchstens {limit} Anhänge.").format(limit=MAX_ATTACHMENTS)
+            ),
+            "limit_reached",
         )
     if check_quota:
         group = db.get(Group, item.group_id)
@@ -389,11 +366,13 @@ def set_cover(db: Session, attachment: InventoryAttachment) -> None:
     :raises LookupError: When the item or the photo was deleted in the meantime.
     """
     if attachment.kind is not AttachmentKind.PHOTO:
-        raise AttachmentError(_("Nur ein Foto kann das Titelbild sein."))
+        raise AttachmentError(_("Nur ein Foto kann das Titelbild sein."), "is_cover")
     lock_item(db, attachment.item_id)
     _reload(db, attachment)
     if _is_report_photo(db, attachment):
-        raise AttachmentError(_("Ein Foto aus einer Schadensmeldung wird nicht Titelbild."))
+        raise AttachmentError(
+            _("Ein Foto aus einer Schadensmeldung wird nicht Titelbild."), "is_cover"
+        )
     if attachment.is_cover:
         return
     _clear(db, attachment.item_id, InventoryAttachment.is_cover, "is_cover")
@@ -411,7 +390,9 @@ def set_purchase_receipt(db: Session, attachment: InventoryAttachment, value: bo
     :raises LookupError: When the item or the document was deleted in the meantime.
     """
     if value and attachment.kind is not AttachmentKind.DOCUMENT:
-        raise AttachmentError(_("Nur ein Dokument kann die Rechnung des Kaufs sein."))
+        raise AttachmentError(
+            _("Nur ein Dokument kann die Rechnung des Kaufs sein."), "purchase_receipt"
+        )
     lock_item(db, attachment.item_id)
     _reload(db, attachment)
     if attachment.purchase_receipt == value:

@@ -119,6 +119,8 @@
     this.conflict = null;
     // Set after an answer that a repetition cannot change (403, 404, 422): nothing is sent until the text changes
     this.stopped = false;
+    // Set once the server says that the minutes are closed: from then on nothing is kept or sent any more (#1038)
+    this.closed = false;
     this.attempt = "";
     // Set by "Speichern und weiter": after the save has gone through, the next item without a result opens (#946)
     this.goNext = false;
@@ -196,7 +198,7 @@
      * @returns {void}
      */
     changed: function (now) {
-      if (this.conflict) {
+      if (this.conflict || this.closed) {
         return;
       }
       const differs = normalise(this.area.value) !== this.serverResult || this.outcome() !== this.serverOutcome;
@@ -293,7 +295,7 @@
      * @returns {void}
      */
     send: function () {
-      if (this.busy || !this.dirty || this.conflict || this.stopped) {
+      if (this.busy || !this.dirty || this.conflict || this.stopped || this.closed) {
         return;
       }
       const self = this;
@@ -370,6 +372,7 @@
       if (status === 409 && data.locked) {
         // Keep the text visible and in the browser: the person copies it, then closes the hint
         this.keep();
+        this.closed = true;
         this.area.readOnly = true;
         this.dirty = false;
         this.show("locked");

@@ -1,0 +1,161 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of donations share (#700); import it ``with context``. #}
+{% from "_field_error.html" import field_attrs, field_error %}
+
+{# The three lists behind the menu entry "Spenden" #}
+{% macro tabs(current) %}
+<ul class="nav nav-tabs nw-tabs-scroll mb-3">
+  {% for key, text in (("donations", _("Spenden")), ("donation-receipts", _("Bestätigungen")), ("donors", _("Spender"))) %}
+  <li class="nav-item"><a class="nav-link{% if key == current %} active{% endif %}" href="{{ base }}/{{ key }}"{% if key == current %} aria-current="page"{% endif %}>{{ text }}</a></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# Why the club may not issue receipts at the moment #}
+{% macro setup_problems(problems) %}
+{% if problems %}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Der Verein kann noch keine Zuwendungsbestätigung ausstellen:") }}</p>
+  <ul class="mb-1">{% for text in problems %}<li>{{ text }}</li>{% endfor %}</ul>
+  <a class="alert-link" href="{{ base }}/setup/donations">{{ _("Spendenbescheinigung einrichten") }}</a>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# What a donation is called in a list #}
+{% macro gift_name(donation) %}{{ donation.description or donation.purpose or labels.DONATION_KINDS[donation.kind] }}{% endmacro %}
+
+{# Where a donation stands #}
+{% macro gift_state(row) %}<span class="nw-badge nw-badge-{{ labels.DONATION_BADGES[row.state.value] }}">{{ labels.DONATION_STATES[row.state.value] }}</span>{% endmacro %}
+
+{# A list of donations; ``with_donor`` names who gave it, ``missing`` tells whether an address is not complete #}
+{% macro gift_list(rows, with_donor=true, missing=none) %}
+<ul class="nw-list">
+  {% for row in rows %}
+  {% set donation = row.donation %}
+  <li>
+    <a href="{{ base }}/donations/{{ donation.id }}">
+      <span class="nw-grow">
+        <strong>{{ donation.donor.name if with_donor else gift_name(donation) }}</strong>
+        <small>{{ donation.donated_on|date_de }} · {{ labels.DONATION_KINDS[donation.kind] }}{% if with_donor and (donation.description or donation.purpose) %} · {{ gift_name(donation) }}{% endif %}</small>
+        <span class="nw-list-badges nw-list-badges-below">
+          {{ gift_state(row) }}
+          {% if row.receipt %}<span class="nw-badge nw-badge-muted">{{ row.receipt.label }}</span>
+          {% else %}
+          {% if missing and missing(donation.donor) %}<span class="nw-badge nw-badge-warn">{{ _("Anschrift fehlt") }}</span>{% endif %}
+          {% if row.simplified %}<span class="nw-badge nw-badge-muted">{{ _("Kontoauszug reicht") }}</span>{% endif %}
+          {% endif %}
+        </span>
+      </span>
+      <span class="nw-num nw-amount">{{ donation.amount|money_grouped }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# A list of receipts #}
+{% macro receipt_list(rows) %}
+<ul class="nw-list">
+  {% for receipt in rows %}
+  <li>
+    <a href="{{ base }}/donation-receipts/{{ receipt.id }}">
+      <span class="nw-grow">
+        <strong>{{ receipt.donor_name }}</strong>
+        <small>{{ receipt.label }} · {{ labels.RECEIPT_KINDS[receipt.kind] }} · {{ receipt.issued_on|date_de }}</small>
+        <span class="nw-list-badges nw-list-badges-below">
+          {% if receipt.cancelled_at %}<span class="nw-badge nw-badge-danger">{{ _("storniert") }}</span>
+          {% elif receipt.mail_state.value != "none" %}<span class="nw-badge nw-badge-{{ {'queued': 'accent', 'sent': 'ok', 'failed': 'danger'}[receipt.mail_state.value] }}">{{ labels.RECEIPT_MAILS[receipt.mail_state] }}</span>
+          {% elif not receipt.machine_made %}<span class="nw-badge nw-badge-muted">{{ _("von Hand unterschreiben") }}</span>{% endif %}
+        </span>
+      </span>
+      <span class="nw-num nw-amount">{{ receipt.amount|money_grouped }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{# Search and year of a list; the fields of the caller come in between. ``years`` empty: no select #}
+{% macro filters(path, q, label, years=(), year=none) %}
+<form class="nw-filters mb-3" method="get" action="{{ path }}" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="list-q">{{ label }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="list-q" name="q" value="{{ q }}" maxlength="100" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    {% if years %}
+    <div class="col-6 col-md-auto">
+      <label class="form-label" for="list-year">{{ _("Jahr") }}</label>
+      <select class="form-select" id="list-year" name="year">
+        {% for each in years %}<option value="{{ each }}"{% if each == year %} selected{% endif %}>{{ each }}</option>{% endfor %}
+        {% if year and year not in years %}<option value="{{ year }}" selected>{{ year }}</option>{% endif %}
+        <option value="all"{% if year is none %} selected{% endif %}>{{ _("Alle Jahre") }}</option>
+      </select>
+    </div>
+    {% endif %}
+    {{ caller() if caller }}
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+    </div>
+  </div>
+</form>
+{% endmacro %}
+
+{# Fields of a donor. ``people`` of the register come first; who is linked there has no fields for name and address.
+   Expects ``form``, ``donor_limits``, ``people`` and ``errors`` from the page; ``person`` is the name of the
+   linked person when the user may not read the register. #}
+{% macro donor_fields(linked=none) %}
+{% set chosen = form.person_id %}
+<div class="row g-3">
+  {% if people or chosen %}
+  <div class="col-12">
+    <label class="form-label" for="donor-person">{{ _("Aus der Mitgliederkartei (optional)") }}</label>
+    <select {{ field_attrs(errors, "person_id", "form-select", help="donor-person-help") }} id="donor-person" name="person_id" data-donor-person>
+      <option value="">{{ _("Nicht aus der Kartei") }}</option>
+      {% if linked %}<option value="{{ linked.person_id }}"{% if linked.person_id|string == chosen %} selected{% endif %}>{{ linked.name }}</option>{% endif %}
+      {% for person in people %}<option value="{{ person.id }}"{% if person.id|string == chosen %} selected{% endif %}>{{ person.last_name }}, {{ person.first_name }}</option>{% endfor %}
+    </select>
+    {{ field_error(errors, "person_id") }}
+    <div class="form-text" id="donor-person-help">{{ _("Name und Anschrift kommen dann von dort und bleiben aktuell.") }}</div>
+  </div>
+  {% endif %}
+  <div class="col-12" data-donor-address>
+    <label class="form-label" for="donor-name">{{ _("Name oder Firma") }}</label>
+    <input {{ field_attrs(errors, "name") }} id="donor-name" name="name" maxlength="{{ donor_limits.name }}" autocomplete="off" value="{{ form.name }}">
+    {{ field_error(errors, "name") }}
+  </div>
+  <div class="col-12" data-donor-address>
+    <label class="form-label" for="donor-street">{{ _("Straße und Hausnummer") }}</label>
+    <input {{ field_attrs(errors, "street") }} id="donor-street" name="street" maxlength="{{ donor_limits.street }}" autocomplete="off" value="{{ form.street }}">
+    {{ field_error(errors, "street") }}
+  </div>
+  <div class="col-4" data-donor-address>
+    <label class="form-label" for="donor-code">{{ _("PLZ") }}</label>
+    <input {{ field_attrs(errors, "postal_code") }} id="donor-code" name="postal_code" maxlength="{{ donor_limits.postal_code }}" autocomplete="off" value="{{ form.postal_code }}">
+    {{ field_error(errors, "postal_code") }}
+  </div>
+  <div class="col-8" data-donor-address>
+    <label class="form-label" for="donor-city">{{ _("Ort") }}</label>
+    <input {{ field_attrs(errors, "city") }} id="donor-city" name="city" maxlength="{{ donor_limits.city }}" autocomplete="off" value="{{ form.city }}">
+    {{ field_error(errors, "city") }}
+  </div>
+  <div class="col-12 col-md-6" data-donor-address>
+    <label class="form-label" for="donor-country">{{ _("Land (nur im Ausland)") }}</label>
+    <input {{ field_attrs(errors, "country") }} id="donor-country" name="country" maxlength="{{ donor_limits.country }}" autocomplete="off" value="{{ form.country }}">
+    {{ field_error(errors, "country") }}
+  </div>
+  <div class="col-12 col-md-6">
+    <label class="form-label" for="donor-email">{{ _("E-Mail (optional)") }}</label>
+    <input {{ field_attrs(errors, "email") }} type="email" id="donor-email" name="email" maxlength="{{ donor_limits.email }}" autocomplete="off" value="{{ form.email }}">
+    {{ field_error(errors, "email") }}
+  </div>
+</div>
+{% endmacro %}

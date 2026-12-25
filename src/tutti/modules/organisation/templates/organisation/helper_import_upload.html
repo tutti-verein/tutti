@@ -2,6 +2,7 @@
 {# Import of the card index of helpers (#542), step 1: upload a CSV or Excel file. The file is never stored.
    Context: error, max_rows, fields, base, back. #}
 {% extends "group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {{ back_link(back, _("Helfer")) }}
@@ -11,13 +12,14 @@
     <p>{{ _("Übernimm eure bisherige Liste aus Excel oder CSV in die Kartei.") }}</p>
   </div>
 </div>
-{% if error %}
-<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
-{% endif %}
-<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card">
+{# Every refusal of this page is about the uploaded file #}
+{% set errors = {"file": error} %}
+{{ refusals(errors) }}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card" data-nw-no-retry>
   {% include "_csrf.html" %}
   <label class="form-label" for="file">{{ _("CSV- oder Excel-Datei (.xlsx)") }}</label>
-  <input class="form-control" type="file" id="file" name="file" accept=".csv,.xlsx,text/csv" required>
+  <input {{ field_attrs(errors, "file") }} type="file" id="file" name="file" accept=".csv,.xlsx,text/csv" required>
+  {{ field_error(errors, "file") }}
   <p class="form-text">{{ _("Die erste Zeile enthält die Spaltenüberschriften, höchstens %(max)s Zeilen, aus Excel das erste Blatt. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.", max=max_rows) }}</p>
   <p class="form-text">{{ _("Mögliche Felder:") }} {% for label in fields.values() %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}. {{ _("Wer schon mit gleichem Namen in der Kartei steht, wird nicht doppelt angelegt.") }}</p>
   <div class="nw-actions">

@@ -18,14 +18,17 @@ it, and is left out of the file when empty.
 
 import json
 from datetime import time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
+from tutti.api.models import CLOCK, RequestModel, Shown
 from tutti.i18n import _
 from tutti.models import ProjectKind, TaskPriority
 from tutti.modules.organisation.blueprint import (
     MAX_ENTRIES,
+    MAX_EVENT_DAYS,
+    MAX_OFFSET,
     Blueprint,
     ChecklistPlan,
     ItemPlan,
@@ -34,7 +37,12 @@ from tutti.modules.organisation.blueprint import (
     TaskPlan,
     check_blueprint,
 )
-from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
+from tutti.modules.organisation.service import (
+    MAX_DESCRIPTION,
+    MAX_NAME,
+    MAX_WAITS,
+    PlanningError,
+)
 
 FORMAT = "tutti.organisation.template"
 VERSION = 1
@@ -42,12 +50,17 @@ VERSION = 1
 MAX_FILE_BYTES = 2_000_000
 # Messages of Pydantic shown at most when a file does not fit the format
 MAX_SHOWN_ERRORS = 3
-TIME_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
-KEY_FIELD = Field(min_length=1, max_length=64, description="Key inside the document")
+TIME_PATTERN = f"^{CLOCK.pattern}$"
+KEY_LENGTH = 64
+# A key somewhere else in the document; one that names nothing is refused
+DocKey = Annotated[str, Shown(max_length=KEY_LENGTH)]
+KEY_FIELD = Field(min_length=1, max_length=KEY_LENGTH, description="Key inside the document")
 ROLE_FIELD = Field(
     None, max_length=MAX_NAME, description="Function of the responsible person, e.g. `Kassier`"
 )
 OFFSET_DOC = "Days from the anchor day, negative before it"
+# Days around the anchor day, checked by ``check_blueprint``
+Offset = Annotated[int, Shown(minimum=-MAX_OFFSET, maximum=MAX_OFFSET)]
 # Length of ``origin`` as the template tables store it (#620)
 ORIGIN_LENGTH = 300
 ORIGIN_FIELD = Field(
@@ -57,10 +70,8 @@ ORIGIN_FIELD = Field(
 )
 
 
-class _Strict(BaseModel):
+class _Strict(RequestModel):
     """Base of the document parts: unknown fields are refused, so typos do not vanish."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class PackageDoc(_Strict):
@@ -70,8 +81,8 @@ class PackageDoc(_Strict):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     role: str | None = ROLE_FIELD
-    starts_offset: int | None = Field(None, description=OFFSET_DOC)
-    ends_offset: int | None = Field(None, description=OFFSET_DOC)
+    starts_offset: Offset | None = Field(None, description=OFFSET_DOC)
+    ends_offset: Offset | None = Field(None, description=OFFSET_DOC)
 
 
 class TaskDoc(_Strict):
@@ -82,13 +93,13 @@ class TaskDoc(_Strict):
     package: str | None = Field(None, max_length=64, description="Key of its work package")
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     role: str | None = ROLE_FIELD
-    starts_offset: int | None = Field(None, description=OFFSET_DOC)
+    starts_offset: Offset | None = Field(None, description=OFFSET_DOC)
     start_time: str | None = Field(None, pattern=TIME_PATTERN, description="`HH:MM`")
-    due_offset: int | None = Field(None, description=OFFSET_DOC)
+    due_offset: Offset | None = Field(None, description=OFFSET_DOC)
     due_time: str | None = Field(None, pattern=TIME_PATTERN, description="`HH:MM`")
     priority: TaskPriority = TaskPriority.NORMAL
-    depends_on: list[str] = Field(
-        default_factory=list, max_length=100, description="Keys of tasks and milestones"
+    depends_on: list[DocKey] = Field(
+        default_factory=list, max_length=MAX_WAITS, description="Keys of tasks and milestones"
     )
     origin: str | None = ORIGIN_FIELD
 
@@ -98,11 +109,11 @@ class MilestoneDoc(_Strict):
 
     key: str = KEY_FIELD
     name: str = Field(min_length=1, max_length=MAX_NAME)
-    due_offset: int = Field(description=OFFSET_DOC)
+    due_offset: Offset = Field(description=OFFSET_DOC)
     due_time: str | None = Field(None, pattern=TIME_PATTERN, description="`HH:MM`")
     package: str | None = Field(None, max_length=64, description="Key of its work package")
-    depends_on: list[str] = Field(
-        default_factory=list, max_length=100, description="Keys of tasks and milestones"
+    depends_on: list[DocKey] = Field(
+        default_factory=list, max_length=MAX_WAITS, description="Keys of tasks and milestones"
     )
 
 
@@ -133,15 +144,15 @@ class TemplateDocument(_Strict):
     kind: ProjectKind = ProjectKind.EVENT
     description: str | None = Field(None, max_length=MAX_DESCRIPTION)
     location: str | None = Field(None, max_length=MAX_NAME)
-    event_days: int | None = Field(
+    event_days: Annotated[int, Shown(minimum=1, maximum=MAX_EVENT_DAYS)] | None = Field(
         1, description="Number of event days for `event`, `null` for `project`"
     )
-    starts_offset: int | None = Field(
+    starts_offset: Offset | None = Field(
         None,
         description="First day of the planning, " + OFFSET_DOC + "; for `project` empty or 0, "
         "the first day is its anchor day",
     )
-    ends_offset: int | None = Field(None, description="Last day of the planning, " + OFFSET_DOC)
+    ends_offset: Offset | None = Field(None, description="Last day of the planning, " + OFFSET_DOC)
     lead_role: str | None = Field(None, max_length=MAX_NAME, description="Function of the lead")
     packages: list[PackageDoc] = Field(default_factory=list, max_length=MAX_ENTRIES)
     tasks: list[TaskDoc] = Field(default_factory=list, max_length=MAX_ENTRIES)

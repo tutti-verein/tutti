@@ -1,0 +1,269 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A cash register of an event (#698, cash_routes._render_register) for those who see it: counts, expenses with their
+   receipts, result, split into the kinds of income and the confirmations of two members. While it is open whoever sees
+   it may count, pay and confirm; setting up, deleting and opening again need organisation.kasse (``cash.can_manage``).
+   The forms of an expense and of opening again are dialogs, counting has a page of its own (cash_count.html). #}
+{% extends "group_base.html" %}
+{% set page_title = register.name %}
+{% from "_back.html" import back_link %}
+{% from "_accounting_state.html" import accounting_fact with context %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block scripts %}{% if cash.is_open %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/cash-register.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set counted = cash.missing != "count" %}
+{% set several = register.lines|length > 1 %}
+{{ back_link(back, _("Kassen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ register.name }}</h1>
+    <p>{{ project.name }} <span class="nw-badge {{ 'nw-badge-accent' if cash.is_open else 'nw-badge-ok' }}">{{ status_labels[register.status] }}</span></p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/sheet.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {% if not cash.is_open %}{{ _("Kassenabrechnung") }}{% elif counted %}{{ _("Entwurf als PDF") }}{% else %}{{ _("Zählblatt drucken") }}{% endif %}</a>
+    {% if cash.can_manage and cash.is_open %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% endif %}
+  </div>
+</div>
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Verantwortlich") }}</dt><dd>{{ register.people|map(attribute="name")|join(", ") or "–" }}</dd></div>
+  {% if cash.area %}<div><dt>{{ _("Bereich") }}</dt><dd>{{ cash.area }}</dd></div>{% endif %}
+  {% if money_account and cash.can_manage %}<div><dt>{{ _("Geldkonto") }}</dt><dd>{{ money_account }}</dd></div>{% endif %}
+  {% if register.closed_at %}<div><dt>{{ _("Abgeschlossen am") }}</dt><dd>{{ register.closed_at|datetime_de }}</dd></div>{% endif %}
+  {{ accounting_fact(accounting) }}
+</dl>
+
+<section class="nw-section" id="zaehlungen" aria-labelledby="counts-heading">
+  <h2 id="counts-heading">{{ _("Zählungen") }}</h2>
+  {% if register.counts %}
+  <ul class="nw-list">
+    {% for count in register.counts %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ count_labels[count.kind] }}</strong>
+        <small class="d-block nw-muted">{{ count.counted_at|datetime_de }}{% if count.people %} · {{ count.people|map(attribute="name")|join(", ") }}{% endif %}{% if count.note %} · {{ count.note }}{% endif %}</small>
+      </span>
+      <span class="nw-cash-amount">{{ count.amount|money_grouped }}</span>
+      {% if cash.is_open %}
+      <span class="nw-setup-row-actions">
+        <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}/counts/{{ count.id }}/edit" aria-label="{{ _("%(kind)s ändern", kind=count_labels[count.kind]) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+        <form method="post" action="{{ base }}/counts/{{ count.id }}/delete" data-confirm="{{ _("Diese Zählung löschen? Bestätigungen verfallen dabei.") }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ register.version }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(kind)s löschen", kind=count_labels[count.kind]) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch nichts gezählt. Am besten zuerst das Wechselgeld eintragen.") }}</p>
+  {% endif %}
+  {% if cash.is_open %}
+  <div class="nw-actions mt-3">
+    {% if "float" in kinds_open %}<a class="btn btn-outline-secondary" href="{{ base }}/counts/new?kind=float"><i class="bi bi-coin" aria-hidden="true"></i> {{ _("Wechselgeld eintragen") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/counts/new?kind=skim"><i class="bi bi-box-arrow-up" aria-hidden="true"></i> {{ _("Geld abschöpfen") }}</a>
+    {% if "final" in kinds_open %}<a class="btn btn-primary" href="{{ base }}/counts/new?kind=final"><i class="bi bi-cash-stack" aria-hidden="true"></i> {{ _("Endstand zählen") }}</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="ausgaben" aria-labelledby="expenses-heading">
+  <div class="nw-section-head">
+    <h2 id="expenses-heading">{{ _("Ausgaben aus der Kasse") }}</h2>
+    {% if cash.is_open %}
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#expense-modal" data-action="{{ base }}/expenses" data-heading="{{ _("Ausgabe eintragen") }}" data-values="{{ {"version": register.version}|tojson|forceescape }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Ausgabe") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if register.expenses %}
+  <ul class="nw-list">
+    {% for expense in register.expenses %}
+    {% set receipt = files.get(expense.receipt_id) %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong>{{ expense.text }}</strong>
+        <small class="d-block nw-muted">{% if receipt %}<a href="{{ base }}/files/{{ receipt.id }}" target="_blank" rel="noopener"><i class="bi bi-paperclip" aria-hidden="true"></i> {{ _("Beleg ansehen") }}</a>{% else %}{{ _("ohne Beleg") }}{% endif %}</small>
+      </span>
+      <span class="nw-cash-amount">{{ expense.amount|money_grouped }}</span>
+      {% if cash.is_open %}
+      <span class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#expense-modal" data-action="{{ base }}/expenses/{{ expense.id }}" data-heading="{{ _("Ausgabe ändern") }}" data-parts="{{ 'receipt' if receipt else '' }}" data-values="{{ {"version": register.version, "text": expense.text, "amount": format_cost(expense.amount)}|tojson|forceescape }}" aria-label="{{ _("Ausgabe „%(text)s“ ändern", text=expense.text) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <form method="post" action="{{ base }}/expenses/{{ expense.id }}/delete" data-confirm="{{ _("Ausgabe „%(text)s“ mit ihrem Beleg löschen?", text=expense.text) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ register.version }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Ausgabe „%(text)s“ löschen", text=expense.text) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Was direkt aus der Kasse bezahlt wird, gehört hierher, am besten mit Foto vom Beleg.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="ergebnis" aria-labelledby="result-heading">
+  <h2 id="result-heading">{{ _("Ergebnis") }}</h2>
+  {% if counted %}
+  <dl class="nw-card nw-cash-result">
+    <div><dt>{{ _("Endstand und Abschöpfungen") }}</dt><dd>{{ cash.result.counted|money_grouped }}</dd></div>
+    <div><dt>{{ _("abzüglich Wechselgeld") }}</dt><dd>{{ cash.result.start|money_grouped }}</dd></div>
+    <div class="nw-cash-line"><dt>{{ _("Überschuss der Kasse") }}</dt><dd>{{ cash.result.earned|money_grouped }}</dd></div>
+    <div><dt>{{ _("zuzüglich Ausgaben") }}</dt><dd>{{ cash.result.expenses|money_grouped }}</dd></div>
+    <div class="nw-cash-line"><dt>{{ _("Einnahmen") }}</dt><dd>{{ cash.result.income|money_grouped }}</dd></div>
+    {% if several and not cash.is_open %}
+    {% for line in register.lines %}<div><dt>{{ line.text }}</dt><dd>{{ line.amount|money_grouped }}</dd></div>{% endfor %}
+    {% endif %}
+  </dl>
+  {% if register.split_basis and not cash.is_open %}<p class="nw-muted mt-2 mb-0">{{ _("Grundlage der Aufteilung: %(basis)s", basis=register.split_basis) }}</p>{% endif %}
+  {% else %}
+  <p class="nw-muted">{{ _("Das Ergebnis steht hier, sobald der Endstand gezählt ist.") }}</p>
+  {% endif %}
+</section>
+
+{% if cash.is_open and counted and several and cash.missing != "negative" %}
+<section class="nw-section" id="aufteilung" aria-labelledby="split-heading">
+  <h2 id="split-heading">{{ _("Einnahmen aufteilen") }}</h2>
+  <form class="nw-card" method="post" action="{{ base }}/split" data-cash-split="{{ (cash.result.income * 100)|int }}" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ register.version }}">
+    {{ refusals(errors) }}
+    <p class="nw-muted">{{ _("Verteile die Einnahmen von %(income)s auf die Zeilen, zum Beispiel nach Bons oder verkauften Stück.", income=cash.result.income|money_grouped) }}</p>
+    {% for line in register.lines %}
+    {% set field = "share_" ~ line.id %}
+    <div class="nw-cash-share">
+      <label for="share-{{ line.id }}">{{ line.text }}</label>
+      <input type="hidden" name="line" value="{{ line.id }}">
+      <input {{ field_attrs(errors, field) }} id="share-{{ line.id }}" name="share" value="{{ split_values[loop.index0] }}" inputmode="decimal" autocomplete="off" placeholder="0,00">
+      <button type="button" class="btn btn-outline-secondary" hidden data-cash-fill="share-{{ line.id }}" aria-label="{{ _("Rest zu „%(text)s“", text=line.text) }}">{{ _("Rest") }}</button>
+      {{ field_error(errors, field) }}
+    </div>
+    {% endfor %}
+    <p class="mb-3" hidden data-cash-rest-row>{{ _("Noch zu verteilen:") }} <output class="fw-semibold" data-cash-rest></output></p>
+    <label class="form-label" for="basis">{{ _("Grundlage der Aufteilung") }}</label>
+    <input {{ field_attrs(errors, "basis", help="basis-hint") }} id="basis" name="basis" value="{{ split_basis }}" maxlength="{{ max_note }}" placeholder="{{ _("z. B. Zählung der Bons") }}">
+    {{ field_error(errors, "basis") }}
+    <small class="form-text" id="basis-hint">{{ _("Steht auf der Kassenabrechnung, damit die Aufteilung nachvollziehbar bleibt.") }}</small>
+    <div class="nw-actions mt-3"><button class="btn {{ 'btn-primary' if cash.missing == 'split' else 'btn-outline-secondary' }}">{{ _("Aufteilung speichern") }}</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="nw-section" id="abschluss" aria-labelledby="confirm-heading">
+  <h2 id="confirm-heading">{{ _("Bestätigungen") }}</h2>
+  <div class="nw-card">
+    {% if register.confirmations %}
+    <ul class="list-unstyled{% if not cash.is_open %} mb-0{% endif %}">
+      {% for each in register.confirmations %}
+      <li><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ each.name }}, {{ each.confirmed_at|datetime_de }}{% if each.counted %} <span class="nw-muted">({{ _("an der Zählung beteiligt") }})</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if cash.is_open %}
+    <p>{{ _("Zwei Mitglieder bestätigen die Zahlen, davon mindestens eines, das an der Zählung nicht beteiligt war: Es hat weder gezählt noch eine Zählung eingetragen oder geändert. Danach ist die Kasse abgeschlossen.") }}{% if counted_only and register.confirmations|length >= confirmations %} {{ _("Es fehlt noch jemand, der an der Zählung nicht beteiligt war.") }}{% endif %}</p>
+    {% if missing %}
+    <p class="nw-muted mb-0">{{ missing }}</p>
+    {% elif cash.can_confirm %}
+    <form method="post" action="{{ base }}/confirm" data-confirm="{{ _("Einnahmen von %(income)s bestätigen?", income=cash.result.income|money_grouped) }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="version" value="{{ register.version }}">
+      <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Abrechnung bestätigen") }}</button></div>
+    </form>
+    {% elif cash.confirmed %}
+    <p class="nw-muted mb-0">{{ _("Du hast bestätigt. Jetzt fehlt noch die Bestätigung einer weiteren Person.") }}</p>
+    {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+{% if cash.can_manage %}
+<section class="nw-section" id="verwalten" aria-labelledby="manage-heading">
+  {% if cash.is_open %}
+  <h2 id="manage-heading">{{ _("Kasse löschen") }}</h2>
+  <form class="nw-card" method="post" action="{{ base }}/delete" data-confirm="{{ _("Kasse „%(name)s“ mit allen Zählungen und Belegen löschen?", name=register.name) }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ register.version }}">
+    <p class="nw-muted">{{ _("Löscht auch die Zählungen, Ausgaben und Belege. Der Verlauf bleibt erhalten.") }}</p>
+    <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kasse löschen") }}</button></div>
+  </form>
+  {% else %}
+  <h2 id="manage-heading">{{ _("Etwas korrigieren") }}</h2>
+  <div class="nw-card">
+    <p class="nw-muted">{{ _("Zum Korrigieren wird die Kasse wieder geöffnet. Die Bestätigungen verfallen, danach müssen wieder zwei Mitglieder bestätigen.") }}{% if accounting %} {{ _("Ist sie schon gebucht, sieht der Kassier, dass sich etwas geändert hat.") }}{% endif %}</p>
+    <div class="nw-actions"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#reopen-modal"><i class="bi bi-unlock" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button></div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if cash.is_open %}
+<div class="modal fade" id="expense-modal" tabindex="-1" aria-labelledby="expense-title" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/expenses" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="version" value="{{ register.version }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="expense-title">{{ _("Ausgabe eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="expense-text">{{ _("Wofür?") }}</label>
+          <input class="form-control" id="expense-text" name="text" maxlength="{{ max_text }}" required placeholder="{{ _("z. B. Servietten nachgekauft") }}">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="expense-amount">{{ _("Betrag in Euro") }}</label>
+          <input class="form-control" id="expense-amount" name="amount" inputmode="decimal" autocomplete="off" required placeholder="12,50">
+        </div>
+        <div>
+          <label class="form-label" for="expense-file">{{ _("Foto oder PDF vom Beleg") }}</label>
+          <input class="form-control" type="file" id="expense-file" name="file" accept="{{ accept }}" aria-describedby="expense-file-hint">
+          <small class="form-text" id="expense-file-hint">{{ _("Der Beleg hängt später an der Kassenabrechnung. Eine neue Datei ersetzt die bisherige.") }}</small>
+        </div>
+        <div class="form-check mt-3" data-part="receipt" hidden>
+          <input class="form-check-input" type="checkbox" id="expense-remove" name="remove_receipt" value="true" disabled>
+          <label class="form-check-label" for="expense-remove">{{ _("Beleg entfernen") }}</label>
+        </div>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% elif cash.can_manage %}
+<div class="modal fade" id="reopen-modal" tabindex="-1" aria-labelledby="reopen-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/reopen">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="reopen-title">{{ _("Kasse wieder öffnen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="reopen-reason">{{ _("Was ist zu korrigieren?") }}</label>
+        <input class="form-control" id="reopen-reason" name="reason" maxlength="{{ max_note }}" required aria-describedby="reopen-hint">
+        <small class="form-text" id="reopen-hint">{{ _("Steht im Verlauf der Kasse.") }}</small>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Wieder öffnen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if history_url %}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -259,3 +259,7 @@ msgstr "An imported meeting is neither planned nor held, it stays a draft."
 
 msgid "Eine Aufgabe aus einer übernommenen Sitzung ist erledigt oder entfällt."
 msgstr "A task of an imported meeting is done or dropped."
+
+# History of a meeting (#1265)
+msgid "Neue Reihenfolge"
+msgstr "New order"

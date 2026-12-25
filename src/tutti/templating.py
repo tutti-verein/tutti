@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Jinja environment shared by all routes, with gettext (#559), labels and date filters.
 
-Templates of the core live in ``templates/``, each module brings its own folder (see
-``tutti.modules``). The core folder is searched first, then the module folders.
+Templates of the core live in ``templates/``, each module brings its own folder and the names that
+only its templates use (see ``tutti.modules``). The core folder is searched first, then the module
+folders.
 """
 
 from datetime import date, datetime
@@ -23,6 +24,7 @@ from tutti.clock import to_local, today
 from tutti.conditions import condition_choices, condition_label
 from tutti.display_text import is_default_unit, shown_unit
 from tutti.flash import take_flashes
+from tutti.forms import errors_at
 from tutti.groups.role_admin import log_action_label, log_detail
 from tutti.groups.roles import display_role_name
 from tutti.groups.service import visible_groups
@@ -42,21 +44,20 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules import (
+    MODULES,
     app_admin_nav,
     group_sidebar,
     module_enabled,
     module_template_dirs,
 )
-from tutti.modules.inventar.retire_reason import missing_reason_text, shown_reason
-from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, columns_of
-from tutti.modules.noten.catalog.service import format_duration
-from tutti.modules.noten.setlists.hints import heading_text
 from tutti.onboarding import onboarding_hint
 from tutti.palette import ACCENTS
 from tutti.parts import TUNINGS
 from tutti.purchase import format_cost, has_purchase
+from tutti.return_page import return_page
 from tutti.static_assets import STATIC_DIR, install_versioned_url_for
 from tutti.stats.charts import chart_view
+from tutti.stats.charts import format_number as format_figure
 from tutti.stored_text import amount_text
 from tutti.ui import accent_key, color_mode, language_choice, link_preview
 from tutti.web_links import display_url
@@ -158,10 +159,12 @@ def format_history_value(value: object, amount: bool = False) -> str:
     :param value: Stored value.
     :param amount: Whether the field holds euros (``HistoryKind.amounts``); text that is no
         amount stays as it is.
-    :return: Readable text, ``–`` for empty values.
+    :return: Readable text, ``–`` for empty values, yes or no for a flag.
     """
     if value is None or value == "" or value == []:
         return "–"
+    if isinstance(value, bool):
+        return _("Ja") if value else _("Nein")
     if amount and isinstance(value, str | int | float):
         return str(amount_text(value))
     if isinstance(value, list):
@@ -207,6 +210,10 @@ templates = Jinja2Templates(
 templates.env.install_gettext_callables(  # type: ignore[attr-defined]
     i18n.gettext, i18n.ngettext, newstyle=True, pgettext=i18n.pgettext
 )
+# What only the templates of one module use, the names of the core below come after it
+for _module in MODULES:
+    templates.env.globals.update(_module.template_globals)
+    templates.env.filters.update(_module.template_filters)
 # url_for('static', ...) appends the content hash of the file (#679)
 install_versioned_url_for(templates.env, STATIC_DIR)
 templates.env.globals["current_language"] = i18n.current_language
@@ -236,6 +243,7 @@ templates.env.filters["money_grouped"] = money_grouped
 templates.env.globals["has_purchase"] = has_purchase
 # Charts of start pages and statistics (_chart.html, #373)
 templates.env.globals["chart_view"] = chart_view
+templates.env.globals["format_figure"] = format_figure
 # Conditions of loans as a select field and their German labels (_condition.html, #492)
 templates.env.globals["condition_choices"] = condition_choices
 templates.env.filters["condition_label"] = condition_label
@@ -243,11 +251,11 @@ templates.env.filters["condition_label"] = condition_label
 templates.env.globals["terms_blocks"] = terms_blocks
 templates.env.globals["avatar_url"] = avatar_url
 templates.env.globals["ACCENTS"] = ACCENTS
-templates.env.globals["SCORE_COLUMNS"] = SCORE_COLUMNS
-templates.env.globals["columns_of"] = columns_of
-templates.env.globals["cell_text"] = cell_text
 templates.env.globals["csrf_token"] = csrf_token
+templates.env.globals["return_page"] = return_page
 templates.env.globals["take_flashes"] = take_flashes
+# For the macros of _field_error.html: the message of a refusal by the name of its field (#1264)
+templates.env.globals["errors_at"] = errors_at
 templates.env.globals["ASSIGNABLE_ROLES"] = ASSIGNABLE_ROLES
 templates.env.globals["now"] = utc_now
 # Version and changelog of the running build (sidebar, changelog modal, app administration)
@@ -269,20 +277,15 @@ templates.env.filters["markdown"] = render_markdown
 templates.env.filters["linked_text"] = render_linked_text
 templates.env.globals["text_linker"] = text_linker
 templates.env.filters["date_de"] = format_date
+# Day without the year, e.g. a birthday in a list (#1103)
+templates.env.filters["day_month"] = i18n.format_day_month
 templates.env.filters["datetime_de"] = format_datetime
 templates.env.filters["history_value"] = format_history_value
-templates.env.filters["duration"] = format_duration
-# Headings of setlists with the prefix of a hint line translated (#581)
-templates.env.filters["setlist_heading"] = heading_text
 templates.env.filters["breakable_address"] = breakable_address
 # Web address without scheme and "www." for reading, e.g. on the setlist print view (#530)
 templates.env.filters["display_url"] = display_url
 # Names of recipients: an anonymised one in the language of the reader (#586)
 templates.env.filters["recipient"] = shown_recipient
-# Reason of a retirement, also the one a stocktaking writes (#586)
-templates.env.filters["retired_reason"] = shown_reason
-# Reason text of a missing count in a stocktaking, in the language of the page (#586)
-templates.env.globals["count_missing_reason"] = missing_reason_text
 # Unit of an item or stock: the stored default "Stück" in the language of the page (#579)
 templates.env.filters["unit_label"] = shown_unit
 # "Stück" whatever the case or empty (#579): {% if item.unit is default_unit %}

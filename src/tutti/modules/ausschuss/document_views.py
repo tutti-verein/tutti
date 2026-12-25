@@ -78,5 +78,5 @@ def meeting_documents(
     view.can_confidential = can_confidential
     view.can_send = writer and mail_enabled(settings) and may_send(meeting)
     if view.can_send:
-        view.recipients = committee_recipients(db, ctx.group)
+        view.recipients = committee_recipients(db, ctx.group, meeting)
     return view

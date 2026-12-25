@@ -29,6 +29,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select, update
 
+from tutti.api.idempotency import RepeatedRequestError, claim, content_digest, holds_key
 from tutti.api.tokens import IdpUnavailableError, InvalidTokenError
 from tutti.auth.oidc import LoginNotAllowedError, apply_claims
 from tutti.auth.session import CurrentUser
@@ -116,14 +117,19 @@ READ_ONLY_MESSAGE = _l("Das Konto dieser Gruppe ist nur lesbar.")
 RIGHTS_CACHE_SECONDS = 3600
 
 
-def mark_seen(db: DbSession, membership: Membership) -> None:
+def mark_seen(db: DbSession, membership: Membership, request: Request | None = None) -> None:
     """Remembers that the member used the group today, to the day.
 
-    Only a date on the membership changes, once a day; what the member did is not recorded.
+    Only a date on the membership changes, once a day; what the member did is not recorded. A
+    request with an ``Idempotency-Key`` leaves it to the next one: the commit would save the key
+    before the change it stands for.
 
     :param db: Database session of the request.
     :param membership: Membership of the user in the group.
+    :param request: Current request, if there is one.
     """
+    if request is not None and holds_key(request):
+        return
     today = local_today()
     if membership.last_seen_on != today:
         db.execute(
@@ -154,6 +160,7 @@ def load_group_context(
     *,
     write_allowed: bool = False,
     assistant: bool = False,
+    again: bool = False,
 ) -> GroupContext:
     """Loads the group of the path and checks that the user is a member or the app admin.
 
@@ -171,6 +178,8 @@ def load_group_context(
     :param assistant: The call comes from an AI assistant through the MCP server: the permissions
         marked ``assistant_blocked`` are taken away, for the app admin too, so everything that asks
         ``ctx.can`` treats the member as one without them (#602).
+    :param again: The request has loaded its context before and holds locks by now: nothing is
+        committed.
     :return: Context with group, user, membership and permissions.
     :raises HTTPException: 404 when the group does not exist, the user is neither member nor app
         admin or the account is marked for deletion, 403 for writing in a read-only account.
@@ -223,16 +232,74 @@ def load_group_context(
             return GroupContext(
                 group, user, stand_in, _for_caller(granted, assistant), False, assistant
             )
-        mark_seen(db, membership)
+        if not again:
+            mark_seen(db, membership, request)
         return GroupContext(
             group, user, membership, _for_caller(granted, assistant), True, assistant
         )
     if membership is None:  # pragma: no cover - ruled out above, keeps the type checker sure
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    mark_seen(db, membership)
+    if not again:
+        mark_seen(db, membership, request)
     shared = getattr(request.app.state, "shared", None) if request is not None else None
     granted = permissions_of(db, group, membership, shared)
     return GroupContext(group, user, membership, _for_caller(granted, assistant), True, assistant)
+
+
+def context_again(request: Request, db: DbSession, ctx: GroupContext) -> GroupContext:
+    """Loads the context of a request once more, for a check after waiting for a lock.
+
+    What the caller may do can change while the request waits. Somebody whose right was taken away
+    meanwhile is treated like in a request that comes a moment later (#1227, #1241).
+
+    :param request: Current request.
+    :param db: Database session of the request.
+    :param ctx: Context from the beginning of the request.
+    :return: The context as it is now; the caller of this function checks the permission again.
+    :raises HTTPException: Like ``load_group_context``.
+    """
+    group = db.get(Group, ctx.group.id, populate_existing=True)
+    if group is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    db.expire(group.account)
+    return load_group_context(
+        group.slug, ctx.user, db, request, assistant=ctx.assistant, again=True
+    )
+
+
+def may_in_group(
+    db: DbSession,
+    user: User,
+    group: Group,
+    permission: str,
+    *,
+    assistant: bool = False,
+    later: bool = False,
+) -> bool:
+    """Tells whether a user has a permission in a group other than that of the request.
+
+    Unlike ``load_group_context`` this only reads: looking at something there from another group is
+    no visit, so the membership is not marked as used today.
+
+    :param db: Database session of the request.
+    :param user: The user.
+    :param group: The other group.
+    :param permission: Key of the permission.
+    :param assistant: The call comes from an AI assistant, see ``load_group_context``.
+    :param later: The right is needed again after this request (#1263). An app admin whom only the
+        token of the request names (``User.decide_admin``) then counts by their roles.
+    :return: Whether they have it; ``False`` for somebody who is no member there.
+    """
+    if group.account.state == AccountState.DELETION:
+        return False
+    if user.is_admin and (user.stored_admin or not later):
+        return permission in _for_caller(all_permission_keys(), assistant)
+    membership = db.scalar(
+        select(Membership).where(Membership.user_id == user.id, Membership.group_id == group.id)
+    )
+    if membership is None:
+        return False
+    return permission in _for_caller(permissions_of(db, group, membership, None), assistant)
 
 
 def _for_caller(granted: frozenset[str], assistant: bool) -> frozenset[str]:
@@ -274,14 +341,32 @@ def refuse_assistant(ctx: GroupContext, action: str) -> None:
     :param action: What was asked, as the message names it (``Das Abschließen des Protokolls``).
     :raises HTTPException: 403 with a message for a call through the MCP server.
     """
-    if not ctx.assistant:
+    refuse_assistant_call(ctx.assistant, action)
+
+
+def assistant_refusal(action: str) -> str:
+    """Words the refusal of what an AI assistant never does.
+
+    The dry runs of the MCP tools say it before the API does (#1124).
+
+    :param action: What was asked, as the message names it.
+    :return: The message in the language of the request.
+    """
+    return _(
+        "{action} ist über einen KI-Assistenten nicht möglich. Bitte direkt in Tutti erledigen."
+    ).format(action=action)
+
+
+def refuse_assistant_call(assistant: bool, action: str) -> None:
+    """Does the same for a route without a group context, such as those of an account (#691).
+
+    :param assistant: Whether the call comes through the MCP server (``is_assistant_call``).
+    :param action: What was asked, as the message names it.
+    :raises HTTPException: 403 with a message for a call through the MCP server.
+    """
+    if not assistant:
         return
-    raise HTTPException(
-        status.HTTP_403_FORBIDDEN,
-        _(
-            "{action} ist über einen KI-Assistenten nicht möglich. Bitte direkt in Tutti erledigen."
-        ).format(action=action),
-    )
+    raise HTTPException(status.HTTP_403_FORBIDDEN, assistant_refusal(action))
 
 
 def without_assistant_blocked(granted: Iterable[str]) -> list[str]:
@@ -353,16 +438,19 @@ def get_group_context(
     return load_group_context(slug, user, db, request)
 
 
-def get_group_context_for_leaving(slug: str, user: CurrentUser, db: DbSession) -> GroupContext:
+def get_group_context_also_read_only(
+    request: Request, slug: str, user: CurrentUser, db: DbSession
+) -> GroupContext:
     """Group context that also lets writes through in a read-only account.
 
+    :param request: Current request.
     :param slug: Slug of the group from the path.
     :param user: Logged-in user.
     :param db: Database session of the request.
     :return: Context with group, user, membership and permissions.
     :raises HTTPException: 404 when the group does not exist or the user is no member.
     """
-    return load_group_context(slug, user, db, write_allowed=True)
+    return load_group_context(slug, user, db, request, write_allowed=True)
 
 
 GroupAccess = Annotated[GroupContext, Depends(get_group_context)]
@@ -381,7 +469,7 @@ def get_member_context(context: GroupAccess) -> GroupContext:
 
 
 MemberAccess = Annotated[GroupContext, Depends(get_member_context)]
-GroupAccessForLeaving = Annotated[GroupContext, Depends(get_group_context_for_leaving)]
+GroupAccessAlsoReadOnly = Annotated[GroupContext, Depends(get_group_context_also_read_only)]
 
 
 class RequirePermission:
@@ -580,7 +668,39 @@ def demo_api_user(request: Request, db: DbSession, token: str) -> User:
     return user
 
 
-ApiUser = Annotated[User, Depends(get_api_user)]
+def get_api_caller(
+    request: Request,
+    user: Annotated[User, Depends(get_api_user)],
+    db: DbSession,
+    content: Annotated[str | None, Depends(content_digest)],
+) -> User:
+    """Hands on the user of an API request, and carries a repeated request out only once (#1061).
+
+    A writing request with an ``Idempotency-Key`` that was carried out before ends here with its
+    first answer. A user who has left the group since then does not get to see it.
+
+    :param request: Current request.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :param content: Hash of the content when the request carries a key.
+    :return: The same user.
+    :raises RepeatedRequestError: When the request was carried out before.
+    :raises HTTPException: 422 or 409 as ``idempotency.claim``, 404 for a group that is no longer
+        open to the user.
+    """
+    if content is None:
+        return user
+    try:
+        claim(request, db, user, content)
+    except RepeatedRequestError:
+        slug = request.path_params.get("slug")
+        if slug is not None:
+            load_group_context(slug, user, db, request, write_allowed=True)
+        raise
+    return user
+
+
+ApiUser = Annotated[User, Depends(get_api_caller)]
 
 
 def require_api_admin(user: ApiUser) -> User:
@@ -616,12 +736,12 @@ def get_api_group_context(
 ApiGroupAccess = Annotated[GroupContext, Depends(get_api_group_context)]
 
 
-def get_api_group_context_for_leaving(
+def get_api_group_context_also_read_only(
     request: Request, slug: str, user: ApiUser, db: DbSession
 ) -> GroupContext:
     """Group context of an API route that must also work in a read-only account (#919).
 
-    Leaving a group is allowed there, like on the web (``get_group_context_for_leaving``). The
+    Leaving a group is allowed there, like on the web (``get_group_context_also_read_only``). The
     MCP gateway overrides this dependency like ``get_api_group_context``.
 
     :param request: Current request.
@@ -634,7 +754,7 @@ def get_api_group_context_for_leaving(
     return load_group_context(slug, user, db, request, write_allowed=True)
 
 
-ApiGroupAccessForLeaving = Annotated[GroupContext, Depends(get_api_group_context_for_leaving)]
+ApiGroupAccessAlsoReadOnly = Annotated[GroupContext, Depends(get_api_group_context_also_read_only)]
 
 
 def get_api_member_context(context: ApiGroupAccess) -> GroupContext:
@@ -666,6 +786,29 @@ class RequireApiPermission(RequirePermission):
         :raises HTTPException: 403 when it is not.
         """
         if not context.can(self.permission):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+class RequireAnyApiPermission(RequireApiPermission):
+    """Like ``RequireAnyPermission`` for API routes, the group context comes from the token."""
+
+    def __init__(self, *permissions: str) -> None:
+        """Stores the permissions, any of which opens the route.
+
+        :param permissions: Keys such as ``buchhaltung.buchen``, at least one.
+        """
+        super().__init__(permissions[0])
+        self.permissions = permissions
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the API request.
+        :return: The same context when one of the permissions is granted.
+        :raises HTTPException: 403 when none is.
+        """
+        if not any(context.can(each) for each in self.permissions):
             raise HTTPException(status.HTTP_403_FORBIDDEN)
         return context
 

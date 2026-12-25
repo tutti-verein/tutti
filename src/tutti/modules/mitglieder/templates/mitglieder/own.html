@@ -1,21 +1,22 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# "Meine Daten" (own_page in own_routes.py, #715): the own master sheet of a member. Receives ``ctx``, ``sheet``
-   (PersonSheet), ``own`` (OwnSheet: contacts, consents, bank_rows), ``person``, ``name``, ``base`` (path of the page),
-   ``contact_labels``, ``sharing_labels``, ``scope_labels`` and ``consent_labels``. ``own.photo`` is the own picture (#716, dialog "Foto" of
+   (PersonSheet), ``own`` (OwnSheet: contacts, consents, bank, bank_shown), ``person``, ``name``, ``base`` (path of the page),
+   ``contact_labels``, ``sharing_labels``, ``scope_labels``, ``consent_labels``, ``method_labels`` and ``mandate_labels``. ``own.photo`` is the own picture (#716, dialog "Foto" of
    _own_dialogs.html) and ``own.fields`` the custom fields visible to members, read only. Shown read only: name, birth data,
-   status, areas, functions, instruments (the keeper maintains them; no memo). Kept up to date by the member in
+   status, areas, functions, instruments (the keeper maintains them; no memo) and the own bank data, the IBAN only as its hint
+   (never on the sheet of a minor, #1240). Kept up to date by the member in
    modals (_own_dialogs.html): address, contacts with their sharing level, consents. A guardian also gets ``maintained``
    (the records they maintain, the own one first), ``root`` (the path of the own page) and ``is_child`` (the page shows a
    child, then ``base`` leads below ``/people/<id>``): a switch above the page jumps between them (#716). #}
 {% extends "group_base.html" %}
 {% block scripts %}<script src="{{ url_for('static', path='js/register-own.js') }}" defer></script>{% endblock %}
-{% macro day(value) %}{% if value %}{{ value.strftime("%d.%m.%Y") }}{% endif %}{% endmacro %}
+{% macro day(value) %}{% if value %}{{ value|date_de }}{% endif %}{% endmacro %}
 {% macro fact(label, value, wide=false, nowrap=false) %}
 {% if value %}<div{% if wide %} class="nw-facts-wide"{% endif %}><dt>{{ label }}</dt><dd{% if nowrap %} class="text-nowrap"{% endif %}>{{ value }}</dd></div>{% endif %}
 {% endmacro %}
 {% block content %}
 {% set address = [person.street, ((person.postal_code ~ " " ~ person.city) | trim), person.district, person.country] | select | join(", ") %}
-{% set birth = (person.birth_date.strftime("%d.%m.%Y") ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
+{% set birth = (person.birth_date|date_de ~ (" (" ~ _("%(age)s Jahre", age=sheet.age) ~ ")" if sheet.age is not none else "")) if person.birth_date else "" %}
 {% if maintained | length > 1 %}
 <nav aria-label="{{ _('Person wählen') }}" class="mb-3">
   <ul class="nav nav-pills">
@@ -44,7 +45,7 @@
 {% if is_child %}
 <p class="nw-muted">{{ _("Du pflegst diese Daten als erziehungsberechtigte Person, solange das Kind minderjährig ist und sich nicht selbst angemeldet hat. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage.") }}</p>
 {% else %}
-<p class="nw-muted">{{ _("Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage.") }}</p>
+<p class="nw-muted">{{ _("Anschrift, Kontakte und Einwilligungen pflegst du selbst. Der Mitgliederwart sieht, dass du etwas geändert hast. Alles andere außer den Bankdaten, etwa Name, Geburtsdatum und Status, ändert der Mitgliederwart auf Anfrage.") }}</p>
 {% endif %}
 
 <section class="nw-section" id="foto" aria-labelledby="photo-heading">
@@ -136,20 +137,37 @@
 
 <section class="nw-section" aria-labelledby="membership-heading">
   <h2 id="membership-heading">{{ _("Mitgliedschaft") }}</h2>
-  <dl class="nw-facts nw-facts-stacked">
-    {% macro running(rows) %}{{ rows | selectattr("current") | map(attribute="name") | join(", ") }}{% endmacro %}
+  {% macro running(rows) %}{{ rows | selectattr("current") | map(attribute="name") | join(", ") }}{% endmacro %}
+  {% set membership %}
     {{ fact(_("Status"), running(sheet.statuses)) }}
     {{ fact(_("Bereiche"), running(sheet.areas)) }}
     {{ fact(_("Funktionen"), running(sheet.functions)) }}
     {{ fact(_("Instrumente"), running(sheet.instruments)) }}
     {{ fact(_("Aktiv seit"), day(sheet.active_years.since)) }}
-  </dl>
+  {% endset %}
+  {% if membership | trim %}<dl class="nw-facts nw-facts-stacked">{{ membership }}</dl>
+  {% elif not sheet.active_years.incomplete %}<p class="nw-muted">{{ _("Noch keine Angaben zur Mitgliedschaft eingetragen.") }}</p>{% endif %}
+  {% if sheet.active_years.incomplete %}<p class="nw-muted small">{{ _("Bei mindestens einem Status ist der Beginn nicht bekannt, die aktive Zeit ist also länger.") }}</p>{% endif %}
 </section>
 
-{% if own.bank_rows %}
-<section class="nw-section" aria-labelledby="bank-heading">
-  <h2 id="bank-heading">{{ _("Bankverbindung") }}</h2>
-  <ul class="nw-list">{% for line in own.bank_rows %}<li class="nw-row"><div class="nw-grow">{{ line }}</div></li>{% endfor %}</ul>
+{% if own.bank_shown %}
+<section class="nw-section" id="bankdaten" aria-labelledby="bank-heading">
+  <h2 id="bank-heading">{{ _("Bankdaten") }}</h2>
+  {% if own.bank %}
+  <dl class="nw-facts nw-facts-stacked">
+    {{ fact(_("Zahlungsart"), method_labels[own.bank.payment_method]) }}
+    {{ fact(_("IBAN"), own.bank.iban_hint, nowrap=true) }}
+    {{ fact(_("Kontoinhaber"), own.bank.holder_name) }}
+    {# A mandate is only for the direct debit, a date left from before would confuse #}
+    {% if own.bank.payment_method == "direct_debit" %}
+    {{ fact(_("Mandat unterschrieben"), day(own.bank.mandate_date)) }}
+    {{ fact(_("Mandat"), mandate_labels[own.bank.mandate_state]) }}
+    {% endif %}
+  </dl>
+  {% else %}
+  <p class="nw-muted">{{ _("Keine Bankdaten gespeichert.") }}</p>
+  {% endif %}
+  <p class="nw-muted small">{{ _("Bankdaten ändert auf Anfrage, wer im Verein die Beiträge verwaltet.") }}</p>
 </section>
 {% endif %}
 
