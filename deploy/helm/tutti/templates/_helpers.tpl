@@ -82,12 +82,12 @@ the host of its own with the scheme of baseUrl. Empty leaves the default of the 
 {{- end }}
 
 {{/*
-Ingress paths of the MCP server: the endpoint and the metadata for the sign-in (RFC 9728), which
-clients look up at the root of the host. A refused request names their address, so both paths have
-to reach the server. /health stays inside the cluster, only the probes need it.
+Ingress paths of the MCP server: the endpoint and the metadata for the sign-in (RFC 9728, and
+RFC 8414 with Entra), which clients look up at the root of the host. A refused request names their
+address, so all paths have to reach the server. /health stays inside the cluster, only the probes need it.
 */}}
 {{- define "tutti.mcpIngressPaths" -}}
-{{- range $path := list "/mcp" "/.well-known/oauth-protected-resource" }}
+{{- range $path := list "/mcp" "/.well-known/oauth-protected-resource" "/.well-known/oauth-authorization-server" }}
 - path: {{ $path }}
   pathType: Prefix
   backend:

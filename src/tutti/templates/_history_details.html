@@ -81,7 +81,7 @@
 </ul>
 {% elif entry.event in ("set_joined", "set_left", "part_added", "part_removed") %}
 <p>{{ data.item or "" }}</p>
-{% elif entry.event == "booked" and data.number %}
+{% elif entry.event in ("booked", "taken_over") and data.number %}
 {# Entry of the books (buchhaltung, #694) #}
 <p>{{ _("Belegnummer %(number)s", number=data.number) }}</p>
 {% elif entry.event == "reversed" and data.number %}

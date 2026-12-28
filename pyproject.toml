@@ -54,6 +54,11 @@ dev = [
 screenshots = [
     "playwright>=1.50",
 ]
+# Only for scripts/commusic.py, which runs on the computer of a club (#1378)
+commusic = [
+    "access-parser>=0.0.6",
+    "openpyxl>=3.1",
+]
 
 [build-system]
 requires = ["hatchling"]

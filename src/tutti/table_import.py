@@ -90,10 +90,14 @@ class Sheet:
         return {"name": self.name, **self.table.to_json()}
 
 
-def sheets_from_json(data: object) -> tuple[Sheet, ...]:
+def sheets_from_json(
+    data: object, *, max_rows: int = MAX_ROWS, whole: bool = False
+) -> tuple[Sheet, ...]:
     """Restores the sheets of a workbook from their JSON form, with the limits of a file.
 
     :param data: List of values from ``Sheet.to_json``, possibly tampered with.
+    :param max_rows: Most rows of all sheets together, see ``parse_workbook``.
+    :param whole: See ``checked_table``.
     :return: The sheets.
     :raises ImportFileError: When the structure or the limits are wrong.
     """
@@ -107,9 +111,9 @@ def sheets_from_json(data: object) -> tuple[Sheet, ...]:
             raise ImportFileError(
                 _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
             )
-        table = Table.from_json(entry, allow_empty=True)
+        table = Table.from_json(entry, allow_empty=True, whole=whole)
         sheets.append(Sheet(entry["name"].strip()[:MAX_SHEET_NAME_LENGTH], table))
-    _check_total(sheets)
+    _check_total(sheets, max_rows)
     return tuple(sheets)
 
 
@@ -173,17 +177,18 @@ def checked_table(
     return Table(tuple(h.strip()[:MAX_CELL_LENGTH] for h in headers), tuple(cleaned))
 
 
-def _check_total(sheets: Sequence[Sheet]) -> None:
+def _check_total(sheets: Sequence[Sheet], max_rows: int = MAX_ROWS) -> None:
     """Checks the limits of a whole workbook: rows in all sheets together.
 
     :param sheets: The sheets.
+    :param max_rows: Most rows of all sheets.
     :raises ImportFileError: When all sheets together have too many rows or none at all.
     """
     total = sum(len(sheet.table.rows) for sheet in sheets)
-    if total > MAX_ROWS:
+    if total > max_rows:
         raise ImportFileError(
             _("Die Datei hat mehr als {max} Zeilen in allen Blättern. Bitte teile sie auf.").format(
-                max=MAX_ROWS
+                max=max_rows
             )
         )
     if total == 0:
@@ -323,7 +328,11 @@ def parse_table(filename: str, content: bytes) -> Table:
 
 
 def parse_workbook(
-    filename: str, content: bytes, csv_name: str = "Tabelle", whole: bool = False
+    filename: str,
+    content: bytes,
+    csv_name: str = "Tabelle",
+    whole: bool = False,
+    max_rows: int = MAX_ROWS,
 ) -> tuple[Sheet, ...]:
     """Reads every sheet of an uploaded workbook; a CSV file becomes one sheet.
 
@@ -335,6 +344,7 @@ def parse_workbook(
     :param csv_name: Name given to the single sheet of a CSV file.
     :param whole: Whether nothing may get lost without a word: a sheet may start with empty rows,
         and see ``checked_table``.
+    :param max_rows: Most rows of all sheets together; one sheet never has more than ``MAX_ROWS``.
     :return: The sheets in the order of the file.
     :raises ImportFileError: When the file cannot be read, exceeds the limits or has no rows.
     """
@@ -355,7 +365,7 @@ def parse_workbook(
         sheets.append(Sheet(name.strip()[:MAX_SHEET_NAME_LENGTH] or csv_name, table))
     if not sheets:
         raise ImportFileError(_("Die Datei hat keine Kopfzeile."))
-    _check_total(sheets)
+    _check_total(sheets, max_rows)
     return tuple(sheets)
 
 

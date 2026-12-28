@@ -32,6 +32,23 @@
   </div>
 </form>
 
+<form method="post" action="{{ base }}/history" enctype="multipart/form-data" class="nw-card nw-section" id="history-form" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <h2 class="h5">{{ _("Geschichte") }}</h2>
+  <label class="form-label" for="history">{{ _("Excel-Datei oder CSV-Dateien (.xlsx, .csv)") }}</label>
+  <input {{ field_attrs(errors, "history", help="history-help") }} type="file" id="history" name="history" accept=".xlsx,.csv,text/csv" multiple required>
+  {{ field_error(errors, "history") }}
+  <ul class="form-text" id="history-help">
+    <li>{{ _("Ergänzt frühere Status, Bereiche, Funktionen und Instrumente, Ehrungen, Qualifikationen, Beziehungen und Notizen.") }}{% if may_fees %} {{ _("Auch Beiträge und Bankdaten.") }}{% else %} {{ _("Beiträge und Bankdaten bleiben weg, dafür fehlt dir das Recht „Beiträge“.") }}{% endif %}</li>
+    <li>{{ _("Die Personen müssen schon in der Kartei sein, erkannt werden sie an der Mitgliedsnummer. Importiere deshalb zuerst die Listen.") }}</li>
+    <li>{{ _("Jedes Blatt hat ein festes Thema: Angaben, Zeiträume, Ehrungen, Qualifikationen, Beziehungen, Beiträge, Bankdaten.") }} {{ _("Für Commusic erstellt ein Skript die Datei, siehe Dokumentation.") }}</li>
+    <li>{{ _("Was in Tutti steht, bleibt. Dieselbe Datei noch einmal ändert nichts.") }}</li>
+  </ul>
+  <div class="nw-actions">
+    <button class="btn btn-outline-secondary"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Geschichte prüfen") }}</button>
+  </div>
+</form>
+
 <form method="post" action="{{ base }}/photos" enctype="multipart/form-data" class="nw-card nw-section" id="photos" data-nw-no-retry>
   {% include "_csrf.html" %}
   <h2 class="h5">{{ _("Fotos") }}</h2>

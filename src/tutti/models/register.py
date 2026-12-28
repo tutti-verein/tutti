@@ -517,7 +517,9 @@ class RegisterImportMatch(Base):
     ``kind`` is ``column`` (``source`` a header, ``target`` its role), ``salutation``, ``person``
     (``source`` a digest of the row, so the table says nothing about anybody), or the list a name
     belongs to: ``status``, ``area``, ``function``, ``qualification``, ``instrument``. ``target``
-    is ``skip`` for a name that is left out; otherwise one of the three references is set.
+    is ``skip`` for a name that is left out; otherwise one of the three references is set. The
+    names of the kinds ``honour``, ``relation`` and ``fee`` (#1376) have no reference: ``target``
+    holds the id, and one that is gone counts as no choice.
     """
 
     __tablename__ = "register_import_matches"

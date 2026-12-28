@@ -56,7 +56,7 @@ More: [Configuration](konfiguration.md), [Multiple instances](betrieb.md#multipl
 docker compose --profile mcp up -d
 ```
 
-Behind it belongs a reverse proxy with TLS that forwards `/mcp` and `/.well-known/oauth-protected-resource/mcp` to the container. In the [Helm chart](../../deploy/helm/README.md#mcp-server-für-ki-assistenten), `mcp.enabled` turns it on, including the paths in the Ingress. More: [MCP server](mcp.md).
+Behind it belongs a reverse proxy with TLS that forwards `/mcp` and `/.well-known/oauth-protected-resource/mcp` to the container (with Entra ID [two more paths](mcp.md#setting-up)). In the [Helm chart](../../deploy/helm/README.md#mcp-server-für-ki-assistenten), `mcp.enabled` turns it on, including the paths in the Ingress. More: [MCP server](mcp.md).
 
 ## Multiple instances
 

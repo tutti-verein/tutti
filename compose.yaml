@@ -252,7 +252,7 @@ services:
 
   # Optional: MCP server for AI assistants (#378, #457), "docker compose --profile mcp up -d".
   # Members log in at the identity provider and the server acts as them, with their rights; see
-  # docs/mcp.md. Serves /mcp, /health and /.well-known/oauth-protected-resource on port 8000 of
+  # docs/mcp.md. Serves /mcp, /health and the metadata of the sign-in (/.well-known/) on port 8000 of
   # its own container, reach it through the reverse proxy.
   mcp:
     <<: *tutti
@@ -269,4 +269,5 @@ services:
         # One process serving JSON; the API it calls runs inside it, without the import worker
         limits:
           cpus: "1"
-          memory: 512M
+          # The whole app runs inside: 436 MB idle, more while it describes the API (#1380)
+          memory: 1G

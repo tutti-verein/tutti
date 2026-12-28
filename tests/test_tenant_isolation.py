@@ -137,6 +137,12 @@ ROUTES_OUTSIDE_GROUPS = {
     "/health",
     "/health/live",
     "/health/ready",
+    # Placeholders for the MCP server while its container is down (#1380), no data
+    "/mcp",
+    "/.well-known/oauth-protected-resource{rest:path}",
+    "/mcp/token",
+    "/.well-known/oauth-authorization-server{rest:path}",
+    "/mcp/.well-known/openid-configuration",
     "/metrics",
     # Short links lie outside the group on purpose: printed codes must not depend on the slug.
     # The route checks the membership of the group of the code itself (links.service.resolve_code)

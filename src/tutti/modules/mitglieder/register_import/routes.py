@@ -8,7 +8,7 @@ first one checks, because a browser presses it for the Enter key.
 The files are never stored: the parsed lists travel in a hidden field and are compared with the
 card index again at every step. Importing writes only what the page has shown (``checked`` is the
 digest of the report), so a choice changed at the last moment is shown first. A second form on the
-upload page takes a ZIP file of photos.
+upload page takes a ZIP file of photos, a third one the workbook of ``history_routes``.
 
 The page needs ``mitglieder.einrichten``, uploading and writing also ``mitglieder.bearbeiten``.
 """
@@ -27,6 +27,7 @@ from tutti.form_limits import ManyFieldsRoute
 from tutti.forms import SubmittedForm, errors_at, text_fields
 from tutti.i18n import N_, _, ngettext
 from tutti.modules.mitglieder.access import (
+    FEES,
     WRITE,
     RegisterImportAccess,
     RegisterSetupAccess,
@@ -81,6 +82,15 @@ def import_path(ctx: GroupContext) -> str:
     return f"/g/{ctx.group.slug}/register/import"
 
 
+def sheets_to_field(sheets: Sequence[Sheet]) -> str:
+    """Writes the lists for the hidden field that carries them to the next step.
+
+    :param sheets: The lists.
+    :return: JSON for ``sheets_from_field``.
+    """
+    return json.dumps([sheet.to_json() for sheet in sheets], ensure_ascii=False)
+
+
 def sheets_from_field(text: str) -> tuple[Sheet, ...]:
     """Restores the lists from the hidden field.
 
@@ -105,7 +115,7 @@ def sheets_from_field(text: str) -> tuple[Sheet, ...]:
     return tuple(sheets)
 
 
-def _pairs(form: dict[str, str], prefix: str) -> dict[str, str]:
+def pairs_of(form: dict[str, str], prefix: str) -> dict[str, str]:
     """Reads selects whose source stands in a hidden field next to them.
 
     :param form: The form.
@@ -128,7 +138,7 @@ def options_from_form(form: dict[str, str], sheets: tuple[Sheet, ...]) -> Option
     :return: The choices; ``analyze`` drops what it does not offer.
     """
     values = {}
-    for key, target in _pairs(form, "value").items():
+    for key, target in pairs_of(form, "value").items():
         kind, _colon, source = key.partition(":")
         values[kind, source.lower()] = target
     return Options(
@@ -137,7 +147,7 @@ def options_from_form(form: dict[str, str], sheets: tuple[Sheet, ...]) -> Option
             for index, sheet in enumerate(sheets)
         ],
         values=values,
-        salutations=_pairs(form, "salutation"),
+        salutations=pairs_of(form, "salutation"),
         people={
             name.removeprefix("match_"): choice
             for name, choice in form.items()
@@ -161,7 +171,8 @@ def render_upload(
     :param ctx: Group context of the request.
     :param error: Message about the last upload.
     :param problems: Photos that were left out, with the reason.
-    :param field: The upload ``error`` is about, ``files`` for the lists, ``file`` for the photos.
+    :param field: The upload ``error`` is about, ``files`` for the lists, ``history`` for the
+        workbook with the history (``history_routes``), ``file`` for the photos.
     :return: The page.
     """
     return templates.TemplateResponse(
@@ -172,6 +183,7 @@ def render_upload(
             "errors": {field: error} if error else {},
             "problems": problems,
             "may_import": ctx.can(WRITE),
+            "may_fees": ctx.can(FEES),
             "MAX_FILES": MAX_FILES,
             "MAX_TOTAL_ROWS": MAX_TOTAL_ROWS,
             "MAX_PHOTOS": MAX_PHOTOS,
@@ -198,7 +210,7 @@ def render_review(
         {
             "ctx": ctx,
             "report": report,
-            "sheets_json": json.dumps([s.to_json() for s in report.sheets], ensure_ascii=False),
+            "sheets_json": sheets_to_field(report.sheets),
             "roles": ROLE_LABELS,
             "kinds": KIND_LABELS,
             "preview_rows": PREVIEW_ROWS,

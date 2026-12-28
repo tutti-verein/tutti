@@ -71,7 +71,7 @@ def count_idp_call(source: str, purpose: str, outcome: str) -> None:
     Only fixed words go into the labels, never a user, token or address.
 
     :param source: ``api`` (token check) or ``web`` (login).
-    :param purpose: ``discovery``, ``jwks``, ``userinfo``, ``login`` or ``callback``.
+    :param purpose: ``discovery``, ``jwks``, ``userinfo``, ``token``, ``login`` or ``callback``.
     :param outcome: ``ok``, ``error`` (IdP unreachable or broken answer), ``timeout``,
         ``rejected`` (the IdP answered, but refused the token or the login was wrong) or
         ``skipped`` (not asked during the pause after a failure).

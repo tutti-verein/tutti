@@ -29,6 +29,7 @@ from tutti.main import ALL_ROUTERS
 API_PREFIX = "/api/v1/"
 
 # Reasons for ``EXCEPTIONS``; each one is a decision, not a to-do
+MCP_DOWN = "Writes nothing: answers 503 for the MCP server while its container is down (#1380)."
 SESSION = "session of the browser (logout, demo login); the API has bearer tokens and no session"
 FACTORY_RESET = "factory reset of the installation: a decision for a person at the screen (#921)"
 ACCOUNT_DELETION = (
@@ -592,9 +593,13 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/values/{value_id}/archive": "PATCH /register/values/{value_id}",
     "POST /g/{slug}/register/values/{value_id}/delete": "DELETE /register/values/{value_id}",
     "POST /g/{slug}/register/values/{value_id}/move": "PUT /register/values/order",
+    "POST /g/{slug}/accounting/setup/import": "POST /accounting/import/analyze",
+    "POST /g/{slug}/accounting/setup/import/confirm": "POST /accounting/import/apply",
     "POST /g/{slug}/register/import": "POST /register/import/analyze",
     "POST /g/{slug}/register/import/confirm": "POST /register/import/apply",
     "POST /g/{slug}/register/import/photos": "POST /register/import/photos",
+    "POST /g/{slug}/register/import/history": "POST /register/import/history/analyze",
+    "POST /g/{slug}/register/import/history/confirm": "POST /register/import/history/apply",
     "POST /g/{slug}/register/fields": "POST /register/fields",
     "POST /g/{slug}/register/fields/{field_id}": "PATCH /register/fields/{field_id}",
     "POST /g/{slug}/register/fields/{field_id}/delete": "DELETE /register/fields/{field_id}",
@@ -690,7 +695,9 @@ EXCEPTIONS: dict[str, str] = {
     "POST /g/{slug}/admin/stock-import": PREVIEW_STEP,
     "POST /g/{slug}/admin/stock-import/check": PREVIEW_STEP,
     "POST /g/{slug}/inventory/import/check": PREVIEW_STEP,
+    "POST /g/{slug}/accounting/setup/import/check": PREVIEW_STEP,
     "POST /g/{slug}/register/import/check": PREVIEW_STEP,
+    "POST /g/{slug}/register/import/history/check": PREVIEW_STEP,
     "POST /g/{slug}/organisation/helpers/import": PREVIEW_STEP,
     "POST /g/{slug}/organisation/helpers/import/check": PREVIEW_STEP,
     "POST /g/{slug}/inventory/scan": LOOKUP_STEP,
@@ -698,6 +705,11 @@ EXCEPTIONS: dict[str, str] = {
     "POST /g/{slug}/inventory/{type_path}/{item_id}/part-candidates": PREVIEW_STEP,
     "POST /g/{slug}/register/people/{person_id}/access-link/sheet.pdf": PRINT,
     "POST /register/link/{token}": CLAIM_STEP,
+    "POST /mcp": MCP_DOWN,
+    "POST /.well-known/oauth-protected-resource{rest:path}": MCP_DOWN,
+    "POST /mcp/token": MCP_DOWN,
+    "POST /.well-known/oauth-authorization-server{rest:path}": MCP_DOWN,
+    "POST /mcp/.well-known/openid-configuration": MCP_DOWN,
 }
 
 # Follow-up issue per area of KNOWN_GAPS (below), all of the milestone "API-Parität".

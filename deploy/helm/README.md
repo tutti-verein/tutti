@@ -171,12 +171,13 @@ config:
   MCP_ASSISTANTS: claude
 ```
 
-- **Unter dem Host der App (Standard).** Der Ingress der App (`ingress.enabled`) gibt `/mcp` und
-  `/.well-known/oauth-protected-resource` an den MCP-Server. Den zweiten Pfad lesen die Clients vor der Anmeldung: Eine
+- **Unter dem Host der App (Standard).** Der Ingress der App (`ingress.enabled`) gibt `/mcp`,
+  `/.well-known/oauth-protected-resource` und (nur bei Entra ID benutzt) `/.well-known/oauth-authorization-server` an
+  den MCP-Server. Die Pfade unter `/.well-known` lesen die Clients vor der Anmeldung: Eine
   Anfrage ohne Token bekommt `401`, und der Header `WWW-Authenticate` zeigt auf
   `https://<host>/.well-known/oauth-protected-resource/mcp`. Diese Adresse beginnt immer an der Wurzel des Hosts, eine
   Regel nur für `/mcp` genügt deshalb nicht.
-- **Eigener Host.** Mit `mcp.ingress.host` legt das Chart einen zweiten Ingress mit denselben beiden Pfaden an und setzt
+- **Eigener Host.** Mit `mcp.ingress.host` legt das Chart einen zweiten Ingress mit denselben Pfaden an und setzt
   `MCP_PUBLIC_URL` auf `https://<host>/mcp` (Schema von `baseUrl`). Sinnvoll, wenn der Ingress der App Annotationen
   trägt, die für den MCP-Server nicht passen, etwa eine vorgeschaltete Anmeldung.
 

@@ -85,6 +85,8 @@ class NavEntry:
         area of the inventory (#466)
     :param any_of: further permissions that show the entry as well as ``permission``: a page
         with sections for several rights, e.g. "Druckvorlagen" of the organisation (#608)
+    :param all_of: permissions a member needs besides, each of them: a page that wants more than
+        one right, e.g. the import of old books, which sets up and books (#1377)
     :param standalone: an entry of the module's own menu that its holders see without the
         module's read permission, like the regulations of the club for every member (#752). It
         needs a ``permission``; the routes behind it come from ``load_personal_routers``, the
@@ -102,6 +104,7 @@ class NavEntry:
     mine: bool = False
     also_active: tuple[str, ...] = ()
     any_of: tuple[str, ...] = ()
+    all_of: tuple[str, ...] = ()
     standalone: bool = False
     description: str = ""
 
@@ -109,10 +112,13 @@ class NavEntry:
         """Tells whether the permissions of a member show the entry.
 
         :param ctx: Group context of the request.
-        :return: ``True`` without a permission or when the member holds one of them.
+        :return: ``True`` without a permission or when the member holds one of them, and all of
+            ``all_of``.
         """
         wanted = (self.permission, *self.any_of) if self.permission else self.any_of
-        return not wanted or any(ctx.can(each) for each in wanted)
+        return (not wanted or any(ctx.can(each) for each in wanted)) and all(
+            ctx.can(each) for each in self.all_of
+        )
 
 
 @dataclass(frozen=True)

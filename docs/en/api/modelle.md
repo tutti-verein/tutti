@@ -1529,7 +1529,7 @@ The keys of `data` per event. **Keys and events can be added, a client ignores w
 - **Meeting of the committee:** `created` with the fields of the meeting, `updated` with `changes`; `status` with `status` as `[old, new]`, on closing also `snapshot_sha256`; `reopened` with `status`, `snapshot_sha256`, `revoked_signatures` (number) and `revoked`; `attendance` with `person` and `status` as `[old, new]`; `ordered` with `sections` (names in the new order); `sent` with `recipients`, `what` (`agenda` or `minutes`) and `attached`; `signed` with `role`, `assembly`, `person`, `kind`, `snapshot_sha256` and `on_device_of`.
 - **Rubric, template, office and seat of the committee:** `created` with the fields, `updated` with `changes`. Rubric: `deleted` with `name`, `responsibles` with `responsibles` as `[old, new]`, `archived` and `restored` without details. Template: `created`, `copied` (also `source`) and `from_meeting` with `sections` (names of the rubrics), `sections` with `sections` as `[old, new]`, `deleted` with `name`. Office: `deleted` with the fields. Seat: `ended` with `changes`, `deleted` with the fields.
 - **Person of the card index:** `created`, `deleted` and `erased` with `member_number`; `updated` names the changed fields directly in `data`, each `[old, new]`, protected fields as `["", "geändert"]` (see [History of a person](endpunkte.md#get-apiv1gslugregisterpeopleperson_idevents)). Among them are `statuses`, `areas`, `functions`, `instruments`, `honours`, `qualifications`, `teacher`, `fees` (text such as "Aktiv (2024-01-01 –)"), `counts_for_honours`, `instrument_rank`, `consent_photo_web`, `consent_photo_tutti`, `consent_association`, `consent_birthday` and `login` (booleans). After the data were erased both values are `null`.
-- **Accounting entry:** `created` and `deleted` with `amount` and `text`, `booked` with `number`, `updated` with `changes`, `reversed` with `number` and `reason`, `bank_matched` with `amount`, `locked` and `bank_released` without details.
+- **Accounting entry:** `created` and `deleted` with `amount` and `text`, `booked` and `taken_over` (taken over from another program) with `number`, `updated` with `changes`, `reversed` with `number` and `reason`, `bank_matched` with `amount`, `locked` and `bank_released` without details.
 - **Receipt:** `created` and `deleted` with `filename`, `updated` with `changes` (`filename`, `kind`, `document_date`, `amount`, `issuer`).
 - **Donation:** `created` and `deleted` with `amount` and `name`, `updated` with `changes`, `receipt_issued`, `receipt_cancelled`, `receipt_mailed` and `receipt_mail_failed` with `part` (number of the receipt).
 - **Expense claim**, always with `number`: `created` with `amount`, `for` and `name` (for whom, empty for oneself), `updated` with `changes`, `asked` with `question`, `answered` with `answer`, `approved` with `amount` and `ledger`, `approved_second`, `reimbursed` and `deleted` with `amount`, `rejected` with `reason`, `handed_over` with `reference`, `approval_taken_back`, `taken_out` and `reopened` without more. `part` repeats the text of the event.
@@ -9673,6 +9673,68 @@ Response of `POST /g/{slug}/register/import/photos` (#722).
 | `kept` | number | people who already have a photo and keep it |
 | `problems` | [`ImportProblemOut`](#importproblemout)[] | pictures that stayed out |
 
+### RegisterHistoryResult
+
+Response of `POST /g/{slug}/register/import/history/analyze` and `…/apply` (#1376).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sheets` | [`HistorySheetOut`](#historysheetout)[] | Sheets of the workbook |
+| `names` | [`HistoryNameOut`](#historynameout)[] | Names in the workbook and what they stand for |
+| `people` | [`HistoryPersonOut`](#historypersonout)[] | what the workbook brings for each person |
+| `dropped` | [`ImportProblemOut`](#importproblemout)[] | Rows that cannot be read or belong to nobody |
+| `notices` | text[] | Notes about the check as a whole, for people |
+| `fees_from` | date? | first day of the fees without one of their own, `null` when not given |
+| `importable` | number | Entries that `apply` writes |
+| `digest` | text | identifies everything `apply` would write, for `options.checked` |
+| `outcome` | [`RegisterHistoryOutcomeOut`](#registerhistoryoutcomeout)? | what was written, `null` for `analyze` |
+
+### HistorySheetOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | Name of the file, with the sheet for a workbook |
+| `kind` | text | `details`, `period`, `honour`, `qualification`, `relation`, `fee`, `bank`, or empty for an unknown sheet that stays out |
+| `rows` | number | Rows without the header |
+
+### HistoryNameOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `status`, `area`, `function`, `instrument`, `honour`, `qualification`, `relation`, or `fee` |
+| `source` | text | Name in the workbook |
+| `target` | text | `new` (is created), `skip` (stays out), an id from `options`, or empty (still open, stays out) |
+| `rows` | number | Rows with this name |
+| `note` | text | what to look at, otherwise empty |
+| `options` | [`ImportTargetOut`](#importtargetout)[] | what can be chosen. For `relation` the id names the relation type and the side |
+
+### HistoryPersonOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | Person in the member records |
+| `label` | text | Last name, first name |
+| `entries` | [`HistoryEntryOut`](#historyentryout)[] | their rows |
+
+### HistoryEntryOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `details`, `status`, `area`, `function`, `instrument`, `honour`, `qualification`, `relation`, `fee`, or `bank` |
+| `source` | text | Sheet and row |
+| `text` | text | what is entered, for people |
+| `action` | text | `add` (new), `change` (fills something empty), `same` (there already), or `skip` (stays out) |
+| `reason` | text | why the entry stays out, otherwise empty |
+
+### RegisterHistoryOutcomeOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `people` | number | People with new entries |
+| `entries` | number | Entries written |
+| `names` | number | new values, honours, and fee kinds |
+| `problems` | [`ImportProblemOut`](#importproblemout)[] | what a rule has refused, the rest is written |
+
 ### RegisterPersonOut
 
 The master sheet of a person. Response of `GET`, `POST` and `PATCH …/register/people`.
@@ -13913,6 +13975,79 @@ Body of `PATCH …/accounting/setup/donations`. Fields left out stay unchanged.
 | `machine_reported_on` | date? | report to the tax office, today at the latest, `null` empties it |
 | `signer` | text? | name and office of who signs, at most 120 characters |
 
+### AccountingImportResult
+
+Response of `POST /g/{slug}/accounting/import/analyze` and `…/apply` (#1377).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `choices` | [`BooksChoiceOut`](#bookschoiceout)[] | accounts and cost centers of the workbook and what they stand for |
+| `years` | [`BooksYearOut`](#booksyearout)[] | what comes into which fiscal year |
+| `differences` | [`BooksDifferenceOut`](#booksdifferenceout)[] | balances that do not fit the bookings |
+| `problems` | [`BooksProblemOut`](#booksproblemout)[] | what prevents the import |
+| `notices` | text[] | hints on the whole check, for people |
+| `archive` | boolean | whether new ledger accounts and cost centers are archived afterwards |
+| `ready` | boolean | whether `apply` would write with these choices |
+| `digest` | text | stands for everything `apply` would write, for `options.checked` |
+| `outcome` | [`BooksOutcomeOut`](#booksoutcomeout)? | what was written, `null` for `analyze` |
+
+### BooksChoiceOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `money` (money account), `ledger` (ledger account), or `center` (cost center) |
+| `source` | text | number of the account in the workbook, for a cost center its name in lower case |
+| `label` | text | name in the workbook |
+| `target` | text | `new` (is created), `skip` (stays out), an id from `options`, or empty (still open) |
+| `number` | text | number a new ledger account gets, also that of a new money account, otherwise empty |
+| `rows` | number | rows that name it |
+| `options` | [`BooksOptionOut`](#booksoptionout)[] | what can be chosen |
+
+### BooksOptionOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | id of the money account, ledger account, or cost center |
+| `name` | text | name, for a ledger account with its number |
+
+### BooksYearOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text | calendar year or years (`2023`, `2023/24`) |
+| `new` | boolean | the fiscal year is created |
+| `entries` | number | bookings |
+| `income` | amount | gross income, as in the annual report without transfers and money that only passes through |
+| `expenses` | amount | expenses, likewise |
+| `transfers` | number | how many of the bookings are transfers |
+
+### BooksDifferenceOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `year` | text | fiscal year |
+| `account` | text | number and name of the money account in the workbook |
+| `balance` | text | `opening` (opening balance) or `closing` (closing balance) |
+| `expected` | amount | what the workbook says |
+| `computed` | amount | what follows from the bookings |
+
+### BooksProblemOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `source` | text | sheet and line, account, or fiscal year |
+| `reason` | text | what does not work, for people |
+
+### BooksOutcomeOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `entries` | number | bookings written |
+| `fiscal_years` | number | new fiscal years |
+| `money_accounts` | number | new money accounts |
+| `ledger_accounts` | number | new ledger accounts, without those of the money accounts |
+| `cost_centers` | number | new cost centers |
+
 ### AccountingStatusOut
 
 Answer of `GET /g/{slug}/accounting-status`.
@@ -14211,7 +14346,7 @@ A row of the audit log of the books.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `action` | text | `booked`, `updated`, `reversed`, `locked` (an entry), `period_locked`, `year_closed`, `year_deleted` (after its retention period), `retention_lifted` and `retention_restored` (lock against deletion lifted, set again), `second_approval_changed` (amount for the second approval changed), `vat_status_changed` (VAT status changed), `donation_setup_changed` (settings for donation receipts), `donation_signature_stored` and `donation_signature_removed` (picture of the signature), `receipt_issued` and `receipt_cancelled` (donation receipt), `audit_started`, `audit_closed` and `audit_deleted` (audit of the books), `bank_matched` and `bank_released` (bank transaction assigned, released), `imported` (books taken over from an account export) |
+| `action` | text | `booked`, `updated`, `reversed`, `locked` (an entry), `period_locked`, `year_closed`, `year_deleted` (after its retention period), `retention_lifted` and `retention_restored` (lock against deletion lifted, set again), `second_approval_changed` (amount for the second approval changed), `vat_status_changed` (VAT status changed), `donation_setup_changed` (settings for donation receipts), `donation_signature_stored` and `donation_signature_removed` (picture of the signature), `receipt_issued` and `receipt_cancelled` (donation receipt), `audit_started`, `audit_closed` and `audit_deleted` (audit of the books), `bank_matched` and `bank_released` (bank transaction assigned, released), `imported` (books taken over from an account export), `books_imported` (bookings of another program taken over) |
 | `actor_name` | text? | who it was, `null` for Tutti itself |
 | `data` | object | Details per `action`, see below the table |
 | `hash` | text | SHA-256 over the row and the checksum of the row before |

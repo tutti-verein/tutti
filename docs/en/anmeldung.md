@@ -71,11 +71,12 @@ Entra ID behaves differently from PocketID, Authentik and Authelia in a few plac
 The steps for the app registration `Tutti MCP` are in [MCP server](mcp.md#microsoft-entra-id). These points decide how long a sign-in lasts:
 
 - **Platform type of the redirect URI:** The assistant is a public client, so the URI belongs on the platform *Public client/native (mobile and desktop)*, with *Allow public client flows* = *Yes*. According to the Microsoft docs, not yet checked on the tenant: if the same URI is on the platform *Single-page application*, the refresh token expires after 24 hours. With a public client it lasts considerably longer (up to 90 days with use). The platform *Web* demands a client secret, which an assistant does not have.
-- **`offline_access`:** The scope belongs in `MCP_OIDC_SCOPES`, and the assistant must request it. Otherwise Entra issues no refresh token and the sign-in ends with the lifetime of the access token. Whether Claude requests the scope when the connector is created has not yet been checked on the tenant.
+- **`offline_access`:** The scope belongs in `MCP_OIDC_SCOPES`, and the assistant must request it. Otherwise Entra issues no refresh token and the sign-in ends with the lifetime of the access token. Claude requests it (checked on the tenant).
+- **Renewal without a scope:** Claude renews the token without naming a scope, and Entra refuses that (`AADSTS90009`, checked on the tenant). The MCP server adds it, so renewals go through it, see [Renewing the sign-in with Entra ID](mcp.md#renewing-the-sign-in-with-entra-id).
 - **Admin consent:** The scope `https://<host>/mcp/access` needs admin consent (step 3 of the guide), otherwise Entra asks every member individually.
 - **Lifetime of access tokens:** According to the Microsoft docs, not yet checked on the tenant: access tokens last about 60 to 90 minutes. After that the server answers `401` and the log shows "API token refused" with a note about an expired token. That is normal and not a fault: the assistant gets a new access token with the refresh token.
 - **Tenant policies:** According to the Microsoft docs, not yet checked on the tenant: Conditional Access with *sign-in frequency*, token lifetime policies and the security defaults can force a new sign-in, even with a valid token. A reset password invalidates refresh tokens.
-- **Narrowing down frequent sign-ins:** First check the platform type of the redirect URI, then `offline_access` in `MCP_OIDC_SCOPES`, then the policies of the tenant.
+- **Narrowing down frequent sign-ins:** First look up the error code in the sign-in log under *Non-interactive user sign-ins*. With `90009`, add the connector again and check the forwarding in the proxy. Otherwise check the platform type of the redirect URI, then `offline_access` in `MCP_OIDC_SCOPES`, then the policies of the tenant.
 
 ## Authentik
 

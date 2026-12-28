@@ -644,6 +644,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/register/import/analyze` | Mitglied mit `mitglieder.einrichten` und `mitglieder.bearbeiten` | mitglieder |
 | `POST /g/{slug}/register/import/apply` | wie `analyze` | mitglieder |
 | `POST /g/{slug}/register/import/photos` | wie `analyze` | mitglieder |
+| `POST /g/{slug}/register/import/history/analyze` | wie `analyze` | mitglieder |
+| `POST /g/{slug}/register/import/history/apply` | wie `analyze` | mitglieder |
 | `GET /g/{slug}/register/people` | Mitglied mit `mitglieder.lesen` | mitglieder |
 | `POST /g/{slug}/register/people` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
 | `GET /g/{slug}/register/people/{person_id}` | Mitglied mit `mitglieder.lesen`; `memo` nur mit `mitglieder.bearbeiten` | mitglieder |
@@ -819,6 +821,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/accounting/setup/donations/sample` | Mitglied mit `buchhaltung.lesen` | buchhaltung |
 | `POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/close` | Mitglied mit `buchhaltung.festschreiben` | buchhaltung |
 | `POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/delete-expired` | Mitglied mit `buchhaltung.festschreiben` | buchhaltung |
+| `POST /g/{slug}/accounting/import/analyze` | Mitglied mit `buchhaltung.einrichten` und `buchhaltung.buchen` | buchhaltung |
+| `POST /g/{slug}/accounting/import/apply` | wie `analyze` | buchhaltung |
 | `GET /g/{slug}/accounting/sync` | Mitglied mit `buchhaltung.lesen` | buchhaltung |
 | `GET /g/{slug}/accounting/overview` | Mitglied mit `buchhaltung.lesen` | buchhaltung |
 | `GET /g/{slug}/accounting/search` | Mitglied mit `buchhaltung.lesen` | buchhaltung |
@@ -7382,6 +7386,43 @@ Prüft die Listen wie `analyze` und schreibt das Ergebnis in **einer Transaktion
 - **Antwort `200`:** [`RegisterPhotoImportResult`](modelle.md#registerphotoimportresult). Bilder ohne passende Nummer, unlesbare Dateien und ein voller Speicher stehen in `problems`, der Rest ist gespeichert.
 - **Fehler:** `422` für eine Datei, die kein ZIP ist oder zu viele Bilder enthält, sonst wie bei `analyze`. `errors` nennt `file`.
 
+### POST /api/v1/g/{slug}/register/import/history/analyze
+
+Prüft eine Arbeitsmappe mit der Geschichte der Mitglieder und meldet, was `apply` tun würde (#1376): Zeiträume samt Ende, Ehrungen, Qualifikationen, Beziehungen, weitere Stammdaten, Beiträge und Bankdaten. Es wird nichts geändert, die Dateien werden nicht gespeichert. Blätter und Spalten beschreibt [Mitglieder aus einem anderen Programm übernehmen](../mitglieder-import.md).
+
+- **Rolle:** Mitglied mit `mitglieder.einrichten` und `mitglieder.bearbeiten`. Beiträge und Bankdaten brauchen zusätzlich `mitglieder.beitraege`, ohne dieses Recht bleiben ihre Blätter weg und `notices` sagt es. **Modul:** `mitglieder`.
+- **Body:** `multipart/form-data`
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `files` | ja | die Arbeitsmappe (`.xlsx`) oder je Blatt eine CSV-Datei mit dem Namen des Blatts. Höchstens 20 Dateien, 100 Blätter, 2.000 Zeilen je Blatt und 5.000 zusammen |
+| `options` | nein | JSON-Objekt mit den Entscheidungen, siehe unten |
+
+Felder von `options` (alle optional, unbekannte ergeben `422`):
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `names` | Objekt[] | `{"kind": …, "source": …, "target": …}`: wofür ein Name der Mappe steht. `target` ist `new`, `skip` oder die Id aus `names[].options`. `kind` wie in [`HistoryNameOut`](modelle.md#historynameout); `instrument` und `relation` lassen sich nicht mit `new` anlegen |
+| `fees_from` | Datum | erster Tag der Beiträge, deren Zeile keinen nennt. Ohne ihn bleiben sie weg |
+| `checked` | Text | `digest` des Berichts, den der Nutzer gesehen hat. `apply` antwortet mit `409`, wenn es etwas anderes schreiben würde |
+
+- **Verhalten:**
+  - Personen werden nur über die Mitgliedsnummer gefunden. Zeilen ohne passende Person, mit einem anderen Namen als in Tutti oder mit unlesbaren Zellen stehen in `dropped`.
+  - Was in Tutti steht, bleibt. `change` füllt nur Leeres: Beginn und Bemerkung eines Zeitraums, Tage und Bemerkung einer Qualifikation, leere Stammdaten. `same` ist schon da. Weicht etwas ab, nennt `reason` die Felder (`skip`, oder `change`, wenn daneben etwas gefüllt wird). Dieselbe Mappe ein zweites Mal ändert deshalb nichts.
+  - Ein Status, der einen Austritt oder Tod bedeutet, bleibt weg, wenn daneben etwas anderes läuft, und umgekehrt (`skip` mit `reason`), ebenso ein Austritt, mit dem Beiträge enden würden. Der Import beendet nichts stillschweigend.
+  - Unbekannte Namen stehen auf `new`, unbekannte Instrumente und Beziehungen sind offen (`target` leer) und bleiben bis zur Zuordnung weg.
+  - Die Notiz einer Person und ihre IBAN stehen nicht im Bericht, die IBAN nur als Hinweis mit den letzten vier Stellen.
+- **Antwort `200`:** [`RegisterHistoryResult`](modelle.md#registerhistoryresult) mit `outcome` = `null`.
+- **Fehler:** `422` für eine nicht lesbare Datei, eine Mappe ohne bekanntes Blatt, ein Blatt ohne nötige Spalte, zu viele Zeilen und fehlerhafte `options`, `403` ohne eines der beiden Rechte, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `429` beim Limit „upload“.
+
+### POST /api/v1/g/{slug}/register/import/history/apply
+
+Prüft die Mappe wie `analyze` und schreibt das Ergebnis in **einer Transaktion**, dazu neue Werte, Ehrungen und Beitragsarten. Der Verlauf jeder Person bekommt den Eintrag `imported`. Es schreibt immer nur ein Import je Verein.
+
+- **Rolle, Body, Verhalten:** wie bei `history/analyze`. Offene Namen verhindern den Import nicht, ihre Zeilen bleiben weg.
+- **Antwort `200`:** [`RegisterHistoryResult`](modelle.md#registerhistoryresult), `outcome` nennt, was geschrieben wurde, und unter `problems`, was eine Regel abgelehnt hat.
+- **Fehler:** wie bei `history/analyze`, dazu `409` mit `version_conflict`, wenn sich die Kartei seit dem Bericht `checked` geändert hat. Es wurde nichts geschrieben.
+
 ### GET /api/v1/g/{slug}/register/people
 
 Listet die Personen der Kartei (#711). Die Kartei gehört dem Verein, alle Gruppen des Kontos mit dem Modul zeigen dieselben Personen. Hauptstatus, Bereiche und Alter gelten für den Tag `on`. `has_photo` sagt, ob für den Aufruf ein Foto der Person vorliegt (#716). `minor` und `guardian_missing` markieren Minderjährige ohne Erziehungsberechtigte (#716).
@@ -8922,6 +8963,44 @@ Liefert ein Muster mit den Angaben des Vereins und dem Aufdruck „MUSTER“. Di
 - **Parameter:** `kind` ([`DonationReceiptKind`](modelle.md#donationreceiptkind), ohne Angabe `money`).
 - **Antwort `200`:** die PDF zum Speichern.
 - **Fehler:** `403` ohne `buchhaltung.lesen`, `404` bei ausgeschaltetem Modul, `409`, solange Angaben fehlen, `422` bei ungültigen Werten.
+
+### POST /api/v1/g/{slug}/accounting/import/analyze
+
+Prüft eine Arbeitsmappe mit den Büchern eines anderen Programms und meldet, was `apply` tun würde (#1377): Konten, Kostenstellen, Geschäftsjahre, Anfangsbestände und Buchungen. Es wird nichts geändert, die Datei wird nicht gespeichert. Blätter und Spalten beschreibt [Buchungen aus einem anderen Programm übernehmen](../buchhaltung-import.md).
+
+- **Rolle:** Mitglied mit `buchhaltung.einrichten` und `buchhaltung.buchen`. **Modul:** `buchhaltung`.
+- **Body:** `multipart/form-data`
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `file` | ja | die Arbeitsmappe (`.xlsx`), höchstens 20.000 Zeilen |
+| `options` | nein | JSON-Objekt mit den Entscheidungen, siehe unten |
+
+Felder von `options` (alle optional, unbekannte ergeben `422`):
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `program` | Text | Name des anderen Programms, höchstens 50 Zeichen. Jede Buchung nennt ihn als Grund, warum sie keinen Beleg hat |
+| `targets` | Objekt[] | `{"kind": …, "source": …, "target": …}`: wofür ein Konto oder eine Kostenstelle der Mappe steht. `kind` und `source` wie in [`BooksChoiceOut`](modelle.md#bookschoiceout), `target` ist `new`, die Id aus `choices[].options` oder bei einer Kostenstelle `skip` |
+| `archive` | Boolean? | ob neue Sachkonten und Kostenstellen danach archiviert werden. `null` (Standard) tut es, wenn der Verein schon einen Kontenplan hat |
+| `accept_differences` | Boolean | ob auch übernommen wird, wenn Bestände nicht passen (`differences`). Standard `false` |
+| `checked` | Text | `digest` des Berichts, den der Nutzer gesehen hat. `apply` antwortet mit `409`, wenn es etwas anderes schreiben würde |
+
+- **Verhalten:**
+  - Übernommen wird nur in Geschäftsjahre ohne Buchungen, die weder abgeschlossen noch festgeschrieben sind. Fehlende Jahre entstehen, auch die dazwischen.
+  - Hat der Verein schon Geldkonten, ist jedes Geldkonto der Mappe ohne gleichen Namen offen (`target` leer), bis eine Entscheidung mitkommt. Zwei können nicht dasselbe sein. Sachkonten und Kostenstellen ohne gleichen Namen stehen auf `new`.
+  - `differences` nennt jeden Anfangs- und Endbestand der Mappe, den die Buchungen nicht ergeben.
+  - Alles, was sich nicht lesen oder buchen lässt, steht in `problems` und verhindert den Import.
+- **Antwort `200`:** [`AccountingImportResult`](modelle.md#accountingimportresult) mit `outcome` = `null`.
+- **Fehler:** `422` für eine nicht lesbare Datei, eine Mappe ohne Buchungen oder Geldkonten, ein Blatt ohne nötige Spalte, zu viele Zeilen und fehlerhafte `options`, `403` ohne eines der beiden Rechte, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `429` beim Limit „upload“.
+
+### POST /api/v1/g/{slug}/accounting/import/apply
+
+Prüft die Mappe wie `analyze` und schreibt alles in **einer Transaktion** oder nichts. Die Buchungen sind danach gebucht und bekommen Nummern in der Reihenfolge der Mappe, `document_number` ist die Belegnummer des anderen Programms. Ihr Verlauf enthält das Ereignis `taken_over`, das Protokoll je Buchung `booked` und einmal `books_imported`.
+
+- **Rolle, Body, Verhalten:** wie bei `analyze`.
+- **Antwort `200`:** [`AccountingImportResult`](modelle.md#accountingimportresult), `outcome` nennt, was geschrieben wurde. Alles andere beschreibt den Stand davor.
+- **Fehler:** wie bei `analyze`, dazu `409` mit `version_conflict`, wenn sich die Bücher seit dem Bericht `checked` geändert haben, und `409` mit `conflict`, solange etwas offen ist (`ready` = `false`). Es wurde nichts geschrieben.
 
 ### GET /api/v1/g/{slug}/accounting/sync
 

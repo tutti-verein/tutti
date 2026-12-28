@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the import of the history of members (#1376).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Beiträge und Bankdaten bleiben weg, dafür fehlt dir das Recht „Beiträge“."
+msgstr "Fees and bank data stay out, you lack the right “Fees” for them."
+
+msgid "Der Eintrag passt nicht mehr zur Kartei."
+msgstr "The entry no longer fits the member records."
+
+msgid "Geschichte aus Import vom {day}"
+msgstr "History from the import of {day}"
+
+msgid "bei %(num)s Person"
+msgid_plural "bei %(num)s Personen"
+msgstr[0] "for %(num)s person"
+msgstr[1] "for %(num)s people"
+
+msgid "%(num)s Name angelegt"
+msgid_plural "%(num)s Namen angelegt"
+msgstr[0] "%(num)s name created"
+msgstr[1] "%(num)s names created"
+
+msgid "Dieser Name ist archiviert."
+msgstr "This name is archived."
+
+msgid "Nicht gefunden. Ordne den Namen zu, sonst bleibt er weg."
+msgstr "Not found. Assign the name, otherwise it stays out."
+
+msgid "{since} bis {until}"
+msgstr "{since} to {until}"
+
+msgid "„{name}“ ist nicht zugeordnet."
+msgstr "“{name}” is not assigned."
+
+msgid "In Tutti steht etwas anderes."
+msgstr "Tutti says something else."
+
+msgid "In Tutti steht dafür schon: {span}."
+msgstr "Tutti already has: {span}."
+
+msgid "Mit dieser Funktion ist die Rolle „{role}“ verbunden, die du nicht vergeben darfst."
+msgstr "This function is linked to the role “{role}”, which you may not assign."
+
+msgid "Passt nicht zu: {span}."
+msgstr "Does not fit with: {span}."
+
+msgid "Die Person hat diese Ehrung schon seit {day}."
+msgstr "The person has had this honour since {day}."
+
+msgid "Die Ehrung ist in Tutti für die Person vorgesehen."
+msgstr "The honour is planned for the person in Tutti."
+
+msgid "Der Tag liegt in der Zukunft."
+msgstr "The day is in the future."
+
+msgid "Der Anlass ist zu lang."
+msgstr "The occasion is too long."
+
+msgid "Die andere Person ist nicht in der Kartei."
+msgstr "The other person is not in the member records."
+
+msgid "befreit"
+msgstr "exempt"
+
+msgid "Wähle, ab wann die Beiträge gelten."
+msgstr "Choose from when on the fees apply."
+
+msgid "Für die neue Beitragsart fehlt der Betrag."
+msgstr "The amount of the new fee kind is missing."
+
+msgid "Der Beitrag endet vor dem Beginn."
+msgstr "The fee ends before it begins."
+
+msgid "Für die Person gibt es schon eine Zeile."
+msgstr "There is already a row for the person."
+
+msgid "Bankdaten sind gesperrt, weil DATA_ENCRYPTION_KEY fehlt."
+msgstr "Bank data are locked because DATA_ENCRYPTION_KEY is missing."
+
+msgid "Bankdaten sind schon da."
+msgstr "There are bank data already."
+
+msgid "Diese Mandatsreferenz hat schon jemand anderes."
+msgstr "Somebody else already has this mandate reference."
+
+msgid "Mandat vom {day}"
+msgstr "mandate of {day}"
+
+msgid "Mandat vom {day}, verfallen"
+msgstr "mandate of {day}, expired"
+
+msgid "Der letzte Einzug liegt vor dem Mandat, oder dessen Tag fehlt."
+msgstr "The last collection is before the mandate, or the day of the mandate is missing."
+
+msgid "Beziehung"
+msgstr "Relation"
+
+msgid "Beitrag"
+msgstr "Fee"
+
+msgid "Es gibt keine Person mit der Mitgliedsnummer {number}."
+msgstr "There is no person with the member number {number}."
+
+msgid "Die Mitgliedsnummer {number} hat in Tutti jemand mit anderem Namen."
+msgstr "In Tutti the member number {number} belongs to somebody with another name."
+
+msgid "„{cell}“ ist kein Datum."
+msgstr "“{cell}” is not a date."
+
+msgid "„{cell}“ ist weder Ja noch Nein."
+msgstr "“{cell}” is neither yes (ja) nor no (nein)."
+
+msgid "„{cell}“ ist nicht bekannt."
+msgstr "“{cell}” is not known."
+
+msgid "Zum Mandat fehlt die IBAN."
+msgstr "The IBAN of the mandate is missing."
+
+msgid "Die Zeile enthält keine Angaben."
+msgstr "The row holds no information."
+
+msgid "Eine nötige Angabe fehlt."
+msgstr "Something required is missing."
+
+msgid "Die Bemerkung ist länger als {max} Zeichen."
+msgstr "The remark is longer than {max} characters."
+
+msgid "Im Blatt „{sheet}“ fehlt eine nötige Spalte."
+msgstr "A required column is missing in the sheet “{sheet}”."
+
+msgid "Kein Blatt hat einen bekannten Namen. Möglich sind Angaben, Zeiträume, Ehrungen, Qualifikationen, Beziehungen, Beiträge und Bankdaten."
+msgstr "No sheet has a known name. Possible are Angaben, Zeiträume, Ehrungen, Qualifikationen, Beziehungen, Beiträge and Bankdaten."
+
+msgid "Das Blatt „{sheet}“ ist nicht bekannt und bleibt weg."
+msgstr "The sheet “{sheet}” is not known and stays out."
+
+msgid "Nicht übernommene Spalten in „{sheet}“: {columns}"
+msgstr "Columns not imported in “{sheet}”: {columns}"
+
+msgid "Wird übernommen"
+msgstr "Will be imported"
+
+msgid "Aus dieser Datei entsteht nichts Neues."
+msgstr "This file brings nothing new."
+
+msgid "ergänzt"
+msgstr "filled in"
+
+msgid "Übernommen wird erst nach deiner Bestätigung."
+msgstr "Nothing is imported before you confirm."
+
+msgid "%(count)s ergänzt"
+msgstr "%(count)s filled in"
+
+msgid "%(count)s schon da"
+msgstr "%(count)s already there"
+
+msgid "%(num)s offener Name"
+msgid_plural "%(num)s offene Namen"
+msgstr[0] "%(num)s open name"
+msgstr[1] "%(num)s open names"
+
+msgid "Beiträge ohne Beginn gelten ab"
+msgstr "Fees without a start apply from"
+
+msgid "Mit einem Tag in der Vergangenheit können Forderungen für frühere Zeiträume entstehen."
+msgstr "A day in the past can lead to charges for earlier periods."
+
+msgid "So heißt es in der Datei, das wird es in Tutti. Was es noch nicht gibt, legt Tutti neu an, wenn du nichts anderes auswählst."
+msgstr "What the file calls it and what it becomes in Tutti. Tutti creates what does not exist yet, unless you choose something else."
+
+msgid "Geschichte prüfen"
+msgstr "Check history"
+
+msgid "Zeilen, die nicht passen"
+msgstr "Rows that do not fit"
+
+msgid "Geschichte"
+msgstr "History"
+
+msgid "Excel-Datei oder CSV-Dateien (.xlsx, .csv)"
+msgstr "Excel file or CSV files (.xlsx, .csv)"
+
+msgid "Ergänzt frühere Status, Bereiche, Funktionen und Instrumente, Ehrungen, Qualifikationen, Beziehungen und Notizen."
+msgstr "Adds earlier statuses, areas, functions and instruments, honours, qualifications, relations and notes."
+
+msgid "Auch Beiträge und Bankdaten."
+msgstr "Fees and bank data too."
+
+msgid "Die Personen müssen schon in der Kartei sein, erkannt werden sie an der Mitgliedsnummer. Importiere deshalb zuerst die Listen."
+msgstr "The people have to be in the member records already, they are found by their member number. So import the lists first."
+
+msgid "Jedes Blatt hat ein festes Thema: Angaben, Zeiträume, Ehrungen, Qualifikationen, Beziehungen, Beiträge, Bankdaten."
+msgstr "Each sheet has a fixed subject and a German name: Angaben (details), Zeiträume (periods), Ehrungen (honours), Qualifikationen (qualifications), Beziehungen (relations), Beiträge (fees), Bankdaten (bank data)."
+
+msgid "Was in Tutti steht, bleibt. Dieselbe Datei noch einmal ändert nichts."
+msgstr "What Tutti says stays. The same file once more changes nothing."
+
+msgid "Mandat zuletzt genutzt"
+msgstr "Mandate last used"
+
+msgid "In Tutti weicht ab: {fields}."
+msgstr "Different in Tutti: {fields}."
+
+msgid "Damit würde %(num)s Beitrag enden. Beende ihn zuerst in Tutti."
+msgid_plural "Damit würden %(num)s Beiträge enden. Beende sie zuerst in Tutti."
+msgstr[0] "This would end %(num)s fee. End it in Tutti first."
+msgstr[1] "This would end %(num)s fees. End them in Tutti first."
+
+msgid "gültig bis {day}"
+msgstr "valid until {day}"
+
+msgid "Steht in der Datei zweimal und weicht ab: {fields}."
+msgstr "Stands in the file twice and differs: {fields}."
+
+msgid "Die Datei hat für diese Zeit schon einen solchen Beitrag."
+msgstr "The file already has a fee of this kind for that time."
+
+msgid "Für Commusic erstellt ein Skript die Datei, siehe Dokumentation."
+msgstr "For Commusic a script writes the file, see the documentation."

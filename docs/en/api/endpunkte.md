@@ -644,6 +644,8 @@ Overview:
 | `POST /g/{slug}/register/import/analyze` | Member with `mitglieder.einrichten` and `mitglieder.bearbeiten` | mitglieder |
 | `POST /g/{slug}/register/import/apply` | like `analyze` | mitglieder |
 | `POST /g/{slug}/register/import/photos` | like `analyze` | mitglieder |
+| `POST /g/{slug}/register/import/history/analyze` | like `analyze` | mitglieder |
+| `POST /g/{slug}/register/import/history/apply` | like `analyze` | mitglieder |
 | `GET /g/{slug}/register/people` | Member with `mitglieder.lesen` | mitglieder |
 | `POST /g/{slug}/register/people` | Member with `mitglieder.bearbeiten` | mitglieder |
 | `GET /g/{slug}/register/people/{person_id}` | Member with `mitglieder.lesen`; `memo` only with `mitglieder.bearbeiten` | mitglieder |
@@ -819,6 +821,8 @@ Overview:
 | `GET /g/{slug}/accounting/setup/donations/sample` | Member with `buchhaltung.lesen` | buchhaltung |
 | `POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/close` | Member with `buchhaltung.festschreiben` | buchhaltung |
 | `POST /g/{slug}/accounting/setup/fiscal-years/{fiscal_year_id}/delete-expired` | Member with `buchhaltung.festschreiben` | buchhaltung |
+| `POST /g/{slug}/accounting/import/analyze` | Member with `buchhaltung.einrichten` and `buchhaltung.buchen` | buchhaltung |
+| `POST /g/{slug}/accounting/import/apply` | like `analyze` | buchhaltung |
 | `GET /g/{slug}/accounting/sync` | member with `buchhaltung.lesen` | buchhaltung |
 | `GET /g/{slug}/accounting/overview` | Member with `buchhaltung.lesen` | buchhaltung |
 | `GET /g/{slug}/accounting/search` | Member with `buchhaltung.lesen` | buchhaltung |
@@ -7382,6 +7386,43 @@ Imports photos from a ZIP file. Each picture is named after the member number (`
 - **Response `200`:** [`RegisterPhotoImportResult`](modelle.md#registerphotoimportresult). Pictures without a matching number, unreadable files and a full storage are listed in `problems`, the rest is stored.
 - **Errors:** `422` for a file that is no ZIP or holds too many pictures, otherwise as for `analyze`. `errors` names `file`.
 
+### POST /api/v1/g/{slug}/register/import/history/analyze
+
+Checks a workbook with the history of the members and reports what `apply` would do (#1376): periods with their end, honours, qualifications, relations, further master data, fees, and bank data. Nothing is changed, the files are not stored. Sheets and columns are described in [Bringing in members from another program](../mitglieder-import.md).
+
+- **Role:** Member with `mitglieder.einrichten` and `mitglieder.bearbeiten`. Fees and bank data also need `mitglieder.beitraege`, without that right their sheets stay out and `notices` says so. **Module:** `mitglieder`.
+- **Body:** `multipart/form-data`
+
+| Field | Required | Meaning |
+|---|---|---|
+| `files` | yes | the workbook (`.xlsx`) or one CSV file per sheet with the name of the sheet. At most 20 files, 100 sheets, 2,000 rows per sheet, and 5,000 in total |
+| `options` | no | JSON object with the choices, see below |
+
+Fields of `options` (all optional, unknown ones answer `422`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `names` | object[] | `{"kind": …, "source": …, "target": …}`: what a name in the workbook stands for. `target` is `new`, `skip`, or the id from `names[].options`. `kind` as in [`HistoryNameOut`](modelle.md#historynameout); `instrument` and `relation` cannot be created with `new` |
+| `fees_from` | date | first day of the fees whose row has none. Without it they stay out |
+| `checked` | text | `digest` of the report the user has seen. `apply` answers `409` when it would write something else |
+
+- **Behaviour:**
+  - People are found only by their member number. Rows without a matching person, with another name than in Tutti, or with cells that cannot be read are listed in `dropped`.
+  - What Tutti says stays. `change` only fills what is empty: start and remark of a period, days and remark of a qualification, empty master data. `same` is there already. Where something differs, `reason` names the fields (`skip`, or `change` when something else is filled). The same workbook a second time therefore changes nothing.
+  - A status that means a leaving or a death stays out when something else runs beside it, and the other way round (`skip` with `reason`), and so does a leaving that would end fees. The import never ends anything silently.
+  - Unknown names are set to `new`, unknown instruments and relations are open (`target` empty) and stay out until they are assigned.
+  - The note of a person and their IBAN are not in the report, of the IBAN only a hint with the last four digits.
+- **Response `200`:** [`RegisterHistoryResult`](modelle.md#registerhistoryresult) with `outcome` = `null`.
+- **Errors:** `422` for a file that cannot be read, a workbook without a known sheet, a sheet without a required column, too many rows, and wrong `options`, `403` without one of the two permissions, `404` when the module is off or for a non-member, `429` at the “upload” limit.
+
+### POST /api/v1/g/{slug}/register/import/history/apply
+
+Checks the workbook like `analyze` and writes the result in **one transaction**, with new values, honours, and fee kinds. The history of each person gets the entry `imported`. Only one import per club writes at a time.
+
+- **Role, body, behaviour:** as for `history/analyze`. Open names do not prevent the import, their rows stay out.
+- **Response `200`:** [`RegisterHistoryResult`](modelle.md#registerhistoryresult), `outcome` states what was written and, in `problems`, what a rule has refused.
+- **Errors:** as for `history/analyze`, plus `409` with `version_conflict` when the member records have changed since the report `checked`. Nothing was written.
+
 ### GET /api/v1/g/{slug}/register/people
 
 Lists the people of the card index (#711). The card index belongs to the club, all groups of the account with the module on show the same people. Main status, areas and age refer to the day `on`. `has_photo` says whether a photo of the person is available to the caller (#716). `minor` and `guardian_missing` mark minors without a guardian (#716).
@@ -8922,6 +8963,44 @@ Sends a specimen with the settings of the club, marked "MUSTER". The stored sign
 - **Parameters:** `kind` ([`DonationReceiptKind`](modelle.md#donationreceiptkind), `money` when left out).
 - **Response `200`:** the PDF to save.
 - **Errors:** `403` without `buchhaltung.lesen`, `404` when the module is off, `409` while something is missing, `422` for invalid values.
+
+### POST /api/v1/g/{slug}/accounting/import/analyze
+
+Checks a workbook with the books of another program and reports what `apply` would do (#1377): accounts, cost centers, fiscal years, opening balances, and bookings. Nothing is changed, the file is not stored. Sheets and columns are described in [Bringing in the books of another program](../buchhaltung-import.md).
+
+- **Role:** Member with `buchhaltung.einrichten` and `buchhaltung.buchen`. **Module:** `buchhaltung`.
+- **Body:** `multipart/form-data`
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | the workbook (`.xlsx`), at most 20,000 rows |
+| `options` | no | JSON object with the choices, see below |
+
+Fields of `options` (all optional, unknown ones answer `422`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `program` | text | name of the other program, at most 50 characters. Every booking names it as the reason why it has no receipt |
+| `targets` | object[] | `{"kind": …, "source": …, "target": …}`: what an account or cost center of the workbook stands for. `kind` and `source` as in [`BooksChoiceOut`](modelle.md#bookschoiceout), `target` is `new`, the id from `choices[].options`, or `skip` for a cost center |
+| `archive` | boolean? | whether new ledger accounts and cost centers are archived afterwards. `null` (default) does it when the club has a chart of accounts already |
+| `accept_differences` | boolean | whether to import although balances do not fit (`differences`). Default `false` |
+| `checked` | text | `digest` of the report the user has seen. `apply` answers `409` when it would write something else |
+
+- **Behaviour:**
+  - Only fiscal years without bookings that are neither closed nor locked are filled. Missing years are created, also those in between.
+  - If the club has money accounts already, each money account of the workbook without the same name is open (`target` empty) until a choice comes along. Two cannot be the same one. Ledger accounts and cost centers without the same name are set to `new`.
+  - `differences` names each opening and closing balance of the workbook that does not follow from the bookings.
+  - Everything that cannot be read or booked is listed in `problems` and prevents the import.
+- **Response `200`:** [`AccountingImportResult`](modelle.md#accountingimportresult) with `outcome` = `null`.
+- **Errors:** `422` for a file that cannot be read, a workbook without bookings or money accounts, a sheet without a required column, too many rows, and wrong `options`, `403` without one of the two permissions, `404` when the module is off or for a non-member, `429` at the “upload” limit.
+
+### POST /api/v1/g/{slug}/accounting/import/apply
+
+Checks the workbook like `analyze` and writes everything in **one transaction** or nothing. The bookings are booked afterwards and get numbers in the order of the workbook, `document_number` is the document number of the other program. Their history holds the event `taken_over`, the audit log `booked` for each booking and `books_imported` once.
+
+- **Role, body, behaviour:** as for `analyze`.
+- **Response `200`:** [`AccountingImportResult`](modelle.md#accountingimportresult), `outcome` states what was written. Everything else describes the state before.
+- **Errors:** as for `analyze`, plus `409` with `version_conflict` when the books have changed since the report `checked`, and `409` with `conflict` as long as something is open (`ready` = `false`). Nothing was written.
 
 ### GET /api/v1/g/{slug}/accounting/sync
 

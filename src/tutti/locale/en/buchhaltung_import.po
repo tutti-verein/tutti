@@ -1,0 +1,225 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the import of the books of another program (#1377).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Buchungen eines anderen Programms übernommen"
+msgstr "Bookings of another program taken over"
+
+msgid "Inzwischen hat sich in der Buchhaltung etwas geändert. Bitte neu prüfen."
+msgstr "Something in the accounting has changed in the meantime. Please check again."
+
+msgid "Es ist noch etwas offen, es wurde nichts übernommen."
+msgstr "Something is still open, nothing was taken over."
+
+msgid "Diese Jahre müsst ihr nicht mehr aufbewahren: {years}. Wenn ihr sie nicht braucht, lasst sie in der Datei weg."
+msgstr "You no longer have to keep these years: {years}. If you do not need them, leave them out of the file."
+
+msgid "Bitte wähle, für welches Geldkonto das steht."
+msgstr "Please choose which money account this is."
+
+msgid "„{name}“ ist schon für ein anderes Konto gewählt."
+msgstr "“{name}” is already chosen for another account."
+
+msgid "Die Daten reichen vom {first} bis zum {last}. Bitte prüfe das erste und letzte."
+msgstr "The data runs from {first} to {last}. Please check the first and the last date."
+
+msgid "Das erste Geschäftsjahr in Tutti beginnt am {day}. Davor lässt sich kein volles Jahr anlegen."
+msgstr "The first fiscal year in Tutti begins on {day}. No full year can be added before it."
+
+msgid "Geschäftsjahr {name}"
+msgstr "Fiscal year {name}"
+
+msgid "Bis zum {day} ist alles festgeschrieben."
+msgstr "Everything up to {day} is locked."
+
+msgid "Es ist abgeschlossen."
+msgstr "It is closed."
+
+msgid "Darin ist schon gebucht. Übernommen wird nur in leere Jahre."
+msgstr "It already has bookings. Only empty years can be filled."
+
+msgid "Diese Jahre entstehen ohne Buchungen, damit keine Lücke bleibt: {years}"
+msgstr "These years are created without bookings so that no gap remains: {years}"
+
+msgid "Eine Buchung hat höchstens {max} Zeilen."
+msgstr "A booking has at most {max} lines."
+
+msgid "Für {num} Zeile fehlt der Bereich. Trage ihn in der Datei ein oder wähle ein Sachkonto, das einen hat."
+msgid_plural "Für {num} Zeilen fehlt der Bereich. Trage ihn in der Datei ein oder wähle ein Sachkonto, das einen hat."
+msgstr[0] "{num} row has no area. Enter it in the file or choose a ledger account that has one."
+msgstr[1] "{num} rows have no area. Enter it in the file or choose a ledger account that has one."
+
+msgid "{num} Zeile hat in der Datei einen Steuersatz und kommt mit dem Bruttobetrag ohne Umsatzsteuer, weil der Verein an dem Tag in Tutti Kleinunternehmer ist. War er es nicht, trage zuerst den Umsatzsteuerstatus dieser Jahre ein."
+msgid_plural "{num} Zeilen haben in der Datei einen Steuersatz und kommen mit dem Bruttobetrag ohne Umsatzsteuer, weil der Verein an den Tagen in Tutti Kleinunternehmer ist. War er es nicht, trage zuerst den Umsatzsteuerstatus dieser Jahre ein."
+msgstr[0] "{num} row has a tax rate in the file and comes in with the gross amount without VAT, because the club is a small business in Tutti on that day. If it was not, enter the VAT status of these years first."
+msgstr[1] "{num} rows have a tax rate in the file and come in with the gross amount without VAT, because the club is a small business in Tutti on those days. If it was not, enter the VAT status of these years first."
+
+msgid "Die Texte dieses Belegs sind zusammen zu lang."
+msgstr "The texts of this document are too long together."
+
+msgid "„{account}“ beginnt das Jahr {year} in Tutti mit {entered}, die übernommenen Buchungen ergeben {computed}. Der eingetragene Bestand bleibt."
+msgstr "“{account}” begins the year {year} in Tutti with {entered}, the bookings taken over result in {computed}. The balance entered stays."
+
+msgid "Die Datei enthält keine Buchung."
+msgstr "The file has no booking."
+
+msgid "Bitte wähle eine Excel-Datei (.xlsx)."
+msgstr "Please choose an Excel file (.xlsx)."
+
+msgid "Die Datei ist zu groß. Teile sie nach Jahren auf."
+msgstr "The file is too large. Split it by years."
+
+msgid "„{cell}“ ist kein Betrag in Euro und Cent."
+msgstr "“{cell}” is no amount in euros and cents."
+
+msgid "„{cell}“ ist kein Steuersatz."
+msgstr "“{cell}” is no tax rate."
+
+msgid "„{cell}“ ist kein Steuersatz. Schreibe 19 für 19 Prozent."
+msgstr "“{cell}” is no tax rate. Write 19 for 19 percent."
+
+msgid "„{cell}…“ ist zu lang."
+msgstr "“{cell}…” is too long."
+
+msgid "Das Konto {number} steht zweimal da."
+msgstr "The account {number} is listed twice."
+
+msgid "„{cell}“ ist kein Jahr."
+msgstr "“{cell}” is no year."
+
+msgid "Nötig ist ein Sachkonto oder ein Konto unter „Umbuchung auf“."
+msgstr "A ledger account (Sachkonto) or an account in “Umbuchung auf” is needed."
+
+msgid "Nötig sind die Blätter Geldkonten und Buchungen, möglich sind auch Sachkonten und Anfangsbestände."
+msgstr "The sheets Geldkonten and Buchungen are needed, Sachkonten and Anfangsbestände are possible as well."
+
+msgid "Das Konto {number} fehlt in den Blättern der Konten."
+msgstr "The account {number} is missing on the sheets with the accounts."
+
+msgid "Zeilen ohne Betrag bleiben weg: {count}"
+msgstr "Rows without an amount stay out: {count}"
+
+msgid "%(num)s Buchung übernommen."
+msgid_plural "%(num)s Buchungen übernommen."
+msgstr[0] "%(num)s booking taken over."
+msgstr[1] "%(num)s bookings taken over."
+
+msgid "Sachkonten"
+msgstr "Ledger accounts"
+
+msgid "einem anderen Programm"
+msgstr "another program"
+
+msgid "Übernommen aus {program}, Beleg {number}"
+msgstr "Taken over from {program}, document {number}"
+
+msgid "Übernommen aus {program}"
+msgstr "Taken over from {program}"
+
+msgid "Aus einem anderen Programm übernommen"
+msgstr "Taken over from another program"
+
+msgid "Übernimm frühere Geschäftsjahre aus dem Programm, mit dem ihr bisher gebucht habt."
+msgstr "Take over earlier fiscal years from the program you have kept your books with so far."
+
+msgid "Bisheriges Programm (optional)"
+msgstr "Previous program (optional)"
+
+msgid "Steht in jeder Buchung als Grund, warum es in Tutti keinen Beleg gibt."
+msgstr "Every booking names it as the reason why it has no receipt in Tutti."
+
+msgid "Excel-Datei (.xlsx)"
+msgstr "Excel file (.xlsx)"
+
+msgid "Blätter: Geldkonten, Sachkonten, Anfangsbestände und eins oder mehrere, deren Name mit „Buchungen“ beginnt. Den Aufbau beschreibt die Dokumentation."
+msgstr "Sheets: Geldkonten, Sachkonten, Anfangsbestände, and one or more whose name begins with “Buchungen”. The documentation describes the structure."
+
+msgid "Übernommen wird nur in Geschäftsjahre ohne Buchungen, und nur alles zusammen oder nichts."
+msgstr "Only fiscal years without bookings can be filled, and only everything at once or nothing."
+
+msgid "War der Verein in diesen Jahren umsatzsteuerpflichtig, trage das zuerst ein."
+msgstr "If the club charged VAT in these years, enter that first."
+
+msgid "Zum Umsatzsteuerstatus"
+msgstr "To the VAT status"
+
+msgid "Höchstens %(rows)s Zeilen. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert."
+msgstr "At most %(rows)s rows. Nothing is taken over before you confirm, the file is not stored."
+
+msgid "Buchungen importieren"
+msgstr "Import bookings"
+
+msgid "Sie bleiben an den alten Buchungen und in den Auswertungen, für neue Buchungen bietet Tutti sie nicht an."
+msgstr "They stay at the old bookings and in the reports, Tutti does not offer them for new bookings."
+
+msgid "%(num)s Buchung übernehmen"
+msgid_plural "%(num)s Buchungen übernehmen"
+msgstr[0] "Take over %(num)s booking"
+msgstr[1] "Take over %(num)s bookings"
+
+msgid "Das ist noch offen"
+msgstr "This is still open"
+
+msgid "Solange hier etwas steht, wird nichts übernommen."
+msgstr "As long as something is listed here, nothing is taken over."
+
+msgid "Bestände, die nicht passen"
+msgstr "Balances that do not fit"
+
+msgid "Anfangsbestand und Buchungen ergeben in diesen Jahren etwas anderes, als in der Datei steht."
+msgstr "In these years the opening balance and the bookings result in something other than the file says."
+
+msgid "Anfangsbestand"
+msgstr "Opening balance"
+
+msgid "Endbestand"
+msgstr "Closing balance"
+
+msgid "in der Datei %(expected)s, errechnet %(computed)s"
+msgstr "in the file %(expected)s, computed %(computed)s"
+
+msgid "Trotzdem übernehmen"
+msgstr "Take over anyway"
+
+msgid "Einnahmen %(amount)s"
+msgstr "Income %(amount)s"
+
+msgid "Ausgaben %(amount)s"
+msgstr "Expenses %(amount)s"
+
+msgid "%(num)s Umbuchung"
+msgid_plural "%(num)s Umbuchungen"
+msgstr[0] "%(num)s transfer"
+msgstr[1] "%(num)s transfers"
+
+msgid "Konten zuordnen"
+msgstr "Assign accounts"
+
+msgid "So heißt es in der Datei, das wird es in Tutti. Dahinter steht, wie viele Zeilen es nennen."
+msgstr "This is its name in the file, below is what it becomes in Tutti. The number says how many rows name it."
+
+msgid "Buchungen prüfen"
+msgstr "Check bookings"
+
+msgid "+ neu anlegen als %(number)s"
+msgstr "+ create as %(number)s"
+
+msgid "Neue Sachkonten und Kostenstellen danach archivieren"
+msgstr "Archive new ledger accounts and cost centers afterwards"
+
+msgid "{name} (archiviert)"
+msgstr "{name} (archived)"
+
+msgid "Im Kontenplan ist keine Nummer mehr frei."
+msgstr "The chart of accounts has no free number left."
+
+msgid "Anfangsbestände {year}"
+msgstr "Opening balances {year}"
+
+msgid "In diesem Jahr beginnt kein Geschäftsjahr."
+msgstr "No fiscal year begins in this year."

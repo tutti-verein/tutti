@@ -2072,6 +2072,71 @@
     ],
     "type": "object"
    },
+   "AccountingImportResult": {
+    "properties": {
+     "archive": {
+      "type": "boolean"
+     },
+     "choices": {
+      "items": {
+       "$ref": "#/components/schemas/BooksChoiceOut"
+      },
+      "type": "array"
+     },
+     "differences": {
+      "items": {
+       "$ref": "#/components/schemas/BooksDifferenceOut"
+      },
+      "type": "array"
+     },
+     "digest": {
+      "type": "string"
+     },
+     "notices": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BooksOutcomeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "problems": {
+      "items": {
+       "$ref": "#/components/schemas/BooksProblemOut"
+      },
+      "type": "array"
+     },
+     "ready": {
+      "type": "boolean"
+     },
+     "years": {
+      "items": {
+       "$ref": "#/components/schemas/BooksYearOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "choices",
+     "years",
+     "differences",
+     "problems",
+     "notices",
+     "archive",
+     "ready",
+     "digest",
+     "outcome"
+    ],
+    "type": "object"
+   },
    "AccountingInfoOut": {
     "properties": {
      "module": {
@@ -6020,6 +6085,176 @@
       ]
      }
     },
+    "type": "object"
+   },
+   "BooksChoiceOut": {
+    "properties": {
+     "kind": {
+      "enum": [
+       "money",
+       "ledger",
+       "center"
+      ],
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/BooksOptionOut"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "type": "integer"
+     },
+     "source": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "source",
+     "label",
+     "target",
+     "number",
+     "rows",
+     "options"
+    ],
+    "type": "object"
+   },
+   "BooksDifferenceOut": {
+    "properties": {
+     "account": {
+      "type": "string"
+     },
+     "balance": {
+      "enum": [
+       "opening",
+       "closing"
+      ],
+      "type": "string"
+     },
+     "computed": {
+      "format": "decimal",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "type": "string"
+     },
+     "expected": {
+      "format": "decimal",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "type": "string"
+     },
+     "year": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "year",
+     "account",
+     "balance",
+     "expected",
+     "computed"
+    ],
+    "type": "object"
+   },
+   "BooksOptionOut": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
+   "BooksOutcomeOut": {
+    "properties": {
+     "cost_centers": {
+      "type": "integer"
+     },
+     "entries": {
+      "type": "integer"
+     },
+     "fiscal_years": {
+      "type": "integer"
+     },
+     "ledger_accounts": {
+      "type": "integer"
+     },
+     "money_accounts": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entries",
+     "fiscal_years",
+     "money_accounts",
+     "ledger_accounts",
+     "cost_centers"
+    ],
+    "type": "object"
+   },
+   "BooksProblemOut": {
+    "properties": {
+     "reason": {
+      "type": "string"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "reason"
+    ],
+    "type": "object"
+   },
+   "BooksYearOut": {
+    "properties": {
+     "entries": {
+      "type": "integer"
+     },
+     "expenses": {
+      "format": "decimal",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "type": "string"
+     },
+     "income": {
+      "format": "decimal",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "new": {
+      "type": "boolean"
+     },
+     "transfers": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "label",
+     "new",
+     "entries",
+     "income",
+     "expenses",
+     "transfers"
+    ],
     "type": "object"
    },
    "BringCategoryInput": {
@@ -26971,6 +27206,136 @@
     ],
     "type": "object"
    },
+   "HistoryEntryOut": {
+    "properties": {
+     "action": {
+      "enum": [
+       "add",
+       "change",
+       "same",
+       "skip"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "details",
+       "status",
+       "area",
+       "function",
+       "instrument",
+       "honour",
+       "qualification",
+       "relation",
+       "fee",
+       "bank"
+      ],
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "source": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "source",
+     "text",
+     "action",
+     "reason"
+    ],
+    "type": "object"
+   },
+   "HistoryNameOut": {
+    "properties": {
+     "kind": {
+      "enum": [
+       "status",
+       "area",
+       "function",
+       "instrument",
+       "honour",
+       "qualification",
+       "relation",
+       "fee"
+      ],
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/ImportTargetOut"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "type": "integer"
+     },
+     "source": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "source",
+     "target",
+     "rows",
+     "note",
+     "options"
+    ],
+    "type": "object"
+   },
+   "HistoryPersonOut": {
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/HistoryEntryOut"
+      },
+      "type": "array"
+     },
+     "label": {
+      "type": "string"
+     },
+     "person_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "person_id",
+     "label",
+     "entries"
+    ],
+    "type": "object"
+   },
+   "HistorySheetOut": {
+    "properties": {
+     "kind": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "kind",
+     "rows"
+    ],
+    "type": "object"
+   },
    "HitKind": {
     "enum": [
      "item",
@@ -43807,6 +44172,105 @@
     ],
     "type": "object"
    },
+   "RegisterHistoryOutcomeOut": {
+    "properties": {
+     "entries": {
+      "type": "integer"
+     },
+     "names": {
+      "type": "integer"
+     },
+     "people": {
+      "type": "integer"
+     },
+     "problems": {
+      "items": {
+       "$ref": "#/components/schemas/ImportProblemOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "people",
+     "entries",
+     "names",
+     "problems"
+    ],
+    "type": "object"
+   },
+   "RegisterHistoryResult": {
+    "properties": {
+     "digest": {
+      "type": "string"
+     },
+     "dropped": {
+      "items": {
+       "$ref": "#/components/schemas/ImportProblemOut"
+      },
+      "type": "array"
+     },
+     "fees_from": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "importable": {
+      "type": "integer"
+     },
+     "names": {
+      "items": {
+       "$ref": "#/components/schemas/HistoryNameOut"
+      },
+      "type": "array"
+     },
+     "notices": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RegisterHistoryOutcomeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/HistoryPersonOut"
+      },
+      "type": "array"
+     },
+     "sheets": {
+      "items": {
+       "$ref": "#/components/schemas/HistorySheetOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "sheets",
+     "names",
+     "people",
+     "dropped",
+     "notices",
+     "fees_from",
+     "importable",
+     "digest",
+     "outcome"
+    ],
+    "type": "object"
+   },
    "RegisterImportOutcomeOut": {
     "properties": {
      "created": {
@@ -56604,6 +57068,40 @@
     ],
     "type": "object"
    },
+   "accounting_analyze_books_form": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "type": "string"
+     },
+     "options": {
+      "default": "",
+      "maxLength": 1000000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "type": "object"
+   },
+   "accounting_apply_books_file_form": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "type": "string"
+     },
+     "options": {
+      "default": "",
+      "maxLength": 1000000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "type": "object"
+   },
    "accounting_put_donation_signature_form": {
     "properties": {
      "file": {
@@ -56946,7 +57444,49 @@
     ],
     "type": "object"
    },
+   "mitglieder_analyze_history_form": {
+    "properties": {
+     "files": {
+      "items": {
+       "contentMediaType": "application/octet-stream",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     },
+     "options": {
+      "default": "",
+      "maxLength": 1000000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "type": "object"
+   },
    "mitglieder_analyze_lists_form": {
+    "properties": {
+     "files": {
+      "items": {
+       "contentMediaType": "application/octet-stream",
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     },
+     "options": {
+      "default": "",
+      "maxLength": 1000000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "type": "object"
+   },
+   "mitglieder_apply_history_files_form": {
     "properties": {
      "files": {
       "items": {
@@ -63585,6 +64125,96 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/ExpenseOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/accounting/import/analyze": {
+   "post": {
+    "operationId": "accounting_analyze_books",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/accounting_analyze_books_form"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountingImportResult"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/accounting/import/apply": {
+   "post": {
+    "operationId": "accounting_apply_books_file",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/accounting_apply_books_file_form"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountingImportResult"
         }
        }
       }
@@ -96373,6 +97003,96 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RegisterImportResult"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/import/history/analyze": {
+   "post": {
+    "operationId": "mitglieder_analyze_history",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/mitglieder_analyze_history_form"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterHistoryResult"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/import/history/apply": {
+   "post": {
+    "operationId": "mitglieder_apply_history_files",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/mitglieder_apply_history_files_form"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterHistoryResult"
         }
        }
       }

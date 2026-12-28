@@ -90,6 +90,7 @@ from tutti.loans.routes import router as loans_router
 from tutti.loans.slip_settings_api import router as api_slip_settings_router
 from tutti.loans.terms_api import router as api_loan_terms_router
 from tutti.loans.terms_routes import router as loan_terms_router
+from tutti.mcp_setup import MCP_PATH, TOKEN_PATH
 from tutti.modules import module_routers, module_workers
 from tutti.observability import RequestMetricsMiddleware, configure_logging, render_metrics
 from tutti.observability import configure as configure_metrics
@@ -228,6 +229,62 @@ def health_ready(request: Request) -> Response:
     if reason:
         return JSONResponse({"status": "unavailable", "reason": reason}, status_code=503)
     return JSONResponse({"status": "ok"})
+
+
+# Seconds an assistant should wait when the MCP container restarts (#1380)
+MCP_RETRY_SECONDS = 30
+
+
+def mcp_unavailable(request: Request) -> Response:
+    """Answers for the MCP server while its container is down (#1380).
+
+    The reverse proxy routes ``/mcp`` and its metadata to the MCP container only while that runs;
+    during a restart or an update the requests arrive here. An assistant takes a 404 for a server
+    that does not exist and drops the connection, a 503 makes it try again.
+
+    :param request: Current request, its app holds the settings.
+    :return: ``503`` with ``Retry-After``.
+    :raises HTTPException: 404 on an installation without an MCP server.
+    """
+    settings = request.app.state.settings
+    # The audience is the one the server cannot run without, the others count where only they reach
+    # the app
+    named = (settings.mcp_oidc_audience, settings.mcp_public_url, settings.mcp_oidc_client_id)
+    if not any(value.strip() for value in named):
+        raise HTTPException(404)
+    return JSONResponse(
+        {
+            "error": "temporarily_unavailable",
+            "error_description": "The MCP server is restarting, try again shortly.",
+        },
+        status_code=503,
+        headers={"Retry-After": str(MCP_RETRY_SECONDS)},
+    )
+
+
+def mcp_sign_in_unavailable(request: Request) -> Response:
+    """Answers for the metadata of the sign-in that the MCP server has with Entra ID (#1379).
+
+    :param request: Current request, its app holds the settings.
+    :return: ``503`` with ``Retry-After``.
+    :raises HTTPException: 404 with another provider, whose clients look there in vain and go on,
+        and on an installation without an MCP server.
+    """
+    if request.app.state.settings.oidc_provider != "entra":
+        raise HTTPException(404)
+    return mcp_unavailable(request)
+
+
+# Plain routes without the dependencies of the app: an assistant sends no CSRF token, and the
+# answer neither reads nor changes anything
+for _path, _answer in (
+    (MCP_PATH, mcp_unavailable),
+    (MCP_PATH + TOKEN_PATH, mcp_unavailable),
+    ("/.well-known/oauth-protected-resource{rest:path}", mcp_unavailable),
+    ("/.well-known/oauth-authorization-server{rest:path}", mcp_sign_in_unavailable),
+    (MCP_PATH + "/.well-known/openid-configuration", mcp_sign_in_unavailable),
+):
+    router.add_route(_path, _answer, methods=["GET", "POST", "DELETE"], include_in_schema=False)
 
 
 ALL_ROUTERS = [

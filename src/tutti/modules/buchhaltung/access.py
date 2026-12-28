@@ -15,12 +15,14 @@ and the second approval of an expense claim are closed to AI assistants (``assis
 import uuid
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import (
+    ApiGroupAccess,
+    GroupAccess,
     GroupContext,
     RequireAnyApiPermission,
     RequireAnyPermission,
@@ -61,6 +63,52 @@ ApiAccountingLockAccess = Annotated[GroupContext, Depends(RequireApiPermission(L
 # Handing in one's own expenses
 ExpensesAccess = Annotated[GroupContext, Depends(RequirePermission(EXPENSES))]
 ApiExpensesAccess = Annotated[GroupContext, Depends(RequireApiPermission(EXPENSES))]
+
+
+class RequireBooksImport(RequirePermission):
+    """Lets the import of the books of another program through (#1377).
+
+    It belongs to the administration, but it also makes entries, so whoever may only set up the
+    books does not get around the right to book.
+    """
+
+    def __init__(self) -> None:
+        """Names the first permission, the sweep of the tests reads it."""
+        super().__init__(SETUP)
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Checks both permissions.
+
+        :param context: Group context of the request.
+        :return: The same context when both are granted.
+        :raises HTTPException: 403 when one is missing.
+        """
+        if not (context.can(SETUP) and context.can(WRITE)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+class RequireApiBooksImport(RequireApiPermission):
+    """Like ``RequireBooksImport`` for API routes, the group context comes from the token."""
+
+    def __init__(self) -> None:
+        """Names the first permission, the sweep of the tests reads it."""
+        super().__init__(SETUP)
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Checks both permissions.
+
+        :param context: Group context of the request.
+        :return: The same context when both are granted.
+        :raises HTTPException: 403 when one is missing.
+        """
+        if not (context.can(SETUP) and context.can(WRITE)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+BooksImportAccess = Annotated[GroupContext, Depends(RequireBooksImport())]
+ApiBooksImportAccess = Annotated[GroupContext, Depends(RequireApiBooksImport())]
 # Seeing the claims of the club: who reads the books, and who only gives the second approval
 CLAIM_READERS = (READ, WRITE, APPROVE)
 ClaimsAccess = Annotated[GroupContext, Depends(RequireAnyPermission(*CLAIM_READERS))]

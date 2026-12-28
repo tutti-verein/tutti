@@ -235,7 +235,7 @@ def _roles(sheets: tuple[Sheet, ...], guessed: Report, options: RegisterImportOp
     return roles
 
 
-def _contents(request: Request, files: list[UploadFile]) -> Iterator[tuple[str, bytes]]:
+def upload_contents(request: Request, files: list[UploadFile]) -> Iterator[tuple[str, bytes]]:
     """Reads the uploads one after the other, only when the next one is wanted.
 
     :param request: Current request.
@@ -249,6 +249,28 @@ def _contents(request: Request, files: list[UploadFile]) -> Iterator[tuple[str, 
         except ImportFileError as error:
             raise RefusedImportError(str(error), f"files.{place}") from error
         yield file.filename or "", content
+
+
+def parse_options[M: RequestModel](model: type[M], raw: str) -> M:
+    """Reads the choices of a client, JSON in one field of the form.
+
+    :param model: The model of the choices.
+    :param raw: The JSON text, empty for no choices.
+    :return: The choices.
+    :raises HTTPException: 422 for text that does not fit the model.
+    """
+    try:
+        return model.model_validate_json(raw.strip() or "{}")
+    except ValidationError as error:
+        first = error.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        # The path of the field leads on into the JSON
+        raise refused_field(
+            ".".join(("options", *(str(part) for part in first["loc"]))),
+            _("Die Angaben für den Import stimmen nicht: {where} {reason}")
+            .format(where=where, reason=first["msg"])
+            .strip(),
+        ) from error
 
 
 def _check(
@@ -273,20 +295,9 @@ def _check(
     :raises HTTPException: 422 for unreadable files or choices, 429 over the upload limit.
     """
     enforce(request, "upload", str(ctx.user.id))
+    chosen = parse_options(RegisterImportOptions, raw)
     try:
-        chosen = RegisterImportOptions.model_validate_json(raw.strip() or "{}")
-    except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(part) for part in first["loc"])
-        # The choices are JSON in one field of the form; the path leads on into them
-        raise refused_field(
-            ".".join(("options", *(str(part) for part in first["loc"]))),
-            _("Die Angaben für den Import stimmen nicht: {where} {reason}")
-            .format(where=where, reason=first["msg"])
-            .strip(),
-        ) from error
-    try:
-        sheets = read_files(_contents(request, files))
+        sheets = read_files(upload_contents(request, files))
         if writes:
             lock_import(db, account_scope(ctx))
         roles = None

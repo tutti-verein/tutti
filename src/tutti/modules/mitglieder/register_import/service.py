@@ -67,7 +67,13 @@ from tutti.modules.mitglieder.register_import.reading import (
     unused_columns,
 )
 from tutti.modules.mitglieder.values import RegisterValueError, create_value, update_value
-from tutti.table_import import ImportFileError, Sheet, normalize_header, parse_workbook
+from tutti.table_import import (
+    MAX_ROWS,
+    ImportFileError,
+    Sheet,
+    normalize_header,
+    parse_workbook,
+)
 
 # Rows of all files together; one file may have as many as any other import
 MAX_TOTAL_ROWS = 5_000
@@ -348,10 +354,14 @@ class Outcome:
     problems: list[tuple[str, str]] = field(default_factory=list)
 
 
-def read_files(files: Iterable[tuple[str, bytes]]) -> tuple[Sheet, ...]:
+def read_files(
+    files: Iterable[tuple[str, bytes]], max_rows: int = MAX_ROWS, *, sheet_names: bool = False
+) -> tuple[Sheet, ...]:
     """Reads the uploaded files; every sheet is named after its file.
 
     :param files: Name and content of each file.
+    :param max_rows: Most rows of one file; all files together have ``MAX_TOTAL_ROWS``.
+    :param sheet_names: Whether the name of a sheet counts even when a workbook has only one.
     :return: All sheets.
     :raises RefusedImportError: For a file that is no table, or too many of them or their rows.
     """
@@ -363,11 +373,12 @@ def read_files(files: Iterable[tuple[str, bytes]]) -> tuple[Sheet, ...]:
             )
         title = name.rsplit("/", 1)[-1].rsplit(".", 1)[0][:60] or _("Datei {n}").format(n=number)
         try:
-            found = parse_workbook(name, content, whole=True)
+            found = parse_workbook(name, content, whole=True, max_rows=max_rows)
         except ImportFileError as error:
             raise RefusedImportError(f"{name}: {error}", f"files.{number - 1}") from error
         for sheet in found:
-            shown = title if len(found) == 1 else f"{title} · {sheet.name}"[:100]
+            alone = len(found) == 1 and not (sheet_names and name.lower().endswith(".xlsx"))
+            shown = title if alone else f"{title} · {sheet.name}"[:100]
             sheets.append(Sheet(shown, sheet.table))
         # After each file, so nobody makes the server parse many huge ones only to refuse them
         check_total(sheets)
@@ -433,7 +444,18 @@ def _load(db: Session, account_id: uuid.UUID) -> _Known:
         .order_by(RegisterContact.position, RegisterContact.id)
     ):
         contacts[contact.person_id].append(contact)
-    periods: dict[tuple[str, uuid.UUID], list[Any]] = defaultdict(list)
+    return _Known(people, values, contacts, load_entries(db, account_id))
+
+
+def load_entries(db: Session, account_id: uuid.UUID) -> dict[tuple[str, uuid.UUID], list[Any]]:
+    """Reads the periods, instruments and qualifications of all people of a club.
+
+    :param db: Database session.
+    :param account_id: The club.
+    :return: The rows by kind (``CHOICE_KINDS``) and person.
+    """
+    mine = select(RegisterPerson.id).where(RegisterPerson.account_id == account_id)
+    entries: dict[tuple[str, uuid.UUID], list[Any]] = defaultdict(list)
     models = {
         **PERIOD_MODELS,
         "instrument": RegisterInstrument,
@@ -441,11 +463,11 @@ def _load(db: Session, account_id: uuid.UUID) -> _Known:
     }
     for kind, model in models.items():
         for row in db.scalars(select(model).where(model.person_id.in_(mine)).order_by(model.id)):
-            periods[kind, row.person_id].append(row)
-    return _Known(people, values, contacts, periods)
+            entries[kind, row.person_id].append(row)
+    return entries
 
 
-def _ref(row: Any) -> uuid.UUID:
+def value_of(row: Any) -> uuid.UUID:
     """Reads which value or instrument an entry names.
 
     :param row: A period, instrument or qualification.
@@ -1165,7 +1187,7 @@ class _Planner:
         :return: Its periods or qualifications, also those that are over.
         """
         rows = self.known.periods.get((choice.kind, plan.person.id), []) if plan.person else []
-        return [row for row in rows if str(_ref(row)) == choice.target]
+        return [row for row in rows if str(value_of(row)) == choice.target]
 
     def _first_day(
         self,

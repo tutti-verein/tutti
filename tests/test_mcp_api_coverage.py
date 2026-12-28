@@ -832,6 +832,8 @@ EXCEPTIONS: dict[str, str] = {
     "POST /register/import/analyze": UPLOAD,
     "POST /register/import/apply": UPLOAD,
     "POST /register/import/photos": UPLOAD,
+    "POST /register/import/history/analyze": UPLOAD,
+    "POST /register/import/history/apply": UPLOAD,
     "GET /register/me/photo": BINARY,
     "POST /register/me/photo": UPLOAD,
     "GET /register/me/people/{person_id}/photo": BINARY,
@@ -943,6 +945,8 @@ EXCEPTIONS: dict[str, str] = {
     "GET /setlists/{setlist_id}/toc": BINARY,
     # File upload (multipart): a tool cannot carry the file
     "POST /accounting/bank-imports": UPLOAD,
+    "POST /accounting/import/analyze": UPLOAD,
+    "POST /accounting/import/apply": UPLOAD,
     "POST /accounting/documents": UPLOAD,
     "GET /accounting/documents/{accounting_document_id}/file": BINARY,
     "POST /accounting/my-expenses": UPLOAD,

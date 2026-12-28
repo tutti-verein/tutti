@@ -4,7 +4,7 @@
 import time
 from functools import cache
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx2
 from fastapi import FastAPI
@@ -50,6 +50,11 @@ class FakeIdp:
         self.key = default_signing_key()
         self.userinfo: dict[str, dict[str, Any]] = {}
         self.requests: list[str] = []
+        # Forms sent to the token endpoint, which answers with ``token_answer``
+        self.forms: list[dict[str, str]] = []
+        self.token_answer = httpx2.Response(200, json={"access_token": "new", "expires_in": 3600})
+        # The ``Cookie`` header of each of these requests
+        self.cookies: list[str | None] = []
         # Outage modes: ``down`` refuses connections, ``slow`` lets every call time out
         self.down = False
         self.slow = False
@@ -82,10 +87,16 @@ class FakeIdp:
                     "issuer": self.issuer,
                     "jwks_uri": f"{self.issuer.rstrip('/')}/jwks",
                     "userinfo_endpoint": f"{self.issuer.rstrip('/')}/userinfo",
+                    "authorization_endpoint": f"{self.issuer.rstrip('/')}/authorize",
+                    "token_endpoint": f"{self.issuer.rstrip('/')}/token",
                 },
             )
         if path == "/jwks":
             return httpx2.Response(200, json={"keys": [self.key.as_dict(private=False)]})
+        if path == "/token":
+            self.forms.append(dict(parse_qsl(request.content.decode())))
+            self.cookies.append(request.headers.get("cookie"))
+            return self.token_answer
         if path == "/userinfo":
             token = request.headers.get("authorization", "").removeprefix("Bearer ")
             info = self.userinfo.get(token)

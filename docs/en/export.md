@@ -2679,9 +2679,9 @@ What was assigned when member lists were imported (#722), so the next import sug
 
 | Column | Type | Meaning |
 |---|---|---|
-| `kind` | text | `column`, `status`, `area`, `function`, `qualification`, `instrument`, `salutation` or `person` |
+| `kind` | text | `column`, `status`, `area`, `function`, `qualification`, `instrument`, `honour`, `relation`, `fee`, `salutation` or `person` |
 | `source` | text | Name in the list, for a person only a checksum of the row |
-| `target` | text | Role of the column, chosen salutation or `skip` for "not taken" |
+| `target` | text | Role of the column, chosen salutation, ID of the honour, relation type (with the side) or fee kind, or `skip` for "not taken" |
 | `person_id` | ID | ID of the person |
 | `value_id` | ID | ID of the entry of the value list |
 | `instrument_id` | ID | ID of the instrument |
@@ -3417,7 +3417,7 @@ The audit log of the books (#695): who booked, changed, reversed, locked or clos
 | `occurred_at` | time | When |
 | `actor_id` | ID | ID of the person, empty for Tutti itself |
 | `actor_name` | text | Name of the person at that time |
-| `action` | text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted` or `imported` (taken over from an account export) |
+| `action` | text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_imported` (bookings of another program taken over) or `imported` (taken over from an account export) |
 | `object_kind` | text | `buchhaltung.entry` (booking), `buchhaltung.document` (receipt), `buchhaltung.fiscal_year` (fiscal year), `buchhaltung.donation_receipt` (donation receipt), `buchhaltung.audit` (audit) or `buchhaltung.books` (the books) |
 | `object_id` | ID | ID of the object, empty for a period |
 | `label` | text | What people know it by, e.g. the receipt number |

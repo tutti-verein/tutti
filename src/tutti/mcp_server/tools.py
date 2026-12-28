@@ -22,6 +22,7 @@ from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 import anyio
+from fastapi import FastAPI
 from mcp.server.context import ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -350,13 +351,42 @@ def _refs(text: str) -> list[str]:
     return found
 
 
+class ApiSchema:
+    """The schema of the API for ``describe_api``, built on first use and only once (#1380).
+
+    Building takes seconds and some 60 MB. Calls at the same time wait for the first one; each
+    building its own took the server over the memory limit of its container.
+
+    :param app: App whose API is described.
+    """
+
+    def __init__(self, app: FastAPI) -> None:
+        """Remembers the app, builds nothing yet.
+
+        :param app: App whose API is described.
+        """
+        self._app = app
+        self._lock = anyio.Lock()
+        self._schema: dict[str, Any] | None = None
+
+    async def get(self) -> dict[str, Any]:
+        """Returns the schema, building it in a thread on the first call.
+
+        :return: The OpenAPI schema of ``/api/v1``.
+        """
+        async with self._lock:
+            if self._schema is None:
+                self._schema = await anyio.to_thread.run_sync(build_schema, self._app)
+            return self._schema
+
+
 def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     """Registers every tool of Tutti on the MCP server.
 
     :param server: The MCP server.
     :param gateway: Gateway to the API inside the process.
     """
-    schema_cache: dict[str, Any] = {}
+    api_schema = ApiSchema(gateway.app)
     # Tools registered through one of these are only offered to members who use the module (#1079)
     modules: dict[str, str] = {}
     noten, importer, inventar, organisation, ausschuss, mitglieder, buchhaltung = (
@@ -1033,9 +1063,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         when the text matches too much, only one line per route: search again with a longer part
         of the path you need."""
         user_of(ctx)
-        if "schema" not in schema_cache:
-            schema_cache["schema"] = await anyio.to_thread.run_sync(build_schema, gateway.app)
-        return compact_schema(schema_cache["schema"], text)
+        return compact_schema(await api_schema.get(), text)
 
     @server.tool(annotations=ANY_CALL)
     async def call_api(

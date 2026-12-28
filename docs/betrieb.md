@@ -34,7 +34,7 @@ Das Original jedes Secrets liegt im Passwortmanager, neue Werte entstehen dort z
 
 ## MCP-Server
 
-Für KI-Assistenten gibt es einen optionalen eigenen Container im selben Image (`docker compose --profile mcp up -d`, Rolle `sh scripts/start.sh mcp`). Er hört auf Port `8000` (`/mcp`, `/.well-known/oauth-protected-resource/mcp` und `/health`), gehört hinter einen Reverse-Proxy mit TLS und führt weder Migrationen noch den Import-Worker aus. Mitglieder melden sich beim Anbieter an, der Server prüft ihre Access-Tokens (`MCP_OIDC_AUDIENCE`). Er hat kein eigenes Secret. Einrichtung, Rechte und Grenzen beschreibt [MCP-Server](mcp.md). `/health` prüft die Datenbank und eignet sich für die Überwachung.
+Für KI-Assistenten gibt es einen optionalen eigenen Container im selben Image (`docker compose --profile mcp up -d`, Rolle `sh scripts/start.sh mcp`). Er hört auf Port `8000` (`/mcp`, `/.well-known/oauth-protected-resource/mcp` und `/health`, mit Entra ID auch `/mcp/token` und `/.well-known/oauth-authorization-server/mcp`), gehört hinter einen Reverse-Proxy mit TLS und führt weder Migrationen noch den Import-Worker aus. Mitglieder melden sich beim Anbieter an, der Server prüft ihre Access-Tokens (`MCP_OIDC_AUDIENCE`). Er hat kein eigenes Secret. Einrichtung, Rechte und Grenzen beschreibt [MCP-Server](mcp.md). `/health` prüft die Datenbank und eignet sich für die Überwachung.
 
 ## Mehrere Instanzen
 

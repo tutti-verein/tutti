@@ -19,7 +19,7 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    # MCP_PUBLIC_URL=https://mcp.example.org/mcp
    ```
 
-   Damit Mitglieder sich selbst verbinden können, dazu `MCP_OIDC_CLIENT_ID` und `MCP_ASSISTANTS` setzen, siehe [Mitglieder verbinden](#mitglieder-verbinden). Diese beiden und `MCP_PUBLIC_URL` liest auch die App.
+   Damit Mitglieder sich selbst verbinden können, dazu `MCP_OIDC_CLIENT_ID` und `MCP_ASSISTANTS` setzen, siehe [Mitglieder verbinden](#mitglieder-verbinden). Diese beiden, `MCP_OIDC_AUDIENCE` und `MCP_PUBLIC_URL` liest auch die App.
 
 3. Den Dienst über das Profil `mcp` starten:
 
@@ -33,6 +33,8 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    |---|---|
    | `/mcp` | MCP über Streamable HTTP (zustandslos, Antworten als JSON), verlangt `Authorization: Bearer <access-token>` |
    | `/.well-known/oauth-protected-resource/mcp` | Metadaten nach RFC 9728 ohne Token: Adresse des Servers, Anbieter, Scopes. Daraus finden Clients den Weg zur Anmeldung |
+   | `/.well-known/oauth-authorization-server/mcp` | nur bei Entra ID: Metadaten der Anmeldung nach RFC 8414 ohne Token, siehe [Erneuern der Anmeldung](#erneuern-der-anmeldung-bei-entra-id) |
+   | `/mcp/token` | nur bei Entra ID: nimmt das Einlösen und Erneuern der Tokens an und gibt es an Entra weiter |
    | `/health` | Gesundheitsprüfung ohne Token, prüft die Datenbank (`200`, sonst `503`) |
 
    Läuft der Server auf einem eigenen Host oder Pfad oder erreichen ihn die Clients nur über ein Gateway, steht die Adresse, unter der sie ihn aufrufen, in `MCP_PUBLIC_URL`. Der Pfad der Metadaten folgt ihr (`https://mcp.example.org/mcp` → `https://mcp.example.org/.well-known/oauth-protected-resource/mcp`).
@@ -113,6 +115,18 @@ Mit Claude im Browser geprüft. Eine eigene App-Registrierung `Tutti MCP` im Ten
    ```
 
 Mit Tokens v2 trägt `aud` die Anwendungs-ID (GUID), nicht die URI. Ohne den Scope der eigenen API stellt Entra Tokens für Microsoft Graph aus, der Start bricht dann ab. Entra gibt Refresh-Tokens nur mit `offline_access` aus, ohne fragt der Assistent nach etwa einer Stunde neu nach der Anmeldung. Gruppen und Rollen stehen bei Entra im Token, den Userinfo-Endpunkt fragt Tutti nicht.
+
+#### Erneuern der Anmeldung bei Entra ID
+
+Ein Zugriffstoken hält etwa eine Stunde, danach holt der Assistent mit dem Refresh-Token ein neues. Claude nennt dabei keinen `scope`, was der Standard erlaubt. Entra hält dann den Client selbst für das Ziel und lehnt mit `AADSTS90009` ab, weil `Tutti MCP` Client und API in einer Registrierung ist. Das Mitglied musste sich deshalb jede Stunde neu anmelden (#1379).
+
+Bei `OIDC_PROVIDER=entra` nennt sich der MCP-Server deshalb selbst als Anmeldeserver. Die Anmeldeseite bleibt die von Entra, nur der Token-Endpunkt ist `/mcp/token` am MCP-Server. Er gibt die Anfrage an Entra weiter und ergänzt beim Erneuern die Scopes aus `MCP_OIDC_SCOPES`, wenn sie fehlen. Einzustellen ist nichts. Der Fehler ist an einem Tenant nachgewiesen, der neue Weg bisher nur mit einem nachgebildeten Entra getestet (Dezember 2026). Zu beachten:
+
+- **Proxy:** Er gibt auch `/.well-known/oauth-authorization-server` und alles unter `/mcp/` an den MCP-Server.
+- **Nach dem Update:** Jedes Mitglied entfernt den Connector in seinem Assistenten und legt ihn einmal neu an. Ein bestehender merkt sich den alten Weg direkt zu Entra.
+- **Tokens:** Sie laufen nur durch. Tutti speichert und protokolliert sie nicht. Angenommen werden nur Anfragen mit der Client-ID dieser Installation (`MCP_OIDC_AUDIENCE` oder `MCP_OIDC_CLIENT_ID`), begrenzt je Adresse (`RATE_LIMITS`, Name `mcp_token`).
+- **Bedingter Zugriff:** Entra sieht beim Einlösen und Erneuern die Adresse des Servers statt der des Assistenten. Eine Richtlinie nach Standorten muss sie zulassen.
+- **Ausgehende Verbindung:** Der MCP-Server erreicht `login.microsoftonline.com`, wie schon für die Schlüssel.
 
 Wie lange eine Anmeldung hält (Plattformtyp der Umleitungs-URI, `offline_access`, Lebensdauer der Tokens, Richtlinien des Tenants) und warum eine neue Anmeldung bei Entra erwartbar ist, steht in [Besonderheiten von Microsoft Entra ID](anmeldung.md#besonderheiten-von-microsoft-entra-id).
 
@@ -554,6 +568,8 @@ Ohne Konto prüfen, ob der Server von außen richtig antwortet:
 ```bash
 # Metadaten: nennen Adresse des Servers, Anbieter und Scopes
 curl -s https://noten.example.org/.well-known/oauth-protected-resource/mcp
+# Nur Entra ID: Metadaten der Anmeldung, token_endpoint ist <Adresse des Servers>/token
+curl -s https://noten.example.org/.well-known/oauth-authorization-server/mcp
 # Ohne Token: 401 mit WWW-Authenticate: Bearer resource_metadata="…"
 curl -si -X POST https://noten.example.org/mcp
 ```
@@ -568,10 +584,12 @@ curl -sD - -o /dev/null "https://id.example.org/authorize?response_type=code&cli
 |---|---|
 | PocketID: „The 'resource' or 'scope' parameter is invalid“ | Die API mit der Adresse des Servers fehlt oder ist dem Client nicht freigegeben ([PocketID](#pocketid), Schritt 2 und 3) |
 | Entra: `AADSTS9010010` | Die Anwendungs-ID-URI ist nicht genau die Adresse des Servers ([Entra ID](#microsoft-entra-id), Schritt 2) |
+| Entra: Neuanmeldung nach etwa einer Stunde, im Anmeldeprotokoll (*Nicht interaktive Benutzeranmeldungen*) steht `90009` | Der Connector stammt aus der Zeit vor dem Update oder der Proxy gibt `/.well-known/oauth-authorization-server` nicht weiter ([Erneuern der Anmeldung](#erneuern-der-anmeldung-bei-entra-id)) |
 | Anmeldung klappt, danach `401` mit `error="invalid_token"` | `aud` des Tokens passt nicht zu `MCP_OIDC_AUDIENCE` (etwa die Client-ID statt der Resource oder umgekehrt), der Aussteller passt nicht (bei Entra Tokens v1, Schritt 4 fehlt) oder das Mitglied ist in keiner Gruppe aus `OIDC_REQUIRED_GROUPS` |
 | Der Assistent findet die Anmeldung nicht | Der Proxy ersetzt die Antwort `401` durch eine eigene Fehlerseite, `WWW-Authenticate` fehlt |
 | Der Container startet nicht, Exit-Code `78` | Eine Variable fehlt oder passt nicht zum Anbieter, das Log nennt sie |
 | Der Assistent arbeitet nicht als App-Admin, im Browser stimmt es | Die Gruppe oder App-Rolle aus `OIDC_ADMIN_GROUPS` fehlt im Token bzw. bei Userinfo; bei PocketID und Gateways den Scope `groups` anfragen, bei Entra die Rolle an `Tutti MCP` zuweisen |
+| `503` mit `Retry-After` auf `/mcp`, Antwort „The MCP server is restarting“ | Der Container des MCP-Servers läuft gerade nicht, und der Proxy gibt die Anfrage so lange der App, die an seiner Stelle antwortet (etwa Traefik mit Labels am Container). Bei fester Weiterleitung oder eigenem Host meldet stattdessen der Proxy den Fehler, meist `502`. Nach einem Update dauert das bis zu einer Minute. Passiert es ohne Update, im Log des Containers nachsehen und die Speichergrenze prüfen: Der Server braucht im Leerlauf rund 440 MB, 1 GB ist angemessen |
 | „Tutti hat nicht innerhalb von … Sekunden geantwortet“ | Eine Abfrage an die Datenbank dauerte länger als 110 Sekunden und wurde beendet, oder die ganze Anfrage länger als 120 Sekunden. Nach einer Änderung erst nachsehen, ob sie gespeichert ist |
 
 ## Sicherheit und Grenzen

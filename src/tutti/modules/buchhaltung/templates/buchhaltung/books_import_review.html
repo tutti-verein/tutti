@@ -1,0 +1,112 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of the books of another program (#1377), review: what stops it, balances that do not fit, what comes into which year and
+   what the accounts stand for. One form with two buttons: "check" comes first, because the Enter key presses the first submit
+   button. ``packed`` carries the workbook, ``checked`` names what the page shows. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ _("Buchungen prüfen") }}{% endblock %}
+{% block admin_content %}
+{{ back_link(base, _("Import")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchungen prüfen") }}</h1>
+    <p>{{ _("Übernommen wird erst nach deiner Bestätigung.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+{% for notice in report.notices %}
+<p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ notice }}</p>
+{% endfor %}
+
+{% if report.problems %}
+<section class="nw-section" aria-labelledby="problems-heading">
+  <h2 id="problems-heading">{{ _("Das ist noch offen") }}</h2>
+  <p>{{ _("Solange hier etwas steht, wird nichts übernommen.") }}</p>
+  <ul class="nw-list">
+    {% for source, reason in report.problems[:200] %}
+    <li><div class="nw-row"><span class="nw-grow"><strong>{{ source }}</strong><small>{{ reason }}</small></span></div></li>
+    {% endfor %}
+  </ul>
+  {% if report.problems | length > 200 %}<p class="form-text">{{ _("und %(count)s weitere", count=report.problems | length - 200) }}</p>{% endif %}
+</section>
+{% endif %}
+
+<form method="post" action="{{ base }}/check" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="sheets" value="{{ packed }}">
+  <input type="hidden" name="checked" value="{{ report.digest }}">
+  <input type="hidden" name="program" value="{{ report.options.program }}">
+
+  {% if report.differences %}
+  <section class="nw-card nw-section" aria-labelledby="differences-heading">
+    <h2 id="differences-heading">{{ _("Bestände, die nicht passen") }}</h2>
+    <p>{{ _("Anfangsbestand und Buchungen ergeben in diesen Jahren etwas anderes, als in der Datei steht.") }}</p>
+    <ul class="nw-list">
+      {% for row in report.differences %}
+      <li><div class="nw-row"><span class="nw-grow"><strong>{{ row.year }} · {{ row.account }}</strong><small>{{ _("Anfangsbestand") if row.what == "opening" else _("Endbestand") }}: {{ _("in der Datei %(expected)s, errechnet %(computed)s", expected=row.expected|money, computed=row.computed|money) }}</small></span></div></li>
+      {% endfor %}
+    </ul>
+    <div class="form-check mt-3">
+      <input class="form-check-input" type="checkbox" id="accept" name="accept" value="1"{% if report.options.accept_differences %} checked{% endif %}>
+      <label class="form-check-label" for="accept">{{ _("Trotzdem übernehmen") }}</label>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if report.years %}
+  <section class="nw-section" aria-labelledby="years-heading">
+    <h2 id="years-heading">{{ _("Geschäftsjahre") }}</h2>
+    <ul class="nw-list">
+      {% for year in report.years %}
+      <li><div class="nw-row"><span class="nw-grow">
+        <strong>{{ year.label }}{% if year.new %} <span class="nw-badge nw-badge-accent">{{ _("neu") }}</span>{% endif %}</strong>
+        <small>{{ ngettext("%(num)s Buchung", "%(num)s Buchungen", year.entries) }}{% if year.entries %} · {{ _("Einnahmen %(amount)s", amount=year.income|money) }} · {{ _("Ausgaben %(amount)s", amount=year.expenses|money) }}{% if year.transfers %} · {{ ngettext("%(num)s Umbuchung", "%(num)s Umbuchungen", year.transfers) }}{% endif %}{% endif %}</small>
+      </span></div></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="nw-card nw-section" aria-labelledby="accounts-heading">
+    <h2 id="accounts-heading">{{ _("Konten zuordnen") }}</h2>
+    <p class="form-text">{{ _("So heißt es in der Datei, das wird es in Tutti. Dahinter steht, wie viele Zeilen es nennen.") }}</p>
+    {% for kind, label in kinds %}
+    {% set choices = report.of_kind(kind) %}
+    {% if choices %}
+    <h3 class="nw-import-kind">{{ label }}</h3>
+    <div class="row g-3">
+      {% for choice in choices %}
+      {% set id = kind ~ "-" ~ loop.index0 %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <input type="hidden" name="source_{{ id }}" value="{{ kind }}:{{ choice.source }}">
+        <label class="form-label text-break" for="target-{{ id }}">{% if kind != "center" %}{{ choice.source }} {% endif %}{{ choice.label }} <span class="nw-muted">({{ choice.rows }})</span></label>
+        <select class="form-select" id="target-{{ id }}" name="target_{{ id }}">
+          {% if choice.target == "" %}<option value="" selected>{{ _("– bitte wählen –") }}</option>{% endif %}
+          <option value="new"{% if choice.target == "new" %} selected{% endif %}>{% if choice.number %}{{ _("+ neu anlegen als %(number)s", number=choice.number) }}{% else %}{{ _("+ neu anlegen") }}{% endif %}</option>
+          {% if kind == "center" %}<option value="skip"{% if choice.target == "skip" %} selected{% endif %}>{{ _("– nicht übernehmen –") }}</option>{% endif %}
+          {% for key, name in choice.options %}
+          <option value="{{ key }}"{% if choice.target == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+    <div class="form-check mt-3">
+      <input class="form-check-input" type="checkbox" id="archive" name="archive" value="1"{% if report.archive %} checked{% endif %} aria-describedby="archive-help">
+      <label class="form-check-label" for="archive">{{ _("Neue Sachkonten und Kostenstellen danach archivieren") }}</label>
+      <div class="form-text" id="archive-help">{{ _("Sie bleiben an den alten Buchungen und in den Auswertungen, für neue Buchungen bietet Tutti sie nicht an.") }}</div>
+    </div>
+  </section>
+
+  <div class="nw-actions nw-section nw-actions-sticky">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+    {% if report.ready %}
+    <button class="btn btn-primary" formaction="{{ base }}/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Buchung übernehmen", "%(num)s Buchungen übernehmen", report.entries | length) }}</button>
+    {% endif %}
+  </div>
+</form>
+<p><a href="{{ base }}">{{ _("Andere Datei wählen") }}</a></p>
+{% endblock %}

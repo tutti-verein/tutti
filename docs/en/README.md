@@ -9,6 +9,8 @@ This is where you find out how Tutti is set up, operated, and developed further.
 - [Structure and optional components](komponenten.md): what is required and which optional parts exist (Valkey, MCP server, multiple instances, metrics, image recognition), each with an example
 - [Backup and updates](sicherung-und-updates.md): what is backed up, restoring, updates of Tutti, Postgres, and Valkey, schedule
 - [Data protection for operators](datenschutz.md): what is encrypted, templates for measures and the record of processing activities, retention periods, encrypting backups, reporting route for data breaches
+- [Bringing in members from another program](mitglieder-import.md): order of the import and structure of the workbook for earlier periods, honours, fees, and bank data
+- [Bringing in the books of another program](buchhaltung-import.md): steps of the import, conversion from Commusic, and structure of the workbook for accounts, balances, and bookings
 - [Table export](export.md): what the account export contains as XLSX and CSV, format, and all columns
 - [Configuration](konfiguration.md): all environment variables
 - [Setting up sign-in](anmeldung.md): PocketID, Microsoft Entra ID, Authentik, and Authelia

@@ -78,6 +78,7 @@ ACTIONS = {
     "audit_deleted": _l("Kassenprüfung gelöscht"),
     "audit_closed": _l("Kassenprüfung abgeschlossen"),
     "imported": _l("Aus einem Kontoexport übernommen"),
+    "books_imported": _l("Buchungen eines anderen Programms übernommen"),
 }
 
 

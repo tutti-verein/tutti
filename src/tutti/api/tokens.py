@@ -27,6 +27,7 @@ import json
 import logging
 import threading
 import time
+from http.cookiejar import DefaultCookiePolicy
 from typing import Any
 
 import httpx2
@@ -128,6 +129,9 @@ class TokenVerifier:
         """
         self.settings = settings
         self.client = client or httpx2.Client(timeout=HTTP_TIMEOUT_SECONDS)
+        # One client serves all members: a cookie the IdP sets for one must not go out with the
+        # requests of the next (#1379)
+        self.client.cookies.jar.set_policy(DefaultCookiePolicy(allowed_domains=()))
         self.shared = shared
         self._lock = threading.Lock()
         self._metadata: dict[str, Any] | None = None
@@ -218,13 +222,14 @@ class TokenVerifier:
             entry = json.dumps({"fetched_at": fetched_at, "document": document})
             self.shared.set(key, entry, SHARED_KEEP_SECONDS)
 
-    def _discovery(self) -> dict[str, Any]:
+    def discovery(self) -> dict[str, Any]:
         """Returns the discovery document, read again once ``DISCOVERY_TTL_SECONDS`` passed.
 
         An instance takes a younger copy from the shared state first. When the IdP cannot be
         reached, the last document stays in use.
 
-        :return: Metadata with ``jwks_uri`` and, if offered, ``userinfo_endpoint``.
+        :return: Metadata with ``jwks_uri`` and, if offered, ``userinfo_endpoint`` and
+            ``token_endpoint``.
         :raises IdpUnavailableError: When there is no document yet and the IdP cannot be reached.
         """
         now = time.time()
@@ -313,7 +318,7 @@ class TokenVerifier:
             # Unknown key id, but the keys were only just fetched: the token is refused
             return self._keys
         try:
-            document = self._fetch_json(self._discovery()["jwks_uri"], "jwks")
+            document = self._fetch_json(self.discovery()["jwks_uri"], "jwks")
             try:
                 keys = KeySet.import_key_set(document)
             except (ValueError, KeyError, TypeError, JoseError) as error:
@@ -465,7 +470,7 @@ class TokenVerifier:
         :raises IdpUnavailableError: When the IdP cannot be reached or answers with any other
             error status or with something that is no JSON.
         """
-        endpoint = self._discovery().get("userinfo_endpoint")
+        endpoint = self.discovery().get("userinfo_endpoint")
         if not endpoint:
             return {}
         response = self._get(endpoint, "userinfo", headers={"Authorization": f"Bearer {token}"})

@@ -185,12 +185,14 @@ mcp:
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
-    limits:
       memory: 512Mi
+    # The whole app runs inside: 436 MB idle, more while it describes the API (#1380)
+    limits:
+      memory: 1Gi
   ingress:
-    # Without a host the paths /mcp and /.well-known/oauth-protected-resource join the Ingress of
-    # the app (needs ingress.enabled). false when only a gateway inside the cluster calls the server
+    # Without a host the paths /mcp, /.well-known/oauth-protected-resource and
+    # /.well-known/oauth-authorization-server join the Ingress of the app (needs ingress.enabled).
+    # false when only a gateway inside the cluster calls the server
     enabled: true
     # Host of its own, e.g. mcp.example.org; creates a second Ingress
     host: ""

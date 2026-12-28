@@ -2679,9 +2679,9 @@ Was beim Import von Mitgliederlisten zugeordnet wurde (#722), damit der nächste
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
-| `kind` | Text | `column` (Spalte), `status`, `area`, `function`, `qualification`, `instrument`, `salutation` oder `person` |
+| `kind` | Text | `column` (Spalte), `status`, `area`, `function`, `qualification`, `instrument`, `honour`, `relation`, `fee`, `salutation` oder `person` |
 | `source` | Text | Name in der Liste, bei einer Person nur eine Prüfsumme der Zeile |
-| `target` | Text | Rolle der Spalte, gewählte Anrede oder `skip` für „nicht übernehmen“ |
+| `target` | Text | Rolle der Spalte, gewählte Anrede, ID der Ehrung, Beziehungsart (mit Seite) oder Beitragsart, oder `skip` für „nicht übernehmen“ |
 | `person_id` | ID | ID der Person |
 | `value_id` | ID | ID des Eintrags der Werteliste |
 | `instrument_id` | ID | ID des Instruments |
@@ -3417,7 +3417,7 @@ Das Protokoll der Bücher (#695): wer was gebucht, geändert, storniert, festges
 | `occurred_at` | Zeit | Wann |
 | `actor_id` | ID | ID der Person, leer für Tutti selbst |
 | `actor_name` | Text | Name der Person zu diesem Zeitpunkt |
-| `action` | Text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted` oder `imported` (aus einem Kontoexport übernommen) |
+| `action` | Text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_imported` (Buchungen eines anderen Programms übernommen) oder `imported` (aus einem Kontoexport übernommen) |
 | `object_kind` | Text | `buchhaltung.entry` (Buchung), `buchhaltung.document` (Beleg), `buchhaltung.fiscal_year` (Geschäftsjahr), `buchhaltung.donation_receipt` (Zuwendungsbestätigung), `buchhaltung.audit` (Kassenprüfung) oder `buchhaltung.books` (die Bücher) |
 | `object_id` | ID | ID des Objekts, leer bei einem Zeitraum |
 | `label` | Text | Woran man es erkennt, z. B. die Belegnummer |

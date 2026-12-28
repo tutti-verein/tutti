@@ -191,6 +191,7 @@ ENTRY_HISTORY_KIND = HistoryKind(
     amounts=frozenset({"amount"}),
     events={
         "booked": N_("Gebucht"),
+        "taken_over": N_("Aus einem anderen Programm übernommen"),
         "locked": N_("Festgeschrieben"),
         "reversed": N_("Storniert"),
         "bank_matched": N_("Kontoumsatz zugeordnet"),

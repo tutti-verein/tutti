@@ -87,6 +87,9 @@ def _load_routers() -> list[APIRouter]:
     )
     from tutti.modules.mitglieder.qualification_routes import router as qualification_router
     from tutti.modules.mitglieder.qualification_routes import teacher_router
+    from tutti.modules.mitglieder.register_import.history_routes import (
+        router as import_history_router,
+    )
     from tutti.modules.mitglieder.register_import.routes import router as import_router
     from tutti.modules.mitglieder.relation_routes import router as relation_router
     from tutti.modules.mitglieder.routes import router
@@ -121,6 +124,7 @@ def _load_routers() -> list[APIRouter]:
         period_router,
         value_router,
         import_router,
+        import_history_router,
         field_router,
         changes_router,
         privacy_router,
@@ -195,6 +199,9 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.mitglieder.qualifications_api import router as qualification_router
     from tutti.modules.mitglieder.qualifications_api import teacher_router
     from tutti.modules.mitglieder.register_import.api import router as import_router
+    from tutti.modules.mitglieder.register_import.history_api import (
+        router as import_history_router,
+    )
     from tutti.modules.mitglieder.relations_api import router as relations_router
     from tutti.modules.mitglieder.sync_api import router as sync_router
     from tutti.modules.mitglieder.values_api import router as values_router
@@ -207,6 +214,7 @@ def _load_api_routers() -> list[APIRouter]:
         router,
         values_router,
         import_router,
+        import_history_router,
         fields_router,
         honour_catalogue_router,
         honour_due_router,

@@ -1529,7 +1529,7 @@ Die Schlüssel von `data` je Ereignis. **Schlüssel und Ereignisse können dazuk
 - **Sitzung des Ausschusses:** `created` mit den Feldern der Sitzung, `updated` mit `changes`; `status` mit `status` als `[alt, neu]`, beim Abschluss auch `snapshot_sha256`; `reopened` mit `status`, `snapshot_sha256`, `revoked_signatures` (Zahl) und `revoked`; `attendance` mit `person` und `status` als `[alt, neu]`; `ordered` mit `sections` (Namen in der neuen Reihenfolge); `sent` mit `recipients`, `what` (`agenda` oder `minutes`) und `attached`; `signed` mit `role`, `assembly`, `person`, `kind`, `snapshot_sha256` und `on_device_of`.
 - **Rubrik, Vorlage, Amt und Platz des Ausschusses:** `created` mit den Feldern, `updated` mit `changes`. Rubrik: `deleted` mit `name`, `responsibles` mit `responsibles` als `[alt, neu]`, `archived` und `restored` ohne Angaben. Vorlage: `created`, `copied` (auch `source`) und `from_meeting` mit `sections` (Namen der Rubriken), `sections` mit `sections` als `[alt, neu]`, `deleted` mit `name`. Amt: `deleted` mit den Feldern. Platz: `ended` mit `changes`, `deleted` mit den Feldern.
 - **Person der Kartei:** `created`, `deleted` und `erased` mit `member_number`; `updated` nennt die geänderten Felder direkt in `data`, je `[alt, neu]`, geschützte Felder als `["", "geändert"]` (siehe [Verlauf einer Person](endpunkte.md#get-apiv1gslugregisterpeopleperson_idevents)). Dazu gehören auch `statuses`, `areas`, `functions`, `instruments`, `honours`, `qualifications`, `teacher`, `fees` (Text wie „Aktiv (2024-01-01 –)“), `counts_for_honours`, `instrument_rank`, `consent_photo_web`, `consent_photo_tutti`, `consent_association`, `consent_birthday` und `login` (Wahrheitswerte). Nach dem Löschen der Daten sind beide Werte `null`.
-- **Buchung:** `created` und `deleted` mit `amount` und `text`, `booked` mit `number`, `updated` mit `changes`, `reversed` mit `number` und `reason`, `bank_matched` mit `amount`, `locked` und `bank_released` ohne Angaben.
+- **Buchung:** `created` und `deleted` mit `amount` und `text`, `booked` und `taken_over` (aus einem anderen Programm übernommen) mit `number`, `updated` mit `changes`, `reversed` mit `number` und `reason`, `bank_matched` mit `amount`, `locked` und `bank_released` ohne Angaben.
 - **Beleg:** `created` und `deleted` mit `filename`, `updated` mit `changes` (`filename`, `kind`, `document_date`, `amount`, `issuer`).
 - **Spende:** `created` und `deleted` mit `amount` und `name`, `updated` mit `changes`, `receipt_issued`, `receipt_cancelled`, `receipt_mailed` und `receipt_mail_failed` mit `part` (Nummer der Bestätigung).
 - **Auslage**, immer mit `number`: `created` mit `amount`, `for` und `name` (für wen, leer für einen selbst), `updated` mit `changes`, `asked` mit `question`, `answered` mit `answer`, `approved` mit `amount` und `ledger`, `approved_second`, `reimbursed` und `deleted` mit `amount`, `rejected` mit `reason`, `handed_over` mit `reference`, `approval_taken_back`, `taken_out` und `reopened` ohne weitere. `part` wiederholt den Text des Ereignisses.
@@ -9669,6 +9669,68 @@ Antwort von `POST /g/{slug}/register/import/photos` (#722).
 | `kept` | Zahl | Personen, die schon ein Foto haben und es behalten |
 | `problems` | [`ImportProblemOut`](#importproblemout)[] | Bilder, die draußen blieben |
 
+### RegisterHistoryResult
+
+Antwort von `POST /g/{slug}/register/import/history/analyze` und `…/apply` (#1376).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `sheets` | [`HistorySheetOut`](#historysheetout)[] | Blätter der Mappe |
+| `names` | [`HistoryNameOut`](#historynameout)[] | Namen in der Mappe und wofür sie stehen |
+| `people` | [`HistoryPersonOut`](#historypersonout)[] | was die Mappe für jede Person bringt |
+| `dropped` | [`ImportProblemOut`](#importproblemout)[] | Zeilen, die sich nicht lesen lassen oder zu niemandem gehören |
+| `notices` | Text[] | Hinweise zur ganzen Prüfung, für Menschen |
+| `fees_from` | Datum? | erster Tag für Beiträge ohne eigenen, `null` ohne Angabe |
+| `importable` | Zahl | Einträge, die `apply` schreibt |
+| `digest` | Text | steht für alles, was `apply` schreiben würde, für `options.checked` |
+| `outcome` | [`RegisterHistoryOutcomeOut`](#registerhistoryoutcomeout)? | was geschrieben wurde, `null` bei `analyze` |
+
+### HistorySheetOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | Name der Datei, bei einer Arbeitsmappe mit dem Blatt |
+| `kind` | Text | `details`, `period`, `honour`, `qualification`, `relation`, `fee`, `bank` oder leer für ein unbekanntes Blatt, das wegbleibt |
+| `rows` | Zahl | Zeilen ohne die Überschrift |
+
+### HistoryNameOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `status`, `area`, `function`, `instrument`, `honour`, `qualification`, `relation` oder `fee` |
+| `source` | Text | Name in der Mappe |
+| `target` | Text | `new` (wird angelegt), `skip` (bleibt weg), eine Id aus `options` oder leer (noch offen, bleibt weg) |
+| `rows` | Zahl | Zeilen mit diesem Namen |
+| `note` | Text | worauf zu achten ist, sonst leer |
+| `options` | [`ImportTargetOut`](#importtargetout)[] | was zur Auswahl steht. Bei `relation` nennt die Id Beziehungsart und Seite |
+
+### HistoryPersonOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | UUID | Person in der Kartei |
+| `label` | Text | Nachname, Vorname |
+| `entries` | [`HistoryEntryOut`](#historyentryout)[] | ihre Zeilen |
+
+### HistoryEntryOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `details`, `status`, `area`, `function`, `instrument`, `honour`, `qualification`, `relation`, `fee` oder `bank` |
+| `source` | Text | Blatt und Zeile |
+| `text` | Text | was eingetragen wird, für Menschen |
+| `action` | Text | `add` (neu), `change` (füllt etwas Leeres), `same` (schon da) oder `skip` (bleibt weg) |
+| `reason` | Text | warum der Eintrag wegbleibt, sonst leer |
+
+### RegisterHistoryOutcomeOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `people` | Zahl | Personen mit neuen Einträgen |
+| `entries` | Zahl | geschriebene Einträge |
+| `names` | Zahl | neue Werte, Ehrungen und Beitragsarten |
+| `problems` | [`ImportProblemOut`](#importproblemout)[] | was eine Regel abgelehnt hat, der Rest ist geschrieben |
+
 ### RegisterPersonOut
 
 Das Stammblatt einer Person. Antwort von `GET`, `POST` und `PATCH …/register/people`.
@@ -13909,6 +13971,79 @@ Body von `PATCH …/accounting/setup/donations`. Ausgelassene Felder bleiben unv
 | `machine_reported_on` | Datum? | Anzeige beim Finanzamt, höchstens heute, `null` leert sie |
 | `signer` | Text? | Name und Amt der Person, die unterschreibt, höchstens 120 Zeichen |
 
+### AccountingImportResult
+
+Antwort von `POST /g/{slug}/accounting/import/analyze` und `…/apply` (#1377).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `choices` | [`BooksChoiceOut`](#bookschoiceout)[] | Konten und Kostenstellen der Mappe und wofür sie stehen |
+| `years` | [`BooksYearOut`](#booksyearout)[] | was in welches Geschäftsjahr kommt |
+| `differences` | [`BooksDifferenceOut`](#booksdifferenceout)[] | Bestände, die nicht zu den Buchungen passen |
+| `problems` | [`BooksProblemOut`](#booksproblemout)[] | was den Import verhindert |
+| `notices` | Text[] | Hinweise zur ganzen Prüfung, für Menschen |
+| `archive` | Boolean | ob neue Sachkonten und Kostenstellen danach archiviert werden |
+| `ready` | Boolean | ob `apply` mit diesen Entscheidungen schreiben würde |
+| `digest` | Text | steht für alles, was `apply` schreiben würde, für `options.checked` |
+| `outcome` | [`BooksOutcomeOut`](#booksoutcomeout)? | was geschrieben wurde, `null` bei `analyze` |
+
+### BooksChoiceOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `money` (Geldkonto), `ledger` (Sachkonto) oder `center` (Kostenstelle) |
+| `source` | Text | Nummer des Kontos in der Mappe, bei einer Kostenstelle ihr Name in Kleinbuchstaben |
+| `label` | Text | Name in der Mappe |
+| `target` | Text | `new` (wird angelegt), `skip` (bleibt weg), eine Id aus `options` oder leer (noch offen) |
+| `number` | Text | Nummer, die ein neues Sachkonto bekommt, auch das eines neuen Geldkontos, sonst leer |
+| `rows` | Zahl | Zeilen, die es nennen |
+| `options` | [`BooksOptionOut`](#booksoptionout)[] | was zur Auswahl steht |
+
+### BooksOptionOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | Text | Id des Geldkontos, Sachkontos oder der Kostenstelle |
+| `name` | Text | Name, bei einem Sachkonto mit Nummer |
+
+### BooksYearOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `label` | Text | Kalenderjahr oder -jahre (`2023`, `2023/24`) |
+| `new` | Boolean | das Geschäftsjahr wird angelegt |
+| `entries` | Zahl | Buchungen |
+| `income` | Betrag | Einnahmen brutto, wie im Kassenbericht ohne Umbuchungen und durchlaufendes Geld |
+| `expenses` | Betrag | Ausgaben, ebenso |
+| `transfers` | Zahl | wie viele der Buchungen Umbuchungen sind |
+
+### BooksDifferenceOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `year` | Text | Geschäftsjahr |
+| `account` | Text | Nummer und Name des Geldkontos in der Mappe |
+| `balance` | Text | `opening` (Anfangsbestand) oder `closing` (Endbestand) |
+| `expected` | Betrag | was die Mappe sagt |
+| `computed` | Betrag | was die Buchungen ergeben |
+
+### BooksProblemOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `source` | Text | Blatt und Zeile, Konto oder Geschäftsjahr |
+| `reason` | Text | was daran nicht geht, für Menschen |
+
+### BooksOutcomeOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `entries` | Zahl | geschriebene Buchungen |
+| `fiscal_years` | Zahl | neue Geschäftsjahre |
+| `money_accounts` | Zahl | neue Geldkonten |
+| `ledger_accounts` | Zahl | neue Sachkonten, ohne die der Geldkonten |
+| `cost_centers` | Zahl | neue Kostenstellen |
+
 ### AccountingStatusOut
 
 Antwort von `GET /g/{slug}/accounting-status`.
@@ -14207,7 +14342,7 @@ Eine Zeile des Protokolls der Bücher.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `action` | Text | `booked` (gebucht), `updated` (geändert), `reversed` (storniert), `locked` (Buchung festgeschrieben), `period_locked` (Zeitraum festgeschrieben), `year_closed` (Geschäftsjahr abgeschlossen), `year_deleted` (nach Ablauf der Frist gelöscht), `retention_lifted` und `retention_restored` (Löschsperre aufgehoben, wieder gesetzt), `second_approval_changed` (Betrag für die zweite Freigabe geändert), `vat_status_changed` (Umsatzsteuerstatus geändert), `donation_setup_changed` (Angaben für Zuwendungsbestätigungen geändert), `donation_signature_stored` und `donation_signature_removed` (Unterschrift hinterlegt, gelöscht), `receipt_issued` und `receipt_cancelled` (Zuwendungsbestätigung ausgestellt, storniert), `audit_started`, `audit_closed` und `audit_deleted` (Kassenprüfung angelegt, abgeschlossen, gelöscht), `bank_matched` und `bank_released` (Kontoumsatz zugeordnet, gelöst), `imported` (Bücher aus einem Kontoexport übernommen) |
+| `action` | Text | `booked` (gebucht), `updated` (geändert), `reversed` (storniert), `locked` (Buchung festgeschrieben), `period_locked` (Zeitraum festgeschrieben), `year_closed` (Geschäftsjahr abgeschlossen), `year_deleted` (nach Ablauf der Frist gelöscht), `retention_lifted` und `retention_restored` (Löschsperre aufgehoben, wieder gesetzt), `second_approval_changed` (Betrag für die zweite Freigabe geändert), `vat_status_changed` (Umsatzsteuerstatus geändert), `donation_setup_changed` (Angaben für Zuwendungsbestätigungen geändert), `donation_signature_stored` und `donation_signature_removed` (Unterschrift hinterlegt, gelöscht), `receipt_issued` und `receipt_cancelled` (Zuwendungsbestätigung ausgestellt, storniert), `audit_started`, `audit_closed` und `audit_deleted` (Kassenprüfung angelegt, abgeschlossen, gelöscht), `bank_matched` und `bank_released` (Kontoumsatz zugeordnet, gelöst), `imported` (Bücher aus einem Kontoexport übernommen), `books_imported` (Buchungen eines anderen Programms übernommen) |
 | `actor_name` | Text? | wer es war, `null` für Tutti selbst |
 | `data` | Objekt | Einzelheiten je `action`, siehe unter der Tabelle |
 | `hash` | Text | SHA-256 über die Zeile und die Prüfsumme der Zeile davor |

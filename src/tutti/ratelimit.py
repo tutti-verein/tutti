@@ -85,6 +85,9 @@ DEFAULT_LIMITS = {
     # request the files of the receipts of a year. The receipts of an audit as ZIP (#704) count here
     # too, they read the same files
     "books_check": Limit(10, 600),
+    # Sign-ins and renewals of assistants through the MCP server (Entra only, #1379), per address.
+    # An assistant on the web asks from few addresses for all its users, each about once an hour
+    "mcp_token": Limit(300, 300),
 }
 
 

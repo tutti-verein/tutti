@@ -90,6 +90,7 @@ def _load_routers() -> list[APIRouter]:
     """
     from tutti.modules.buchhaltung.audit_routes import router as audits_router
     from tutti.modules.buchhaltung.bank_routes import router as bank_router
+    from tutti.modules.buchhaltung.books_import.routes import router as import_router
     from tutti.modules.buchhaltung.budget_setup_routes import router as budget_setup_router
     from tutti.modules.buchhaltung.document_routes import router as documents_router
     from tutti.modules.buchhaltung.donation_receipt_routes import router as receipts_router
@@ -107,6 +108,7 @@ def _load_routers() -> list[APIRouter]:
     return [
         router,
         setup_router,
+        import_router,
         budget_setup_router,
         recurring_router,
         entries_router,
@@ -131,6 +133,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.buchhaltung.api import router
     from tutti.modules.buchhaltung.audits_api import router as audits_router
     from tutti.modules.buchhaltung.bank_api import router as bank_router
+    from tutti.modules.buchhaltung.books_import.api import router as import_router
     from tutti.modules.buchhaltung.budget_setup_api import router as budget_setup_router
     from tutti.modules.buchhaltung.documents_api import router as documents_router
     from tutti.modules.buchhaltung.donation_receipts_api import router as receipts_router
@@ -150,6 +153,7 @@ def _load_api_routers() -> list[APIRouter]:
         router,
         overview_router,
         setup_router,
+        import_router,
         budget_setup_router,
         recurring_router,
         entries_router,
@@ -411,6 +415,15 @@ MODULE = ModuleSpec(
             "file-earmark-check",
             f"{SETUP_PATH}/donations",
             permission=READ,
+        ),
+        # Only for who may use it, that takes both rights (``RequireBooksImport``)
+        NavEntry(
+            "accounting-import",
+            _l("Import"),
+            "box-arrow-in-down",
+            f"{SETUP_PATH}/import",
+            permission=SETUP,
+            all_of=(WRITE,),
         ),
     ),
     overview_areas=(OverviewArea(MODULE_KEY, _l("Buchhaltung"), "calculator"),),

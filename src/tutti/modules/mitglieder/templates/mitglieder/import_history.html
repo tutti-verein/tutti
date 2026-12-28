@@ -1,0 +1,122 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of the history of members (#1376), review: names to assign, the first day of the fees and the report. One form with two
+   buttons like ``import_review.html``: "check" comes first, because the Enter key presses the first submit button. ``sheets_json``
+   carries the workbook, ``checked`` names what the page shows. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import refusals %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ _("Geschichte prüfen") }}{% endblock %}
+
+{# People with the given entries; ``wanted`` is "written" or "skipped" #}
+{% macro people(title, wanted, open) %}
+{% set found = report.people | selectattr(wanted) | list %}
+{% if found %}
+<details class="nw-section nw-more-filters"{% if open %} open{% endif %}>
+  <summary><strong>{{ title }}</strong> ({{ found | map(attribute=wanted) | map("length") | sum }})</summary>
+  <ul class="nw-list">
+    {% for plan in found %}
+    <li><div class="nw-row nw-import-person"><span class="nw-grow">
+      <strong>{{ plan.label }}</strong> <span class="nw-muted">{{ plan.person.member_number }}</span>
+      {% for entry in plan[wanted] %}<small>{{ _(labels[entry.kind]) }}: {{ entry.text }}{% if entry.action == "change" %} · {{ _("ergänzt") }}{% endif %}{% if entry.reason %} · {{ entry.reason }}{% endif %}</small>{% endfor %}
+    </span></div></li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% block admin_content %}
+{{ back_link(base, _("Import")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geschichte prüfen") }}</h1>
+    <p>{{ _("Übernommen wird erst nach deiner Bestätigung.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+<p>
+  <span class="nw-badge{% if report.count('add') %} nw-badge-accent{% endif %}">{{ _("%(count)s neu", count=report.count("add")) }}</span>
+  <span class="nw-badge{% if report.count('change') %} nw-badge-warn{% endif %}">{{ _("%(count)s ergänzt", count=report.count("change")) }}</span>
+  <span class="nw-badge">{{ _("%(count)s schon da", count=report.count("same")) }}</span>
+  {% if report.count("skip") %}<span class="nw-badge">{{ _("%(count)s weggelassen", count=report.count("skip")) }}</span>{% endif %}
+  {% if report.open_names %}<span class="nw-badge nw-badge-danger">{{ ngettext("%(num)s offener Name", "%(num)s offene Namen", report.open_names) }}</span>{% endif %}
+</p>
+{% for notice in report.notices %}
+<p class="alert alert-warning" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ notice }}</p>
+{% endfor %}
+
+<form method="post" action="{{ base }}/history/check" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="sheets" value="{{ sheets_json }}">
+  <input type="hidden" name="checked" value="{{ report.digest }}">
+
+  {% if report.asks_day %}
+  <section class="nw-card nw-section" aria-labelledby="fees-heading">
+    <h2 id="fees-heading">{{ _("Beiträge") }}</h2>
+    <label class="form-label" for="fees-from">{{ _("Beiträge ohne Beginn gelten ab") }}</label>
+    <input class="form-control" type="date" id="fees-from" name="fees_from" value="{{ report.options.fees_from.isoformat() if report.options.fees_from else "" }}" aria-describedby="fees-from-help">
+    <p class="form-text" id="fees-from-help">{{ _("Mit einem Tag in der Vergangenheit können Forderungen für frühere Zeiträume entstehen.") }}</p>
+  </section>
+  {% elif report.options.fees_from %}
+  <input type="hidden" name="fees_from" value="{{ report.options.fees_from.isoformat() }}">
+  {% endif %}
+
+  {% if report.names %}
+  <section class="nw-card nw-section" aria-labelledby="names-heading">
+    <h2 id="names-heading">{{ _("Namen zuordnen") }}</h2>
+    <p class="form-text">{{ _("So heißt es in der Datei, das wird es in Tutti. Was es noch nicht gibt, legt Tutti neu an, wenn du nichts anderes auswählst.") }}</p>
+    {% for kind, label in kinds.items() %}
+    {% set choices = report.names | selectattr("kind", "equalto", kind) | list %}
+    {% if choices %}
+    <h3 class="nw-import-kind">{{ _(label) }}</h3>
+    <div class="row g-3">
+      {% for choice in choices %}
+      {% set id = kind ~ "-" ~ loop.index0 %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <input type="hidden" name="value_key_{{ id }}" value="{{ choice.kind }}:{{ choice.source }}">
+        <label class="form-label text-break" for="value-{{ id }}">{{ choice.source }} <span class="nw-muted">({{ choice.count }})</span></label>
+        <select class="form-select" id="value-{{ id }}" name="value_{{ id }}"{% if choice.note %} aria-describedby="note-{{ id }}"{% endif %}>
+          {% if choice.target == "" %}<option value="" selected>{{ _("– bitte wählen –") }}</option>{% endif %}
+          {% if choice.creatable %}<option value="new"{% if choice.target == "new" %} selected{% endif %}>{{ _("+ neu anlegen") }}</option>{% endif %}
+          <option value="skip"{% if choice.target == "skip" %} selected{% endif %}>{{ _("– nicht übernehmen –") }}</option>
+          {% for key, name in choice.options %}
+          <option value="{{ key }}"{% if choice.target == key %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {% if choice.note %}<p class="form-text mb-0" id="note-{{ id }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ choice.note }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section class="nw-section" aria-labelledby="report-heading">
+    <h2 id="report-heading">{{ _("Prüfbericht") }}</h2>
+    {% if report.dropped %}
+    <details class="nw-section nw-more-filters" open>
+      <summary><strong>{{ _("Zeilen, die nicht passen") }}</strong> ({{ report.dropped | length }})</summary>
+      <ul class="nw-list">
+        {% for source, reason in report.dropped %}
+        <li><div class="nw-row"><span class="nw-grow"><strong>{{ source }}</strong><small>{{ reason }}</small></span></div></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {{ people(_("Weggelassen"), "skipped", true) }}
+    {{ people(_("Wird übernommen"), "written", false) }}
+  </section>
+
+  {% if not report.importable %}
+  <p class="alert alert-warning nw-section">{{ _("Aus dieser Datei entsteht nichts Neues.") }}</p>
+  {% endif %}
+  <div class="nw-actions nw-section nw-actions-sticky">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+    {% if report.importable %}
+    <button class="btn btn-primary" formaction="{{ base }}/history/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Eintrag übernehmen", "%(num)s Einträge übernehmen", report.importable) }}</button>
+    {% endif %}
+  </div>
+</form>
+<p><a href="{{ base }}">{{ _("Andere Dateien wählen") }}</a></p>
+{% endblock %}

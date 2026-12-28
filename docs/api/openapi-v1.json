@@ -2512,6 +2512,86 @@
         "title": "AccountingEntryPatch",
         "type": "object"
       },
+      "AccountingImportResult": {
+        "description": "Report of the check and, after `apply`, what was written.",
+        "properties": {
+          "archive": {
+            "description": "Whether new accounts and cost centers are archived",
+            "title": "Archive",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/BooksChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/BooksDifferenceOut"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "digest": {
+            "description": "Identifies what `apply` would write",
+            "title": "Digest",
+            "type": "string"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BooksOutcomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` for `analyze`"
+          },
+          "problems": {
+            "description": "With one of them `apply` writes nothing",
+            "items": {
+              "$ref": "#/components/schemas/BooksProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "ready": {
+            "description": "Whether `apply` would write it with these choices",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/BooksYearOut"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices",
+          "years",
+          "differences",
+          "problems",
+          "notices",
+          "archive",
+          "ready",
+          "digest",
+          "outcome"
+        ],
+        "title": "AccountingImportResult",
+        "type": "object"
+      },
       "AccountingInfoOut": {
         "description": "What a client learns about the bookkeeping of a group.",
         "properties": {
@@ -7301,6 +7381,225 @@
           }
         },
         "title": "BookIn",
+        "type": "object"
+      },
+      "BooksChoiceOut": {
+        "description": "An account or cost center of the workbook and what it stands for.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "money",
+              "ledger",
+              "center"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "number": {
+            "description": "Number a new ledger account gets, empty for others",
+            "title": "Number",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/BooksOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "rows": {
+            "description": "How many rows name it",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Number of the account, name of the cost center in lower case",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "`new`, `skip` or an id; empty while nobody has decided",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "label",
+          "target",
+          "number",
+          "rows",
+          "options"
+        ],
+        "title": "BooksChoiceOut",
+        "type": "object"
+      },
+      "BooksDifferenceOut": {
+        "description": "A balance of the other program that does not fit its entries.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "balance": {
+            "enum": [
+              "opening",
+              "closing"
+            ],
+            "title": "Balance",
+            "type": "string"
+          },
+          "computed": {
+            "description": "What follows from the entries",
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Computed",
+            "type": "string"
+          },
+          "expected": {
+            "description": "What the workbook says",
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Expected",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          }
+        },
+        "required": [
+          "year",
+          "account",
+          "balance",
+          "expected",
+          "computed"
+        ],
+        "title": "BooksDifferenceOut",
+        "type": "object"
+      },
+      "BooksOptionOut": {
+        "description": "An account or cost center of the club.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BooksOptionOut",
+        "type": "object"
+      },
+      "BooksOutcomeOut": {
+        "description": "What was written.",
+        "properties": {
+          "cost_centers": {
+            "title": "Cost Centers",
+            "type": "integer"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "fiscal_years": {
+            "title": "Fiscal Years",
+            "type": "integer"
+          },
+          "ledger_accounts": {
+            "title": "Ledger Accounts",
+            "type": "integer"
+          },
+          "money_accounts": {
+            "title": "Money Accounts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "fiscal_years",
+          "money_accounts",
+          "ledger_accounts",
+          "cost_centers"
+        ],
+        "title": "BooksOutcomeOut",
+        "type": "object"
+      },
+      "BooksProblemOut": {
+        "description": "Something that stops the import.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "description": "Sheet and line, account or fiscal year",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "reason"
+        ],
+        "title": "BooksProblemOut",
+        "type": "object"
+      },
+      "BooksYearOut": {
+        "description": "What comes into a fiscal year.",
+        "properties": {
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "expenses": {
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Expenses",
+            "type": "string"
+          },
+          "income": {
+            "format": "decimal",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Income",
+            "type": "string"
+          },
+          "label": {
+            "description": "Calendar year or years",
+            "title": "Label",
+            "type": "string"
+          },
+          "new": {
+            "description": "Whether the year is created",
+            "title": "New",
+            "type": "boolean"
+          },
+          "transfers": {
+            "description": "How many of the entries only move money",
+            "title": "Transfers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "new",
+          "entries",
+          "income",
+          "expenses",
+          "transfers"
+        ],
+        "title": "BooksYearOut",
         "type": "object"
       },
       "BringCategoryInput": {
@@ -32679,6 +32978,168 @@
         "title": "HintOut",
         "type": "object"
       },
+      "HistoryEntryOut": {
+        "description": "What becomes of one row.",
+        "properties": {
+          "action": {
+            "description": "`change` fills something that is empty in Tutti, `same` is there already",
+            "enum": [
+              "add",
+              "change",
+              "same",
+              "skip"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "details",
+              "status",
+              "area",
+              "function",
+              "instrument",
+              "honour",
+              "qualification",
+              "relation",
+              "fee",
+              "bank"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is left out",
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "description": "Sheet and line",
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "text",
+          "action",
+          "reason"
+        ],
+        "title": "HistoryEntryOut",
+        "type": "object"
+      },
+      "HistoryNameOut": {
+        "description": "A name in the workbook and what it stands for.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "status",
+              "area",
+              "function",
+              "instrument",
+              "honour",
+              "qualification",
+              "relation",
+              "fee"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "description": "What to look at",
+            "title": "Note",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ImportTargetOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "rows": {
+            "description": "How many rows have the name",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "`new`, `skip` or an id; empty when nobody has decided yet, the rows with the name stay out",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "target",
+          "rows",
+          "note",
+          "options"
+        ],
+        "title": "HistoryNameOut",
+        "type": "object"
+      },
+      "HistoryPersonOut": {
+        "description": "What the workbook brings for one person.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "label",
+          "entries"
+        ],
+        "title": "HistoryPersonOut",
+        "type": "object"
+      },
+      "HistorySheetOut": {
+        "description": "One sheet of the workbook.",
+        "properties": {
+          "kind": {
+            "description": "`details`, `period`, `honour`, `qualification`, `relation`, `fee`, `bank`, or empty for a sheet that is left out",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "rows"
+        ],
+        "title": "HistorySheetOut",
+        "type": "object"
+      },
       "HitKind": {
         "description": "What a hit is.",
         "enum": [
@@ -53176,6 +53637,129 @@
         "title": "RegisterContactOut",
         "type": "object"
       },
+      "RegisterHistoryOutcomeOut": {
+        "description": "What a real run wrote.",
+        "properties": {
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "names": {
+            "description": "New values, honours and kinds of fees",
+            "title": "Names",
+            "type": "integer"
+          },
+          "people": {
+            "title": "People",
+            "type": "integer"
+          },
+          "problems": {
+            "description": "What a rule has refused",
+            "items": {
+              "$ref": "#/components/schemas/ImportProblemOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "entries",
+          "names",
+          "problems"
+        ],
+        "title": "RegisterHistoryOutcomeOut",
+        "type": "object"
+      },
+      "RegisterHistoryResult": {
+        "description": "Report of the check and, after `apply`, what was written.",
+        "properties": {
+          "digest": {
+            "description": "Identifies what `apply` would write",
+            "title": "Digest",
+            "type": "string"
+          },
+          "dropped": {
+            "description": "Rows that cannot be read or belong to nobody",
+            "items": {
+              "$ref": "#/components/schemas/ImportProblemOut"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
+          "fees_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day used for fees without one",
+            "title": "Fees From"
+          },
+          "importable": {
+            "description": "Entries that `apply` writes",
+            "title": "Importable",
+            "type": "integer"
+          },
+          "names": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryNameOut"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "notices": {
+            "description": "What the user should know about the check as a whole",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegisterHistoryOutcomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` for `analyze`"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/HistorySheetOut"
+            },
+            "title": "Sheets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sheets",
+          "names",
+          "people",
+          "dropped",
+          "notices",
+          "fees_from",
+          "importable",
+          "digest",
+          "outcome"
+        ],
+        "title": "RegisterHistoryResult",
+        "type": "object"
+      },
       "RegisterImportOutcomeOut": {
         "description": "What a real run wrote.",
         "properties": {
@@ -68632,6 +69216,48 @@
         "title": "accounting_add_my_expense_form",
         "type": "object"
       },
+      "accounting_analyze_books_form": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "options": {
+            "default": "",
+            "description": "JSON of `AccountingImportOptions`",
+            "maxLength": 1000000,
+            "title": "Options",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "accounting_analyze_books_form",
+        "type": "object"
+      },
+      "accounting_apply_books_file_form": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "options": {
+            "default": "",
+            "description": "JSON of `AccountingImportOptions`",
+            "maxLength": 1000000,
+            "title": "Options",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "accounting_apply_books_file_form",
+        "type": "object"
+      },
       "accounting_put_donation_signature_form": {
         "properties": {
           "file": {
@@ -69037,6 +69663,31 @@
         "title": "inventar_upload_attachment_form",
         "type": "object"
       },
+      "mitglieder_analyze_history_form": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Files",
+            "type": "array"
+          },
+          "options": {
+            "default": "",
+            "description": "JSON of `RegisterHistoryOptions`",
+            "maxLength": 1000000,
+            "title": "Options",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "mitglieder_analyze_history_form",
+        "type": "object"
+      },
       "mitglieder_analyze_lists_form": {
         "properties": {
           "files": {
@@ -69060,6 +69711,31 @@
           "files"
         ],
         "title": "mitglieder_analyze_lists_form",
+        "type": "object"
+      },
+      "mitglieder_apply_history_files_form": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Files",
+            "type": "array"
+          },
+          "options": {
+            "default": "",
+            "description": "JSON of `RegisterHistoryOptions`",
+            "maxLength": 1000000,
+            "title": "Options",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "mitglieder_apply_history_files_form",
         "type": "object"
       },
       "mitglieder_apply_lists_form": {
@@ -77028,6 +77704,112 @@
           }
         },
         "summary": "Take Expense Out",
+        "tags": [
+          "accounting"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/accounting/import/analyze": {
+      "post": {
+        "description": "Checks a workbook with the books of another program and changes nothing.\n\nErrors: 422 for an unreadable file or choices, 429 over the upload limit.",
+        "operationId": "accounting_analyze_books",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/accounting_analyze_books_form"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountingImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Analyze Books",
+        "tags": [
+          "accounting"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/accounting/import/apply": {
+      "post": {
+        "description": "Checks a workbook with the books of another program and writes all of it or nothing.\n\nErrors: 422 for an unreadable file or choices, 429 over the upload limit, 409 when something is open or the books have changed since the check.",
+        "operationId": "accounting_apply_books_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/accounting_apply_books_file_form"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountingImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Apply Books File",
         "tags": [
           "accounting"
         ]
@@ -116567,6 +117349,112 @@
           }
         },
         "summary": "Apply Lists",
+        "tags": [
+          "mitglieder"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/register/import/history/analyze": {
+      "post": {
+        "description": "Checks a workbook with the history of members and changes nothing.\n\nErrors: 422 for unreadable files or choices, 429 over the upload limit.",
+        "operationId": "mitglieder_analyze_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/mitglieder_analyze_history_form"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterHistoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Analyze History",
+        "tags": [
+          "mitglieder"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/register/import/history/apply": {
+      "post": {
+        "description": "Checks a workbook with the history of members and writes the result in one transaction.\n\nErrors: 422 for unreadable files or choices, 429 over the upload limit, 409 when the card index has changed since the check; nothing is written then.",
+        "operationId": "mitglieder_apply_history_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/mitglieder_apply_history_files_form"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterHistoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Apply History Files",
         "tags": [
           "mitglieder"
         ]

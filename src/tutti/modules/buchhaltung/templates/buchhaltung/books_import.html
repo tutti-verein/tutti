@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of the books of another program (#1377), step 1: the workbook. Nothing of it is stored. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block admin_title %}{{ _("Buchungen importieren") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Buchungen importieren") }}</h1>
+    <p>{{ _("Übernimm frühere Geschäftsjahre aus dem Programm, mit dem ihr bisher gebucht habt.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card nw-section" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <div class="mb-3">
+    <label class="form-label" for="program">{{ _("Bisheriges Programm (optional)") }}</label>
+    <input class="form-control" type="text" id="program" name="program" value="{{ program }}" maxlength="{{ program_length }}" autocomplete="off" aria-describedby="program-help">
+    <div class="form-text" id="program-help">{{ _("Steht in jeder Buchung als Grund, warum es in Tutti keinen Beleg gibt.") }}</div>
+  </div>
+  <label class="form-label" for="file">{{ _("Excel-Datei (.xlsx)") }}</label>
+  <input {{ field_attrs(errors, "file", help="file-help") }} type="file" id="file" name="file" accept=".xlsx" required>
+  {{ field_error(errors, "file") }}
+  <ul class="form-text" id="file-help">
+    <li>{{ _("Blätter: Geldkonten, Sachkonten, Anfangsbestände und eins oder mehrere, deren Name mit „Buchungen“ beginnt. Den Aufbau beschreibt die Dokumentation.") }}</li>
+    <li>{{ _("Für Commusic erstellt ein Skript die Datei, siehe Dokumentation.") }}</li>
+    <li>{{ _("Übernommen wird nur in Geschäftsjahre ohne Buchungen, und nur alles zusammen oder nichts.") }}</li>
+    <li>{{ _("War der Verein in diesen Jahren umsatzsteuerpflichtig, trage das zuerst ein.") }} <a href="{{ setup }}#umsatzsteuer">{{ _("Zum Umsatzsteuerstatus") }}</a></li>
+    <li>{{ _("Höchstens %(rows)s Zeilen. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.", rows=max_rows) }}</li>
+  </ul>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
+  </div>
+</form>
+{% endblock %}

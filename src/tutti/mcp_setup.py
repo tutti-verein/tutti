@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 # Path of the MCP endpoint in the MCP container, the address is BASE_URL with it by default
 MCP_PATH = "/mcp"
+# Token endpoint below it, only with Entra (mcp_server/entra_relay.py)
+TOKEN_PATH = "/token"
 # Guide for members on the project website: steps for Claude, Claude Code and other MCP clients.
 # The steps live there and not in the app, they change with the assistants, not with Tutti.
 GUIDE_URL = "https://tutti-verein.app/docs/apps/ki-assistent/"

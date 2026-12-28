@@ -12,7 +12,8 @@ assistant acts as the member it belongs to, with their groups and rights, and th
 that member. There are no tokens of its own and no service users (#457). Without a valid token the
 answer is ``401`` with ``WWW-Authenticate: Bearer resource_metadata=…``, which points the client to
 the metadata (RFC 9728) under ``/.well-known/oauth-protected-resource`` and so to the provider.
-``/health`` and the metadata answer without a token.
+With Entra they name this server, which renews tokens on behalf of the client (``entra_relay``).
+``/health``, the metadata and that token endpoint answer without a token.
 """
 
 import logging
@@ -40,6 +41,7 @@ from tutti.build_info import build_info
 from tutti.config import Settings
 from tutti.i18n import reset_language, set_language
 from tutti.main import create_app
+from tutti.mcp_server import entra_relay
 from tutti.mcp_server.gateway import ApiGateway, McpUser, install_overrides, limit_statements
 from tutti.mcp_server.prompts import register_prompts
 from tutti.mcp_server.tools import USER_STATE_KEY, register_tools
@@ -108,7 +110,7 @@ def resource_metadata(settings: Settings) -> dict[str, Any]:
     """
     return {
         "resource": public_url(settings),
-        "authorization_servers": [settings.api_issuer],
+        "authorization_servers": [entra_relay.authorization_server(settings)],
         "scopes_supported": list(settings.oidc_api_scopes),
         "bearer_methods_supported": ["header"],
         "resource_name": settings.instance_name,
@@ -151,7 +153,12 @@ class OAuthMiddleware:
         self.app = app
         self.api = api
         self.settings = settings
-        self.open_paths = metadata_paths(settings) | {HEALTH_PATH}
+        self.open_paths = (
+            metadata_paths(settings)
+            | entra_relay.metadata_paths(settings)
+            | entra_relay.token_paths(settings)
+            | {HEALTH_PATH}
+        )
 
     def _authenticate(self, scope: Scope) -> McpUser:
         """Checks the token of a request with the code of the API.
@@ -289,6 +296,13 @@ def build_server(
 
     for path in sorted(metadata_paths(settings)):
         server.custom_route(path, methods=["GET"])(metadata)
+    # Without a relay these paths answer 404, which sends a client on to the provider
+    if entra_relay.is_relayed(settings):
+        relay = entra_relay.EntraRelay(api, settings)
+        for path in sorted(entra_relay.metadata_paths(settings)):
+            server.custom_route(path, methods=["GET"])(relay.metadata)
+        for path in sorted(entra_relay.token_paths(settings)):
+            server.custom_route(path, methods=["POST"])(relay.token)
 
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,

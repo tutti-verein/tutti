@@ -910,6 +910,42 @@ def _given_despite(entry: RegisterPersonFee, former: Leaving) -> bool:
     return entry.valid_to is None or entry.valid_to >= (former.day or today())
 
 
+def fees_ended_by(
+    db: Session,
+    person: RegisterPerson,
+    leaving: Leaving,
+    former: Leaving | None = None,
+    *,
+    lock: bool = False,
+) -> list[tuple[RegisterPersonFee, RegisterFeeKind, RegisterPerson, date | None]]:
+    """Finds the fees a leaving ends, see ``end_fees`` for the rules.
+
+    :param db: Database session; nothing is written.
+    :param person: The person who leaves.
+    :param leaving: The days of the leaving.
+    :param former: The days before the change of a leaving that was entered already.
+    :param lock: Lock the assignments for who changes them afterwards.
+    :return: Assignment, kind, whose it is and its new last day, ``None`` for one that has not
+        begun and goes.
+    """
+    if leaving.over:
+        return []
+    now, last_day = today(), leaving.last_day
+    end = max(leaving.day or now, now) - timedelta(days=1)
+    found = []
+    for entry, kind, owner in _bound_fees(db, person, lock=lock):
+        if last_day is not None and entry.valid_from > last_day:
+            continue
+        if former is not None and _given_despite(entry, former):
+            continue
+        planned = entry.valid_from > max(end, now)
+        last = max(end, entry.valid_from)
+        if not planned and entry.valid_to is not None and entry.valid_to <= last:
+            continue
+        found.append((entry, kind, owner, None if planned else last))
+    return found
+
+
 def end_fees(
     db: Session,
     ctx: GroupContext,
@@ -936,27 +972,15 @@ def end_fees(
         turns from a leaving into a death or back, then nothing of it holds.
     :return: The fees that ended, the own ones first.
     """
-    if leaving.over:
-        return []
-    now, last_day = today(), leaving.last_day
-    end = max(leaving.day or now, now) - timedelta(days=1)
     ended = []
-    for entry, kind, owner in _bound_fees(db, person, lock=True):
-        if last_day is not None and entry.valid_from > last_day:
-            continue
-        if former is not None and _given_despite(entry, former):
-            continue
-        planned = entry.valid_from > max(end, now)
-        last = max(end, entry.valid_from)
-        if not planned and entry.valid_to is not None and entry.valid_to <= last:
-            continue
+    for entry, kind, owner, last in fees_ended_by(db, person, leaving, former, lock=True):
         before = _describe_fee(entry, kind)
-        if planned:
+        if last is None:
             db.delete(entry)
         else:
             entry.valid_to = last
         db.flush()
-        _log(db, ctx, owner, "fees", before, None if planned else _describe_fee(entry, kind))
+        _log(db, ctx, owner, "fees", before, None if last is None else _describe_fee(entry, kind))
         ended.append(
             EndedFee(
                 fee_id=entry.id,
@@ -964,7 +988,7 @@ def end_fees(
                 person_name=display_name(owner),
                 fee_kind_name=kind.name,
                 valid_from=entry.valid_from,
-                valid_to=None if planned else last,
+                valid_to=last,
                 paid_for_other=owner.id != person.id,
             )
         )
@@ -1037,7 +1061,7 @@ def suggest_reference(db: Session, person: RegisterPerson) -> str:
     return candidate
 
 
-def _same_iban(settings: Settings, row: RegisterBankAccount, iban: str) -> bool:
+def same_iban(settings: Settings, row: RegisterBankAccount, iban: str) -> bool:
     """Tells whether an IBAN is the one that is stored.
 
     :param settings: Settings of the app (the key of the bank data).
@@ -1129,7 +1153,7 @@ def set_bank(
     if iban_text:
         if not valid_iban(iban_text):
             raise RegisterFeeError(_("Die IBAN ist ungültig."), 422, "iban")
-        moved = bool(row.iban_token) and not _same_iban(settings, row, iban_text)
+        moved = bool(row.iban_token) and not same_iban(settings, row, iban_text)
         row.iban_token = data_crypto.encrypt(settings, iban_text)
         row.iban_hint = iban_hint(iban_text)
     elif data.get("clear_iban"):

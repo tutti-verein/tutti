@@ -50,6 +50,7 @@ from tutti.config import Settings
 from tutti.db import make_engine
 from tutti.mcp_server import gateway as gateway_module
 from tutti.mcp_server import server as server_module
+from tutti.mcp_server import tools as tools_module
 from tutti.mcp_server.gateway import (
     CURRENT_USER,
     INTERNAL_BASE_URL,
@@ -144,13 +145,16 @@ def member(
 
 
 @contextmanager
-def mcp_client(app: FastAPI, settings: Settings, db: Session, idp: FakeIdp) -> Iterator[TestClient]:
+def mcp_client(
+    app: FastAPI, settings: Settings, db: Session, idp: FakeIdp, **changes: Any
+) -> Iterator[TestClient]:
     """Starts the MCP app around the test app, with the API taking the tokens of the MCP server.
 
     :param app: Test app, its API runs in the test transaction.
     :param settings: Settings of the test.
     :param db: Session of the test transaction.
     :param idp: Fake provider that answers the token verifier.
+    :param changes: Further settings of the MCP server.
     :return: Context manager yielding a test client of the MCP app. At the end no tool may have
         sent a query parameter or a body field the route does not have: the API ignores the
         parameter, so a filter would do nothing without a word, and refuses the field (#1275).
@@ -180,6 +184,7 @@ def mcp_client(app: FastAPI, settings: Settings, db: Session, idp: FakeIdp) -> I
             "oidc_api_audience": MCP_AUDIENCE,
             "oidc_api_scopes": ["openid", "profile", "groups"],
             "mcp_public_url": PUBLIC_URL,
+            **changes,
         }
     )
     app.state.settings = mcp
@@ -1023,6 +1028,92 @@ def test_describe_api_lists_only_routes_below_a_group(
     # Without a text and for one that matches too much: one line per route, no schemas (#1079)
     assert len(json.dumps(described)) < 80_000
     assert set(broad) == {"hint", "routes"} and len(broad["routes"]) < len(described["routes"])
+
+
+def test_the_schema_is_built_once_for_calls_at_once(app: FastAPI) -> None:
+    """Calls at the same time share one build, several took the memory of the server (#1380)."""
+    builds = []
+
+    def slow_build(target: FastAPI) -> dict[str, Any]:
+        """Counts the builds and leaves the other calls time to arrive.
+
+        :param target: App whose schema is built.
+        :return: A schema.
+        """
+        builds.append(target)
+        time.sleep(0.1)
+        return {"paths": {}}
+
+    async def ask_at_once() -> list[dict[str, Any]]:
+        """Asks three times at the same time.
+
+        :return: The three answers.
+        """
+        schema = tools_module.ApiSchema(app)
+        return await asyncio.gather(*(schema.get() for _ in range(3)))
+
+    with patch.object(tools_module, "build_schema", slow_build):
+        answers = asyncio.run(ask_at_once())
+    assert answers == [{"paths": {}}] * 3
+    assert builds == [app]
+
+
+def test_a_failed_build_of_the_schema_is_tried_again(app: FastAPI) -> None:
+    """A build that fails neither blocks the next call nor stays as the answer (#1380)."""
+    results: list[Any] = [RuntimeError("no memory"), {"paths": {}}]
+
+    async def ask_twice() -> dict[str, Any]:
+        """Asks once in vain and then again.
+
+        :return: The second answer.
+        """
+        schema = tools_module.ApiSchema(app)
+        with pytest.raises(RuntimeError):
+            await schema.get()
+        return await schema.get()
+
+    with patch.object(tools_module, "build_schema", side_effect=results):
+        assert asyncio.run(ask_twice()) == {"paths": {}}
+
+
+# What tells the app that there is an MCP server
+MCP_NAMES = ("mcp_oidc_audience", "mcp_public_url", "mcp_oidc_client_id")
+
+
+@pytest.mark.parametrize("name", MCP_NAMES)
+@pytest.mark.parametrize(
+    "path", ["/mcp", "/mcp/token", "/.well-known/oauth-protected-resource/mcp"]
+)
+def test_the_app_answers_503_while_the_mcp_server_is_down(
+    client: TestClient, app: FastAPI, path: str, name: str
+) -> None:
+    """A 404 would make an assistant drop the connection (#1380); without MCP server it stays."""
+    nothing = dict.fromkeys(MCP_NAMES, "")
+    configured = app.state.settings.model_copy(update=nothing | {name: "https://example.org/mcp"})
+    with patch.object(app.state, "settings", configured):
+        answers = [client.get(path), client.post(path, json={})]
+    assert [answer.status_code for answer in answers] == [503, 503]
+    assert all(int(answer.headers["Retry-After"]) > 0 for answer in answers)
+    without = app.state.settings.model_copy(update=nothing)
+    with patch.object(app.state, "settings", without):
+        assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/.well-known/oauth-authorization-server/mcp", "/mcp/.well-known/openid-configuration"],
+)
+def test_the_app_answers_for_the_sign_in_at_entra_while_the_mcp_server_is_down(
+    client: TestClient, app: FastAPI, path: str
+) -> None:
+    """With Entra a 404 would mean "no authorization server" (#1379); others never had one there."""
+    names = {"mcp_oidc_audience": "tutti-mcp"}
+    statuses = []
+    for provider in ("entra", "pocketid"):
+        changed = app.state.settings.model_copy(update=names | {"oidc_provider": provider})
+        with patch.object(app.state, "settings", changed):
+            statuses.append(client.get(path).status_code)
+    assert statuses == [503, 404]
 
 
 def test_describe_api_filters_and_includes_body_schemas(
