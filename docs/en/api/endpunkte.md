@@ -111,6 +111,9 @@ Overview:
 | `GET /g/{slug}/mine/tasks` | Member (404 when no module gives tasks) | Core |
 | `PUT /g/{slug}/overview/preferences` | Member | Core |
 | `DELETE /g/{slug}/overview/preferences` | Member | Core |
+| `GET /g/{slug}/mine/blocks` | Member | Core |
+| `PUT /g/{slug}/mine/blocks/preferences` | Member | Core |
+| `DELETE /g/{slug}/mine/blocks/preferences` | Member | Core |
 | `GET /accounts` | Account owner | Core |
 | `GET /accounts/{account_id}/exports` | Account owner | Core |
 | `POST /accounts/{account_id}/exports` | Account owner | Core |
@@ -553,7 +556,7 @@ Overview:
 | `PATCH /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Member with `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Member with `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt` | Member with `ausschuss.vorlagen` | ausschuss |
-| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Member with `ausschuss.lesen`, or for closed minutes a person who is asked to sign (also with `ausschuss.eigene` alone) | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/agenda.pdf` | Member with `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/minutes.pdf` | Member with `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/documents` | Member with `ausschuss.lesen` | ausschuss |
@@ -1058,6 +1061,7 @@ Draws the QR code of a short link, for example to display or share it.
 |---|---|---|
 | `format` | `svg`, `png` | Image type, default `svg` |
 | `size` | number 64 to 2048 | Edge length of the PNG in pixels, default 512, no effect for `svg` |
+| `sign` | boolean | Tutti sign in the middle (#1342), default `false`. For large codes on screen: the code then has the highest error correction and more modules. Printed small, the code without the sign reads better |
 
 - **Response `200`:** `image/svg+xml` or `image/png`. Does **not** count as a call in the statistics.
 - **Errors:** `404`, `403`, `429` as above, `422` if `format` or `size` is outside the range
@@ -1084,6 +1088,7 @@ The app's entry point: profile, groups with roles and modules. The app builds it
 
 - **Response `200`:** [`Me`](modelle.md#me). `groups` contains only groups the user is a member of, sorted by name (German collation), without groups from accounts in the `deletion` state (those answer with `404` anyway). A group the user is not a member of appears nowhere. **App admins** (`is_admin`), on the other hand, see all groups of the instance (without accounts in the `deletion` state), even without membership. For each group they have all permissions in `permissions`, and `role` is `editor` if there is no membership.
 - `role_names` lists, for each group, the user's roles for display (since 2026-12-05, #535): first Board, then the roles of the modules, then custom roles by name, "Member" only without any other role. `role` is only the level `editor`/`member` and knows neither the Board nor module roles, so the app shows `role_names`.
+- `membership_id` names the user's own membership in each group (since 2026-12-27, #1347), the same id as in `GET /g/{slug}/members`. It is `null` for an app admin without a membership in the group.
 - In the MCP server (AI assistant, #602) `groups[].permissions` leaves out the permissions an assistant never holds (`ausschuss.vertraulich`), for the app admin too; in the app and the API without an assistant they are listed as usual.
 - `accent` is the user's accent color from the fixed palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). If they have not chosen one, the installation's applies; unknown values become `petrol`. It can be changed with [`PATCH /me`](#patch-apiv1me).
 - `color_mode` (`light`, `dark`, `system`, `null`), `language` (`de`, `en`, `null`) and `start_group` (slug of the group the start page opens right away, otherwise `null`) are new optional fields (#922). `null` means: no choice of their own, the device or browser decides and the start page shows the list of groups. They are changed with `PATCH /me` and `PUT /g/{slug}/profile/start-group`.
@@ -1233,7 +1238,7 @@ Stores which fields the score list shows next to the title (#922). The choice be
 
 ### GET /api/v1/g/{slug}/overview
 
-Lists the tiles of the overview of the group, sorted into areas, as the start page on the web shows them (#668).
+Lists the tiles of the overview of the group, sorted into areas (#668): everything the user may open in this group. The start page on the web has shown no tiles since #1365 but the member's own things from [`GET …/mine/blocks`](#get-apiv1gslugmineblocks). The tile `calendar` (calendar subscription) in the area `mine` exists only here: on the web the profile leads there, its `path` is `/profile/calendar` (#1364).
 
 **Breaking change (#1285):** `order` of an area is called `position`.
 
@@ -1247,7 +1252,7 @@ Lists the tiles of the overview of the group, sorted into areas, as the start pa
 
 ### PUT /api/v1/g/{slug}/overview/preferences
 
-Sets the member's own layout of the overview in this group as a whole (#672): order the tiles of each area, hide tiles. The order of the areas is fixed (#735). The layout belongs to the membership and applies to this group only; the web and the apps share it.
+Sets the member's own layout of the overview in this group as a whole (#672): order the tiles of each area, hide tiles. The order of the areas is fixed (#735). The layout belongs to the membership and applies to this group only. The web shows no tiles any more since #1365, the layout only takes effect here; the blocks of the start page have their own (`PUT …/mine/blocks/preferences`).
 
 - **Role:** member. **Module:** Core.
 - **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin).
@@ -1270,6 +1275,37 @@ Lists the member's own open tasks from all modules of the group in one list (#59
 - **Role:** any member of the group. **Module:** Core.
 - **Response `200`:** [`PersonalTasksOut`](modelle.md#personaltasksout). With `ETag`: a request with `If-None-Match` answers `304` without content while nothing has changed (#1064).
 - **Errors:** `401`, `404` without membership (also for the app admin and service user without membership) and when no module of the group gives the member tasks (module switched off or the own permission missing).
+
+### GET /api/v1/g/{slug}/mine/blocks
+
+Lists the blocks of the start page "For me" with the member's own open things (#1365): tasks, next shifts, open signatures, own expenses with a question and drafts, issued equipment without a confirmed receipt, and the folder. The start page on the web shows the same blocks but leaves out those without an entry.
+
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Role:** any member of the group. **Module:** Core.
+- **Query:** `include_hidden` (boolean, default `false`): include hidden blocks, then with `hidden: true`.
+- **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), the blocks in the member's order, empty ones too (`total` is `0` then). A block is missing when the group has switched its module off or the member lacks the permission: `tasks` as in `GET …/mine/tasks`, `shifts` with `organisation.eigene`, `signatures` with `ausschuss.eigene`, `expenses` with `buchhaltung.auslagen`, `receipts` with `inventar.eigene`, `folder` with `noten.lesen`. With `ETag`: a request with `If-None-Match` answers `304` without content while nothing has changed.
+- **Entries:** every block names at most 5 entries and the number of all in `total`. The whole list is behind `more_path` (web page), for apps in the endpoints of the modules, e.g. `GET …/mine/tasks` or `GET …/inventory/mine`.
+- **Errors:** `401`, `404` without membership (also for the app admin and service user without membership, who have no own things).
+
+### PUT /api/v1/g/{slug}/mine/blocks/preferences
+
+Sets the member's own layout of the start page "For me" in this group as a whole (#1365): order and hide blocks. The layout belongs to the membership and applies to this group only; the web and the apps share it. It is independent of the layout of the tiles (`…/overview/preferences`).
+
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Role:** any member of the group. **Module:** Core.
+- **Body:** [`HomePreferencesIn`](modelle.md#homepreferencesin).
+- **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), like `GET …/mine/blocks?include_hidden=true`. Blocks missing from `blocks` (new ones too) follow behind their default predecessor.
+- **Permissions:** keys of blocks the member does not have right now (module off, no permission) are stored and ignored until the block comes back. A layout never grants a permission.
+- **Errors:** `401`, `403` (account read-only), `404` without membership, `422` for a key of the wrong shape (lower case, digits, `-`, `_`, at most 40 characters) or more than 50 keys per list; nothing is stored then.
+
+### DELETE /api/v1/g/{slug}/mine/blocks/preferences
+
+Resets the member's layout of the start page "For me" of this group to the default (#1365): tasks, shifts, signatures, expenses, confirm receipt, folder, nothing hidden.
+
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Role:** any member of the group. **Module:** Core.
+- **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), like `GET …/mine/blocks?include_hidden=true`. Without a stored layout nothing changes.
+- **Errors:** `401`, `403`, `404` as for `PUT`.
 
 ### Instruments
 
@@ -2701,8 +2737,8 @@ What has changed in the group since the last sync: new and changed score sets (w
 
 - **Role:** Member. **Module:** `noten`.
 - **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (score sets, setlists, and deletions together).
-- **Response `200`:** [`ScoreSyncOut`](modelle.md#scoresyncout). Entries come in the order of their change, an object at most once per page with its current state. A score set counts as changed if it itself, one of its files, its piece, or its loan (issue, extension, return) changes; a setlist if it itself, an entry, or the piece of an entry changes. `has_more` true means: query again immediately with `cursor`.
-- **Errors:** `410` with the code `cursor_expired` if the cursor is too old (deletions are kept for 90 days), does not belong to this group, or is unreadable, and if the member's own rights in the group or own instruments have changed since (#1062, `loan` and `own` depend on them). The app then does a full sync without `since`. `422` for a `limit` outside the range.
+- **Response `200`:** [`ScoreSyncOut`](modelle.md#scoresyncout). Entries come in the order of their change, an object at most once per page with its current state. A score set counts as changed if it itself, one of its files, its piece, or its loan (issue, extension, return) changes or it gets its short link (`short_code`, #1339: when the score set is first retrieved or a label is printed); a setlist if it itself, an entry, or the piece of an entry changes. `has_more` true means: query again immediately with `cursor`.
+- **Errors:** `410` with the code `cursor_expired` if the cursor is too old (deletions are kept for 90 days), does not belong to this group, or is unreadable, and if the member's own rights in the group or own instruments have changed since (#1062, `loan` and `own` depend on them). A server update can cause it once as well, when it adds a field that is needed for all score sets (`short_code`, #1339). The app then does a full sync without `since`. `422` for a `limit` outside the range.
 
 ### GET /api/v1/g/{slug}/folder/{setlist_id}
 
@@ -4958,7 +4994,7 @@ Enters a commitment: a person from the helper directory or a name. The same pers
 
 ### PATCH /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
 
-Changes a commitment, only the fields sent. A `person_id` replaces the name, a `name` without `person_id` replaces the person.
+Changes a commitment, only the fields sent. A `person_id` replaces the name, a `name` without `person_id` replaces the person. The commitment of a deleted person (`person_id` `null`, "Person gelöscht") can be changed without naming anybody and stays nameless until a `person_id` or a `name` is sent.
 
 - **Role:** member with `organisation.helfer`. **Module:** `organisation`.
 - **Body:** [`BringPledgePatch`](modelle.md#bringpledgepatch)
@@ -6414,7 +6450,7 @@ Takes the minutes to another status. Allowed are `planned` to `running` to `revi
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
 
-Reads who has to sign the minutes, who has done so and which signatures were revoked (#756). `required` lists the lines for which a person is named on the meeting (`chair`, `minutes`), in the order of the signature lines, with `can_sign` for the caller. `snapshot_sha256` is the checksum of the stored snapshot; a signature sends exactly this. `signatures` are the valid ones, `revoked` the revoked signatures of earlier versions (the latest revoked first); `revoked` is empty for a caller without `ausschuss.lesen` (only `ausschuss.eigene`). `drawing` is set only for the caller's own signature (own account as signer, or one given on their own device), otherwise `null`, and always `null` through the MCP server; the drawing of others appears only in the PDF, on the verification page and in the group and account export (move). The minutes must be `signing` or `final`.
+Reads who has to sign the minutes, who has done so and which signatures were revoked (#756). `required` lists the lines for which a person is named on the meeting (`chair`, `minutes`), in the order of the signature lines, with `can_sign` for the caller. `snapshot_sha256` is the checksum of the stored snapshot; a signature sends exactly this. `signatures` are the valid ones, `revoked` the revoked signatures of earlier versions (the latest revoked first); `revoked` is empty for a caller without `ausschuss.lesen` (only `ausschuss.eigene`). `drawing` is set only for the caller's own signature (own account as signer, or one given on their own device), otherwise `null`, and always `null` through the MCP server; the drawing of others appears only in the PDF, on the verification page and in the group and account export (move). `sign_without_drawing` tells whether the group accepts a confirmation without a drawing (`kind: confirmed`) (#1352), so the app does not need `GET …/signing-settings` for it. `confidential_left_out: true` means the minutes hold confidential items the caller does not get without `ausschuss.vertraulich` (#1360): the app says so before the signature, like the page to sign on the web. The API does not say how many or which; through the MCP server the field is there as well. The text to sign comes from [`GET …/minutes`](#get-apiv1gslugcommitteemeetingsmeeting_idminutes). The minutes must be `signing` or `final`.
 
 - **Role:** member with `ausschuss.lesen`, or a person from whom a signature is asked (also with `ausschuss.eigene` alone), including the keeper of the minutes who signs on the device for a person without an account. **Module:** `ausschuss`.
 - **Response `200`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout)
@@ -6499,9 +6535,11 @@ Lists the hints before closing. They never block: `items_without_result` (items 
 
 Reads the minutes in one piece for the app or an assistant. `meeting.quorum` and `meeting.rules` show quorum and rules, each decision carries `majority`, `casting_vote` and `quorate` (#754); in minutes closed before #754 they are `null`. Linked projects (#772) are in `links` (items) and `decision_links` (decisions, new in version 6; empty in earlier snapshots); without `organisation.lesen` `ref_id` is `null`, `label` is `Verknüpftes Projekt` and `status_snapshot` is missing. In the sync call `links` and `decision_links` are the same as here, redacted without `organisation.lesen`. The snapshot has version 6. `birthdays` is empty once the minutes are closed (#1112), filled only before closing and in minutes closed before 2026-12-23. A closed meeting (`signing`, `final`) answers from its snapshot, so later changes of names, rubrics or appointments do not show. Any other meeting returns the same layout from the live data. Confidential items, decisions, tasks and links are missing without `ausschuss.vertraulich`; the numbers of the items count only the visible ones, without a gap. For a general meeting (#755) the minutes hold `meeting.kind`, `meeting.assembly` (periods, day of the invitation, head counts), per decision `kind`, `discharge_body` and `announced`, and the election results in `elections`; in minutes closed earlier they are `null` or empty. `deferred_topics` and `wanted_topics` are checked against the topics as they are today (#795): a topic deleted since is missing, one flagged confidential since is missing without `ausschuss.vertraulich` (also for `…/versions/{id}/minutes`).
 
-- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+Since 2026-12-27 (#1352) a person who is asked to sign reads the closed minutes (`signing`, `final`) without `ausschuss.lesen` too, in the version the page to sign on the web shows too: header, attendance, items, decisions, tasks and elections, with the same `snapshot_sha256` as in [`GET …/signatures`](#get-apiv1gslugcommitteemeetingsmeeting_idsignatures). `appointments`, `birthdays`, `links`, `decision_links`, `deferred_topics` and `wanted_topics` are empty for this person, and so are `meeting.online_url`, `note` of the tasks and, for a general meeting, the names in `attendance` (the head counts are in `meeting.assembly`).
+
+- **Role:** member with `ausschuss.lesen`, or for closed minutes a person from whom a signature is asked (as for `GET …/signatures`, also with `ausschuss.eigene` alone). **Module:** `ausschuss`.
 - **Response `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
-- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+- **Errors:** `403` without `ausschuss.lesen` when the caller does not have to sign these minutes or they are not closed (also for an unknown or foreign meeting), `404` with `ausschuss.lesen` for an unknown or foreign meeting.
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/agenda.pdf
 

@@ -42,6 +42,7 @@ from tutti.groups.retention import RetentionSource
 from tutti.groups.table_export import ModuleTables, TableSchema
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
+from tutti.home_blocks.kinds import HomeBlock
 from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
 from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
@@ -88,7 +89,7 @@ class NavEntry:
         module's read permission, like the regulations of the club for every member (#752). It
         needs a ``permission``; the routes behind it come from ``load_personal_routers``, the
         rest of the module stays closed to the member.
-    :param description: one sentence for the tile of an entry with ``mine`` on the start page
+    :param description: one sentence for the tile of an entry with ``mine`` in the API
         (#735), marked with ``N_`` or ``_l``; empty for entries without such a tile
     """
 
@@ -147,7 +148,7 @@ class ModuleRole:
 
 @dataclass(frozen=True)
 class OverviewArea:
-    """A heading of the overview page of a group that gathers related tiles (#668).
+    """A heading of the overview of a group that gathers related tiles (#668).
 
     The core knows the areas "Für mich", "Ausleihe" and "Weiteres"; modules bring their own through
     ``ModuleSpec.overview_areas`` and name them in their tiles. An area without a visible tile
@@ -180,7 +181,7 @@ CORE_OVERVIEW_AREAS = (
 
 @dataclass(frozen=True)
 class OverviewTile:
-    """One tile of a module on the overview page of a group.
+    """One tile of a module in the overview of a group (``GET …/overview``).
 
     :param label: title of the tile
     :param path: path below ``/g/{slug}``, may carry a query string
@@ -225,14 +226,14 @@ LOAN_TILES = (
 
 @dataclass(frozen=True)
 class OverviewLink:
-    """A tile as the overview page shows it: translated, with the full path.
+    """A tile as the overview lists it: translated, with the full path.
 
     :param title: translated title
     :param url: full path including ``/g/{slug}``
     :param icon: name of the icon
     :param description: translated short sentence, may be empty
     :param key: stable identifier of the tile
-    :param hidden: the member hid the tile on their overview page (#672); only set when the
+    :param hidden: the member hid the tile in their overview (#672); only set when the
         overview is built with ``include_hidden``
     """
 
@@ -246,7 +247,7 @@ class OverviewLink:
 
 @dataclass(frozen=True)
 class OverviewSection:
-    """One area of the overview page with the tiles the member sees in it.
+    """One area of the overview with the tiles the member sees in it.
 
     :param area: the area (heading and icon)
     :param tiles: tiles in registry order, never empty
@@ -311,7 +312,7 @@ class ModuleSpec:
     :param nav_icon: icon of that menu, all that is left of it in the icon rail
     :param nav_menu: key of another module whose menu takes the entries while it is switched on
         (the PDF import belongs to "Noten"), ``None`` for a menu of its own
-    :param tiles: tiles for the overview page, in display order
+    :param tiles: tiles for the overview of the API, in display order
     :param admin_nav: pages that set the module up (categories, imports, shares), shown in the
         administration of the group as a section titled with ``label`` (#466); paths are below
         ``/g/{slug}`` like those of ``nav``
@@ -362,9 +363,9 @@ class ModuleSpec:
     :param shop_permission: permission that lets a member maintain the shop list of the group
         (``/g/{slug}/admin/shops``, #490) because the module records purchases; ``None`` for a
         module without purchase data. The list is shared by all modules.
-    :param overview_areas: headings the module adds to the overview page; its ``tiles`` name them
+    :param overview_areas: headings the module adds to the overview; its ``tiles`` name them
         through ``OverviewTile.area`` (#668). Areas of several modules share one list.
-    :param personal_tiles: tiles for the overview page that depend on the member's own data
+    :param personal_tiles: tiles for the overview that depend on the member's own data
         (e.g. "Meine Ausrüstung" only while something is issued), called when that page is
         opened; shown whether or not the member may read the module.
     :param reservations: Lets the module reserve objects of other modules for a period (#453,
@@ -381,6 +382,9 @@ class ModuleSpec:
         (#597), with the permission that gives them; the page and the API of the core collect them
         from all modules, so no module imports another. Working on a task stays with the module
         (``PersonalTask.path``). ``None`` for a module without tasks of its own.
+    :param home_blocks: Blocks of the module on the start page "Für mich" of a group (#1365, the
+        member's next shifts, minutes to sign), see ``tutti.home_blocks``. The core adds the block
+        of the tasks from ``personal_tasks``. Empty for a module without own things worth a block.
     :param task_target: Accepts a task handed over from another module (#597, the committee hands
         tasks to a project of the organisation), see ``tutti.personal_tasks``. ``None`` for a
         module that takes none.
@@ -501,6 +505,7 @@ class ModuleSpec:
         Callable[[Session, GroupContext, frozenset[str]], list[CalendarEntry]] | None
     ) = None
     personal_tasks: PersonalTaskSource | None = None
+    home_blocks: tuple[HomeBlock, ...] = ()
     task_target: TaskTarget | None = None
     project_links: ProjectLinkProvider | None = None
     topic_target: TopicTarget | None = None
@@ -1077,14 +1082,15 @@ def _resolve(entry: NavEntry, base: str, current_path: str) -> NavLink:
     )
 
 
-# The menu of the member's own things (#466), above the module menus
+# The member's own pages (#466), listed below the start page of the same name (#1365)
 MINE_SECTION = ("mine", N_("Für mich"), "person")
-# The page of the personal calendar subscription (#604), a part of the core in "Für mich"
+# The page of the personal calendar subscription (#604), linked from the profile (#1364). It is
+# no entry of the sidebar; the API still lists it as a tile of "Für mich"
 CALENDAR_ENTRY = NavEntry(
     "calendar",
     N_("Kalender-Abo"),
     "calendar-check",
-    "/calendar",
+    "/profile/calendar",
     mine=True,
     description=N_("Termine und Aufgaben im eigenen Kalender abonnieren."),
 )
@@ -1144,10 +1150,10 @@ def offers_shared_tasks(ctx: GroupContext) -> bool:
 
 
 def ordered_modules(group: Group) -> tuple[ModuleSpec, ...]:
-    """Lists the modules of a group in the order of its sidebar and start page (#735, #738).
+    """Lists the modules of a group in the order of its sidebar and tiles (#735, #738).
 
-    The one place that decides the order of the module menus, of the module areas on the start
-    page, of the administration menus and of the statistics cards. Without a stored order
+    The one place that decides the order of the module menus, of the module areas of the tiles,
+    of the administration menus and of the statistics cards. Without a stored order
     (``Group.module_order``) it is the registry order. With one, the enabled modules named there
     come first in that order, modules the list lacks (switched on later) follow in registry
     order, keys without an enabled module are ignored.
@@ -1163,11 +1169,11 @@ def ordered_modules(group: Group) -> tuple[ModuleSpec, ...]:
 
 
 def section_order(group: Group) -> list[str]:
-    """Names the sections of the sidebar and the start page in their display order (#735).
+    """Names the sections of the sidebar and the overview in their display order (#735).
 
-    The sidebar menus and the start page areas are both sorted by this list, so they can never
+    The sidebar menus and the areas of the overview are both sorted by this list, so they can never
     drift apart: "Für mich" first, then the enabled modules, then "Ausleihe", "Weiteres" last
-    (only the start page has it).
+    (only the overview has it).
 
     :param group: Group to ask.
     :return: Keys: ``MINE_AREA_KEY``, one module key per enabled module, ``LOANS_AREA_KEY``,
@@ -1181,15 +1187,11 @@ def section_order(group: Group) -> list[str]:
     ]
 
 
-def group_nav_sections(
-    ctx: GroupContext, current_path: str, calendar: bool = False
-) -> list[NavSection]:
+def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
     """Builds the folding menus of the daily work in the sidebar (#466).
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
-    :param calendar: Whether the instance has the calendar subscription on
-        (``CALENDAR_FEEDS_ENABLED``); its page then closes "Für mich" where ``offers_calendar``.
     :return: "Für mich" with the member's own pages, one menu per module (a module with
         ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; menus without a
         visible entry are left out. Without the read permission of a module only its entries
@@ -1216,8 +1218,6 @@ def group_nav_sections(
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
     if offers_shared_tasks(ctx):
         mine.append(_resolve(TASKS_ENTRY, base, current_path))
-    if calendar and offers_calendar(ctx):
-        mine.append(_resolve(CALENDAR_ENTRY, base, current_path))
     found: dict[str, NavSection] = {}
     if mine:
         key, label, icon = MINE_SECTION
@@ -1237,7 +1237,7 @@ def group_nav_sections(
 def may_see_loans(ctx: GroupContext) -> bool:
     """Tells whether the user may see the loans of any module (#735): the rule of "Ausleihe".
 
-    The menu "Ausleihe" in the sidebar and the area of the same name on the start page both
+    The menu "Ausleihe" in the sidebar and the area of the same name in the overview both
     depend on it.
 
     :param ctx: Group, user and permissions of the request.
@@ -1280,15 +1280,14 @@ def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
     return [link for section in group_nav_sections(ctx, current_path) for link in section.links]
 
 
-def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry]:
+def mine_nav_entries(ctx: GroupContext) -> list[NavEntry]:
     """Lists the entries of the sidebar menu "Für mich" the user sees (#735).
 
-    The one rule for the menu and for the tiles of the area "Für mich" on the start page.
+    The one rule for the menu and for the tiles of the area "Für mich" in the overview.
 
     :param ctx: Group, user and permissions of the request.
-    :param calendar: Whether the instance has the calendar subscription on.
-    :return: The visible entries with ``mine``, module entries first, then the page of all tasks and
-        the calendar page; nothing for an app admin without membership.
+    :return: The visible entries with ``mine``, module entries first, then the page of all tasks;
+        nothing for an app admin without membership.
     """
     if not ctx.is_member:
         return []
@@ -1302,8 +1301,6 @@ def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry
         )
     if offers_shared_tasks(ctx):
         entries.append(TASKS_ENTRY)
-    if calendar and offers_calendar(ctx):
-        entries.append(CALENDAR_ENTRY)
     return entries
 
 
@@ -1311,7 +1308,7 @@ def _standalone_tile_shown(module: ModuleSpec, tile: OverviewTile, ctx: GroupCon
     """Tells whether a tile of a module the user may not read is shown all the same (#856).
 
     The menu offers a ``standalone`` entry to its holders without the read permission of the
-    module (``group_nav_sections``); its tile follows the same rule, so start page and menu never
+    module (``group_nav_sections``); its tile follows the same rule, so overview and menu never
     disagree.
 
     :param module: Module the tile belongs to.
@@ -1329,7 +1326,7 @@ def _standalone_tile_shown(module: ModuleSpec, tile: OverviewTile, ctx: GroupCon
 def overview_sections(
     db: Session | None, ctx: GroupContext, *, include_hidden: bool = False, calendar: bool = False
 ) -> list[OverviewSection]:
-    """Builds the overview page of a group: the tiles of all modules sorted into their areas (#668).
+    """Builds the overview of a group for the API: the tiles of all modules by area (#668).
 
     The areas stand in the order of the sidebar (``section_order``, #735): "Für mich", the
     modules, "Ausleihe", "Weiteres"; the member cannot change it. The member's own layout
@@ -1343,9 +1340,9 @@ def overview_sections(
     :param ctx: Group context of the request.
     :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden=True`` (edit
         mode, API); otherwise they are left out and an area with nothing left disappears.
-    :param calendar: Whether the instance has the calendar subscription on
-        (``CALENDAR_FEEDS_ENABLED``); its tile is then offered in "Für mich" where the sidebar
-        offers the page.
+    :param calendar: ``True`` closes "Für mich" with the tile of the calendar subscription where
+        the group offers one (``offers_calendar``): for the API, whose clients know the tile
+        (#1364). The web links the page from the profile only.
     :return: Areas in sidebar order (the areas of one module in the order the module lists
         them), with the tiles the user may see, in the member's order, by default registry order;
         areas without a visible tile are left out, and so are the tiles of modules that are off.
@@ -1388,6 +1385,9 @@ def overview_sections(
     # Every entry of the sidebar menu "Für mich" is a tile too (#735), in the order of the menu. A
     # personal tile with figures takes the place of the plain tile for the same page.
     by_path = {tile.path: tile for tile in personal}
+    mine = mine_nav_entries(ctx)
+    if calendar and offers_calendar(ctx):
+        mine.append(CALENDAR_ENTRY)
     tiles.extend(
         by_path.pop(entry.path, None)
         or OverviewTile(
@@ -1398,7 +1398,7 @@ def overview_sections(
             area=MINE_AREA_KEY,
             key=entry.key,
         )
-        for entry in mine_nav_entries(ctx, calendar)
+        for entry in mine
     )
     tiles.extend(by_path.values())
     if may_see_loans(ctx):
@@ -1751,6 +1751,22 @@ class GroupSidebar:
     in_admin: bool
 
     @property
+    def mine(self) -> NavSection | None:
+        """Gives the member's own pages, listed right below the start page (#1365).
+
+        :return: The section "Für mich", ``None`` without any page.
+        """
+        return next((each for each in self.sections if each.key == MINE_AREA_KEY), None)
+
+    @property
+    def menus(self) -> tuple[NavSection, ...]:
+        """Lists the folding menus: the modules and the loans.
+
+        :return: ``sections`` without "Für mich".
+        """
+        return tuple(each for each in self.sections if each.key != MINE_AREA_KEY)
+
+    @property
     def admin_url(self) -> str | None:
         """Gives the target of the entry "Verwaltung": the first page the user may open.
 
@@ -1772,20 +1788,17 @@ class GroupSidebar:
         return ()
 
 
-def group_sidebar(
-    ctx: GroupContext, menu_path: str, page_path: str, calendar: bool = False
-) -> GroupSidebar:
+def group_sidebar(ctx: GroupContext, menu_path: str, page_path: str) -> GroupSidebar:
     """Decides between the menus of the daily work and the administration (#466).
 
     :param ctx: Group, user and permissions of the request.
     :param menu_path: Path that marks the active entry (a page may name another one).
     :param page_path: Path of the current request.
-    :param calendar: Whether the instance has the calendar subscription on (#604).
     :return: Both lists; the administration is shown when no menu entry is active and the page is
         one of its pages or lies below ``/g/{slug}/admin`` (the PDF import lies there too, but has
         an entry in the menu "Noten").
     """
-    sections = tuple(group_nav_sections(ctx, menu_path, calendar))
+    sections = tuple(group_nav_sections(ctx, menu_path))
     admin_sections = tuple(group_admin_sections(ctx, menu_path))
     admin_root = f"/g/{ctx.group.slug}/admin"
     in_admin = not any(section.active for section in sections) and (

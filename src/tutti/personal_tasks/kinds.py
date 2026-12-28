@@ -34,6 +34,8 @@ class PersonalTask:
         the meeting; never the text of an agenda item.
     :param path: Page below ``/g/{slug}`` on which the module lets the member work on the task.
     :param overdue: Whether it is not done and the due day has passed.
+    :param own_block: Whether the module shows it in a block of its own on the start page
+        (minutes to sign), so the block of the tasks leaves it out (#1365).
     """
 
     module: str
@@ -45,6 +47,7 @@ class PersonalTask:
     context: str
     path: str
     overdue: bool
+    own_block: bool = False
 
 
 @dataclass(frozen=True)

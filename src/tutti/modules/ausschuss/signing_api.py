@@ -6,7 +6,9 @@ module switch only, every route names its right) holds ``GET`` and ``POST
 /meetings/{meeting_id}/signatures`` and ``GET /meetings/{meeting_id}/verify``: who has to sign, who
 has, who was revoked, giving the own signature and the check of the stored checksums. They are open
 to whoever reads the module (``ausschuss.lesen``) and to the people the signature is asked of (also
-with ``ausschuss.eigene`` alone); anybody else gets 404, like a meeting of another group. The
+with ``ausschuss.eigene`` alone); anybody else gets 404, like a meeting of another group. It also
+holds ``GET /meetings/{meeting_id}/minutes``, for readers at any time and for the people asked to
+sign while the minutes are closed, with what the web page to sign shows (#1352). The
 regular router holds the earlier versions of reopened minutes (``GET …/versions``, reading right)
 and the settings of the group (``GET`` and ``PUT /signing-settings``, ``ausschuss.vorlagen`` to
 write).
@@ -24,7 +26,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import Field
 from sqlalchemy.orm import Session
 
@@ -37,6 +39,7 @@ from tutti.models import (
     CommitteeMeeting,
     CommitteeMeetingVersion,
     CommitteeSignature,
+    MeetingKind,
     MeetingStatus,
     SignatureKind,
     SignatureRole,
@@ -51,9 +54,13 @@ from tutti.modules.ausschuss.access import (
 from tutti.modules.ausschuss.api import not_found, unprocessable
 from tutti.modules.ausschuss.common import CommitteeError, person_label
 from tutti.modules.ausschuss.loading import meeting_in_group
-from tutti.modules.ausschuss.meetings_api import MeetingByPath
+from tutti.modules.ausschuss.meetings_api import MeetingByPath, get_meeting
 from tutti.modules.ausschuss.minutes import document_of_snapshot
-from tutti.modules.ausschuss.minutes_api import CommitteeMinutesOut
+from tutti.modules.ausschuss.minutes_api import (
+    CommitteeMinutesOut,
+    minutes_out,
+    with_clock_times,
+)
 from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
 from tutti.modules.ausschuss.signature_checksum import shown_name
 from tutti.modules.ausschuss.signature_drawing import MAX_DRAWING
@@ -77,6 +84,7 @@ from tutti.modules.ausschuss.signing import (
     versions_of,
 )
 from tutti.modules.ausschuss.snapshot import snapshot_checksum
+from tutti.modules.ausschuss.visibility import confidential_object_ids, leaves_items_out
 
 personal_router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
 router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
@@ -164,6 +172,14 @@ class CommitteeSignaturesOut(ResponseModel):
     revoked: list[CommitteeSignatureOut] = Field(
         description="Revoked signatures of earlier versions, the latest revoked first; empty for "
         "a caller without `ausschuss.lesen`"
+    )
+    sign_without_drawing: bool = Field(
+        description="The group accepts a confirmation without a drawing (`kind: confirmed`)"
+    )
+    confidential_left_out: bool = Field(
+        description="The minutes hold confidential items the caller does not get to read "
+        "(`GET …/minutes` leaves them out); a signature covers them too. Never says how many or "
+        "which"
     )
 
 
@@ -301,6 +317,8 @@ def signatures_out(
         the drawing only of the caller's own signatures.
     """
     signers = required_signers(db, meeting)
+    can_confidential = ctx.can(CONFIDENTIAL)
+    hidden = () if can_confidential else confidential_object_ids(db, meeting.group_id)
     return CommitteeSignaturesOut(
         status=meeting.status,
         snapshot_sha256=snapshot_checksum(meeting.snapshot) if meeting.snapshot else None,
@@ -316,6 +334,8 @@ def signatures_out(
         ]
         if ctx.can(READ)
         else [],
+        sign_without_drawing=signing_settings(db, ctx.group).sign_without_drawing,
+        confidential_left_out=leaves_items_out(meeting.snapshot, can_confidential, hidden),
     )
 
 
@@ -364,6 +384,87 @@ def get_signing_meeting(
 SigningMeeting = Annotated[CommitteeMeeting, Depends(get_signing_meeting)]
 
 
+def get_minutes_meeting(
+    meeting_id: uuid.UUID, ctx: ApiSigningAccess, db: DbSession
+) -> CommitteeMeeting:
+    """Loads the meeting of the path for a reader of its minutes (#1352).
+
+    :param meeting_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The meeting: any for ``ausschuss.lesen``, otherwise closed minutes the caller is asked
+        to sign (the rule of ``get_signing_meeting``).
+    :raises HTTPException: 404 for a reader and a meeting of another group; 403 for everybody else,
+        whether the meeting exists or not.
+    """
+    if ctx.can(READ):
+        return get_meeting(meeting_id, ctx, db)
+    try:
+        return get_signing_meeting(meeting_id, ctx, db)
+    except HTTPException:
+        raise HTTPException(status.HTTP_403_FORBIDDEN) from None
+
+
+MinutesMeeting = Annotated[CommitteeMeeting, Depends(get_minutes_meeting)]
+
+
+# --- Route: the minutes to read -------------------------------------------------------------
+
+
+def signer_minutes(document: CommitteeMinutesOut) -> CommitteeMinutesOut:
+    """Leaves out of closed minutes what the web page to sign does not show either (#1352).
+
+    :param document: The minutes for a person asked to sign who may not read the module.
+    :return: The minutes without the work of the committee around the meeting, without the link to
+        join online, the notes of the tasks and, for a general meeting, the names of who was there
+        (the page shows the head counts only).
+    """
+    assembly = document.meeting.kind == MeetingKind.GENERAL_ASSEMBLY and document.meeting.assembly
+    return document.model_copy(
+        update={
+            "meeting": document.meeting.model_copy(update={"online_url": None}),
+            "attendance": [] if assembly else document.attendance,
+            "tasks": [each.model_copy(update={"note": None}) for each in document.tasks],
+            "appointments": [],
+            "birthdays": [],
+            "links": [],
+            "decision_links": [],
+            "deferred_topics": [],
+            "wanted_topics": [],
+        }
+    )
+
+
+@personal_router.get("/meetings/{meeting_id}/minutes")
+def get_minutes(
+    ctx: ApiSigningAccess, db: DbSession, meeting: MinutesMeeting
+) -> CommitteeMinutesOut:
+    """Reads the minutes in one piece for the app or an assistant.
+
+    A closed meeting answers from its snapshot, so later changes of names, rubrics or
+    appointments do not show. Confidential entries are missing without `ausschuss.vertraulich`.
+    A person asked to sign (also with `ausschuss.eigene` alone) reads closed minutes (`signing`,
+    `final`) too. Without `ausschuss.lesen` these parts are empty, as they are missing on the page
+    to sign on the web: `appointments`, `birthdays`, `links`, `decision_links`, `deferred_topics`,
+    `wanted_topics`, `meeting.online_url`, `note` of the tasks and, for a general meeting, the
+    names in `attendance`.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
+    :raises HTTPException: 403 without `ausschuss.lesen` for minutes the caller is not asked to
+        sign or that are not closed, 404 for a meeting of another group.
+    """
+    document = minutes_out(
+        db,
+        meeting,
+        ctx.can(CONFIDENTIAL),
+        can_see_projects=visible_provider(ctx) is not None,
+    )
+    return document if ctx.can(READ) else signer_minutes(document)
+
+
 # --- Routes: signing ------------------------------------------------------------------------
 
 
@@ -376,9 +477,10 @@ def get_signatures(
     Open to whoever holds `ausschuss.lesen` and to the people the signature is asked of (also with
     `ausschuss.eigene` alone). `required` lists the lines with a person named on the meeting
     (`chair`, `minutes`), in the order of the lines to sign, with `can_sign` for the caller.
-    `snapshot_sha256` is the checksum a signature has to send. `drawing` is set only for the
-    caller's own signature (and never through the MCP server), `revoked` only for a reader of the
-    module (`ausschuss.lesen`). Minutes that are not `signing` or `final` answer 404.
+    `snapshot_sha256` is the checksum a signature has to send. `confidential_left_out` tells that
+    the minutes hold more than the caller gets to read, as the page to sign does. `drawing` is set
+    only for the caller's own signature (and never through the MCP server), `revoked` only for a
+    reader of the module (`ausschuss.lesen`). Minutes that are not `signing` or `final` answer 404.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
@@ -550,10 +652,10 @@ def get_version_minutes(
     :raises HTTPException: 404 for a version of another meeting.
     """
     version = _version_of(db, meeting, meeting_version_id)
-    document = document_of_snapshot(db, meeting.group_id, version.snapshot, ctx.can(CONFIDENTIAL))
+    document = with_clock_times(
+        document_of_snapshot(db, meeting.group_id, version.snapshot, ctx.can(CONFIDENTIAL))
+    )
     header = document["meeting"]
-    header["starts_at"] = header["starts_at"][:5] if header.get("starts_at") else None
-    header["ends_at"] = header["ends_at"][:5] if header.get("ends_at") else None
     header.setdefault("online_url", None)
     header["status"] = SUPERSEDED
     header["imported"] = False

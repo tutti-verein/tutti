@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Personal layout of the overview page: format, validation and the merge rule (#672).
+"""Personal layout of the tiles of a group: format, validation and the merge rule (#672).
 
-A member orders the tiles inside each area of the overview page of a group and hides single tiles.
+A member orders the tiles inside each area of the overview of a group and hides single tiles. Only
+the API still offers it: the web shows the blocks of "Für mich" on the start page, whose layout is
+``tutti.home_blocks.layout`` (#1365), it shares the shape of the keys and the merge rule.
 The areas stand in the order of the sidebar and cannot be moved (#735). The setting is stored on the
 membership (``Membership.overview_prefs``) as lists of the stable keys of ``OverviewArea`` and
 ``OverviewTile``::
@@ -37,7 +39,8 @@ class InvalidOverviewPrefs(ValueError):
         """Stores the message and the field.
 
         :param message: What is wrong.
-        :param field: ``tiles`` or ``hidden``, with the way to the key like ``tiles.music.2``.
+        :param field: ``tiles``, ``blocks`` or ``hidden``, with the way to the key like
+            ``tiles.music.2``.
         """
         super().__init__(message)
         self.field = field
@@ -55,7 +58,7 @@ class OverviewPrefs:
     hidden: frozenset[str] = frozenset()
 
 
-def _is_key(value: object) -> bool:
+def is_key(value: object) -> bool:
     """Tells whether a value has the shape of a key.
 
     :param value: Anything read from storage or a request.
@@ -78,7 +81,7 @@ def _unique_keys(values: object) -> tuple[str, ...]:
     if not isinstance(values, list):
         return ()
     return tuple(
-        dict.fromkeys(LEGACY_TILE_KEYS.get(value, value) for value in values if _is_key(value))
+        dict.fromkeys(LEGACY_TILE_KEYS.get(value, value) for value in values if is_key(value))
     )
 
 
@@ -99,7 +102,7 @@ def read_prefs(raw: object) -> OverviewPrefs:
         {
             area: _unique_keys(keys)
             for area, keys in raw_tiles.items()
-            if _is_key(area) and isinstance(keys, list)
+            if is_key(area) and isinstance(keys, list)
         }
         if isinstance(raw_tiles, dict)
         else {}
@@ -107,7 +110,7 @@ def read_prefs(raw: object) -> OverviewPrefs:
     return OverviewPrefs(tiles, frozenset(_unique_keys(raw.get("hidden"))))
 
 
-def _checked_keys(values: Iterable[str], limit: int, what: str, path: str) -> list[str]:
+def checked_keys(values: Iterable[str], limit: int, what: str, path: str) -> list[str]:
     """Validates a list of keys strictly for saving.
 
     :param values: Keys submitted by the client.
@@ -119,7 +122,7 @@ def _checked_keys(values: Iterable[str], limit: int, what: str, path: str) -> li
     """
     given = list(values)
     for place, key in enumerate(given):
-        if not _is_key(key):
+        if not is_key(key):
             raise InvalidOverviewPrefs(f"{what}: invalid key {key!r}", f"{path}.{place}")
     keys = list(dict.fromkeys(given))
     if len(keys) > limit:
@@ -143,13 +146,13 @@ def normalize_prefs(
         raise InvalidOverviewPrefs(f"tiles: more than {MAX_AREAS} areas", "tiles")
     checked_tiles: dict[str, list[str]] = {}
     for area, keys in tiles.items():
-        if not _is_key(area):
+        if not is_key(area):
             raise InvalidOverviewPrefs(f"tiles: invalid key {area!r}", "tiles")
-        if ordered := _checked_keys(keys, MAX_TILES_PER_AREA, f"tiles[{area}]", f"tiles.{area}"):
+        if ordered := checked_keys(keys, MAX_TILES_PER_AREA, f"tiles[{area}]", f"tiles.{area}"):
             checked_tiles[area] = ordered
     return {
         "tiles": checked_tiles,
-        "hidden": sorted(_checked_keys(hidden, MAX_HIDDEN, "hidden", "hidden")),
+        "hidden": sorted(checked_keys(hidden, MAX_HIDDEN, "hidden", "hidden")),
     }
 
 

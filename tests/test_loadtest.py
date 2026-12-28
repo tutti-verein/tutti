@@ -628,6 +628,10 @@ def test_seed_gives_a_share_of_the_members_their_own_start_page(
     for prefs in stored:
         assert prefs == normalize_prefs(CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN)
         assert read_prefs(prefs).hidden == frozenset(CUSTOM_LAYOUT_HIDDEN)
+    homes = db_session.scalars(
+        select(Membership.home_prefs).where(Membership.home_prefs.is_not(None))
+    ).all()
+    assert homes == [{"order": ["shifts", "tasks"], "hidden": ["folder"]}] * expected
 
 
 def test_seed_plans_projects_with_packages_tasks_and_milestones(

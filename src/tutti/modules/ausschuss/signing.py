@@ -30,10 +30,12 @@ Reopening revokes every signature with the reason and keeps the closed snapshot 
 """
 
 import uuid
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from tutti.error_codes import coded
 from tutti.history.service import record_event
@@ -257,7 +259,9 @@ def role_label(meeting: CommitteeMeeting, role: str) -> str:
     return str(_(SIGNATURE_ROLE_LABELS[role]))
 
 
-def required_signers(db: Session, meeting: CommitteeMeeting) -> list[Signer]:
+def required_signers(
+    db: Session, meeting: CommitteeMeeting, given: Sequence[CommitteeSignature] | None = None
+) -> list[Signer]:
     """Lists who has to sign, in the order of the lines of the meeting.
 
     A line counts when the meeting names a person for its role (a member or a free-text name);
@@ -266,13 +270,17 @@ def required_signers(db: Session, meeting: CommitteeMeeting) -> list[Signer]:
 
     :param db: Database session.
     :param meeting: The meeting.
+    :param given: Its valid signatures when the caller has loaded them for several meetings at
+        once, ``None`` to load them here.
     :return: The signers; empty when nobody has to sign.
     """
     persons = {
         SignatureRole.CHAIR.value: (meeting.chair_membership_id, meeting.chair_name),
         SignatureRole.MINUTES.value: (meeting.minutes_by_membership_id, meeting.minutes_by_name),
     }
-    valid = {each.role.value: each for each in valid_signatures(db, meeting)}
+    if given is None:
+        given = valid_signatures(db, meeting)
+    valid = {each.role.value: each for each in given}
     signers: list[Signer] = []
     for role in meeting.signature_lines or ():
         if role not in SIGNING_ROLES or any(each.role.value == role for each in signers):
@@ -633,10 +641,32 @@ def awaiting_signature(
             | (CommitteeMeeting.minutes_by_membership_id == membership.id),
         )
         .order_by(CommitteeMeeting.day.desc(), CommitteeMeeting.id)
-    )
+    ).all()
+    if not meetings:
+        return []
+    given: dict[uuid.UUID, list[CommitteeSignature]] = defaultdict(list)
+    for signature in db.scalars(
+        select(CommitteeSignature)
+        .where(
+            CommitteeSignature.meeting_id.in_([meeting.id for meeting in meetings]),
+            CommitteeSignature.revoked_at.is_(None),
+        )
+        .order_by(CommitteeSignature.signed_at, CommitteeSignature.id)
+    ):
+        given[signature.meeting_id].append(signature)
+    # The people named on the lines, loaded once; the lookups below find them in the session
+    named = {
+        each
+        for meeting in meetings
+        for each in (meeting.chair_membership_id, meeting.minutes_by_membership_id)
+        if each is not None
+    }
+    _people = db.scalars(
+        select(Membership).where(Membership.id.in_(named)).options(joinedload(Membership.user))
+    ).all()
     waiting: list[AwaitingSignature] = []
     for meeting in meetings:
-        for signer in required_signers(db, meeting):
+        for signer in required_signers(db, meeting, given[meeting.id]):
             if signer.signature is not None or not may_sign_for(
                 db, meeting, signer, user, settings
             ):

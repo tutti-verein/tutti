@@ -379,7 +379,12 @@ def delete_category(db: Session, category: PlanningBringCategory) -> None:
 
 
 def _apply_pledge(
-    db: Session, group: Group, pledge: PlanningBringPledge, values: PledgeValues
+    db: Session,
+    group: Group,
+    pledge: PlanningBringPledge,
+    values: PledgeValues,
+    *,
+    anonymous: bool = False,
 ) -> None:
     """Checks the values of a pledge and writes them into it.
 
@@ -387,6 +392,8 @@ def _apply_pledge(
     :param group: Group of the request.
     :param pledge: The pledge to fill.
     :param values: Entered values.
+    :param anonymous: Whether the pledge may be without person and name: its person was deleted
+        from the card index ("Person gelöscht").
     :raises PlanningError: for a person of another group, neither person nor name, or a number
         outside the range.
     """
@@ -397,7 +404,7 @@ def _apply_pledge(
             raise PlanningError(_("Diese Person gibt es in der Helferkartei nicht."), "person_id")
     else:
         name = _text(values.name, "name", _("Der Name"))
-        if name is None:
+        if name is None and not anonymous:
             raise PlanningError(
                 _("Bitte eine Person aus der Helferkartei wählen oder einen Namen eingeben."),
                 "person_id",
@@ -450,6 +457,9 @@ def update_pledge(
 ) -> PlanningBringPledge:
     """Changes a pledge.
 
+    A pledge of a deleted person stays "Person gelöscht" until it gets a new person or name, so
+    its number, sort or hint can still change (#1341).
+
     :param db: Database session, the caller commits.
     :param group: Group of the request.
     :param pledge: The pledge, loaded with ``pledge_in_group``.
@@ -457,7 +467,8 @@ def update_pledge(
     :return: The pledge, flushed.
     :raises PlanningError: when a value breaks a rule.
     """
-    _apply_pledge(db, group, pledge, values)
+    deleted_person = pledge.person_id is None and pledge.name is None
+    _apply_pledge(db, group, pledge, values, anonymous=deleted_person)
     db.flush()
     return pledge
 

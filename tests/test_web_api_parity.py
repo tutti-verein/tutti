@@ -254,9 +254,9 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/admin/settings/modules/order/reset": "DELETE /modules/order",
     "POST /g/{slug}/admin/shops": "PUT /shops",
     "POST /g/{slug}/admin/stock-import/confirm": "POST /stock-import",
-    "POST /g/{slug}/calendar/delete": "DELETE /me/calendar",
-    "POST /g/{slug}/calendar/kinds": "PUT /me/calendar/kinds",
-    "POST /g/{slug}/calendar/link": "POST /me/calendar",
+    "POST /g/{slug}/profile/calendar/delete": "DELETE /me/calendar",
+    "POST /g/{slug}/profile/calendar/kinds": "PUT /me/calendar/kinds",
+    "POST /g/{slug}/profile/calendar/link": "POST /me/calendar",
     "POST /g/{slug}/committee/appointments": "POST /committee/appointments",
     "POST /g/{slug}/committee/appointments/{appointment_id}": "PATCH /committee/appointments/{appointment_id}",  # noqa: E501
     "POST /g/{slug}/committee/appointments/{appointment_id}/delete": "DELETE /committee/appointments/{appointment_id}",  # noqa: E501
@@ -554,9 +554,9 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/organisation/templates/{template_id}/tasks": "PUT /organisation/templates/{template_id}",  # noqa: E501
     "POST /g/{slug}/organisation/templates/{template_id}/tasks/{template_task_id}": "PUT /organisation/templates/{template_id}",  # noqa: E501
     "POST /g/{slug}/organisation/templates/{template_id}/tasks/{template_task_id}/delete": "PUT /organisation/templates/{template_id}",  # noqa: E501
-    "POST /g/{slug}/overview/edit/reset": "DELETE /overview/preferences",
-    "POST /g/{slug}/overview/edit/tile/move": "PUT /overview/preferences",
-    "POST /g/{slug}/overview/edit/tile/visibility": "PUT /overview/preferences",
+    "POST /g/{slug}/overview/edit/reset": "DELETE /mine/blocks/preferences",
+    "POST /g/{slug}/overview/edit/block/move": "PUT /mine/blocks/preferences",
+    "POST /g/{slug}/overview/edit/block/visibility": "PUT /mine/blocks/preferences",
     "POST /g/{slug}/scores": "POST /scores",
     "POST /g/{slug}/scores/{score_set_id}/comments": "POST /scores/{score_set_id}/comments",
     "POST /g/{slug}/scores/{score_set_id}/comments/{comment_id}/delete": "DELETE /scores/{score_set_id}/comments/{comment_id}",  # noqa: E501

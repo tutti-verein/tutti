@@ -19,6 +19,7 @@ from tutti.api.models import ResponseModel
 from tutti.api.sync import DeletedOut, Since, SyncPageOut, cursor_expired
 from tutti.change_sync import DEFAULT_LIMIT, MAX_LIMIT, CursorExpiredError
 from tutti.db import DbSession
+from tutti.links.service import links_for
 from tutti.loans.service import open_loans_for
 from tutti.models import Loan, ScoreFileRole, ScoreSet, Setlist, SetlistEntry
 from tutti.modules.noten.api import (
@@ -59,6 +60,10 @@ class SyncScoreSet(ScoreSetSummary):
 
     files: list[SyncFile]
     version: str = Field(description=SCORE_SET_VERSION)
+    short_code: str | None = Field(
+        description="Code of the short link in the QR code of a label, to open a scanned label "
+        "offline; `null` as long as none exists. A score set that gets its code comes again"
+    )
 
 
 class ScoreSyncOut(SyncPageOut):
@@ -69,7 +74,7 @@ class ScoreSyncOut(SyncPageOut):
 
 
 def sync_score_set(
-    score_set: ScoreSet, ctx: ApiGroupAccess, loan: Loan | None = None
+    score_set: ScoreSet, ctx: ApiGroupAccess, loan: Loan | None = None, code: str | None = None
 ) -> SyncScoreSet:
     """Describes a score set for the sync, with its files in score order.
 
@@ -77,6 +82,7 @@ def sync_score_set(
     :param ctx: Group context, its membership says which parts are the member's own.
     :param loan: Open loan of the score set; a loan changes the change number, so it travels
         with the score set.
+    :param code: Code of its short link, ``None`` while it has none.
     :return: The model.
     """
     base = f"/api/v1/g/{ctx.group.slug}/scores/{score_set.id}/files"
@@ -101,6 +107,7 @@ def sync_score_set(
         **summary_of(score_set, ctx, loan).model_dump(),
         files=files,
         version=score_set_version(score_set, ctx),
+        short_code=code,
     )
 
 
@@ -157,6 +164,8 @@ def list_changes(
         )
     }
     loans = open_loans_for(db, ctx.group.id, SCORE_SET_KIND, list(score_sets))
+    # Only what exists: a sync that stored codes would number the score sets it lists again
+    codes = links_for(db, ctx.group.id, SCORE_SET_KIND, list(score_sets), create=False)
     return ScoreSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,
@@ -164,7 +173,7 @@ def list_changes(
         # An object deleted between reading the page and loading it is skipped; its deletion
         # record reaches the app with the next call
         score_sets=[
-            sync_score_set(score_sets[i], ctx, loans.get(i))
+            sync_score_set(score_sets[i], ctx, loans.get(i), codes.get(i))
             for i in page.ids(SCORE_SET)
             if i in score_sets
         ],

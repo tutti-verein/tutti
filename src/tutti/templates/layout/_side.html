@@ -8,6 +8,31 @@
 <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
 {%- endmacro %}
 
+{# The start page "Für mich" with the member's own pages right below it (#1365): the first row leads to the start page,
+   the button at its end folds the pages. They are open on the start page and on each of them. Without a page of their
+   own (or for an app admin without membership) only the row is left.
+   :param url: address of the start page
+   :param label: name of the row, "Für mich" or "Startseite"
+   :param icon: icon of the row
+   :param here: whether the start page itself is shown
+   :param section: NavSection of the member's own pages, none without any #}
+{% macro side_home(url, label, icon, here, section=none) -%}
+<div class="nw-side-home">
+  <ul class="nw-side-list">
+    <li><a href="{{ url }}" title="{{ label }}"{% if here %} aria-current="page"{% endif %}><i class="bi bi-{{ icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ label }}</span></a></li>
+  </ul>
+  {% if section %}
+  <details class="nw-side-group"{% if here or section.active %} open{% endif %}>
+    <summary class="nw-side-fold" aria-label="{{ _("Seiten von „Für mich“") }}" title="{{ _("Seiten von „Für mich“") }}"><i class="bi bi-chevron-down nw-side-caret" aria-hidden="true"></i></summary>
+    <ul class="nw-side-list">
+      {% for link in section.links %}{{ side_link(link) }}
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+{%- endmacro %}
+
 {# A folding menu (daily work or administration), open while one of its pages is shown.
    :param section: NavSection with key, label, icon and links
    :param open: open it although none of its pages is shown (the only menu) #}

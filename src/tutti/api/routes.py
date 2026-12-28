@@ -241,12 +241,12 @@ def group_overview(
         bool, Query(description="Include the tiles the member hid, marked `hidden: true`")
     ] = False,
 ) -> list[OverviewAreaOut]:
-    """Lists the tiles of the overview page of the group, sorted into areas (#668, #672).
+    """Lists the tiles of the group, sorted into areas (#668, #672).
 
-    The same list the web edits: only modules the group has on, only tiles the user may open,
-    areas without a tile left out, the member's own things under "mine". Areas come in the order of
-    the sidebar (#735), tiles in the order the member chose. Tiles they hid are left out
-    (``hidden`` is then always false), so
+    The web shows the blocks of ``/mine/blocks`` instead (#1365). Only modules the group has on,
+    only tiles the user may open, areas without a tile left out, the member's own things under
+    "mine". Areas come in the order of the sidebar (#735), tiles in the order the member chose.
+    Tiles they hid are left out (``hidden`` is then always false), so
     clients that know nothing of the layout keep working; with ``include_hidden=true`` they come
     with ``hidden`` set, for the edit mode of an app. Titles follow the language of the request
     (`Accept-Language`).
@@ -354,6 +354,7 @@ def me(
                 id=group.id,
                 slug=group.slug,
                 name=group.name,
+                membership_id=membership.id if membership is not None else None,
                 # The admin outside a group counts as Notenwart, the level that holds rights
                 role=membership.role if membership is not None else Role.EDITOR,
                 role_names=held_role_names(membership.roles) if membership is not None else [],

@@ -17831,6 +17831,11 @@
             "title": "Complete",
             "type": "boolean"
           },
+          "confidential_left_out": {
+            "description": "The minutes hold confidential items the caller does not get to read (`GET …/minutes` leaves them out); a signature covers them too. Never says how many or which",
+            "title": "Confidential Left Out",
+            "type": "boolean"
+          },
           "required": {
             "items": {
               "$ref": "#/components/schemas/CommitteeRequiredSignatureOut"
@@ -17845,6 +17850,11 @@
             },
             "title": "Revoked",
             "type": "array"
+          },
+          "sign_without_drawing": {
+            "description": "The group accepts a confirmation without a drawing (`kind: confirmed`)",
+            "title": "Sign Without Drawing",
+            "type": "boolean"
           },
           "signatures": {
             "description": "Valid signatures",
@@ -17876,7 +17886,9 @@
           "complete",
           "required",
           "signatures",
-          "revoked"
+          "revoked",
+          "sign_without_drawing",
+          "confidential_left_out"
         ],
         "title": "CommitteeSignaturesOut",
         "type": "object"
@@ -31227,6 +31239,19 @@
             "title": "Id",
             "type": "string"
           },
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Membership of the user in this group, to find their own entry where an answer names people by `membership_id`; `null` for the app admin outside the group",
+            "title": "Membership Id"
+          },
           "modules": {
             "description": "Modules switched on for the group, in display order: the order the group admins set (`PUT /g/{slug}/modules/order`), else the default order",
             "items": {
@@ -31274,6 +31299,7 @@
           "id",
           "slug",
           "name",
+          "membership_id",
           "role",
           "role_names",
           "modules",
@@ -32664,6 +32690,186 @@
         ],
         "title": "HitKind",
         "type": "string"
+      },
+      "HomeBlockOut": {
+        "description": "A block of the start page \"Für mich\" with the member's own things.",
+        "properties": {
+          "counted": {
+            "description": "Whether the heading shows `total`: `false` for a block that only offers things and asks for nothing (`folder`)",
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "entries": {
+            "description": "The first entries, at most 5",
+            "items": {
+              "$ref": "#/components/schemas/HomeEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "hidden": {
+            "description": "The member hid the block; only `true` with `include_hidden=true`",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "icon": {
+            "description": "Name of a Bootstrap Icons icon without prefix",
+            "title": "Icon",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable identifier: `tasks`, `shifts`, `signatures`, `expenses`, `receipts` or `folder`; new blocks may follow, a client shows an unknown one like the others",
+            "title": "Key",
+            "type": "string"
+          },
+          "more_path": {
+            "description": "Page of the web app below `/g/{slug}` with the whole list",
+            "title": "More Path",
+            "type": "string"
+          },
+          "position": {
+            "description": "Place in the member's order, starting at 0",
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Heading in the language of the request",
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "description": "Number of all entries, also those not listed; 0 when empty",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "icon",
+          "position",
+          "hidden",
+          "counted",
+          "total",
+          "more_path",
+          "entries"
+        ],
+        "title": "HomeBlockOut",
+        "type": "object"
+      },
+      "HomeBlocksOut": {
+        "description": "The blocks of the start page of a group for the member asking.",
+        "properties": {
+          "blocks": {
+            "description": "In the member's order; also blocks without an entry",
+            "items": {
+              "$ref": "#/components/schemas/HomeBlockOut"
+            },
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "title": "HomeBlocksOut",
+        "type": "object"
+      },
+      "HomeEntryOut": {
+        "description": "One line of a block of the start page.",
+        "properties": {
+          "detail": {
+            "description": "Short text below the name in the language of the request, may be empty",
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the object: the task, the shift assignment or duty, the line to sign (like in `/mine/tasks`), the claim or draft, the item, the setlist",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Name of the thing, e.g. the title of the task",
+            "title": "Label",
+            "type": "string"
+          },
+          "module": {
+            "description": "Key of the module it belongs to, e.g. `organisation`; in the block `tasks` the entries come from several modules",
+            "title": "Module",
+            "type": "string"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A day that belongs to it: due day, day of the shift or event, day of issue",
+            "title": "On"
+          },
+          "on_label": {
+            "description": "Word before the day in the language of the request (`fällig`), may be empty",
+            "title": "On Label",
+            "type": "string"
+          },
+          "overdue": {
+            "description": "The due day lies before today",
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Page of the web app below `/g/{slug}` where it is dealt with",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "id",
+          "label",
+          "detail",
+          "on",
+          "on_label",
+          "overdue",
+          "path"
+        ],
+        "title": "HomeEntryOut",
+        "type": "object"
+      },
+      "HomePreferencesIn": {
+        "additionalProperties": false,
+        "description": "The member's own layout of the start page of one group, set as a whole.",
+        "properties": {
+          "blocks": {
+            "description": "Keys of the blocks in the wanted order; blocks not named follow behind their default predecessor",
+            "items": {
+              "maxLength": 40,
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Blocks",
+            "type": "array"
+          },
+          "hidden": {
+            "description": "Keys of the blocks to hide; an empty list shows everything",
+            "items": {
+              "maxLength": 40,
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Hidden",
+            "type": "array"
+          }
+        },
+        "title": "HomePreferencesIn",
+        "type": "object"
       },
       "HonourAwardIn": {
         "additionalProperties": false,
@@ -41914,7 +42120,7 @@
         "description": "The switched-on modules of a group in display order (#738).",
         "properties": {
           "modules": {
-            "description": "Modules switched on for the group, in display order (sidebar, start page)",
+            "description": "Modules switched on for the group, in display order (sidebar, tiles)",
             "items": {
               "$ref": "#/components/schemas/ModuleInfo"
             },
@@ -44780,7 +44986,7 @@
         "type": "object"
       },
       "OverviewAreaOut": {
-        "description": "A heading of the overview page with the tiles the user may see in it (#668).",
+        "description": "A heading of the overview with the tiles the user may see in it (#668).",
         "properties": {
           "icon": {
             "description": "Name of a Bootstrap Icons icon, see `OverviewTileOut.icon`",
@@ -45035,7 +45241,7 @@
         "type": "object"
       },
       "OverviewTileOut": {
-        "description": "A tile of the overview page of a group (#668).",
+        "description": "A tile of a group: a page the user may open (#668).",
         "properties": {
           "description": {
             "anyOf": [
@@ -64768,6 +64974,18 @@
             "description": "Web address of a recording to listen to, e.g. on YouTube (#530)",
             "title": "Recording Url"
           },
+          "short_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code of the short link in the QR code of a label, to open a scanned label offline; `null` as long as none exists. A score set that gets its code comes again",
+            "title": "Short Code"
+          },
           "status": {
             "$ref": "#/components/schemas/ScoreSetStatus"
           },
@@ -64798,7 +65016,8 @@
           "status",
           "loan",
           "files",
-          "version"
+          "version",
+          "short_code"
         ],
         "title": "SyncScoreSet",
         "type": "object"
@@ -87863,7 +88082,7 @@
     },
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/minutes": {
       "get": {
-        "description": "Reads the minutes in one piece for the app or an assistant.\n\nA closed meeting answers from its snapshot, so later changes of names, rubrics or\nappointments do not show. Confidential entries are missing without ``ausschuss.vertraulich``.",
+        "description": "Reads the minutes in one piece for the app or an assistant.\n\nA closed meeting answers from its snapshot, so later changes of names, rubrics or\nappointments do not show. Confidential entries are missing without `ausschuss.vertraulich`.\nA person asked to sign (also with `ausschuss.eigene` alone) reads closed minutes (`signing`,\n`final`) too. Without `ausschuss.lesen` these parts are empty, as they are missing on the page\nto sign on the web: `appointments`, `birthdays`, `links`, `decision_links`, `deferred_topics`,\n`wanted_topics`, `meeting.online_url`, `note` of the tasks and, for a general meeting, the\nnames in `attendance`.\n\nErrors: 403 without `ausschuss.lesen` for minutes the caller is not asked to sign or that are not closed, 404 for a meeting of another group.",
         "operationId": "committee_get_minutes",
         "parameters": [
           {
@@ -88432,7 +88651,7 @@
     },
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures": {
       "get": {
-        "description": "Reads who has to sign the minutes, who has signed and which signatures were revoked.\n\nOpen to whoever holds `ausschuss.lesen` and to the people the signature is asked of (also with\n`ausschuss.eigene` alone). `required` lists the lines with a person named on the meeting\n(`chair`, `minutes`), in the order of the lines to sign, with `can_sign` for the caller.\n`snapshot_sha256` is the checksum a signature has to send. `drawing` is set only for the\ncaller's own signature (and never through the MCP server), `revoked` only for a reader of the\nmodule (`ausschuss.lesen`). Minutes that are not `signing` or `final` answer 404.\n\nErrors: 404 for a meeting of another group, one the caller has no part in, or minutes that are not `signing` or `final`.",
+        "description": "Reads who has to sign the minutes, who has signed and which signatures were revoked.\n\nOpen to whoever holds `ausschuss.lesen` and to the people the signature is asked of (also with\n`ausschuss.eigene` alone). `required` lists the lines with a person named on the meeting\n(`chair`, `minutes`), in the order of the lines to sign, with `can_sign` for the caller.\n`snapshot_sha256` is the checksum a signature has to send. `confidential_left_out` tells that\nthe minutes hold more than the caller gets to read, as the page to sign does. `drawing` is set\nonly for the caller's own signature (and never through the MCP server), `revoked` only for a\nreader of the module (`ausschuss.lesen`). Minutes that are not `signing` or `final` answer 404.\n\nErrors: 404 for a meeting of another group, one the caller has no part in, or minutes that are not `signing` or `final`.",
         "operationId": "committee_get_signatures",
         "parameters": [
           {
@@ -99873,6 +100092,167 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/mine/blocks": {
+      "get": {
+        "description": "Lists the blocks of the start page \"Für mich\" with the member's own open things.\n\nPreliminary (#1370): may still change within v1.",
+        "operationId": "mine_list_home_blocks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the blocks the member hid, marked `hidden: true`",
+            "in": "query",
+            "name": "include_hidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include the blocks the member hid, marked `hidden: true`",
+              "title": "Include Hidden",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`ETag` of the version the client has; unchanged answers `304`",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBlocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "The client has this answer already (`If-None-Match`)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "List Home Blocks",
+        "tags": [
+          "mine"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/mine/blocks/preferences": {
+      "delete": {
+        "description": "Resets the member's layout of the start page of this group to the default.\n\nPreliminary (#1370): may still change within v1.",
+        "operationId": "mine_reset_home_preferences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBlocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Reset Home Preferences",
+        "tags": [
+          "mine"
+        ]
+      },
+      "put": {
+        "description": "Sets the member's own layout of the start page of this group as a whole.\n\nPreliminary (#1370): may still change within v1.\n\nKeys of blocks the member does not have right now (module off, no right) are kept and work\nagain when they come back; rights are never touched.\n\nErrors: 422 for malformed keys or lists that are too long.",
+        "operationId": "mine_set_home_preferences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomePreferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBlocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Set Home Preferences",
+        "tags": [
+          "mine"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/mine/tasks": {
       "get": {
         "description": "Lists the open tasks of the member across all modules of the group.\n\nErrors: 404 without membership or when no module gives the member tasks.",
@@ -100332,7 +100712,7 @@
         ]
       },
       "patch": {
-        "description": "Changes a pledge; only the fields sent change. Sending ``person_id`` drops the name.\n\nErrors: 422 for a value that breaks a rule or ``null`` for ``quantity`` or ``tentative``.",
+        "description": "Changes a pledge; only the fields sent change. Sending ``person_id`` drops the name.\n\nThe pledge of a deleted person keeps \"Person gelöscht\" until a person or name is sent.\n\nErrors: 422 for a value that breaks a rule or ``null`` for ``quantity`` or ``tentative``.",
         "operationId": "organisation_update_pledge",
         "parameters": [
           {
@@ -112822,7 +113202,7 @@
     },
     "/api/v1/g/{slug}/overview": {
       "get": {
-        "description": "Lists the tiles of the overview page of the group, sorted into areas (#668, #672).\n\nThe same list the web edits: only modules the group has on, only tiles the user may open,\nareas without a tile left out, the member's own things under \"mine\". Areas come in the order of\nthe sidebar (#735), tiles in the order the member chose. Tiles they hid are left out\n(``hidden`` is then always false), so\nclients that know nothing of the layout keep working; with ``include_hidden=true`` they come\nwith ``hidden`` set, for the edit mode of an app. Titles follow the language of the request\n(`Accept-Language`).",
+        "description": "Lists the tiles of the group, sorted into areas (#668, #672).\n\nThe web shows the blocks of ``/mine/blocks`` instead (#1365). Only modules the group has on,\nonly tiles the user may open, areas without a tile left out, the member's own things under\n\"mine\". Areas come in the order of the sidebar (#735), tiles in the order the member chose.\nTiles they hid are left out (``hidden`` is then always false), so\nclients that know nothing of the layout keep working; with ``include_hidden=true`` they come\nwith ``hidden`` set, for the edit mode of an app. Titles follow the language of the request\n(`Accept-Language`).",
         "operationId": "api_group_overview",
         "parameters": [
           {
@@ -113256,6 +113636,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnInstrumentOut"
+                }
+              }
+            },
+            "description": "The member has this entry already, it is kept"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -125732,6 +126122,18 @@
               "minimum": 64,
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Put the Tutti sign in the middle, for large codes on screen; without it the code is plain and reads best when small",
+            "in": "query",
+            "name": "sign",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Put the Tutti sign in the middle, for large codes on screen; without it the code is plain and reads best when small",
+              "title": "Sign",
+              "type": "boolean"
             }
           }
         ],

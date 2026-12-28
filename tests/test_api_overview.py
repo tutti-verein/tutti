@@ -423,3 +423,23 @@ def test_preferences_need_a_token_and_a_group(
     foreign = "/api/v1/g/fremd/overview/preferences"
     assert client.put(foreign, headers=bearer(idp.token()), json={}).status_code == 404
     assert client.delete(foreign, headers=bearer(idp.token())).status_code == 404
+
+
+def test_calendar_tile_stays_in_the_api_and_follows_the_switch(
+    client: TestClient, app: FastAPI, idp: FakeIdp, db_session: Session
+) -> None:
+    """The web links the subscription from the profile only, the apps keep their tile (#1364)."""
+    group = make_group(db_session, "beispielstadt")
+    group.enabled_modules = ["noten", "organisation"]
+    api_member(db_session, group, Role.MEMBER)
+    headers = bearer(idp.token())
+
+    body = client.get("/api/v1/g/beispielstadt/overview", headers=headers).json()
+
+    mine = next(area for area in body if area["key"] == "mine")
+    assert mine["tiles"][-1]["key"] == "calendar"
+    assert mine["tiles"][-1]["path"] == "/profile/calendar"
+
+    app.state.settings = app.state.settings.model_copy(update={"calendar_feeds_enabled": False})
+    body = client.get("/api/v1/g/beispielstadt/overview", headers=headers).json()
+    assert "calendar" not in keys(body).get("mine", [])

@@ -46,6 +46,7 @@ from tutti.modules.ausschuss.signing import (
     versions_of,
 )
 from tutti.modules.ausschuss.snapshot import snapshot_checksum
+from tutti.modules.ausschuss.visibility import confidential_object_ids, leaves_items_out
 
 # Characters of the checksum shown short, before the full value
 SHORT_CHECKSUM = 12
@@ -258,7 +259,9 @@ def signing_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> S
     ]
     signed, required = signing_progress(db, meeting)
     snapshot = meeting.snapshot or {}
-    document = document_of_snapshot(db, meeting.group_id, snapshot, ctx.can(CONFIDENTIAL))
+    can_confidential = ctx.can(CONFIDENTIAL)
+    hidden = () if can_confidential else confidential_object_ids(db, meeting.group_id)
+    document = document_of_snapshot(db, meeting.group_id, snapshot, can_confidential, hidden)
     return SigningPage(
         document=document,
         checksum=snapshot_checksum(snapshot) if snapshot else "",
@@ -271,9 +274,7 @@ def signing_page(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> S
         unsignable=unsignable_signers(db, meeting, settings) if waiting else [],
         can_release=ctx.can(RELEASE),
         keeper=person_label(db, meeting.minutes_by_membership_id, meeting.minutes_by_name) or "",
-        confidential_left_out=not ctx.can(CONFIDENTIAL)
-        and sum(len(section["items"]) for section in document["sections"])
-        < len(snapshot.get("items", [])),
+        confidential_left_out=leaves_items_out(snapshot, can_confidential, hidden),
     )
 
 

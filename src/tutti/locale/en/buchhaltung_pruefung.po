@@ -345,8 +345,8 @@ msgstr "Answer to the auditors"
 msgid "Rückfrage, Beanstandung oder Bemerkung"
 msgstr "Question, objection or remark"
 
-msgid "Eine Rückfrage sieht der Kassier auf seiner Startseite. Rückfragen und Beanstandungen stehen im Prüfbericht."
-msgstr "The treasurer sees a question on their start page. Questions and objections are printed in the audit report."
+msgid "Eine Rückfrage sieht der Kassier auf der Startseite der Buchhaltung. Rückfragen und Beanstandungen stehen im Prüfbericht."
+msgstr "The treasurer sees a question on the start page of the bookkeeping. Questions and objections are printed in the audit report."
 
 msgid "Vermerk zurücknehmen"
 msgstr "Take note back"

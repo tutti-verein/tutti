@@ -260,7 +260,9 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         """Read the minutes (Protokoll) of a meeting in one piece: header, attendance, sections
         with numbered items, decisions, tasks, topics left over. Closed minutes come from their
         snapshot. With version_id the minutes of an earlier closed version. Confidential
-        items are never delivered to assistants (needs ausschuss.lesen)."""
+        items are never delivered to assistants. Needs ausschuss.lesen; a member asked to sign
+        reads the closed minutes without it. Whether confidential items were left out of the
+        current closed minutes says get_signatures (`confidential_left_out`)."""
         tail = f"/meetings/{meeting_id}/minutes"
         if version_id is not None:
             tail = f"/meetings/{meeting_id}/versions/{version_id}/minutes"
@@ -326,8 +328,10 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Read who has to sign the minutes of a meeting, who has signed and which signatures
         were revoked, with the checksum of the snapshot. Drawings are never delivered to
-        assistants. Answers 404 for minutes that are not in signing or final. Signing is done by
-        a member in Tutti, never by the assistant."""
+        assistants. `confidential_left_out` true: the minutes hold confidential items you do not
+        get; say so when you sum up the minutes for somebody who signs. Answers 404 for minutes
+        that are not in signing or final. Signing is done by a member in Tutti, never by the
+        assistant."""
         answer: dict[str, Any] = {
             "signatures": await read(
                 ctx, group, f"/meetings/{meeting_id}/signatures", missing=SIGNATURES_MISSING

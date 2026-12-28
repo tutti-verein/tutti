@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from tutti import preferences
 from tutti.access import ApiMemberAccess
+from tutti.api.answers import repeated_answer
 from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.models import Instrument, MemberInstrument, Membership
@@ -144,7 +145,11 @@ def list_own_instruments(context: ApiMemberAccess, db: DbSession) -> list[OwnIns
     return [OwnInstrumentOut.of(entry) for entry in entries]
 
 
-@router.post("/instruments", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/instruments",
+    status_code=status.HTTP_201_CREATED,
+    responses=repeated_answer(OwnInstrumentOut, "The member has this entry already, it is kept"),
+)
 def add_own_instrument(
     body: OwnInstrumentIn, response: Response, context: ApiMemberAccess, db: DbSession
 ) -> OwnInstrumentOut:

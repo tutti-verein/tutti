@@ -4,13 +4,14 @@
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_user
 from tutti.avatars import store_picture
 from tutti.config import Settings
-from tutti.models import Role
+from tutti.models import Instrument, Role
 from tutti.modules import all_permissions
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
@@ -152,3 +153,42 @@ def test_avatar_is_served_through_the_token(
 
 def test_avatar_without_picture_is_404(client: TestClient, idp: FakeIdp) -> None:
     assert client.get("/api/v1/me/avatar", headers=bearer(idp.token())).status_code == 404
+
+
+def test_own_instrument_added_twice_answers_200_as_documented(
+    client: TestClient, app: FastAPI, idp: FakeIdp, db_session: Session
+) -> None:
+    """The entry the member has already comes with 200, and the schema names that answer (#1338)."""
+    api_member(db_session, make_group(db_session, "beispielstadt"))
+    instrument = db_session.scalars(select(Instrument).where(Instrument.name == "Tenorhorn")).one()
+    headers = bearer(idp.token())
+    path = "/api/v1/g/beispielstadt/profile/instruments"
+    body = {"instrument_id": str(instrument.id), "part": "1"}
+
+    first = client.post(path, headers=headers, json=body)
+    again = client.post(path, headers=headers, json=body)
+
+    assert (first.status_code, again.status_code) == (201, 200), again.text
+    assert again.json() == first.json()
+    operation = app.openapi()["paths"]["/api/v1/g/{slug}/profile/instruments"]["post"]
+    schemas = [operation["responses"][code]["content"] for code in ("200", "201")]
+    assert schemas[0] == schemas[1]
+
+
+def test_me_names_the_own_membership_of_each_group(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """The app finds the own entry in lists by it; an admin outside a group has none (#1347)."""
+    group = make_group(db_session, "beispielstadt")
+    make_group(db_session, "fremd")
+    own = api_member(db_session, group)
+    other = add_member(db_session, group, make_user(db_session, "Max"))
+    db_session.commit()
+
+    def memberships(**claims: list[str]) -> dict[str, str | None]:
+        body = client.get("/api/v1/me", headers=bearer(idp.token(**claims))).json()
+        return {each["slug"]: each["membership_id"] for each in body["groups"]}
+
+    assert own.id != other.id
+    assert memberships() == {"beispielstadt": str(own.id)}
+    assert memberships(groups=["tutti-admins"]) == {"beispielstadt": str(own.id), "fremd": None}

@@ -56,6 +56,7 @@ from tutti.auth.session_middleware import RotatingSessionMiddleware
 from tutti.background import BackgroundWorker, stop_workers
 from tutti.calendar_feed.api import router as api_calendar_router
 from tutti.calendar_feed.routes import feed_router as calendar_feed_router
+from tutti.calendar_feed.routes import former_page_router as former_calendar_page_router
 from tutti.calendar_feed.routes import page_router as calendar_page_router
 from tutti.config import Settings, get_settings
 from tutti.data_crypto import warn_about_invalid_keys
@@ -74,6 +75,7 @@ from tutti.groups.account_routes import router as account_router
 from tutti.groups.module_export_routes import router as module_export_router
 from tutti.groups.roles import sync_standard_roles
 from tutti.groups.routes import global_router, group_router
+from tutti.home_blocks.api import router as api_home_blocks_router
 from tutti.i18n import LanguageMiddleware
 from tutti.input_limits import InputLimitError
 from tutti.labels.api import router as api_labels_router
@@ -280,10 +282,12 @@ ALL_ROUTERS = [
     # Calendar subscription (#604): the feed of the secret link, the page and the API of the user
     calendar_feed_router,
     calendar_page_router,
+    former_calendar_page_router,
     api_calendar_router,
     # The tasks of all modules in one list (#597)
     personal_tasks_page_router,
     api_personal_tasks_router,
+    api_home_blocks_router,
     # Answers 404 outside the demo
     demo_router,
     # Routers of the modules come from the registry, the core imports none of them by name

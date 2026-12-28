@@ -28,6 +28,11 @@ DEVELOPMENT_VERSION = N_("Entwicklungsstand")
 # notes of the public release workflow (.github/workflows/release.yaml reads this line with sed,
 # keep it on one line in this form). Empty once Tutti is stable.
 RELEASE_STAGE = "Beta"
+# Release line, the image tag "v<number>" next to YYYY.MM.N (#1333). Goes up by one with every
+# release that breaks something (API, settings, work by hand during the update), so installations
+# on "v1" stop before it. Both release workflows read this line with sed, keep it in this form;
+# scripts/release_line.py checks it on every pull request to main.
+RELEASE_LINE = 1
 # Categories of the changelog in display order, the stable keys of scripts/release_notes.sh
 # (#682; the table there is the only place that maps labels to categories, a test compares the
 # keys). "other" collects changes without label and keys this version does not know.

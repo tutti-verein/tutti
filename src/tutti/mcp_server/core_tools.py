@@ -28,6 +28,7 @@ from tutti.api.models import Shown
 from tutti.api.schemas import MAX_HIDDEN, ModuleKey, PrintColor, TileKey
 from tutti.calendar_feed.api import KindKeys
 from tutti.groups.design import PRINT_FONTS
+from tutti.home_blocks.layout import MAX_BLOCKS
 from tutti.input_limits import MAX_NAME_LENGTH
 from tutti.mcp_server.inventory_common import DELETE
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
@@ -278,8 +279,9 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
             bool, Field(description="Also list the tiles the member hid, marked hidden: true")
         ] = False,
     ) -> dict[str, Any]:
-        """Get the start page of a group as the member sees it: areas with the tiles the member
-        may open (only modules the group has on), in the member's own order."""
+        """Get what the member may open in a group: areas with their tiles (only modules the
+        group has on), in the member's own order. get_my_start_page answers what is open for the
+        member instead (tasks, shifts, minutes to sign)."""
         areas = await call(ctx, group, "GET", "/overview", {"include_hidden": include_hidden})
         return {"count": len(areas), "areas": areas}
 
@@ -300,9 +302,10 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Set the member's own layout of the start page of a group as a whole: order and
-        hidden tiles. It replaces the stored layout of this member in this group and changes no
-        rights; reset_overview_preferences returns to the default."""
+        """Set the member's own layout of the tiles of a group (get_overview) as a whole: order
+        and hidden tiles. The start page of the web shows blocks instead, see
+        set_start_page_preferences. It replaces the stored layout of this member in this group
+        and changes no rights; reset_overview_preferences returns to the default."""
         if dry_run:
             areas = await call(ctx, group, "GET", "/overview", {"include_hidden": True})
             known = {tile["key"] for area in areas for tile in area["tiles"]}
@@ -322,7 +325,7 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
     async def reset_overview_preferences(
         ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
     ) -> dict[str, Any]:
-        """Return the member's start page of a group to the default: standard order, nothing
+        """Return the tiles of a group (get_overview) to the default: standard order, nothing
         hidden. Deletes the stored layout of this member in this group."""
         if dry_run:
             # Same access as the real call: a read of the overview answers 404 without membership
@@ -330,6 +333,69 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
             return {"dry_run": True, "written": False, "would_reset": "overview layout"}
         areas = await call(ctx, group, "DELETE", "/overview/preferences")
         return {"dry_run": False, "written": True, "areas": areas}
+
+    @server.tool(annotations=READ)
+    async def get_my_start_page(
+        ctx: Context,
+        group: GroupArg = None,
+        include_hidden: Annotated[
+            bool, Field(description="Also list the blocks the member hid, marked hidden: true")
+        ] = False,
+    ) -> dict[str, Any]:
+        """Get the start page "Für mich" of a group: what is open for the signed-in member, one
+        block per topic (tasks of all modules, shifts, minutes to sign, own expenses with a
+        question, equipment to confirm, setlists of the folder), each with the number of all
+        entries and the first five. Answers "what do I have to do?"; list_my_tasks has all tasks.
+        404 without membership."""
+        params = {"include_hidden": include_hidden}
+        answer = await call(ctx, group, "GET", "/mine/blocks", params)
+        return {"count": len(answer["blocks"]), "blocks": answer["blocks"]}
+
+    @server.tool(annotations=WRITE)
+    async def set_start_page_preferences(
+        ctx: Context,
+        blocks: Annotated[
+            Annotated[list[TileKey], Shown(max_items=MAX_BLOCKS)],
+            Field(
+                description="Keys of the blocks in the wanted order (see get_my_start_page); "
+                "blocks not named follow behind their default predecessor"
+            ),
+        ],
+        hidden: Annotated[
+            Annotated[list[TileKey], Shown(max_items=MAX_BLOCKS)],
+            Field(description="Keys of the blocks to hide; empty shows everything"),
+        ],
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Set the member's own layout of the start page "Für mich" of a group as a whole: order
+        and hidden blocks. It replaces the stored layout of this member in this group and changes
+        no rights; reset_start_page_preferences returns to the default."""
+        if dry_run:
+            answer = await call(ctx, group, "GET", "/mine/blocks", {"include_hidden": True})
+            known = {block["key"] for block in answer["blocks"]}
+            return {
+                "dry_run": True,
+                "written": False,
+                "would_set": {"blocks": blocks, "hidden": hidden},
+                "keys_unknown_now_but_kept": sorted({*blocks, *hidden} - known),
+            }
+        body = {"blocks": blocks, "hidden": hidden}
+        answer = await call(ctx, group, "PUT", "/mine/blocks/preferences", body=body)
+        return {"dry_run": False, "written": True, "blocks": answer["blocks"]}
+
+    @server.tool(annotations=WRITE)
+    async def reset_start_page_preferences(
+        ctx: Context, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> dict[str, Any]:
+        """Return the start page "Für mich" of a group to the default: standard order, nothing
+        hidden. Deletes the stored layout of this member in this group."""
+        if dry_run:
+            # Same access as the real call: 404 without membership
+            await call(ctx, group, "GET", "/mine/blocks")
+            return {"dry_run": True, "written": False, "would_reset": "start page layout"}
+        answer = await call(ctx, group, "DELETE", "/mine/blocks/preferences")
+        return {"dry_run": False, "written": True, "blocks": answer["blocks"]}
 
     @server.tool(annotations=READ)
     async def list_my_tasks(ctx: Context, group: GroupArg = None) -> dict[str, Any]:
@@ -357,8 +423,8 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Set the order of the modules of a group in the menu and on the start page (needs
-        gruppe.verwalten). Refused with 422 for an unknown or repeated key.
+        """Set the order of the modules of a group in the menu, the administration and the
+        statistics (needs gruppe.verwalten). Refused with 422 for an unknown or repeated key.
         reset_module_order returns to the default."""
         if dry_run:
             await call(ctx, group, "GET", "/usage")  # same right as the change: 403 without it

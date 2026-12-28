@@ -157,6 +157,36 @@ def feed_of(db: Session, user: User) -> CalendarFeed | None:
     return db.scalar(select(CalendarFeed).where(CalendarFeed.user_id == user.id))
 
 
+@dataclass(frozen=True)
+class SubscriptionState:
+    """What the profile says about the calendar subscription of a user (#1364), never the link.
+
+    :param feed: The feed, ``None`` before the first link.
+    """
+
+    feed: CalendarFeed | None
+
+
+def subscription_state(
+    db: Session, user: User, settings: Settings, shared: SharedState | None = None
+) -> SubscriptionState | None:
+    """Tells whether the profile offers the calendar subscription and whether a link exists.
+
+    :param db: Database session.
+    :param user: The user.
+    :param settings: App settings, ``CALENDAR_FEEDS_ENABLED`` switches the feature.
+    :param shared: Shared state for the cache of permissions.
+    :return: The state; ``None`` with the feature off and for a user without a link whose groups
+        have nothing for a calendar. A link that exists can always be deleted.
+    """
+    if not settings.calendar_feeds_enabled:
+        return None
+    feed = feed_of(db, user)
+    if feed is None and not offered_kinds(db, user, shared):
+        return None
+    return SubscriptionState(feed)
+
+
 def check_kinds(keys: Sequence[str], offered: Sequence[CalendarKind]) -> list[str]:
     """Checks a choice of kinds against those offered to the user.
 

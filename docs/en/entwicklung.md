@@ -18,7 +18,7 @@ make dev
 | `sh scripts/verify.sh` | Full check: start the services, `make lint`, the whole suite in parallel |
 | `sh scripts/verify.sh --quick` | Quick check: ruff on the changed Python files and only the tests that belong to them; after changes to test helpers, models, configuration or dependencies a small fixed smoke test is added (`tests/test_app.py`, for a model also the tests of its module), never the whole suite (`--list` only shows the selection). The script starts the services only without `TEST_DATABASE_URL` and with Docker; `VERIFY_WORKERS` sets the worker count (default: up to 8, at most 2 in the container) |
 | `make api-schema` | Regenerate the OpenAPI schema of the API |
-| `make api-freeze` | Before a release: take the schema over as the released one (`docs/api/openapi-v1-released.json`). If a change breaks installed apps, the command lists it and writes nothing |
+| `make api-freeze` | Before a release: take the schema over as the released one (`docs/api/openapi-v1-released.json`). If a change breaks installed apps, the command lists it and writes nothing. Preliminary routes (`PRELIMINARY` in `src/tutti/api/contract.py`) stay out |
 | `make down` / `make clean` | Stop this environment's Postgres, its data stays / also delete its data under `.data/<environment>/` (Dex keeps running) |
 
 The tests create their database from `template0`. They therefore also run on an old local data directory that was created with the Debian image and now runs in the Alpine image. The dev database itself may sort text differently as a result; `ALTER DATABASE … REFRESH COLLATION VERSION` removes the warning. A fresh data directory with `make seed` is the safe way.
@@ -34,6 +34,8 @@ Afterwards the app responds at <http://127.0.0.1:8001/health>.
 Development takes place in a private repository following Git Flow (`feature/*` from `develop`, squash PR, a merge to `main` is a release). Only `main` and the releases appear on GitHub, each as a single commit.
 
 The release notes are grouped by `scripts/release_notes.sh` by the labels of the pull request (or else of the linked issue): `Compat/Breaking`, `Kind/Security`, `Kind/Feature`, `Kind/Enhancement`, `Kind/Bug`, `Kind/Documentation`, `Kind/Testing`. A change without such a label goes under "Other". So set `Kind/*`, and `Compat/Breaking` for changes that are not backwards compatible; for those the release notes of the private repository also quote the first paragraph of the PR description (under "Warum"), on GitHub only the title appears.
+
+Besides `YYYY.MM.N`, each release carries the image tag of its release line (`v1`, see [Updates](sicherung-und-updates.md#updates)). If the next release contains a change with `Compat/Breaking` (at the pull request or at an issue it names with `Fixes` or `Refs`), it starts a new line: raise `RELEASE_LINE` in `src/tutti/build_info.py` by one, once per release. [scripts/release_line.py](../../scripts/release_line.py) checks this before every release.
 
 Real sheet music does not belong in this repository; it is protected by copyright. Tests use synthetic PDFs, examples use fictitious clubs. New dependencies must be AGPL-compatible; `make lint` checks this against [scripts/lint.sh](../../scripts/lint.sh).
 
@@ -102,17 +104,33 @@ English: American spelling, short and matter-of-fact like the German interface, 
 | Protokoll (Verlauf) | history |
 | Kontingent | quota |
 
-## Start page: tiles of a module
+## Start page "For me": blocks of a module
 
-The overview of a group shows tiles sorted by area. A module registers them in its `ModuleSpec` (`src/tutti/modules/`):
+The start page of a group shows the member their own things in blocks (#1365, `src/tutti/home_blocks/`). A module names its blocks in `ModuleSpec.home_blocks` as `HomeBlock`:
+
+- `key`: stable identifier, unique across all modules. It is part of the saved layout and of the API and never changes.
+- `label`, `icon`: heading (with `_l`) and the name of a Bootstrap Icons icon without prefix.
+- `position`: place in the default order (lower first, so far 10 to 60 in steps of ten).
+- `permission`: the permission the block needs. Without it or with the module switched off the block is missing.
+- `build(db, ctx)`: returns at most `LIMIT` (5) entries `HomeEntry` and the number of all. A fixed number of queries, never one per entry (`tests/test_home_module_blocks.py` counts them).
+- `more_path`: page below `/g/<slug>` with the whole list.
+- `counted`: `False` when the block only offers something and the heading should show no number (folder).
+
+Tasks need no block of their own: the core gathers them from `ModuleSpec.personal_tasks` in the block `tasks`. When a module already shows a task in a block of its own (signatures), it sets `PersonalTask.own_block`, so the task is not listed twice.
+
+The layout per member is stored in `Membership.home_prefs` (JSONB, `NULL` is the default, format in `home_blocks/layout.py`) and changed only through `home_blocks/service.py`. The API returns the same blocks with `GET /api/v1/g/{slug}/mine/blocks`, see the [API](api/endpunkte.md).
+
+## Tiles of a module (for the apps)
+
+`GET /api/v1/g/{slug}/overview` tells the apps every page a member may open, as tiles sorted by area. On the web this was the start page until #1365. A module registers them in its `ModuleSpec` (`src/tutti/modules/`):
 
 - `overview_areas`: the headings of the module as `OverviewArea(key, title, icon, order)`. `key` is stable and unique, `icon` is the name of a Bootstrap Icons icon without prefix, `order` the position (lower first). The core brings the areas "For me" and "More".
 - `tiles`: the tiles as `OverviewTile(label, path, permission, icon, description, area, key)`. `path` lies below `/g/<slug>`, `area` names the `key` of the area, `key` is the stable identifier of the tile (the apps recognize tiles by it, it never changes). Without `permission` every member sees the tile as long as they may read the module.
 - `personal_tiles`: tiles that depend on the member's own data (for example issued equipment). Without `area` they appear under "For me".
 
-Only tiles of enabled modules for which the member has the right are shown. Areas without a visible tile are left out. The API returns the same list with `GET /api/v1/g/{slug}/overview` (titles in the language of the request, icons as names that the apps map to symbols of their own), see the [API](api/endpunkte.md). The texts of the tiles are German in the code and translated through the `.po` files.
+Only tiles of enabled modules for which the member has the right are shown. Areas without a visible tile are left out. The titles come in the language of the request, the icons as names that the apps map to symbols of their own, see the [API](api/endpunkte.md). The texts of the tiles are German in the code and translated through the `.po` files.
 
-**Setting per person (#672).** Every member can reorder areas and tiles and hide tiles. The layout is stored as lists of the stable keys in `Membership.overview_prefs` (JSONB, `NULL` is the default; format and validation in `src/tutti/overview_prefs.py`) and changed only through `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`, single steps of the web UI); `overview_sections(db, ctx, include_hidden=False)` applies it, with `include_hidden=True` (edit mode, API) hidden tiles stay as `OverviewLink.hidden`. Insertion rule (`merge_order`): keys of the saved list come first in their order, unknown ones drop out; every missing key (new module, new tile) goes directly behind its predecessor in the default order, or to the very front if it is the first there. That is why the key promise of tiles matters: whoever changes a `key` loses the layout. Permissions are never part of the layout, they are checked before ordering. The API writes with `PUT` and `DELETE /api/v1/g/{slug}/overview/preferences` (404 without membership, 422 for malformed keys).
+**Setting per person (#672).** Every member can reorder and hide tiles through the API. The layout is stored as lists of the stable keys in `Membership.overview_prefs` (JSONB, `NULL` is the default; format and validation in `src/tutti/overview_prefs.py`) and changed only through `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`); `overview_sections(db, ctx, include_hidden=False)` applies it, with `include_hidden=True` (edit mode, API) hidden tiles stay as `OverviewLink.hidden`. Insertion rule (`merge_order`): keys of the saved list come first in their order, unknown ones drop out; every missing key (new module, new tile) goes directly behind its predecessor in the default order, or to the very front if it is the first there. That is why the key promise of tiles matters: whoever changes a `key` loses the layout. Permissions are never part of the layout, they are checked before ordering. The API writes with `PUT` and `DELETE /api/v1/g/{slug}/overview/preferences` (404 without membership, 422 for malformed keys).
 
 ## Load test
 

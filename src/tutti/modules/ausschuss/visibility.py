@@ -654,6 +654,25 @@ def visible_snapshot(
     }
 
 
+def leaves_items_out(
+    snapshot: dict[str, Any] | None,
+    can_confidential: bool,
+    confidential_now: Collection[uuid.UUID] = (),
+) -> bool:
+    """Tells whether a reader gets fewer items of closed minutes than were stored (#1360).
+
+    For whoever signs: the page to sign and the API say that the minutes hold more than they show,
+    never how much or what.
+
+    :param snapshot: ``CommitteeMeeting.snapshot``.
+    :param can_confidential: Whether the reader holds the right for confidential items.
+    :param confidential_now: Ids of what is confidential today, ``confidential_object_ids``.
+    :return: ``True`` when at least one confidential item is left out.
+    """
+    shown = visible_snapshot(snapshot, can_confidential, confidential_now)
+    return len(shown.get("items", [])) < len((snapshot or {}).get("items", []))
+
+
 def current_topics(
     db: Session,
     group_id: uuid.UUID,

@@ -14671,6 +14671,9 @@
      "complete": {
       "type": "boolean"
      },
+     "confidential_left_out": {
+      "type": "boolean"
+     },
      "required": {
       "items": {
        "$ref": "#/components/schemas/CommitteeRequiredSignatureOut"
@@ -14682,6 +14685,9 @@
        "$ref": "#/components/schemas/CommitteeSignatureOut"
       },
       "type": "array"
+     },
+     "sign_without_drawing": {
+      "type": "boolean"
      },
      "signatures": {
       "items": {
@@ -14709,7 +14715,9 @@
      "complete",
      "required",
      "signatures",
-     "revoked"
+     "revoked",
+     "sign_without_drawing",
+     "confidential_left_out"
     ],
     "type": "object"
    },
@@ -25763,6 +25771,17 @@
       "format": "uuid",
       "type": "string"
      },
+     "membership_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "modules": {
       "items": {
        "$ref": "#/components/schemas/ModuleInfo"
@@ -25798,6 +25817,7 @@
      "id",
      "slug",
      "name",
+     "membership_id",
      "role",
      "role_names",
      "modules",
@@ -53595,6 +53615,16 @@
        }
       ]
      },
+     "short_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "status": {
       "$ref": "#/components/schemas/ScoreSetStatus"
      },
@@ -53622,7 +53652,8 @@
      "status",
      "loan",
      "files",
-     "version"
+     "version",
+     "short_code"
     ],
     "type": "object"
    },
@@ -93931,6 +93962,15 @@
      "required": true
     },
     "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnInstrumentOut"
+        }
+       }
+      }
+     },
      "201": {
       "content": {
        "application/json": {
@@ -104308,6 +104348,15 @@
        "maximum": 2048,
        "minimum": 64,
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sign",
+      "required": false,
+      "schema": {
+       "default": false,
+       "type": "boolean"
       }
      }
     ],

@@ -2,22 +2,22 @@
 """Builds the Tutti icon and logo SVGs in assets/icon/ from one geometry.
 
 The app icon is the source: three fanned sheets, the front one with a five-line staff and a treble
-clef whose spiral circles the G line. This script writes the layers for Icon Composer (iOS, iPadOS,
-macOS), one Icon Composer bundle per accent of the palette (src/tutti/palette.py), a flattened
-preview of the icon, the web mark and the favicon, so all of them stay in sync. For each accent it
-also writes the web icons the app serves (favicon as SVG and PNG, Apple touch icon, manifest icons)
-to src/tutti/static/icons/<accent>/. The SVGs need no dependencies; the PNGs are rendered with
-a headless Chromium (path in $CHROMIUM, or found on PATH or in $PLAYWRIGHT_BROWSERS_PATH), because
-the SVGs use masks and gradients that simpler renderers such as PyMuPDF draw wrongly. Run it with
-`make icons` after changing the geometry or the palette; `--svg-only` skips the PNGs. The bundles
-are generated completely, changes made in Icon Composer belong in this script.
+clef whose spiral circles the G line. This script writes a flattened preview of the icon, the web
+mark, the favicon and the logo in all shapes other services ask for (assets/icon/varianten/), so all
+of them stay in sync. For each accent of the palette (src/tutti/palette.py) it also writes the web
+icons the app serves (favicon as SVG and PNG, Apple touch icon, manifest icons) to
+src/tutti/static/icons/<accent>/, and the sign for QR codes and labels to
+src/tutti/static/icons/qr-sign.svg and .png. The icons of the native apps live in their own
+repositories. The SVGs need no dependencies; the PNGs are rendered
+with a headless Chromium (path in $CHROMIUM, or found on PATH or in $PLAYWRIGHT_BROWSERS_PATH),
+because the SVGs use masks and gradients that simpler renderers such as PyMuPDF draw wrongly. Run it
+with `make icons` after changing the geometry or the palette; `--svg-only` skips the PNGs.
 
 The clef outline is the SMuFL glyph gClef (U+E050) from Bravura by Steinberg Media Technologies,
 licensed under the SIL Open Font License 1.1 (assets/icon/Bravura-OFL.txt). Only the outline of one
 glyph is used, no font software is redistributed.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -28,12 +28,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "assets" / "icon"
+# The logo in every shape for use outside of the app, always petrol like the sign for QR codes
+VARIANTS = TARGET / "varianten"
+VARIANT_SIZE = 512
+# Square around the sheets with a narrow margin, so the logo sits in the middle
+LOGO_VIEW_BOX = "9 13.4 74 74"
 # Web icons the app serves from /static/icons/<accent>/
 WEB_ICONS = ROOT / "src" / "tutti" / "static" / "icons"
 # Sizes of the rendered PNGs: file name and edge length in px
 FAVICON_PNG = ("favicon-32.png", 32)
 TOUCH_ICON_PNG = ("apple-touch-icon.png", 180)
 MANIFEST_ICON_PNGS = (("icon-192.png", 192), ("icon-512.png", 512))
+# The sign in the middle of a QR code and on printed labels: petrol for every member, printed paper
+# knows no accent. The viewBox fits the sheets tightly, so the sign stands exactly in the middle of
+# a code and flush with the edge of a label; src/tutti/links/qr.py knows it too. Width and height in
+# px are sharp enough for the largest PNG of a QR code
+QR_SIGN = "qr-sign"
+QR_SIGN_VIEW_BOX = "13 15 66 71"
+QR_SIGN_SIZE = (528, 568)
 # The palette lives in the app; importing it from src keeps one source for app and icons
 sys.path.insert(0, str(ROOT / "src"))
 from tutti.palette import ACCENTS, DEFAULT_ACCENT, Accent, accent_by_key  # noqa: E402
@@ -42,42 +54,34 @@ from tutti.theme import accent_tokens  # noqa: E402
 
 @dataclass(frozen=True)
 class IconColors:
-    """Colors of one app icon beside the accent itself.
+    """Colors of the background gradient of one icon.
 
-    All values are derived from the accent in OKLCH with the same steps as petrol, so every icon has
-    the same depth: background lighter at the top and darker at the bottom, in the dark appearance
-    lighter sheets on an almost black background tinted with the accent.
+    Both are derived from the accent in OKLCH with the same steps as petrol, so every icon has the
+    same depth: lighter at the top and darker at the bottom.
 
     @param top background gradient at the top
     @param bottom background gradient at the bottom
-    @param dark_sheet sheets in the dark appearance
-    @param dark_background background, staff and clef in the dark appearance
     """
 
     top: str
     bottom: str
-    dark_sheet: str
-    dark_background: str
 
 
 ICON_COLORS = {
-    "petrol": IconColors("#44948e", "#0c5e58", "#14a395", "#0d1f1e"),
-    "red": IconColors("#ca5e5e", "#892d30", "#eb4e55", "#251716"),
-    "orange": IconColors("#d07449", "#90421a", "#f06c23", "#251812"),
-    "yellow": IconColors("#b58b46", "#7b5714", "#cc8f0d", "#211a0e"),
-    "blue": IconColors("#4d85c1", "#1e5083", "#378de4", "#131c26"),
-    "purple": IconColors("#926eba", "#5d3c7e", "#a26bda", "#1e1824"),
+    "petrol": IconColors("#44948e", "#0c5e58"),
+    "red": IconColors("#ca5e5e", "#892d30"),
+    "orange": IconColors("#d07449", "#90421a"),
+    "yellow": IconColors("#b58b46", "#7b5714"),
+    "blue": IconColors("#4d85c1", "#1e5083"),
+    "purple": IconColors("#926eba", "#5d3c7e"),
 }
 
 # Default accent; the app replaces it with the configured accent when it serves the web assets
 ACCENT_LIGHT = accent_by_key(DEFAULT_ACCENT).color
-# Liquid Glass of both groups, as tuned in Icon Composer
-SHADOW = {"kind": "neutral", "opacity": 0.5}
-TRANSLUCENCY = {"enabled": True, "value": 0.5}
-# Refraction and frosting of the front sheet, new in the Icon Composer for the latest OS: the sheet
-# bends the light of what lies behind it and blurs it slightly, the back sheets stay clear
-FRONT_BLUR = 0.5
-REFRACTIVITY = {"depth": 0, "enabled": True, "strength": 0.5180078125}
+# Dark variants of the logo: lighter petrol sheets on an almost black background without a tint, the
+# same colors as the dark icon of the iOS app
+DARK_SHEET = "#14a395"
+DARK_BACKGROUND = "#141416"
 
 # Bravura gClef in font units: 1000 per em, one staff space is 250, the origin sits on the G line
 CLEF_PATH = (
@@ -161,168 +165,56 @@ def sheet(transform: str, fill: str, opacity: float = 1.0, content: str = "") ->
     return f'<g transform="{transform}"><rect {SHEET} fill="{fill}"{alpha}/>{content}</g>'
 
 
-def on_front_sheet(content: str) -> str:
-    """Return elements placed in the coordinate system of the front sheet, without the sheet itself.
-
-    @param content elements drawn on the sheet
-    @return SVG group
-    """
-    return f'<g transform="{FRONT}">{content}</g>'
-
-
-def document(body: str, view_box: str = "0 0 100 100", size: int = 1024, head: str = "") -> str:
+def document(
+    body: str,
+    view_box: str = "0 0 100 100",
+    size: int = 1024,
+    head: str = "",
+    height: int | None = None,
+) -> str:
     """Wrap SVG elements in a standalone document.
 
     @param body SVG elements
     @param view_box viewBox of the document
     @param size width and height in px
     @param head elements placed before the body, e.g. defs or style
+    @param height height in px when the document is not square
     @return SVG document
     """
     return (
         "<!-- Generated by scripts/build_icons.py; change the script, not this file -->\n"
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}" width="{size}" '
-        f'height="{size}">{head}{body}</svg>\n'
+        f'height="{height or size}">{head}{body}</svg>\n'
     )
 
 
-def layers(accent: str = ACCENT_LIGHT) -> dict[str, str]:
-    """Return the foreground layers for Icon Composer, bottom to top, each on the full canvas.
+def motif(sheets: str, engraving: str) -> str:
+    """Return the three sheets with staff and clef in solid colors, for icons with a background.
 
-    Opacity of the two back sheets and of the staff is set in Icon Composer, so the layers are
-    opaque here; the README lists the values. Staff and clef carry no sheet rectangle, because a
-    fill override in Icon Composer (dark appearance) would paint it and cover the front sheet.
-
-    @param accent color of staff and clef
-    @return file name to SVG document
+    @param sheets color of the sheets, the two at the back are translucent
+    @param engraving color of staff and clef
+    @return SVG elements
     """
-    return {
-        "01-blatt-hinten.svg": document(sheet(BACK, "#ffffff")),
-        "02-blatt-mitte.svg": document(sheet(MIDDLE, "#ffffff")),
-        "03-blatt-vorne.svg": document(sheet(FRONT, "#ffffff")),
-        "04-notensystem.svg": document(on_front_sheet(staff_lines(accent, 1))),
-        "05-schluessel.svg": document(on_front_sheet(clef(accent))),
-    }
+    front = staff_lines(engraving, STAFF_OPACITY) + clef(engraving)
+    return (
+        sheet(BACK, sheets, BACK_OPACITY)
+        + sheet(MIDDLE, sheets, MIDDLE_OPACITY)
+        + sheet(FRONT, sheets, content=front)
+    )
 
 
-def srgb(color: str) -> str:
-    """Convert #rrggbb to the color notation of Icon Composer.
-
-    @param color color as #rrggbb
-    @return color as "srgb:r,g,b,a" with channels from 0 to 1
-    """
-    channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
-    return "srgb:" + ",".join(f"{channel:.5f}" for channel in [*channels, 1.0])
-
-
-def bundle_name(accent: Accent) -> str:
-    """Return the bundle name of an accent, which is also the alternate icon name in the app.
-
-    The default accent is the primary app icon and keeps the plain name.
+def gradient(accent: Accent) -> str:
+    """Return the definition of the background gradient, used as fill="url(#bg)".
 
     @param accent accent of the palette
-    @return name without the .icon extension
+    @return SVG defs element
     """
-    if accent.key == DEFAULT_ACCENT:
-        return "Tutti"
-    return f"Tutti-{accent.label}"
-
-
-def layer(
-    name: str, opacity: float = 1.0, dark: str | None = None, automatic_light: bool = False
-) -> dict:
-    """Return one layer entry of icon.json, its image named after the layer.
-
-    @param name layer name without extension, as in assets/icon/layers/
-    @param opacity opacity in the default appearance
-    @param dark fill color in the dark appearance
-    @param automatic_light let the system pick the fill in the default appearance, which keeps the
-        clef readable on the glass of the front sheet
-    @return layer entry
-    """
-    entry: dict = {
-        "image-name": f"{name}.svg",
-        "name": name,
-        "opacity": int(opacity) if opacity == 1 else opacity,
-        "blend-mode": "normal",
-        "glass": True,
-        "position": {"scale": 1, "translation-in-points": [0, 0]},
-    }
-    if dark is None:
-        return entry
-    specializations: list[dict] = []
-    if automatic_light:
-        specializations.append({"value": "automatic"})
-    specializations.append({"appearance": "dark", "value": {"solid": srgb(dark)}})
-    entry["fill-specializations"] = specializations
-    return entry
-
-
-def manifest(colors: IconColors) -> dict:
-    """Return icon.json of one bundle: two groups of layers, gradient and dark appearance.
-
-    Groups and layers are listed top first, as Icon Composer expects. The front sheet has its own
-    group, so Liquid Glass gives it depth against the two back sheets.
-
-    @param colors icon colors of the accent
-    @return manifest
-    """
-    sheet_dark = colors.dark_sheet
-    return {
-        "features": ["refractivity"],
-        "groups": [
-            {
-                "blur-material": FRONT_BLUR,
-                "layers": [
-                    layer("05-schluessel", dark=colors.dark_background, automatic_light=True),
-                    layer("04-notensystem", STAFF_OPACITY, colors.dark_background),
-                    layer("03-blatt-vorne", dark=sheet_dark),
-                ],
-                "lighting": "individual",
-                "name": "Vorderes Blatt",
-                "refractivity": REFRACTIVITY,
-                "specular": True,
-                "shadow": SHADOW,
-                "translucency": TRANSLUCENCY,
-            },
-            {
-                "blur-material": None,
-                "layers": [
-                    layer("02-blatt-mitte", MIDDLE_OPACITY, sheet_dark),
-                    layer("01-blatt-hinten", BACK_OPACITY, sheet_dark),
-                ],
-                "name": "Hintere Blaetter",
-                "specular": True,
-                "shadow": SHADOW,
-                "translucency": TRANSLUCENCY,
-            },
-        ],
-        "supported-platforms": {"squares": "shared"},
-        "fill-specializations": [
-            {
-                "value": {
-                    # Icon Composer measures y from the bottom: start is the bottom color
-                    "linear-gradient": [srgb(colors.top), srgb(colors.bottom)],
-                    "orientation": {"start": {"x": 0.5, "y": 1}, "stop": {"x": 0.5, "y": 0}},
-                }
-            },
-            {"appearance": "dark", "value": {"solid": srgb(colors.dark_background)}},
-        ],
-    }
-
-
-def write_bundle(accent: Accent) -> None:
-    """Write the Icon Composer bundle of one accent, replacing an existing one completely.
-
-    @param accent accent of the palette
-    """
-    bundle = TARGET / f"{bundle_name(accent)}.icon"
-    shutil.rmtree(bundle, ignore_errors=True)
-    (bundle / "Assets").mkdir(parents=True)
-    for name, content in layers(accent.color).items():
-        (bundle / "Assets" / name).write_text(content)
-    content = json.dumps(manifest(ICON_COLORS[accent.key]), indent=2, ensure_ascii=False)
-    (bundle / "icon.json").write_text(content + "\n")
+    colors = ICON_COLORS[accent.key]
+    return (
+        '<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{colors.top}"/>'
+        f'<stop offset="1" stop-color="{colors.bottom}"/></linearGradient></defs>'
+    )
 
 
 def flat_icon(accent: Accent | None = None, size: int = 1024) -> str:
@@ -333,23 +225,11 @@ def flat_icon(accent: Accent | None = None, size: int = 1024) -> str:
     @return SVG document
     """
     accent = accent or accent_by_key(DEFAULT_ACCENT)
-    colors = ICON_COLORS[accent.key]
-    head = (
-        '<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
-        f'<stop offset="0" stop-color="{colors.top}"/>'
-        f'<stop offset="1" stop-color="{colors.bottom}"/></linearGradient></defs>'
-    )
-    front = staff_lines(accent.color, STAFF_OPACITY) + clef(accent.color)
-    body = (
-        '<rect width="100" height="100" fill="url(#bg)"/>'
-        + sheet(BACK, "#ffffff", BACK_OPACITY)
-        + sheet(MIDDLE, "#ffffff", MIDDLE_OPACITY)
-        + sheet(FRONT, "#ffffff", content=front)
-    )
-    return document(body, size=size, head=head)
+    body = '<rect width="100" height="100" fill="url(#bg)"/>' + motif("#ffffff", accent.color)
+    return document(body, size=size, head=gradient(accent))
 
 
-def mark(accent: str, simple: bool = False) -> tuple[str, str]:
+def mark(accent: str, simple: bool = False, through: bool = False) -> tuple[str, str]:
     """Return defs and body of the web mark: the icon motif without background.
 
     Staff and clef are cut out of the front sheet with a mask, so the mark works on any background.
@@ -358,6 +238,8 @@ def mark(accent: str, simple: bool = False) -> tuple[str, str]:
 
     @param accent accent color of the sheets
     @param simple draw the clef without staff, for favicons
+    @param through cut staff and clef out of the back sheets too. In large sizes and in black or
+        white the sheets behind would otherwise show in the clef as gray patches
     @return defs and body elements
     """
     staff = "" if simple else staff_lines("#000", STAFF_OPACITY)
@@ -367,12 +249,88 @@ def mark(accent: str, simple: bool = False) -> tuple[str, str]:
         + sheet(FRONT, "none", content=staff + clef("#000"))
         + "</mask></defs>"
     )
-    body = (
-        sheet(BACK, accent, 0.2)
-        + sheet(MIDDLE, accent, 0.4)
-        + f'<g mask="url(#cut)">{sheet(FRONT, accent)}</g>'
-    )
-    return head, body
+    behind = sheet(BACK, accent, 0.2) + sheet(MIDDLE, accent, 0.4)
+    front = sheet(FRONT, accent)
+    if through:
+        return head, f'<g mask="url(#cut)">{behind}{front}</g>'
+    return head, f'{behind}<g mask="url(#cut)">{front}</g>'
+
+
+def squircle() -> str:
+    """Return the path of a square with continuous corners, the shape of icons on iOS.
+
+    Each corner is made of three curves whose curvature grows evenly, unlike the arc of a rounded
+    rectangle. The numbers are the well-known approximation of Apple's shape, in corner radii.
+
+    @return path data on the canvas of 100 units
+    """
+    radius = 22.37
+    # Points of the corner as distance from its two edges: start, then control and end points
+    corner = [
+        (1.52866483, 0),
+        (1.08849296, 0),
+        (0.86840694, 0),
+        (0.63149379, 0.07491139),
+        (0.37282383, 0.16905956),
+        (0.16905956, 0.37282383),
+        (0.07491139, 0.63149379),
+        (0, 0.86840694),
+        (0, 1.08849296),
+        (0, 1.52866483),
+    ]
+    near = [(along * radius, across * radius) for along, across in corner]
+    corners = [
+        [(100 - x, y) for x, y in near],
+        [(100 - y, 100 - x) for x, y in near],
+        [(x, 100 - y) for x, y in near],
+        [(y, x) for x, y in near],
+    ]
+    path = ""
+    for start, *curves in corners:
+        path += f"{'L' if path else 'M'}{start[0]:.3f} {start[1]:.3f}"
+        path += "C" + " ".join(f"{x:.3f} {y:.3f}" for x, y in curves)
+    return path + "Z"
+
+
+def variants() -> dict[str, str]:
+    """Return the logo in all shapes for use outside of the app, e.g. dashboards or a login page.
+
+    The logo alone comes in petrol, in a lighter petrol for dark backgrounds and in black and white.
+    Square, squircle and circle come with the gradient of the app icon and with the dark background.
+    Everything outside of the shape is transparent.
+
+    @return file name without extension to SVG document
+    """
+    petrol = accent_by_key(DEFAULT_ACCENT)
+    logos = {
+        "logo": petrol.color,
+        "logo-fuer-dunkel": DARK_SHEET,
+        "logo-schwarz": "#000000",
+        "logo-weiss": "#ffffff",
+    }
+    shapes = {
+        "quadrat": '<rect width="100" height="100" fill="{fill}"/>',
+        "squircle": f'<path d="{squircle()}" fill="{{fill}}"/>',
+        "rund": '<circle cx="50" cy="50" r="50" fill="{fill}"/>',
+    }
+    # A circle cuts off the corners, so the sheets are smaller there and centered by their outline
+    place = {"rund": "translate(50 50) scale(0.94) translate(-46 -50.4)"}
+    documents = {}
+    for name, color in logos.items():
+        head, body = mark(color, through=True)
+        documents[name] = document(body, LOGO_VIEW_BOX, VARIANT_SIZE, head)
+    for name, shape in shapes.items():
+        looks = {
+            name: (gradient(petrol), "url(#bg)", motif("#ffffff", petrol.color)),
+            f"{name}-dunkel": ("", DARK_BACKGROUND, motif(DARK_SHEET, DARK_BACKGROUND)),
+        }
+        for look, (head, fill, sheets) in looks.items():
+            if name in place:
+                sheets = f'<g transform="{place[name]}">{sheets}</g>'
+            documents[look] = document(
+                shape.format(fill=fill) + sheets, size=VARIANT_SIZE, head=head
+            )
+    return documents
 
 
 def favicon(accent: Accent) -> str:
@@ -418,14 +376,17 @@ def find_browser() -> str:
     )
 
 
-def render_png(browser: str, svg: str, size: int, target: Path, transparent: bool) -> None:
+def render_png(
+    browser: str, svg: str, size: int, target: Path, transparent: bool, height: int | None = None
+) -> None:
     """Render an SVG to a PNG with headless Chromium.
 
     @param browser path of the Chromium executable
-    @param svg SVG document whose width and height equal size
-    @param size edge length of the square image in px
+    @param svg SVG document as large as the image
+    @param size width of the image in px, also its height unless one is given
     @param target PNG file to write
     @param transparent keep the background transparent, otherwise it is white
+    @param height height of the image in px when it is not square
     @raise SystemExit: when Chromium fails or writes nothing
     """
     background = "00000000" if transparent else "ffffffff"
@@ -440,7 +401,7 @@ def render_png(browser: str, svg: str, size: int, target: Path, transparent: boo
             "--hide-scrollbars",
             "--force-device-scale-factor=1",
             f"--default-background-color={background}",
-            f"--window-size={size},{size}",
+            f"--window-size={size},{height or size}",
             f"--screenshot={target}",
             source.as_uri(),
         ]
@@ -468,21 +429,46 @@ def write_web_icons(accent: Accent, browser: str | None) -> None:
         render_png(browser, flat_icon(accent, size), size, folder / name, transparent=False)
 
 
+def write_variants(browser: str | None) -> None:
+    """Write the logo in all shapes, as SVG and as PNG with a transparent surrounding.
+
+    @param browser Chromium executable, or None to write only the SVGs
+    """
+    VARIANTS.mkdir(parents=True, exist_ok=True)
+    for name, svg in variants().items():
+        (VARIANTS / f"tutti-{name}.svg").write_text(svg)
+        if browser is not None:
+            render_png(browser, svg, VARIANT_SIZE, VARIANTS / f"tutti-{name}.png", transparent=True)
+
+
+def write_qr_sign(browser: str | None) -> None:
+    """Write the sign the app puts into QR codes and on labels, as SVG and as transparent PNG.
+
+    The simple mark without staff: on a label it is about five millimetres high. The color is fixed,
+    not switched for dark mode like in the favicon, because a QR code is always black on white.
+
+    @param browser Chromium executable, or None to write only the SVG
+    """
+    head, body = mark(ACCENT_LIGHT, simple=True)
+    width, height = QR_SIGN_SIZE
+    svg = document(body, QR_SIGN_VIEW_BOX, width, head, height)
+    (WEB_ICONS / f"{QR_SIGN}.svg").write_text(svg)
+    if browser is not None:
+        render_png(browser, svg, width, WEB_ICONS / f"{QR_SIGN}.png", True, height)
+
+
 def main() -> None:
-    """Write all icon and logo files to assets/icon/ and the web icons of each accent."""
+    """Write all files to assets/icon/, the web icons of each accent and the sign for QR codes."""
     svg_only = "--svg-only" in sys.argv[1:]
     browser = None if svg_only else find_browser()
-    (TARGET / "layers").mkdir(parents=True, exist_ok=True)
-    for name, content in layers().items():
-        (TARGET / "layers" / name).write_text(content)
-    for accent in ACCENTS:
-        write_bundle(accent)
     (TARGET / "tutti-icon.svg").write_text(flat_icon())
     head, body = mark(ACCENT_LIGHT)
     (TARGET / "tutti-zeichen.svg").write_text(document(body, "14 8 72 84", 72, head))
     (TARGET / "favicon.svg").write_text(favicon(accent_by_key(DEFAULT_ACCENT)))
     for accent in ACCENTS:
         write_web_icons(accent, browser)
+    write_qr_sign(browser)
+    write_variants(browser)
 
 
 if __name__ == "__main__":

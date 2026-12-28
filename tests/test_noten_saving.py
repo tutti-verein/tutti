@@ -532,6 +532,9 @@ def test_a_saved_score_set_takes_the_same_numbers_from_pages_and_api(
     assert answer.status_code == 201
     assert watch.step() == (1, 1)
     url = f"{API}/scores/{answer.json()['id']}"
+    # Reading it for the first time creates its short link, which the apps get to know (#1339)
+    assert client.get(url).status_code == 200
+    assert watch.step() == (1, 0)
 
     def put(**changes: Any) -> tuple[int, int]:
         """Replaces the score set and counts.
@@ -580,6 +583,8 @@ def test_old_tags_stay_until_somebody_changes_them(
     score_set.piece.tags = old
     db_session.commit()
     url = f"{API}/scores/{score_set.id}"
+    # The first read creates the short link and takes a number of its own (#1339)
+    assert client.get(url).status_code == 200
     watch = Watch(db_session, group, SCORE_SET_KIND)
 
     def save(**changes: Any) -> tuple[int, int]:

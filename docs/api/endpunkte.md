@@ -111,6 +111,9 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/mine/tasks` | Mitglied (404, wenn kein Modul Aufgaben gibt) | Kern |
 | `PUT /g/{slug}/overview/preferences` | Mitglied | Kern |
 | `DELETE /g/{slug}/overview/preferences` | Mitglied | Kern |
+| `GET /g/{slug}/mine/blocks` | Mitglied | Kern |
+| `PUT /g/{slug}/mine/blocks/preferences` | Mitglied | Kern |
+| `DELETE /g/{slug}/mine/blocks/preferences` | Mitglied | Kern |
 | `GET /accounts` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `POST /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
@@ -553,7 +556,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `PATCH /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
-| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Mitglied mit `ausschuss.lesen` oder bei geschlossenem Protokoll als Unterzeichnende Person betroffen (auch nur `ausschuss.eigene`) | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/agenda.pdf` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/minutes.pdf` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/documents` | Mitglied mit `ausschuss.lesen` | ausschuss |
@@ -1058,6 +1061,7 @@ Zeichnet den QR-Code eines Kurzlinks, etwa zum Anzeigen oder Teilen.
 |---|---|---|
 | `format` | `svg`, `png` | Bildart, Standard `svg` |
 | `size` | Zahl 64 bis 2048 | Kantenlänge des PNG in Pixeln, Standard 512, bei `svg` ohne Wirkung |
+| `sign` | Wahrheitswert | Tutti-Zeichen in der Mitte (#1342), Standard `false`. Für große Codes am Bildschirm: Der Code hat dann die höchste Fehlerkorrektur und mehr Module. Klein gedruckt liest sich der Code ohne Zeichen besser |
 
 - **Antwort `200`:** `image/svg+xml` oder `image/png`. Zählt **nicht** als Aufruf in der Statistik.
 - **Fehler:** `404`, `403`, `429` wie oben, `422` bei `format` oder `size` außerhalb des Bereichs
@@ -1084,6 +1088,7 @@ Der Einstieg der App: Profil, Gruppen mit Rollen und Modulen. Die App baut ihre 
 
 - **Antwort `200`:** [`Me`](modelle.md#me). `groups` enthält nur Gruppen, in denen der Benutzer Mitglied ist, sortiert nach Name (deutsche Sortierung), ohne Gruppen aus Konten im Zustand `deletion` (die antworten ohnehin mit `404`). Eine Gruppe, in der man nicht Mitglied ist, taucht nirgends auf. **App-Admins** (`is_admin`) sehen dagegen alle Gruppen der Instanz (ohne Konten im Zustand `deletion`), auch ohne Mitgliedschaft. Je Gruppe haben sie alle Berechtigungen in `permissions`, und `role` ist `editor`, wenn keine Mitgliedschaft besteht.
 - `role_names` nennt je Gruppe die Rollen des Benutzers zum Anzeigen (seit 05.12.2026, #535): zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen nach Name, „Mitglied“ nur ohne andere Rolle. `role` ist nur die Stufe `editor`/`member` und kennt weder den Vorstand noch Modulrollen, die App zeigt deshalb `role_names`.
+- `membership_id` nennt je Gruppe die eigene Mitgliedschaft (seit 27.12.2026, #1347), dieselbe ID wie in `GET /g/{slug}/members`. Für einen App-Admin ohne Mitgliedschaft in der Gruppe steht `null`.
 - Im MCP-Server (KI-Assistent, #602) fehlen in `groups[].permissions` die Berechtigungen, die ein Assistent nie hält (`ausschuss.vertraulich`), auch für den App-Admin; in der App und der API ohne Assistenten stehen sie wie gewohnt da.
 - `accent` ist die Akzentfarbe des Benutzers aus der festen Palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). Hat er keine gewählt, gilt die der Installation, unbekannte Werte werden zu `petrol`. Ändern geht mit [`PATCH /me`](#patch-apiv1me).
 - `color_mode` (`light`, `dark`, `system`, `null`), `language` (`de`, `en`, `null`) und `start_group` (Slug der Gruppe, die die Startseite sofort öffnet, sonst `null`) sind neue optionale Felder (#922). `null` heißt: keine eigene Wahl, das Gerät bzw. der Browser entscheidet und die Startseite zeigt die Gruppenliste. Geändert werden sie mit `PATCH /me` und `PUT /g/{slug}/profile/start-group`.
@@ -1233,7 +1238,7 @@ Speichert, welche Felder die Notenliste neben dem Titel zeigt (#922). Die Wahl h
 
 ### GET /api/v1/g/{slug}/overview
 
-Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die Startseite im Web sie zeigt (#668).
+Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet (#668): alles, was der Benutzer in dieser Gruppe öffnen darf. Die Startseite im Web zeigt seit #1365 keine Kacheln mehr, sondern die eigenen Punkte aus [`GET …/mine/blocks`](#get-apiv1gslugmineblocks). Die Kachel `calendar` (Kalender-Abo) im Bereich `mine` gibt es nur hier: Im Web führt das Profil dorthin, ihr `path` ist `/profile/calendar` (#1364).
 
 **Brechende Änderung (#1285):** `order` eines Bereichs heißt `position`.
 
@@ -1247,7 +1252,7 @@ Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die S
 
 ### PUT /api/v1/g/{slug}/overview/preferences
 
-Setzt die eigene Anordnung der Übersicht in dieser Gruppe als Ganzes (#672): Kacheln je Bereich ordnen, Kacheln ausblenden. Die Reihenfolge der Bereiche ist fest (#735). Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe; Web und Apps teilen sie.
+Setzt die eigene Anordnung der Übersicht in dieser Gruppe als Ganzes (#672): Kacheln je Bereich ordnen, Kacheln ausblenden. Die Reihenfolge der Bereiche ist fest (#735). Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe. Das Web zeigt seit #1365 keine Kacheln mehr, die Anordnung wirkt nur noch hier; die Blöcke der Startseite haben ihre eigene (`PUT …/mine/blocks/preferences`).
 
 - **Rolle:** Mitglied. **Modul:** Kern.
 - **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin).
@@ -1270,6 +1275,37 @@ Listet die eigenen offenen Aufgaben des Mitglieds aus allen Modulen der Gruppe i
 - **Rolle:** jedes Mitglied der Gruppe. **Modul:** Kern.
 - **Antwort `200`:** [`PersonalTasksOut`](modelle.md#personaltasksout). Mit `ETag`: Ein Abruf mit `If-None-Match` antwortet `304` ohne Inhalt, solange sich nichts geändert hat (#1064).
 - **Fehler:** `401`, `404` ohne Mitgliedschaft (auch für den App-Admin und Service-Benutzer ohne Mitgliedschaft) und wenn kein Modul der Gruppe dem Mitglied Aufgaben gibt (Modul ausgeschaltet oder das eigene Recht fehlt).
+
+### GET /api/v1/g/{slug}/mine/blocks
+
+Listet die Blöcke der Startseite „Für mich“ mit den eigenen offenen Dingen des Mitglieds (#1365): Aufgaben, nächste Schichten, offene Unterschriften, eigene Auslagen mit Rückfrage und Entwürfe, ausgegebene Ausrüstung ohne Empfangsbestätigung und die Mappe. Die Startseite im Web zeigt dieselben Blöcke, lässt aber Blöcke ohne Eintrag weg.
+
+- **Vorläufig:** kann sich noch ändern, siehe [Versionierung](README.md#versionierung).
+- **Rolle:** jedes Mitglied der Gruppe. **Modul:** Kern.
+- **Abfrage:** `include_hidden` (Wahrheitswert, Standard `false`): ausgeblendete Blöcke einschließen, dann mit `hidden: true`.
+- **Antwort `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), die Blöcke in der Reihenfolge des Mitglieds, auch leere (`total` ist dann `0`). Ein Block fehlt, wenn die Gruppe sein Modul ausgeschaltet hat oder dem Mitglied das Recht fehlt: `tasks` wie bei `GET …/mine/tasks`, `shifts` mit `organisation.eigene`, `signatures` mit `ausschuss.eigene`, `expenses` mit `buchhaltung.auslagen`, `receipts` mit `inventar.eigene`, `folder` mit `noten.lesen`. Mit `ETag`: Ein Abruf mit `If-None-Match` antwortet `304` ohne Inhalt, solange sich nichts geändert hat.
+- **Einträge:** Jeder Block nennt höchstens 5 Einträge und mit `total` die Zahl aller. Die ganze Liste steht hinter `more_path` (Web-Seite), für Apps in den Endpunkten der Module, etwa `GET …/mine/tasks` oder `GET …/inventory/mine`.
+- **Fehler:** `401`, `404` ohne Mitgliedschaft (auch für den App-Admin und Service-Benutzer ohne Mitgliedschaft, sie haben keine eigenen Dinge).
+
+### PUT /api/v1/g/{slug}/mine/blocks/preferences
+
+Setzt die eigene Anordnung der Startseite „Für mich“ in dieser Gruppe als Ganzes (#1365): Blöcke ordnen und ausblenden. Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe; Web und Apps teilen sie. Sie ist unabhängig von der Anordnung der Kacheln (`…/overview/preferences`).
+
+- **Vorläufig:** kann sich noch ändern, siehe [Versionierung](README.md#versionierung).
+- **Rolle:** jedes Mitglied der Gruppe. **Modul:** Kern.
+- **Body:** [`HomePreferencesIn`](modelle.md#homepreferencesin).
+- **Antwort `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), wie `GET …/mine/blocks?include_hidden=true`. Blöcke, die in `blocks` fehlen (auch neue), stehen hinter ihrem Standard-Vorgänger.
+- **Rechte:** Schlüssel von Blöcken, die das Mitglied gerade nicht hat (Modul aus, kein Recht), werden gespeichert und ignoriert, bis der Block wieder erscheint. Die Anordnung verleiht nie ein Recht.
+- **Fehler:** `401`, `403` (Konto nur lesend), `404` ohne Mitgliedschaft, `422` bei einem Schlüssel in falscher Form (Kleinbuchstaben, Ziffern, `-`, `_`, höchstens 40 Zeichen) oder mehr als 50 Schlüsseln je Liste; gespeichert wird dann nichts.
+
+### DELETE /api/v1/g/{slug}/mine/blocks/preferences
+
+Setzt die eigene Anordnung der Startseite „Für mich“ dieser Gruppe auf den Standard zurück (#1365): Aufgaben, Schichten, Unterschriften, Auslagen, Empfang bestätigen, Mappe, nichts ausgeblendet.
+
+- **Vorläufig:** kann sich noch ändern, siehe [Versionierung](README.md#versionierung).
+- **Rolle:** jedes Mitglied der Gruppe. **Modul:** Kern.
+- **Antwort `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), wie `GET …/mine/blocks?include_hidden=true`. Ohne gespeicherte Anordnung ändert sich nichts.
+- **Fehler:** `401`, `403`, `404` wie bei `PUT`.
 
 ### Instrumente
 
@@ -2701,8 +2737,8 @@ Was sich in der Gruppe seit dem letzten Abgleich geändert hat: neue und geände
 
 - **Rolle:** Mitglied. **Modul:** `noten`.
 - **Query:** `since` = Cursor aus der vorigen Antwort (weggelassen oder leer: vollständiger Abgleich), `limit` = Einträge je Seite, 1 bis 1000, Standard 200 (Notensätze, Setlists und Löschungen zusammen).
-- **Antwort `200`:** [`ScoreSyncOut`](modelle.md#scoresyncout). Die Einträge kommen in der Reihenfolge ihrer Änderung, ein Objekt höchstens einmal je Seite mit seinem aktuellen Stand. Ein Notensatz zählt als geändert, wenn sich er selbst, eine seiner Dateien, sein Stück oder seine Ausleihe (Ausgabe, Verlängerung, Rückgabe) ändert, eine Setlist, wenn sich sie selbst, ein Eintrag oder das Stück eines Eintrags ändert. `has_more` wahr heißt: sofort mit `cursor` weiter abfragen.
-- **Fehler:** `410` mit dem Code `cursor_expired`, wenn der Cursor zu alt ist (Löschungen werden 90 Tage aufbewahrt), nicht zu dieser Gruppe passt oder unlesbar ist, und wenn sich seitdem die eigenen Rechte in der Gruppe oder die eigenen Instrumente geändert haben (#1062, davon hängen `loan` und `own` ab). Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs.
+- **Antwort `200`:** [`ScoreSyncOut`](modelle.md#scoresyncout). Die Einträge kommen in der Reihenfolge ihrer Änderung, ein Objekt höchstens einmal je Seite mit seinem aktuellen Stand. Ein Notensatz zählt als geändert, wenn sich er selbst, eine seiner Dateien, sein Stück oder seine Ausleihe (Ausgabe, Verlängerung, Rückgabe) ändert oder er seinen Kurzlink bekommt (`short_code`, #1339: beim ersten Abruf des Notensatzes oder beim Druck eines Etiketts), eine Setlist, wenn sich sie selbst, ein Eintrag oder das Stück eines Eintrags ändert. `has_more` wahr heißt: sofort mit `cursor` weiter abfragen.
+- **Fehler:** `410` mit dem Code `cursor_expired`, wenn der Cursor zu alt ist (Löschungen werden 90 Tage aufbewahrt), nicht zu dieser Gruppe passt oder unlesbar ist, und wenn sich seitdem die eigenen Rechte in der Gruppe oder die eigenen Instrumente geändert haben (#1062, davon hängen `loan` und `own` ab). Auch ein Update des Servers kann das einmal auslösen, wenn es ein Feld ergänzt, das für alle Notensätze gebraucht wird (`short_code`, #1339). Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs.
 
 ### GET /api/v1/g/{slug}/folder/{setlist_id}
 
@@ -4958,7 +4994,7 @@ Trägt eine Zusage ein: eine Person der Helferkartei oder ein Name. Dieselbe Per
 
 ### PATCH /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
 
-Ändert eine Zusage, nur die gesendeten Felder. Eine `person_id` ersetzt den Namen, ein `name` ohne `person_id` ersetzt die Person.
+Ändert eine Zusage, nur die gesendeten Felder. Eine `person_id` ersetzt den Namen, ein `name` ohne `person_id` ersetzt die Person. Die Zusage einer gelöschten Person (`person_id` `null`, „Person gelöscht“) lässt sich ändern, ohne jemanden zu nennen, und bleibt dabei namenlos, bis eine `person_id` oder ein `name` kommt.
 
 - **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
 - **Body:** [`BringPledgePatch`](modelle.md#bringpledgepatch)
@@ -6414,7 +6450,7 @@ Setzt das Protokoll auf einen anderen Status. Erlaubt sind `planned` nach `runni
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
 
-Liest, wer das Protokoll unterschreiben muss, wer es getan hat und welche Unterschriften verfallen sind (#756). `required` nennt die Zeilen, für die in der Sitzung eine Person eingetragen ist (`chair`, `minutes`), in der Reihenfolge der Unterschriftszeilen, mit `can_sign` für den Aufrufer. `snapshot_sha256` ist die Prüfsumme des gespeicherten Schnappschusses; genau sie sendet eine Unterschrift mit. `signatures` sind die gültigen, `revoked` die verfallenen Unterschriften früherer Fassungen (die zuletzt verfallene zuerst); `revoked` ist für einen Aufrufer ohne `ausschuss.lesen` (nur `ausschuss.eigene`) leer. `drawing` ist nur bei der eigenen Unterschrift des Aufrufers gesetzt (eigenes Konto als Unterzeichnender, oder die am eigenen Gerät geleistete), sonst `null`, und über den MCP-Server immer `null`; die Zeichnung anderer steht nur im PDF, auf der Prüfseite und im Gruppen- und Kontoexport (Umzug). Das Protokoll muss `signing` oder `final` sein.
+Liest, wer das Protokoll unterschreiben muss, wer es getan hat und welche Unterschriften verfallen sind (#756). `required` nennt die Zeilen, für die in der Sitzung eine Person eingetragen ist (`chair`, `minutes`), in der Reihenfolge der Unterschriftszeilen, mit `can_sign` für den Aufrufer. `snapshot_sha256` ist die Prüfsumme des gespeicherten Schnappschusses; genau sie sendet eine Unterschrift mit. `signatures` sind die gültigen, `revoked` die verfallenen Unterschriften früherer Fassungen (die zuletzt verfallene zuerst); `revoked` ist für einen Aufrufer ohne `ausschuss.lesen` (nur `ausschuss.eigene`) leer. `drawing` ist nur bei der eigenen Unterschrift des Aufrufers gesetzt (eigenes Konto als Unterzeichnender, oder die am eigenen Gerät geleistete), sonst `null`, und über den MCP-Server immer `null`; die Zeichnung anderer steht nur im PDF, auf der Prüfseite und im Gruppen- und Kontoexport (Umzug). `sign_without_drawing` sagt, ob die Gruppe eine Bestätigung ohne Zeichnung (`kind: confirmed`) erlaubt (#1352), dafür braucht die App `GET …/signing-settings` nicht. `confidential_left_out: true` heißt, dass das Protokoll vertrauliche Punkte enthält, die der Aufrufer ohne `ausschuss.vertraulich` nicht bekommt (#1360): Die App weist vor der Unterschrift darauf hin wie die Seite „Protokoll unterzeichnen“. Wie viele und welche es sind, sagt die API nicht; über den MCP-Server steht das Feld ebenso da. Den Text zum Unterschreiben liefert [`GET …/minutes`](#get-apiv1gslugcommitteemeetingsmeeting_idminutes). Das Protokoll muss `signing` oder `final` sein.
 
 - **Rolle:** Mitglied mit `ausschuss.lesen`, oder eine Person, von der eine Unterschrift verlangt wird (auch mit `ausschuss.eigene` allein), einschließlich der Protokollführung, die für eine Person ohne Konto am Gerät unterschreibt. **Modul:** `ausschuss`.
 - **Antwort `200`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout)
@@ -6499,9 +6535,11 @@ Listet die Hinweise vor dem Abschluss. Sie sperren nie: `items_without_result` (
 
 Liest das Protokoll in einem Stück für die App oder einen Assistenten. `meeting.quorum` und `meeting.rules` zeigen Beschlussfähigkeit und Regeln, je Beschluss stehen `majority`, `casting_vote` und `quorate` (#754); in vor #754 abgeschlossenen Protokollen sind sie `null`. Der Schnappschuss hat die Version 6. `birthdays` ist nach dem Abschluss leer (#1112), gefüllt nur vor dem Abschluss und in Protokollen, die vor dem 23.12.2026 abgeschlossen wurden. Eine abgeschlossene Sitzung (`signing`, `final`) antwortet aus ihrem Schnappschuss, spätere Änderungen von Namen, Rubriken oder Terminen erscheinen nicht. Jede andere liefert dasselbe Layout aus den Live-Daten. Vertrauliche Punkte, Beschlüsse, Aufgaben und Verknüpfungen fehlen ohne `ausschuss.vertraulich`; die Nummern der Punkte zählen nur die sichtbaren, ohne Lücke. Für eine Mitgliederversammlung (#755) stehen `meeting.kind`, `meeting.assembly` (Fristen, Tag der Einladung, Anwesende), je Beschluss `kind`, `discharge_body` und `announced` sowie die Wahlergebnisse in `elections` im Protokoll; in früher abgeschlossenen Protokollen sind sie `null` bzw. leer. Verknüpfte Projekte (#772) stehen in `links` (Punkte) und `decision_links` (Beschlüsse, neu in Version 6; in früheren Schnappschüssen leer); ohne `organisation.lesen` ist `ref_id` `null` und `label` `Verknüpftes Projekt`, und `status_snapshot` fehlt. Im Sync-Abruf stehen `links` und `decision_links` wie hier, ohne `organisation.lesen` geschwärzt. `deferred_topics` und `wanted_topics` werden gegen den heutigen Stand der Themen geprüft (#795): ein seitdem gelöschtes Thema fehlt, ein seitdem vertrauliches ohne `ausschuss.vertraulich` (gilt auch für `…/versions/{id}/minutes`).
 
-- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+Wer unterschreiben muss, liest das geschlossene Protokoll (`signing`, `final`) seit 27.12.2026 (#1352) auch ohne `ausschuss.lesen`, in der Fassung, die auch die Seite „Protokoll unterzeichnen“ zeigt: Kopf, Anwesenheit, Punkte, Beschlüsse, Aufgaben und Wahlen, mit derselben `snapshot_sha256` wie in [`GET …/signatures`](#get-apiv1gslugcommitteemeetingsmeeting_idsignatures). `appointments`, `birthdays`, `links`, `decision_links`, `deferred_topics` und `wanted_topics` sind für diese Person leer, ebenso `meeting.online_url`, `note` der Aufgaben und bei einer Mitgliederversammlung die Namen in `attendance` (die Zahlen stehen in `meeting.assembly`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`, oder bei einem geschlossenen Protokoll eine Person, von der eine Unterschrift verlangt wird (wie bei `GET …/signatures`, auch mit `ausschuss.eigene` allein). **Modul:** `ausschuss`.
 - **Antwort `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
-- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+- **Fehler:** `403` ohne `ausschuss.lesen`, wenn der Aufrufer dieses Protokoll nicht unterzeichnen muss oder es nicht geschlossen ist (auch für eine unbekannte oder fremde Sitzung), `404` mit `ausschuss.lesen` für eine unbekannte oder fremde Sitzung.
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/agenda.pdf
 

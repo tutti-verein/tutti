@@ -53,7 +53,8 @@ services:
       - tutti
 
   tutti:
-    # For updates, pin a fixed version, for example TUTTI_VERSION=2026.12.2
+    # For updates, pin a fixed version, for example TUTTI_VERSION=2026.12.2,
+    # or v1 for every update without a breaking change (Backup and updates, "Updates")
     image: ghcr.io/tutti-verein/tutti:${TUTTI_VERSION:-latest}
     restart: unless-stopped
     # Time for running imports to finish before Docker kills the app (default 10 s)

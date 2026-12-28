@@ -85,6 +85,13 @@ def link_qr(
     size: Annotated[
         int, Query(ge=MIN_PNG_SIZE, le=MAX_PNG_SIZE, description="Edge length of the PNG")
     ] = 512,
+    sign: Annotated[
+        bool,
+        Query(
+            description="Put the Tutti sign in the middle, for large codes on screen; without it "
+            "the code is plain and reads best when small"
+        ),
+    ] = False,
 ) -> Response:
     """Draws the QR code of a short link; does not count as opened.
 
@@ -94,6 +101,7 @@ def link_qr(
     :param code: The code.
     :param format: ``svg`` (default) or ``png``.
     :param size: Edge length of the PNG in pixels.
+    :param sign: Draw the Tutti sign in the middle, off by default (#1342).
     :return: The picture.
     :raises HTTPException: As ``resolve_link``.
     """
@@ -102,5 +110,5 @@ def link_qr(
     url = link_url(request.app.state.settings, resolved.link.code)
     headers = {"Cache-Control": QR_CACHE}
     if format == "png":
-        return Response(qr_png(url, size), media_type="image/png", headers=headers)
-    return Response(qr_svg(url), media_type="image/svg+xml", headers=headers)
+        return Response(qr_png(url, size, sign=sign), media_type="image/png", headers=headers)
+    return Response(qr_svg(url, sign=sign), media_type="image/svg+xml", headers=headers)

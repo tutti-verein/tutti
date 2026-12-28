@@ -63,6 +63,7 @@ from tutti.groups.roles import (
     set_standard_role,
     standard_role,
 )
+from tutti.home_blocks.layout import normalize_home_prefs
 from tutti.loadtest.accounting import seed_accounting
 from tutti.loadtest.identities import Identity, group_slug, identities, identity
 from tutti.loans.service import record_confirmation, record_loan
@@ -333,11 +334,14 @@ LOSS_SHARE = 0.2
 # Every how many members one still has the onboarding open (#534, after "Später"), so the pages of
 # the group check its steps; they keep their instrument, so no note shows and "Meine Mappe" works
 ONBOARDING_EVERY = 10
-# Layouts of the start page of members who arranged it themselves (#672): two tiles of the first
+# Layouts of the tiles of members who arranged them in an app (#672): two tiles of the first
 # area swapped and one tile hidden, so the overview of the seed carries a stored layout and not
 # only the default (the order of the areas is fixed since #735)
 CUSTOM_LAYOUT_TILES = {"music": ["setlists", "scores"]}
 CUSTOM_LAYOUT_HIDDEN = ["incomplete-scores"]
+# The same members also arranged the blocks of "Für mich" (#1365)
+CUSTOM_HOME_ORDER = ["shifts", "tasks"]
+CUSTOM_HOME_HIDDEN = ["folder"]
 REPORT_TEXTS = [
     "Delle im Schallbecher nach dem Umzug",
     "Ventil geht schwer",
@@ -456,8 +460,9 @@ class SeedSize:
         every eighth with a receipt, the newest ones drafts; with chart of accounts, money
         accounts and cost centers. Every eighth paid a claim of a member back (#699), twelve more
         claims wait. Every sixth is a donation, every second of them confirmed (#700). 0 for none.
-    :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the start page
-        (#672), see ``CUSTOM_LAYOUT_AREAS``; 0 for none.
+    :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the tiles
+        (#672) and of the start page (#1365), see ``CUSTOM_LAYOUT_TILES`` and
+        ``CUSTOM_HOME_ORDER``; 0 for none.
     """
 
     groups: int = 300
@@ -703,6 +708,7 @@ def seed_group(
         # Own random source: drawing from ``rng`` would shift every other value of the group
         if random.Random(f"layout-{number}-{index}").random() < size.custom_layouts:
             membership.overview_prefs = normalize_prefs(CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN)
+            membership.home_prefs = normalize_home_prefs(CUSTOM_HOME_ORDER, CUSTOM_HOME_HIDDEN)
         set_standard_role(db, membership, Role.EDITOR if person.editor else Role.MEMBER)
         if person.editor:
             # The Notenwart also runs the group, so Locust can open the statistics page (#373)

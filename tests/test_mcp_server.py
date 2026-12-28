@@ -789,6 +789,7 @@ def test_list_groups_names_the_groups_and_rights_of_the_member(
     make_group(db_session, "fremd", "Fremde Gruppe")
     member(db_session, beispielstadt)
     member(db_session, musterhausen, Role.EDITOR, extra_roles=())
+    own = {each.group_id: str(each.id) for each in db_session.scalars(select(Membership))}
     with mcp_client(app, settings, db_session, idp) as test_client:
         listed = payload(call_tool(test_client, token(idp), "list_groups", {}))
     assert listed["member"] == f"Mitglied {SUBJECT}"
@@ -796,6 +797,8 @@ def test_list_groups_names_the_groups_and_rights_of_the_member(
     assert set(groups) == {"beispielstadt", "musterhausen"}
     assert groups["beispielstadt"]["id"] == str(beispielstadt.id)
     assert groups["musterhausen"]["id"] == str(musterhausen.id)
+    assert groups["beispielstadt"]["membership_id"] == own[beispielstadt.id]
+    assert groups["musterhausen"]["membership_id"] == own[musterhausen.id]
     assert "noten.lesen" in groups["beispielstadt"]["permissions"]
     assert "noten.schreiben" not in groups["beispielstadt"]["permissions"]
     assert groups["musterhausen"]["role_names"] == ["Notenwart"]

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Draws labels into a PDF with PyMuPDF: QR code on the left, number and text on the right.
+"""Draws labels into a PDF with PyMuPDF: QR code on the left, number and text on the right, the
+Tutti sign in the bottom right corner (#1342).
 
 The QR code is drawn as vector rectangles, so it stays sharp on every printer. The text uses Inter
 from ``static/vendor/fonts`` (stored as WOFF2 subsets for the browser, merged and unpacked to
@@ -17,7 +18,7 @@ from fontTools.merge import Merger
 
 from tutti.i18n import _
 from tutti.labels.layouts import LabelLayout
-from tutti.links.qr import qr_matrix
+from tutti.links.qr import SIGN_RATIO, qr_matrix, sign_png
 
 # Points per millimetre, the unit of PDF pages
 PT_PER_MM = 72 / 25.4
@@ -37,6 +38,12 @@ BLACK = (0, 0, 0)
 GREY = (0.35, 0.35, 0.35)
 # Outline of the label cells in the preview, never in the PDF to print
 OUTLINE = (0.75, 0.75, 0.75)
+# Height of the Tutti sign in millimetres. It tells a member at a glance that the code belongs to
+# the app; on low labels it shrinks with the text, but not below the given share
+SIGN_HEIGHT = 4.7
+SIGN_MIN_SCALE = 0.75
+# White space between the text and the sign in points
+SIGN_GAP = 3.0
 
 
 @dataclass(frozen=True)
@@ -263,17 +270,21 @@ def render_labels(
     offset = start - 1 if layout.is_sheet else 0
     document = pymupdf.open()
     page = None
+    # Reference of the sign inside the PDF: stored once, shown on every label
+    sign = 0
     for index, label in enumerate(labels):
         position = (index + offset) % layout.per_page
         if page is None or position == 0:
-            page = document.new_page(
-                width=layout.page_width * PT_PER_MM, height=layout.page_height * PT_PER_MM
+            page = keep_balanced(
+                document.new_page(
+                    width=layout.page_width * PT_PER_MM, height=layout.page_height * PT_PER_MM
+                )
             )
             for weight, name in FONT_NAMES.items():
                 page.insert_font(fontname=name, fontbuffer=font_buffer(weight))
             if outlines:
                 _outline_cells(page, layout)
-        _draw_label(page, layout, _cell(layout, position), label)
+        sign = _draw_label(page, layout, _cell(layout, position), label, sign)
     data = document.tobytes(garbage=3, deflate=True)
     document.close()
     return data
@@ -326,13 +337,20 @@ def _outline_cells(page: pymupdf.Page, layout: LabelLayout) -> None:
         page.draw_rect(_cell(layout, position), color=OUTLINE, width=0.5)
 
 
-def _draw_label(page: pymupdf.Page, layout: LabelLayout, cell: pymupdf.Rect, label: Label) -> None:
-    """Draws one label: QR code on the left, text on the right.
+def _draw_label(
+    page: pymupdf.Page, layout: LabelLayout, cell: pymupdf.Rect, label: Label, sign: int
+) -> int:
+    """Draws one label: QR code on the left, text on the right, the Tutti sign in the corner.
+
+    The code itself stays without the sign, small codes need every module. Number and title keep
+    the full width; only what stands beside the sign is shortened to the room left of it.
 
     :param page: The page.
     :param layout: Format, decides the font sizes.
     :param cell: Area of the label.
     :param label: Content.
+    :param sign: Reference of the sign in the PDF, 0 before the first label.
+    :return: Reference of the sign for the next label.
     """
     pad = min(cell.height, cell.width) * 0.08
     qr_edge = min(cell.height - 2 * pad, cell.width * 0.5)
@@ -347,6 +365,15 @@ def _draw_label(page: pymupdf.Page, layout: LabelLayout, cell: pymupdf.Rect, lab
     # Font sizes follow the height of the label: about 20 mm high labels get small text
     scale = min(1.0, layout.label_height / 37.0)
     sizes = {"number": 13 * scale, "title": 8.5 * scale, "line": 7 * scale, "footer": 5.5 * scale}
+    sign_height = SIGN_HEIGHT * PT_PER_MM * max(scale, SIGN_MIN_SCALE)
+    # Down to the descenders of the footer, whose baseline is the edge of the text
+    bottom = text.y1 + sizes["footer"] * 0.2
+    corner = pymupdf.Rect(text.x1 - sign_height * SIGN_RATIO, bottom - sign_height, text.x1, bottom)
+    if sign:
+        page.insert_image(corner, xref=sign)
+    else:
+        sign = page.insert_image(corner, stream=sign_png())
+    beside = corner.x0 - SIGN_GAP - text.x0
     y = text.y0
     if label.number:
         y += sizes["number"]
@@ -375,20 +402,24 @@ def _draw_label(page: pymupdf.Page, layout: LabelLayout, cell: pymupdf.Rect, lab
             page,
             text.x0,
             y,
-            fit_text(line, "regular", sizes["line"], text.width),
+            # The descenders of the line reach about a quarter of its size below the baseline
+            fit_text(
+                line,
+                "regular",
+                sizes["line"],
+                beside if y + sizes["line"] * 0.25 > corner.y0 else text.width,
+            ),
             "regular",
             sizes["line"],
         )
     if label.footer:
-        _write(
-            page,
-            text.x0,
-            text.y1,
-            fit_text(label.footer, "regular", sizes["footer"], text.width),
-            "regular",
-            sizes["footer"],
-            GREY,
-        )
+        # A long name of the group breaks beside the sign when the lines above leave the room
+        step = sizes["footer"] * 1.2
+        room = 2 if y + sizes["line"] * 0.25 + sizes["footer"] <= text.y1 - step else 1
+        footer = wrap_text(label.footer, "regular", sizes["footer"], beside, room)
+        for index, line in enumerate(footer, start=1 - len(footer)):
+            _write(page, text.x0, text.y1 + index * step, line, "regular", sizes["footer"], GREY)
+    return sign
 
 
 def _write(

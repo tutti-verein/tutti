@@ -459,9 +459,9 @@ def test_a_form_shows_the_message_at_its_field(
     [
         ("admin/settings/slug", {"slug": ""}, "slug", "Hier fehlt eine Angabe."),
         (
-            "overview/edit/tile/move",
-            {"tile": "x" * 41, "direction": "up"},
-            "tile",
+            "overview/edit/block/move",
+            {"block": "x" * 41, "direction": "up"},
+            "block",
             "Der Text darf höchstens 40 Zeichen haben.",
         ),
         (

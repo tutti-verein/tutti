@@ -928,6 +928,20 @@ def test_deleting_a_person_keeps_the_place(
     assert [entry.text for entry in grid.leads[plan.kasse.id]] == ["Person gelöscht"]
 
 
+def test_a_duty_without_anybody_is_only_for_the_import(
+    db_session: Session, group: Group, project: PlanningProject, plan: Plan
+) -> None:
+    """Entering a duty needs a person or a function; the import keeps the one of somebody deleted
+    (#1355)."""
+    values = RoleValues(plan.fest.id, ShiftRoleKind.LEAD, plan.kasse.id)
+    with pytest.raises(PlanningError):
+        create_role(db_session, group, project, values)
+    create_role(db_session, group, project, values, anonymous=True)
+    db_session.commit()
+    texts = [entry.text for entry in shift_plan(db_session, group, project).roles]
+    assert texts == ["Person gelöscht"]
+
+
 def test_a_member_who_left_shows_as_deleted(
     db_session: Session, group: Group, project: PlanningProject, plan: Plan
 ) -> None:

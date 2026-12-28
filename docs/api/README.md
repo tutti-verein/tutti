@@ -100,7 +100,7 @@ Der Funktionsumfang einer Gruppe besteht aus Modulen, die der Notenwart einschal
 - **Texte:** Vor und nach Texten werden Leerzeichen entfernt. Meldungen des Servers sind für Menschen gedacht und kommen in der Sprache der Anfrage (siehe [Sprache](#sprache)), die App zeigt sie an, wertet sie aber nicht aus. Maßgeblich ist der Statuscode.
 - **Sortierung:** Listen nennen ihre Reihenfolge beim Endpunkt. Wo Texte sortiert werden, gilt deutsche Sortierung (Umlaute wie ihre Grundbuchstaben).
 - **Seiten:** Listen, die mit den Jahren wachsen, kommen seitenweise, immer in derselben Form: `items` (die Einträge), `total` (Zahl aller Treffer), `page` und `per_page`. Die Anfrage nennt `page` (ab 1, Standard 1) und `per_page` (1 bis 200, Standard 50), andere Werte sind `422`. Eine Seite hinter der letzten hat leere `items`, die App liest also, bis `page × per_page` mindestens `total` ist. Beim Endpunkt steht dann „Seiten“. Listen, die ein Objekt oder die Einrichtung des Vereins begrenzt (Stimmen eines Satzes, Rubriken, Rollen), kommen vollständig als einfache Liste. `GET /g/{slug}/accounting/audits` hat ebenfalls keine Seiten: Dort steht nur ein Eintrag je Geschäftsjahr und Prüfung. Die Offline-Abgleiche blättern stattdessen mit `since` und `cursor`.
-- **Zwischenspeicher:** PDFs kommen mit `Cache-Control: private, no-cache`, Profilbilder und die persönlichen Listen ohne Offline-Abgleich (`GET …/mine/tasks`, `…/organisation/mine`, `…/committee/mine/tasks`, `…/committee/mine/signatures`, `…/inventory/mine`) mit `ETag` (bedingter Abruf mit `If-None-Match` ergibt `304`).
+- **Zwischenspeicher:** PDFs kommen mit `Cache-Control: private, no-cache`, Profilbilder und die persönlichen Listen ohne Offline-Abgleich (`GET …/mine/tasks`, `…/mine/blocks`, `…/organisation/mine`, `…/committee/mine/tasks`, `…/committee/mine/signatures`, `…/inventory/mine`) mit `ETag` (bedingter Abruf mit `If-None-Match` ergibt `304`).
 - **Größen:** Ein Upload darf höchstens `MAX_UPLOAD_MB` (Standard 100) groß sein, nur beim Kontoimport darf ein App-Admin bis zu 4 GB schicken. Größere Anfragen bricht der Server schon beim Empfang mit `413` ab.
 - **Ratenbegrenzung:** Der Server begrenzt die API je Nutzer, Standard 1200 Anfragen je Minute. Darüber antwortet er mit `429`, `Retry-After` nennt die Sekunden bis zum nächsten Versuch (siehe [Fehler](#fehler)). Betreiber schalten die Grenzen mit `RATE_LIMITS_ENABLED` ab oder ändern sie mit `RATE_LIMITS`, siehe [Konfiguration](../konfiguration.md).
 
@@ -187,7 +187,7 @@ Einige Codes bringen weitere Schlüssel in `detail` mit, sie stehen unten und be
 | `request_already_done` | 409 | Dieselbe Anfrage wurde schon ausgeführt, die Antwort lässt sich nicht wiederholen |
 | `idempotency_key_reused` | 422 | Der Schlüssel gehört zu einer anderen Anfrage |
 | `idempotency_key_invalid` | 422 | Der Schlüssel hat eine unzulässige Form |
-| `cursor_expired` | 410 | Der Cursor eines Abgleichs ist zu alt oder unbekannt, oder Rechte oder Instrumente haben sich geändert. Vollständig abgleichen |
+| `cursor_expired` | 410 | Der Cursor eines Abgleichs ist zu alt oder unbekannt, Rechte oder Instrumente haben sich geändert, oder ein Update des Servers hat ein Feld ergänzt. Vollständig abgleichen |
 
 Ohne eigenen Code steht der des Status da: `unauthorized` (401), `forbidden` (403), `not_found` (404), `method_not_allowed` (405), `conflict` (409), `gone` (410), `too_large` (413), `range_not_satisfiable` (416), `invalid` (422), `too_many_requests` (429), `server_error` (500), `upstream_failed` (502), `unavailable` (503), sonst `error`.
 
@@ -197,7 +197,7 @@ Ohne eigenen Code steht der des Status da: `unauthorized` (401), `forbidden` (40
 | `403` | Die Rolle in der Gruppe reicht nicht (zum Beispiel Mitglied bei einer Notenwart-Route), oder man darf ein fremdes Objekt nicht löschen |
 | `404` | Gibt es nicht **oder** darf nicht gesehen werden (fremde Gruppe, fremdes Objekt, ausgeschaltetes Modul, abgeschaltete API) |
 | `409` | Der Zustand erlaubt das nicht, `code` sagt warum (Tabelle oben) |
-| `410` | Nur die Abgleiche: Der Cursor gilt nicht mehr (`cursor_expired`): Er ist zu alt, unbekannt oder von einem anderen Mitglied, oder die eigenen Rechte oder Instrumente haben sich geändert. Die App gleicht dann vollständig ab |
+| `410` | Nur die Abgleiche: Der Cursor gilt nicht mehr (`cursor_expired`): Er ist zu alt, unbekannt oder von einem anderen Mitglied, die eigenen Rechte oder Instrumente haben sich geändert, oder ein Update des Servers hat ein Feld ergänzt, das für alle Einträge gebraucht wird. Die App gleicht dann vollständig ab |
 | `413` | Die Anfrage ist größer als `MAX_UPLOAD_MB` (Kontoimport durch einen App-Admin: 4 GB) |
 | `422` | Die Eingabe ist ungültig: falscher Typ, fehlendes Feld, ein Wert gegen eine Regel, eine unlesbare Datei oder ein Zeichen, das sich nicht speichern lässt (NUL) |
 | `429` | Zu viele Anfragen in kurzer Zeit (Standard 1200 je Minute und Nutzer, Uploads 300 je Stunde, Kurzlinks `/links/…` 120 je Minute, Etiketten, Leihscheine mit Rücknahmebelegen und Inventar-Export je 30 je Minute, Meldungen von Schaden oder Verlust 10 je Tag, Ausschuss-PDFs 30 je Minute, Versand an den Ausschuss 10 je Stunde). `Retry-After` nennt die Sekunden bis zum nächsten Versuch. Die App wartet so lange und wiederholt dann, sonstige Downloads sind nie begrenzt |
@@ -231,6 +231,12 @@ Alles, was bestehende Clients bricht (Feld entfernen oder umbenennen, Typ änder
 - die Anmeldung ändert sich, oder ein Fehler enthält weniger als bisher
 
 Was nicht im Schema steht, erkennt der Test nicht: eine geänderte Bedeutung, ein anderer `code` eines Fehlers, Header wie `Retry-After` und `ETag`. Dafür gilt die Regel genauso.
+
+**Vorläufige Routen.** Neue Routen können veröffentlicht sein, bevor sie festgeschrieben werden. Sie dürfen sich bis dahin auch innerhalb von `v1` ändern, in [endpunkte.md](endpunkte.md) steht bei ihnen „Vorläufig“. Zurzeit sind das die Routen der Startseite „Für mich“ (#1370):
+
+- `GET /api/v1/g/{slug}/mine/blocks`
+- `PUT /api/v1/g/{slug}/mine/blocks/preferences`
+- `DELETE /api/v1/g/{slug}/mine/blocks/preferences`
 
 ## Für die Pflege dieser Dokumentation
 

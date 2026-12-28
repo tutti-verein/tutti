@@ -175,6 +175,9 @@ def test_a_question_is_answered(client: TestClient, books: Books, anna: User) ->
     expenses.ask(books.db, books.group.account_id, claim.id, "Für welche Probe?", None)
     books.db.commit()
     assert "Der Kassier fragt: Für welche Probe?" in client.get(f"{MINE}/{claim.id}").text
+    # The start page brings the question to the member (#1365), until it is answered
+    home = client.get("/g/beispiel").text
+    assert "1.234,50 € · Für welche Probe?" in home and f'href="{MINE}/{claim.id}"' in home
 
     late = client.post(f"{MINE}/{claim.id}", data=typed(version=old["version"], answer="Mai"))
     assert late.status_code == 409 and "inzwischen geändert" in late.text
@@ -185,6 +188,7 @@ def test_a_question_is_answered(client: TestClient, books: Books, anna: User) ->
     assert "Gespeichert." in client.post(f"{MINE}/{claim.id}", data=data).text
     claim = only_claim(books)
     assert (claim.status, claim.answer) == (ExpenseStatus.SUBMITTED, "Die im Mai")
+    assert "Für welche Probe?" not in client.get("/g/beispiel").text
     assert claim.iban_hint
 
 

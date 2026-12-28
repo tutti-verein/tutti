@@ -580,9 +580,11 @@ MEMBERSHIP_ROUTES = (
     # The own tasks from the minutes and the list of all own tasks (#597)
     "/g/{slug}/committee/mine",
     "/g/{slug}/mine/tasks",
-    # The calendar subscription (#604): the link of the own user, shown under "Für mich"
+    # The calendar subscription (#604): the link of the own user, a page of the profile (#1364), and
+    # its former address, which leads there
+    "/g/{slug}/profile/calendar",
     "/g/{slug}/calendar",
-    # The personal layout of the overview (#672) lives on the own membership
+    # The personal layout of the start page (#672, #1365) lives on the own membership
     "/g/{slug}/overview/edit",
     # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show
     "/g/{slug}/register/me",
@@ -683,6 +685,8 @@ OWNER_CASES = [
     if case.method == "GET"
     and (case.path.startswith(MEMBERSHIP_ROUTES) or case.path in ROUTES_WITHOUT_DATA)
     and not FILE_ROUTE.search(case.path)
+    # Only a redirect to the page below the profile, which is checked itself (#1364)
+    and case.path != "/g/{slug}/calendar"
 ]
 
 

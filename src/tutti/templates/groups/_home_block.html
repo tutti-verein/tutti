@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A block of the start page "Für mich" (#1365): heading with the number of entries, at most five lines that link to the
+   page where the member deals with them, and the link to the whole list. Same look as the blocks of the module start
+   pages (`_attention.html`).
+   :param block: FilledBlock (`home_blocks/service.py`)
+   :param slug: short name of the group #}
+{% macro home_block(block, slug) %}
+{% set place = block.place %}
+<section class="nw-section nw-attention" aria-labelledby="home-{{ place.key }}">
+  <h2 id="home-{{ place.key }}"><i class="bi bi-{{ place.block.icon }}" aria-hidden="true"></i><span>{{ place.title }}</span>{% if place.block.counted %} <span class="nw-badge">{{ block.total }}</span>{% endif %}</h2>
+  <ul class="nw-list">
+    {% for e in block.entries %}
+    <li>
+      <a href="/g/{{ slug }}{{ e.path }}">
+        <div class="nw-grow">
+          <strong>{{ e.label }}</strong>
+          {% if e.detail or e.on %}<small class="d-block nw-muted">{% if e.on %}{% if e.on_label %}{{ e.on_label }} {% endif %}{{ e.on|date_de }}{% if e.detail %} · {% endif %}{% endif %}{{ e.detail }}</small>{% endif %}
+        </div>
+        {% if e.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="mt-2 mb-0"><a href="/g/{{ slug }}{{ place.block.more_path }}">{% if block.more %}{{ ngettext("%(num)s weiterer Eintrag und die ganze Liste", "%(num)s weitere Einträge und die ganze Liste", block.more) }}{% else %}{{ _("Ganze Liste") }}<span class="visually-hidden">: {{ place.title }}</span>{% endif %}</a></p>
+</section>
+{% endmacro %}

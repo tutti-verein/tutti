@@ -74,12 +74,12 @@ class ModuleOrderOut(ResponseModel):
     """The switched-on modules of a group in display order (#738)."""
 
     modules: list[ModuleInfo] = Field(
-        description="Modules switched on for the group, in display order (sidebar, start page)"
+        description="Modules switched on for the group, in display order (sidebar, tiles)"
     )
 
 
 class OverviewTileOut(ResponseModel):
-    """A tile of the overview page of a group (#668)."""
+    """A tile of a group: a page the user may open (#668)."""
 
     key: str = Field(
         description="Stable identifier of the tile, e.g. `scores`; stays the same across releases"
@@ -105,7 +105,7 @@ class OverviewTileOut(ResponseModel):
 
 
 class OverviewAreaOut(ResponseModel):
-    """A heading of the overview page with the tiles the user may see in it (#668)."""
+    """A heading of the overview with the tiles the user may see in it (#668)."""
 
     key: str = Field(description="Stable identifier of the area, e.g. `music` or `mine`")
     title: str = Field(description="Heading in the language of the request")
@@ -152,6 +152,10 @@ class GroupInfo(ResponseModel):
     )
     slug: str = Field(description="Short name of the group, part of every group path")
     name: str
+    membership_id: uuid.UUID | None = Field(
+        description="Membership of the user in this group, to find their own entry where an "
+        "answer names people by `membership_id`; `null` for the app admin outside the group"
+    )
     role: Role = Field(
         description=(
             "Level of the user in this group: `editor` with the Notenwart role, else `member`. "

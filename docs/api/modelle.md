@@ -358,6 +358,7 @@ Antwort nach dem Hochladen des eigenen Profilbilds (#611).
 | `id` | UUID | ID der Gruppe, für Aufrufe, die eine Gruppe über die ID nennen (etwa der Empfänger einer Inventarfreigabe) |
 | `slug` | Text | Kurzname der Gruppe, Teil jedes Gruppenpfads |
 | `name` | Text | Name der Gruppe |
+| `membership_id` | UUID? | Mitgliedschaft des Benutzers in dieser Gruppe (#1347). Damit erkennt die App den eigenen Eintrag, wo eine Antwort Personen über `membership_id` nennt, etwa in der Teilnahme einer Sitzung. `null` für den App-Admin ohne Mitgliedschaft |
 | `role` | [Role](#role) | Stufe des Benutzers in dieser Gruppe (Zusammenfassung: `editor` mit der Rolle Notenwart, sonst `member`). Kennt weder Vorstand noch Modulrollen, zum Anzeigen dient `role_names`. Für den App-Admin ohne Mitgliedschaft `editor` |
 | `role_names` | Liste von Text | Namen der Rollen des Benutzers in dieser Gruppe zum Anzeigen: zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen der Gruppe nach Name. „Mitglied“ nur, wenn er sonst keine Rolle hat. Für den App-Admin ohne Mitgliedschaft leer |
 | `modules` | Liste von [ModuleInfo](#moduleinfo) | eingeschaltete Module in Anzeigereihenfolge: die Reihenfolge, die die Gruppenverwalter gesetzt haben (#738, `PUT /g/{slug}/modules/order`), sonst die Standardreihenfolge |
@@ -1071,6 +1072,54 @@ Eigene Anordnung der Übersicht einer Gruppe (#672), Body von `PUT /g/{slug}/ove
 |---|---|---|
 | `tiles` | Objekt: Bereichsschlüssel zu Liste von Text | Schlüssel der Kacheln je Bereich in der gewünschten Reihenfolge; nicht genannte folgen hinter ihrem Standard-Vorgänger (höchstens 100 je Bereich) |
 | `hidden` | Liste von Text | Schlüssel der auszublendenden Kacheln; leer blendet alles ein (höchstens 500) |
+
+### HomeBlocksOut
+
+Antwort von `GET /g/{slug}/mine/blocks` und der beiden Routen für die Anordnung (#1365).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `blocks` | Liste von [HomeBlockOut](#homeblockout) | die Blöcke der Startseite „Für mich“ in der Reihenfolge des Mitglieds, auch leere |
+
+### HomeBlockOut
+
+Ein Block der Startseite „Für mich“ mit eigenen Dingen des Mitglieds (#1365).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | stabile Kennung: `tasks` (Aufgaben), `shifts` (Schichten), `signatures` (Unterschriften), `expenses` (Auslagen), `receipts` (Empfang bestätigen) oder `folder` (Mappe); weitere können folgen, eine App zeigt einen unbekannten Block wie die anderen |
+| `title` | Text | Überschrift in der Sprache der Anfrage |
+| `icon` | Text | Name eines Bootstrap-Icons ohne Präfix |
+| `position` | Zahl | Platz in der Reihenfolge des Mitglieds, ab 0 |
+| `hidden` | Bool | das Mitglied hat den Block ausgeblendet; `true` nur mit `include_hidden=true` |
+| `counted` | Bool | ob die Überschrift `total` zeigt; `false` bei einem Block, der nur etwas anbietet und nichts verlangt (`folder`) |
+| `total` | Zahl | Zahl aller Einträge, auch der nicht genannten; `0`, wenn der Block leer ist |
+| `more_path` | Text | Seite der Web-App unter `/g/{slug}` mit der ganzen Liste |
+| `entries` | Liste von [HomeEntryOut](#homeentryout) | die ersten Einträge, höchstens 5 |
+
+### HomeEntryOut
+
+Eine Zeile eines Blocks der Startseite (#1365).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `module` | Text | Schlüssel des Moduls, z. B. `organisation`; im Block `tasks` kommen die Einträge aus mehreren Modulen |
+| `id` | UUID | Id des Objekts: Aufgabe, Einteilung oder Dienst, Zeile zum Unterschreiben (wie in `/mine/tasks`), Auslage oder Entwurf, Gegenstand, Setlist |
+| `label` | Text | Name, z. B. der Titel der Aufgabe |
+| `detail` | Text | kurzer Text darunter in der Sprache der Anfrage, kann leer sein |
+| `on` | Datum? | ein Tag dazu: Frist, Tag der Schicht oder des Auftritts, Tag der Ausgabe |
+| `on_label` | Text | Wort vor dem Tag in der Sprache der Anfrage (`fällig`), kann leer sein |
+| `overdue` | Bool | die Frist liegt vor heute |
+| `path` | Text | Seite der Web-App unter `/g/{slug}`, auf der man die Sache erledigt |
+
+### HomePreferencesIn
+
+Eigene Anordnung der Startseite „Für mich“ einer Gruppe (#1365), Body von `PUT /g/{slug}/mine/blocks/preferences`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `blocks` | Liste von Text | Schlüssel der Blöcke in der gewünschten Reihenfolge; nicht genannte folgen hinter ihrem Standard-Vorgänger (höchstens 50) |
+| `hidden` | Liste von Text | Schlüssel der auszublendenden Blöcke; leer blendet alles ein (höchstens 50) |
 
 ### SuggestionOut
 
@@ -2078,6 +2127,7 @@ Ein Notensatz wie [ScoreSetSummary](#scoresetsummary), dazu:
 | `id`, `piece`, `archive_number`, `storage_location`, `publisher_url`, `recording_url`, `status`, `loan` | | wie bei [ScoreSetSummary](#scoresetsummary). `loan` ist neu und optional, Empfänger und Id nur mit `noten.ausleihen` |
 | `files` | Liste von [SyncFile](#syncfile) | **Alle** aktuellen Dateien in Partiturreihenfolge. Eine Datei, die die App kennt und die hier fehlt, ist gelöscht |
 | `version` | Text | wie in [ScoreSetDetail](#scoresetdetail), eine Änderung geht damit auch vom offline gehaltenen Stand aus |
+| `short_code` | Text? | Code des Kurzlinks im QR-Code eines Etiketts (10 Zeichen, Großbuchstaben), damit die App ein gescanntes Etikett auch ohne Netz öffnet (#1339). `null`, solange es ihn nicht gibt. Neues optionales Feld |
 
 ### SyncFile
 
@@ -8285,6 +8335,8 @@ Stand der Unterschriften einer Sitzung (#756). Antwort von `GET` und `POST …/s
 | `required` | Liste von [CommitteeRequiredSignatureOut](#committeerequiredsignatureout) | die verlangten Zeilen |
 | `signatures` | Liste von [CommitteeSignatureOut](#committeesignatureout) | gültige Unterschriften |
 | `revoked` | Liste von [CommitteeSignatureOut](#committeesignatureout) | verfallene Unterschriften früherer Fassungen, die zuletzt verfallene zuerst; leer für einen Aufrufer ohne `ausschuss.lesen` |
+| `sign_without_drawing` | Bool | die Gruppe erlaubt eine Bestätigung ohne Zeichnung (`kind: confirmed`) (#1352) |
+| `confidential_left_out` | Bool | das Protokoll enthält vertrauliche Punkte, die der Aufrufer nicht zu lesen bekommt; die Unterschrift gilt auch für sie (#1360) |
 
 ### CommitteeVerifySignatureOut
 

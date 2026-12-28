@@ -281,6 +281,54 @@ def test_deleting_a_person_anonymises_the_pledges(
     assert db_session.scalars(select(PlanningBringPledge)).all() == []
 
 
+@pytest.mark.parametrize("way", ["api", "web"])
+def test_pledge_of_a_deleted_person_can_still_change(
+    db_session: Session,
+    group: Group,
+    plan: Plan,
+    client: TestClient,
+    idp: FakeIdp,
+    settings: Settings,
+    way: str,
+) -> None:
+    """Number and sort change without naming anybody, a new name takes the pledge over (#1341)."""
+    mia = person(db_session, group, "Muster")
+    pledge = add_pledge(db_session, group, plan.cakes, PledgeValues(mia.id, quantity=2))
+    db_session.commit()
+    delete_person(db_session, mia)
+    db_session.commit()
+    if way == "web":
+        log_in(client, join(db_session, group, "Ella Orga", Role.EDITOR).user, settings)
+    else:
+        api_member(db_session, group, Role.EDITOR)
+    headers = bearer(idp.token())
+
+    def change(**values: str | int) -> dict[str, object]:
+        if way == "api":
+            url = f"{API}/bring-pledges/{pledge.id}"
+            answer = client.patch(url, json=values, headers=headers)
+            assert answer.status_code == 200, answer.text
+        else:
+            url = f"/g/{group.slug}/organisation/bring-pledges/{pledge.id}"
+            answer = client.post(url, data=values, follow_redirects=False)
+            assert answer.status_code == 303, answer.text
+        db_session.expire_all()
+        entry = category_view(db_session, group, plan.cakes).entries[0]
+        return {"name": entry.name, "kind": entry.kind, "quantity": entry.pledge.quantity}
+
+    assert change(quantity=3, variety="Nuss") == {
+        "name": "Person gelöscht",
+        "kind": "deleted",
+        "quantity": 3,
+    }
+    assert pledge.variety == "Nuss"
+    named = change(quantity=3, name="Max Muster")
+    assert named["name"] == "Max Muster" and named["quantity"] == 3
+    # From now on the pledge has somebody again, who cannot be taken away
+    with pytest.raises(PlanningError):
+        update_pledge(db_session, group, pledge, PledgeValues(quantity=3))
+
+
 def test_copy_template_and_last_year(
     db_session: Session, group: Group, project: PlanningProject, plan: Plan
 ) -> None:

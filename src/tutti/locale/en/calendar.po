@@ -20,6 +20,12 @@ msgstr "Calendar link deleted. Remove the subscription from your calendar as wel
 msgid "Kalender-Abo"
 msgstr "Calendar subscription"
 
+msgid "Abo einrichten"
+msgstr "Set up subscription"
+
+msgid "Abo verwalten"
+msgstr "Manage subscription"
+
 msgid "Meine Aufgaben mit Frist"
 msgstr "My tasks with a due date"
 

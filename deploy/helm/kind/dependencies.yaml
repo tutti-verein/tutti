@@ -4,7 +4,8 @@
 # (emptyDir), no limits, no replication. run.sh applies it in the namespace of the test and
 # creates the Secret tutti-kind-db with the database password before.
 
-# Postgres in the image the conventions name (pgautoupgrade, Alpine variant as in compose.yaml)
+# Postgres in the image the conventions name (pgautoupgrade, version and variant as in compose.yaml;
+# tests/test_helm_chart.py compares the two)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,7 +24,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: pgautoupgrade/pgautoupgrade:18-alpine
+          image: pgautoupgrade/pgautoupgrade:19-alpine
           env:
             - name: POSTGRES_DB
               value: tutti

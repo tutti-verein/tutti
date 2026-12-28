@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# English texts of the personal overview layout (#672): button, hint and edit mode.
+# English texts of the start page "Für mich" of a group and its edit mode (#672, #1365).
 msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -9,19 +9,22 @@ msgstr ""
 msgid "Startseite anpassen"
 msgstr "Customize home page"
 
-msgid "%(num)s Kachel ausgeblendet"
-msgid_plural "%(num)s Kacheln ausgeblendet"
-msgstr[0] "%(num)s tile hidden"
-msgstr[1] "%(num)s tiles hidden"
+msgid "%(num)s Block ausgeblendet"
+msgid_plural "%(num)s Blöcke ausgeblendet"
+msgstr[0] "%(num)s block hidden"
+msgstr[1] "%(num)s blocks hidden"
+
+msgid "In den eingeblendeten Blöcken ist gerade nichts offen."
+msgstr "Nothing is open in the blocks you show."
 
 msgid "anpassen"
 msgstr "customize"
 
-msgid "Ordne die Kacheln in jedem Bereich neu an oder blende Kacheln aus, die du nicht brauchst. Die Bereiche stehen in der Reihenfolge der Seitenleiste. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht."
-msgstr "Rearrange the tiles in each area or hide tiles you do not need. The areas follow the order of the sidebar. This only applies to you. Your permissions do not change."
+msgid "Ordne die Blöcke von „Für mich“ neu an oder blende Blöcke aus, die du nicht brauchst. Ein Block ohne Einträge erscheint auf der Startseite erst, wenn es etwas gibt. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht."
+msgstr "Rearrange the blocks of \"For me\" or hide blocks you do not need. A block without entries only appears on the start page once there is something. This only applies to you. Your permissions do not change."
 
-msgid "Reihenfolge und ausgeblendete Kacheln zurücksetzen?"
-msgstr "Reset the order and show all hidden tiles?"
+msgid "Reihenfolge und ausgeblendete Blöcke zurücksetzen?"
+msgstr "Reset the order and show all hidden blocks?"
 
 msgid "%(name)s nach oben"
 msgstr "Move %(name)s up"
@@ -70,3 +73,39 @@ msgstr "The card index of helpers."
 
 msgid "Termine und Aufgaben im eigenen Kalender abonnieren."
 msgstr "Subscribe to dates and tasks in your own calendar."
+
+msgid "Wartet auf deine Unterschrift"
+msgstr "Waiting for your signature"
+
+msgid "Entwurf, noch nicht eingereicht"
+msgstr "Draft, not handed in yet"
+
+msgid "ausgegeben am"
+msgstr "issued on"
+
+msgid "noch ohne Stücke"
+msgstr "no pieces yet"
+
+msgid "Trag dein Instrument im Profil ein, dann stehen hier deine Stimmen."
+msgstr "Enter your instrument in your profile to see your parts here."
+
+msgid "{have} von {pieces} Stücken mit deiner Stimme"
+msgstr "{have} of {pieces} pieces with your part"
+
+msgid "Meine Schichten"
+msgstr "My shifts"
+
+msgid "Ganze Liste"
+msgstr "Whole list"
+
+msgid "Aufgaben, Schichten und Noten stehen hier nur für Mitglieder. In die Bereiche der Gruppe kommst du auch über die Seitenleiste."
+msgstr "Tasks, shifts and sheet music are only shown here for members. You also reach the areas of the group through the sidebar."
+
+msgid "Für dich ist gerade nichts offen."
+msgstr "Nothing is open for you right now."
+
+msgid "Neue Aufgaben, Schichten und Setlists erscheinen hier von selbst."
+msgstr "New tasks, shifts and setlists appear here by themselves."
+
+msgid "Seiten von „Für mich“"
+msgstr "Pages of \"For me\""

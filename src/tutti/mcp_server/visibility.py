@@ -55,6 +55,7 @@ OPEN_TOOLS = frozenset(
         "get_assembly",
         "get_assembly_invitation",
         "get_feedback",
+        "get_minutes",
         "get_signatures",
         "list_assemblies",
     }

@@ -66,16 +66,16 @@ def test_new_groups_use_noten_by_default(
     assert 'href="/g/beispiel/scores"' in client.get("/g/beispiel").text
 
 
-def test_group_overview_tile_of_noten_points_to_the_module_start_page(
+def test_the_menu_of_noten_starts_with_the_start_page_of_the_module(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """The tile "Noten" on the group page opens the start page of the module."""
+    """The start page of the group has no tiles (#1365), the sidebar leads to the module."""
     log_in(client, member_of(db_session, group, Role.MEMBER), settings)
 
     overview = client.get("/g/beispiel").text
 
-    assert '<a class="nw-overview-tile" href="/g/beispiel/music">' in overview
-    assert '<span class="nw-overview-tile-title">Noten</span>' in overview
+    assert 'href="/g/beispiel/music"' in overview
+    assert "nw-overview-tile" not in overview
 
 
 def test_group_created_in_the_app_starts_with_the_default_modules(

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The feed behind the secret link and the page "Kalender-Abo" under "Für mich" (#604).
+"""The feed behind the secret link and the page "Kalender-Abo" of the profile (#604, #1364).
 
 ``feed_router`` serves ``/calendar/<token>.ics`` without login: the token is the only key. It
 answers 404 for every link that does not (or no longer) work, counts fetches per feed and misses
@@ -7,7 +7,8 @@ per address against the limit ``calendar``, and tells search engines and other s
 (``noindex``, no referrer, not cached by proxies). The access log of the app shows the path with
 the token masked (``observability.MaskCalendarToken``), the metrics only the route template.
 
-``page_router`` holds the page below ``/g/{slug}/calendar`` for members. The link belongs to the
+``page_router`` holds the page below ``/g/{slug}/profile/calendar`` for members, linked from the
+profile only; its former address ``/g/{slug}/calendar`` leads there. The link belongs to the
 user, not to the group: the page shows the same feed in every group. A link made anew is shown
 once, in the answer to the form (never in a redirect, a flash message or the session), with
 ``Cache-Control: no-store``. With ``CALENDAR_FEEDS_ENABLED=false`` every route answers 404.
@@ -43,7 +44,9 @@ from tutti.ratelimit import client_address, enforce
 from tutti.templating import templates
 
 feed_router = APIRouter()
-page_router = APIRouter(prefix="/g/{slug}/calendar")
+page_router = APIRouter(prefix="/g/{slug}/profile/calendar")
+# The address the page had below "Für mich" until #1364
+former_page_router = APIRouter(prefix="/g/{slug}/calendar")
 
 # Feed answers: no shared caches, no index, the token never leaves as referrer
 FEED_HEADERS = {
@@ -99,6 +102,15 @@ def calendar_feed(request: Request, token: str, db: DbSession) -> Response:
     )
 
 
+def page_path(ctx: GroupContext) -> str:
+    """Builds the address of the page.
+
+    :param ctx: Group context of a member.
+    :return: ``/g/<slug>/profile/calendar``.
+    """
+    return f"/g/{ctx.group.slug}/profile/calendar"
+
+
 def _page(
     request: Request,
     ctx: GroupContext,
@@ -135,6 +147,19 @@ def _page(
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
         headers=SECRET_PAGE_HEADERS if token else None,
     )
+
+
+@former_page_router.get("", response_model=None)
+def former_calendar_page(request: Request, ctx: MemberAccess) -> RedirectResponse:
+    """Leads bookmarks of the former address to the page in the profile, for good.
+
+    :param request: Current request.
+    :param ctx: Group context of a member (an app admin without membership gets 404).
+    :return: Permanent redirect; it carries no link and no token.
+    :raises HTTPException: 404 while the feature is off.
+    """
+    require_enabled(request.app.state.settings)
+    return RedirectResponse(page_path(ctx), status.HTTP_308_PERMANENT_REDIRECT)
 
 
 @page_router.get("", response_class=HTMLResponse)
@@ -197,7 +222,7 @@ def save_kinds(
         return _page(request, ctx, db, error=_("Diese Auswahl gibt es nicht."))
     db.commit()
     flash(request, _("Auswahl gespeichert. Dein Kalender übernimmt sie beim nächsten Abruf."))
-    return RedirectResponse(f"/g/{ctx.group.slug}/calendar", status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(page_path(ctx), status.HTTP_303_SEE_OTHER)
 
 
 @page_router.post("/delete", response_model=None)
@@ -214,4 +239,4 @@ def remove_link(request: Request, ctx: MemberAccess, db: DbSession) -> Response:
     if delete_feed(db, ctx.user):
         db.commit()
         flash(request, _("Kalender-Link gelöscht. Entferne das Abo auch in deinem Kalender."))
-    return RedirectResponse(f"/g/{ctx.group.slug}/calendar", status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(page_path(ctx), status.HTTP_303_SEE_OTHER)

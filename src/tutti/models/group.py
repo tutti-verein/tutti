@@ -103,7 +103,7 @@ class Group(Base):
     enabled_modules: Mapped[list[str]] = mapped_column(
         ARRAY(String), server_default=text("'{noten}'")
     )
-    # Order of the modules in sidebar, start page, administration and statistics (#738): module
+    # Order of the modules in sidebar, tiles, administration and statistics (#738): module
     # keys, first to last. NULL means the default order of the registry; modules missing from the
     # list (switched on later) follow at the end, keys no module claims are ignored.
     module_order: Mapped[list[str] | None] = mapped_column(ARRAY(String))
@@ -245,13 +245,16 @@ class Membership(Base):
     group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
     # Last day the member used the group, to the day; only this date is kept, not what they did
     last_seen_on: Mapped[date | None] = mapped_column(Date)
-    # Personal layout of the overview page (#672): ``{"tiles": {area key: [tile key…]},
+    # Personal layout of the tiles of the API (#672): ``{"tiles": {area key: [tile key…]},
     # "hidden": [tile key…]}``, ``NULL`` for the default order of the registry. The order of the
     # areas is fixed since #735; an old ``"areas"`` list is ignored.
     # JSONB on the membership because the setting belongs to one person in one group and only ever
-    # travels as a whole (page, API); lists of stable keys, never labels or paths, so a renamed or
+    # travels as a whole; lists of stable keys, never labels or paths, so a renamed or
     # removed tile does no harm. Format and merge rule: ``tutti.overview_prefs``.
     overview_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # Personal layout of the start page "Für mich" (#1365): ``{"order": [block key…],
+    # "hidden": [block key…]}``, ``NULL`` for the default. Format: ``tutti.home_blocks.layout``.
+    home_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     # Who keeps the membership (#713): the board by hand, or the card index of the club, which
     # adds and ends it with the area periods of the linked person (``membership_sync.py``)
     source: Mapped[MembershipSource] = mapped_column(

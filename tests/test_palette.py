@@ -1,12 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the fixed accent palette and the app icon bundle that belongs to every accent."""
-
-import json
-from pathlib import Path
+"""Tests for the fixed accent palette."""
 
 from tutti.palette import ACCENTS, DEFAULT_ACCENT, accent_by_key
-
-ICON_DIR = Path(__file__).resolve().parent.parent / "assets" / "icon"
 
 
 def relative_luminance(color: str) -> float:
@@ -28,21 +23,6 @@ def test_every_accent_reaches_aa_contrast_on_white() -> None:
     for accent in ACCENTS:
         contrast = 1.05 / (relative_luminance(accent.color) + 0.05)
         assert contrast >= 4.5, accent.key
-
-
-def test_every_accent_has_an_icon_bundle() -> None:
-    """The native app can only offer accents whose icon bundle exists."""
-    bundles = sorted(path.name for path in ICON_DIR.glob("Tutti*.icon"))
-    expected = sorted(
-        "Tutti.icon" if accent.key == DEFAULT_ACCENT else f"Tutti-{accent.label}.icon"
-        for accent in ACCENTS
-    )
-    assert bundles == expected
-    for bundle in bundles:
-        manifest = json.loads((ICON_DIR / bundle / "icon.json").read_text())
-        for group in manifest["groups"]:
-            for layer in group["layers"]:
-                assert (ICON_DIR / bundle / "Assets" / layer["image-name"]).is_file()
 
 
 def test_unknown_key_falls_back_to_the_default() -> None:

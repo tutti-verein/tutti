@@ -34,7 +34,12 @@ from tutti.modules.ausschuss.disclosure import disclosure
 from tutti.modules.ausschuss.erasure import ERASURE
 from tutti.modules.ausschuss.export_restrict import restrict_committee
 from tutti.modules.ausschuss.history import HISTORY_KINDS
-from tutti.modules.ausschuss.personal import MINE_PATH, PERSONAL_TASKS, personal_tiles
+from tutti.modules.ausschuss.personal import (
+    HOME_BLOCKS,
+    MINE_PATH,
+    PERSONAL_TASKS,
+    personal_tiles,
+)
 from tutti.modules.ausschuss.project_links import PROJECT_DISCUSSIONS
 from tutti.modules.ausschuss.stats import STAT_FIGURES, overview_figures, stat_snapshot
 from tutti.modules.ausschuss.table_export import TABLE_SCHEMAS, committee_tables
@@ -239,6 +244,7 @@ MODULE = ModuleSpec(
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
     personal_tasks=PERSONAL_TASKS,
+    home_blocks=HOME_BLOCKS,
     # Own tasks, general meetings (#1223), meetings and accepted dates in the calendar
     # subscription (#604)
     calendar_kinds=CALENDAR_KINDS,

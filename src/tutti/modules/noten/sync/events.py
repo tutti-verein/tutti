@@ -2,7 +2,8 @@
 """Mapper events that number every change of score sets and setlists per group.
 
 Whatever changes what the app keeps offline gets the next change number of its group: a score set
-when its own row, one of its files, its lineup or its piece changes, a setlist when its row, one of
+when its own row, one of its files, its lineup or its piece changes or it gets a short link, a
+setlist when its row, one of
 its entries, or the piece or archive number of an entry changes, or when its setlist type is
 renamed. A deleted score set or setlist leaves a ``SyncDeletion``. The number comes from
 ``groups.change_seq``; raising it locks the group row until the transaction ends, so a reader never
@@ -13,9 +14,10 @@ and ``delete()`` statements fire no events and must not be used on these tables.
 """
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 from sqlalchemy import ColumnElement, Connection, Row, event, inspect, select, update
+from sqlalchemy.orm import Session
 
 from tutti.change_seq import has_changes, next_change
 from tutti.models import (
@@ -238,3 +240,21 @@ def setlist_type_changed(mapper, connection, target: SetlistType) -> None:  # no
     ).scalars()
     for setlist_id in list(setlist_ids):
         mark_changed(connection, Setlist, setlist_id)
+
+
+def score_sets_got_codes(db: Session, score_set_ids: Collection[uuid.UUID]) -> None:
+    """Numbers score sets that just got a short link, so ``short_code`` reaches the app (#1339).
+
+    Hooked into ``LinkKind.created`` of ``links.LINK_KIND``: codes are stored with a plain insert
+    that fires no mapper event.
+
+    :param db: Database session that stored the codes.
+    :param score_set_ids: The score sets.
+    """
+    connection = db.connection()
+    score_sets = connection.execute(
+        select(ScoreSet.id, ScoreSet.group_id)
+        .where(ScoreSet.id.in_(list(score_set_ids)))
+        .order_by(ScoreSet.group_id, ScoreSet.id)
+    ).all()
+    number_rows(connection, ScoreSet, score_sets)

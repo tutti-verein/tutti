@@ -26,6 +26,7 @@ from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, column
 from tutti.modules.noten.catalog.service import format_duration
 from tutti.modules.noten.export_tables import NOTEN_TABLE_SCHEMAS, noten_tables
 from tutti.modules.noten.history import HISTORY_KIND
+from tutti.modules.noten.home import HOME_BLOCKS
 from tutti.modules.noten.links import LINK_KIND
 from tutti.modules.noten.loans import LEND, LOAN_KIND
 
@@ -170,6 +171,7 @@ MODULE = ModuleSpec(
         Permission(LEND, _l("Notensätze ausleihen und zurücknehmen")),
     ),
     read_permission="noten.lesen",
+    home_blocks=HOME_BLOCKS,
     # The shop of a score set comes from the shop list of the group (#490)
     shop_permission="noten.schreiben",
     nav=(

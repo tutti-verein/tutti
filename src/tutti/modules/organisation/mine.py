@@ -49,6 +49,8 @@ from tutti.modules.organisation.tasks import OpenTask, is_overdue, open_tasks
 
 # Path of the page below ``/g/{slug}``
 MINE_PATH = "/organisation/mine"
+# Section of the shifts on that page
+SHIFTS_ANCHOR = "schichten"
 # How long finished tasks stay on the page, so a mistaken tick can be undone
 RECENTLY_DONE_DAYS = 14
 
@@ -354,7 +356,7 @@ def _shifts_section(db: Session, ctx: GroupContext) -> MineSection:
     :return: The section, entries are ``shifts.MyDuty``, past ones left out.
     """
     return MineSection(
-        key="schichten",
+        key=SHIFTS_ANCHOR,
         title=_("Schichten"),
         template="organisation/_mine_shifts.html",
         entries=list(my_duties(db, ctx)),

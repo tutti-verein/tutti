@@ -1169,7 +1169,12 @@ def anonymise_person(db: Session, person_id: uuid.UUID) -> int:
 
 
 def create_role(
-    db: Session, group: Group, project: PlanningProject, values: RoleValues
+    db: Session,
+    group: Group,
+    project: PlanningProject,
+    values: RoleValues,
+    *,
+    anonymous: bool = False,
 ) -> PlanningShiftRole:
     """Adds a responsible person, a first or a last to a day of the plan.
 
@@ -1177,6 +1182,8 @@ def create_role(
     :param group: Group of the request.
     :param project: The project, loaded with ``project_in_group``.
     :param values: Entered values.
+    :param anonymous: Whether the role may be without person, member and function: whoever had it
+        was deleted or has left ("Person gelöscht"). Only the import passes it.
     :return: The new role, flushed.
     :raises PlanningError: for a day or area of another project, a responsible person without
         area, a person of another group, both a person and a member, neither a person nor a
@@ -1209,7 +1216,8 @@ def create_role(
     if values.membership_id is not None and values.membership_id not in member_names(db, group):
         raise PlanningError(_("Dieses Mitglied gehört nicht zur Gruppe."), "membership_id")
     role = _text(values.role, "role", _("Die Funktion"))
-    if values.person_id is None and values.membership_id is None and role is None:
+    nobody = values.person_id is None and values.membership_id is None and role is None
+    if nobody and not anonymous:
         raise PlanningError(_("Bitte eine Person wählen oder eine Funktion eingeben."), "person_id")
     count = db.scalar(select(func.count()).where(PlanningShiftRole.day_id == day.id))
     if (count or 0) >= MAX_ROLES:
@@ -2176,9 +2184,17 @@ def my_duties(db: Session, ctx: GroupContext, back: timedelta = timedelta(0)) ->
     result: list[MyDuty] = []
     if people_ids:
         rows = db.execute(
-            select(PlanningShiftAssignment, PlanningShift, PlanningShiftDay)
+            select(
+                PlanningShiftAssignment,
+                PlanningShift,
+                PlanningShiftDay,
+                PlanningShiftArea,
+                PlanningProject,
+            )
             .join(PlanningShift, PlanningShift.id == PlanningShiftAssignment.shift_id)
             .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
+            .join(PlanningProject, PlanningProject.id == PlanningShift.project_id)
+            .outerjoin(PlanningShiftArea, PlanningShiftArea.id == PlanningShift.area_id)
             .where(
                 PlanningShiftAssignment.group_id == group.id,
                 PlanningShiftAssignment.person_id.in_(people_ids),
@@ -2187,22 +2203,19 @@ def my_duties(db: Session, ctx: GroupContext, back: timedelta = timedelta(0)) ->
                 PlanningShiftDay.day >= since - timedelta(days=1),
             )
         ).all()
-        for assignment, shift, day in rows:
-            duty = _shift_duty(shift, assignment, day, db.get(PlanningShiftArea, shift.area_id))
+        for assignment, shift, day, area, project in rows:
+            duty = _shift_duty(shift, assignment, day, area)
             if day.day < since and (back or duty.ends <= moment):  # type: ignore[operator]
                 continue
-            result.append(
-                MyDuty(
-                    db.get(PlanningProject, shift.project_id),  # type: ignore[arg-type]
-                    duty,
-                )
-            )
+            result.append(MyDuty(project, duty))
     condition = PlanningShiftRole.membership_id == me
     if people_ids:
         condition = condition | PlanningShiftRole.person_id.in_(people_ids)
     roles = db.execute(
-        select(PlanningShiftRole, PlanningShiftDay)
+        select(PlanningShiftRole, PlanningShiftDay, PlanningShiftArea, PlanningProject)
         .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShiftRole.day_id)
+        .join(PlanningProject, PlanningProject.id == PlanningShiftRole.project_id)
+        .outerjoin(PlanningShiftArea, PlanningShiftArea.id == PlanningShiftRole.area_id)
         .where(
             PlanningShiftRole.group_id == group.id,
             condition,
@@ -2210,17 +2223,8 @@ def my_duties(db: Session, ctx: GroupContext, back: timedelta = timedelta(0)) ->
             PlanningShiftDay.day >= since,
         )
     ).all()
-    for role, day in roles:
-        result.append(
-            MyDuty(
-                db.get(PlanningProject, role.project_id),  # type: ignore[arg-type]
-                Duty(
-                    day,
-                    db.get(PlanningShiftArea, role.area_id) if role.area_id else None,
-                    role=role,
-                ),
-            )
-        )
+    for role, day, area, project in roles:
+        result.append(MyDuty(project, Duty(day, area, role=role)))
     result.sort(key=lambda each: (_duty_key(each.duty), each.project.name))
     double = overlapping([each.duty for each in result])
     return [replace(each, overlaps=index in double) for index, each in enumerate(result)]

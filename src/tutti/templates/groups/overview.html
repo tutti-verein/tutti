@@ -1,11 +1,13 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Overview of a group (U6, #668): greeting with the group name (and logo, if it has one), own roles as
-   badges ("Mitglied" only without another role, #535), then the tiles the modules register, sorted into
-   areas with a heading each (`sections`, built by `overview_sections` in the order of the sidebar; nothing about
-   the areas lives here). The member's own tiles (e.g. issued equipment, #210) are the area "Für mich".
-   Members can open the edit mode (`overview_edit.html`, #672; `can_customize`, not in a read-only account) with a button at the very
-   bottom, below the areas, the hint how many tiles they hid and the block `overview_extra` (place for later additions). #}
+{# Start page of a group, "Für mich" (#1365): greeting with the group name (and logo, if it has one), own roles as
+   badges ("Mitglied" only without another role, #535), then a block per topic with the member's own open things
+   (`blocks`, built by `home_blocks`; only those with an entry), two columns from 1200 px on, or a friendly line when
+   nothing is open. The modules are reached through the sidebar. Members order and hide the blocks in the edit mode
+   (`overview_edit.html`; `can_customize`, not in a read-only account). An app admin without membership has no own
+   things: the page says so and lists the areas of the group (`areas`, the menus of the sidebar). #}
 {% extends "group_base.html" %}
+{% from "groups/_home_block.html" import home_block %}
+{% if ctx.is_member %}{% set page_title = _("Für mich") %}{% endif %}
 {% block content %}
 <header class="nw-overview-head">
   {% if ctx.group.logo_path %}<img class="nw-overview-logo" src="/g/{{ ctx.group.slug }}/logo" alt="">{% endif %}
@@ -29,29 +31,35 @@
   <a href="/g/{{ ctx.group.slug }}/admin/usage">{{ _("Verbrauch ansehen") }}</a>
 </div>
 {% endif %}
-{% if sections %}
-{% for section in sections %}
-<section class="nw-overview-area" aria-labelledby="area-{{ section.area.key }}">
-  <h2 id="area-{{ section.area.key }}" class="nw-overview-area-title"><i class="bi bi-{{ section.area.icon }}" aria-hidden="true"></i><span>{{ section.title }}</span></h2>
-  <ul class="nw-overview-tiles">
-    {% for tile in section.tiles %}
-    <li><a class="nw-overview-tile" href="{{ tile.url }}"><i class="bi bi-{{ tile.icon }}" aria-hidden="true"></i><span class="nw-tile-body"><span class="nw-overview-tile-title">{{ tile.title }}</span>{% if tile.description %}<span class="nw-tile-desc">{{ tile.description }}</span>{% endif %}</span></a></li>
-    {% endfor %}
-  </ul>
-</section>
-{% endfor %}
-{% elif not hidden_count %}
+{% if not ctx.is_member %}
+<p class="nw-overview-hint">{{ _("Aufgaben, Schichten und Noten stehen hier nur für Mitglieder. In die Bereiche der Gruppe kommst du auch über die Seitenleiste.") }}</p>
+<ul class="nw-overview-tiles">
+  {% for area in areas %}
+  <li><a class="nw-overview-tile" href="{{ area.links[0].url }}"><i class="bi bi-{{ area.icon }}" aria-hidden="true"></i><span class="nw-tile-body"><span class="nw-overview-tile-title">{{ area.label }}</span></span></a></li>
+  {% endfor %}
+  <li><a class="nw-overview-tile" href="/g/{{ ctx.group.slug }}/admin/members"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-tile-body"><span class="nw-overview-tile-title">{{ _("Verwaltung") }}</span></span></a></li>
+</ul>
+{% elif blocks %}
+<div class="nw-home-blocks">
+  {% for block in blocks %}{{ home_block(block, ctx.group.slug) }}{% endfor %}
+</div>
+{% elif has_blocks %}
 <div class="nw-empty">
-  <i class="bi bi-grid" aria-hidden="true"></i>
+  <i class="bi bi-cup-hot" aria-hidden="true"></i>
+  {# Hidden blocks may well hold something, so the page only speaks about the shown ones #}
+  <strong>{{ _("In den eingeblendeten Blöcken ist gerade nichts offen.") if hidden_count else _("Für dich ist gerade nichts offen.") }}</strong>
+  <p>{{ _("Neue Aufgaben, Schichten und Setlists erscheinen hier von selbst.") }}</p>
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-person" aria-hidden="true"></i>
   <strong>{{ _("Hier gibt es noch nichts zu tun.") }}</strong>
   <p>{{ _("Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.") }}</p>
 </div>
 {% endif %}
 {% if hidden_count %}
-<p class="nw-overview-hint"><i class="bi bi-eye-slash" aria-hidden="true"></i> {{ ngettext("%(num)s Kachel ausgeblendet", "%(num)s Kacheln ausgeblendet", hidden_count) }} {% if can_customize %}– <a href="/g/{{ ctx.group.slug }}/overview/edit">{{ _("anpassen") }}</a>{% endif %}</p>
+<p class="nw-overview-hint"><i class="bi bi-eye-slash" aria-hidden="true"></i> {{ ngettext("%(num)s Block ausgeblendet", "%(num)s Blöcke ausgeblendet", hidden_count) }} {% if can_customize %}– <a href="/g/{{ ctx.group.slug }}/overview/edit">{{ _("anpassen") }}</a>{% endif %}</p>
 {% endif %}
-{# Empty on purpose: place for later additions below the areas (#668), blocks of child templates fill it. #}
-{% block overview_extra %}{% endblock %}
 {# Last thing on the page: the way into the edit mode (#672), full width on a phone, bottom right from 576 px #}
 {% if can_customize %}
 <div class="nw-actions justify-content-end nw-overview-foot">

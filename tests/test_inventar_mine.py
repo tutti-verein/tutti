@@ -29,12 +29,14 @@ from tutti.models import (
     GroupRole,
     InventoryItem,
     ItemCondition,
+    Loan,
     Membership,
     Role,
     RolePermission,
     ShareLevel,
     User,
 )
+from tutti.models.base import utc_now
 from tutti.modules.inventar.access import OWN
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.sharing import set_grant
@@ -356,18 +358,22 @@ def test_sidebar_hides_my_equipment_from_a_plain_member(
     assert "Meine Ausrüstung" not in page.text
 
 
-def test_tile_appears_only_while_something_is_issued(
+def test_start_page_asks_for_the_receipt_of_what_was_issued(
     client: TestClient, settings: Settings, db_session: Session, group: Group, holder: User
 ) -> None:
-    """The overview tile "Meine Ausrüstung (1)" shows with one issued item, not without."""
+    """The block "Empfang bestätigen" (#1365) names the item until the member confirms it."""
     log_in(client, holder, settings)
     before = client.get("/g/beispiel")
     item = make_inventory_item(db_session, group, "Tuba")
     issue(db_session, group, item, holder)
     after = client.get("/g/beispiel")
 
-    assert "Meine Ausrüstung (" not in before.text
-    assert "Meine Ausrüstung (1)" in after.text
+    assert "Empfang bestätigen" not in before.text
+    assert "Empfang bestätigen" in after.text and "<strong>Tuba</strong>" in after.text
+
+    db_session.query(Loan).one().confirmed_at = utc_now()
+    db_session.commit()
+    assert "Empfang bestätigen" not in client.get("/g/beispiel").text
 
 
 # --- API --------------------------------------------------------------------------------------

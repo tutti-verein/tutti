@@ -1252,23 +1252,19 @@ textarea.form-control { min-height: auto; }
 .nw-tiles-spaced { margin-bottom: 24px; }
 .nw-tile-lead > .bi:first-child { font-size: 1.25rem; line-height: 1.3; }
 .nw-tile-body { display: grid; gap: 2px; min-width: 0; }
-.nw-tile-desc { color: var(--nw-text-muted); font-weight: 400; font-size: 0.9rem; }
 @media (min-width: 768px) {
   .nw-tiles { grid-template-columns: repeat(2, 1fr); }
 }
 
-/* Overview of a group (#668): head with greeting, logo and roles, then one section per area with a grid of tiles
-   (icon, title, short description). One column on a phone, two from a tablet, three on a wide screen. The whole tile
-   is the link; its icon takes the accent, everything else stays neutral. */
+/* Start page of a group (#668, #1365): head with greeting, logo and roles, then the blocks (`.nw-home-*`). An app
+   admin without membership gets a grid of tiles instead, one per area: one column on a phone, two from a tablet,
+   three on a wide screen. The whole tile is the link; its icon takes the accent, everything else stays neutral. */
 .nw-overview-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; }
 .nw-overview-logo { flex: none; width: 64px; height: 64px; object-fit: contain; border-radius: 12px; }
 .nw-overview-title { flex: 1 1 16rem; min-width: 0; }
 .nw-overview-title h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: anywhere; }
 .nw-overview-title p { margin: 2px 0 0; color: var(--nw-text-muted); overflow-wrap: anywhere; }
 .nw-overview-title .nw-overview-greeting { margin: 0 0 2px; }
-.nw-overview-area { margin-bottom: 28px; }
-.nw-overview-area-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; color: var(--nw-text); }
-.nw-overview-area-title .bi { color: var(--nw-accent-text); }
 .nw-overview-tiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; list-style: none; padding: 0; margin: 0; }
 .nw-overview-tile {
   display: flex;
@@ -1614,14 +1610,41 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
    sidebar. Entries are indented and tied to the menu by a line, in the icon rail they stay centered. */
 .nw-side-group { margin-top: 8px; }
 .nw-side-group .nw-side-list { margin-left: 22px; padding-left: 4px; border-left: 1px solid var(--nw-border); }
+/* The start page "Für mich" and the member's own pages (#1365): the row is a link, so the button that folds the pages
+   lies on top of its right end as an element of its own */
+.nw-side-home { position: relative; }
+.nw-side-home > .nw-side-group { margin-top: 0; }
+.nw-side-home:has(> .nw-side-group) > .nw-side-list a { padding-right: var(--nw-touch); }
+.nw-side-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--nw-touch);
+  height: var(--nw-touch);
+  border-radius: var(--nw-radius);
+  color: var(--nw-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.nw-side-fold::-webkit-details-marker { display: none; }
+.nw-side-fold:hover { background: var(--nw-bg-3); color: var(--nw-text); }
+.nw-side-fold .nw-side-caret { margin: 0; }
+.nw-side-group[open] > .nw-side-fold .nw-side-caret { transform: rotate(180deg); }
 /* The sidebar foot needs no separator of its own below the administration block, which has one */
 .nw-side-admin + .nw-sidebar-foot, .nw-side-admin ~ .nw-sidebar-foot { min-height: var(--nw-touch); border-top: 0; padding-top: 0; }
 @media (min-width: 768px) {
   html[data-nw-sidebar="collapsed"] .nw-side-caret { display: none; }
   html[data-nw-sidebar="collapsed"] .nw-side-summary { justify-content: center; padding: 0; }
   html[data-nw-sidebar="collapsed"] .nw-side-group .nw-side-list { margin-left: 0; padding-left: 0; border-left: 0; }
+  /* No room for a second button in the icon rail: the pages show on the start page and on each of them */
+  html[data-nw-sidebar="collapsed"] .nw-side-home:has(> .nw-side-group) > .nw-side-list a { padding-right: 0; }
+  html[data-nw-sidebar="collapsed"] .nw-side-fold { display: none; }
   /* In the icon rail a line above each module menu and a muted menu icon keep the menus apart */
   html[data-nw-sidebar="collapsed"] .nw-side-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nw-border); }
+  /* The pages of "Für mich" belong to the icon above them, a folded group would leave a second line */
+  html[data-nw-sidebar="collapsed"] .nw-side-home > .nw-side-group { margin-top: 0; padding-top: 0; border-top: 0; }
   html[data-nw-sidebar="collapsed"] .nw-side-group > .nw-side-summary { color: var(--nw-text-muted); }
 }
 
@@ -2380,16 +2403,19 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 
 /* Bottom row of the overview (#672): an action row like everywhere (#675), right-aligned from 576 px */
 .nw-overview-foot { margin-top: 8px; }
+/* Blocks of the start page "Für mich" (#1365): one below the other, two columns on a wide screen */
+.nw-home-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; align-items: start; }
+.nw-home-blocks .nw-grow { overflow-wrap: anywhere; }
+@media (min-width: 1200px) {
+  .nw-home-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .nw-overview-hint { margin: 0 0 24px; color: var(--nw-text-muted); }
 .nw-overview-hint a { color: var(--nw-accent-text); }
 
-/* Edit mode of the overview (#672): one card per tile with its controls on the right, below the text on a phone */
+/* Edit mode of the start page (#672, #1365): one card per block with its controls on the right, below the text on a phone */
 .nw-edit-head h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; margin: 0 0 4px; }
 .nw-edit-head p { color: var(--nw-text-muted); max-width: 60ch; }
 .nw-edit-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-.nw-edit-area { margin-bottom: 28px; }
-.nw-edit-area-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.nw-edit-area-head .nw-overview-area-title { margin: 0; min-width: 0; }
 .nw-edit-tiles { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
 .nw-edit-tile {
   display: flex;

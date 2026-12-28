@@ -20,7 +20,7 @@ from tutti.modules.inventar.accounting import ITEM_PURCHASES, REPAIRS
 from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
 from tutti.modules.inventar.links import LINK_KIND
 from tutti.modules.inventar.loans import LOAN_KIND
-from tutti.modules.inventar.mine import MINE_PATH, personal_tiles
+from tutti.modules.inventar.mine import HOME_BLOCKS, MINE_PATH, personal_tiles
 from tutti.modules.inventar.retire_reason import missing_reason_text, shown_reason
 from tutti.modules.inventar.sharing import (
     check_group_leaves,
@@ -154,6 +154,7 @@ MODULE = ModuleSpec(
     load_personal_routers=_load_personal_routers,
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
+    home_blocks=HOME_BLOCKS,
     # Not for members by default: the inventory is run by those who look after it
     roles=(ModuleRole("inventar", "Inventarwart"),),
     permissions=(

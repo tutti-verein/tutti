@@ -54,10 +54,13 @@ def file_answer(
     return answers
 
 
-def repeated_answer(model: type[BaseModel]) -> dict[int | str, dict[str, Any]]:
-    """Describes the ``200`` of a route that creates something once per ``client_id``.
+def repeated_answer(
+    model: type[BaseModel], description: str = "Sent again: what the first request created"
+) -> dict[int | str, dict[str, Any]]:
+    """Describes the ``200`` of a route that creates something once, e.g. per ``client_id``.
 
     :param model: The model the route answers with, the same as for ``201``.
+    :param description: When the route answers ``200``, for a route without ``client_id``.
     :return: The response by status code, for ``responses=`` of the route.
     """
-    return {200: {"model": model, "description": "Sent again: what the first request created"}}
+    return {200: {"model": model, "description": description}}

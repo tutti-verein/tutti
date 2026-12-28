@@ -16,6 +16,7 @@ from tutti.i18n import _, _l
 from tutti.links.kinds import LinkKind, LinkTarget
 from tutti.models import ScoreSet
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
+from tutti.modules.noten.sync.events import score_sets_got_codes
 
 # Everybody who may see the archive may open its links
 READ = "noten.lesen"
@@ -62,4 +63,6 @@ LINK_KIND = LinkKind(
     label=_l("Notensatz"),
     permission=READ,
     resolve=resolve_score_sets,
+    # New codes number the score sets again, short_code reaches the offline sync (#1339)
+    created=score_sets_got_codes,
 )

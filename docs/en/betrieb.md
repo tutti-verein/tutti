@@ -99,8 +99,8 @@ Members subscribe to their tasks, shifts, event days and committee meetings in t
 - **Reachable from the internet.** Google Calendar fetches the link from its servers. The instance must therefore be reachable from the internet, and no login in front of the proxy (forward auth or similar) may block the path `/calendar/`. The path needs no sign-in, the token is the credential.
 - **Fetch limit.** The feed is limited to 120 fetches per hour per link (`RATE_LIMITS`, name `calendar`), failed attempts per address count as well.
 - **Only permissions from roles.** The subscription counts only the roles the member has in the group. App admins may therefore see less there than on the pages: the link goes on working without a new login, so it would not notice an admin right withdrawn at the provider (#1046).
-- **Revocation.** A member replaces or deletes their link under *For me → Calendar subscription*. A token that ended up in a log becomes invalid that way.
-- **Switch off.** `CALENDAR_FEEDS_ENABLED=false` hides the menu entry and the page, feed and API answer `404`. The saved links stay and work again once the variable is switched on.
+- **Revocation.** A member replaces or deletes their link under *My profile → Calendar subscription*. A token that ended up in a log becomes invalid that way.
+- **Switch off.** `CALENDAR_FEEDS_ENABLED=false` hides the section in the profile and the page, feed and API answer `404`. The saved links stay and work again once the variable is switched on.
 
 ## Link preview
 
@@ -133,7 +133,7 @@ The demo tokens are signed with a key derived from `SECRET_KEY` (HS256, issuer `
 
 ## Image and releases
 
-Each release appears on GitHub as one commit with the tag `YYYY.MM.N`. From it, [.github/workflows/release.yaml](../../.github/workflows/release.yaml) builds the image for `linux/amd64` and `linux/arm64` and publishes it as `ghcr.io/tutti-verein/tutti:YYYY.MM.N` and `:latest`, plus a GitHub release with the changes. [.github/workflows/close-prs.yaml](../../.github/workflows/close-prs.yaml) closes pull requests on GitHub with a note on how contributions get into the project.
+Each release appears on GitHub as one commit with the tag `YYYY.MM.N`. From it, [.github/workflows/release.yaml](../../.github/workflows/release.yaml) builds the image for `linux/amd64` and `linux/arm64` and publishes it as `ghcr.io/tutti-verein/tutti:YYYY.MM.N`, `:latest` and the tag of its release line (`:v1`), plus a GitHub release with the changes. [.github/workflows/close-prs.yaml](../../.github/workflows/close-prs.yaml) closes pull requests on GitHub with a note on how contributions get into the project. Which tag suits whom is described under [Updates](sicherung-und-updates.md#updates).
 
 Before the build, the workflow writes the file `src/tutti/build_info.json` (version, commit, timestamp, changes since the last release, not in Git). The image contains it, and the sidebar shows the version from it and "What's new" shows the changes, without network access. Without the file (local start), it says "Development build". "What's new" and Administration → General group the changes by category like the release notes (Breaking changes, Security, Features, Enhancements, Bug fixes, Documentation, Tests, Other; empty ones are left out, #682). Each category carries an icon in the release notes and in the app (🚨, 🔒, 🚀, 🌟, 🐛, 📚, 🧪, 🔧; #747); headings with and without the icon are recognised. `scripts/release_notes.sh` assigns them from the PR labels and stores a `category` key per change in the file; the public image derives it from the headings of the GitHub release. Without it (older builds, label lookup failed) a flat list is shown.
 

@@ -39,6 +39,11 @@ from tutti.modules.noten.sync.events import SCORE_SET, SETLIST
 from tutti.parts import OwnPart
 from tutti.sync_view import condensed
 
+# Newest field of an answer that apps need for objects nobody changes. Naming it in the fingerprint
+# makes every app sync in full once after the update; files it has already are not loaded again.
+# Without it the codes of labels printed before would never arrive (#1339).
+NEWEST_FIELD = "short_code"
+
 
 def purge_deleted(db: Session, group: Group) -> None:
     """Drops expired deletion records of a group and raises its floor past them.
@@ -67,7 +72,7 @@ def view_of(group_id: uuid.UUID, rights: Iterable[str], own_parts: Iterable[OwnP
     :return: A short fingerprint, the same for the same group, rights and instruments.
     """
     own = sorted(json.dumps([str(o.instrument_id), o.tuning, o.part]) for o in own_parts)
-    return condensed(group_id, sorted(rights), own)
+    return condensed(group_id, sorted(rights), own, NEWEST_FIELD)
 
 
 def changes_since(

@@ -1,14 +1,17 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Page "Kalender-Abo" under "Für mich" (#604). The secret link belongs to the user and is the same
+{# Page "Kalender-Abo" of the profile (#604, #1364). The secret link belongs to the user and is the same
    in every group. Without a link: what the subscription does and "Link erzeugen". Right after
    making it (feed_url set, only in the answer to the form): the link with "Abonnieren"
    (webcal://), "Link kopieren" (static/js/copy.js) and short guides for Apple, Google and Outlook.
    Later: when it was made and last fetched, the choice of kinds, make anew and delete. Expects
    ctx, feed, kinds (key, label, selected), feed_url, webcal_url and error. #}
 {% extends "group_base.html" %}
+{% set page_title = _("Kalender-Abo") %}
 {% from "_field_error.html" import refusals %}
+{% from "_back.html" import back_link %}
 {% block scripts %}{% if feed_url %}<script src="{{ url_for('static', path='js/copy.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/profile", _("Mein Profil")) }}
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Kalender-Abo") }}</h1>
@@ -61,18 +64,18 @@
     </p>
     <p class="nw-muted mb-0">{{ _("Ein neuer Link macht den alten sofort ungültig, etwa wenn du ihn versehentlich weitergegeben hast. Danach musst du neu abonnieren.") }}</p>
     <div class="nw-actions">
-      <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link" data-confirm="{{ _("Neuen Link erzeugen? Der alte funktioniert dann nicht mehr.") }}">
+      <form method="post" action="/g/{{ ctx.group.slug }}/profile/calendar/link" data-confirm="{{ _("Neuen Link erzeugen? Der alte funktioniert dann nicht mehr.") }}">
         {% include "_csrf.html" %}
         <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neuen Link erzeugen") }}</button>
       </form>
-      <form method="post" action="/g/{{ ctx.group.slug }}/calendar/delete" data-confirm="{{ _("Link löschen? Dein Kalender bekommt dann keine Einträge mehr.") }}">
+      <form method="post" action="/g/{{ ctx.group.slug }}/profile/calendar/delete" data-confirm="{{ _("Link löschen? Dein Kalender bekommt dann keine Einträge mehr.") }}">
         {% include "_csrf.html" %}
         <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Link löschen") }}</button>
       </form>
     </div>
     {% else %}
     <p class="mb-0">{{ _("Du erzeugst einen persönlichen Link und abonnierst ihn in deinem Kalender. Er zeigt deine Einträge aus allen deinen Gruppen.") }}</p>
-    <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link">
+    <form method="post" action="/g/{{ ctx.group.slug }}/profile/calendar/link">
       {% include "_csrf.html" %}
       <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Link erzeugen") }}</button></div>
     </form>
@@ -83,7 +86,7 @@
 {% if feed %}
 <section class="nw-section" aria-labelledby="calendar-kinds-heading">
   <h2 id="calendar-kinds-heading">{{ _("Was der Kalender zeigt") }}</h2>
-  <form method="post" action="/g/{{ ctx.group.slug }}/calendar/kinds" class="nw-card nw-form" data-nw-no-retry>
+  <form method="post" action="/g/{{ ctx.group.slug }}/profile/calendar/kinds" class="nw-card nw-form" data-nw-no-retry>
     {% include "_csrf.html" %}
     {% if kinds %}
     <fieldset>

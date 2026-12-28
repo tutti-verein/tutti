@@ -425,12 +425,16 @@ def test_elections_of_a_general_meeting(
 def test_signatures_in_signing_hide_the_drawing_and_verify(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """Minutes in signing list their lines without drawings; verify answers."""
+    """Minutes in signing list their lines without drawings and say that a confidential item is
+    missing, never which (#1360); verify answers."""
     data = september(db_session)
     chair = membership_of(db_session, SUBJECT)
     meeting = data.meeting
     meeting.chair_membership_id = chair.id
     meeting.minutes_by_name = "Frau Schrift"
+    # The member may read it (role Ausschuss), the assistant never
+    data.items[0].confidential = True
+    secret = data.items[0].title
     start_meeting(db_session, meeting)
     submit_for_review(db_session, meeting)
     close_meeting(db_session, meeting, chair.user, require_signatures=True)
@@ -455,6 +459,8 @@ def test_signatures_in_signing_hide_the_drawing_and_verify(
     assert DRAWING not in str(plain["content"])
     assert DRAWING not in str(checked)
     assert checked["signatures"] and checked["verify"]
+    assert checked["signatures"]["confidential_left_out"] is True
+    assert secret not in str(checked)
 
 
 def test_own_attendance_dry_run_and_real_run(

@@ -1686,6 +1686,9 @@ def _import_shift_plan(
                     membership_id=membership,
                     role=role,
                 ),
+                # Nobody named: the person was deleted from the card index or the member did not
+                # come along, the duty stays as "Person gelöscht"
+                anonymous=True,
             )
 
         _attempt(
@@ -1732,9 +1735,6 @@ def _import_shift_plan(
                 if pledge.get("person") and person is None:
                     raise PlanningError(_("Die Person gibt es in der Helferkartei nicht."))
                 name = _text(pledge.get("name"))
-                # Neither person nor name: the person was deleted from the card index, the pledge
-                # still counts; the check runs with a stand-in name
-                anonymous = person is None and name is None
                 row = PlanningBringPledge(
                     id=uuid.uuid4(), group_id=group.id, category_id=category.id
                 )
@@ -1744,15 +1744,16 @@ def _import_shift_plan(
                     row,
                     bring.PledgeValues(
                         person_id=person,
-                        name="-" if anonymous else name,
+                        name=name,
                         variety=_text(pledge.get("variety")),
                         quantity=_whole(pledge.get("quantity"), 1, bring.MAX_QUANTITY, 1),
                         hint=_text(pledge.get("hint")),
                         tentative=pledge.get("tentative") is True,
                     ),
+                    # Neither person nor name: the person was deleted from the card index, the
+                    # pledge still counts
+                    anonymous=True,
                 )
-                if anonymous:
-                    row.name = None
                 numbers = [
                     each for each in _slip_numbers(pledge.get("slip_numbers")) if each not in given
                 ]

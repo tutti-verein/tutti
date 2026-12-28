@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON routes for keeping and closing the minutes below ``/api/v1/g/{slug}/committee`` (#595).
 
-``PUT /meetings/{meeting_id}/attendances``, ``POST /meetings/{meeting_id}/status``,
-``GET /meetings/{meeting_id}/checks`` and ``GET /meetings/{meeting_id}/minutes``. Writing the
+``PUT /meetings/{meeting_id}/attendances``, ``POST /meetings/{meeting_id}/status`` and
+``GET /meetings/{meeting_id}/checks``. The answer of ``GET /meetings/{meeting_id}/minutes`` is
+built here, its route is in ``signing_api``: people asked to sign read it too (#1352). Writing the
 attendance and taking a step needs ``ausschuss.schreiben``; closing and reopening needs
 ``ausschuss.freigeben`` as well (403 without). Reading is the read permission of the module.
 Closed minutes answer 409, a value that breaks a rule 422 with a German message, an object of
@@ -43,6 +44,7 @@ from tutti.modules.ausschuss.access import (
     ApiCommitteeWriteAccess,
     refuse_assistant,
 )
+from tutti.modules.ausschuss.appointments_api import hhmm
 from tutti.modules.ausschuss.common import (
     LOCKED_STATUSES,
     MAX_NAME,
@@ -69,7 +71,7 @@ from tutti.modules.ausschuss.minutes import (
     minutes,
     set_attendances,
 )
-from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
+from tutti.modules.ausschuss.project_links import hide_projects
 from tutti.modules.ausschuss.quorum_api import CommitteeQuorumOut, CommitteeRulesOut
 from tutti.modules.ausschuss.templates import default_template
 
@@ -548,6 +550,31 @@ def get_checks(
     ]
 
 
+def with_clock_times(document: dict[str, Any]) -> dict[str, Any]:
+    """Writes the times of the header and the appointments as ``HH:MM``, as the API shows them.
+
+    A snapshot keeps times with seconds (``17:00:00``) and is covered by the checksum, so the
+    seconds go only in the answer. Header and appointments are copied, the snapshot of the
+    meeting stays as it is.
+
+    :param document: The document of ``minutes`` or ``document_of_snapshot``.
+    :return: The document with the times shortened.
+    """
+
+    def shortened(values: dict[str, Any], *keys: str) -> dict[str, Any]:
+        """Copies a dict of the document with the times under ``keys`` shortened."""
+        return {**values, **{key: hhmm(values.get(key)) for key in keys}}
+
+    return {
+        **document,
+        "meeting": shortened(document["meeting"], "starts_at", "ends_at"),
+        "appointments": [
+            shortened(entry, "starts_at", "ends_at", "meeting_at")
+            for entry in document["appointments"]
+        ],
+    }
+
+
 def minutes_out(
     db: Session,
     meeting: CommitteeMeeting,
@@ -570,33 +597,11 @@ def minutes_out(
     :param hidden: See ``minutes``; the sync reads it once for all minutes of a page.
     :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
     """
-    document = minutes(db, meeting, can_confidential, hidden)
+    document = with_clock_times(minutes(db, meeting, can_confidential, hidden))
     header = document["meeting"]
-    for key in ("starts_at", "ends_at"):
-        header[key] = header[key][:5] if header.get(key) else None
     header.setdefault("online_url", None)
     if not can_see_projects:
         hide_projects(document)
     if for_sync:
         document["birthdays"] = []
     return CommitteeMinutesOut.model_validate(document)
-
-
-@router.get("/meetings/{meeting_id}/minutes")
-def get_minutes(ctx: ApiGroupAccess, db: DbSession, meeting: MeetingByPath) -> CommitteeMinutesOut:
-    """Reads the minutes in one piece for the app or an assistant.
-
-    A closed meeting answers from its snapshot, so later changes of names, rubrics or
-    appointments do not show. Confidential entries are missing without ``ausschuss.vertraulich``.
-
-    :param ctx: Group context of the request.
-    :param db: Database session of the request.
-    :param meeting: Meeting from the path.
-    :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
-    """
-    return minutes_out(
-        db,
-        meeting,
-        ctx.can(CONFIDENTIAL),
-        can_see_projects=visible_provider(ctx) is not None,
-    )

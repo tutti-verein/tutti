@@ -64,7 +64,7 @@ from tutti.modules.ausschuss.meetings import (
 )
 from tutti.modules.ausschuss.tasks import set_task_status
 
-PAGE = "/g/beispiel/calendar"
+PAGE = "/g/beispiel/profile/calendar"
 READ = "ausschuss.lesen"
 OWN = "ausschuss.eigene"
 CONFIDENTIAL = "ausschuss.vertraulich"
@@ -454,16 +454,16 @@ def test_every_member_gets_a_general_meeting_with_title_time_and_place_only(
     assert fetch(client, path) == text
 
 
-def test_a_member_without_any_right_finds_the_page_in_the_menu(
+def test_a_member_without_any_right_finds_the_page_in_the_profile(
     client: TestClient, db_session: Session, group: Group, plain: Membership
 ) -> None:
-    """The general meetings alone are a reason for the menu entry, as long as the module is on."""
+    """The general meetings alone are a reason to offer it, as long as the module is on (#1364)."""
     entry = f'href="{PAGE}"'
-    assert entry in client.get("/g/beispiel").text
+    assert entry in client.get("/g/beispiel/profile").text
 
     group.enabled_modules = [key for key in group.enabled_modules if key != "ausschuss"]
     db_session.commit()
-    assert entry not in client.get("/g/beispiel").text
+    assert entry not in client.get("/g/beispiel/profile").text
 
 
 def test_a_general_meeting_shows_from_the_day_its_invitation_is_published(

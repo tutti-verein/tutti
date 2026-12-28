@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Guard for #856: every menu entry of a module has a tile on the start page of the group.
+"""Guard for #856: every menu entry of a module has a tile in ``GET …/overview``.
 
-The sidebar and the start page are two views of the same modules. A module that adds a menu entry
-without a tile leaves the start page incomplete, as happened to "Ausschuss". The test compares
-both views for each module and for users with different rights.
+The sidebar and the tiles are two views of the same modules, and the apps read from the tiles what
+a member may open. A module that adds a menu entry without a tile leaves them incomplete, as
+happened to "Ausschuss". The test compares both views for each module and for users with different
+rights.
 """
 
 from types import SimpleNamespace

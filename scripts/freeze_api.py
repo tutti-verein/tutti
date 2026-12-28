@@ -3,13 +3,20 @@
 
 Run it with ``make api-freeze`` before a release, after the last change of the API is merged. It
 writes ``docs/api/openapi-v1-released.json``, which ``tests/test_api_contract.py`` compares every
-later schema with. While a change breaks an installed app, it lists it and writes nothing.
+later schema with. While a change breaks an installed app, it lists it and writes nothing. Routes in
+``PRELIMINARY`` (``tutti/api/contract.py``) are left out, they may still change.
 """
 
 import json
 import sys
 
-from tutti.api.contract import RELEASED_FILE, breaking_changes, contract_of, render_contract
+from tutti.api.contract import (
+    RELEASED_FILE,
+    breaking_changes,
+    contract_of,
+    frozen_part,
+    render_contract,
+)
 from tutti.api.schema import SCHEMA_FILE
 
 
@@ -18,7 +25,7 @@ def main() -> int:
 
     :return: Exit code, 1 when something breaks.
     """
-    current = contract_of(json.loads(SCHEMA_FILE.read_text(encoding="utf-8")))
+    current = frozen_part(contract_of(json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))))
     if RELEASED_FILE.exists():
         released = json.loads(RELEASED_FILE.read_text(encoding="utf-8"))
         if broken := breaking_changes(released, current):

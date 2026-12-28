@@ -29,6 +29,7 @@ from tests.test_ausschuss_meeting_pages import SECRET, with_permissions
 from tutti.access import load_group_context
 from tutti.config import Settings
 from tutti.history.service import record_event
+from tutti.home_blocks.service import home_blocks
 from tutti.models import (
     CommitteeMeeting,
     CommitteeSettings,
@@ -171,6 +172,7 @@ def test_own_line_shows_the_snapshot_and_a_button_for_that_line_only(
     assert page.status_code == 200
     assert "Probenraum" in page.text
     assert SECRET not in page.text
+    assert "Vertrauliche Punkte siehst du nicht" in page.text
     assert "Unterzeichnen als Sitzungsleitung" in page.text
     assert "Unterzeichnen als Protokollführung" not in page.text
     assert "unterzeichnet an diesem Gerät" not in page.text
@@ -642,8 +644,16 @@ def test_waiting_for_a_signature_shows_up_for_me_also_with_own_alone(
         f"/committee/meetings/{meeting.id}/sign"
     ]
     assert [task.status for task in personal_tasks(db_session, context)] == ["signing"]
+    # On the start page it has a block of its own and is no task as well (#1365)
+    blocks = {each.place.key: each for each in home_blocks(db_session, context)}
+    assert blocks["tasks"].total == 0
+    assert [entry.path for entry in blocks["signatures"].entries] == [
+        f"/committee/meetings/{meeting.id}/sign"
+    ]
+    assert link in client.get("/g/beispiel").text
 
     post_sign(client, db_session, meeting, "chair")
+    assert link not in client.get("/g/beispiel").text
     assert link not in client.get("/g/beispiel/committee/mine").text
 
 

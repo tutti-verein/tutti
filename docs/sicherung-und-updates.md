@@ -173,7 +173,19 @@ Mit der laufenden Sicherung lässt sich die Datenbank auf einen Zeitpunkt zurüc
 
 ### Tutti
 
-Releases heißen `YYYY.MM.N` (siehe [Image und Releases](betrieb.md#image-und-releases)), die Image-Tags `:YYYY.MM.N` und `:latest`. Für den Betrieb empfiehlt sich der feste Release-Tag, der bewusst angehoben wird. `latest` bringt jedes Release mit dem nächsten Pull ungeprüft.
+Releases heißen `YYYY.MM.N` (siehe [Image und Releases](betrieb.md#image-und-releases)), die Image-Tags `:YYYY.MM.N`, `:v1` und `:latest`:
+
+| Tag | Was ein Pull bringt | Für wen |
+|---|---|---|
+| `YYYY.MM.N` | immer dieses eine Release | wer jedes Update selbst auslöst, empfohlen für den Betrieb |
+| `v1` | jedes neue Release, bis eines mit einem Bruch kommt | wer automatisch aktualisiert |
+| `latest` | jedes neue Release, auch mit einem Bruch | zum Ausprobieren |
+
+`v1` ist die Versionslinie. Ein Bruch ist eine Änderung, nach der vor oder nach dem Update jemand etwas tun muss: eine entfernte oder umbenannte Einstellung, eine Funktion, die sich anders verhält, oder eine API, die nicht mehr zu vorhandenen Programmen passt. Ein Release mit einem Bruch beginnt eine neue Linie (`v2`), und `v1` bleibt beim letzten Release davor stehen. Die Nummer der Linie sagt nichts über den Umfang eines Releases.
+
+- **Nur die neueste Linie bekommt Updates**, auch Sicherheitsupdates. Wer auf `v1` steht, wechselt also bald, nachdem `v2` erschienen ist. Dass es so weit ist, zeigen die Releases auf GitHub: Bei jedem steht, zu welcher Linie es gehört.
+- **Der Wechsel der Linie ist ein bewusstes Update:** Hinweise des Releases lesen, sichern, dann den Tag ändern. Zurück auf die alte Linie geht es wie bei jedem Update nur mit der Sicherung.
+- **Auch `v1` ändert die Datenbank.** Die Migrationen laufen beim Start, deshalb gehört vor jedes automatische Update eine Sicherung.
 
 1. Die Änderungen lesen („Was ist neu“ in der Sidebar oder das GitHub-Release), vor allem Hinweise zu Variablen und Migrationen. Tutti ist eine Beta: Updates übernehmen die Daten, Einstellungen können sich aber noch ändern.
 2. Direkt vorher sichern.

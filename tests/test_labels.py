@@ -24,6 +24,7 @@ from tutti.config import Settings
 from tutti.labels.layouts import LAYOUTS
 from tutti.labels.render import (
     MAX_LABELS,
+    PT_PER_MM,
     Label,
     fit_text,
     font_buffer,
@@ -57,6 +58,15 @@ def make_labels(count: int, title: str = "Böhmischer Traum") -> list[Label]:
         )
         for index in range(count)
     ]
+
+
+def sign_boxes(page: pymupdf.Page) -> list[pymupdf.Rect]:
+    """Finds the Tutti signs on a page, the only pictures of a label.
+
+    :param page: Page of a label PDF.
+    :return: Their areas.
+    """
+    return [pymupdf.Rect(image["bbox"]) for image in page.get_image_info()]
 
 
 def page_count(pdf: bytes) -> int:
@@ -153,6 +163,58 @@ def auth(idp: FakeIdp, user: User) -> dict[str, str]:
 
 
 # --- drawing --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", LAYOUTS)
+def test_the_sign_stands_free_on_every_label(key: str) -> None:
+    """Even with texts that fill the label, nothing touches the sign and it stays inside (#1342)."""
+    layout = LAYOUTS[key]
+    label = Label(
+        url="https://noten.example/l/CODE000001",
+        title="Ein sehr langer Titel für ein sinfonisches Blasorchester in fünf Sätzen " * 2,
+        number="A-1234567-LANGE-NUMMER",
+        lines=tuple(f"Zeile {index} mit vielen Angaben zu Komponist und Ort" for index in range(9)),
+        footer="Stadtkapelle Beispielstadt mit einem langen Vereinsnamen und Zusatz",
+    )
+    with pymupdf.open("pdf", render_labels([label], layout)) as document:
+        page = document[0]
+        (sign,) = sign_boxes(page)
+        words = [pymupdf.Rect(word[:4]) for word in page.get_text("words")]
+        code = max((drawing["rect"] for drawing in page.get_drawings()), key=abs)
+    cell = pymupdf.Rect(
+        layout.margin_left,
+        layout.margin_top,
+        layout.margin_left + layout.label_width,
+        layout.margin_top + layout.label_height,
+    ) * pymupdf.Matrix(PT_PER_MM, PT_PER_MM)
+    assert cell.contains(sign)
+    assert not sign.intersects(code)
+    # The boxes of the words include empty space above and below the letters, so only words that
+    # reach clearly into the sign count
+    core = pymupdf.Rect(sign.x0, sign.y0 + 2, sign.x1, sign.y1)
+    assert not [word for word in words if word.intersects(core)]
+
+
+@pytest.mark.parametrize("key", LAYOUTS)
+def test_the_name_of_the_group_stays_whole_beside_the_sign(key: str) -> None:
+    """A usual name breaks into two lines instead of losing its end to the sign (#1342)."""
+    label = Label(
+        url="https://noten.example/l/CODE000001",
+        title="Böhmischer Traum",
+        number="A-12",
+        lines=("Komponist",),
+        footer="Stadtkapelle Beispielstadt",
+    )
+    with pymupdf.open("pdf", render_labels([label], LAYOUTS[key])) as document:
+        words = [word[4] for word in document[0].get_text("words")]
+    assert words[-2:] == ["Stadtkapelle", "Beispielstadt"]
+
+
+def test_the_sign_is_stored_once_for_all_labels() -> None:
+    """Every label shows the sign, the PDF holds a single copy of the picture."""
+    with pymupdf.open("pdf", render_labels(make_labels(30), SHEET)) as document:
+        assert [len(sign_boxes(page)) for page in document] == [24, 6]
+        assert len({image[0] for page in document for image in page.get_images()}) == 1
 
 
 def test_render_labels_fills_pages_of_a_sheet() -> None:

@@ -313,17 +313,18 @@ def test_a_member_begins_at_the_till_and_finishes_at_home(
     assert client.get(path).status_code == 404
 
 
-def test_a_draft_is_deleted_and_the_tile_counts_it(
+def test_a_draft_is_deleted_and_the_start_page_names_it(
     client: TestClient, books: Books, anna: User
 ) -> None:
     """The start page of the group reminds the member as long as there is one."""
     draft = begin(books, anna, FULL, upload())
     log_in(client, anna, books.settings)
     home = client.get("/g/beispiel").text
-    assert "Meine Auslagen (1)" in home and "1 Entwurf" in home
+    assert "<strong>Kaffee</strong>" in home and "Entwurf, noch nicht eingereicht" in home
+    assert f'href="{MINE}/drafts/{draft.id}"' in home
     answer = client.post(f"{MINE}/drafts/{draft.id}/delete")
     assert "Entwurf gelöscht." in answer.text and keys(books) == []
-    assert "Meine Auslagen (" not in client.get("/g/beispiel").text
+    assert "noch nicht eingereicht" not in client.get("/g/beispiel").text
 
 
 @pytest.mark.parametrize("roles", [(), ("kassier",), ("board",), ("app-admin",)])

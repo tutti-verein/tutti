@@ -26,7 +26,7 @@ down:
 clean:
 	sh scripts/dev-env.sh clean
 
-# Icon layers, web mark and favicon are generated from one geometry, see assets/icon/README.md
+# Logo variants, web mark, favicon and web icons are generated from one geometry, see assets/icon/README.md
 icons:
 	python3 scripts/build_icons.py
 

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_task, make_user
 from tests.helpers import HTMX, log_in
+from tutti.access import load_group_context
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import standard_role
@@ -32,6 +33,7 @@ from tutti.models import (
     Role,
     TaskStatus,
 )
+from tutti.modules.organisation.mine import personal_tiles
 from tutti.modules.organisation.service import (
     TASK_KIND,
     PackageValues,
@@ -583,19 +585,19 @@ def test_own_permission_alone_opens_my_tasks(
 
 
 def test_tile_counts_open_tasks_and_hides_without(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, project
+    db_session: Session, group: Group, project
 ) -> None:
-    """The overview offers "Meine Aufgaben (n)" while tasks are open for the member."""
+    """The overview of the apps offers "Meine Aufgaben (n)" while tasks are open for the member."""
     max_ = join(db_session, group, "Max")
-    log_in_as(client, settings, max_)
+    context = load_group_context(group.slug, max_.user, db_session)
 
-    before = client.get("/g/beispiel").text
+    before = personal_tiles(db_session, context)
     make_task(db_session, project, "Bier", assignee_membership_id=max_.id)
     make_task(db_session, project, "Grill", assignee_membership_id=max_.id)
-    after = client.get("/g/beispiel").text
+    after = personal_tiles(db_session, context)
 
-    assert "Meine Aufgaben (" not in before
-    assert "Meine Aufgaben (2)" in after
+    assert before == []
+    assert [tile.label for tile in after] == ["Meine Aufgaben (2)"]
 
 
 def test_app_admin_without_membership_has_no_own_tasks(

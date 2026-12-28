@@ -12,11 +12,8 @@ from tutti.models import Group, Membership
 from tutti.modules import ModuleSpec, OverviewArea, OverviewTile, overview_sections
 from tutti.overview_edit import (
     OverviewNotCustomizable,
-    UnknownOverviewKey,
-    move_tile,
     reset_layout,
     save_layout,
-    set_tile_hidden,
 )
 from tutti.overview_prefs import (
     InvalidOverviewPrefs,
@@ -245,74 +242,6 @@ def groups(db_session: Session) -> tuple[Group, Group]:
     return made
 
 
-def test_hidden_tiles_still_take_part_in_moves(db_session, groups) -> None:
-    """A hidden tile keeps its place and flag while others move around it."""
-    ctx = member_context(db_session, groups[0], "Anna", frozenset({GROUP_ADMIN}))
-
-    assert set_tile_hidden(db_session, ctx, "a2", True)
-    assert move_tile(db_session, ctx, "a3", "up")
-
-    assert layout(ctx, include_hidden=True) == [
-        ("a", ["a1", "a3", "a2"]),
-        ("b", ["b1", "b2"]),
-        ("c", ["c1"]),
-    ]
-    assert layout(ctx)[0] == ("a", ["a1", "a3"])
-    assert ctx.membership.overview_prefs["hidden"] == ["a2"]
-
-
-def test_exact_move_sequence(db_session, groups) -> None:
-    """A concrete sequence of moves yields the expected complete order."""
-    ctx = member_context(db_session, groups[0], "Anna", frozenset())
-
-    assert move_tile(db_session, ctx, "a3", "up")
-    assert layout(ctx) == [("a", ["a1", "a3", "a2"]), ("b", ["b1", "b2"])]
-    assert ctx.membership.overview_prefs == {
-        "tiles": {"a": ["a1", "a3", "a2"], "b": ["b1", "b2"]},
-        "hidden": [],
-    }
-
-
-def test_moves_at_the_edges_change_nothing(db_session, groups) -> None:
-    """Moving the first item up or the last down is a no-op and stores nothing."""
-    ctx = member_context(db_session, groups[0], "Anna", frozenset())
-
-    assert not move_tile(db_session, ctx, "a1", "up")
-    assert not move_tile(db_session, ctx, "a3", "down")
-    assert ctx.membership.overview_prefs is None
-
-
-def test_unknown_keys_and_rights_raise(db_session, groups) -> None:
-    """Only tiles and areas the member sees can be changed; ``c1`` needs the board."""
-    ctx = member_context(db_session, groups[0], "Anna", frozenset())
-
-    for call in (
-        lambda: move_tile(db_session, ctx, "nope", "up"),
-        lambda: move_tile(db_session, ctx, "c1", "up"),
-        lambda: set_tile_hidden(db_session, ctx, "c1", True),
-        lambda: set_tile_hidden(db_session, ctx, "", True),
-    ):
-        with pytest.raises(UnknownOverviewKey):
-            call()
-    assert ctx.membership.overview_prefs is None
-
-
-def test_hide_show_and_reset(db_session, groups) -> None:
-    """Hiding is repeatable, showing undoes it, reset restores the registry order."""
-    ctx = member_context(db_session, groups[0], "Anna", frozenset())
-
-    assert set_tile_hidden(db_session, ctx, "a2", True)
-    assert not set_tile_hidden(db_session, ctx, "a2", True)
-    assert layout(ctx)[0] == ("a", ["a1", "a3"])
-    assert set_tile_hidden(db_session, ctx, "a2", False)
-    assert layout(ctx)[0] == ("a", ["a1", "a2", "a3"])
-    move_tile(db_session, ctx, "a3", "up")
-    assert reset_layout(db_session, ctx)
-    assert ctx.membership.overview_prefs is None
-    assert not reset_layout(db_session, ctx)
-    assert layout(ctx)[0][0] == "a"
-
-
 def test_layout_is_per_member_and_group(db_session, groups) -> None:
     """A layout belongs to one membership: another member and another group keep the default."""
     one = member_context(db_session, groups[0], "Anna", frozenset())
@@ -321,8 +250,7 @@ def test_layout_is_per_member_and_group(db_session, groups) -> None:
         groups[1], one.user, add_member(db_session, groups[1], one.user), frozenset()
     )
 
-    set_tile_hidden(db_session, one, "b1", True)
-    move_tile(db_session, one, "a3", "up")
+    save_layout(db_session, one, {"a": ["a1", "a3", "a2"]}, ["b1"])
     db_session.commit()
     db_session.expire_all()
 
@@ -335,10 +263,9 @@ def test_layout_is_per_member_and_group(db_session, groups) -> None:
 def test_hidden_tile_stays_hidden_while_its_right_is_missing(db_session, groups) -> None:
     """A tile hidden earlier stays hidden when it comes back after a lost right."""
     board = member_context(db_session, groups[0], "Anna", frozenset({GROUP_ADMIN}))
-    set_tile_hidden(db_session, board, "c1", True)
     without = GroupContext(groups[0], board.user, board.membership, frozenset())
 
-    move_tile(db_session, without, "a2", "up")
+    save_layout(db_session, without, {"a": ["a2", "a1", "a3"]}, ["c1"])
 
     assert board.membership.overview_prefs["hidden"] == ["c1"]
     assert layout(board) == [("a", ["a2", "a1", "a3"]), ("b", ["b1", "b2"])]
@@ -355,6 +282,10 @@ def test_save_layout_as_a_whole(db_session, groups) -> None:
         save_layout(db_session, ctx, {"B!": ["x"]}, [])
     assert "areas" not in ctx.membership.overview_prefs
     assert ctx.membership.overview_prefs["tiles"] == {"a": ["a2", "a1"]}
+    assert reset_layout(db_session, ctx)
+    assert ctx.membership.overview_prefs is None
+    assert not reset_layout(db_session, ctx)
+    assert layout(ctx) == [("a", ["a1", "a2", "a3"]), ("b", ["b1", "b2"])]
 
 
 def test_app_admin_without_membership_gets_the_default(db_session, groups) -> None:
@@ -366,8 +297,6 @@ def test_app_admin_without_membership_gets_the_default(db_session, groups) -> No
 
     assert [key for key, _ in layout(ctx)] == ["a", "b", "c"]
     for call in (
-        lambda: set_tile_hidden(db_session, ctx, "a1", True),
-        lambda: move_tile(db_session, ctx, "a1", "down"),
         lambda: reset_layout(db_session, ctx),
         lambda: save_layout(db_session, ctx, {}, []),
     ):

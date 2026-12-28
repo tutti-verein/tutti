@@ -496,6 +496,8 @@ def update_pledge_api(
 ) -> BringPledgeOut:
     """Changes a pledge; only the fields sent change. Sending ``person_id`` drops the name.
 
+    The pledge of a deleted person keeps "Person gelöscht" until a person or name is sent.
+
     :param body: The changes.
     :param ctx: Group context with ``organisation.helfer``.
     :param db: Database session.

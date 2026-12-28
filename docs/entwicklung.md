@@ -18,7 +18,7 @@ make dev
 | `sh scripts/verify.sh` | Vollständige Prüfung: Dienste starten, `make lint`, ganze Suite parallel |
 | `sh scripts/verify.sh --quick` | Schnelle Prüfung: ruff auf den geänderten Python-Dateien und nur die dazugehörigen Tests; bei Änderungen an Test-Helfern, Modellen, Konfiguration oder Abhängigkeiten zusätzlich ein kleiner fester Rauchtest (`tests/test_app.py`, bei einem Modell auch die Tests seines Moduls), nie die ganze Suite (`--list` zeigt nur die Auswahl). Dienste startet das Skript nur ohne `TEST_DATABASE_URL` und mit Docker, die Worker-Zahl setzt `VERIFY_WORKERS` (Standard: bis 8, im Container höchstens 2) |
 | `make api-schema` | OpenAPI-Schema der API neu erzeugen |
-| `make api-freeze` | Vor einem Release: das Schema als veröffentlichten Stand übernehmen (`docs/api/openapi-v1-released.json`). Bricht eine Änderung installierte Apps, nennt der Befehl sie und schreibt nichts |
+| `make api-freeze` | Vor einem Release: das Schema als veröffentlichten Stand übernehmen (`docs/api/openapi-v1-released.json`). Bricht eine Änderung installierte Apps, nennt der Befehl sie und schreibt nichts. Vorläufige Routen (`PRELIMINARY` in `src/tutti/api/contract.py`) bleiben draußen |
 | `make down` / `make clean` | Postgres dieser Umgebung stoppen, Daten bleiben / dazu die Daten unter `.data/<umgebung>/` löschen (Dex läuft weiter) |
 
 Die Tests legen ihre Datenbank aus `template0` an. Sie laufen deshalb auch auf einem alten lokalen Datenverzeichnis, das noch mit dem Debian-Image angelegt wurde und jetzt im Alpine-Image läuft. Die Dev-Datenbank selbst sortiert Text danach unter Umständen anders, `ALTER DATABASE … REFRESH COLLATION VERSION` beseitigt die Warnung. Ein frisches Datenverzeichnis mit `make seed` ist der sichere Weg.
@@ -34,6 +34,8 @@ Danach antwortet die App auf <http://127.0.0.1:8001/health>.
 Entwickelt wird in einem privaten Repository nach Git Flow (`feature/*` von `develop`, Squash-PR, ein Merge nach `main` ist ein Release). Auf GitHub erscheinen nur `main` und die Releases, jedes als ein Commit.
 
 Die Release-Notes gruppiert `scripts/release_notes.sh` nach den Labels des Pull Requests (ersatzweise des verknüpften Issues): `Compat/Breaking`, `Kind/Security`, `Kind/Feature`, `Kind/Enhancement`, `Kind/Bug`, `Kind/Documentation`, `Kind/Testing`. Ohne Label landet eine Änderung unter „Other“. Setze deshalb `Kind/*` und bei nicht rückwärtskompatiblen Änderungen `Compat/Breaking`; bei Letzterem nennen die Release-Notes des privaten Repositorys zusätzlich den ersten Absatz der PR-Beschreibung (unter „Warum“), auf GitHub steht nur der Titel.
+
+Jedes Release trägt neben `YYYY.MM.N` den Image-Tag seiner Versionslinie (`v1`, siehe [Updates](sicherung-und-updates.md#updates)). Enthält das nächste Release eine Änderung mit `Compat/Breaking` (am Pull Request oder an einem Issue, das er mit `Fixes` oder `Refs` nennt), beginnt es eine neue Linie: `RELEASE_LINE` in `src/tutti/build_info.py` um eins erhöhen, einmal je Release. [scripts/release_line.py](../scripts/release_line.py) prüft das vor jedem Release.
 
 Echte Noten gehören nicht in dieses Repository, sie sind urheberrechtlich geschützt. Tests arbeiten mit synthetischen PDFs, Beispiele mit erfundenen Vereinen. Neue Abhängigkeiten müssen AGPL-kompatibel sein, `make lint` prüft das gegen [scripts/lint.sh](../scripts/lint.sh).
 
@@ -102,17 +104,33 @@ Englisch: amerikanische Schreibweise, kurz und sachlich wie die deutsche Oberfl�
 | Protokoll (Verlauf) | history |
 | Kontingent | quota |
 
-## Startseite: Kacheln eines Moduls
+## Startseite „Für mich“: Blöcke eines Moduls
 
-Die Übersicht einer Gruppe zeigt Kacheln, nach Bereichen geordnet. Ein Modul trägt sich in seiner `ModuleSpec` ein (`src/tutti/modules/`):
+Die Startseite einer Gruppe zeigt dem Mitglied seine eigenen Punkte in Blöcken (#1365, `src/tutti/home_blocks/`). Ein Modul nennt seine Blöcke in `ModuleSpec.home_blocks` als `HomeBlock`:
+
+- `key`: stabile, über alle Module eindeutige Kennung. Sie steht in der gespeicherten Anordnung und in der API und ändert sich nie.
+- `label`, `icon`: Überschrift (mit `_l`) und Name eines Bootstrap-Icons ohne Präfix.
+- `position`: Platz in der Standardreihenfolge (kleiner zuerst, bisher 10 bis 60 in Zehnerschritten).
+- `permission`: das Recht, das der Block braucht. Ohne das Recht oder bei ausgeschaltetem Modul fehlt er.
+- `build(db, ctx)`: liefert höchstens `LIMIT` (5) Einträge `HomeEntry` und die Zahl aller. Fest viele Abfragen, nie eine je Eintrag (`tests/test_home_module_blocks.py` zählt sie).
+- `more_path`: Seite unter `/g/<slug>` mit der ganzen Liste.
+- `counted`: `False`, wenn der Block nur etwas anbietet und die Überschrift keine Zahl zeigen soll (Mappe).
+
+Aufgaben brauchen keinen eigenen Block: Der Kern sammelt sie aus `ModuleSpec.personal_tasks` im Block `tasks`. Zeigt ein Modul eine Aufgabe schon in einem eigenen Block (Unterschriften), setzt es `PersonalTask.own_block`, dann steht sie dort nicht doppelt.
+
+Die Anordnung je Mitglied steht in `Membership.home_prefs` (JSONB, `NULL` ist der Standard, Format in `home_blocks/layout.py`), geändert wird sie nur über `home_blocks/service.py`. Die API liefert dieselben Blöcke mit `GET /api/v1/g/{slug}/mine/blocks`, siehe [API](api/endpunkte.md).
+
+## Kacheln eines Moduls (für die Apps)
+
+`GET /api/v1/g/{slug}/overview` nennt den Apps alle Seiten, die ein Mitglied öffnen darf, als Kacheln nach Bereichen. Im Web war das bis #1365 die Startseite. Ein Modul trägt sich in seiner `ModuleSpec` ein (`src/tutti/modules/`):
 
 - `overview_areas`: die Überschriften des Moduls als `OverviewArea(key, title, icon, order)`. `key` ist stabil und eindeutig, `icon` der Name eines Bootstrap-Icons ohne Präfix, `order` die Position (kleiner zuerst). Der Kern bringt die Bereiche „Für mich“ und „Weiteres“ mit.
 - `tiles`: die Kacheln als `OverviewTile(label, path, permission, icon, description, area, key)`. `path` liegt unter `/g/<slug>`, `area` nennt den `key` des Bereichs, `key` ist die stabile Kennung der Kachel (die Apps erkennen Kacheln daran, sie ändert sich nie). Ohne `permission` sieht jedes Mitglied die Kachel, solange es das Modul lesen darf.
 - `personal_tiles`: Kacheln, die von den Daten des Mitglieds abhängen (zum Beispiel ausgegebene Ausrüstung). Ohne `area` erscheinen sie unter „Für mich“.
 
-Angezeigt werden nur Kacheln eingeschalteter Module, für die das Mitglied das Recht hat. Bereiche ohne sichtbare Kachel entfallen. Die API liefert dieselbe Liste mit `GET /api/v1/g/{slug}/overview` (Titel in der Sprache der Anfrage, Icons als Namen, die die Apps auf eigene Symbole abbilden), siehe [API](api/endpunkte.md). Texte der Kacheln stehen auf Deutsch im Code und werden über die `.po`-Dateien übersetzt.
+Angezeigt werden nur Kacheln eingeschalteter Module, für die das Mitglied das Recht hat. Bereiche ohne sichtbare Kachel entfallen. Die Titel kommen in der Sprache der Anfrage, die Icons als Namen, die die Apps auf eigene Symbole abbilden, siehe [API](api/endpunkte.md). Texte der Kacheln stehen auf Deutsch im Code und werden über die `.po`-Dateien übersetzt.
 
-**Einstellung je Person (#672).** Jedes Mitglied kann Bereiche und Kacheln umordnen und Kacheln ausblenden. Die Anordnung steht als Listen der stabilen Schlüssel in `Membership.overview_prefs` (JSONB, `NULL` ist der Standard, Format und Prüfung in `src/tutti/overview_prefs.py`), geändert wird sie nur über `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`, einzelne Schritte der Weboberfläche); `overview_sections(db, ctx, include_hidden=False)` wendet sie an, mit `include_hidden=True` (Bearbeitungsmodus, API) bleiben ausgeblendete Kacheln als `OverviewLink.hidden`. Einfügeregel (`merge_order`): Schlüssel der gespeicherten Liste stehen zuerst in ihrer Reihenfolge, unbekannte fallen weg; jeder fehlende Schlüssel (neues Modul, neue Kachel) kommt direkt hinter seinen Vorgänger in der Standardreihenfolge, oder ganz nach vorn, wenn er dort der erste ist. Deshalb ist das Schlüsselversprechen der Kacheln wichtig: Wer einen `key` ändert, verliert die Anordnung. Rechte sind nie Teil der Anordnung, geprüft wird vor dem Ordnen. Die API schreibt mit `PUT` und `DELETE /api/v1/g/{slug}/overview/preferences` (404 ohne Mitgliedschaft, 422 bei fehlerhaften Schlüsseln).
+**Einstellung je Person (#672).** Jedes Mitglied kann über die API Kacheln umordnen und ausblenden. Die Anordnung steht als Listen der stabilen Schlüssel in `Membership.overview_prefs` (JSONB, `NULL` ist der Standard, Format und Prüfung in `src/tutti/overview_prefs.py`), geändert wird sie nur über `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`); `overview_sections(db, ctx, include_hidden=False)` wendet sie an, mit `include_hidden=True` (Bearbeitungsmodus, API) bleiben ausgeblendete Kacheln als `OverviewLink.hidden`. Einfügeregel (`merge_order`): Schlüssel der gespeicherten Liste stehen zuerst in ihrer Reihenfolge, unbekannte fallen weg; jeder fehlende Schlüssel (neues Modul, neue Kachel) kommt direkt hinter seinen Vorgänger in der Standardreihenfolge, oder ganz nach vorn, wenn er dort der erste ist. Deshalb ist das Schlüsselversprechen der Kacheln wichtig: Wer einen `key` ändert, verliert die Anordnung. Rechte sind nie Teil der Anordnung, geprüft wird vor dem Ordnen. Die API schreibt mit `PUT` und `DELETE /api/v1/g/{slug}/overview/preferences` (404 ohne Mitgliedschaft, 422 bei fehlerhaften Schlüsseln).
 
 ## Lasttest
 

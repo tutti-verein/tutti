@@ -714,8 +714,8 @@ def test_every_entry_of_for_me_is_a_tile_in_the_same_order() -> None:
     """Each entry of the menu "Für mich" is a tile on the start page, in the same order (#735)."""
     ctx = context(Role.EDITOR, ("noten", "inventar", "organisation"), ("board",))
 
-    menu = next(s for s in group_nav_sections(ctx, "/", True) if s.key == MINE_AREA_KEY)
-    area = next(s for s in overview_sections(None, ctx, calendar=True) if s.area.key == "mine")
+    menu = next(s for s in group_nav_sections(ctx, "/") if s.key == MINE_AREA_KEY)
+    area = next(s for s in overview_sections(None, ctx) if s.area.key == "mine")
 
     assert [link.label for link in menu.links] == [tile.title for tile in area.tiles]
     assert [link.url for link in menu.links] == [tile.url for tile in area.tiles]
@@ -723,8 +723,8 @@ def test_every_entry_of_for_me_is_a_tile_in_the_same_order() -> None:
     assert all(tile.icon and tile.description for tile in area.tiles)
 
 
-def test_the_calendar_tile_follows_the_instance_switch() -> None:
-    """Without the calendar subscription the sidebar and the start page both leave it out."""
+def test_only_the_api_lists_the_calendar_tile() -> None:
+    """The tile comes when asked for (API, #1364); the sidebar never has the entry."""
     ctx = context(Role.EDITOR, ("noten", "inventar", "organisation"), ("board",))
 
     def titles_of(calendar: bool) -> list[str]:
@@ -735,6 +735,8 @@ def test_the_calendar_tile_follows_the_instance_switch() -> None:
 
     assert "Kalender-Abo" in titles_of(True)
     assert "Kalender-Abo" not in titles_of(False)
+    links = [link.label for section in group_nav_sections(ctx, "/") for link in section.links]
+    assert "Kalender-Abo" not in links
 
 
 def test_the_importer_without_noten_has_its_own_area_where_the_menu_is() -> None:
@@ -755,11 +757,7 @@ def test_the_importer_without_noten_has_its_own_area_where_the_menu_is() -> None
 def test_plain_member_start_page_tiles_are_reachable_from_the_sidebar() -> None:
     """Every tile of a plain member's start page also stands in the sidebar (#735)."""
     member = context(Role.MEMBER, ("noten", "inventar", "organisation"))
-    nav_urls = {
-        link.url
-        for section in group_nav_sections(member, "/", calendar=True)
-        for link in section.links
-    }
+    nav_urls = {link.url for section in group_nav_sections(member, "/") for link in section.links}
     tile_urls = {tile.url for section in overview_sections(None, member) for tile in section.tiles}
 
     # Filters of a listed page (?status=...) and the Noten start page (the area heading) do not

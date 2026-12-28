@@ -36,7 +36,7 @@
     <input type="hidden" name="entry_digest" value="{{ audit_seen.entry_digest or audit.digest }}">
     <label class="form-label" for="audit-text">{{ _("Rückfrage, Beanstandung oder Bemerkung") }}</label>
     <textarea class="form-control" id="audit-text" name="text" rows="3" maxlength="{{ max_audit_text }}" aria-describedby="audit-text-help">{{ audit_text }}</textarea>
-    <div class="form-text" id="audit-text-help">{{ _("Eine Rückfrage sieht der Kassier auf seiner Startseite. Rückfragen und Beanstandungen stehen im Prüfbericht.") }}</div>
+    <div class="form-text" id="audit-text-help">{{ _("Eine Rückfrage sieht der Kassier auf der Startseite der Buchhaltung. Rückfragen und Beanstandungen stehen im Prüfbericht.") }}</div>
     <div class="nw-actions mt-3">
       {% if audit.mark and audit.mark.state.value != "open" %}<button type="submit" class="btn btn-outline-secondary" name="state" value="open">{{ _("Vermerk zurücknehmen") }}</button>{% endif %}
       <button type="submit" class="btn btn-outline-danger" name="state" value="finding">{{ _("Beanstanden") }}</button>

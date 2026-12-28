@@ -243,7 +243,8 @@ def register_bring_tools(server: MCPServer, call: CallApi, require: Require) -> 
     ) -> dict[str, Any]:
         """Change a pledge: who brings it, sort, quantity, hint or "unsicher" (needs
         organisation.helfer); only the fields sent change. A new name replaces the person of
-        the card index. category_id is the category the pledge is in."""
+        the card index, the pledge of a deleted person keeps no name until one is sent.
+        category_id is the category the pledge is in."""
         category, pledge = await _pledge_after_require(ctx, group, category_id, pledge_id)
         return await patch_entry(
             call,

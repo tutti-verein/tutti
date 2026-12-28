@@ -21,24 +21,6 @@ def tile_links(page: str) -> list[str]:
     return re.findall(r'<a class="nw-tile" href="([^"]+)"', page)
 
 
-def overview_links(page: str) -> list[str]:
-    """Reads the addresses of the tiles on the overview of a group.
-
-    :param page: Rendered HTML.
-    :return: Targets of all tiles in order.
-    """
-    return re.findall(r'<a class="nw-overview-tile" href="([^"]+)"', page)
-
-
-def overview_areas(page: str) -> list[str]:
-    """Reads the headings of the areas on the overview of a group.
-
-    :param page: Rendered HTML.
-    :return: Titles in order.
-    """
-    return re.findall(r'class="nw-overview-area-title"><i[^>]*></i><span>([^<]+)</span>', page)
-
-
 def test_start_page_shows_a_tile_per_group(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
@@ -78,70 +60,22 @@ def test_only_the_app_admin_gets_the_button_for_a_new_group(
     assert 'href="/admin/groups/new"' in client.get("/").text
 
 
-def test_group_overview_shows_tiles_by_role(
+def test_group_page_shows_the_role_and_speaks_english(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """The tiles come from the module registry and carry the role of the user."""
+    """The start page of a group names the own role and follows the language of the request."""
     group = make_group(db_session, "beispiel", "Beispiel")
     user = make_user(db_session, "Max")
     add_member(db_session, group, user, Role.MEMBER)
     log_in(client, user, settings)
 
-    page = client.get("/g/beispiel").text
+    german = client.get("/g/beispiel").text
+    english = client.get("/g/beispiel", headers={"Accept-Language": "en"}).text
 
-    assert re.search(r'Deine Rolle:</span><span class="nw-badge">Mitglied</span>', page)
-    assert overview_areas(page) == ["Für mich", "Noten"]
-    assert overview_links(page) == [
-        "/g/beispiel/folder",
-        "/g/beispiel/music",
-        "/g/beispiel/scores",
-        "/g/beispiel/setlists",
-        "/g/beispiel/repertoire",
-        "/g/beispiel/scores?status=incomplete",
-    ]
-
-
-def test_group_overview_groups_the_tiles_of_the_board_by_area(
-    client: TestClient, settings: Settings, db_session: Session
-) -> None:
-    """The board sees the areas of all modules that are on, each with its tiles."""
-    group = make_group(db_session, "beispiel", "Beispiel")
-    group.enabled_modules = ["noten", "inventar", "organisation"]
-    user = make_user(db_session, "Vera")
-    add_member(db_session, group, user, Role.EDITOR)
-    db_session.commit()
-    log_in(client, user, settings)
-
-    page = client.get("/g/beispiel").text
-
-    assert overview_areas(page) == [
-        "Für mich",
-        "Noten",
-        "Inventar",
-        "Organisation",
-        "Ausleihe",
-    ]
-    assert "/g/beispiel/inventory" in overview_links(page)
-    assert 'aria-hidden="true"' in page
-
-    group.enabled_modules = ["noten"]
-    db_session.commit()
-    assert overview_areas(client.get("/g/beispiel").text)[:2] == ["Für mich", "Noten"]
-
-
-def test_group_overview_in_english_translates_areas_and_descriptions(
-    client: TestClient, settings: Settings, db_session: Session
-) -> None:
-    """Area titles and tile descriptions follow the language of the request."""
-    group = make_group(db_session, "beispiel", "Beispiel")
-    user = make_user(db_session, "Max")
-    add_member(db_session, group, user, Role.MEMBER)
-    log_in(client, user, settings)
-
-    page = client.get("/g/beispiel", headers={"Accept-Language": "en"}).text
-
-    assert overview_areas(page) == ["For me", "Sheet music"]
-    assert "Programmes for concerts and rehearsals." in page
+    assert re.search(r'Deine Rolle:</span><span class="nw-badge">Mitglied</span>', german)
+    assert "Für dich ist gerade nichts offen." in german
+    assert "Nothing is open for you right now." in english
+    assert 'title="For me"' in english
 
 
 def test_error_page_uses_the_notice_layout_and_links_home(

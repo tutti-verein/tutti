@@ -331,6 +331,29 @@ def test_my_tasks_list_the_own_organisation_task(
     assert tasks["tasks"][0]["title"] == "Bühne bauen"
 
 
+def test_my_start_page_is_read_arranged_and_reset(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The blocks of "Für mich" are read, the layout set (dry run first) and reset (#1365)."""
+    member(db_session, make_group(db_session, "beispielstadt"))
+    layout = {**GROUP, "blocks": ["folder"], "hidden": ["folder", "shifts"]}
+    hidden_too = {**GROUP, "include_hidden": True}
+    with mcp_client(app, settings, db_session, idp) as client:
+        dry = run(client, idp, "set_start_page_preferences", layout)
+        before = run(client, idp, "get_my_start_page", GROUP)
+        real = run(client, idp, "set_start_page_preferences", {**layout, "dry_run": False})
+        after = run(client, idp, "get_my_start_page", GROUP)
+        everything = run(client, idp, "get_my_start_page", hidden_too)
+        reset_dry = run(client, idp, "reset_start_page_preferences", GROUP)
+        reset = run(client, idp, "reset_start_page_preferences", {**GROUP, "dry_run": False})
+    assert dry["written"] is False and dry["keys_unknown_now_but_kept"] == ["shifts"]
+    assert [block["key"] for block in before["blocks"]] == ["folder"]
+    assert real["written"] is True and real["blocks"][0]["hidden"] is True
+    assert after["count"] == 0 and everything["count"] == 1
+    assert reset_dry["written"] is False and reset["written"] is True
+    assert reset["blocks"][0]["hidden"] is False
+
+
 def test_dry_runs_report_the_errors_of_the_real_call(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:

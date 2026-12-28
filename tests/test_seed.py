@@ -433,6 +433,22 @@ def test_one_demo_member_has_a_personal_overview_layout(
     assert prefs["Lena Beispiel"]["hidden"] == ["incomplete-scores"]
 
 
+def test_one_demo_member_has_a_personal_start_page(db_session: Session, settings: Settings) -> None:
+    """Tom Muster has the shifts first and hides the folder (#1365), nobody else customized."""
+    group = group_named(db_session, "beispielstadt")
+    prefs = {
+        membership.user.display_name: membership.home_prefs
+        for membership in db_session.scalars(
+            select(Membership).where(Membership.group_id == group.id)
+        )
+        if membership.home_prefs is not None
+    }
+
+    assert list(prefs) == ["Tom Muster"]
+    assert prefs["Tom Muster"]["order"][:2] == ["shifts", "tasks"]
+    assert prefs["Tom Muster"]["hidden"] == ["folder"]
+
+
 def test_seed_records_overdue_returned_and_issued_loans(
     db_session: Session, settings: Settings
 ) -> None:

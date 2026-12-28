@@ -2,7 +2,7 @@
 """Saving and resetting the order of the modules of a group (#738).
 
 The stored order (``Group.module_order``) is read by ``tutti.modules.ordered_modules``, which
-drives sidebar, start page, administration menus and statistics cards. This file only writes it,
+drives sidebar, tiles, administration menus and statistics cards. This file only writes it,
 after checking the keys; who may call it (``gruppe.verwalten``) is decided by the route.
 """
 

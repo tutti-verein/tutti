@@ -59,7 +59,7 @@ from tutti.modules.buchhaltung.history import (
     ENTRY_HISTORY_KIND,
     EXPENSE_HISTORY_KIND,
 )
-from tutti.modules.buchhaltung.own_tile import OWN_EXPENSES_PATH, personal_tiles
+from tutti.modules.buchhaltung.own_tile import HOME_BLOCKS, OWN_EXPENSES_PATH, personal_tiles
 from tutti.modules.buchhaltung.recurring import run_due
 from tutti.modules.buchhaltung.sources import TARGET
 from tutti.modules.buchhaltung.start import books_set_up, prepare_books
@@ -535,6 +535,7 @@ MODULE = ModuleSpec(
     overview_figures=overview_figures,
     # Where the member's own claims stand, never a figure of the club (#705)
     personal_tiles=personal_tiles,
+    home_blocks=HOME_BLOCKS,
     # Purchases and repairs of other modules become proposals for entries (#697)
     accounting_target=TARGET,
     # What members paid themselves becomes a proposal like a purchase (#699)

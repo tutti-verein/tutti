@@ -164,7 +164,7 @@ More: [Profile pictures from Gravatar](profilbilder.md#profile-pictures-from-gra
 
 **When:** when members want to see their tasks, shifts, event days and committee meetings in their phone's calendar.
 
-**Without:** The menu entry and the page *For me → Calendar subscription* disappear, the feed `/calendar/<token>.ics` and the API `/api/v1/me/calendar` answer `404`. Saved links stay and work again once the feature is switched on.
+**Without:** The section in the profile and the page *My profile → Calendar subscription* disappear, the feed `/calendar/<token>.ics` and the API `/api/v1/me/calendar` answer `404`. Saved links stay and work again once the feature is switched on.
 
 **Note:** The token appears in the reverse proxy's access log, see [Calendar subscription](betrieb.md#calendar-subscription).
 

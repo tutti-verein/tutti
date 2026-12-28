@@ -10,11 +10,13 @@ go through the services, as the routes make them. Groups, names and dates are in
 """
 
 # ruff: noqa: F811
+import copy
 import json
 import uuid
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -57,7 +59,8 @@ from tutti.modules.ausschuss.common import Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision, update_decision
 from tutti.modules.ausschuss.documents import add_link, delete_document
 from tutti.modules.ausschuss.items import ItemValues, delete_item, update_item
-from tutti.modules.ausschuss.meetings import close_meeting
+from tutti.modules.ausschuss.meetings import add_section, close_meeting
+from tutti.modules.ausschuss.snapshot import BLOCK_APPOINTMENTS, snapshot_checksum
 from tutti.modules.ausschuss.sync import purge_deleted
 from tutti.modules.ausschuss.tasks import (
     AssigneeValues,
@@ -723,6 +726,68 @@ def test_me_names_the_module_and_the_rights_of_the_committee(
     assert client.get("/api/v1/me", headers=reader).json()["groups"][0]["permissions"] == [
         "ausschuss.lesen"
     ]
+
+
+@pytest.mark.parametrize("signed_later", [False, True], ids=["final", "signing"])
+def test_minutes_show_the_times_of_appointments_without_seconds(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    maintainer: dict[str, str],
+    signed_later: bool,
+) -> None:
+    """Open, closed and replaced minutes and the sync write ``17:00``; the snapshot stays (#1348).
+
+    The snapshot keeps the seconds because its checksum covers them.
+    """
+    meeting = a_world(db_session, group)["meeting"]
+    add_section(db_session, group, meeting, name="Termine", blocks=(BLOCK_APPOINTMENTS,))
+    create_appointment(
+        db_session,
+        group,
+        AppointmentValues(
+            title="Platzkonzert",
+            starts_on=date(2030, 7, 20),
+            starts_at=time(17),
+            ends_at=time(18, 30),
+            meeting_at=time(16, 15),
+        ),
+    )
+    db_session.commit()
+    base = f"/api/v1/g/beispiel/committee/meetings/{meeting.id}"
+
+    def times(minutes: dict) -> dict[str, tuple]:
+        keys = ("start_time", "end_time", "meeting_time")
+        return {each["title"]: tuple(each[key] for key in keys) for each in minutes["appointments"]}
+
+    def read(path: str) -> dict:
+        response = client.get(f"{base}{path}", headers=maintainer)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    expected = {"Sommerfest": (None, None, None), "Platzkonzert": ("17:00", "18:30", "16:15")}
+    assert times(read("/minutes")) == expected
+
+    meeting.status = MeetingStatus.REVIEW
+    db_session.flush()
+    user = db_session.scalars(select(User)).first()
+    close_meeting(db_session, meeting, user, require_signatures=signed_later)
+    db_session.commit()
+    stored = copy.deepcopy(meeting.snapshot)
+    assert "17:00:00" in [each["starts_at"] for each in stored["appointments"]]
+
+    assert times(read("/minutes")) == expected
+    assert [times(each) for each in pull(client, maintainer)["minutes"]] == [expected]
+    db_session.refresh(meeting)
+    assert meeting.snapshot == stored
+    assert read("/minutes")["meeting"]["snapshot_sha256"] == snapshot_checksum(stored)
+
+    reopened = client.post(
+        f"{base}/status", headers=maintainer, json={"status": "review", "reason": "Tippfehler"}
+    )
+    assert reopened.status_code == 200, reopened.text
+    versions = read("/versions")
+    assert times(read(f"/versions/{versions[0]['id']}/minutes")) == expected
 
 
 def test_closed_minutes_of_the_sync_leave_out_birthdays_but_keep_the_links(

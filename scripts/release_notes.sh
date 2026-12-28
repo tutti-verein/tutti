@@ -19,7 +19,9 @@
 #   Kind/Documentation Documentation
 #   Kind/Testing      Tests
 #   none              Other            (a "::warning::" line on stderr names these changes)
-# Empty sections are left out. Commits without a PR number go to "Other" without a warning.
+# A subject without the number (somebody edited it when merging by hand) is looked up by its commit,
+# the server knows the pull request (#1335).
+# Empty sections are left out. Commits without a pull request go to "Other" without a warning.
 # Issues are only fetched when the PR has no category label, or when it is a breaking change
 # without a description paragraph (forgejo list).
 #
@@ -32,8 +34,9 @@
 # module pull request itself does. A new module or a bigger change is visible at the top. This covers
 # the squash commits of the changes file and the merge commits of RELEASE_NOTES_MERGES (below):
 # a module is merged with a merge commit, which "git log --no-merges" does not list. The merge
-# commit subject is "Merge pull request '<title>' (#<nr>) from <head> into <base>"; merges
-# without a PR number and merges from "develop" or "main" (release merges) are ignored. A
+# commit subject is "Merge pull request '<title>' (#<nr>) from <head> into <base>", other subjects
+# are looked up by their commit; merges without a pull request and merges from "develop" or "main"
+# (release merges) are ignored. A
 # highlight is no change of its own: the PRs of a module still appear in their categories, and
 # the highlight is not in the categories file (build_info.json lists commits only; the
 # --categorize-body and --changes-body forms skip both "Neu" and "New" sections). The github
@@ -82,8 +85,9 @@
 # commits of the range ("git log --merges --pretty=format:'%h%x1f%s'"); only their pull requests
 # are looked at, for the highlights above.
 #
-# RELEASE_NOTES_CACHE names a directory with pr-<nr>.json and issue-<nr>.json (the API
-# answers); when set, nothing is fetched and every lookup is logged to fetched.log in it.
+# RELEASE_NOTES_CACHE names a directory with pr-<nr>.json, issue-<nr>.json and commit-<hash>.json
+# (the API answers, the last one with the pull request of a commit); when set, nothing is fetched
+# and every lookup of a pull request or an issue is logged to fetched.log in it.
 # The tests use it. If the first 3 lookups all fail (API unreachable) or no pull request can be
 # fetched at all, both outputs are the flat lists with a warning, the release never fails.
 # Needs jq and curl. Exits 2 on a wrong call.
@@ -220,6 +224,36 @@ fetch() {
   fi
   : > "${out}"
   return 1
+}
+
+# Prints the number of the pull request a commit came with, for a subject that does not name it.
+# The API wants the full hash, so this needs the checkout of the release build. After
+# ${give_up_after} attempts without any answer it stops asking, each would wait for its timeout.
+#
+# @param $1 short commit hash
+# @return the number, or nothing if the server knows none or cannot be asked; always 0
+pr_of_commit() {
+  [ -n "$1" ] || return 0
+  if [ -n "${RELEASE_NOTES_CACHE:-}" ]; then
+    [ ! -r "${RELEASE_NOTES_CACHE}/commit-$1.json" ] || jq -r '.number // empty' "${RELEASE_NOTES_CACHE}/commit-$1.json"
+    return 0
+  fi
+  # One line per attempt without an answer; a file, as the caller runs this in a subshell
+  unanswered="${work}/commits-unanswered"
+  if [ -r "${unanswered}" ] && [ "$(wc -l < "${unanswered}")" -ge "${give_up_after}" ]; then
+    return 0
+  fi
+  full=$(git rev-parse --verify --quiet "$1^{commit}" 2> /dev/null) || return 0
+  status=0
+  { [ -z "${token}" ] || printf 'header = "Authorization: token %s"\n' "${token}"; } \
+    | curl --fail --silent --connect-timeout 5 --max-time 10 --config - \
+      "${server}/api/v1/repos/${repo}/commits/${full}/pull" > "${work}/commit.json" 2> /dev/null || status=$?
+  case "${status}" in
+    0) jq -r '.number // empty' "${work}/commit.json" 2> /dev/null || true ;;
+    # An HTTP error, usually the 404 of a commit without a pull request
+    22) ;;
+    *) echo "$1" >> "${unanswered}" ;;
+  esac
 }
 
 # Prints the label names of the stored objects, one per line.
@@ -419,6 +453,9 @@ failed=""
 while IFS="${sep}" read -r hash subject || [ -n "${hash}${subject}" ]; do
   [ -n "${subject}" ] || continue
   pr=$(printf '%s' "${subject}" | sed -n 's/.* (#\([0-9][0-9]*\))$/\1/p')
+  if [ -z "${pr}" ] && [ "${give_up}" -eq 0 ]; then
+    pr=$(pr_of_commit "${hash}")
+  fi
   line_g="* $(printf '%s' "${subject}" | sed -E 's/ \(#[0-9]+\)$//')"
   if [ -n "${hash}" ]; then
     line_f="* ${subject} (${hash})"
@@ -490,13 +527,18 @@ done < "${changes_file}"
 # Merge commits (modules): only their descriptions matter, for the highlights. A failed lookup
 # is skipped without a warning, the pull request is not a change of the list anyway.
 if [ -n "${RELEASE_NOTES_MERGES:-}" ] && [ -r "${RELEASE_NOTES_MERGES}" ] && [ "${give_up}" -eq 0 ]; then
-  while IFS="${sep}" read -r _ subject || [ -n "${subject}" ]; do
+  while IFS="${sep}" read -r hash subject || [ -n "${subject}" ]; do
     merged=$(printf '%s' "${subject}" | sed -n "s/^Merge pull request '.*' (#\([0-9][0-9]*\)) from \([^ ]*\) into .*/\1 \2/p")
-    [ -n "${merged}" ] || continue
-    pr=${merged% *}
-    head_branch=${merged#* }
-    case "${head_branch}" in develop | main) continue ;; esac
+    if [ -n "${merged}" ]; then
+      pr=${merged% *}
+      head_branch=${merged#* }
+      case "${head_branch}" in develop | main) continue ;; esac
+    else
+      pr=$(pr_of_commit "${hash}")
+      [ -n "${pr}" ] || continue
+    fi
     if fetch pr "${pr}"; then
+      case "$(jq -r '.head.ref // ""' "${work}/pr-${pr}.json")" in develop | main) continue ;; esac
       add_highlight "$(jq -r '.title // ""' "${work}/pr-${pr}.json")" "${work}/pr-${pr}.json" "${pr}"
     fi
   done < "${RELEASE_NOTES_MERGES}"

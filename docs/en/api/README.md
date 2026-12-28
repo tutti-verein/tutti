@@ -100,7 +100,7 @@ A group's functionality consists of modules that the music librarian switches on
 - **Texts:** Leading and trailing spaces are removed from texts. Messages from the server are meant for humans and arrive in the language of the request (see [Language](#language)); the app displays them but does not interpret them. The status code is what counts.
 - **Sorting:** Lists state their order at the endpoint. Where texts are sorted, German collation applies (umlauts like their base letters).
 - **Pages:** Lists that grow over the years come in pages, always in the same form: `items` (the entries), `total` (number of all matches), `page` and `per_page`. The request names `page` (from 1, default 1) and `per_page` (1 to 200, default 50), other values are `422`. A page beyond the last has empty `items`, so the app reads until `page × per_page` is at least `total`. The endpoint then says "Pages". Lists bounded by one object or by the setup of the club (parts of a set, rubrics, roles) arrive in full as a plain list. `GET /g/{slug}/accounting/audits` has no pages either: it only holds one entry per financial year and audit. The offline syncs go on with `since` and `cursor` instead.
-- **Caching:** PDFs arrive with `Cache-Control: private, no-cache`, profile pictures and the personal lists without offline sync (`GET …/mine/tasks`, `…/organisation/mine`, `…/committee/mine/tasks`, `…/committee/mine/signatures`, `…/inventory/mine`) with `ETag` (a conditional request with `If-None-Match` yields `304`).
+- **Caching:** PDFs arrive with `Cache-Control: private, no-cache`, profile pictures and the personal lists without offline sync (`GET …/mine/tasks`, `…/mine/blocks`, `…/organisation/mine`, `…/committee/mine/tasks`, `…/committee/mine/signatures`, `…/inventory/mine`) with `ETag` (a conditional request with `If-None-Match` yields `304`).
 - **Sizes:** An upload may be at most `MAX_UPLOAD_MB` (default 100) in size; only for the account import an app admin may send up to 4 GB. Larger requests are aborted by the server on receipt with `413`.
 - **Rate limiting:** The server limits the API per user, default 1200 requests per minute. Above that it responds with `429`; `Retry-After` gives the seconds until the next attempt (see [Errors](#errors)). Operators switch the limits off with `RATE_LIMITS_ENABLED` or change them with `RATE_LIMITS`, see [Configuration](../konfiguration.md).
 
@@ -187,7 +187,7 @@ Some codes bring further keys in `detail`; they are listed below and at the endp
 | `request_already_done` | 409 | The same request was carried out already, its answer cannot be repeated |
 | `idempotency_key_reused` | 422 | The key belongs to another request |
 | `idempotency_key_invalid` | 422 | The key has a form that is not allowed |
-| `cursor_expired` | 410 | The cursor of a sync is too old or unknown, or rights or instruments changed. Sync in full |
+| `cursor_expired` | 410 | The cursor of a sync is too old or unknown, rights or instruments changed, or a server update added a field. Sync in full |
 
 Without a code of its own, an error carries the one of the status: `unauthorized` (401), `forbidden` (403), `not_found` (404), `method_not_allowed` (405), `conflict` (409), `gone` (410), `too_large` (413), `range_not_satisfiable` (416), `invalid` (422), `too_many_requests` (429), `server_error` (500), `upstream_failed` (502), `unavailable` (503), otherwise `error`.
 
@@ -197,7 +197,7 @@ Without a code of its own, an error carries the one of the status: `unauthorized
 | `403` | The role in the group is insufficient (for example Member on a music librarian route), or one may not delete someone else's object |
 | `404` | Does not exist **or** may not be seen (other group, other object, switched-off module, switched-off API) |
 | `409` | The state does not allow this, `code` says why (table above) |
-| `410` | Only the syncs: The cursor is no longer valid (`cursor_expired`): it is too old, unknown or of another member, or the own rights or instruments changed. The app then syncs in full |
+| `410` | Only the syncs: The cursor is no longer valid (`cursor_expired`): it is too old, unknown or of another member, the own rights or instruments changed, or a server update added a field that is needed for all entries. The app then syncs in full |
 | `413` | The request is larger than `MAX_UPLOAD_MB` (account import by an app admin: 4 GB) |
 | `422` | The input is invalid: wrong type, missing field, a value against a rule, an unreadable file, or a character that cannot be stored (NUL) |
 | `429` | Too many requests in a short time (default 1200 per minute and user, uploads 300 per hour, short links `/links/…` 120 per minute, labels, loan slips with return receipts, and inventory export 30 per minute each, reports of damage or loss 10 per day, committee PDFs 30 per minute, sending to the committee 10 per hour). `Retry-After` gives the seconds until the next attempt. The app waits that long and then retries; other downloads are never limited |
@@ -231,6 +231,12 @@ Anything that breaks existing clients (removing or renaming a field, changing a 
 - signing in changes, or an error contains less than before
 
 The test does not detect what is not in the schema: a changed meaning, another `code` of an error, headers such as `Retry-After` and `ETag`. The rule applies to them all the same.
+
+**Preliminary routes.** New routes can be published before they are frozen. Until then they may change even within `v1`; [endpunkte.md](endpunkte.md) marks them as "Preliminary". At the moment these are the routes of the start page "For me" (#1370):
+
+- `GET /api/v1/g/{slug}/mine/blocks`
+- `PUT /api/v1/g/{slug}/mine/blocks/preferences`
+- `DELETE /api/v1/g/{slug}/mine/blocks/preferences`
 
 ## Maintaining this documentation
 

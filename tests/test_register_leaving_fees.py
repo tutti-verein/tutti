@@ -20,6 +20,7 @@ from tests.fee_run_helpers import Club, make_club
 from tests.helpers import HTMX
 from tests.test_register_people_api import PEOPLE, Env, env  # noqa: F401
 from tests.test_register_people_pages import group, login, person, post, value  # noqa: F401
+from tutti.bank_days import next_bank_day
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import standard_role
@@ -146,7 +147,7 @@ def test_a_death_and_a_switch_end_the_fees_and_charges_stay(
         kind,
         due_from=date(year, 1, 1),
         due_to=date(year, 12, 31),
-        collect_on=today() + 20 * DAY,
+        collect_on=next_bank_day(today() + 20 * DAY),
     )
     club.close(run)
     charge = db_session.scalars(select(RegisterFeeCharge)).one()
@@ -410,7 +411,9 @@ def test_a_run_names_what_fell_due_between_the_leaving_and_its_entry(
     club.assign(petra, kind)
     club.assign(petra, club.kind("Kurs", due_month=due.month, due_day=due.day), exempt=True)
     club.assign(lea, kind, payer_person_id=petra.id, amount=Decimal("9.00"))
-    run = club.draft(kind, due_from=due - DAY, due_to=due + DAY, collect_on=today() + 20 * DAY)
+    run = club.draft(
+        kind, due_from=due - DAY, due_to=due + DAY, collect_on=next_bank_day(today() + 20 * DAY)
+    )
     before = club.preview(run)
     assert [each.amount for each in before.positions] == [Decimal("39.00")]
 

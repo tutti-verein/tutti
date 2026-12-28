@@ -86,6 +86,9 @@ MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/mine/tasks",
     # Own layout of the overview (#672): the layout hangs on the membership
     "/api/v1/g/{slug}/overview/preferences",
+    # The start page "Für mich" and its own layout (#1365): own things of the member only
+    "/api/v1/g/{slug}/mine/blocks",
+    "/api/v1/g/{slug}/mine/blocks/preferences",
     # Own answer to a committee meeting (#594): the entry hangs on the membership
     "/api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me",
     # "Meine Daten" (#715): the record linked to the own login; an app admin has none to show

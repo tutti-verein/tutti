@@ -5,13 +5,15 @@
 are allowed, everything else needs ``/api/v2`` ("Versionierung" in ``docs/api/README.md``). The
 schema of the last release lies in ``RELEASED_FILE`` without its descriptions;
 ``tests/test_api_contract.py`` compares the current schema with it. ``make api-freeze`` takes the
-current schema over before a release and refuses to do so while something breaks.
+current schema over before a release and refuses to do so while something breaks. Routes in
+``PRELIMINARY`` stay out of it: they are published, but may still change.
 
 The same model is judged by its direction. What an app sends may only become more tolerant, what
 it receives may only stay as narrow as it was.
 """
 
 import json
+from collections.abc import Collection
 
 from tutti.api.schema import SCHEMA_FILE
 
@@ -47,6 +49,23 @@ KEYWORDS = {
     "type",
 }
 
+# Success codes a release answered although its schema did not name them, by route. Naming them
+# later breaks no app: the server behaves as before, only the description caught up. An entry can
+# go once ``make api-freeze`` has taken the code over.
+ANSWERED_BEFORE = {
+    # 200 for an instrument the member has already, answered by the release 2026.12.14 (#1338)
+    "POST /api/v1/g/{slug}/profile/instruments": {"200"},
+}
+
+# Paths that are published but not frozen yet, because no app has proven them. ``docs/api`` marks
+# each of their routes as preliminary. A path can only be added before its first freeze: once it is
+# in ``RELEASED_FILE``, taking it out counts as a removed route.
+PRELIMINARY = {
+    # The start page "Für mich", frozen when the iOS app has it (#1370)
+    "/api/v1/g/{slug}/mine/blocks",
+    "/api/v1/g/{slug}/mine/blocks/preferences",
+}
+
 
 def contract_of(schema: dict) -> dict:
     """Reduces a schema to what an app depends on.
@@ -68,6 +87,50 @@ def contract_of(schema: dict) -> dict:
 
     contract = {key: strip(schema[key], names=key in NAMED) for key in ("components", "paths")}
     return {**contract, "security": schema.get("security", [])}
+
+
+def frozen_part(contract: dict, preliminary: Collection[str] = PRELIMINARY) -> dict:
+    """Leaves out what may still change: the preliminary paths and the models only they use.
+
+    :param contract: Result of ``contract_of``.
+    :param preliminary: The paths to leave out.
+    :return: The contract apps can rely on.
+    """
+    paths = contract["paths"]
+    models = contract["components"].get("schemas", {})
+    kept = {path: methods for path, methods in paths.items() if path not in preliminary}
+    left_out = {path: methods for path, methods in paths.items() if path in preliminary}
+    dropped = _models_of(left_out, models) - _models_of(kept, models)
+    schemas = {name: model for name, model in models.items() if name not in dropped}
+    return {
+        **contract,
+        "components": {**contract["components"], "schemas": schemas},
+        "paths": kept,
+    }
+
+
+def _models_of(node: object, models: dict) -> set[str]:
+    """Collects the models a part of the contract uses, also through other models.
+
+    :param node: Part of a contract.
+    :param models: All models by name.
+    :return: Names of the models.
+    """
+    found: set[str] = set()
+    waiting = [node]
+    while waiting:
+        part = waiting.pop()
+        if isinstance(part, list):
+            waiting.extend(part)
+        elif isinstance(part, dict):
+            waiting.extend(part.values())
+            reference = part.get("$ref")
+            if isinstance(reference, str):
+                name = reference.rsplit("/", 1)[-1]
+                if name not in found:
+                    found.add(name)
+                    waiting.append(models.get(name))
+    return found
 
 
 def render_contract(contract: dict) -> str:
@@ -203,7 +266,8 @@ class _Comparison:
         New error codes are allowed, an app treats them like their class. Their body has to hold
         what ``default`` promised, and an error with a model of its own must not fall back to less.
         A new success code or redirect breaks: an app waits for the one it knows. ``206`` and
-        ``304`` only come when it asks for them.
+        ``304`` only come when it asks for them, and ``ANSWERED_BEFORE`` names the codes the
+        release answered without saying so.
 
         :param route: Method and path, for the message.
         :param old: Answers of the release by status.
@@ -220,7 +284,8 @@ class _Comparison:
             if status in old or status in ("206", "304", "default"):
                 continue
             if status[0] in "23":
-                self.found.append(f"{route}: new answer {status}")
+                if status not in ANSWERED_BEFORE.get(route, ()):
+                    self.found.append(f"{route}: new answer {status}")
             elif "default" in old and answer.get("content"):
                 where = f"{route}: answer {status}"
                 self._content(where, old["default"], answer, RECEIVED, renamed=True)

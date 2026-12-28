@@ -164,7 +164,7 @@ Mehr: [Profilbilder von Gravatar](profilbilder.md#profilbilder-von-gravatar).
 
 **Wann:** Mitglieder wollen ihre Aufgaben, Schichten, Veranstaltungstage und Ausschusssitzungen im Kalender ihres Telefons sehen.
 
-**Ohne:** Menüeintrag und Seite *Für mich → Kalender-Abo* verschwinden, der Feed `/calendar/<token>.ics` und die API `/api/v1/me/calendar` antworten `404`. Gespeicherte Links bleiben und gehen wieder, wenn die Funktion eingeschaltet wird.
+**Ohne:** Der Abschnitt im Profil und die Seite *Mein Profil → Kalender-Abo* verschwinden, der Feed `/calendar/<token>.ics` und die API `/api/v1/me/calendar` antworten `404`. Gespeicherte Links bleiben und gehen wieder, wenn die Funktion eingeschaltet wird.
 
 **Hinweis:** Das Token steht im Zugriffslog des Reverse-Proxys, siehe [Kalender-Abo](betrieb.md#kalender-abo).
 

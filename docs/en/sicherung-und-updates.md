@@ -173,7 +173,19 @@ With the continuous backup, the database can be restored to a point in time, for
 
 ### Tutti
 
-Releases are named `YYYY.MM.N` (see [Image and releases](betrieb.md#image-and-releases)), and the image tags are `:YYYY.MM.N` and `:latest`. For operation, the fixed release tag is recommended, raised deliberately. `latest` brings every release unchecked with the next pull.
+Releases are named `YYYY.MM.N` (see [Image and releases](betrieb.md#image-and-releases)), and the image tags are `:YYYY.MM.N`, `:v1` and `:latest`:
+
+| Tag | What a pull brings | For whom |
+|---|---|---|
+| `YYYY.MM.N` | always this one release | if you start every update yourself, recommended for operation |
+| `v1` | every new release until one with a breaking change arrives | if you update automatically |
+| `latest` | every new release, breaking changes included | for trying things out |
+
+`v1` is the release line. A breaking change is one that needs somebody to do something before or after the update: a setting that was removed or renamed, a function that behaves differently, or an API that no longer fits existing programs. A release with a breaking change starts a new line (`v2`), and `v1` stays at the last release before it. The number of the line says nothing about the size of a release.
+
+- **Only the newest line gets updates**, security updates included. If you are on `v1`, switch soon after `v2` is out. The releases on GitHub show when that is the case: each one names the line it belongs to.
+- **Switching the line is a deliberate update:** read the notes of the release, back up, then change the tag. As with every update, the only way back to the old line is the backup.
+- **`v1` changes the database too.** The migrations run on start, so every automatic update needs a backup before it.
 
 1. Read the changes ("What's new" in the sidebar or the GitHub release), above all notes on variables and migrations. Tutti is a beta: updates carry the data over, but settings may still change.
 2. Back up right beforehand.

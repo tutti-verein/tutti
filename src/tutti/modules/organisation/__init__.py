@@ -46,7 +46,7 @@ from tutti.modules.organisation.history import (
 )
 from tutti.modules.organisation.mine import MINE_PATH, personal_tiles
 from tutti.modules.organisation.module_links import RESERVATION_SOURCE
-from tutti.modules.organisation.personal import PERSONAL_TASKS, TASK_TARGET
+from tutti.modules.organisation.personal import HOME_BLOCKS, PERSONAL_TASKS, TASK_TARGET
 from tutti.modules.organisation.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -209,6 +209,7 @@ MODULE = ModuleSpec(
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
     personal_tasks=PERSONAL_TASKS,
+    home_blocks=HOME_BLOCKS,
     task_target=TASK_TARGET,
     # The committee links items and decisions to projects and reads their state (#772)
     project_links=PROJECT_LINKS,

@@ -3,7 +3,8 @@
 
 ``PERSONAL_TASKS`` puts the open tasks of the member (``mine.my_open_tasks``) into "Alle meine
 Aufgaben"; the member works on them on "Meine Aufgaben" of this module, so every entry links
-there. ``TASK_TARGET`` lets another module hand a task to a project: the committee turns a task
+there. ``HOME_BLOCKS`` shows the member's next shifts on the start page (#1365).
+``TASK_TARGET`` lets another module hand a task to a project: the committee turns a task
 of its minutes into a task of an open project here and keeps only a reference. Both are announced
 in the ``ModuleSpec`` so no module imports another. Handing a task over needs
 ``organisation.schreiben``; the project must be of the group and not finished or cancelled.
@@ -19,10 +20,11 @@ from tutti.access import GroupContext
 from tutti.date_limits import any_day
 from tutti.display_text import shown
 from tutti.error_codes import coded, passed_on
-from tutti.i18n import _
+from tutti.home_blocks.kinds import LIMIT, BlockContent, HomeBlock, HomeEntry
+from tutti.i18n import _, _l
 from tutti.models import PlanningProject, PlanningTask
 from tutti.modules.organisation.access import OWN, READ, WRITE
-from tutti.modules.organisation.mine import MINE_PATH, my_open_tasks
+from tutti.modules.organisation.mine import MINE_PATH, SHIFTS_ANCHOR, my_open_tasks
 from tutti.modules.organisation.service import (
     OPEN_STATUSES,
     TASK_STATUS_LABELS,
@@ -33,6 +35,7 @@ from tutti.modules.organisation.service import (
     project_in_group,
     projects,
 )
+from tutti.modules.organisation.shifts import my_duties
 from tutti.personal_tasks.kinds import (
     PersonalTask,
     PersonalTaskSource,
@@ -71,6 +74,48 @@ def _own_tasks(db: Session, ctx: GroupContext) -> list[PersonalTask]:
 
 
 PERSONAL_TASKS = PersonalTaskSource(permission=OWN, tasks=_own_tasks)
+
+
+def _shift_entries(db: Session, ctx: GroupContext) -> BlockContent:
+    """Lists the next shifts and duties of the member for the start page (#1365).
+
+    :param db: Database session.
+    :param ctx: Group context of a member.
+    :return: The next ones by day and time, and the number of all.
+    """
+    duties = my_duties(db, ctx)
+    entries = []
+    for item in duties[:LIMIT]:
+        duty = item.duty
+        notes = [duty.time_text, item.project.name]
+        if duty.assignment is not None and duty.assignment.tentative:
+            notes.append(_("vorläufig"))
+        if item.overlaps:
+            notes.append(_("Überschneidung"))
+        entries.append(
+            HomeEntry(
+                label=duty.title,
+                path=f"{MINE_PATH}#{SHIFTS_ANCHOR}",
+                module="organisation",
+                id=(duty.assignment or duty.role).id,  # type: ignore[union-attr]
+                detail=" · ".join(note for note in notes if note),
+                on=duty.day.day,
+            )
+        )
+    return entries, len(duties)
+
+
+HOME_BLOCKS = (
+    HomeBlock(
+        key="shifts",
+        label=_l("Meine Schichten"),
+        icon="calendar3-week",
+        position=20,
+        more_path=f"{MINE_PATH}#{SHIFTS_ANCHOR}",
+        build=_shift_entries,
+        permission=OWN,
+    ),
+)
 
 
 def _open_projects(db: Session, ctx: GroupContext) -> list[TaskProject]:

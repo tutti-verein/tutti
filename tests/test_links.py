@@ -6,9 +6,13 @@ The links live in the core (``tutti.links``), the kind ``noten.score_set`` comes
 module "Noten". Opening a link counts in the statistics, drawing its QR code does not.
 """
 
+from collections import Counter
+
 import pytest
+import segno
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from segno import consts
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +25,7 @@ from tutti.config import Settings
 from tutti.db import get_db
 from tutti.groups.account_import import import_archive
 from tutti.links import service as link_service
+from tutti.links.qr import SIGN_VIEW_BOX, make_sign_qr, qr_png, qr_svg
 from tutti.links.service import (
     ALPHABET,
     CODE_LENGTH,
@@ -384,6 +389,85 @@ def test_qr_png_is_a_png_and_download_sets_the_file_name(
     assert download.headers["content-disposition"] == f'attachment; filename="qr-{code}.png"'
 
 
+def test_page_draws_the_code_with_the_sign(
+    client: TestClient, settings: Settings, member: User, code: str
+) -> None:
+    """The large codes of the page, as SVG and as download, carry the Tutti sign (#1342)."""
+    url = f"http://testserver/l/{code}"
+    log_in(client, member, settings)
+
+    svg = client.get(f"/l/{code}/qr.svg").content
+    png = client.get(f"/l/{code}/qr.png", params={"size": 256}).content
+
+    assert svg == qr_svg(url, sign=True) != qr_svg(url)
+    assert png == qr_png(url, 256, sign=True) != qr_png(url, 256)
+    assert f'viewBox="{SIGN_VIEW_BOX}"'.encode() in svg
+
+
+def spent_correction(code: segno.QRCode, cleared: int) -> float:
+    """Counts how much of the error correction of a QR code an empty square in its middle spends.
+
+    A code restores whole codewords of eight modules, and each of its blocks only its own, so the
+    share of the area says little. This reads the modules in the order of the standard (two columns
+    at a time, up and down) and undoes the interleaving of the blocks.
+
+    :param code: The QR code, level H.
+    :param cleared: Edge of the empty square in modules.
+    :return: Share spent in the block hit hardest, 1 when nothing is left.
+    """
+    kinds = [list(row) for row in code.matrix_iter(border=0, verbose=True)]
+    size = len(kinds)
+    modules, column, upwards = [], size - 1, True
+    while column > 0:
+        # The timing pattern takes a whole column, the pairs skip it
+        column -= column == 6
+        for row in range(size - 1, -1, -1) if upwards else range(size):
+            for each in (column, column - 1):
+                if kinds[row][each] in (consts.TYPE_DATA_DARK, consts.TYPE_DATA_LIGHT):
+                    modules.append((row, each))
+        upwards, column = not upwards, column - 2
+    blocks = [
+        (block.num_data, block.num_total - block.num_data)
+        for block in consts.ECC[code.version][consts.ERROR_LEVEL_H]
+        for _ in range(block.num_blocks)
+    ]
+    # Codewords alternate between the blocks: first the data, then the correction
+    order = [
+        index
+        for part in (0, 1)
+        for position in range(max(block[part] for block in blocks))
+        for index, block in enumerate(blocks)
+        if position < block[part]
+    ]
+    square = range((size - cleared) // 2, (size + cleared) // 2)
+    hit = {
+        place // 8
+        for place, (row, each) in enumerate(modules)
+        if row in square and each in square and place // 8 < len(order)
+    }
+    per_block = Counter(order[word] for word in hit)
+    # Two correction codewords restore one wrong codeword
+    return max(per_block[index] / (block[1] // 2) for index, block in enumerate(blocks))
+
+
+@pytest.mark.parametrize("length", [17, 27, 37, 47, 57, 77, 92, 107, 122, 142, 162, 182, 212])
+def test_the_sign_leaves_enough_error_correction(length: int) -> None:
+    """The square for the sign is empty and centred and spends about half of level H at most."""
+    url = "https://" + "a" * length
+    code, (left, top, width, height) = make_sign_qr(url)
+    modules = len(code.matrix)
+    cleared = round(height) + 1
+    square = slice((modules - cleared) // 2, (modules + cleared) // 2)
+
+    assert code.error == "H"
+    assert not any(any(row[square]) for row in code.matrix[square])
+    assert spent_correction(code, cleared) <= 0.55
+    # The sign keeps white around it and stands in the middle, quiet zone of four included
+    assert width < height < cleared
+    assert left + width / 2 == pytest.approx(4 + modules / 2)
+    assert top + height / 2 == pytest.approx(4 + modules / 2)
+
+
 def test_outsider_gets_404_for_the_qr_images(
     client: TestClient, settings: Settings, outsider: User, code: str
 ) -> None:
@@ -466,6 +550,22 @@ def test_api_qr_png_and_svg_do_not_count(
     assert png.headers["content-type"] == "image/png"
     assert png.content.startswith(PNG_MAGIC)
     assert opens_counted(db_session, group) == 0
+
+
+def test_api_qr_shows_the_sign_only_on_request(
+    client: TestClient, idp: FakeIdp, member: User, code: str
+) -> None:
+    """Without the parameter an app gets the plain code as before (#1342)."""
+    headers = auth(idp, member)
+    path, url = f"/api/v1/links/{code}/qr", f"http://testserver/l/{code}"
+    png = {"format": "png", "size": 256}
+
+    assert client.get(path, headers=headers).content == qr_svg(url)
+    assert client.get(path, headers=headers, params=png).content == qr_png(url, 256)
+    signed = client.get(path, headers=headers, params={"sign": True})
+    assert signed.content == qr_svg(url, sign=True)
+    signed = client.get(path, headers=headers, params={**png, "sign": True})
+    assert signed.content == qr_png(url, 256, sign=True)
 
 
 def test_api_qr_of_a_foreign_group_gets_404(

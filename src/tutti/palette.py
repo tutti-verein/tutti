@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The fixed accent palette of Tutti: the only colors a user can choose.
 
-The palette is closed on purpose. Every accent has a matching app icon (one Icon Composer bundle per
-accent, built by scripts/build_icons.py), and a native app can only switch between icons that ship
+The palette is closed on purpose. Every accent has matching web icons (scripts/build_icons.py) and
+an app icon in the repository of the native app, which can only switch between icons that ship
 with it. All accents share the lightness of petrol and reach at least 4.5:1 against white (WCAG AA).
 This module has no dependencies, so the icon script can import it without the app environment.
 """

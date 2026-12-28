@@ -115,6 +115,9 @@ def audit(directory: Path) -> list[Finding]:
         # The lock file already names every package with its hashes, so nothing has to be resolved
         command += ["--require-hashes", "--disable-pip", "--progress-spinner", "off"]
         command += ["--format", "json", "--output", str(output)]
+        # A cache of its own: by default pip-audit takes ~/.cache and breaks off when others may
+        # write there, as in the containers of the CI (#1343)
+        command += ["--cache-dir", str(Path(folder) / "cache")]
         result = subprocess.run(command, check=False)
         # Exit code 1 means findings or a failure, only the output tells them apart
         if not output.is_file() or result.returncode not in (0, 1):

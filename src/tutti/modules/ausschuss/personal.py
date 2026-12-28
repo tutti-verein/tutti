@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.display_text import shown
-from tutti.i18n import _, format_day
+from tutti.home_blocks.kinds import LIMIT, BlockContent, HomeBlock, HomeEntry
+from tutti.i18n import _, _l, format_day
 from tutti.models import CommitteeMeeting, CommitteeTaskStatus
 from tutti.models.base import utc_now
 from tutti.modules import OverviewTile
@@ -107,6 +108,30 @@ def my_signatures(db: Session, ctx: GroupContext) -> list["AwaitingSignature"]:
     return awaiting_signature(db, ctx.group, ctx.user, ctx.membership)
 
 
+def _signature_id(waiting: "AwaitingSignature") -> uuid.UUID:
+    """Gives a line waiting for a signature a stable id for the shared list and the start page.
+
+    :param waiting: The line.
+    :return: The same id for the same meeting and role.
+    """
+    return uuid.uuid5(waiting.meeting.id, waiting.role.value)
+
+
+def _signature_context(waiting: "AwaitingSignature") -> str:
+    """Describes a line waiting for a signature: its role and the meeting or the person.
+
+    :param waiting: The line.
+    :return: Translated text.
+    """
+    if waiting.on_device:
+        return _("{label}, am Gerät für {person}").format(
+            label=waiting.label, person=waiting.person
+        )
+    return _("{label}, Sitzung vom {day}").format(
+        label=waiting.label, day=format_day(waiting.meeting.day)
+    )
+
+
 def _signature_tasks(db: Session, ctx: GroupContext) -> list[PersonalTask]:
     """Turns the lines waiting for a signature into entries of the shared list.
 
@@ -117,22 +142,15 @@ def _signature_tasks(db: Session, ctx: GroupContext) -> list[PersonalTask]:
     return [
         PersonalTask(
             module="ausschuss",
-            id=uuid.uuid5(waiting.meeting.id, waiting.role.value),
+            id=_signature_id(waiting),
             title=_("Protokoll unterzeichnen: {title}").format(title=waiting.meeting.title),
             due_on=None,
             status="signing",
             status_label=_("Wartet auf Unterschrift"),
-            context=(
-                _("{label}, am Gerät für {person}").format(
-                    label=waiting.label, person=waiting.person
-                )
-                if waiting.on_device
-                else _("{label}, Sitzung vom {day}").format(
-                    label=waiting.label, day=format_day(waiting.meeting.day)
-                )
-            ),
+            context=_signature_context(waiting),
             path=sign_path(waiting.meeting.id),
             overdue=False,
+            own_block=True,
         )
         for waiting in my_signatures(db, ctx)
     ]
@@ -162,6 +180,39 @@ def _own_tasks(db: Session, ctx: GroupContext) -> list[PersonalTask]:
 
 
 PERSONAL_TASKS = PersonalTaskSource(permission=OWN, tasks=_own_tasks)
+
+
+def _signature_entries(db: Session, ctx: GroupContext) -> BlockContent:
+    """Lists the minutes waiting for the member's signature for the start page (#1365).
+
+    :param db: Database session.
+    :param ctx: Group context of a member.
+    :return: The lines, the latest meeting first, and their number.
+    """
+    waiting = my_signatures(db, ctx)
+    return [
+        HomeEntry(
+            label=each.meeting.title,
+            path=sign_path(each.meeting.id),
+            module="ausschuss",
+            id=_signature_id(each),
+            detail=_signature_context(each),
+        )
+        for each in waiting[:LIMIT]
+    ], len(waiting)
+
+
+HOME_BLOCKS = (
+    HomeBlock(
+        key="signatures",
+        label=_l("Wartet auf deine Unterschrift"),
+        icon="pen",
+        position=30,
+        more_path=f"{MINE_PATH}#unterschriften",
+        build=_signature_entries,
+        permission=OWN,
+    ),
+)
 
 
 def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:

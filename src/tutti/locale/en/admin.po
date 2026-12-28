@@ -1093,11 +1093,11 @@ msgstr "Purchase (€)"
 msgid "Reihenfolge der Module"
 msgstr "Order of the modules"
 
-msgid "Sidebar, Startseite, Verwaltung und Statistik zeigen die Module in dieser Reihenfolge."
-msgstr "Sidebar, start page, administration and statistics show the modules in this order."
+msgid "Seitenleiste, Verwaltung und Statistik zeigen die Module in dieser Reihenfolge."
+msgstr "Sidebar, administration and statistics show the modules in this order."
 
-msgid "Startseite und „Für mich“ stehen immer oben, „Ausleihe“ unten."
-msgstr "Start page and \"For me\" always come first, \"Loans\" last."
+msgid "„Für mich“ steht immer oben, „Ausleihe“ unten."
+msgstr "\"For me\" always comes first, \"Loans\" last."
 
 msgid "%(module)s nach oben"
 msgstr "Move %(module)s up"

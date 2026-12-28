@@ -14,14 +14,18 @@ import pytest
 
 from tutti.api.contract import (
     KEYWORDS,
+    PRELIMINARY,
     RELEASED_FILE,
     TEXTS,
     breaking_changes,
     contract_of,
+    frozen_part,
 )
 from tutti.api.schema import SCHEMA_FILE
 
 CURRENT = contract_of(json.loads(SCHEMA_FILE.read_text(encoding="utf-8")))
+# Without the preliminary routes. A route that was frozen before and is put there counts as removed
+FROZEN = frozen_part(CURRENT)
 
 NOTE_IN = {
     "type": "object",
@@ -130,7 +134,7 @@ def test_the_api_breaks_no_installed_app() -> None:
     """
     released = json.loads(RELEASED_FILE.read_text(encoding="utf-8"))
 
-    assert breaking_changes(released, CURRENT) == []
+    assert breaking_changes(released, FROZEN) == []
 
 
 def test_a_release_takes_the_schema_over() -> None:
@@ -141,7 +145,40 @@ def test_a_release_takes_the_schema_over() -> None:
     if target != "main":
         return  # Not a skip: CI counts one as a failure (tests/skip_guard.py)
 
-    assert json.loads(RELEASED_FILE.read_text(encoding="utf-8")) == CURRENT, "run `make api-freeze`"
+    assert json.loads(RELEASED_FILE.read_text(encoding="utf-8")) == FROZEN, "run `make api-freeze`"
+
+
+def test_preliminary_routes_stay_out_of_the_frozen_part() -> None:
+    """The path goes with the models only it uses; what a frozen route uses as well stays."""
+    more = copy.deepcopy(SMALL)
+    note = {"$ref": "#/components/schemas/NoteOut"}
+    more["components"]["schemas"]["Draft"] = {"type": "object", "properties": {"note": note}}
+    more["components"]["schemas"]["Drafts"] = {
+        "type": "array",
+        "items": {"$ref": "#/components/schemas/Draft"},
+    }
+    body = {"application/json": {"schema": {"$ref": "#/components/schemas/Drafts"}}}
+    more["paths"]["/drafts"] = {"get": {"responses": {"200": {"content": body}}}}
+
+    assert frozen_part(contract_of(more), {"/drafts"}) == contract_of(SMALL)
+    assert breaking_changes(contract_of(more), frozen_part(contract_of(more), {"/drafts"})) == [
+        "GET /drafts: route removed"
+    ]
+
+
+def test_the_docs_mark_exactly_the_preliminary_routes() -> None:
+    """Whoever builds an app has to see which routes may still change."""
+    assert set(CURRENT["paths"]) >= PRELIMINARY
+    routes = {
+        f"{method.upper()} {path}" for path in PRELIMINARY for method in CURRENT["paths"][path]
+    }
+    for folder, mark in (("api", "- **Vorläufig:**"), ("en/api", "- **Preliminary:**")):
+        docs = SCHEMA_FILE.parents[1] / folder
+        sections = (docs / "endpunkte.md").read_text(encoding="utf-8").split("\n### ")[1:]
+        marked = {section.split("\n", 1)[0] for section in sections if mark in section}
+        assert marked == routes
+        basics = (docs / "README.md").read_text(encoding="utf-8")
+        assert [route for route in sorted(routes) if f"`{route}`" not in basics] == []
 
 
 def test_the_comparison_knows_every_keyword_of_the_schema() -> None:
@@ -222,6 +259,17 @@ ALLOWED: dict[str, Change] = {
 @pytest.mark.parametrize("change", ALLOWED.values(), ids=ALLOWED)
 def test_extensions_are_allowed(change: Change) -> None:
     assert changed(change) == []
+
+
+def test_an_answer_the_release_gave_unnamed_may_be_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the listed code of the listed route may appear later (#1338)."""
+
+    def name_more(routes: dict, sent: dict, received: dict) -> None:
+        routes["post"]["responses"].update({"200": {}, "202": {}})
+
+    monkeypatch.setattr("tutti.api.contract.ANSWERED_BEFORE", {"POST /notes": {"200"}})
+
+    assert changed(name_more) == ["POST /notes: new answer 202"]
 
 
 def test_a_new_enum_value_is_allowed_and_a_removed_one_is_not() -> None:

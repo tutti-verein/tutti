@@ -131,7 +131,7 @@ Jeder Wert ist in [`tutti/values.yaml`](tutti/values.yaml) kommentiert. Die wich
 
 | Wert | Bedeutung |
 |---|---|
-| `image.repository`, `image.tag` | Image, Standard `ghcr.io/tutti-verein/tutti:latest`; im Betrieb ein Release festlegen |
+| `image.repository`, `image.tag` | Image, Standard `ghcr.io/tutti-verein/tutti:latest`; im Betrieb ein Release festlegen oder die Versionslinie (`v1`, `docs/sicherung-und-updates.md`), diese mit `image.pullPolicy=Always`, sonst behalten die Nodes ein altes Image |
 | `baseUrl` | öffentliche Adresse (`BASE_URL`), Pflicht |
 | `oidc.provider`, `oidc.issuer`, `oidc.clientId` | Anmeldung, Pflicht (außer `provider`) |
 | `database.existingSecret`, `database.key` | `DATABASE_URL` aus einem eigenen Secret, etwa `tutti-db-app` mit dem Schlüssel `uri` von CloudNativePG. Leer liest es aus `secrets.existingSecret`. Eine einfache URL `postgresql://…` genügt, die App ergänzt den Treiber |

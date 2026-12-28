@@ -36,6 +36,7 @@ from tutti.models import (
     InventoryItem,
     Membership,
     PlanningAttachment,
+    PlanningBringPledge,
     PlanningBringSlipTemplate,
     PlanningCashConfirmation,
     PlanningCashPerson,
@@ -47,6 +48,7 @@ from tutti.models import (
     PlanningProject,
     PlanningReference,
     PlanningReservation,
+    PlanningShiftRole,
     PlanningSyncDeletion,
     PlanningTask,
     Setlist,
@@ -54,6 +56,7 @@ from tutti.models import (
 )
 from tutti.models.base import Base, utc_now
 from tutti.modules import MODULES
+from tutti.modules.organisation.bring import anonymise_person
 from tutti.modules.organisation.documents import file_key
 from tutti.modules.organisation.print_templates import INFO_SHEET, group_texts, set_group_texts
 from tutti.seed.inventar import seed_inventory
@@ -202,6 +205,18 @@ def test_plan_round_trips_through_export_and_import(
     account, group = build_plan(db_session, settings)
     # Group defaults of the printed sheets travel with the settings (#607)
     set_group_texts(db_session, group, INFO_SHEET, {"intro": "Moin {vorname}!"})
+    # A pledge whose person was deleted from the card index arrives without a name (#1341)
+    pledge = db_session.scalars(
+        select(PlanningBringPledge).where(PlanningBringPledge.person_id.is_not(None))
+    ).first()
+    anonymise_person(db_session, pledge.person_id)
+    # So does a duty of such a person that has no function either (#1355)
+    duty = db_session.scalars(
+        select(PlanningShiftRole).where(
+            PlanningShiftRole.person_id.is_not(None), PlanningShiftRole.role.is_(None)
+        )
+    ).first()
+    duty.person_id = None
     db_session.commit()
     before = fingerprint(db_session, group)
     archive = exported_archive(db_session, settings, account)

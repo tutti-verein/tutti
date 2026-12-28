@@ -19,7 +19,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import API_SUBJECT, FakeIdp, bearer
-from tests.factories import make_committee_meeting, make_group, make_user
+from tests.factories import (
+    make_committee_item,
+    make_committee_meeting,
+    make_committee_section,
+    make_group,
+    make_user,
+)
 from tests.test_ausschuss_meetings_api import (  # noqa: F401 - fixtures of the meeting routes
     BASE,
     _limited,
@@ -34,10 +40,12 @@ from tutti.config import Settings
 from tutti.groups.membership import remove_member
 from tutti.groups.role_admin import Actor
 from tutti.models import (
+    CommitteeAttendance,
     CommitteeMeeting,
     CommitteeMeetingVersion,
     CommitteeSettings,
     CommitteeSignature,
+    CommitteeTopic,
     Group,
     MeetingKind,
     MeetingStatus,
@@ -63,7 +71,7 @@ from tutti.modules.ausschuss.signing import (
     sign_minutes,
     verify,
 )
-from tutti.modules.ausschuss.snapshot import snapshot_checksum
+from tutti.modules.ausschuss.snapshot import build_snapshot, snapshot_checksum
 
 DRAWING = "M 10 10 L 40 52.5 C 60 10 80 90 100 40 Q 120 5 140 40 Z"
 
@@ -471,6 +479,182 @@ def test_a_person_with_only_the_own_right_signs_and_sees_the_open_line(
     sha = state(client, chair_headers, meeting)["snapshot_sha256"]
     assert sign(client, chair_headers, meeting, "chair", sha).json()["status"] == "final"
     assert client.get(f"{BASE}/mine/signatures", headers=chair_headers).json() == []
+
+
+def test_a_signer_without_the_reading_right_reads_the_closed_minutes(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """Whoever has to sign reads what they sign, as on the web page: only while closed, without
+    confidential items and without the work of the committee around the meeting (#1352)."""
+    chair_headers, chair = _limited(db_session, group, idp, "sub-chair", "ausschuss.eigene")
+    other_headers, _ = _limited(db_session, group, idp, "sub-own", "ausschuss.eigene")
+    none_headers, _ = _limited(db_session, group, idp, "sub-none", "noten.lesen")
+    meeting = reviewed(db_session, group, chair=chair)
+    foreign = reviewed(db_session, group, chair="Ben Vorsitz")
+    path = f"{BASE}/meetings/{meeting.id}/minutes"
+    # A stored snapshot with everything the web page leaves out, and a confidential item
+    snapshot = build_snapshot(db_session, meeting)
+    section = str(uuid.uuid4())
+    snapshot["sections"] = [{"id": section, "name": "Berichte", "position": 1, "blocks": []}]
+    snapshot["items"] = [
+        {
+            "id": str(uuid.uuid4()),
+            "section_id": section,
+            "title": title,
+            "position": position,
+            "outcome": "done",
+            "confidential": title == "Geheim",
+        }
+        for position, title in enumerate(("Geheim", "Kasse"), start=1)
+    ]
+    topic = CommitteeTopic(group_id=group.id, title="Neues Zelt")
+    db_session.add(topic)
+    db_session.commit()
+    snapshot["deferred_topics"] = [
+        {
+            "id": str(topic.id),
+            "title": topic.title,
+            "description": None,
+            "rubric": None,
+            "requested_by": None,
+            "wanted_for": None,
+            "confidential": False,
+        }
+    ]
+
+    snapshot["tasks"] = [
+        {
+            "id": str(uuid.uuid4()),
+            "meeting_id": str(meeting.id),
+            "title": "Zelt bestellen",
+            "note": "Nur für den Ausschuss",
+            "due_on": None,
+            "status": "open",
+            "completed_at": None,
+            "assignees": [],
+            "confidential": False,
+        }
+    ]
+    snapshot["meeting"]["online_url"] = "https://example.org/raum"
+
+    # Not closed yet: only readers
+    assert client.get(path, headers=chair_headers).status_code == 403
+    assert client.get(path, headers=maintainer).status_code == 200
+    close(client, maintainer, meeting)
+    close(client, maintainer, foreign)
+    db_session.expire_all()
+    meeting.snapshot = snapshot
+    db_session.commit()
+
+    def read(headers: dict[str, str]) -> dict[str, Any]:
+        """Reads the closed minutes."""
+        response = client.get(path, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    seen, full = read(chair_headers), read(maintainer)
+    shown = state(client, chair_headers, meeting)
+    assert seen["meeting"]["snapshot_sha256"] == shown["snapshot_sha256"]
+    titles = [each["title"] for part in seen["sections"] for each in part["items"]]
+    assert titles == ["Kasse"]
+    assert [each["title"] for each in full["deferred_topics"]] == ["Neues Zelt"]
+    for key in (
+        "appointments",
+        "birthdays",
+        "links",
+        "decision_links",
+        "deferred_topics",
+        "wanted_topics",
+    ):
+        assert seen[key] == [], key
+    assert [(each["title"], each["note"]) for each in seen["tasks"]] == [("Zelt bestellen", None)]
+    assert full["tasks"][0]["note"] == "Nur für den Ausschuss"
+    assert (seen["meeting"]["online_url"], full["meeting"]["online_url"]) == (
+        None,
+        "https://example.org/raum",
+    )
+    # Everybody else gets the same 403 as before, whether the meeting exists or not
+    for headers, meeting_id in (
+        (other_headers, meeting.id),
+        (none_headers, meeting.id),
+        (chair_headers, foreign.id),
+        (chair_headers, uuid.uuid4()),
+    ):
+        response = client.get(f"{BASE}/meetings/{meeting_id}/minutes", headers=headers)
+        assert response.status_code == 403
+    # Signed: still readable, as on the web. Reopened: the draft is for readers only again
+    signed = sign(client, chair_headers, meeting, "chair", shown["snapshot_sha256"])
+    assert signed.json()["status"] == "final"
+    assert read(chair_headers)["meeting"]["status"] == "final"
+    reopened = client.post(
+        f"{BASE}/meetings/{meeting.id}/status",
+        headers=maintainer,
+        json={"status": "review", "reason": "Korrektur"},
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert client.get(path, headers=chair_headers).status_code == 403
+
+
+def test_the_signatures_say_that_confidential_items_are_missing(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """A signer learns that there is more than they read, not what (#1360)."""
+    chair_headers, chair = _limited(db_session, group, idp, "sub-chair", "ausschuss.eigene")
+    reader_headers, _ = _limited(
+        db_session, group, idp, "sub-all", "ausschuss.lesen", "ausschuss.vertraulich"
+    )
+    meeting = reviewed(db_session, group, chair=chair)
+    section = make_committee_section(db_session, group, meeting)
+    item = make_committee_item(db_session, group, section, "Ehrung Ben")
+    db_session.commit()
+    close(client, maintainer, meeting)
+
+    assert state(client, chair_headers, meeting)["confidential_left_out"] is False
+    # Flagged after closing: the minutes leave it out from now on, and so says the answer
+    item.confidential = True
+    db_session.commit()
+    shown = state(client, chair_headers, meeting)
+    assert shown["confidential_left_out"] is True
+    assert "Ehrung" not in str(shown)
+    assert state(client, reader_headers, meeting)["confidential_left_out"] is False
+
+
+def test_a_signer_of_a_general_meeting_sees_head_counts_only(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """The names of who came to a general meeting stay with the readers, as on the web (#1352)."""
+    chair_headers, chair = _limited(db_session, group, idp, "sub-chair", "ausschuss.eigene")
+    meeting = reviewed(db_session, group, chair=chair)
+    meeting.kind = MeetingKind.GENERAL_ASSEMBLY
+    meeting.voters_present = 42
+    db_session.add(
+        CommitteeAttendance(group_id=group.id, meeting_id=meeting.id, name="Ben Beispiel")
+    )
+    db_session.commit()
+    close(client, maintainer, meeting)
+
+    path = f"{BASE}/meetings/{meeting.id}/minutes"
+    seen = client.get(path, headers=chair_headers).json()
+    full = client.get(path, headers=maintainer).json()
+
+    assert [each["name"] for each in full["attendance"]] == ["Ben Beispiel"]
+    assert seen["attendance"] == []
+    assert seen["meeting"]["assembly"]["voters_present"] == 42
+
+
+def test_the_signatures_say_whether_a_drawing_is_needed(
+    client: TestClient, db_session: Session, group: Group, idp: FakeIdp, maintainer: dict[str, str]
+) -> None:
+    """The setting of the group reaches a signer who may not read the settings (#1352)."""
+    chair_headers, chair = _limited(db_session, group, idp, "sub-chair", "ausschuss.eigene")
+    meeting = reviewed(db_session, group, chair=chair)
+    close(client, maintainer, meeting)
+
+    assert client.get(f"{BASE}/signing-settings", headers=chair_headers).status_code == 403
+    assert state(client, chair_headers, meeting)["sign_without_drawing"] is False
+    db_session.add(CommitteeSettings(group_id=group.id, sign_without_drawing=True))
+    db_session.commit()
+    assert state(client, chair_headers, meeting)["sign_without_drawing"] is True
 
 
 def test_the_keeper_is_asked_for_the_lines_on_the_device(

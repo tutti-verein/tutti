@@ -9,7 +9,8 @@ image:
   repository: ghcr.io/tutti-verein/tutti
   # Rolling tag as in the example Compose; pin a release (YYYY.MM.N) for a real installation
   tag: latest
-  # Empty uses the default of Kubernetes (Always for "latest", IfNotPresent otherwise)
+  # Empty uses the default of Kubernetes (Always for "latest", IfNotPresent otherwise). Set Always
+  # for the rolling tag of a release line (v1), or nodes keep an old image
   pullPolicy: ""
 imagePullSecrets: []
 

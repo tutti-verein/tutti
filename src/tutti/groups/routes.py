@@ -46,6 +46,7 @@ from tutti.avatars import (
     store_picture,
     stored_picture_key,
 )
+from tutti.calendar_feed.service import subscription_state
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
@@ -60,6 +61,14 @@ from tutti.groups.design import (
 from tutti.groups.membership import leave_group, membership_of_group
 from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
+from tutti.home_blocks.service import (
+    UnknownBlock,
+    block_places,
+    home_blocks,
+    move_block,
+    reset_home_layout,
+    set_block_hidden,
+)
 from tutti.i18n import N_, _
 from tutti.loans.service import own_open_loans
 from tutti.mcp_setup import mcp_setup_context
@@ -72,16 +81,8 @@ from tutti.models import (
     OnboardingState,
     User,
 )
-from tutti.modules import OverviewSection, overview_sections, suggested_instruments
+from tutti.modules import group_nav_sections, suggested_instruments
 from tutti.onboarding import choose_state, onboarding_status
-from tutti.overview_edit import (
-    OverviewNotCustomizable,
-    UnknownOverviewKey,
-    move_tile,
-    reset_layout,
-    set_tile_hidden,
-)
-from tutti.overview_prefs import KEY_PATTERN
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH
 from tutti.permissions import GROUP_ADMIN
 from tutti.preferences import UnknownInstrumentError
@@ -179,7 +180,9 @@ def legacy_new_group(user: AdminUser) -> Response:
 
 @group_router.get("", response_class=HTMLResponse)
 def group_overview(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLResponse:
-    """Shows the start page of a group.
+    """Shows the start page of a group: "Für mich", the member's own open things (#1365).
+
+    An app admin without membership has no own things and gets the areas of the group instead.
 
     :param request: Current request.
     :param ctx: Group context of the request.
@@ -191,25 +194,20 @@ def group_overview(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRes
         # Admins hear about a counter at 80 percent, before an upload is refused
         lines = usage_of(db, request.app.state.settings, ctx.group.account_id)
         warnings = [line for line in lines if line.level != "ok"]
-    sections = overview_sections(
-        db,
-        ctx,
-        include_hidden=ctx.is_member,
-        calendar=request.app.state.settings.calendar_feeds_enabled,
-    )
-    hidden_count = sum(link.hidden for section in sections for link in section.tiles)
+    places = block_places(ctx)
     return templates.TemplateResponse(
         request,
         "groups/overview.html",
         {
             "ctx": ctx,
             "usage_warnings": warnings,
-            # Tiles of the modules by area, with the member's own things (#210); tiles the member
-            # hid (#672) are left out here and only counted for the hint below the areas
-            "sections": without_hidden_tiles(sections) if hidden_count else sections,
-            "hidden_count": hidden_count,
+            # The member's own things; blocks without an entry are only counted as "nothing open"
+            "blocks": [block for block in home_blocks(db, ctx) if block.entries],
+            "has_blocks": bool(places),
+            "hidden_count": sum(place.hidden for place in places),
+            "areas": [] if ctx.is_member else group_nav_sections(ctx, request.url.path),
             # The edit mode saves the layout; a read-only account cannot, so no way leads there
-            "can_customize": ctx.is_member and not read_only(ctx),
+            "can_customize": bool(places) and not read_only(ctx),
         },
     )
 
@@ -223,22 +221,8 @@ def read_only(ctx: GroupContext) -> bool:
     return ctx.group.account.state == AccountState.READ_ONLY
 
 
-def without_hidden_tiles(sections: Sequence[OverviewSection]) -> list[OverviewSection]:
-    """Drops the tiles the member hid and the areas that have nothing left (#672).
-
-    :param sections: Result of ``overview_sections`` with hidden tiles included.
-    :return: The sections as the normal overview shows them.
-    """
-    shown = []
-    for section in sections:
-        tiles = tuple(link for link in section.tiles if not link.hidden)
-        if tiles:
-            shown.append(OverviewSection(section.area, tiles))
-    return shown
-
-
 def edit_path(ctx: GroupContext, anchor: str = "") -> str:
-    """Builds the address of the edit mode of the overview.
+    """Builds the address of the edit mode of the start page.
 
     :param ctx: Group context of the request.
     :param anchor: Id of the element the browser scrolls to, without ``#``.
@@ -248,42 +232,19 @@ def edit_path(ctx: GroupContext, anchor: str = "") -> str:
 
 
 @group_router.get("/overview/edit", response_class=HTMLResponse)
-def overview_edit(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResponse:
-    """Shows the edit mode of the overview (#672); only members have a layout to edit.
+def overview_edit(request: Request, ctx: MemberAccess) -> HTMLResponse:
+    """Shows the edit mode of the start page (#672, #1365); only members have a layout to edit.
 
     :param request: Current request.
     :param ctx: Group context of a member; an app admin without membership gets 404.
-    :param db: Database session of the request.
     :return: The edit page.
     :raises HTTPException: 403 in a read-only account, where the layout cannot be saved.
     """
     if read_only(ctx):
         raise HTTPException(status.HTTP_403_FORBIDDEN, READ_ONLY_MESSAGE)
     return templates.TemplateResponse(
-        request,
-        "groups/overview_edit.html",
-        {
-            "ctx": ctx,
-            "sections": overview_sections(
-                db,
-                ctx,
-                include_hidden=True,
-                calendar=request.app.state.settings.calendar_feeds_enabled,
-            ),
-        },
+        request, "groups/overview_edit.html", {"ctx": ctx, "places": block_places(ctx)}
     )
-
-
-def overview_key(value: str) -> str:
-    """Checks the shape of a tile key sent by a form.
-
-    :param value: Submitted key.
-    :return: The key.
-    :raises HTTPException: 404 for a malformed key, like for an unknown one.
-    """
-    if not KEY_PATTERN.fullmatch(value):
-        raise not_found()
-    return value
 
 
 def after_overview_edit(db: DbSession, ctx: GroupContext, anchor: str = "") -> RedirectResponse:
@@ -298,80 +259,61 @@ def after_overview_edit(db: DbSession, ctx: GroupContext, anchor: str = "") -> R
     return redirect_to(edit_path(ctx, anchor))
 
 
-@group_router.post("/overview/edit/tile/move")
-def overview_move_tile(
-    request: Request,
+@group_router.post("/overview/edit/block/move")
+def overview_move_block(
     ctx: MemberAccess,
     db: DbSession,
-    tile: Annotated[str, Form(max_length=40)],
+    block: Annotated[str, Form(max_length=40)],
     direction: Annotated[Literal["up", "down"], Form()],
 ) -> RedirectResponse:
-    """Moves a tile one step inside its area.
+    """Moves a block of the start page one step.
 
-    :param request: Current request, for the settings.
     :param ctx: Group context of a member.
     :param db: Database session of the request.
-    :param tile: Key of the tile.
+    :param block: Key of the block.
     :param direction: ``up`` or ``down``.
     :return: Redirect to the edit mode.
-    :raises HTTPException: 404 for an unknown tile.
+    :raises HTTPException: 404 for an unknown block.
     """
     try:
-        move_tile(
-            db,
-            ctx,
-            overview_key(tile),
-            direction,
-            calendar=request.app.state.settings.calendar_feeds_enabled,
-        )
-    except UnknownOverviewKey:
+        move_block(db, ctx, block, direction)
+    except UnknownBlock:
         raise not_found() from None
-    return after_overview_edit(db, ctx, f"tile-{tile}")
+    return after_overview_edit(db, ctx, f"block-{block}")
 
 
-@group_router.post("/overview/edit/tile/visibility")
-def overview_tile_visibility(
-    request: Request,
+@group_router.post("/overview/edit/block/visibility")
+def overview_block_visibility(
     ctx: MemberAccess,
     db: DbSession,
-    tile: Annotated[str, Form(max_length=40)],
+    block: Annotated[str, Form(max_length=40)],
     hidden: Annotated[bool, Form()] = False,
 ) -> RedirectResponse:
-    """Hides a tile or shows it again.
+    """Hides a block of the start page or shows it again.
 
-    :param request: Current request, for the settings.
     :param ctx: Group context of a member.
     :param db: Database session of the request.
-    :param tile: Key of the tile.
-    :param hidden: ``true`` to hide the tile, anything else shows it.
+    :param block: Key of the block.
+    :param hidden: ``true`` to hide the block, anything else shows it.
     :return: Redirect to the edit mode.
-    :raises HTTPException: 404 for an unknown tile.
+    :raises HTTPException: 404 for an unknown block.
     """
     try:
-        set_tile_hidden(
-            db,
-            ctx,
-            overview_key(tile),
-            hidden,
-            calendar=request.app.state.settings.calendar_feeds_enabled,
-        )
-    except UnknownOverviewKey:
+        set_block_hidden(db, ctx, block, hidden)
+    except UnknownBlock:
         raise not_found() from None
-    return after_overview_edit(db, ctx, f"tile-{tile}")
+    return after_overview_edit(db, ctx, f"block-{block}")
 
 
 @group_router.post("/overview/edit/reset")
 def overview_reset(ctx: MemberAccess, db: DbSession) -> RedirectResponse:
-    """Restores the default layout: registry order, nothing hidden.
+    """Restores the default layout of the start page: default order, nothing hidden.
 
     :param ctx: Group context of a member.
     :param db: Database session of the request.
     :return: Redirect to the edit mode.
     """
-    try:
-        reset_layout(db, ctx)
-    except OverviewNotCustomizable:
-        raise not_found() from None
+    reset_home_layout(db, ctx)
     return after_overview_edit(db, ctx, "overview-reset")
 
 
@@ -777,6 +719,10 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
             "open_loans": own_open_loans(db, ctx),
             "picture_source": picture_source(request.app.state.settings, ctx.user),
             "picture_upload": request.app.state.settings.profile_picture_upload,
+            # State of the calendar subscription (#1364), None where there is nothing to subscribe
+            "calendar_state": subscription_state(
+                db, ctx.user, request.app.state.settings, request.app.state.shared
+            ),
             **setup_context(request.app.state.settings),
             **mcp_setup_context(request.app.state.settings),
         },

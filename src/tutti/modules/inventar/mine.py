@@ -27,7 +27,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from tutti.access import GroupContext
 from tutti.clock import today
-from tutti.i18n import _
+from tutti.home_blocks.kinds import LIMIT, BlockContent, HomeBlock, HomeEntry
+from tutti.i18n import _, _l
 from tutti.loans.service import confirm_loan
 from tutti.loans.terms import terms_by_object, terms_digest
 from tutti.models import InventoryItem, Loan
@@ -254,6 +255,47 @@ def my_item(db: Session, ctx: GroupContext, item_id: uuid.UUID) -> MyItem:
         if entry.item.id == item_id:
             return entry
     raise LookupError(item_id)
+
+
+def _receipt_entries(db: Session, ctx: GroupContext) -> BlockContent:
+    """Lists the items whose receipt the member has not confirmed yet, for the start page (#1365).
+
+    :param db: Database session.
+    :param ctx: Group context of a member.
+    :return: The items, the latest handover first, and their number.
+    """
+    waiting = sorted(
+        (entry for entry in my_items(db, ctx) if not entry.confirmed),
+        key=lambda entry: max(loan.issued_on for loan in entry.loans),
+        reverse=True,
+    )
+    return [
+        HomeEntry(
+            label=(
+                f"{entry.quantity} × {entry.item.name}" if entry.quantity > 1 else entry.item.name
+            ),
+            path=MINE_PATH,
+            module="inventar",
+            id=entry.item.id,
+            detail=entry.area_label,
+            on=max(loan.issued_on for loan in entry.loans),
+            on_label=_("ausgegeben am"),
+        )
+        for entry in waiting[:LIMIT]
+    ], len(waiting)
+
+
+HOME_BLOCKS = (
+    HomeBlock(
+        key="receipts",
+        label=_l("Empfang bestätigen"),
+        icon="box-seam",
+        position=50,
+        more_path=MINE_PATH,
+        build=_receipt_entries,
+        permission=OWN,
+    ),
+)
 
 
 def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:

@@ -28,6 +28,24 @@ CHART = ROOT / "deploy" / "helm" / "tutti"
 HELPERS = CHART / "templates" / "_helpers.tpl"
 
 
+def _images(text: str) -> dict[str, str]:
+    """Reads the images of a Compose file or manifest, a Compose default counts as the tag.
+
+    :param text: Content of the file.
+    :return: Tag by image name, e.g. ``{"valkey/valkey": "9-alpine"}``.
+    """
+    pattern = r"^\s+image: ([\w./-]+):(?:\$\{\w+:-)?([\w.-]+)"
+    return dict(re.findall(pattern, text, re.MULTILINE))
+
+
+def test_kind_test_runs_the_versions_of_the_compose() -> None:
+    """The kind test takes the Postgres and Valkey a new installation gets (#1337)."""
+    compose = _images((ROOT / "compose.yaml").read_text())
+    kind = _images((ROOT / "deploy" / "helm" / "kind" / "dependencies.yaml").read_text())
+    for image in ("pgautoupgrade/pgautoupgrade", "valkey/valkey"):
+        assert kind[image] == compose[image]
+
+
 def _define(name: str) -> str:
     """Returns the body of one named template of _helpers.tpl.
 

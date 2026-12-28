@@ -22,6 +22,7 @@ from tests.accounting_helpers import DAY, YEAR, Books, make_books, move_clock
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_user
 from tests.helpers import log_in
+from tutti.access import load_group_context
 from tutti.config import Settings
 from tutti.groups.accounts import create_account
 from tutti.models import (
@@ -46,6 +47,7 @@ from tutti.models import (
 from tutti.modules.buchhaltung import journal, stats
 from tutti.modules.buchhaltung.amount_search import read_span
 from tutti.modules.buchhaltung.documents import link_document
+from tutti.modules.buchhaltung.own_tile import personal_tiles
 from tutti.modules.buchhaltung.reversal import reverse_entry
 from tutti.modules.buchhaltung.setup import settings_of
 from tutti.modules.buchhaltung.todo import PATHS, TaskKind
@@ -347,23 +349,24 @@ def test_the_statistics_only_count(books: Books) -> None:
 
 
 def test_a_member_sees_where_their_own_claims_stand(client: TestClient, books: Books) -> None:
-    """Counts of the own claims and no figure of the club; without an open one the plain tile."""
+    """The tile counts the own open claims, the page shows no way into the books of the club."""
     member = sign_in(client, books)
     other = make_user(books.db, "Toni Beispiel")
     add_member(books.db, books.group, other, Role.MEMBER)
     add_claim(books, other, ExpenseStatus.SUBMITTED, "Fremd")
     add_claim(books, member, ExpenseStatus.REIMBURSED, "Fertig")
     books.db.commit()
-    page = client.get(HOME).text
-    assert "Meine Auslagen" in page
-    assert "Meine Auslagen (" not in page
+    context = load_group_context(books.group.slug, member, books.db)
+    assert personal_tiles(books.db, context) == []
 
     for status in (ExpenseStatus.SUBMITTED, ExpenseStatus.QUESTION, ExpenseStatus.APPROVED):
         add_claim(books, member, status, "Offen")
     books.db.commit()
+    [tile] = personal_tiles(books.db, context)
+    assert tile.label == "Meine Auslagen (3)"
+    assert tile.description == "1 Rückfrage an dich · 1 wartet auf Freigabe · 1 wird ausgezahlt"
     page = client.get(HOME).text
-    assert "Meine Auslagen (3)" in page
-    assert "1 Rückfrage an dich · 1 wartet auf Freigabe · 1 wird ausgezahlt" in page
+    assert "Meine Auslagen" in page
     assert f'href="{BASE}"' not in page
 
 

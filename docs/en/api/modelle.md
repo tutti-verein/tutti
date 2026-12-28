@@ -358,6 +358,7 @@ Answer after uploading the own profile picture (#611).
 | `id` | UUID | Id of the group, for requests that name a group by id (e.g. the recipient of an inventory share) |
 | `slug` | text | Short name of the group, part of every group path |
 | `name` | text | Name of the group |
+| `membership_id` | UUID? | Membership of the user in this group (#1347). With it the app finds the user's own entry where an answer names people by `membership_id`, such as the attendance of a meeting. `null` for the app admin without membership |
 | `role` | [Role](#role) | Level of the user in this group (summary: `editor` with the Music librarian role, otherwise `member`). Knows neither Board nor module roles, use `role_names` for display. `editor` for the app admin without membership |
 | `role_names` | list of text | Names of the user's roles in this group for display: Board first, then the roles of the modules, then the group's own roles by name. "Member" only if they have no other role. Empty for the app admin without membership |
 | `modules` | list of [ModuleInfo](#moduleinfo) | enabled modules in display order: the order the group administrators set (#738, `PUT /g/{slug}/modules/order`), else the default order |
@@ -1071,6 +1072,54 @@ Own layout of the overview of a group (#672), body of `PUT /g/{slug}/overview/pr
 |---|---|---|
 | `tiles` | object: area key to list of text | keys of the tiles per area in the wanted order; those not named follow behind their default predecessor (at most 100 per area) |
 | `hidden` | list of text | keys of the tiles to hide; empty shows everything (at most 500) |
+
+### HomeBlocksOut
+
+Response of `GET /g/{slug}/mine/blocks` and of the two routes for the layout (#1365).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `blocks` | list of [HomeBlockOut](#homeblockout) | the blocks of the start page "For me" in the member's order, empty ones too |
+
+### HomeBlockOut
+
+A block of the start page "For me" with the member's own things (#1365).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable identifier: `tasks`, `shifts`, `signatures`, `expenses`, `receipts` (confirm receipt) or `folder`; more may follow, an app shows an unknown block like the others |
+| `title` | text | heading in the language of the request |
+| `icon` | text | name of a Bootstrap Icons icon without prefix |
+| `position` | number | place in the member's order, from 0 |
+| `hidden` | bool | the member has hidden the block; `true` only with `include_hidden=true` |
+| `counted` | bool | whether the heading shows `total`; `false` for a block that only offers something and asks for nothing (`folder`) |
+| `total` | number | number of all entries, also those not named; `0` when the block is empty |
+| `more_path` | text | page of the web app below `/g/{slug}` with the whole list |
+| `entries` | list of [HomeEntryOut](#homeentryout) | the first entries, at most 5 |
+
+### HomeEntryOut
+
+One line of a block of the start page (#1365).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `module` | text | key of the module, e.g. `organisation`; in the block `tasks` the entries come from several modules |
+| `id` | UUID | id of the object: task, shift assignment or duty, line to sign (as in `/mine/tasks`), expense or draft, item, setlist |
+| `label` | text | name, e.g. the title of the task |
+| `detail` | text | short text below it in the language of the request, may be empty |
+| `on` | date? | a day that belongs to it: due day, day of the shift or performance, day of issue |
+| `on_label` | text | word before the day in the language of the request (`due`), may be empty |
+| `overdue` | bool | the due day lies before today |
+| `path` | text | page of the web app below `/g/{slug}` where it is dealt with |
+
+### HomePreferencesIn
+
+Own layout of the start page "For me" of a group (#1365), body of `PUT /g/{slug}/mine/blocks/preferences`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `blocks` | list of text | keys of the blocks in the wanted order; those not named follow behind their default predecessor (at most 50) |
+| `hidden` | list of text | keys of the blocks to hide; empty shows everything (at most 50) |
 
 ### SuggestionOut
 
@@ -2082,6 +2131,7 @@ A score set like [ScoreSetSummary](#scoresetsummary), plus:
 | `id`, `piece`, `archive_number`, `storage_location`, `publisher_url`, `recording_url`, `status`, `loan` | | as in [ScoreSetSummary](#scoresetsummary). `loan` is new and optional, recipient and ID only with `noten.ausleihen` |
 | `files` | list of [SyncFile](#syncfile) | **All** current files in score order. A file the app knows that is missing here is deleted |
 | `version` | text | as in [ScoreSetDetail](#scoresetdetail), so a change can start from the state kept offline |
+| `short_code` | text? | Code of the short link in the QR code of a label (10 characters, uppercase), so the app opens a scanned label without a network too (#1339). `null` as long as it does not exist. New optional field |
 
 ### SyncFile
 
@@ -8289,6 +8339,8 @@ State of the signatures of a meeting (#756). Answer of `GET` and `POST …/signa
 | `required` | list of [CommitteeRequiredSignatureOut](#committeerequiredsignatureout) | the required lines |
 | `signatures` | list of [CommitteeSignatureOut](#committeesignatureout) | valid signatures |
 | `revoked` | list of [CommitteeSignatureOut](#committeesignatureout) | revoked signatures of earlier versions, the latest revoked first; empty for a caller without `ausschuss.lesen` |
+| `sign_without_drawing` | boolean | the group accepts a confirmation without a drawing (`kind: confirmed`) (#1352) |
+| `confidential_left_out` | boolean | the minutes hold confidential items the caller does not get to read; a signature covers them too (#1360) |
 
 ### CommitteeVerifySignatureOut
 

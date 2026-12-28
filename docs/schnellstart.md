@@ -53,7 +53,8 @@ services:
       - tutti
 
   tutti:
-    # Für Updates eine feste Version eintragen, etwa TUTTI_VERSION=2026.12.2
+    # Für Updates eine feste Version eintragen, etwa TUTTI_VERSION=2026.12.2,
+    # oder v1 für alle Updates ohne Bruch (Sicherung und Updates, „Updates“)
     image: ghcr.io/tutti-verein/tutti:${TUTTI_VERSION:-latest}
     restart: unless-stopped
     # Zeit zum Beenden laufender Importe, bevor Docker die App abbricht (Standard 10 s)

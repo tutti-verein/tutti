@@ -17,6 +17,9 @@ from tutti.palette import ACCENTS
 from tutti.ui import MANIFEST_ICONS
 
 ICONS = Path(__file__).parent.parent / "src" / "tutti" / "static" / "icons"
+# The logo in all shapes for use outside of the app
+VARIANTS = Path(__file__).parent.parent / "assets" / "icon" / "varianten"
+SCRIPTS = Path(__file__).parent.parent / "scripts"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # Every PNG the pages and the manifest refer to: file name and edge length
 PNG_FILES = (("favicon-32.png", 32), ("apple-touch-icon.png", 180), *MANIFEST_ICONS)
@@ -42,6 +45,36 @@ def test_every_accent_has_all_icon_files(accent: str) -> None:
     assert (ICONS / accent / "favicon.svg").read_text().startswith("<!--")
     for name, size in PNG_FILES:
         assert png_size(ICONS / accent / name) == (size, size), name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "logo",
+        "logo-fuer-dunkel",
+        "logo-schwarz",
+        "logo-weiss",
+        "quadrat",
+        "quadrat-dunkel",
+        "squircle",
+        "squircle-dunkel",
+        "rund",
+        "rund-dunkel",
+    ],
+)
+def test_logo_exists_in_every_shape(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Other services take the logo from the repository, each shape as SVG and as PNG.
+
+    The SVG must be what the script writes now, otherwise ``make icons`` was forgotten.
+
+    :param name: Shape and look of the logo.
+    :param monkeypatch: Pytest helper, puts the folder of the script on the path.
+    """
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from build_icons import variants
+
+    assert (VARIANTS / f"tutti-{name}.svg").read_text() == variants()[name]
+    assert png_size(VARIANTS / f"tutti-{name}.png") == (512, 512)
 
 
 def test_favicon_switches_color_with_the_color_scheme() -> None:

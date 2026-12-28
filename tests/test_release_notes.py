@@ -41,6 +41,7 @@ def run_notes(
     issues: dict[int, dict] | None = None,
     style: str = "forgejo",
     merges: list[tuple[str, str]] | None = None,
+    commits: dict[str, int] | None = None,
 ) -> Notes:
     """Runs the script with cached API answers.
 
@@ -50,6 +51,7 @@ def run_notes(
     :param issues: Issue number to API object.
     :param style: ``forgejo`` or ``github``, which list ends up in ``stdout`` (both are written).
     :param merges: ``(hash, subject)`` pairs of merge commits, passed as RELEASE_NOTES_MERGES.
+    :param commits: Commit hash to the pull request the server knows for it.
     :return: Notes with ``stdout`` (the chosen list), ``github`` (always the github list),
         ``stderr`` and ``lookups``.
     """
@@ -58,6 +60,8 @@ def run_notes(
     for kind, objects in (("pr", prs or {}), ("issue", issues or {})):
         for number, data in objects.items():
             (cache / f"{kind}-{number}.json").write_text(json.dumps(data))
+    for commit, number in (commits or {}).items():
+        (cache / f"commit-{commit}.json").write_text(json.dumps({"number": number}))
     changes_file = tmp_path / "changes.txt"
     changes_file.write_text("\n".join(f"{h}{SEP}{s}" for h, s in changes))
     out_f, out_g = tmp_path / "forgejo.md", tmp_path / "github.md"
@@ -578,3 +582,90 @@ def test_highlights_work_with_busybox_tools(tmp_path: Path) -> None:
     assert out_g.read_text().startswith("### ✨ New: Add export\n\nNew export.\n\n### 🚀")
     assert "Fixes" not in out_g.read_text()
     assert out_f.read_text().startswith("### ✨ Neu: Add export\n\nNeuer Export.\n\n### 🚀")
+
+
+def test_a_subject_without_number_is_looked_up_by_its_commit(tmp_path: Path) -> None:
+    """Squashed and merged by hand without the number, both changes keep category and highlight."""
+    notes = "## Release-Notes\n\nDeutsch.\n\n## Release notes (English)\n\nEnglish."
+    result = run_notes(
+        tmp_path,
+        [("a1", "Move to beta"), ("a2", "Tidy up")],
+        prs={
+            1: {"labels": labels("Kind/Enhancement"), "body": notes},
+            2: {"title": "Add accounting", "body": notes, "head": {"ref": "refs/pull/2/head"}},
+            3: {"title": "Release develop to main", "body": notes, "head": {"ref": "develop"}},
+        },
+        merges=[
+            ("m1", "Add the accounting module"),
+            ("m2", "Merge branch 'develop' into module/accounting"),
+            ("m3", "Release"),
+        ],
+        commits={"a1": 1, "m1": 2, "m3": 3},
+    )
+    assert result.stdout == (
+        "### ✨ Neu: Move to beta\n\nDeutsch.\n\n"
+        "### ✨ Neu: Add accounting\n\nDeutsch.\n\n"
+        "### 🌟 Enhancements\n\n* Move to beta (a1)\n\n"
+        "### 🔧 Other\n\n* Tidy up (a2)\n"
+    )
+    assert "### ✨ New: Add accounting\n\nEnglish.\n" in result.github
+    assert "Release develop to main" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("answer", "asked", "expected"),
+    [
+        ('printf \'{"number": 7, "labels": [{"name": "Kind/Bug"}]}\'', 5, "Bug fixes"),
+        ("exit 22", 5, "Other"),
+        ("exit 7", 3, "Other"),
+    ],
+    ids=["found", "not found", "server away"],
+)
+def test_the_server_is_asked_for_the_full_hash(
+    tmp_path: Path, answer: str, asked: int, expected: str
+) -> None:
+    """The token stays out of the arguments, and a server that is away is not asked forever."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text(
+        f'#!/bin/sh\necho "$@" >> "{tmp_path}/arguments"\ncat >> "{tmp_path}/config"\n{answer}\n'
+    )
+    curl.chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "NOTES_TOKEN": "sample-token",
+        **{f"GIT_{who}_NAME": "Test" for who in ("AUTHOR", "COMMITTER")},
+        **{f"GIT_{who}_EMAIL": "test@example.org" for who in ("AUTHOR", "COMMITTER")},
+    }
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], cwd=tmp_path, env=env, check=True, capture_output=True, text=True
+        ).stdout
+
+    git("init", "-q")
+    for number in range(5):
+        git("commit", "-q", "--allow-empty", "-m", f"Change {number}")
+    (tmp_path / "changes.txt").write_text(git("log", f"--pretty=format:%h{SEP}%s"))
+    subprocess.run(
+        ["sh", str(SCRIPT), "changes.txt", "https://forge.invalid", "o/r", "NOTES_TOKEN"]
+        + ["forgejo.md", "github.md"],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    lookups = [
+        line for line in (tmp_path / "arguments").read_text().splitlines() if "/commits/" in line
+    ]
+    assert len(lookups) == asked
+    assert lookups[0].endswith(f"/api/v1/repos/o/r/commits/{git('rev-parse', 'HEAD').strip()}/pull")
+    assert "sample-token" not in (tmp_path / "arguments").read_text()
+    assert "sample-token" in (tmp_path / "config").read_text()
+    notes = (tmp_path / "forgejo.md").read_text()
+    assert notes.count("* Change") == 5
+    assert [line.split(" ", 2)[2] for line in notes.splitlines() if line.startswith("###")] == [
+        expected
+    ]

@@ -462,13 +462,15 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         """List the groups (clubs, bands) the signed-in member belongs to, with their roles
         (names in `role_names`, `role` is only the level member or editor), the permissions
         they hold in each group and the switched-on modules. Start here to learn the slugs and
-        the group ids."""
+        the group ids. `membership_id` is the member's own entry where other answers name
+        people by it."""
         user = user_of(ctx)
         groups = [
             {
                 "id": group["id"],
                 "slug": group["slug"],
                 "name": group["name"],
+                "membership_id": group["membership_id"],
                 "role": group["role"],
                 "role_names": group.get("role_names", []),
                 "modules": [module["key"] for module in group["modules"]],

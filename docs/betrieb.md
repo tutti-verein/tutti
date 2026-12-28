@@ -100,8 +100,8 @@ Mitglieder abonnieren ihre Aufgaben, Schichten, Veranstaltungstage und Ausschuss
 - **Erreichbar aus dem Internet.** Google Kalender ruft den Link von seinen Servern ab. Die Instanz muss dafür aus dem Internet erreichbar sein, und kein Login vor dem Proxy (Forward-Auth o. Ä.) darf den Pfad `/calendar/` sperren. Der Pfad braucht keine Anmeldung, das Token ist die Zugangsberechtigung.
 - **Abrufgrenze.** Der Feed ist je Link auf 120 Abrufe je Stunde begrenzt (`RATE_LIMITS`, Name `calendar`), dazu zählen Fehlversuche je Adresse.
 - **Nur Rechte aus Rollen.** Im Abo zählen allein die Rollen des Mitglieds in der Gruppe. App-Admins sehen dort deshalb unter Umständen weniger als auf den Seiten: Der Link gilt ohne neue Anmeldung weiter, ein beim Anbieter entzogenes Admin-Recht würde er sonst nicht bemerken (#1046).
-- **Widerruf.** Ein Mitglied ersetzt oder löscht seinen Link selbst unter *Für mich → Kalender-Abo*. Ein Token, das in einem Log gelandet ist, wird so ungültig.
-- **Abschalten.** `CALENDAR_FEEDS_ENABLED=false` blendet Menüeintrag und Seite aus, Feed und API antworten `404`. Die gespeicherten Links bleiben und gehen wieder, wenn die Variable eingeschaltet wird.
+- **Widerruf.** Ein Mitglied ersetzt oder löscht seinen Link selbst unter *Mein Profil → Kalender-Abo*. Ein Token, das in einem Log gelandet ist, wird so ungültig.
+- **Abschalten.** `CALENDAR_FEEDS_ENABLED=false` blendet den Abschnitt im Profil und die Seite aus, Feed und API antworten `404`. Die gespeicherten Links bleiben und gehen wieder, wenn die Variable eingeschaltet wird.
 
 ## Link-Vorschau
 
@@ -134,7 +134,7 @@ Die Demo-Tokens sind mit einem aus `SECRET_KEY` abgeleiteten Schlüssel signiert
 
 ## Image und Releases
 
-Jedes Release erscheint auf GitHub als ein Commit mit dem Tag `YYYY.MM.N`. Daraus baut [.github/workflows/release.yaml](../.github/workflows/release.yaml) das Image für `linux/amd64` und `linux/arm64` und legt es als `ghcr.io/tutti-verein/tutti:YYYY.MM.N` und `:latest` ab, dazu ein GitHub-Release mit den Änderungen. Pull Requests auf GitHub schließt [.github/workflows/close-prs.yaml](../.github/workflows/close-prs.yaml) mit einem Hinweis, wie Beiträge ins Projekt kommen.
+Jedes Release erscheint auf GitHub als ein Commit mit dem Tag `YYYY.MM.N`. Daraus baut [.github/workflows/release.yaml](../.github/workflows/release.yaml) das Image für `linux/amd64` und `linux/arm64` und legt es als `ghcr.io/tutti-verein/tutti:YYYY.MM.N`, `:latest` und unter dem Tag seiner Versionslinie (`:v1`) ab, dazu ein GitHub-Release mit den Änderungen. Pull Requests auf GitHub schließt [.github/workflows/close-prs.yaml](../.github/workflows/close-prs.yaml) mit einem Hinweis, wie Beiträge ins Projekt kommen. Welcher Tag für wen passt, steht unter [Updates](sicherung-und-updates.md#updates).
 
 Vor dem Build schreibt der Workflow die Datei `src/tutti/build_info.json` (Version, Commit, Zeitpunkt, Änderungen seit dem letzten Release, nicht in Git). Das Image enthält sie, die Sidebar zeigt daraus die Version und „Was ist neu“ die Änderungen, ohne Netzzugriff. Ohne die Datei (lokaler Start) steht dort „Entwicklungsstand“. „Was ist neu“ und Verwaltung → Allgemein gliedern die Änderungen wie die Release-Notes nach Kategorien (Brechende Änderungen, Sicherheit, Neue Funktionen, Verbesserungen, Fehlerbehebungen, Dokumentation, Tests, Sonstiges; leere entfallen, #682). Jede Kategorie trägt in den Release-Notes und in der App ein Icon (🚨, 🔒, 🚀, 🌟, 🐛, 📚, 🧪, 🔧; #747), Überschriften mit und ohne Icon werden erkannt. Die Zuordnung liefert `scripts/release_notes.sh` aus den Labels der PRs und trägt sie als Schlüssel `category` je Änderung in die Datei ein; das öffentliche Image leitet sie aus den Überschriften des GitHub-Release ab. Fehlt sie (ältere Builds, Abfrage der Labels fehlgeschlagen), erscheint eine einfache Liste.
 

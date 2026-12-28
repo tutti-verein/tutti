@@ -136,3 +136,23 @@ def test_failed_check_is_no_clean_result(
 
     with pytest.raises(subprocess.CalledProcessError):
         script.audit(tmp_path)
+
+
+def test_cache_is_not_the_one_of_the_user(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """pip-audit refuses a ``~/.cache`` others may write to, it gets a temporary one (#1343)."""
+    commands = []
+    stand_in = pip_audit(RESULT)
+
+    def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+        """Notes the call and passes it on."""
+        commands.append(command)
+        return stand_in(command, **options)
+
+    monkeypatch.setattr(script.subprocess, "run", run)
+    script.audit(tmp_path)
+
+    command = commands[-1]
+    cache = Path(command[command.index("--cache-dir") + 1])
+    assert cache.parent == Path(command[command.index("--output") + 1]).parent

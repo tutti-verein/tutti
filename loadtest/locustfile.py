@@ -12,9 +12,9 @@ Five kinds of users, chosen on the command line by class name:
   of the group, without phone numbers (#449), the page "Kalender-Abo" and, as a calendar app
   would, the feed behind a secret link with ``If-None-Match`` (#604).
 - ``AppClient`` is the native app: a token from the password grant at Dex, then ``/api/v1/me``,
-  the overview tiles (#668), the offline sync with its cursor, the score list, downloads, the
-  loan terms (#419) and the lines to sign on the slip (#420), the tasks of a project with its
-  schedule (#446) and "Meine Aufgaben" with a tick (#444),
+  the overview tiles (#668), the blocks of "Für mich" (#1365), the offline sync with its
+  cursor, the score list, downloads, the loan terms (#419) and the lines to sign on the slip
+  (#420), the tasks of a project with its schedule (#446) and "Meine Aufgaben" with a tick (#444),
   the checklists of a project and a tick on an own checklist item (#447), the notes, review,
   documents (with a download) and contacts of a project (#449), and the offline sync of the
   planning with a cursor of its own (#451).
@@ -342,7 +342,7 @@ class Musician(WebUser):
         The feed ignores the session, the token is the key. A calendar sends the ETag of its last
         copy; every other fetch here does too, so the 304 path is measured next to the full feed.
         """
-        self.page(f"/g/{self.slug}/calendar", name="/g/[slug]/calendar")
+        self.page(f"/g/{self.slug}/profile/calendar", name="/g/[slug]/profile/calendar")
         tokens = self.group_data.get("calendar_tokens") or []
         if not tokens:
             return
@@ -1264,6 +1264,21 @@ class AppClient(HttpUser):
     def overview(self) -> None:
         """Reads the overview tiles of the own group, as the app does after the start (#668)."""
         self.api(f"/api/v1/g/{self.slug}/overview", "/api/v1/g/[slug]/overview")
+
+    @task(2)
+    def start_page(self) -> None:
+        """Reads the blocks of "Für mich", the first page of the app and of the web (#1365)."""
+        self.api(f"/api/v1/g/{self.slug}/mine/blocks", "/api/v1/g/[slug]/mine/blocks")
+
+    @task(1)
+    def start_page_preferences(self) -> None:
+        """Saves the own layout of "Für mich"; the same one every time, so nothing piles up."""
+        self.client.put(
+            f"/api/v1/g/{self.slug}/mine/blocks/preferences",
+            json={"blocks": ["shifts", "tasks"], "hidden": ["folder"]},
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/mine/blocks/preferences",
+        )
 
     @task(1)
     def overview_preferences(self) -> None:

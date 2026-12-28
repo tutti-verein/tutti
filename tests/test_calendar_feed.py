@@ -48,7 +48,8 @@ from tutti.modules.organisation.shifts import (
 )
 from tutti.observability import MaskCalendarToken
 
-PAGE = "/g/beispiel/calendar"
+PAGE = "/g/beispiel/profile/calendar"
+FORMER_PAGE = "/g/beispiel/calendar"
 API = "/api/v1/me/calendar"
 LINK = re.compile(r"/calendar/([A-Za-z0-9_-]{20,})\.ics")
 
@@ -405,28 +406,60 @@ def test_chosen_kinds_add_shifts_and_event_days(
 def test_switched_off_instance_answers_404(
     client: TestClient, settings: Settings, db_session: Session, member: Membership, app: FastAPI
 ) -> None:
-    """With CALENDAR_FEEDS_ENABLED=false the page, the feed and the menu entry are gone."""
+    """With CALENDAR_FEEDS_ENABLED=false page, feed, former address and profile section are gone."""
     log_in(client, member.user, settings)
     feed_path = make_link(client)
-    assert 'href="/g/beispiel/calendar"' in client.get("/g/beispiel").text
+    assert f'href="{PAGE}"' in client.get("/g/beispiel/profile").text
 
     app.state.settings = settings.model_copy(update={"calendar_feeds_enabled": False})
 
     assert client.get(PAGE).status_code == 404
     assert client.get(feed_path).status_code == 404
-    assert 'href="/g/beispiel/calendar"' not in client.get("/g/beispiel").text
+    assert client.get(FORMER_PAGE, follow_redirects=False).status_code == 404
+    assert PAGE not in client.get("/g/beispiel/profile").text
 
 
-def test_group_without_calendar_kinds_has_no_menu_entry(
+def test_the_former_address_leads_to_the_profile_for_good(
+    client: TestClient, settings: Settings, member: Membership
+) -> None:
+    """Bookmarks of "Für mich → Kalender-Abo" arrive, with nothing secret in the address (#1364)."""
+    log_in(client, member.user, settings)
+    feed_path = make_link(client)
+
+    answer = client.get(FORMER_PAGE, follow_redirects=False)
+
+    assert answer.status_code == 308
+    assert answer.headers["location"] == PAGE
+    assert client.get(feed_path).status_code == 200
+
+
+def test_only_the_profile_leads_to_the_page(
+    client: TestClient, settings: Settings, member: Membership
+) -> None:
+    """Sidebar and start page have no way there, the profile shows the state without the link."""
+    log_in(client, member.user, settings)
+    before = client.get("/g/beispiel/profile").text
+    assert "Abo einrichten" in before and PAGE in before
+    token = make_link(client).removeprefix("/calendar/").removesuffix(".ics")
+
+    profile = client.get("/g/beispiel/profile").text
+    start = client.get("/g/beispiel").text
+
+    assert "Abo verwalten" in profile and "Noch von keinem Kalender abgerufen." in profile
+    assert token not in profile and token not in client.get(PAGE).text
+    assert "Kalender-Abo" not in start
+
+
+def test_the_profile_offers_nothing_without_calendar_kinds(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """A group without the module Organisation offers nothing for the calendar."""
+    """A member whose groups have nothing for the calendar sees no section."""
     plain = make_group(db_session, "ohne")
     user = make_user(db_session, "Nina")
     add_member(db_session, plain, user, Role.MEMBER)
     log_in(client, user, settings)
 
-    assert 'href="/g/ohne/calendar"' not in client.get("/g/ohne").text
+    assert "Kalender-Abo" not in client.get("/g/ohne/profile").text
 
 
 def test_unknown_link_answers_404(client: TestClient, member: Membership) -> None:

@@ -20,7 +20,7 @@ from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/l", tags=["links"])
 
-# A QR code of a code never changes; private, because the answer needs a login
+# What a QR code leads to never changes; private, because the answer needs a login
 QR_CACHE = "private, max-age=86400"
 
 
@@ -47,7 +47,7 @@ def open_link(request: Request, user: CurrentUser, db: DbSession, code: str) -> 
 
 @router.get("/{code}/qr.svg", response_class=Response)
 def qr_code_svg(request: Request, user: CurrentUser, db: DbSession, code: str) -> Response:
-    """Draws the QR code of a short link as SVG, for the page of the object.
+    """Draws the QR code of a short link as SVG with the Tutti sign, for the page of the object.
 
     :param request: Current request.
     :param user: The logged-in user.
@@ -59,7 +59,7 @@ def qr_code_svg(request: Request, user: CurrentUser, db: DbSession, code: str) -
     enforce(request, "links", str(user.id))
     resolved = resolve_code(db, request, user, code)
     return Response(
-        qr_svg(link_url(request.app.state.settings, resolved.link.code)),
+        qr_svg(link_url(request.app.state.settings, resolved.link.code), sign=True),
         media_type="image/svg+xml",
         headers={"Cache-Control": QR_CACHE},
     )
@@ -74,7 +74,7 @@ def qr_code_png(
     size: Annotated[int, Query(ge=MIN_PNG_SIZE, le=MAX_PNG_SIZE)] = 512,
     download: bool = False,
 ) -> Response:
-    """Draws the QR code of a short link as PNG, for sharing or an own label.
+    """Draws the QR code of a short link as PNG with the Tutti sign, for sharing or a large print.
 
     :param request: Current request.
     :param user: The logged-in user.
@@ -91,7 +91,7 @@ def qr_code_png(
     if download:
         headers["Content-Disposition"] = f'attachment; filename="qr-{resolved.link.code}.png"'
     return Response(
-        qr_png(link_url(request.app.state.settings, resolved.link.code), size),
+        qr_png(link_url(request.app.state.settings, resolved.link.code), size, sign=True),
         media_type="image/png",
         headers=headers,
     )

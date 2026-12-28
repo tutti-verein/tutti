@@ -20,12 +20,15 @@ from tests.factories import (
     make_setlist,
     make_user,
 )
+from tests.helpers import log_in
 from tests.test_my_folder import add_part
 from tutti.change_sync import CHANGES_RETENTION
 from tutti.config import Settings
 from tutti.groups.roles import set_standard_role
+from tutti.links.service import links_for
 from tutti.models import Group, Instrument, Role, ScoreSet, SyncDeletion
 from tutti.models.base import utc_now
+from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.setlists.types import rename_type, setlist_types
 from tutti.modules.noten.sync import api as sync_api
 
@@ -94,6 +97,8 @@ def test_full_sync_lists_everything_with_checksums(
     part = add_part(db_session, settings, score_set, "Trompete in B", 1, 1)
     setlist = make_setlist(db_session, group)
     add_piece_entry(db_session, setlist, score_set)
+    # Read before the sync, the first call creates the short link and numbers the score set again
+    detail = client.get(URL.replace("/sync", f"/scores/{score_set.id}"), headers=headers).json()
 
     body = sync(client, headers)
 
@@ -103,7 +108,6 @@ def test_full_sync_lists_everything_with_checksums(
     assert file["sha256"] == part.sha256 and file["size_bytes"] == part.size_bytes
     assert file["download_path"].endswith(f"/scores/{score_set.id}/files/{part.id}")
     # The score set and the folder name the same checksum, so no file is loaded twice (#1064)
-    detail = client.get(URL.replace("/sync", f"/scores/{score_set.id}"), headers=headers).json()
     assert detail["files"][0]["sha256"] == part.sha256
     assert [s["id"] for s in body["setlists"]] == [str(setlist.id)]
     assert body["setlists"][0]["rows"][0]["title"] == "Marsch"
@@ -447,3 +451,81 @@ def test_rights_of_others_keep_the_cursor(
     set_standard_role(db_session, other, Role.EDITOR)
     db_session.commit()
     assert client.get(URL, headers=headers, params={"since": cursor}).status_code == 200
+
+
+def test_score_set_getting_a_short_link_comes_again_with_its_code(
+    client: TestClient, headers: dict[str, str], db_session: Session, group: Group
+) -> None:
+    """Opening a score set creates its code; the next delta lists it, a scan works offline."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    make_score_set(db_session, group, "Polka")
+    first = sync(client, headers)
+    assert [s["short_code"] for s in first["score_sets"]] == [None, None]
+    path = URL.replace("/sync", f"/scores/{score_set.id}")
+
+    code = client.get(path, headers=headers).json()["short_code"]
+    assert code
+    body = sync(client, headers, first["cursor"])
+
+    assert [(s["id"], s["short_code"]) for s in body["score_sets"]] == [(str(score_set.id), code)]
+    # Opening it again changes nothing
+    client.get(path, headers=headers)
+    assert sync(client, headers, body["cursor"])["score_sets"] == []
+
+
+def test_score_set_page_that_creates_the_code_lists_it_in_the_delta(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, idp: FakeIdp
+) -> None:
+    """The page in the browser creates the code as well, the apps hear of it the same way."""
+    user = api_member(db_session, group).user
+    headers = bearer(idp.token())
+    score_set = make_score_set(db_session, group, "Marsch")
+    first = sync(client, headers)
+    log_in(client, user, settings)
+
+    assert client.get(f"/g/beispiel/scores/{score_set.id}").status_code == 200
+    body = sync(client, headers, first["cursor"])
+
+    assert [s["id"] for s in body["score_sets"]] == [str(score_set.id)]
+    assert body["score_sets"][0]["short_code"]
+
+
+def test_codes_of_a_label_sheet_list_only_score_sets_that_had_none(
+    client: TestClient, headers: dict[str, str], db_session: Session, group: Group
+) -> None:
+    """A sheet for the archive numbers the score sets with a new code, the others stay quiet."""
+    coded, *plain = [make_score_set(db_session, group, name) for name in ("Marsch", "Polka", "Duo")]
+    links_for(db_session, group.id, SCORE_SET_KIND, [coded.id])
+    db_session.commit()
+    full = sync(client, headers)
+    assert {s["id"]: bool(s["short_code"]) for s in full["score_sets"]} == {
+        str(coded.id): True,
+        **{str(each.id): False for each in plain},
+    }
+
+    codes = links_for(db_session, group.id, SCORE_SET_KIND, [coded.id, *(p.id for p in plain)])
+    db_session.commit()
+    body = sync(client, headers, full["cursor"])
+
+    assert {s["id"]: s["short_code"] for s in body["score_sets"]} == {
+        str(each.id): codes[each.id] for each in plain
+    }
+
+
+def test_cursor_from_before_the_newest_field_asks_for_a_full_sync(
+    client: TestClient,
+    headers: dict[str, str],
+    db_session: Session,
+    group: Group,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After the update an app loads the codes of labels that were printed long ago (#1339)."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    links_for(db_session, group.id, SCORE_SET_KIND, [score_set.id])
+    db_session.commit()
+    with monkeypatch.context() as before:
+        before.setattr("tutti.modules.noten.sync.service.NEWEST_FIELD", "")
+        cursor = sync(client, headers)["cursor"]
+
+    assert client.get(URL, headers=headers, params={"since": cursor}).status_code == 410
+    assert sync(client, headers)["score_sets"][0]["short_code"]

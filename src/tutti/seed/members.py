@@ -33,6 +33,8 @@ class SeedMember:
     :param level: Mitglied or Notenwart.
     :param overview: Personal layout of the overview page (#672) as ``overview_prefs`` stores it,
         ``None`` for the default.
+    :param home: Personal layout of the start page "Für mich" (#1365) as ``home_prefs`` stores it,
+        ``None`` for the default.
     """
 
     name: str
@@ -41,12 +43,18 @@ class SeedMember:
     part: str | None = None
     level: Role = Role.MEMBER
     overview: dict | None = None
+    home: dict | None = None
 
 
 # A member who swapped two tiles of the music area and hid one of them (#672)
 CUSTOM_OVERVIEW = {
     "tiles": {"music": ["setlists", "scores"]},
     "hidden": ["incomplete-scores"],
+}
+# A member who wants the shifts first and hides "Meine Mappe" on the start page (#1365)
+CUSTOM_HOME = {
+    "order": ["shifts", "tasks", "signatures", "expenses", "receipts", "folder"],
+    "hidden": ["folder"],
 }
 
 
@@ -55,7 +63,7 @@ MEMBERS = {
     "beispielstadt": [
         SeedMember("Clara Probe", "Klarinette", "B", "1", Role.EDITOR),
         SeedMember("Lena Beispiel", "Flöte", None, "1", overview=CUSTOM_OVERVIEW),
-        SeedMember("Tom Muster", "Klarinette", "B", "2"),
+        SeedMember("Tom Muster", "Klarinette", "B", "2", home=CUSTOM_HOME),
         SeedMember("Ben Bühne", "Altsaxophon", "Es", "1"),
         SeedMember("Jana Takt", "Trompete", "B", "1"),
         SeedMember("Paul Klang", "Tenorhorn", "B", "2"),
@@ -134,6 +142,7 @@ def seed_members(db: Session, group: Group, rng: random.Random) -> list[tuple[Me
             last_seen_on=today() - timedelta(days=rng.randint(0, 40)),
         )
         membership.overview_prefs = person.overview
+        membership.home_prefs = person.home
         set_standard_role(db, membership, person.level)
         db.add(membership)
         db.flush()
