@@ -19,7 +19,7 @@ Die Listen, die Commusic selbst ausgibt, zeigen nur den heutigen Stand. Mehr ste
    uv run --only-group commusic python scripts/commusic.py /pfad/zu/Datenbank.zip --ziel /pfad/zum/ordner --letzter-einzug 2026-03-15
    ```
 
-   `--letzter-einzug` ist der Tag, an dem der Verein zuletzt Beiträge per Lastschrift eingezogen hat. Commusic speichert ihn nicht. Ohne ihn gelten Mandate, die älter als 36 Monate sind, als verfallen.
+   `--letzter-einzug` ist der Tag, an dem der Verein zuletzt Beiträge per Lastschrift eingezogen hat. Steht in Commusic bei einer Person ein Tag im Feld „Mandat letzte Benutzung“, gilt er statt dieser Angabe. Oft ist das Feld leer. Ohne beides gelten Mandate, die älter als 36 Monate sind, als verfallen.
 
 3. Sieh dir `pruefen.xlsx` an, falls die Datei entsteht. Sie nennt, was das Skript nicht entscheiden kann und deshalb weglässt, etwa unmögliche Tage und ungültige IBANs, dazu doppelt erfasste Personen, Ehemalige, bei denen noch ein Bereich offen ist, und Notizen Ehemaliger, in denen Kontakt- oder Bankdaten stehen könnten.
 4. Importiere der Reihe nach `mitglieder.xlsx` unter „Listen“, `geschichte.xlsx` unter „Geschichte“ und `fotos.zip` unter „Fotos“.
@@ -122,11 +122,14 @@ Nur mit dem Recht `mitglieder.beitraege`, sonst bleibt das Blatt weg. Ohne `DATA
 | `IBAN` | nein | Pflicht, wenn ein Mandat angegeben ist |
 | `BIC` | nein | |
 | `Kontoinhaber` | nein | |
-| `Mandatsreferenz` | nein | im Verein nur einmal vergeben |
+| `Mandatsreferenz` | nein | je Rechtsträger nur einmal vergeben |
 | `Mandat vom` | nein | Tag der Unterschrift |
 | `Mandat zuletzt genutzt` | nein | Tag des letzten Einzugs mit dem alten Programm, braucht `Mandat vom` |
+| `Rechtsträger` | nein | wem das Mandat erteilt ist, z. B. dem Förderverein, so geschrieben wie unter „Getrennte Buchhaltung“. Leer für den Verein selbst |
 
 Eine Person hat ein Konto. Stehen in Tutti schon Bankdaten, bleiben sie. Ein Mandat verfällt 36 Monate nach dem letzten Einzug. Trage bei älteren Mandaten deshalb ein, wann zuletzt eingezogen wurde, sonst zählt der Tag der Unterschrift. Der Bericht kennzeichnet verfallene Mandate, damit zieht Tutti nichts ein.
+
+Zahlt jemand an Verein und Förderverein, bekommt jedes Mandat seine eigene Zeile. Beide gelten für dasselbe Konto, die IBAN reicht in einer davon. Nennt die zweite Zeile ein anderes Konto, bleibt sie weg, ebenso eine mit einem Rechtsträger, den Tutti nicht kennt.
 
 ## Was der Bericht zeigt
 

@@ -19,7 +19,7 @@ The lists Commusic itself writes only show today. There is more in its database,
    uv run --only-group commusic python scripts/commusic.py /path/to/Datenbank.zip --ziel /path/to/folder --letzter-einzug 2026-03-15
    ```
 
-   `--letzter-einzug` is the day on which the club last collected fees by direct debit. Commusic does not store it. Without it, mandates older than 36 months count as expired.
+   `--letzter-einzug` is the day on which the club last collected fees by direct debit. If Commusic has a day in the field “Mandat letzte Benutzung” (last use of the mandate) of a person, that day counts instead. The field is often empty. Without either, mandates older than 36 months count as expired.
 
 3. Look at `pruefen.xlsx` if the file is there. It names what the script cannot decide and therefore leaves out, such as impossible days and invalid IBANs, and also people entered twice, former members with an area that is still open, and notes of former members that may hold contact or bank data.
 4. Import one after the other `mitglieder.xlsx` under "Lists", `geschichte.xlsx` under "History", and `fotos.zip` under "Photos".
@@ -122,11 +122,14 @@ Only with the right `mitglieder.beitraege`, otherwise the sheet stays out. Witho
 | `IBAN` | no | required when a mandate is given |
 | `BIC` | no | |
 | `Kontoinhaber` | no | account holder |
-| `Mandatsreferenz` | no | mandate reference, unique in the club |
+| `Mandatsreferenz` | no | mandate reference, unique for each legal entity |
 | `Mandat vom` | no | day of the signature |
 | `Mandat zuletzt genutzt` | no | day of the last collection with the old program, needs `Mandat vom` |
+| `Rechtsträger` | no | legal entity the mandate was given to, such as the friends' association, spelled as under "Separate accounting". Empty for the club itself |
 
 A person has one account. Bank data that are in Tutti already stay. A mandate expires 36 months after the last collection. So enter for older mandates when the last collection was, otherwise the day of the signature counts. The report marks expired mandates, Tutti collects nothing with them.
+
+When somebody pays the club and its friends' association, every mandate gets a row of its own. Both are for the same account, so the IBAN is enough in one of them. A second row with another account stays out, and so does one with a legal entity Tutti does not know.
 
 ## What the report shows
 

@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Section "Beiträge und Bankdaten" of the master sheet (#719), only included with the fees right (can_fees). Receives
    ``person``, ``base``, ``fee_rows`` (PersonFeeRow), ``bank`` (RegisterBankAccount or none), ``bank_available`` (the key of
-   the bank data is set), ``mandate_state`` (MandateState), ``mandate_labels``, ``method_labels``, ``rhythm_labels`` and
-   ``fee_suggested`` (kinds that suit by age or status). The IBAN is never rendered, only its hint. #}
+   the bank data is set), ``mandate_state`` (MandateState), ``mandate_labels``, ``method_labels``, ``rhythm_labels``,
+   ``entity_names`` (legal entities by books, empty for a single one), ``further_mandates`` (legal entity, mandate or
+   none and its state for each but the club itself, #1391) and ``fee_suggested`` (kinds that suit by age or status). The IBAN is never rendered, only its hint. #}
 <section class="nw-section" id="beitraege" aria-labelledby="fees-heading">
   <div class="nw-section-head">
     <h2 id="fees-heading">{{ _("Beiträge und Bankdaten") }}</h2>
@@ -21,9 +22,9 @@
     <li class="nw-row" id="fee-{{ entry.id }}">
       <div class="nw-grow">
         <strong>{{ row.kind.name }}</strong>
-        {% if entry.exempt %}<span class="nw-badge ms-1">{{ _("beitragsfrei") }}</span>{% endif %}
+        {% if entry.exempt %}<span class="nw-badge ms-1">{{ _("beitragsfrei") }}</span>{% elif row.honorary %}<span class="nw-badge ms-1">{{ _("beitragsfrei als Ehrenmitglied") }}</span>{% endif %}
         <small class="d-block nw-muted">
-          {{ row.amount|money }} · {{ rhythm_labels[row.kind.rhythm] }}
+          {% if entity_names %}{{ entity_names[row.kind.books_id] }} · {% endif %}{{ row.amount|money }} · {{ rhythm_labels[row.kind.rhythm] }}
           · {{ entry.valid_from|date_de }}{% if entry.valid_to %} – {{ entry.valid_to|date_de }}{% else %} {{ _("laufend") }}{% endif %}
           {% if row.payer %} · {{ _("zahlt: %(name)s", name=row.payer.first_name ~ " " ~ row.payer.last_name) }}{% endif %}
           {% if entry.remark %} · {{ entry.remark }}{% endif %}
@@ -51,9 +52,24 @@
     {{ fact(_("Mandat unterschrieben"), bank.mandate_date|date_de if bank.mandate_date else "") }}
     {# A closed run notes the day of its debit, which may be ahead #}
     {{ fact(_("Nächster Einzug") if bank.mandate_last_used and bank.mandate_last_used > today else _("Mandat zuletzt benutzt"), bank.mandate_last_used|date_de if bank.mandate_last_used else "") }}
-    <div><dt>{{ _("Mandat") }}</dt><dd>{% if mandate_state.value in ("iban_changed", "expired") %}<span class="nw-badge nw-badge-warn nw-badge-wrap"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ mandate_labels[mandate_state] }}</span>{% else %}{{ mandate_labels[mandate_state] }}{% endif %}</dd></div>
+    <div><dt>{{ _("Mandat für %(name)s", name=entity_names[person.account_id]) if entity_names else _("Mandat") }}</dt><dd>{% if mandate_state.value in ("iban_changed", "expired") %}<span class="nw-badge nw-badge-warn nw-badge-wrap"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ mandate_labels[mandate_state] }}</span>{% else %}{{ mandate_labels[mandate_state] }}{% endif %}</dd></div>
   </dl>
   {% else %}
   <p class="nw-muted">{{ _("Keine Bankdaten gespeichert.") }}</p>
+  {% endif %}
+  {% if further_mandates %}
+  <h3 class="fs-6 mt-3">{{ _("Weitere Mandate") }}</h3>
+  <ul class="nw-list">
+    {% for entity, mandate, state in further_mandates %}
+    <li class="nw-row" id="mandate-{{ entity.id }}">
+      <div class="nw-grow">
+        <strong>{{ entity.name }}</strong>
+        {% if mandate %}<small class="d-block nw-muted">{% if mandate.mandate_reference %}{{ _("Mandat %(reference)s", reference=mandate.mandate_reference) }}{% endif %}{% if mandate.mandate_date %} · {{ _("unterschrieben am %(day)s", day=mandate.mandate_date|date_de) }}{% endif %}{% if mandate.mandate_last_used %} · {{ _("zuletzt benutzt am %(day)s", day=mandate.mandate_last_used|date_de) }}{% endif %}</small>{% endif %}
+        <span class="nw-list-badges nw-list-badges-below"><span class="nw-badge nw-badge-wrap{% if state.value in ('iban_changed', 'expired') %} nw-badge-warn{% elif state.value == 'active' %} nw-badge-ok{% endif %}">{{ mandate_labels[state] }}</span></span>
+      </div>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#mandate-edit-{{ entity.id }}" aria-label="{{ _("Mandat für %(name)s bearbeiten", name=entity.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
 </section>

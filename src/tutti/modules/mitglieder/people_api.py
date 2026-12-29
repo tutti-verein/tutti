@@ -66,6 +66,7 @@ from tutti.modules.mitglieder.fields_api import FieldValueOut, value_out
 from tutti.modules.mitglieder.history import person_history_kind
 from tutti.modules.mitglieder.photos import photo_views
 from tutti.modules.mitglieder.photos_api import PhotoOut, photo_out
+from tutti.modules.mitglieder.user_link import UserLinkError
 
 router = APIRouter(prefix="/api/v1/g/{slug}/register/people", tags=["register"])
 
@@ -226,6 +227,9 @@ class RegisterPersonOut(ResponseModel):
         description="Long note; `null` for everyone without `mitglieder.bearbeiten`"
     )
     gema_free: bool
+    no_honours: bool = Field(
+        description="The person wants no further honours and never falls due for one (#1410)"
+    )
     user_id: uuid.UUID | None = Field(description="Login of the person, if there is one")
     linked_user: LinkedUserOut | None = Field(
         description="The linked login with its name, `null` without one"
@@ -285,6 +289,7 @@ class PersonFields(RequestModel):
     remark: str = Field("", max_length=255)
     memo: str = Field("", max_length=service.MAX_MEMO)
     gema_free: bool = False
+    no_honours: bool = Field(False, description="No further honours for this person (#1410)")
 
 
 class PersonIn(PersonFields):
@@ -328,6 +333,7 @@ class PersonPatch(RequestModel):
     remark: BlankText = Field(None, max_length=255)
     memo: str | None = Field(None, max_length=service.MAX_MEMO)
     gema_free: Omittable[bool] = None
+    no_honours: Omittable[bool] = None
     contacts: Omittable[list[ContactIn]] = Field(
         None,
         max_length=service.MAX_CONTACTS,
@@ -344,13 +350,13 @@ def ref_out(ref: service.ValueRef | None) -> ValueRefOut | None:
     return None if ref is None else ValueRefOut(id=ref.id, name=ref.name)
 
 
-def refuse(error: service.RegisterPersonError) -> HTTPException:
+def refuse(error: service.RegisterPersonError | UserLinkError) -> HTTPException:
     """Turns a refused change into the HTTP answer.
 
-    :param error: The error of the service.
+    :param error: The error of the service, or of a link to a login that was part of the change.
     :return: The exception to raise; a 404 carries no text, a duplicate warning lists the hits.
     """
-    if error.duplicates:
+    if isinstance(error, service.RegisterPersonError) and error.duplicates:
         found = [
             {
                 "id": str(person.id),
@@ -451,6 +457,7 @@ def sheets_out(
             remark=person.remark,
             memo=person.memo if with_memo else None,
             gema_free=person.gema_free,
+            no_honours=person.no_honours,
             user_id=person.user_id,
             linked_user=user,
             access_link=AccessLinkInfoOut(expires_at=link.expires_at) if link else None,

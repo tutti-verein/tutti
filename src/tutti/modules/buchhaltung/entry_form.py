@@ -367,7 +367,7 @@ def form_of(db: Session, entry: AccountingEntry) -> EntryForm:
         the ledger account on that day, so they follow when another account is chosen.
     """
     values = values_of(entry)
-    status = vat_status_on(db, entry.account_id, values.tax_day)
+    status = vat_status_on(db, entry.books_id, values.tax_day)
     single = len(values.lines) == 1 and values.lines[0].amount == values.amount
     return EntryForm(
         booked_on=_plain(values.booked_on),
@@ -429,7 +429,7 @@ def correction_of(db: Session, entry: AccountingEntry) -> EntryForm:
             also_id=[str(row.id) for row in waiting[1:]],
             also_version=[str(row.change_seq) for row in waiting[1:]],
         )
-    last = locked_until(db, entry.account_id)
+    last = locked_until(db, entry.books_id)
     if last is None or entry.booked_on > last:
         return replace(form, version="")
     service = form.service_date or ("" if entry.document_date else _plain(entry.booked_on))
@@ -467,19 +467,19 @@ def copy_of(db: Session, entry: AccountingEntry) -> EntryForm:
 
 
 def new_form(
-    db: Session, account_id: uuid.UUID, document: AccountingDocument | None = None
+    db: Session, books_id: uuid.UUID, document: AccountingDocument | None = None
 ) -> EntryForm:
     """Fills the form for a new entry, with what is known about a receipt.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param document: Receipt the entry is made from.
     :return: The form; it starts with the money account that was used last.
     """
     last = db.scalar(
         select(AccountingEntry.money_account_id)
         .join(AccountingMoneyAccount, AccountingMoneyAccount.id == AccountingEntry.money_account_id)
-        .where(AccountingEntry.account_id == account_id, AccountingMoneyAccount.archived.is_(False))
+        .where(AccountingEntry.books_id == books_id, AccountingMoneyAccount.archived.is_(False))
         .order_by(AccountingEntry.created_at.desc())
         .limit(1)
     )
@@ -524,7 +524,7 @@ def proposal_form(db: Session, proposal: AccountingProposal) -> EntryForm:
         that of the purchase, or today once its month is locked; the day of the payment is not
         known, whoever books corrects it.
     """
-    form, last = new_form(db, proposal.account_id), locked_until(db, proposal.account_id)
+    form, last = new_form(db, proposal.books_id), locked_until(db, proposal.books_id)
     day = proposal.occurred_on
     return replace(
         form,
@@ -624,7 +624,7 @@ class Choices:
 
 def _documents(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     form: EntryForm,
     entry: AccountingEntry | None,
     transaction: AccountingBankTransaction | None = None,
@@ -632,7 +632,7 @@ def _documents(
     """Loads the receipts the form shows: the ticked ones and those of the entry, then the inbox.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param form: The form.
     :param entry: The entry that is changed; a receipt just unticked can be ticked again.
     :param transaction: Transaction of the bank the entry is made from: its statement is offered
@@ -648,10 +648,10 @@ def _documents(
     document = AccountingDocument
     ticked = db.scalars(
         select(document)
-        .where(document.account_id == account_id, document.id.in_(chosen))
+        .where(document.books_id == books_id, document.id.in_(chosen))
         .order_by(document.created_at, document.id)
     ).all()
-    inbox = list_documents(db, account_id, unlinked=True, page_size=INBOX_SIZE).rows
+    inbox = list_documents(db, books_id, unlinked=True, page_size=INBOX_SIZE).rows
     others = [row.document for row in inbox if row.document.id not in chosen]
     if transaction:
         others.sort(key=lambda row: row.amount != abs(transaction.amount))
@@ -662,12 +662,12 @@ def _documents(
 
 
 def _script_data(
-    db: Session, account_id: uuid.UUID, accounts: Sequence[AccountingLedgerAccount]
+    db: Session, books_id: uuid.UUID, accounts: Sequence[AccountingLedgerAccount]
 ) -> dict[str, object]:
     """Collects what the browser needs to show tax key, sphere, net and tax of a line.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param accounts: Ledger accounts of the select.
     :return: Usual key by ledger account and VAT status, allowed keys by kind and status, names and
         rates. Only look-ups are left to the browser, the rules stay in ``tax.py``.
@@ -700,7 +700,7 @@ def _script_data(
         "without_sphere": [LedgerKind.TRANSIT.value, LedgerKind.TAX.value],
         "periods": [
             {"from": row.valid_from.isoformat(), "status": row.status.value}
-            for row in vat_periods(db, account_id)
+            for row in vat_periods(db, books_id)
         ],
         "status": VatStatus.SMALL_BUSINESS.value,
         "first_year": FIRST_RATES,
@@ -713,7 +713,7 @@ def _script_data(
 
 def choices(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     form: EntryForm,
     entry: AccountingEntry | None = None,
     *,
@@ -723,7 +723,7 @@ def choices(
     """Loads what the form offers: everything in use, and what it already names.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param form: The form.
     :param entry: The entry that is changed.
     :param with_documents: ``False`` for a recurring entry, which has no receipts.
@@ -734,18 +734,18 @@ def choices(
     used |= {line.ledger for line in form.lines} | {line.center for line in form.lines}
     accounts = [
         row
-        for row in ledger_accounts(db, account_id)
+        for row in ledger_accounts(db, books_id)
         if row.kind in LINE_KINDS and (not row.archived or str(row.id) in used)
     ]
     centers = [
         row.center
-        for row in list_cost_centers(db, account_id)
+        for row in list_cost_centers(db, books_id)
         if not row.center.archived or str(row.center.id) in used
     ]
     return Choices(
         money=[
             row.money
-            for row in list_money_accounts(db, account_id)
+            for row in list_money_accounts(db, books_id)
             if not row.money.archived or str(row.money.id) in used
         ],
         ledgers={
@@ -758,6 +758,6 @@ def choices(
             for kind in CostCenterKind
             if (rows := [row for row in centers if row.kind == kind])
         },
-        documents=_documents(db, account_id, form, entry, transaction) if with_documents else [],
-        script=_script_data(db, account_id, accounts),
+        documents=_documents(db, books_id, form, entry, transaction) if with_documents else [],
+        script=_script_data(db, books_id, accounts),
     )

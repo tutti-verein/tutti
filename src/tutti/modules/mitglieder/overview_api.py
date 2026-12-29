@@ -46,6 +46,9 @@ class MandateDueOut(ResponseModel):
     person_id: uuid.UUID
     name: str
     expires_on: date
+    legal_entity: OptionalText = Field(
+        description="Who it was given to when that is not the club itself, else `null`"
+    )
 
 
 class UpcomingOut(ResponseModel):
@@ -123,7 +126,12 @@ def get_upcoming(ctx: ApiGroupAccess, db: DbSession) -> UpcomingOut:
             for row in result.qualifications
         ],
         mandates=[
-            MandateDueOut(person_id=item.person_id, name=item.name, expires_on=item.expires_on)
+            MandateDueOut(
+                person_id=item.person_id,
+                name=item.name,
+                expires_on=item.expires_on,
+                legal_entity=item.legal_entity,
+            )
             for item in result.mandates
         ],
         open_changes=result.open_changes,

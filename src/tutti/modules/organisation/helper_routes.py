@@ -19,7 +19,6 @@ the registry): the card index holds phone numbers, emails and notes of people wi
 A person, request or project of another group answers 404.
 """
 
-import json
 import uuid
 from typing import Annotated
 
@@ -124,7 +123,15 @@ from tutti.modules.organisation.service import PlanningError, member_choices
 from tutti.modules.organisation.task_routes import is_htmx
 from tutti.parts import short_number
 from tutti.ratelimit import enforce
-from tutti.table_import import MAX_ROWS, ImportFileError, Table, parse_table, read_upload
+from tutti.table_import import (
+    MAX_ROWS,
+    ImportFileError,
+    Table,
+    pack_field,
+    parse_table,
+    read_upload,
+    unpack_field,
+)
 from tutti.templating import templates
 from tutti.value_lists import MAX_LENGTH, sent_values
 
@@ -754,8 +761,12 @@ def render_import_review(
     :param mapping: Column per field.
     :param project_id: Chosen project for the answers, empty for none.
     :param error: Why the last step was refused.
-    :return: The page.
+    :return: The page, or the upload form when the list is too large for the next step.
     """
+    try:
+        table_json = pack_field(table.to_json())
+    except ImportFileError as problem:
+        return render_import_upload(request, ctx, str(problem))
     projects = _open_projects(db, ctx)
     project = next((each for each in projects if str(each.id) == project_id), None)
     report: ImportReport | None = None
@@ -770,7 +781,7 @@ def render_import_review(
         {
             "ctx": ctx,
             "table": table,
-            "table_json": json.dumps(table.to_json(), ensure_ascii=False),
+            "table_json": table_json,
             "preview": table.rows[:PREVIEW_ROWS],
             "mapping": mapping,
             "fields": IMPORT_FIELDS,
@@ -829,12 +840,7 @@ def _read_import_step(submitted: FormData) -> tuple[Table, Mapping, str]:
     :raises ImportFileError: when the table field is missing or broken.
     """
     form = text_fields(submitted)
-    try:
-        table = Table.from_json(json.loads(form.get("table", "")))
-    except (ValueError, TypeError) as error:
-        raise ImportFileError(
-            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
-        ) from error
+    table = Table.from_json(unpack_field(form.get("table", "")))
     mapping: Mapping = {}
     for key in IMPORT_FIELDS:
         column = short_number(form.get(f"map_{key}", ""))

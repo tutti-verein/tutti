@@ -49,6 +49,7 @@ from tutti.modules import (
     group_sidebar,
     module_enabled,
     module_template_dirs,
+    page_note,
 )
 from tutti.onboarding import onboarding_hint
 from tutti.palette import ACCENTS
@@ -220,6 +221,7 @@ templates.env.globals["current_language"] = i18n.current_language
 templates.env.globals["language_choices"] = i18n.language_choices
 templates.env.globals["format_number"] = i18n.format_number
 templates.env.globals["group_sidebar"] = group_sidebar
+templates.env.globals["module_page_note"] = page_note
 templates.env.globals["onboarding_hint"] = onboarding_hint
 templates.env.globals["app_admin_nav"] = app_admin_nav
 templates.env.globals["admin_back_label"] = back_label

@@ -26,6 +26,10 @@
 {% if onboarding %}{% include "layout/_onboarding.html" %}{% endif %}
 {% endif %}
 {% endblock %}
+{% block page_note %}
+{% set note = module_page_note(ctx, request.url.path) %}
+{% if note %}<p class="nw-page-note"><i class="bi bi-building" aria-hidden="true"></i> {{ note }}</p>{% endif %}
+{% endblock %}
 {% block nav %}
 {% if sidebar.in_admin %}
 <nav aria-label="{{ _("Verwaltung der Gruppe") }}">

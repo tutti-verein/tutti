@@ -248,7 +248,7 @@ def _prepare_donation_settings(run: BooksImport, rows: list[Row]) -> list[Row]:
         except AccountingError:
             run.notes.append(_("Die Unterschrift für Zuwendungsbestätigungen ist kein Bild."))
             continue
-        key = accounting_signature_key(run.account_id, f"{uuid.uuid4()}.png")
+        key = accounting_signature_key(run.group.account_id, f"{uuid.uuid4()}.png")
         run.store(key, picture)
         row["signature_key"] = key
     return rows

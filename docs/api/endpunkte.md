@@ -119,6 +119,11 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Konto-Besitzer | Kern |
 | `PUT /accounts/{account_id}/modules/{key}/group` | Konto-Besitzer oder App-Admin | Kern |
+| `GET /accounts/{account_id}/books` | Konto-Besitzer oder App-Admin | `buchhaltung` |
+| `POST /accounts/{account_id}/books` | Konto-Besitzer oder App-Admin | `buchhaltung` |
+| `PATCH /accounts/{account_id}/books/{books_id}` | Konto-Besitzer oder App-Admin | `buchhaltung` |
+| `DELETE /accounts/{account_id}/books/{books_id}` | Konto-Besitzer oder App-Admin | `buchhaltung` |
+| `POST /accounts/{account_id}/books/{books_id}/groups` | Konto-Besitzer oder App-Admin | `buchhaltung` |
 | `GET /g/{slug}/export` | Mitglied mit Einrichtungs- und Leserecht eines Teils | Kern |
 | `GET /g/{slug}/export/{module}` | Mitglied mit Einrichtungs- und Leserecht des Teils | Teil `{module}` |
 | `POST /g/{slug}/export/{module}` | Mitglied mit Einrichtungs- und Leserecht des Teils | Teil `{module}` |
@@ -136,7 +141,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/usage` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/stats` | Gruppenverwalter oder Mitglied mit Schreibrecht in einem Modul | Kern |
 | `GET /accounts/{account_id}/stats` | Konto-Besitzer | Kern |
-| `GET /g/{slug}/instruments` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
+| `GET /g/{slug}/instruments` | Mitglied mit Schreibrecht im Notenarchiv oder im Inventar | Kern |
 | `POST /g/{slug}/instruments` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
 | `PUT /g/{slug}/instruments/order` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
 | `POST /g/{slug}/instruments/{instrument_id}/move` | Mitglied mit Schreibrecht im Notenarchiv | Kern |
@@ -667,7 +672,9 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/register/users` | wie `POST` | mitglieder |
 | `PUT /g/{slug}/register/people/{person_id}/user` | wie `POST` | mitglieder |
 | `DELETE /g/{slug}/register/people/{person_id}/user` | wie `POST` | mitglieder |
-| `POST /g/{slug}/register/people/bulk-periods` | wie `POST` | mitglieder |
+| `GET /g/{slug}/register/admissions` | Mitglied mit `gruppe.verwalten` und `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/admissions` | wie `GET` | mitglieder |
+| `POST /g/{slug}/register/people/bulk-periods` | Mitglied mit `mitglieder.bearbeiten` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/{period_kind}` | wie `POST` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/{period_kind}/switch` | wie `POST` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/{period_kind}/{period_id}` | wie `POST` | mitglieder |
@@ -740,6 +747,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
 | `DELETE /g/{slug}/register/people/{person_id}/bank` | wie `GET` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/bank/mandates/{books_id}` | wie `GET` | mitglieder |
 | `GET /g/{slug}/register/fee-runs` | Mitglied mit `mitglieder.beitraege` | mitglieder |
 | `POST /g/{slug}/register/fee-runs` | Mitglied mit `mitglieder.beitraege` | mitglieder |
 | `GET /g/{slug}/register/fee-runs/{fee_run_id}` | Mitglied mit `mitglieder.beitraege` | mitglieder |
@@ -1216,7 +1224,7 @@ Fügt dem eigenen Profil in dieser Gruppe ein Instrument hinzu (#922). Es ist ei
 
 ### GET /api/v1/g/{slug}/profile/instruments/options
 
-Die Instrumente, aus denen ein Mitglied für sein Profil wählen kann, in der Reihenfolge der Notenmappe (#922). Die gemeinsame Liste `GET /g/{slug}/instruments` verlangt ein Schreibrecht im Notenarchiv, das Hinzufügen eines eigenen Instruments nicht, deshalb gibt es diese eigene Liste.
+Die Instrumente, aus denen ein Mitglied für sein Profil wählen kann, in der Reihenfolge der Notenmappe (#922). Die gemeinsame Liste `GET /g/{slug}/instruments` verlangt ein Schreibrecht im Notenarchiv oder im Inventar, das Hinzufügen eines eigenen Instruments nicht, deshalb gibt es diese eigene Liste.
 
 - **Rolle:** Mitglied. **Modul:** Kern.
 - **Antwort `200`:** Liste von [`InstrumentOptionOut`](modelle.md#instrumentoptionout)
@@ -1315,15 +1323,15 @@ Setzt die eigene Anordnung der Startseite „Für mich“ dieser Gruppe auf den 
 
 Die **Instrumentenliste** gilt für die ganze Installation und steuert die Stimmenerkennung und die Besetzung (#920). Zwei Sätze von Endpunkten pflegen sie mit denselben Funktionen wie die Weboberfläche: die der **Gruppe** (`/g/{slug}/instruments`) und die des **App-Admins** (`/admin/instruments`, außerhalb jeder Gruppe, für jeden anderen `403`). Fehler der gemeinsamen Funktionen kommen als `409` mit `already_exists` (Name oder Synonym schon vergeben) oder `in_use` (Instrument noch in Benutzung) und als `422` (eine Stimmung im Namen wie „Klarinette in B“, sie gehört zur Stimme). Ein unbekanntes Instrument, Synonym oder `after` ist `404`.
 
-Die Gruppe darf die Liste lesen, Synonyme ihres Kontos anlegen und löschen und, solange die Installation nur ein Konto hat, Instrumente anlegen, ordnen und einem Register zuordnen. Mit mehreren Konten pflegt nur der App-Admin die Liste selbst (`403`, `can_add` ist `false`). Eine Gruppe sieht die Standardsynonyme und die ihres Kontos (`scope` = `standard` bzw. `own`), nie die eines anderen Kontos. Der App-Admin sieht und pflegt nur die Standardsynonyme, sie gelten in jedem Konto.
+Wer die Liste pflegen darf (`noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter), darf in der Gruppe die Liste lesen, Synonyme ihres Kontos anlegen und löschen und, solange die Installation nur ein Konto hat, Instrumente anlegen, ordnen und einem Register zuordnen. Mit mehreren Konten pflegt nur der App-Admin die Liste selbst (`403`, `can_add` ist `false`). Eine Gruppe sieht die Standardsynonyme und die ihres Kontos (`scope` = `standard` bzw. `own`), nie die eines anderen Kontos. Der App-Admin sieht und pflegt nur die Standardsynonyme, sie gelten in jedem Konto.
 
 ### GET /api/v1/g/{slug}/instruments
 
-Liest die Instrumentenliste in Partiturreihenfolge mit den Synonymen, die für das Konto der Gruppe gelten.
+Liest die Instrumentenliste in Partiturreihenfolge mit den Synonymen, die für das Konto der Gruppe gelten. Wer nur im Inventar schreibt, wählt daraus das Instrument eines Gegenstands (`instrument_id`, #1398), `can_add` ist dann `false`.
 
 **Brechende Änderung (#1275):** `sort_order` heißt `position`.
 
-- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter. **Modul:** Kern.
+- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter, oder mit `inventar.schreiben` bei eingeschaltetem Modul Inventar. **Modul:** Kern.
 - **Antwort `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
 - **Fehler:** `403` ohne das Recht, `404` für Nicht-Mitglieder
 
@@ -1331,7 +1339,7 @@ Liest die Instrumentenliste in Partiturreihenfolge mit den Synonymen, die für d
 
 Legt ein Instrument an einer Stelle der Liste an.
 
-- **Rolle:** wie `GET /g/{slug}/instruments`, nur bei einem einzigen Konto. **Modul:** Kern.
+- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter, nur bei einem einzigen Konto. **Modul:** Kern.
 - **Body:** [`InstrumentCreateIn`](modelle.md#instrumentcreatein)
 - **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
 - **Fehler:** `403` mit mehreren Konten, `409` (Name vergeben), `422` (Name mit Stimmung), `404` für ein unbekanntes `after`
@@ -1367,7 +1375,7 @@ Verschiebt ein Instrument um eine Stelle nach oben oder unten. Das erste und das
 
 Legt eine Schreibweise an, die im Konto der Gruppe gilt. Trägt sie eine Stimmung („Klarinette in B“), merkt sich das Synonym sie.
 
-- **Rolle:** wie `GET /g/{slug}/instruments`, auch mit mehreren Konten. **Modul:** Kern.
+- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter, auch mit mehreren Konten. **Modul:** Kern.
 - **Body:** [`SynonymIn`](modelle.md#synonymin)
 - **Antwort `201`:** [`InstrumentOut`](modelle.md#instrumentout)
 - **Fehler:** `409`, wenn ein Instrument oder ein Synonym, das dort gilt, die Schreibweise schon hat (Groß- und Kleinschreibung egal), `404`
@@ -1376,7 +1384,7 @@ Legt eine Schreibweise an, die im Konto der Gruppe gilt. Trägt sie eine Stimmun
 
 Löscht ein Synonym des Kontos der Gruppe. Standardsynonyme und Synonyme anderer Konten bleiben und antworten mit `404`.
 
-- **Rolle:** wie `GET /g/{slug}/instruments`. **Modul:** Kern.
+- **Rolle:** Mitglied mit `noten.schreiben`, bei ausgeschaltetem Modul Noten der Gruppenverwalter. **Modul:** Kern.
 - **Antwort `204`:** leer
 - **Fehler:** `404`
 
@@ -1495,7 +1503,7 @@ Benennt ein Konto um und/oder setzt seinen Zustand (`active`, `read_only`, `dele
 - **Rolle:** App-Admin. **Modul:** Kern.
 - **Body:** [`AccountUpdateIn`](modelle.md#accountupdatein), mindestens ein Feld
 - **Antwort `200`:** [`AdminAccountOut`](modelle.md#adminaccountout)
-- **Fehler:** `403`, `404`, `422` (Name ungültig oder kein Feld)
+- **Fehler:** `403`, `404`, `422` (Name ungültig, Name eines weiteren Rechtsträgers des Kontos oder kein Feld)
 
 ### POST /api/v1/admin/accounts/{account_id}/groups
 
@@ -1648,13 +1656,56 @@ Listet die Konten, deren Besitzer der Benutzer ist.
 
 ### PUT /api/v1/accounts/{account_id}/modules/{key}/group
 
-Macht eine andere Gruppe des Kontos zur führenden Gruppe eines Moduls, das dem ganzen Verein gehört und nur in einer Gruppe läuft (#691, bisher nur `buchhaltung`). Das Modul geht in der alten Gruppe aus und in der neuen an, die Daten bleiben beim Konto. Danach entscheiden die Rollen der neuen Gruppe, wer sie sieht. Hat noch keine Gruppe das Modul, wird es in der genannten eingeschaltet. Nennt der Body die Gruppe, die das Modul schon führt, ändert sich nur, dass es dort an ist.
+Macht eine andere Gruppe des Kontos zur führenden Gruppe eines Moduls, das dem ganzen Verein gehört und nur in einer Gruppe läuft (#691, bisher nur `buchhaltung`). Das Modul geht in der alten Gruppe aus und in der neuen an, die Daten bleiben beim Konto. Danach entscheiden die Rollen der neuen Gruppe, wer sie sieht. Hat noch keine Gruppe das Modul, wird es in der genannten eingeschaltet. Nennt der Body die Gruppe, die das Modul schon führt, ändert sich nur, dass es dort an ist. Führen mehrere Rechtsträger eigene Bücher (#1390), führt die Gruppe die, zu denen sie gehört, die anderen bleiben, wie sie sind.
 
 - **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** Kern.
 - **Parameter:** `key` im Pfad ist der Schlüssel des Moduls.
 - **Body:** [`LeadingGroupIn`](modelle.md#leadinggroupin).
 - **Antwort `200`:** Liste von [`LeadingGroupOut`](modelle.md#leadinggroupout), der Stand nach der Änderung.
 - **Fehler:** `401`, `403` für einen Assistenten am MCP-Server, `404` für ein fremdes Konto, eine Gruppe außerhalb des Kontos, einen unbekannten Schlüssel oder ein Modul ohne führende Gruppe, `409`, wenn das Konto nur lesbar oder zur Löschung vorgemerkt ist, sein Kontingentprofil das Modul nicht enthält oder die Gruppe gerade in ein anderes Konto umgezogen ist.
+
+### GET /api/v1/accounts/{account_id}/books
+
+Listet die Bücher der Rechtsträger eines Kontos (#1390), z. B. die des Vereins und die seines Fördervereins. Die des Vereins stehen zuerst, die übrigen nach Name. Ohne weiteren Rechtsträger ist es genau ein Eintrag.
+
+- **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** `buchhaltung`, in keiner Gruppe muss es eingeschaltet sein.
+- **Antwort `200`:** Liste von [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Fehler:** `401`, `404` für ein fremdes Konto.
+
+### POST /api/v1/accounts/{account_id}/books
+
+Legt die Bücher eines weiteren Rechtsträgers an (#1390). Die genannte Gruppe gehört ab jetzt zu ihnen und führt sie, die Buchhaltung ist dort eingeschaltet. Was für sie schon gebucht ist, bleibt in den bisherigen Büchern, offene Vorschläge kommen mit. Kontenplan, Geldkonten und Geschäftsjahr richtet danach die Gruppe ein.
+
+- **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** `buchhaltung`.
+- **Body:** [`AccountBooksIn`](modelle.md#accountbooksin).
+- **Antwort `201`:** [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Fehler:** `401`, `403` für einen Assistenten am MCP-Server, `404` für ein fremdes Konto oder eine Gruppe außerhalb des Kontos, `409`, wenn die Gruppe andere Bücher führt, die schon genutzt werden (`in_use`), das Konto nur lesbar oder zur Löschung vorgemerkt ist (`closed`), es schon 20 Rechtsträger hat (`limit_reached`) oder sein Kontingentprofil die Buchhaltung nicht enthält, `422` für einen leeren, zu langen oder schon vergebenen Namen.
+
+### PATCH /api/v1/accounts/{account_id}/books/{books_id}
+
+Benennt einen weiteren Rechtsträger um (#1390). Das Protokoll der Bücher hält den alten Namen fest. Der Name steht ab dann auf neuen Auswertungen, schon ausgestellte Zuwendungsbestätigungen ändern sich nicht. Die Bücher des Vereins heißen wie das Konto und lassen sich hier nicht umbenennen.
+
+- **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** `buchhaltung`.
+- **Body:** [`AccountBooksPatch`](modelle.md#accountbookspatch).
+- **Antwort `200`:** [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Fehler:** `401`, `403` für einen Assistenten am MCP-Server, `404` für ein fremdes Konto oder unbekannte Bücher, `409` für die Bücher des Vereins oder ein Konto, das nicht in Betrieb ist, `422` für einen leeren, zu langen oder schon vergebenen Namen.
+
+### DELETE /api/v1/accounts/{account_id}/books/{books_id}
+
+Löscht die Bücher eines weiteren Rechtsträgers samt Einrichtung, solange niemand darin gearbeitet hat (`deletable`, #1390). Ihre Gruppen gehören danach wieder zu den Büchern des Vereins, offene Vorschläge kommen mit.
+
+- **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** `buchhaltung`.
+- **Antwort `204`:** ohne Body.
+- **Fehler:** `401`, `403` für einen Assistenten am MCP-Server, `404` für ein fremdes Konto oder unbekannte Bücher, `409` für die Bücher des Vereins, für Bücher mit Buchungen, Belegen, Auslagen, Spenden oder Kontoauszügen (`in_use`) oder ein Konto, das nicht in Betrieb ist.
+
+### POST /api/v1/accounts/{account_id}/books/{books_id}/groups
+
+Ordnet eine Gruppe des Kontos anderen Büchern zu (#1389, #1390). Gebuchtes und eingereichte Auslagen bleiben in den bisherigen, offene Vorschläge und neue Käufe kommen in die neuen. Welche Gruppe Bücher führt, ändert `PUT /accounts/{account_id}/modules/buchhaltung/group`: Die genannte Gruppe führt die Bücher, zu denen sie gehört.
+
+- **Rolle:** Konto-Besitzer oder App-Admin. **Modul:** `buchhaltung`.
+- **Body:** [`BooksGroupIn`](modelle.md#booksgroupin).
+- **Antwort `200`:** Liste von [`AccountBooksOut`](modelle.md#accountbooksout), alle Bücher des Kontos nach der Änderung.
+- **Fehler:** `401`, `403` für einen Assistenten am MCP-Server, `404` für ein fremdes Konto, unbekannte Bücher oder eine Gruppe außerhalb des Kontos, `409`, wenn die Gruppe ihre bisherigen Bücher führt und sie schon genutzt werden (`in_use`, erst eine andere führende Gruppe wählen) oder das Konto nicht in Betrieb ist.
 
 ### GET /api/v1/accounts/{account_id}/exports
 
@@ -7627,6 +7678,24 @@ Löst die Verknüpfung. Die Mitgliedschaften, die die Mitgliederverwaltung angel
 - **Antwort `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout) ohne Konto.
 - **Fehler:** `403` ohne `mitglieder.bearbeiten` und für einen KI-Assistenten, wenn eine laufende oder künftige Funktion der Person eine Rolle vergibt, `404` bei ausgeschaltetem Modul oder für eine fremde oder unbekannte Person, `409` wenn die Person kein Konto hat.
 
+### GET /api/v1/g/{slug}/register/admissions
+
+Listet, wer sich angemeldet hat und noch nicht in der Gruppe ist (#1375), nach Name. Es sind dieselben Benutzer wie bei `GET …/members/candidates`, hier zusätzlich mit der Person der Kartei, mit der die Anmeldung schon verknüpft ist. Gibt es in der Installation mehrere Konten (mehrere Vereine), erscheint ein Wartender ohne Gruppe nur für App-Admins oder mit seiner genauen Adresse in `email` (#1125).
+
+- **Rolle:** Mitglied mit `gruppe.verwalten` und `mitglieder.bearbeiten`. **Modul:** `mitglieder`.
+- **Query:** `email` = nur der Benutzer mit genau dieser Adresse (höchstens 254 Zeichen).
+- **Antwort `200`:** Liste von [`AdmissionCandidateOut`](modelle.md#admissioncandidateout).
+- **Fehler:** `403` ohne eines der Rechte und immer für einen Aufruf über den MCP-Server (KI-Assistent), `404` bei ausgeschaltetem Modul.
+
+### POST /api/v1/g/{slug}/register/admissions
+
+Nimmt eine angemeldete Person in einem Schritt in die Gruppe auf (#1375): Person der Kartei wählen (`person_id`) oder anlegen (`person`), Bereich ab heute, Konto verknüpfen, auf Wunsch eine Funktion ab heute und weitere Rollen. Scheitert ein Teil, wird nichts gespeichert. Die Mitgliedschaft folgt wie immer aus dem Bereich (#713). Eine Funktion mit Rolle gibt die Rolle, solange sie läuft, die Rollen in `role_ids` bleiben, bis sie jemand wegnimmt. Es wird nie nach Name oder Adresse verknüpft: Ist die Anmeldung noch mit niemandem verknüpft, muss der Aufruf die Person nennen. Läuft der Bereich oder die Funktion schon, bleibt der Zeitraum, wie er ist.
+
+- **Rolle:** Mitglied mit `gruppe.verwalten` und `mitglieder.bearbeiten`; `role_ids` und eine Funktion mit Rolle brauchen `gruppe.rollen` in der Gruppe der Rolle. **Modul:** `mitglieder`.
+- **Body:** [`AdmissionIn`](modelle.md#admissionin).
+- **Antwort `201`:** [`AdmissionOut`](modelle.md#admissionout).
+- **Fehler:** `403` ohne eines der Rechte, immer für einen Aufruf über den MCP-Server, für eine Rolle oder eine Funktion mit Rolle, die man nicht vergeben darf, und für die eigene Anmeldung, wenn zu der Person Bankdaten gespeichert sind und man in keiner Gruppe des Vereins `mitglieder.beitraege` hat, `404` bei ausgeschaltetem Modul und für einen Benutzer, eine Person, einen Bereich, eine Funktion oder eine Rolle, die es nicht gibt oder die einem anderen Verein gehört, `409` mit `already_exists` für ein Mitglied der Gruppe und eine Anmeldung, die mit einer anderen Person verknüpft ist, `409` für eine Person mit einer anderen Anmeldung oder eine vergebene Mitgliedsnummer, `409` mit `possible_duplicate`, wenn es den Namen in der Kartei schon gibt und kein anderes Geburtsdatum dagegen spricht (`person.confirm_duplicate: true` legt trotzdem an), `409` mit `archived` für einen archivierten Wert, `409` mit `limit_reached` am Mitgliederlimit, `422` ohne Person, mit `person_id` und `person` zugleich, für falsche Eingaben, einen Bereich, der nicht in diese Gruppe führt, und eine Gruppe ohne Bereich. `errors` nennt das Feld, bei einer neuen Person mit `person.` davor.
+
 ### POST /api/v1/g/{slug}/register/people/bulk-periods
 
 Gibt vielen Personen einen Status oder Bereich (`assign`) oder beendet ihn für sie (`end`) (#712). Das Ergebnis nennt je Person `ok` oder den Grund, warum sie übersprungen wurde: Personen anderer Vereine und unbekannte Ids erscheinen mit demselben Grund („Person nicht gefunden“), wer den Wert am Tag schon hat (`assign`) oder wem er an dem Tag nicht läuft oder schon endet (`end`), ebenfalls. Bei einem Austritt wird auch übersprungen, wer danach wieder eingetragen ist (#1049). Mit `dry_run` ändert die Anfrage nichts und zeigt nur, was geschähe. Ein Status mit der Bedeutung `left` oder `deceased` beendet am Vortag, frühestens gestern, auch die laufenden Beitragszuordnungen der Person und die, die sie für andere zahlt; was erst nach heute und nach dem Austritt begonnen hätte, wird gelöscht. `ended_fees` nennt sie je Person, auch im Probelauf (#1224). Ohne `mitglieder.beitraege` bleibt die Liste leer, `ended_fee_count` nennt die Zahl.
@@ -7907,12 +7976,12 @@ Listet den Ehrungskatalog des Vereins (#717) in seiner Reihenfolge, auch archivi
 
 ### POST /api/v1/g/{slug}/register/honour-catalog
 
-Legt eine Ehrung am Ende des Katalogs an. Die Regel besteht aus der Grundlage (`basis`) und den Jahren (`years`): `active_years` zählt die Statuszeiträume, die für Ehrungen zählen, `member_years` alle Statuszeiträume eines Mitglieds, `function_years` die Zeiträume einer Funktion (`function_value_id`, ohne Angabe jede Funktion), `none` ist eine Ehrung ohne Regel, die nie fällig wird.
+Legt eine Ehrung am Ende des Katalogs an. Die Regel besteht aus der Grundlage (`basis`) und den Jahren (`years`): `active_years` zählt die Statuszeiträume, die für Ehrungen zählen, `member_years` alle Statuszeiträume eines Mitglieds, `function_years` die Zeiträume einer Funktion (`function_value_id`, ohne Angabe jede Funktion), `supporting_years` die Jahre als förderndes Mitglied oder Ehrenmitglied, `total_years` aktive und fördernde Jahre zusammen (mit mindestens `min_active_years` aktiven), `none` ist eine Ehrung ohne Regel, die nie fällig wird. `max_years_after_end` setzt eine Frist nach dem Ende der gezählten Zeit. Wann eine Ehrung fällig ist, steht bei [`GET …/honours/due`](#get-apiv1gslugregisterhonoursdue).
 
 - **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Body:** [`HonourIn`](modelle.md#honourin).
 - **Antwort `201`:** [`HonourOut`](modelle.md#honourout).
-- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409`, wenn der Name im Verein schon vergeben ist (ohne Beachtung der Schreibweise), `422` für einen leeren oder zu langen Namen, Jahre ohne Regel, eine Regel ohne Jahre, eine Funktion bei einer anderen Grundlage oder einen Wert, der keine Funktion des Vereins ist, `409` mit `limit_reached`, wenn der Katalog voll ist.
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409`, wenn der Name im Verein schon vergeben ist (ohne Beachtung der Schreibweise), `422` für einen leeren oder zu langen Namen, Jahre ohne Regel, eine Regel ohne Jahre, eine Funktion oder eine Mindestzahl aktiver Jahre bei einer anderen Grundlage, eine Frist ohne Regel oder einen Wert, der keine Funktion des Vereins ist, `409` mit `limit_reached`, wenn der Katalog voll ist.
 
 ### POST /api/v1/g/{slug}/register/honour-catalog/defaults
 
@@ -7933,7 +8002,7 @@ Setzt die Reihenfolge des Katalogs. Die genannten Ehrungen stehen zuerst in dies
 
 ### PATCH /api/v1/g/{slug}/register/honour-catalog/{honour_id}
 
-Ändert eine Ehrung des Katalogs, auch Archivieren mit `archived`. Ausgelassene Felder bleiben. Wer die Ehrung schon hat, behält sie. Wird die Grundlage auf `none` gestellt, entfallen Jahre und Funktion, bei einer anderen Grundlage als `function_years` die Funktion.
+Ändert eine Ehrung des Katalogs, auch Archivieren mit `archived`. Ausgelassene Felder bleiben. Wer die Ehrung schon hat, behält sie. Mit einer neuen Grundlage entfällt, was nicht zu ihr gehört: bei `none` Jahre und Frist, bei einer anderen als `function_years` die Funktion, bei einer anderen als `total_years` die Mindestzahl aktiver Jahre.
 
 - **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Body:** [`HonourPatch`](modelle.md#honourpatch).
@@ -8015,6 +8084,8 @@ Entfernt die Urkunde einer Ehrung, die Ehrung bleibt.
 ### GET /api/v1/g/{slug}/register/honours/due
 
 Listet die fälligen Ehrungen eines Jahres (#717). Stichtag ist der 31. Dezember des Jahres. Eine Person erreicht eine Ehrung mit Regel, wenn die Tage, die ihre Grundlage zählt, volle Kalenderjahre ergeben (mindestens so viele Tage wie vom 31. Dezember des Jahres `X - years` bis zum Stichtag, Eintritt am 1. Januar 2017 ergibt Ende 2026 also 10 Jahre) und mindestens die `years` der Ehrung erreichen. Aktive Jahre zählen die Statuszeiträume mit `counts_for_honours`, Mitgliedsjahre alle Statuszeiträume eines Mitglieds (ohne die Bedeutungen `left`, `deceased`, `external`, `helper`, `guest`), Funktionsjahre die Zeiträume der Funktion der Ehrung (ohne Angabe jeder Funktion); Überschneidungen zählen einmal, Lücken nicht. Genannt werden nur Personen, die am Stichtag noch einen Status haben, der nicht `left` oder `deceased` bedeutet, oder in diesem Jahr ausgetreten sind, nie Personen, die bis zum Stichtag den Status „Verstorben“ haben. Eine Ehrung, die die Person schon hat (verliehen oder vorgesehen, für ein beliebiges Jahr), steht nicht unter `due`, ebenso keine niedrigere Stufe, wenn eine höhere derselben Reihe (gleicher Herausgeber, gleiche Grundlage und Funktion) schon verliehen ist. Die für das Jahr vorgesehenen Ehrungen stehen unter `planned`.
+
+Fördernde Jahre (`supporting_years`) und die Gesamtmitgliedschaft (`total_years`, #1404) sind für Personen, die am Stichtag (beim Austritt im Jahr: an ihrem letzten Tag) förderndes Mitglied oder Ehrenmitglied und nicht aktiv sind. Fördernde Jahre zählen die Zeiträume mit der Bedeutung `supporting`, unabhängig von `counts_for_honours`, und die mit `honorary`, soweit die Person nicht zugleich aktiv war. Die Gesamtmitgliedschaft zählt dazu die aktiven Jahre und verlangt davon mindestens `min_active_years`. Von beiden steht nur die höchste erreichte Stufe in der Liste und je Herausgeber nur die Gesamtmitgliedschaft, wenn beide erreicht sind; eine verliehene Stufe der Gesamtmitgliedschaft deckt auch die fördernden Stufen bis zur gleichen Zahl von Jahren ab. Mit `max_years_after_end` entfällt eine Ehrung, deren gezählte Zeit am Stichtag länger als so viele Jahre vorbei ist. Das betrifft aktive Jahre und Funktionsjahre: Bei den übrigen Grundlagen läuft die Zeit der genannten Personen am Stichtag noch oder endete in diesem Jahr. Wer keine weiteren Ehrungen möchte (`no_honours` in [RegisterPersonOut](modelle.md#registerpersonout), #1410), steht nie unter den fälligen, für die Person vorgesehene Ehrungen bleiben in der Antwort.
 
 **Brechende Änderung (#1275):** `years_exact` ist Text statt einer Zahl.
 
@@ -8169,7 +8240,7 @@ Entfernt die Ausbilder-Angaben einer Person. Steht ein Stundensatz in der Zeile,
 
 ### GET /api/v1/g/{slug}/register/fee-kinds
 
-Listet die Beitragsarten des Vereins (#719), archivierte eingeschlossen, in der Reihenfolge der Liste. `in_use` zählt die Beiträge von Personen, die die Art benutzen.
+Listet die Beitragsarten des Vereins (#719), archivierte eingeschlossen, in der Reihenfolge der Liste. `in_use` zählt die Beiträge von Personen, die die Art benutzen. `legal_entity` nennt, an wen der Beitrag geht: den Verein selbst oder einen weiteren Rechtsträger mit eigenen Büchern (#1391).
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Antwort `200`:** Liste von [`FeeKindOut`](modelle.md#feekindout).
@@ -8177,12 +8248,12 @@ Listet die Beitragsarten des Vereins (#719), archivierte eingeschlossen, in der 
 
 ### POST /api/v1/g/{slug}/register/fee-kinds
 
-Legt eine Beitragsart am Ende der Liste an. Der Name ist im Verein eindeutig.
+Legt eine Beitragsart am Ende der Liste an. Der Name ist im Verein eindeutig. Mit `books_id` geht der Beitrag an einen weiteren Rechtsträger (#1391).
 
 - **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Body:** [`FeeKindIn`](modelle.md#feekindin).
 - **Antwort `201`:** [`FeeKindOut`](modelle.md#feekindout).
-- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul, `409` für einen vergebenen Namen, `422` bei leerem Namen, Betrag außerhalb von 0 bis 99999,99, unbekanntem Rhythmus oder Fälligkeit außerhalb des Bereichs.
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für Bücher, die der Verein nicht hat, `409` für einen vergebenen Namen, `422` bei leerem Namen, Betrag außerhalb von 0 bis 99999,99, unbekanntem Rhythmus oder Fälligkeit außerhalb des Bereichs.
 
 ### PATCH /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
 
@@ -8191,7 +8262,7 @@ Legt eine Beitragsart am Ende der Liste an. Der Name ist im Verein eindeutig.
 - **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Body:** [`FeeKindPatch`](modelle.md#feekindpatch).
 - **Antwort `200`:** [`FeeKindOut`](modelle.md#feekindout).
-- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für eine Art oder einen Status eines anderen Vereins, `409` für einen vergebenen Namen, `422` bei ungültigen Werten.
+- **Fehler:** `403` ohne `mitglieder.einrichten`, `404` bei ausgeschaltetem Modul oder für eine Art, einen Status oder Bücher eines anderen Vereins, `409` für einen vergebenen Namen und für einen anderen Rechtsträger, sobald jemand den Beitrag hat oder ein Lauf ihn benutzt hat, `422` bei ungültigen Werten.
 
 ### DELETE /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
 
@@ -8203,7 +8274,7 @@ Löscht eine Beitragsart, die keine Person benutzt.
 
 ### GET /api/v1/g/{slug}/register/fee-settings
 
-Liest die Einstellungen der Beiträge (#719, #720): die Gläubiger-ID des Vereins, das Konto für die Gutschrift der Lastschriften (nur `has_iban`, `iban_hint` und `account_holder`) und ob die Bankdaten freigeschaltet sind. `data_encryption_available` ist `false`, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist.
+Liest die Einstellungen der Beiträge (#719, #720): die Gläubiger-ID des Vereins, das Konto für die Gutschrift der Lastschriften (nur `has_iban`, `iban_hint` und `account_holder`) und ob die Bankdaten freigeschaltet sind. `legal_entities` nennt dasselbe je Rechtsträger, auch für den Verein selbst (#1391). `data_encryption_available` ist `false`, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege` oder `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Antwort `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
@@ -8211,16 +8282,16 @@ Liest die Einstellungen der Beiträge (#719, #720): die Gläubiger-ID des Verein
 
 ### PATCH /api/v1/g/{slug}/register/fee-settings
 
-Ändert die Gläubiger-ID und das Konto des Vereins für Lastschriften. Ausgelassene Felder bleiben. Bei der Gläubiger-ID werden Leerzeichen entfernt und die Buchstaben großgeschrieben, ein leerer Wert entfernt sie. Die IBAN wird verschlüsselt gespeichert und nie zurückgegeben, `null` entfernt sie.
+Ändert die Gläubiger-ID und das Konto des Vereins für Lastschriften. Ausgelassene Felder bleiben. Bei der Gläubiger-ID werden Leerzeichen entfernt und die Buchstaben großgeschrieben, ein leerer Wert entfernt sie. Die IBAN wird verschlüsselt gespeichert und nie zurückgegeben, `null` entfernt sie. Mit `books_id` ändern sich die Angaben eines weiteren Rechtsträgers (#1391). `honorary_exempt` legt fest, dass Ehrenmitglieder ihm keinen Beitrag zahlen (#1409).
 
 - **Rolle:** Mitglied mit `mitglieder.einrichten`. **Modul:** `mitglieder`.
 - **Body:** [`FeeSettingsPatch`](modelle.md#feesettingspatch).
 - **Antwort `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
-- **Fehler:** `403` ohne `mitglieder.einrichten` und für einen KI-Assistenten, der `iban` mitschickt, `404` bei ausgeschaltetem Modul, `409` (`data_locked`) für eine IBAN ohne `DATA_ENCRYPTION_KEY`, `422` für eine Gläubiger-ID, die nicht die Form `DE98ZZZ09999999999` hat, oder eine ungültige IBAN.
+- **Fehler:** `403` ohne `mitglieder.einrichten` und für einen KI-Assistenten, der `iban` mitschickt, `404` bei ausgeschaltetem Modul oder für Bücher, die der Verein nicht hat, `409` (`data_locked`) für eine IBAN ohne `DATA_ENCRYPTION_KEY`, `422` für eine Gläubiger-ID, die nicht die Form `DE98ZZZ09999999999` hat, oder eine ungültige IBAN.
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/fees
 
-Listet die Beiträge einer Person (#719), die laufenden zuerst. `amount` ist, was je Zahlung berechnet wird: 0 bei Befreiung, sonst der eigene Betrag oder der der Art. Beiträge sehen nur Mitglieder mit `mitglieder.beitraege`, `mitglieder.lesen` allein genügt nicht.
+Listet die Beiträge einer Person (#719), die laufenden zuerst. `amount` ist, was je Zahlung berechnet wird: 0 bei Befreiung und für beitragsfreie Ehrenmitglieder (`honorary_exempt`), sonst der eigene Betrag oder der der Art. Beiträge sehen nur Mitglieder mit `mitglieder.beitraege`, `mitglieder.lesen` allein genügt nicht.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
 - **Antwort `200`:** Liste von [`PersonFeeOut`](modelle.md#personfeeout).
@@ -8254,7 +8325,7 @@ Entfernt einen Beitrag einer Person.
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Liest die Bankdaten einer Person (#719). Die IBAN liefert keine Route, nur `has_iban` und `iban_hint` (Land und letzte vier Stellen, etwa `DE•• •••• 3000`). Ohne gespeicherte Daten ist `exists` `false` und die übrigen Felder sind leer. `mandate_state` ist `expired`, wenn das Mandat 36 Monate nicht benutzt wurde, und `iban_changed`, wenn es zu einer früheren IBAN gehört. Sind Bankdaten gespeichert, schreibt der Abruf einen Eintrag ins Zugriffsprotokoll (#724; derselbe Benutzer und dieselbe Person innerhalb von zehn Minuten nur einmal), nie mit einem Wert.
+Liest die Bankdaten einer Person (#719). Die IBAN liefert keine Route, nur `has_iban` und `iban_hint` (Land und letzte vier Stellen, etwa `DE•• •••• 3000`). Ohne gespeicherte Daten ist `exists` `false` und die übrigen Felder sind leer. `mandate_state` ist `expired`, wenn das Mandat 36 Monate nicht benutzt wurde, und `iban_changed`, wenn es zu einer früheren IBAN gehört. Die Mandatsfelder sind das Mandat für den Verein selbst, `mandates` nennt die für weitere Rechtsträger (#1391). Sind Bankdaten gespeichert, schreibt der Abruf einen Eintrag ins Zugriffsprotokoll (#724; derselbe Benutzer und dieselbe Person innerhalb von zehn Minuten nur einmal), nie mit einem Wert.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
 - **Antwort `200`:** [`BankOut`](modelle.md#bankout).
@@ -8262,7 +8333,7 @@ Liest die Bankdaten einer Person (#719). Die IBAN liefert keine Route, nur `has_
 
 ### PATCH /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Legt die Bankdaten einer Person an oder ändert sie. Ausgelassene Felder bleiben. Eine neue `iban` wird geprüft und verschlüsselt gespeichert, `iban: null` entfernt sie. Ist `mandate_date` gesetzt und keine Referenz vorhanden, bildet der Server sie aus der Mitgliedsnummer. Eine andere IBAN braucht ein neues Mandat: `mandate_state` ist dann `iban_changed` und kein Beitragslauf zieht ein, bis `mandate_reference` oder `mandate_date` einen neuen Wert bekommt. Den Tag zu leeren und denselben wieder einzutragen, erneuert das Mandat nicht. Das neue Mandat gilt als unbenutzt. Das Protokoll nennt die Änderung, nie die IBAN. Ändert die Anfrage nichts, steht sie als Ansehen im Zugriffsprotokoll (#1068), weil die Antwort die Bankdaten nennt.
+Legt die Bankdaten einer Person an oder ändert sie. Ausgelassene Felder bleiben. Eine neue `iban` wird geprüft und verschlüsselt gespeichert, `iban: null` entfernt sie. Ist `mandate_date` gesetzt und keine Referenz vorhanden, bildet der Server sie aus der Mitgliedsnummer. Eine andere IBAN braucht ein neues Mandat: `mandate_state` ist dann `iban_changed` und kein Beitragslauf zieht ein, bis `mandate_reference` oder `mandate_date` einen neuen Wert bekommt. Den Tag zu leeren und denselben wieder einzutragen, erneuert das Mandat nicht. Das neue Mandat gilt als unbenutzt. Eine andere IBAN beendet auch die Mandate für weitere Rechtsträger, jedes wird für sich erneuert (#1391). Das Protokoll nennt die Änderung, nie die IBAN. Ändert die Anfrage nichts, steht sie als Ansehen im Zugriffsprotokoll (#1068), weil die Antwort die Bankdaten nennt.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
 - **Body:** [`BankPatch`](modelle.md#bankpatch).
@@ -8271,11 +8342,20 @@ Legt die Bankdaten einer Person an oder ändert sie. Ausgelassene Felder bleiben
 
 ### DELETE /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Entfernt alle Bankdaten einer Person samt IBAN.
+Entfernt alle Bankdaten einer Person samt IBAN und den Mandaten für weitere Rechtsträger.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
 - **Antwort `204`:** ohne Inhalt.
 - **Fehler:** `403` ohne `mitglieder.beitraege` und immer für einen Aufruf über den MCP-Server (KI-Assistent, #1078), `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person und für eine Person ohne Bankdaten.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/bank/mandates/{books_id}
+
+Trägt das SEPA-Mandat ein, das eine Person einem Rechtsträger des Vereins erteilt hat, etwa dem Förderverein (#1391). Ausgelassene Felder bleiben. `books_id` kommt aus `mandates` der Bankdaten, die Id des Kontos meint das Mandat für den Verein selbst. Das Mandat gilt für das Konto der Person, eine IBAN nimmt die Route nicht an. Ein Beitragslauf zieht nur mit dem Mandat für seinen eigenen Rechtsträger ein. Für Referenz, Verfall und Erneuern gilt dasselbe wie bei den Bankdaten. Ändert die Anfrage nichts, steht sie als Ansehen im Zugriffsprotokoll.
+
+- **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
+- **Body:** [`MandateFieldsPatch`](modelle.md#mandatefieldspatch).
+- **Antwort `200`:** [`BankOut`](modelle.md#bankout).
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul, für eine fremde oder unbekannte Person oder für Bücher, die der Verein nicht hat, `409` für eine Mandatsreferenz, die der Rechtsträger schon vergeben hat, `422` bei ungültiger Mandatsreferenz oder ungültigem Datum.
 
 ### GET /api/v1/g/{slug}/register/fee-runs
 
@@ -8290,14 +8370,14 @@ Listet die Beitragsläufe des Vereins (#720), den neuesten zuerst. Ein Lauf ist 
 
 ### POST /api/v1/g/{slug}/register/fee-runs
 
-Bereitet einen Beitragslauf als Entwurf vor: welche Beitragsarten, welche Fälligkeiten (`starts_on` bis `ends_on`, höchstens ein Jahr) und wann die Bank einzieht. Berechnet wird erst beim Abschließen.
+Bereitet einen Beitragslauf als Entwurf vor: welche Beitragsarten, welche Fälligkeiten (`starts_on` bis `ends_on`, höchstens ein Jahr) und wann die Bank einzieht. Berechnet wird erst beim Abschließen. Ein Lauf zieht für einen Rechtsträger ein, mit dessen Gläubiger-ID, Konto und Mandaten (#1391).
 
 **Brechende Änderung (#1285):** `due_from` und `due_to` heißen `starts_on` und `ends_on`.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
 - **Body:** [`FeeRunIn`](modelle.md#feerunin).
 - **Antwort `201`:** [`FeeRunOut`](modelle.md#feerunout).
-- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine Beitragsart eines anderen Vereins, `422` für Tage in falscher Reihenfolge, mehr als ein Jahr oder einen Einzug vor der letzten Fälligkeit, vor dem nächsten möglichen Tag, mehr als 90 Tage voraus, am Wochenende oder an einem Bankfeiertag.
+- **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul oder für eine Beitragsart eines anderen Vereins, `422` für Beitragsarten verschiedener Rechtsträger, Tage in falscher Reihenfolge, mehr als ein Jahr oder einen Einzug vor der letzten Fälligkeit, vor dem nächsten möglichen Tag, mehr als 90 Tage voraus, am Wochenende oder an einem Bankfeiertag.
 
 ### GET /api/v1/g/{slug}/register/fee-runs/{fee_run_id}
 
@@ -8404,7 +8484,7 @@ Listet, was Mitglieder schulden, bezahlt haben oder nicht mehr zahlen müssen, n
 **Brechende Änderung (#1285):** `period_from` und `period_to` heißen `starts_on` und `ends_on`.
 
 - **Rolle:** Mitglied mit `mitglieder.beitraege`. **Modul:** `mitglieder`.
-- **Parameter:** `status` (`open`, `paid` oder `waived`), `fee_run_id` (was dieser Lauf berechnet oder eingezogen hat), `q` (Teil eines Namens oder einer Mitgliedsnummer, höchstens 100 Zeichen).
+- **Parameter:** `status` (`open`, `paid` oder `waived`), `fee_run_id` (was dieser Lauf berechnet oder eingezogen hat), `q` (Teil eines Namens oder einer Mitgliedsnummer, höchstens 100 Zeichen), `books_id` (was dem Rechtsträger mit diesen Büchern zusteht, #1391).
 - **Seiten:** `page` und `per_page`, siehe [Konventionen](README.md#konventionen)
 - **Antwort `200`:** [`FeeChargesOut`](modelle.md#feechargesout).
 - **Fehler:** `403` ohne `mitglieder.beitraege`, `404` bei ausgeschaltetem Modul.
@@ -8491,7 +8571,7 @@ Hakt einen Hinweis als erledigt ab. Ein Hinweis, der schon erledigt ist, bleibt 
 
 ### GET /api/v1/g/{slug}/accounting
 
-Meldet, dass die Gruppe die Buchhaltung führt, und dient Clients als Prüfung, ob das Modul eingeschaltet ist und das Token es lesen darf. Die Buchhaltung gehört dem Verein (dem Konto, `scope` = `account`) und läuft nur in der führenden Gruppe. Die Übergabe an den Steuerberater folgt mit dem Meilenstein „Modul: Buchhaltung“ (#691 bis #707).
+Meldet, dass die Gruppe die Buchhaltung führt, und dient Clients als Prüfung, ob das Modul eingeschaltet ist und das Token es lesen darf. Die Buchhaltung gehört dem Verein (dem Konto, `scope` = `account`) und läuft nur in der führenden Gruppe. Führt das Konto Bücher für mehrere Rechtsträger (`several_entities`, #1390), nennt `legal_entity`, wessen Bücher das sind, Apps zeigen den Namen dann über der Buchhaltung. Die Übergabe an den Steuerberater folgt mit dem Meilenstein „Modul: Buchhaltung“ (#691 bis #707).
 
 - **Rolle:** Mitglied mit `buchhaltung.lesen` (Standardrollen Kassier, Kassenprüfer und Vorstand). **Modul:** `buchhaltung`.
 - **Antwort `200`:** [`AccountingInfoOut`](modelle.md#accountinginfoout).

@@ -76,6 +76,7 @@ PERSON_FIELDS = {
     "remark": _l("Kurznotiz"),
     "memo": _l("Notizen"),
     "gema_free": _l("GEMA-frei"),
+    "no_honours": _l("Keine weiteren Ehrungen"),
     "contacts": _l("Kontaktdaten"),
     "photo": _l("Foto"),
     "fields": _l("Eigene Felder"),
@@ -146,6 +147,7 @@ KEPT_AFTER_DELETE = frozenset({"member_number", ELSEWHERE, WRONG_LINK})
 # With the chronicle: what the record itself keeps, too. The names stay there, not the former ones.
 KEPT_IN_CHRONICLE = KEPT_AFTER_DELETE | {
     "honours",
+    "no_honours",
     "statuses",
     "areas",
     "functions",

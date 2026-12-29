@@ -19,7 +19,7 @@ from tutti.api.models import BlankText, Omittable, OptionalText, RequestModel, R
 from tutti.db import DbSession
 from tutti.models import AccountingBudgetLine, EntryDirection
 from tutti.modules.buchhaltung import budget, ledger_groups, setup, years
-from tutti.modules.buchhaltung.access import ApiAccountingSetupAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingSetupAccess, books_scope
 from tutti.modules.buchhaltung.answers import DryRun, api_change
 from tutti.modules.buchhaltung.budget_report import side_of_line
 from tutti.modules.buchhaltung.setup_api import Name
@@ -87,7 +87,7 @@ def list_ledger_groups(ctx: ApiGroupAccess, db: DbSession) -> list[LedgerGroupOu
     :param db: Database session.
     :return: The groups.
     """
-    return [group_out(row) for row in ledger_groups.list_groups(db, account_scope(ctx))]
+    return [group_out(row) for row in ledger_groups.list_groups(db, books_scope(ctx))]
 
 
 @router.post("/ledger-groups", status_code=status.HTTP_201_CREATED)
@@ -102,8 +102,8 @@ def add_ledger_group(
     :return: The new group.
     """
     with api_change(db):
-        group = ledger_groups.create_group(db, account_scope(ctx), **body.model_dump())
-    return group_out(ledger_groups.find_group(db, account_scope(ctx), group.id))
+        group = ledger_groups.create_group(db, books_scope(ctx), **body.model_dump())
+    return group_out(ledger_groups.find_group(db, books_scope(ctx), group.id))
 
 
 @router.patch("/ledger-groups/{ledger_group_id}")
@@ -120,9 +120,9 @@ def patch_ledger_group(
     """
     with api_change(db):
         ledger_groups.update_group(
-            db, account_scope(ctx), ledger_group_id, body.model_dump(exclude_unset=True)
+            db, books_scope(ctx), ledger_group_id, body.model_dump(exclude_unset=True)
         )
-    return group_out(ledger_groups.find_group(db, account_scope(ctx), ledger_group_id))
+    return group_out(ledger_groups.find_group(db, books_scope(ctx), ledger_group_id))
 
 
 @router.delete("/ledger-groups/{ledger_group_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -137,7 +137,7 @@ def remove_ledger_group(
     :return: Empty answer.
     """
     with api_change(db):
-        ledger_groups.delete_group(db, account_scope(ctx), ledger_group_id)
+        ledger_groups.delete_group(db, books_scope(ctx), ledger_group_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -255,7 +255,7 @@ def get_budget(ctx: ApiGroupAccess, db: DbSession, fiscal_year_id: uuid.UUID) ->
     :return: The plans with their sums.
     """
     with api_change(db):
-        year = years.find_year(db, account_scope(ctx), fiscal_year_id)
+        year = years.find_year(db, books_scope(ctx), fiscal_year_id)
     plan = budget.read_budget(db, year)
     return BudgetPlanOut(
         fiscal_year_id=year.id,
@@ -281,8 +281,8 @@ def add_budget_line(
     :return: The new plan.
     """
     with api_change(db):
-        line = budget.create_line(db, account_scope(ctx), fiscal_year_id, **body.model_dump())
-    return line_out(budget.find_line(db, account_scope(ctx), line.id))
+        line = budget.create_line(db, books_scope(ctx), fiscal_year_id, **body.model_dump())
+    return line_out(budget.find_line(db, books_scope(ctx), line.id))
 
 
 @router.post("/fiscal-years/{fiscal_year_id}/budget/take-over")
@@ -299,12 +299,12 @@ def take_over_budget(
     :param body: Plan or actual amounts.
     :return: What was done.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db, dry_run=body.dry_run):
-        setup.lock_books(db, account_id)
-        before = {line.id for line in budget.plan_lines(db, account_id, fiscal_year_id)}
-        done = budget.take_over(db, account_id, fiscal_year_id, body.source)
-        lines = budget.plan_lines(db, account_id, fiscal_year_id)
+        setup.lock_books(db, books_id)
+        before = {line.id for line in budget.plan_lines(db, books_id, fiscal_year_id)}
+        done = budget.take_over(db, books_id, fiscal_year_id, body.source)
+        lines = budget.plan_lines(db, books_id, fiscal_year_id)
         answer = TakenOverOut(
             **vars(done), budget_lines=[line_out(line) for line in lines if line.id not in before]
         )
@@ -325,9 +325,9 @@ def patch_budget_line(
     """
     with api_change(db):
         budget.update_line(
-            db, account_scope(ctx), budget_line_id, body.model_dump(exclude_unset=True)
+            db, books_scope(ctx), budget_line_id, body.model_dump(exclude_unset=True)
         )
-    return line_out(budget.find_line(db, account_scope(ctx), budget_line_id))
+    return line_out(budget.find_line(db, books_scope(ctx), budget_line_id))
 
 
 @router.delete("/budget-lines/{budget_line_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -342,5 +342,5 @@ def remove_budget_line(
     :return: Empty answer.
     """
     with api_change(db):
-        budget.delete_line(db, account_scope(ctx), budget_line_id)
+        budget.delete_line(db, books_scope(ctx), budget_line_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -56,8 +56,12 @@ def test_a_member_sees_the_tools_of_their_modules(
     assert {"suggest_values", "list_label_layouts", "get_my_register_entry"} <= listed
     closed = {"list_bylaws", "search_inventory", "get_register_person", "erase_register_person"}
     assert not closed & listed
-    # This one tells the group of a purchase about its booking, also without the books
-    assert {name for name in listed if "accounting" in name} == {"get_accounting_status"}
+    # One tells the group of a purchase about its booking, also without the books; the other is
+    # for owners of an account, whatever their groups have on (#1390)
+    assert {name for name in listed if "accounting" in name} == {
+        "get_accounting_status",
+        "list_accounting_books",
+    }
     assert len(listed) < len(every) / 3
     # Hiding is no refusal: the API answers, here because the group has the module off
     assert hidden["isError"] and "404" in hidden["content"][0]["text"]

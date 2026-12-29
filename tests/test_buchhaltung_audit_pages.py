@@ -149,9 +149,9 @@ def test_an_auditor_changes_nothing_but_the_audit(
 ) -> None:
     """Every writing route of the bookkeeping answers 403, on the pages and in the API."""
     # The routes of a history load their object before they look at the right to write
-    donor = AccountingDonor(account_id=books.group.account_id, name="Erika Beispiel")
+    donor = AccountingDonor(books_id=books.group.books_id, name="Erika Beispiel")
     donation = AccountingDonation(
-        account_id=books.group.account_id,
+        books_id=books.group.books_id,
         kind=DonationKind.MONEY,
         amount=Decimal("25.00"),
         donated_on=DAY,

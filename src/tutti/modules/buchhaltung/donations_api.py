@@ -27,8 +27,8 @@ from tutti.models import AccountingDonation, DonationKind, DonationOrigin
 from tutti.modules.buchhaltung import donation_receipts, donations
 from tutti.modules.buchhaltung.access import (
     ApiAccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.donation_receipts_api import DonationReceiptOut, receipt_out
@@ -189,7 +189,7 @@ def load_donation(db: Session, ctx: GroupContext, donation_id: uuid.UUID) -> Don
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donations.find_donation(db, account_scope(ctx), donation_id)
+        return donations.find_donation(db, books_scope(ctx), donation_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -260,7 +260,7 @@ def list_donations(
     """
     found = donations.list_donations(
         db,
-        account_scope(ctx),
+        books_scope(ctx),
         year=year,
         state=state,
         kind=kind,
@@ -302,7 +302,7 @@ def list_donation_entries(
                 counterparty=each.counterparty,
                 text=each.text,
             )
-            for each in donations.linkable_entries(db, account_scope(ctx), donation)
+            for each in donations.linkable_entries(db, books_scope(ctx), donation)
         ]
     )
 
@@ -342,7 +342,7 @@ def donate_transaction(
     :param body: Who gave it and what it is booked on.
     :return: The donation.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db, names=donations.LINE_FIELDS):
         donation = donations.donate_transaction(
             db,
@@ -350,7 +350,7 @@ def donate_transaction(
             bank_transaction_id,
             body.donor_id,
             body.purpose,
-            body.ledger_account_id or donations.usual_ledger(db, account_id),
+            body.ledger_account_id or donations.usual_ledger(db, books_id),
             body.cost_center_id,
             ctx.user,
             book=not ctx.assistant,
@@ -453,7 +453,7 @@ def issue_donation_receipt(
         receipt = donation_receipts.issue(
             db, request.app.state.settings, ctx.group, donation.id, ctx.user
         )
-    return receipt_out(donation_receipts.find_receipt(db, account_scope(ctx), receipt.id))
+    return receipt_out(donation_receipts.find_receipt(db, books_scope(ctx), receipt.id))
 
 
 add_event_routes(

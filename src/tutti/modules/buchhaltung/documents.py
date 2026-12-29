@@ -68,7 +68,7 @@ from tutti.modules.buchhaltung.entries import (
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError, field_error
 from tutti.modules.buchhaltung.history import DOCUMENT_KIND
 from tutti.modules.buchhaltung.labels import DOCUMENT_KINDS
-from tutti.modules.buchhaltung.setup import clean_amount, lock_books
+from tutti.modules.buchhaltung.setup import clean_amount, lock_books, lock_several
 from tutti.purchase import PurchaseError, clean_filename, store_receipt
 from tutti.quotas.usage import ensure_room
 from tutti.storage import accounting_document_key, accounting_document_prefix
@@ -163,25 +163,25 @@ def store_document(
         is not allowed.
     """
     check_days(field_error, document_date=values.document_date)
-    account_id = group.account_id
-    lock_books(db, account_id)
-    ensure_room(db, settings, account_id, QuotaMetric.STORAGE)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
     year = (values.document_date or today()).year
     try:
         stored = store_receipt(
-            upload, filename, settings, accounting_document_prefix(account_id, year)
+            upload, filename, settings, accounting_document_prefix(group.account_id, year)
         )
     except PurchaseError as error:
         raise AccountingError(str(error), field=error.field) from error
     store = file_store(settings)
-    key = accounting_document_key(account_id, year, stored.stored_name)
+    key = accounting_document_key(group.account_id, year, stored.stored_name)
     delete_after_rollback(db, store, [key])
     sha256, size = _digest(store, key)
     return _add(
         db,
         group,
         AccountingDocument(
-            account_id=account_id,
+            books_id=books_id,
             storage_key=key,
             filename=stored.filename,
             content_type=stored.content_type,
@@ -224,18 +224,18 @@ def store_statement(
     :return: The receipt, flushed.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    account_id = group.account_id
-    lock_books(db, account_id)
-    ensure_room(db, settings, account_id, QuotaMetric.STORAGE)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
     year, store = (values.document_date or today()).year, file_store(settings)
-    key = accounting_document_key(account_id, year, f"{uuid.uuid4()}.{suffix}")
+    key = accounting_document_key(group.account_id, year, f"{uuid.uuid4()}.{suffix}")
     delete_after_rollback(db, store, [key])
     store.write_bytes(key, content)
     return _add(
         db,
         group,
         AccountingDocument(
-            account_id=account_id,
+            books_id=books_id,
             storage_key=key,
             filename=clean_filename(filename, f".{suffix}"),
             content_type=STATEMENT_TYPES[suffix],
@@ -255,6 +255,8 @@ def refer_to_document(
     filename: str,
     values: DocumentValues,
     content_type: str | None = None,
+    *,
+    books_id: uuid.UUID | None = None,
 ) -> AccountingDocument:
     """Takes a file of another module into the books without copying it.
 
@@ -265,13 +267,15 @@ def refer_to_document(
     :param filename: Name to show.
     :param values: What is known about the receipt.
     :param content_type: Media type, guessed from the name when left out.
+    :param books_id: The books, those of the group when left out.
     :return: The receipt; an existing one for the same file is returned as it is.
     :raises AccountingError: When the file is gone.
     """
-    lock_books(db, group.account_id)
+    books_id = books_id or group.books_id
+    lock_books(db, books_id)
     known = db.scalar(
         select(AccountingDocument).where(
-            AccountingDocument.account_id == group.account_id,
+            AccountingDocument.books_id == books_id,
             AccountingDocument.source_storage_key == source_key,
         )
     )
@@ -288,7 +292,7 @@ def refer_to_document(
         db,
         group,
         AccountingDocument(
-            account_id=group.account_id,
+            books_id=books_id,
             source_storage_key=source_key,
             filename=filename,
             content_type=content_type or guessed,
@@ -391,7 +395,7 @@ def with_entries(db: Session, documents: Sequence[AccountingDocument]) -> list[D
 
 def list_documents(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     text: str = "",
     kind: AccountingDocumentKind | None = None,
@@ -403,7 +407,7 @@ def list_documents(
     """Lists the receipts of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param text: Part of file name or issuer, or an amount.
     :param kind: Only this kind.
     :param unlinked: Only receipts without an entry, the inbox.
@@ -413,7 +417,7 @@ def list_documents(
     :return: The page.
     """
     document = AccountingDocument
-    conditions = [document.account_id == account_id]
+    conditions = [document.books_id == books_id]
     if text := text.strip():
         found = [
             document.filename.icontains(text, autoescape=True),
@@ -439,34 +443,34 @@ def list_documents(
     return DocumentPage(with_entries(db, rows), total, page, pages)
 
 
-def count_unlinked(db: Session, account_id: uuid.UUID) -> int:
+def count_unlinked(db: Session, books_id: uuid.UUID) -> int:
     """Counts the receipts that wait for an entry.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Their number.
     """
     return (
         db.scalar(
             select(func.count())
             .select_from(AccountingDocument)
-            .where(AccountingDocument.account_id == account_id, ~_linked())
+            .where(AccountingDocument.books_id == books_id, ~_linked())
         )
         or 0
     )
 
 
-def find_document(db: Session, account_id: uuid.UUID, document_id: uuid.UUID) -> DocumentRow:
+def find_document(db: Session, books_id: uuid.UUID, document_id: uuid.UUID) -> DocumentRow:
     """Loads a receipt of the club with its entries.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param document_id: Its id.
     :return: The receipt.
     :raises UnknownObjectError: When the club has none with this id.
     """
     document = db.get(AccountingDocument, document_id)
-    if document is None or document.account_id != account_id:
+    if document is None or document.books_id != books_id:
         raise UnknownObjectError
     return with_entries(db, [document])[0]
 
@@ -482,7 +486,7 @@ def same_file(db: Session, document: AccountingDocument) -> AccountingDocument |
     return db.scalar(
         select(other)
         .where(
-            other.account_id == document.account_id,
+            other.books_id == document.books_id,
             other.sha256 == document.sha256,
             other.id != document.id,
         )
@@ -491,11 +495,11 @@ def same_file(db: Session, document: AccountingDocument) -> AccountingDocument |
     )
 
 
-def waiting_statement(db: Session, account_id: uuid.UUID, sha256: str) -> AccountingDocument | None:
+def waiting_statement(db: Session, books_id: uuid.UUID, sha256: str) -> AccountingDocument | None:
     """Finds a statement that was uploaded before but never imported.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param sha256: Checksum of the file.
     :return: The receipt, ``None`` for none.
     """
@@ -503,7 +507,7 @@ def waiting_statement(db: Session, account_id: uuid.UUID, sha256: str) -> Accoun
     return db.scalar(
         select(document)
         .where(
-            document.account_id == account_id,
+            document.books_id == books_id,
             document.sha256 == sha256,
             document.content_type.in_(STATEMENT_TYPES.values()),
             ~_linked(),
@@ -611,13 +615,13 @@ def update_document(
 
     :param db: Database session.
     :param group: Leading group.
-    :param document: Receipt of the account.
+    :param document: Receipt of the books.
     :param values: All values, also the unchanged ones.
     :return: The receipt, flushed.
     :raises AccountingError: For a bad value or when an entry of the receipt is locked.
     :raises ObjectDeletedError: When somebody else deleted the receipt meanwhile.
     """
-    lock_books(db, group.account_id)
+    lock_books(db, group.books_id)
     read_again(db, document)
     if is_locked(db, document):
         raise AccountingError(
@@ -652,7 +656,7 @@ def update_document(
         if db.scalar(select(_entry_of(document.id, AccountingEntry.status == EntryStatus.BOOKED))):
             audit.log(
                 db,
-                group.account_id,
+                group.books_id,
                 "updated",
                 DOCUMENT_KIND,
                 document.id,
@@ -683,13 +687,13 @@ def link_document(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Entry of the account.
+    :param entry: Entry of the books.
     :param document: Receipt of the same account.
     :raises EntryConflictError: When the entry is gone.
     :raises AccountingError: For a receipt of another account, one too many, a locked or reversed
         entry, a reversal or a closed year.
     """
-    if document.account_id != group.account_id:
+    if document.books_id != group.books_id:
         raise AccountingError(_("Diesen Beleg gibt es nicht."))
     entry = lock_entry(db, group, entry)
     check_open(db, entry)
@@ -706,9 +710,7 @@ def link_document(
             "limit_reached",
         )
     db.add(
-        AccountingEntryDocument(
-            entry_id=entry.id, document_id=document.id, account_id=entry.account_id
-        )
+        AccountingEntryDocument(entry_id=entry.id, document_id=document.id, books_id=entry.books_id)
     )
     entry.version += 1
     record(db, group, entry, "updated", {"changes": {"documents": [None, document.filename]}})
@@ -722,7 +724,7 @@ def unlink_document(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Entry of the account.
+    :param entry: Entry of the books.
     :param document: The receipt.
     :raises EntryConflictError: When the entry is gone.
     :raises AccountingError: When the entry is locked, reversed or a reversal, its year is closed or
@@ -776,12 +778,12 @@ def delete_document(
     :param db: Database session.
     :param settings: Settings naming the file store.
     :param group: Leading group.
-    :param document: Receipt of the account.
+    :param document: Receipt of the books.
     :raises AccountingError: When a booked entry or a donation refers to it or it is an imported
         statement.
     """
     # Locked, so nobody books or links an entry between the check and the deletion
-    lock_books(db, group.account_id)
+    lock_books(db, group.books_id)
     if db.scalar(select(_entry_of(document.id, AccountingEntry.status == EntryStatus.BOOKED))):
         raise AccountingError(
             _("Dieser Beleg gehört zu einer gebuchten Buchung und bleibt erhalten."),
@@ -838,11 +840,10 @@ def keep_sources(db: Session, settings: Settings, keys: Iterable[str]) -> int:
     keys = [key for key in keys if key]
     if not keys:
         return 0
-    accounts = select(AccountingDocument.account_id).where(
+    books = select(AccountingDocument.books_id).where(
         AccountingDocument.source_storage_key.in_(keys)
     )
-    for account_id in sorted(set(db.scalars(accounts))):
-        lock_books(db, account_id)
+    lock_several(db, set(db.scalars(books)))
     store, copied = file_store(settings), 0
     for document in db.scalars(
         select(AccountingDocument)

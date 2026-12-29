@@ -112,6 +112,12 @@ ROUTES_OUTSIDE_GROUPS = {
     "/accounts/{account_id}",
     "/accounts/{account_id}/stats.csv",
     "/accounts/{account_id}/modules/{key}/group",
+    # Books of the legal entities of an account, for its owners (#1390, test_buchhaltung_books)
+    "/accounts/{account_id}/books",
+    "/accounts/{account_id}/books/{books_id}",
+    "/accounts/{account_id}/books/{books_id}/groups",
+    "/accounts/{account_id}/books/{books_id}/leading-group",
+    "/accounts/{account_id}/books/{books_id}/delete",
     "/admin/stats",
     "/admin/reset",
     "/accounts/{account_id}/exports",

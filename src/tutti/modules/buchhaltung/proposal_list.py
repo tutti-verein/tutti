@@ -127,19 +127,17 @@ def _loaded() -> tuple:
     )
 
 
-def count_by_status(db: Session, account_id: uuid.UUID) -> dict[ProposalStatus, int]:
+def count_by_status(db: Session, books_id: uuid.UUID) -> dict[ProposalStatus, int]:
     """Counts the proposals of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Their number by status, a missing one means none.
     """
     row = AccountingProposal
     return dict(
         db.execute(
-            select(row.status, func.count())
-            .where(row.account_id == account_id)
-            .group_by(row.status)
+            select(row.status, func.count()).where(row.books_id == books_id).group_by(row.status)
         )
         .tuples()
         .all()
@@ -148,7 +146,7 @@ def count_by_status(db: Session, account_id: uuid.UUID) -> dict[ProposalStatus, 
 
 def list_proposals(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     states: Sequence[ProposalStatus] = (),
     page: int = 1,
     page_size: int = PAGE_SIZE,
@@ -156,14 +154,14 @@ def list_proposals(
     """Lists proposals.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param states: Only in these states, all without any.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Proposals per page.
     :return: The page.
     """
     row = AccountingProposal
-    conditions = [row.account_id == account_id]
+    conditions = [row.books_id == books_id]
     if states:
         conditions.append(row.status.in_(states))
     total = db.scalar(select(func.count()).select_from(row).where(*conditions)) or 0
@@ -185,11 +183,11 @@ def list_proposals(
     return ProposalPage(rows, total, page, pages)
 
 
-def find_proposal(db: Session, account_id: uuid.UUID, proposal_id: uuid.UUID) -> AccountingProposal:
+def find_proposal(db: Session, books_id: uuid.UUID, proposal_id: uuid.UUID) -> AccountingProposal:
     """Loads a proposal of the club, freshly read.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Its id.
     :return: The proposal with lines, entry and receipt.
     :raises UnknownObjectError: When the club has none with this id.
@@ -197,7 +195,7 @@ def find_proposal(db: Session, account_id: uuid.UUID, proposal_id: uuid.UUID) ->
     row = AccountingProposal
     found = db.scalar(
         select(row)
-        .where(row.id == proposal_id, row.account_id == account_id)
+        .where(row.id == proposal_id, row.books_id == books_id)
         .options(*_loaded())
         .execution_options(populate_existing=True)
     )
@@ -242,12 +240,12 @@ def describe(
 
 
 def payments(
-    db: Session, account_id: uuid.UUID, rows: Sequence[AccountingProposal]
+    db: Session, books_id: uuid.UUID, rows: Sequence[AccountingProposal]
 ) -> dict[uuid.UUID, list[Payment]]:
     """Finds the open transactions of the bank that may have paid proposals.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param rows: Proposals; the ones that are not open are left out.
     :return: At most five transactions by id of the proposal, the best first.
     """
@@ -262,7 +260,7 @@ def payments(
     found = db.scalars(
         select(transaction)
         .where(
-            transaction.account_id == account_id,
+            transaction.books_id == books_id,
             transaction.status == BankTransactionStatus.OPEN,
             transaction.amount.in_(moved),
         )
@@ -272,7 +270,7 @@ def payments(
     ).all()
     by_id = {each.id: each for each in found}
     result: dict[uuid.UUID, list[Payment]] = {}
-    for transaction_id, suggestions in bank_matching.suggest(db, account_id, found).items():
+    for transaction_id, suggestions in bank_matching.suggest(db, books_id, found).items():
         for each in suggestions:
             if each.proposal is not None and each.proposal.id in waiting:
                 result.setdefault(each.proposal.id, []).append(
@@ -298,7 +296,7 @@ def candidates(db: Session, proposal: AccountingProposal) -> Sequence[Accounting
     return db.scalars(
         select(entry)
         .where(
-            entry.account_id == proposal.account_id,
+            entry.books_id == proposal.books_id,
             entry.direction == proposal.direction,
             entry.booked_on.between(
                 day - timedelta(days=DAYS_BEFORE), day + timedelta(days=DAYS_AFTER)

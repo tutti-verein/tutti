@@ -639,10 +639,12 @@ def person_form(
     remark: Annotated[str, Form(max_length=2000)] = "",
     memo: Annotated[str, Form(max_length=30000)] = "",
     gema_free: Annotated[str, Form(max_length=10)] = "",
+    no_honours: Annotated[str, Form(max_length=10)] = "",
 ) -> dict[str, str]:
     """Collects the master data fields of the "create" and "edit" dialogs as sent.
 
-    :return: The raw texts by field name; ``gema_free`` is the text of the check box (empty = off).
+    :return: The raw texts by field name; ``gema_free`` and ``no_honours`` are the texts of the
+        check boxes (empty = off).
     """
     return {key: value for key, value in locals().items()}
 
@@ -654,14 +656,15 @@ def parse_values(raw: dict[str, str]) -> dict:
     """Turns the texts of a dialog into the values the service takes.
 
     :param raw: Output of ``person_form``.
-    :return: Text fields as sent, dates as ``date`` or ``None``, ``gema_free`` as a bool.
+    :return: Text fields as sent, dates as ``date`` or ``None``, the check boxes as bools.
     :raises service.RegisterPersonError: 422 for a date that is no ISO date.
     """
     values: dict = {key: raw[key] for key in FORM_TEXT if key in raw}
     for key in FORM_DATES:
         wrong = service.RegisterPersonError(_("Bitte ein gültiges Datum eingeben."), 422, field=key)
         values[key] = read_optional_day(raw.get(key, ""), wrong)
-    values["gema_free"] = bool(raw.get("gema_free"))
+    for key in service.FLAGS:
+        values[key] = bool(raw.get(key))
     return values
 
 

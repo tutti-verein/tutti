@@ -1,0 +1,96 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Books of an account, one per legal entity (#1390; books_page in books_admin_routes.py), for owners and app admins.
+   Receives ``account``, ``books`` (books_admin.BooksView, those of the club first), ``groups`` (all of the account),
+   ``base``, ``max_name``, ``unnamed`` (the account has the name of a fresh installation) and ``can_edit`` (it is in use). #}
+{% extends "base.html" %}
+{% from "_back.html" import back_link %}
+{% from "buchhaltung/_setup_macros.html" import dialog with context %}
+{% block title %}{{ _("Getrennte Buchhaltung") }} · {{ account.name }} · Tutti{% endblock %}
+{# Groups to choose from, each with the legal entity it belongs to now #}
+{% set entity = {} %}
+{% for item in books %}{% for group in item.groups %}{% set _set = entity.update({group.id: item.name}) %}{% endfor %}{% endfor %}
+{% macro group_select(id, choices, named=true) %}
+<label class="form-label" for="{{ id }}">{{ caller() }}</label>
+<select class="form-select" id="{{ id }}" name="group" required>
+  <option value="">{{ _("Bitte wählen") }}</option>
+  {% for group in choices %}<option value="{{ group.slug }}">{{ group.name }}{% if named and group.id in entity %} ({{ entity[group.id] }}){% endif %}</option>{% endfor %}
+</select>
+{% endmacro %}
+{% macro name_field(id, value="") %}
+<label class="form-label" for="{{ id }}">{{ _("Name des Rechtsträgers") }}</label>
+<input class="form-control" id="{{ id }}" name="name" value="{{ value }}" maxlength="{{ max_name }}" autocomplete="off" required>
+{% endmacro %}
+{% macro moving_note() %}
+<div class="alert alert-info mb-0" role="note">{{ _("Was schon gebucht ist, bleibt in den bisherigen Büchern. Offene Vorschläge und neue Käufe der Gruppe kommen in die neuen, die Kostenstellen ihrer Projekte werden in den bisherigen archiviert.") }}</div>
+{% endmacro %}
+{% block content %}
+{{ back_link("/accounts/" ~ account.id, account.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Getrennte Buchhaltung") }}</h1>
+    <p>{{ _("Jeder Rechtsträger führt eigene Bücher, z. B. der Verein und sein Förderverein.") }}</p>
+  </div>
+  {% if can_edit %}
+  <div class="nw-actions"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#books-new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Rechtsträger anlegen") }}</button></div>
+  {% endif %}
+</div>
+<p class="nw-muted">{{ _("Kontenplan, Geldkonten, Geschäftsjahre, Belege und Auswertungen sind getrennt. Die Mitgliederkartei bleibt gemeinsam.") }}</p>
+{% if unnamed %}
+<div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Das Konto heißt noch „%(name)s“. So heißen auch die Bücher des Vereins, in Berichten und in Überweisungen.", name=account.name) }} {% if user.is_admin %}<a href="/admin/accounts/{{ account.id }}">{{ _("Konto umbenennen") }}</a>{% else %}{{ _("Bitte den App-Admin, dem Konto den Namen des Vereins zu geben.") }}{% endif %}</div>
+{% endif %}
+{% for item in books %}
+{% set others = groups | rejectattr("books_id", "equalto", item.id) | list %}
+{% set followers = item.groups | rejectattr("id", "equalto", item.leader.id if item.leader else None) | list %}
+<section class="nw-card mb-3" aria-labelledby="books-{{ item.id }}">
+  <h2 class="fs-5" id="books-{{ item.id }}">{{ item.name }}{% if item.main %} <span class="badge text-bg-secondary">{{ _("Verein") }}</span>{% endif %}</h2>
+  <dl class="nw-facts">
+    <div><dt>{{ _("Führende Gruppe") }}</dt><dd>{% if item.leader %}{% if item.enabled %}<a href="/g/{{ item.leader.slug }}/accounting">{{ item.leader.name }}</a>{% else %}{{ item.leader.name }} · {{ _("ausgeschaltet") }}{% endif %}{% else %}{{ _("Noch keine") }}{% endif %}</dd></div>
+    <div><dt>{{ _("Gruppen") }}</dt><dd>{{ item.groups | map(attribute="name") | join(", ") or _("Keine Gruppen.") }}</dd></div>
+  </dl>
+  {% if can_edit %}
+  <div class="nw-actions mt-3">
+    {% if others %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#books-group-{{ item.id }}">{{ _("Gruppe zuordnen…") }}</button>{% endif %}
+    {% if followers %}<button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#books-leader-{{ item.id }}">{{ _("Führende Gruppe…") }}</button>{% endif %}
+    {% if not item.main %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#books-name-{{ item.id }}">{{ _("Umbenennen…") }}</button>
+    {% if item.deletable %}<button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#books-delete-{{ item.id }}">{{ _("Löschen…") }}</button>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% if can_edit %}
+{% if others %}
+{% call dialog("books-group-" ~ item.id, _("Gruppe zu „%(name)s“ zuordnen", name=item.name), _("Zuordnen"), action=base ~ "/" ~ item.id ~ "/groups") %}
+<div class="mb-3">{% call group_select("books-group-select-" ~ item.id, others) %}{{ _("Gruppe") }}{% endcall %}</div>
+{{ moving_note() }}
+{% endcall %}
+{% endif %}
+{% if followers %}
+{% call dialog("books-leader-" ~ item.id, _("Führende Gruppe für „%(name)s“", name=item.name), _("Ändern"), action=base ~ "/" ~ item.id ~ "/leading-group") %}
+<div class="mb-3">{% call group_select("books-leader-select-" ~ item.id, followers, named=false) %}{{ _("Neue Gruppe") }}{% endcall %}</div>
+<div class="alert alert-warning mb-0" role="note">{{ _("Die Rollen der neuen Gruppe entscheiden, wer diese Bücher sieht.") }}{% if item.leader %} {{ _("In %(group)s wird die Buchhaltung ausgeschaltet, alle Daten bleiben erhalten.", group=item.leader.name) }}{% endif %}</div>
+{% endcall %}
+{% endif %}
+{% if not item.main %}
+{% call dialog("books-name-" ~ item.id, _("Rechtsträger umbenennen"), _("Speichern"), action=base ~ "/" ~ item.id) %}
+{{ name_field("books-name-field-" ~ item.id, item.name) }}
+{% endcall %}
+{% if item.deletable %}
+{% call dialog("books-delete-" ~ item.id, _("„%(name)s“ löschen?", name=item.name), _("Löschen"), action=base ~ "/" ~ item.id ~ "/delete", danger=true) %}
+<p class="mb-0">{{ _("Die Einrichtung dieser Buchhaltung geht verloren, etwa Kontenplan, Geldkonten, Anfangsbestände und Budget. Ihre Gruppen gehören danach wieder zu „%(name)s“.", name=account.name) }}</p>
+{% endcall %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endfor %}
+{% if can_edit %}
+{% call dialog("books-new", _("Rechtsträger anlegen"), _("Anlegen"), action=base) %}
+<div class="mb-3">{{ name_field("books-new-name") }}</div>
+<div class="mb-3">
+  {% call group_select("books-new-group", groups) %}{{ _("Führende Gruppe") }}{% endcall %}
+  <div class="form-text">{{ _("Ihre Rollen entscheiden, wer die Bücher sieht. Lege vorher eine eigene Gruppe an, z. B. „Vorstand Förderverein“.") }}</div>
+</div>
+{{ moving_note() }}
+{% endcall %}
+{% endif %}
+{% endblock %}

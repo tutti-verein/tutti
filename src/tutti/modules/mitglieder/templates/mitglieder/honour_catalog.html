@@ -1,10 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Catalogue of the honours of the club in the administration (catalogue_page in honour_routes.py, #717). Receives ``rows``
    (HonourRow in order), ``base``, ``functions`` (the functions a rule can count), ``issuer_labels`` and ``basis_labels``
-   (enum to text). Forms are modals (#760); the order is up and down buttons; an honour in use cannot be deleted, only
+   (enum to text). register-honour-rule.js shows only the fields the chosen basis uses (``data-rule-for``), without it
+   all of them are there. Forms are modals (#760); the order is up and down buttons; an honour in use cannot be deleted, only
    archived. #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Ehrungskatalog") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/register-honour-rule.js') }}" defer></script>{% endblock %}
 {# The fields of the modals; ``item`` is None for a new honour #}
 {% macro form_fields(prefix, item) %}
 <label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
@@ -14,23 +16,33 @@
   {% for key, label in issuer_labels.items() %}<option value="{{ key.value }}"{% if (item.issuer if item else none) == key or (not item and key.value == "verein") %} selected{% endif %}>{{ label }}</option>{% endfor %}
 </select>
 <label class="form-label mt-3" for="{{ prefix }}-basis">{{ _("Grundlage") }}</label>
-<select class="form-select" id="{{ prefix }}-basis" name="basis">
+<select class="form-select" id="{{ prefix }}-basis" name="basis" data-rule-basis>
   {% for key, label in basis_labels.items() %}<option value="{{ key.value }}"{% if (item.basis if item else none) == key or (not item and key.value == "none") %} selected{% endif %}>{{ label }}</option>{% endfor %}
 </select>
-<div class="row g-2 mt-0">
-  <div class="col-5">
-    <label class="form-label" for="{{ prefix }}-years">{{ _("Jahre") }}</label>
-    <input class="form-control" type="number" id="{{ prefix }}-years" name="years" min="1" max="100" value="{{ item.years if item and item.years else '' }}">
-  </div>
-  <div class="col-7">
-    <label class="form-label" for="{{ prefix }}-function">{{ _("Funktion") }}</label>
-    <select class="form-select" id="{{ prefix }}-function" name="function_value_id">
-      <option value="">{{ _("Jede Funktion") }}</option>
-      {% for function in functions %}<option value="{{ function.id }}"{% if item and item.function_value_id == function.id %} selected{% endif %}>{{ function.name }}</option>{% endfor %}
-    </select>
-  </div>
+<p class="form-text mb-0" data-rule-for="none">{{ _("Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein.") }}</p>
+<p class="form-text mb-0" data-rule-for="supporting_years">{{ _("Jahre als förderndes Mitglied oder Ehrenmitglied. Fällig nur für Mitglieder, die am Jahresende nicht aktiv sind, und nur mit der höchsten erreichten Stufe.") }}</p>
+<p class="form-text mb-0" data-rule-for="total_years">{{ _("Aktive und fördernde Jahre zusammen. Fällig nur für Mitglieder, die am Jahresende nicht aktiv sind, und nur mit der höchsten erreichten Stufe.") }}</p>
+<div class="mt-3" data-rule-for="active_years member_years function_years supporting_years total_years">
+  <label class="form-label" for="{{ prefix }}-years">{{ _("Jahre") }}</label>
+  <input class="form-control" type="number" id="{{ prefix }}-years" name="years" min="1" max="100" value="{{ item.years if item and item.years else '' }}">
 </div>
-<p class="form-text mb-0">{{ _("Die Jahre gelten nur mit einer Grundlage, die Funktion nur bei „Funktionsjahre“. Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein.") }}</p>
+<div class="mt-3" data-rule-for="function_years">
+  <label class="form-label" for="{{ prefix }}-function">{{ _("Funktion") }}</label>
+  <select class="form-select" id="{{ prefix }}-function" name="function_value_id">
+    <option value="">{{ _("Jede Funktion") }}</option>
+    {% for function in functions %}<option value="{{ function.id }}"{% if item and item.function_value_id == function.id %} selected{% endif %}>{{ function.name }}</option>{% endfor %}
+  </select>
+</div>
+<div class="mt-3" data-rule-for="total_years">
+  <label class="form-label" for="{{ prefix }}-min-active">{{ _("Davon mindestens aktive Jahre") }}</label>
+  <input class="form-control" type="number" id="{{ prefix }}-min-active" name="min_active_years" min="0" max="100" value="{{ item.min_active_years if item and item.min_active_years else '' }}" aria-describedby="{{ prefix }}-min-active-help">
+  <div class="form-text" id="{{ prefix }}-min-active-help">{{ _("Leer lassen für keine Mindestzahl, die aktiven Jahre zählen trotzdem mit.") }}</div>
+</div>
+<div class="mt-3" data-rule-for="active_years member_years function_years supporting_years total_years">
+  <label class="form-label" for="{{ prefix }}-limit">{{ _("Frist in Jahren") }}</label>
+  <input class="form-control" type="number" id="{{ prefix }}-limit" name="max_years_after_end" min="1" max="100" value="{{ item.max_years_after_end if item and item.max_years_after_end else '' }}" aria-describedby="{{ prefix }}-limit-help">
+  <div class="form-text" id="{{ prefix }}-limit-help">{{ _("So lange darf das Ende der gezählten Zeit am Jahresende höchstens zurückliegen. Leer lassen für keine Frist. Sie wirkt bei aktiven Jahren und Funktionsjahren, die übrigen laufen bis zum Jahresende.") }}</div>
+</div>
 {% if item %}
 <div class="form-check mt-3">
   <input class="form-check-input" type="checkbox" id="{{ prefix }}-archived" name="archived" value="1"{% if item.archived %} checked{% endif %}>
@@ -59,11 +71,11 @@
   <li class="nw-row nw-setup-row" id="honour-{{ item.id }}">
     <div class="nw-grow">
       <strong>{{ item.name }}</strong>
-      <span class="nw-badge ms-1">{{ issuer_labels[item.issuer] }}</span>
+      <span class="nw-badge nw-issuer-{{ item.issuer.value }} ms-1">{{ issuer_labels[item.issuer] }}</span>
       {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
       <small class="d-block nw-muted">
         {% if item.basis.value == "none" %}{{ _("Ohne Regel") }}
-        {% else %}{{ basis_labels[item.basis] }}: {{ item.years }}{% if row.function_name %} · {{ row.function_name }}{% endif %}{% endif %}
+        {% else %}{{ basis_labels[item.basis] }}: {{ item.years }}{% if row.function_name %} · {{ row.function_name }}{% endif %}{% if item.min_active_years %} · {{ ngettext("davon mindestens %(num)s aktives Jahr", "davon mindestens %(num)s aktive Jahre", item.min_active_years) }}{% endif %}{% if item.max_years_after_end %} · {{ ngettext("Frist %(num)s Jahr", "Frist %(num)s Jahre", item.max_years_after_end) }}{% endif %}{% endif %}
         · {% if row.usage %}{{ ngettext("%(num)s Person", "%(num)s Personen", row.usage) }}{% else %}{{ _("noch niemand") }}{% endif %}
       </small>
     </div>

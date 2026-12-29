@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tests.accounting_helpers import make_two_books
 from tests.factories import add_member, make_group, make_user
 from tutti.clock import to_local
 from tutti.config import Settings
@@ -230,6 +231,7 @@ def test_core_tables_of_a_group(db_session: Session) -> None:
     assert [t.name for t in result.tables] == [s.name for s in CORE_TABLE_SCHEMAS]
     assert all(t.columns[0].key == "id" for t in result.tables)
     assert tables["group"].rows[0]["slug"] == "orchester"
+    assert tables["group"].rows[0]["accounting_books_id"] is None
     assert tables["members"].rows[0]["display_name"] == "Erika Beispiel"
     assert tables["roles"].rows and tables["member_roles"].rows
     text = repr([t.rows for t in result.tables])
@@ -237,6 +239,19 @@ def test_core_tables_of_a_group(db_session: Session) -> None:
     for table in result.tables:
         write_csv(table)
     write_xlsx(result.tables)
+
+
+def test_the_group_table_names_further_books(db_session: Session, settings: Settings) -> None:
+    """Only a group that does not share the main books names the legal entity of its own."""
+    club, friends = make_two_books(db_session, settings)
+
+    rows = [
+        next(t for t in core_tables(db_session, books.group).tables if t.name == "group").rows[0]
+        for books in (club, friends)
+    ]
+
+    assert [row["accounting_books_name"] for row in rows] == [None, "Förderverein Beispielstadt"]
+    assert [row["accounting_books_id"] for row in rows] == [None, friends.group.books_id]
 
 
 def test_account_export_contains_the_tables(db_session: Session, settings: Settings) -> None:
@@ -250,7 +265,7 @@ def test_account_export_contains_the_tables(db_session: Session, settings: Setti
     build_archive(db_session, settings, account, target)
 
     names = zipfile.ZipFile(target).namelist()
-    assert EXPORT_VERSION == 4
+    assert EXPORT_VERSION == 5
     assert "tables/Orchester/allgemein.xlsx" in names
     assert "tables/Orchester/allgemein/members.csv" in names
 

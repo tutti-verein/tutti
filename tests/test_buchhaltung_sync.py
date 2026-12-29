@@ -162,14 +162,14 @@ def test_a_statement_does_not_give_its_account_away(keeper: Api, books: Books) -
 
 def test_a_delta_brings_changes_and_deletions(keeper: Api, books: Books) -> None:  # noqa: F811
     """A new, a changed and a deleted draft, a renamed cost center, a receipt that is added."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     kept, gone = books.draft("10.00"), books.draft("11.00")
     books.db.commit()
     _found, cursor = full(keeper)
     gone_id = gone.id
 
     entries.delete_draft(books.db, books.group, gone)
-    cost_centers.update_cost_center(books.db, account_id, books.festival.id, {"name": "Herbstfest"})
+    cost_centers.update_cost_center(books.db, books_id, books.festival.id, {"name": "Herbstfest"})
     new = books.draft("13.00")
     books.db.commit()
     page = delta(keeper, cursor)
@@ -195,7 +195,7 @@ def test_opening_balances_and_budget_come_with_their_year(keeper: Api, books: Bo
     years.set_opening_balances(db, year, {bank.id: Decimal("250.00")})
     line = budget.create_line(
         db,
-        books.group.account_id,
+        books.group.books_id,
         year.id,
         amount=Decimal("90.00"),
         ledger_account_id=books.ledger("68200").id,
@@ -227,13 +227,13 @@ def test_opening_balances_and_budget_come_with_their_year(keeper: Api, books: Bo
 
 def test_references_the_database_empties_reach_the_app(keeper: Api, books: Books) -> None:  # noqa: F811
     """A deleted group of ledger accounts and a deleted group of the club."""
-    db, account_id = books.db, books.group.account_id
-    group = ledger_groups.create_group(db, account_id, name="Noten", direction=EntryDirection.OUT)
+    db, books_id = books.db, books.group.books_id
+    group = ledger_groups.create_group(db, books_id, name="Noten", direction=EntryDirection.OUT)
     ledger = books.ledger("68200")
-    update_ledger(db, account_id, ledger.id, {"ledger_group_id": group.id})
-    youth = make_group(db, "jugend", "Jugendkapelle", db.get_one(Account, account_id))
+    update_ledger(db, books_id, ledger.id, {"ledger_group_id": group.id})
+    youth = make_group(db, "jugend", "Jugendkapelle", db.get_one(Account, books.group.account_id))
     proposal = AccountingProposal(
-        account_id=account_id,
+        books_id=books_id,
         source_kind="noten.score_set",
         source_id=uuid.uuid4(),
         group_id=youth.id,
@@ -244,7 +244,7 @@ def test_references_the_database_empties_reach_the_app(keeper: Api, books: Books
     db.commit()
     _found, cursor = full(keeper)
 
-    ledger_groups.delete_group(db, account_id, group.id)
+    ledger_groups.delete_group(db, books_id, group.id)
     db.delete(youth)
     db.commit()
     # The requests of the test share this session, the database emptied the references past it
@@ -278,8 +278,8 @@ def test_a_member_gets_the_own_claims_only(
     assert "member_name" not in found["expenses"][0]
     api("GET", SYNC, status=403)
 
-    account_id = books.group.account_id
-    expenses.delete_claim(books.db, books.settings, account_id, other.id, anna)
+    books_id = books.group.books_id
+    expenses.delete_claim(books.db, books.settings, books_id, other.id, anna)
     books.booked("5.00")
     books.db.commit()
     assert set(delta(api, cursor, OWN)) == {"cursor"}
@@ -295,7 +295,7 @@ def test_a_member_hears_of_the_own_deletion(app: FastAPI, client: TestClient, bo
     me = books.db.scalars(select(User).where(User.oidc_subject == API_SUBJECT)).one()
     mine = hand_in(books, me)
     _found, cursor = full(api, OWN)
-    expenses.delete_claim(books.db, books.settings, books.group.account_id, mine.id, me)
+    expenses.delete_claim(books.db, books.settings, books.group.books_id, mine.id, me)
     books.db.commit()
     assert delta(api, cursor, OWN)["deleted"] == [{"kind": "expense", "id": str(mine.id)}]
 
@@ -322,8 +322,8 @@ def test_a_damaged_cursor_is_gone(keeper: Api, cursor: str) -> None:
 
 def _of_member(books: Books, cursor: Cursor) -> Cursor:  # noqa: F811
     """Gives the cursor another scope."""
-    scope = Scope(books.group.account_id, uuid.uuid4())
-    rights = cursor.view.removeprefix(f"{books.group.account_id}:")
+    scope = Scope(books.group.books_id, uuid.uuid4())
+    rights = cursor.view.removeprefix(f"{books.group.books_id}:")
     return Cursor(DELTA, 0, cursor.seq, f"{scope.name}{rights}")
 
 
@@ -376,7 +376,7 @@ def test_a_member_who_syncs_often_never_falls_behind(
     _found, cursor = full(keeper, OWN)
     claim = hand_in(books, anna)
     books.db.commit()
-    expenses.delete_claim(books.db, books.settings, books.group.account_id, claim.id, anna)
+    expenses.delete_claim(books.db, books.settings, books.group.books_id, claim.id, anna)
     books.db.commit()
     page = delta(keeper, cursor, OWN)
     assert set(page) == {"cursor"} and page["cursor"] != cursor

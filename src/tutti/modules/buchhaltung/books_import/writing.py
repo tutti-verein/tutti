@@ -89,12 +89,12 @@ def apply_books(
     """
     if not report.ready:
         raise ValueError("a report with open points cannot be written")
-    account_id = group.account_id
-    lock_books(db, account_id)
-    money = _money_accounts(db, settings, account_id, report)
-    ledgers = _ledger_accounts(db, account_id, report)
-    centers = _cost_centers(db, account_id, report)
-    years = _fiscal_years(db, account_id, report)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    money = _money_accounts(db, settings, books_id, report)
+    ledgers = _ledger_accounts(db, books_id, report)
+    centers = _cost_centers(db, books_id, report)
+    years = _fiscal_years(db, books_id, report)
     for opening in report.openings:
         account = (
             db.get(AccountingMoneyAccount, opening.money_id)
@@ -119,7 +119,7 @@ def apply_books(
     )
     audit.log(
         db,
-        account_id,
+        books_id,
         "books_imported",
         audit.BOOKS_KIND,
         None,
@@ -137,13 +137,13 @@ def apply_books(
 
 
 def _money_accounts(
-    db: Session, settings: Settings, account_id: uuid.UUID, report: BooksReport
+    db: Session, settings: Settings, books_id: uuid.UUID, report: BooksReport
 ) -> dict[str, AccountingMoneyAccount]:
     """Finds or creates the money accounts, a new one with its ledger account.
 
     :param db: Database session with the books locked.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param report: The report.
     :return: Money account by its number in the file.
     """
@@ -153,12 +153,12 @@ def _money_accounts(
             found[choice.source] = db.get(AccountingMoneyAccount, uuid.UUID(choice.target))
             continue
         ledger = create_ledger_account(
-            db, account_id, number=choice.number, name=choice.label, kind=LedgerKind.MONEY
+            db, books_id, number=choice.number, name=choice.label, kind=LedgerKind.MONEY
         )
         found[choice.source] = create_money_account(
             db,
             settings,
-            account_id,
+            books_id,
             name=choice.label,
             kind=report.reading.money[choice.source].kind,
             ledger_account_id=ledger.id,
@@ -167,12 +167,12 @@ def _money_accounts(
 
 
 def _ledger_accounts(
-    db: Session, account_id: uuid.UUID, report: BooksReport
+    db: Session, books_id: uuid.UUID, report: BooksReport
 ) -> dict[str, AccountingLedgerAccount]:
     """Finds or creates the ledger accounts.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param report: The report.
     :return: Ledger account by its number in the file.
     """
@@ -184,7 +184,7 @@ def _ledger_accounts(
         source = report.reading.ledgers[choice.source]
         found[choice.source] = create_ledger_account(
             db,
-            account_id,
+            books_id,
             number=choice.number,
             name=source.name,
             kind=source.kind,
@@ -195,16 +195,16 @@ def _ledger_accounts(
 
 
 def _cost_centers(
-    db: Session, account_id: uuid.UUID, report: BooksReport
+    db: Session, books_id: uuid.UUID, report: BooksReport
 ) -> dict[str, AccountingCostCenter]:
     """Finds or creates the cost centers.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param report: The report.
     :return: Cost center by its key in the file, without those the user leaves out.
     """
-    codes = {row.center.code for row in list_cost_centers(db, account_id)}
+    codes = {row.center.code for row in list_cost_centers(db, books_id)}
     found = {}
     for choice in report.of_kind(CENTER):
         if choice.target == SKIP:
@@ -214,23 +214,23 @@ def _cost_centers(
             continue
         code = free_code(codes, choice.label)
         codes.add(code)
-        found[choice.source] = create_cost_center(db, account_id, name=choice.label, code=code)
+        found[choice.source] = create_cost_center(db, books_id, name=choice.label, code=code)
     return found
 
 
 def _fiscal_years(
-    db: Session, account_id: uuid.UUID, report: BooksReport
+    db: Session, books_id: uuid.UUID, report: BooksReport
 ) -> list[AccountingFiscalYear]:
     """Finds or creates the fiscal years, always next to one that exists.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param report: The report.
     :return: The years in the order of the report.
     """
     spans = report.spans
     found = {
-        index: find_year(db, account_id, span.year_id)
+        index: find_year(db, books_id, span.year_id)
         for index, span in enumerate(spans)
         if span.year_id is not None
     }
@@ -238,7 +238,7 @@ def _fiscal_years(
     first = min(found, default=0)
     for index in [*range(first - 1, -1, -1), *range(first, len(spans))]:
         if index not in found:
-            found[index] = create_fiscal_year(db, account_id, spans[index].starts_on.year)
+            found[index] = create_fiscal_year(db, books_id, spans[index].starts_on.year)
     return [found[index] for index in range(len(spans))]
 
 
@@ -295,11 +295,11 @@ def _write_entries(
     :param years: The fiscal years in the order of the report.
     :param ids: Ids by the keys of the file.
     """
-    account_id, count = group.account_id, len(report.entries)
+    books_id, count = group.books_id, len(report.entries)
     actor_id, actor_name = db.info.get(ACTOR_KEY, (None, None))
     last_seq = db.execute(
         update(Account)
-        .where(Account.id == account_id)
+        .where(Account.id == group.account_id)
         .values(accounting_change_seq=Account.accounting_change_seq + count)
         .returning(Account.accounting_change_seq)
     ).scalar_one()
@@ -312,7 +312,7 @@ def _write_entries(
         entries.append(
             {
                 "id": entry_id,
-                "account_id": account_id,
+                "books_id": books_id,
                 "fiscal_year_id": year.id,
                 "number": year.last_number,
                 "status": EntryStatus.BOOKED,
@@ -334,7 +334,7 @@ def _write_entries(
                 "change_seq": seq,
             }
         )
-        lines += _lines(planned, account_id, entry_id, ids)
+        lines += _lines(planned, books_id, entry_id, ids)
         events.append(
             {
                 "id": uuid.uuid4(),
@@ -358,16 +358,16 @@ def _write_entries(
     ):
         for start in range(0, len(rows), BATCH):
             db.execute(insert(table), rows[start : start + BATCH])
-    audit.log_rows(db, account_id, log)
+    audit.log_rows(db, books_id, log)
 
 
 def _lines(
-    planned: PlannedEntry, account_id: uuid.UUID, entry_id: uuid.UUID, ids: _Ids
+    planned: PlannedEntry, books_id: uuid.UUID, entry_id: uuid.UUID, ids: _Ids
 ) -> list[dict[str, object]]:
     """Builds the rows of the lines of an entry.
 
     :param planned: The entry.
-    :param account_id: The account.
+    :param books_id: The books.
     :param entry_id: Id of the entry.
     :param ids: Ids by the keys of the file.
     :return: Values by column.
@@ -375,7 +375,7 @@ def _lines(
     return [
         {
             "id": uuid.uuid4(),
-            "account_id": account_id,
+            "books_id": books_id,
             "entry_id": entry_id,
             "position": position,
             "ledger_account_id": ids.ledgers[line.ledger],

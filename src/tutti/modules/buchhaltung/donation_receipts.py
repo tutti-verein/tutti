@@ -131,7 +131,7 @@ def _loaded() -> tuple:
 
 def list_receipts(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     year: int | None = None,
     donor_id: uuid.UUID | None = None,
@@ -142,7 +142,7 @@ def list_receipts(
     """Lists the issued receipts, also the cancelled ones.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Only receipts for donations of this year.
     :param donor_id: Only those of a donor.
     :param text: Part of the donor's name on the receipt, or its number.
@@ -151,7 +151,7 @@ def list_receipts(
     :return: The page.
     """
     receipt = AccountingDonationReceipt
-    conditions: list[ColumnElement[bool]] = [receipt.account_id == account_id]
+    conditions: list[ColumnElement[bool]] = [receipt.books_id == books_id]
     if year is not None:
         conditions.append(receipt.year == year)
     if donor_id is not None:
@@ -178,12 +178,12 @@ def list_receipts(
 
 
 def find_receipt(
-    db: Session, account_id: uuid.UUID, receipt_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, receipt_id: uuid.UUID
 ) -> AccountingDonationReceipt:
     """Loads a receipt of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param receipt_id: Its id.
     :return: The receipt, freshly read, with its donations.
     :raises UnknownObjectError: When the club has none with this id.
@@ -191,7 +191,7 @@ def find_receipt(
     receipt = AccountingDonationReceipt
     row = db.scalar(
         select(receipt)
-        .where(receipt.id == receipt_id, receipt.account_id == account_id)
+        .where(receipt.id == receipt_id, receipt.books_id == books_id)
         .options(*_loaded())
         .execution_options(populate_existing=True)
     )
@@ -248,12 +248,12 @@ def read_pdf(settings: Settings, receipt: AccountingDonationReceipt) -> bytes:
     return content
 
 
-def merged_pdf(db: Session, settings: Settings, account_id: uuid.UUID, year: int) -> bytes | None:
+def merged_pdf(db: Session, settings: Settings, books_id: uuid.UUID, year: int) -> bytes | None:
     """Puts the valid receipts of a year into one file, for printing and signing.
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Year of the donations.
     :return: The PDF, ``None`` when there are none.
     :raises AccountingError: When a file is missing or there are too many.
@@ -261,9 +261,7 @@ def merged_pdf(db: Session, settings: Settings, account_id: uuid.UUID, year: int
     receipt = AccountingDonationReceipt
     rows = db.scalars(
         select(receipt)
-        .where(
-            receipt.account_id == account_id, receipt.year == year, receipt.cancelled_at.is_(None)
-        )
+        .where(receipt.books_id == books_id, receipt.year == year, receipt.cancelled_at.is_(None))
         .order_by(receipt.number)
         .limit(MAX_MERGED + 1)
     ).all()
@@ -337,8 +335,8 @@ def issue(
     :raises AccountingError: When the club may not issue one or something is missing.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    row = donations.lock_donation(db, group.account_id, donation_id, version)
-    setup = donation_setup.read_setup(db, group.account_id)
+    row = donations.lock_donation(db, group.books_id, donation_id, version)
+    setup = donation_setup.read_setup(db, group.books_id)
     _refuse_setup(setup)
     if reason := blocked(row):
         raise AccountingError(reason, 409)
@@ -367,14 +365,14 @@ def issue_year(
     :raises AccountingError: When the club may not issue receipts.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    account_id = group.account_id
-    lock_books(db, account_id)
-    setup = donation_setup.read_setup(db, account_id)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    setup = donation_setup.read_setup(db, books_id)
     _refuse_setup(setup)
     donation = AccountingDonation
     ids = db.scalars(
         select(donation.id).where(
-            donation.account_id == account_id,
+            donation.books_id == books_id,
             donations.of_year(year),
             ~donations.confirmed(),
             *((donation.donor_id == donor_id,) if donor_id is not None else ()),
@@ -411,19 +409,17 @@ def issue_year(
     return IssueResult(receipts, skipped, remaining)
 
 
-def _next_number(db: Session, account_id: uuid.UUID, year: int) -> int:
+def _next_number(db: Session, books_id: uuid.UUID, year: int) -> int:
     """Finds the next number of a year; numbers of cancelled receipts are not used again.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Year of the donations.
     :return: The number.
     """
     receipt = AccountingDonationReceipt
     last = db.scalar(
-        select(func.max(receipt.number)).where(
-            receipt.account_id == account_id, receipt.year == year
-        )
+        select(func.max(receipt.number)).where(receipt.books_id == books_id, receipt.year == year)
     )
     return (last or 0) + 1
 
@@ -558,17 +554,17 @@ def _issue(
     :raises AccountingError: When the picture of the signature cannot be read.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    account_id = group.account_id
-    ensure_room(db, settings, account_id, QuotaMetric.STORAGE)
+    books_id = group.books_id
+    ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
     gifts = sorted((row.donation for row in rows), key=lambda each: (each.donated_on, each.id))
     donor, year = gifts[0].donor, gifts[0].donated_on.year
     first, last = gifts[0].donated_on, gifts[-1].donated_on
     if kind == DonationReceiptKind.COLLECTIVE:
         first, last = date(year, 1, 1), min(date(year, 12, 31), today())
-    number, former = _next_number(db, account_id, year), _replaced(rows)
+    number, former = _next_number(db, books_id, year), _replaced(rows)
     receipt = AccountingDonationReceipt(
         id=uuid.uuid4(),
-        account_id=account_id,
+        books_id=books_id,
         year=year,
         number=number,
         kind=kind,
@@ -597,7 +593,7 @@ def _issue(
         replaces=former.label if former else "",
     )
     content, store = donation_pdf.render_receipt(sheet), file_store(settings)
-    key = accounting_document_key(account_id, today().year, f"{uuid.uuid4()}.pdf")
+    key = accounting_document_key(group.account_id, today().year, f"{uuid.uuid4()}.pdf")
     delete_after_rollback(db, store, [key])
     store.write_bytes(key, content)
     receipt.storage_key, receipt.size = key, len(content)
@@ -608,14 +604,14 @@ def _issue(
     for each in gifts:
         db.add(
             AccountingDonationReceiptItem(
-                receipt_id=receipt.id, donation_id=each.id, account_id=account_id
+                receipt_id=receipt.id, donation_id=each.id, books_id=books_id
             )
         )
         donations.record(db, group, each, "receipt_issued", {"part": receipt.label})
     db.flush()
     audit.log(
         db,
-        account_id,
+        books_id,
         "receipt_issued",
         audit.RECEIPT_KIND,
         receipt.id,
@@ -660,7 +656,7 @@ SAMPLE_GIFTS = {
 def sample(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     kind: DonationReceiptKind,
     *,
     with_signature: bool = False,
@@ -669,13 +665,13 @@ def sample(
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param kind: The template.
     :param with_signature: Whether the caller may see the picture of the signature.
     :return: The PDF, marked "MUSTER"; nothing is stored.
     :raises AccountingError: While something is missing in the settings.
     """
-    setup = donation_setup.read_setup(db, account_id)
+    setup = donation_setup.read_setup(db, books_id)
     _refuse_setup(setup)
     return donation_pdf.render_receipt(
         _sheet(
@@ -696,7 +692,7 @@ def sample(
 
 
 def _lock_receipt(
-    db: Session, account_id: uuid.UUID, receipt_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, receipt_id: uuid.UUID
 ) -> AccountingDonationReceipt:
     """Locks a receipt and then the books.
 
@@ -704,7 +700,7 @@ def _lock_receipt(
     receipt always comes first, and nobody blocks the books while a mail goes out.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param receipt_id: Its id.
     :return: The receipt, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
@@ -712,11 +708,11 @@ def _lock_receipt(
     receipt = AccountingDonationReceipt
     db.execute(
         select(receipt.id)
-        .where(receipt.id == receipt_id, receipt.account_id == account_id)
+        .where(receipt.id == receipt_id, receipt.books_id == books_id)
         .with_for_update()
     )
-    lock_books(db, account_id)
-    return find_receipt(db, account_id, receipt_id)
+    lock_books(db, books_id)
+    return find_receipt(db, books_id, receipt_id)
 
 
 def cancel(
@@ -733,7 +729,7 @@ def cancel(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: Without a reason or when it is cancelled already.
     """
-    receipt = _lock_receipt(db, group.account_id, receipt_id)
+    receipt = _lock_receipt(db, group.books_id, receipt_id)
     if receipt.cancelled_at is not None:
         raise AccountingError(
             _("Diese Bestätigung ist schon storniert."), 409, api_code="already_done"
@@ -757,7 +753,7 @@ def cancel(
     db.flush()
     audit.log(
         db,
-        group.account_id,
+        group.books_id,
         "receipt_cancelled",
         audit.RECEIPT_KIND,
         receipt.id,
@@ -790,20 +786,20 @@ def mail_blocked(settings: Settings, receipt: AccountingDonationReceipt) -> str:
 
 
 def queue_mail(
-    db: Session, settings: Settings, account_id: uuid.UUID, receipt_id: uuid.UUID, to: str = ""
+    db: Session, settings: Settings, books_id: uuid.UUID, receipt_id: uuid.UUID, to: str = ""
 ) -> AccountingDonationReceipt:
     """Puts a receipt into the queue of the worker, also a second time.
 
     :param db: Database session.
     :param settings: Settings with the relay.
-    :param account_id: The account.
+    :param books_id: The books.
     :param receipt_id: The receipt.
     :param to: Address, empty for the one of the donor.
     :return: The receipt, flushed.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it cannot be sent, or for a bad address.
     """
-    receipt = _lock_receipt(db, account_id, receipt_id)
+    receipt = _lock_receipt(db, books_id, receipt_id)
     if reason := mail_blocked(settings, receipt):
         raise AccountingError(reason, 409)
     address = to.strip() or receipt.donor.email
@@ -823,16 +819,16 @@ def _queue(receipt: AccountingDonationReceipt, address: str) -> None:
     receipt.mail_state, receipt.mail_to, receipt.mail_tries = ReceiptMail.QUEUED, address, 0
 
 
-def unsent(account_id: uuid.UUID, year: int) -> ColumnElement[bool]:
+def unsent(books_id: uuid.UUID, year: int) -> ColumnElement[bool]:
     """Builds the condition for receipts "send all" is about.
 
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Year of the donations.
     :return: Condition on ``AccountingDonationReceipt``: valid, machine-made and never sent.
     """
     receipt = AccountingDonationReceipt
     return and_(
-        receipt.account_id == account_id,
+        receipt.books_id == books_id,
         receipt.year == year,
         receipt.cancelled_at.is_(None),
         receipt.machine_made,
@@ -840,11 +836,11 @@ def unsent(account_id: uuid.UUID, year: int) -> ColumnElement[bool]:
     )
 
 
-def count_unsent(db: Session, account_id: uuid.UUID, year: int) -> int:
+def count_unsent(db: Session, books_id: uuid.UUID, year: int) -> int:
     """Counts the receipts "send all" would send.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Year of the donations.
     :return: Those of donors with an email address.
     """
@@ -854,20 +850,18 @@ def count_unsent(db: Session, account_id: uuid.UUID, year: int) -> int:
             select(func.count())
             .select_from(receipt)
             .join(donor, donor.id == receipt.donor_id)
-            .where(unsent(account_id, year), donor.email != "")
+            .where(unsent(books_id, year), donor.email != "")
         )
         or 0
     )
 
 
-def queue_year(
-    db: Session, settings: Settings, account_id: uuid.UUID, year: int
-) -> tuple[int, int]:
+def queue_year(db: Session, settings: Settings, books_id: uuid.UUID, year: int) -> tuple[int, int]:
     """Queues every receipt of a year that was not sent yet.
 
     :param db: Database session.
     :param settings: Settings with the relay.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Year of the donations.
     :return: Number of queued receipts, and of those whose donor has no address.
     :raises AccountingError: Without a relay.
@@ -881,14 +875,14 @@ def queue_year(
     # The receipts first, see ``_lock_receipt``
     db.execute(
         select(AccountingDonationReceipt.id)
-        .where(unsent(account_id, year))
+        .where(unsent(books_id, year))
         .order_by(AccountingDonationReceipt.number)
         .with_for_update()
     )
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     rows = db.scalars(
         select(AccountingDonationReceipt)
-        .where(unsent(account_id, year))
+        .where(unsent(books_id, year))
         .options(joinedload(AccountingDonationReceipt.donor))
         .execution_options(populate_existing=True)
     ).all()

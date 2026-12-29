@@ -67,6 +67,7 @@ from tutti.models import (
     RegisterChangeNotice,
     RegisterConsent,
     RegisterContact,
+    RegisterCreditor,
     RegisterFeeCharge,
     RegisterFeeCoverage,
     RegisterFeeDebit,
@@ -81,6 +82,7 @@ from tutti.models import (
     RegisterHonour,
     RegisterImportMatch,
     RegisterInstrument,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -93,6 +95,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules.mitglieder.access import FEES, PROTOCOL, WRITE
+from tutti.modules.mitglieder.fee_entities import entity_names
 
 _TEXT, _INT, _BOOL, _DATE, _DATETIME, _ID = (
     ColumnKind.TEXT,
@@ -147,6 +150,7 @@ REGISTER_PEOPLE_SCHEMA = TableSchema(
         # The long note is for editors only (the right to edit), as on the master sheet
         ExportColumn("memo", "Notiz", _TEXT, requires=WRITE),
         ExportColumn("gema_free", "GEMA-befreit", _BOOL),
+        ExportColumn("no_honours", "Keine weiteren Ehrungen", _BOOL),
         ExportColumn("user_id", "Benutzer-ID", _ID),
         ExportColumn("user_name", "Benutzer", _TEXT),
         ExportColumn("has_photo", "Hat ein Foto", _BOOL),
@@ -349,6 +353,8 @@ REGISTER_HONOURS_SCHEMA = TableSchema(
         ExportColumn("years", "Jahre", _INT),
         ExportColumn("function_id", "Funktion (ID)", _ID),
         ExportColumn("function_name", "Funktion", _TEXT),
+        ExportColumn("min_active_years", "Mindestens aktive Jahre", _INT),
+        ExportColumn("max_years_after_end", "Frist in Jahren", _INT),
         ExportColumn("position", "Stelle", _INT),
         ExportColumn("archived", "Archiviert", _BOOL),
         ExportColumn("created_at", "Angelegt am", _DATETIME),
@@ -423,6 +429,8 @@ REGISTER_FEE_KINDS_SCHEMA = TableSchema(
     (
         ExportColumn("id", "ID", _ID),
         ExportColumn("name", "Name", _TEXT),
+        ExportColumn("books_id", "Rechtsträger (ID)", _ID),
+        ExportColumn("legal_entity", "Rechtsträger", _TEXT),
         ExportColumn("amount", "Betrag in Euro", _TEXT),
         ExportColumn("rhythm", "Rhythmus", _TEXT),
         ExportColumn("due_month", "Fällig im Monat", _INT),
@@ -482,6 +490,27 @@ REGISTER_BANK_ACCOUNTS_SCHEMA = TableSchema(
     requires=FEES,
 )
 
+# Those of the club itself stand in ``register_bank_accounts``
+REGISTER_MANDATES_SCHEMA = TableSchema(
+    "register_mandates",
+    "Mandate für weitere Rechtsträger",
+    (
+        ExportColumn("person_id", "Person (ID)", _ID),
+        ExportColumn("person_name", "Person", _TEXT),
+        ExportColumn("books_id", "Rechtsträger (ID)", _ID),
+        ExportColumn("legal_entity", "Rechtsträger", _TEXT),
+        ExportColumn("mandate_reference", "Mandatsreferenz", _TEXT),
+        ExportColumn("mandate_date", "Mandat unterschrieben am", _DATE),
+        ExportColumn("mandate_first_used", "Mandat erstmals benutzt am", _DATE),
+        ExportColumn("mandate_last_used", "Mandat zuletzt benutzt am", _DATE),
+        ExportColumn("mandate_outdated", "IBAN seit dem Mandat geändert", _BOOL),
+        ExportColumn("last_mandate_reference", "Letztes Mandat, Referenz", _TEXT),
+        ExportColumn("last_mandate_date", "Letztes Mandat, unterschrieben am", _DATE),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
+    ),
+    requires=FEES,
+)
+
 REGISTER_BANK_ACCESS_SCHEMA = TableSchema(
     "register_bank_access",
     "Zugriffe auf Bankdaten",
@@ -503,6 +532,22 @@ REGISTER_SETTINGS_SCHEMA = TableSchema(
         ExportColumn("creditor_id", "Gläubiger-ID", _TEXT),
         ExportColumn("iban_hint", "IBAN des Vereins (verkürzt)", _TEXT),
         ExportColumn("account_holder", "Kontoinhaber", _TEXT),
+        ExportColumn("honorary_exempt", "Ehrenmitglieder beitragsfrei", _BOOL),
+    ),
+    requires=FEES,
+)
+
+# That of the club itself stands in ``register_settings``
+REGISTER_CREDITORS_SCHEMA = TableSchema(
+    "register_creditors",
+    "Einzug weiterer Rechtsträger",
+    (
+        ExportColumn("books_id", "Rechtsträger (ID)", _ID),
+        ExportColumn("legal_entity", "Rechtsträger", _TEXT),
+        ExportColumn("creditor_id", "Gläubiger-ID", _TEXT),
+        ExportColumn("iban_hint", "IBAN des Rechtsträgers (verkürzt)", _TEXT),
+        ExportColumn("account_holder", "Kontoinhaber", _TEXT),
+        ExportColumn("honorary_exempt", "Ehrenmitglieder beitragsfrei", _BOOL),
     ),
     requires=FEES,
 )
@@ -513,6 +558,8 @@ REGISTER_FEE_RUNS_SCHEMA = TableSchema(
     (
         ExportColumn("id", "ID", _ID),
         ExportColumn("title", "Bezeichnung", _TEXT),
+        ExportColumn("books_id", "Rechtsträger (ID)", _ID),
+        ExportColumn("legal_entity", "Rechtsträger", _TEXT),
         ExportColumn("group_id", "Gruppe (ID)", _ID),
         ExportColumn("group_name", "Gruppe", _TEXT),
         ExportColumn("status", "Status", _TEXT),
@@ -550,6 +597,8 @@ REGISTER_FEE_CHARGES_SCHEMA = TableSchema(
     (
         ExportColumn("id", "ID", _ID),
         ExportColumn("run_id", "Beitragslauf (ID)", _ID),
+        ExportColumn("books_id", "Rechtsträger (ID)", _ID),
+        ExportColumn("legal_entity", "Rechtsträger", _TEXT),
         ExportColumn("payer_person_id", "Zahler (ID)", _ID),
         ExportColumn("payer_name", "Zahler", _TEXT),
         ExportColumn("payer_number", "Mitgliedsnummer des Zahlers", _TEXT),
@@ -667,6 +716,8 @@ TABLE_SCHEMAS = (
     REGISTER_PERSON_FEES_SCHEMA,
     REGISTER_BANK_ACCOUNTS_SCHEMA,
     REGISTER_SETTINGS_SCHEMA,
+    REGISTER_MANDATES_SCHEMA,
+    REGISTER_CREDITORS_SCHEMA,
     REGISTER_FEE_RUNS_SCHEMA,
     REGISTER_FEE_RUN_EXCLUSIONS_SCHEMA,
     REGISTER_FEE_CHARGES_SCHEMA,
@@ -795,15 +846,15 @@ def _stored_files(
 def _fee_run_tables(
     db: Session, account_id: uuid.UUID, names: dict[uuid.UUID, str]
 ) -> list[ExportTable]:
-    """Builds the tables of what the club charged and collected (#720).
+    """Builds the tables of what the legal entities charged and collected (#720, #1391).
 
     The files for the bank stay out: they hold the IBANs of the members.
 
     :param db: Database session.
     :param account_id: The club.
     :param names: Names of the people by id.
-    :return: The runs with who was taken out, the charges with the periods they cover, the direct
-        debits and which of them belong together.
+    :return: Mandates and creditor data of the further ones, the runs with who was taken out, the
+        charges with the periods they cover, the direct debits and which of them belong together.
     """
     groups = {
         group.id: group.name
@@ -817,6 +868,8 @@ def _fee_run_tables(
         .order_by(RegisterFeeKind.position, RegisterFeeKind.name)
     ):
         kinds.setdefault(run_id, []).append(name)
+
+    entities = entity_names(db, account_id)
 
     def rows(model: Any, schema: TableSchema, *order: Any, **more: Any) -> ExportTable:
         """Copies the columns of a table; amounts as text, other values as they are stored.
@@ -848,7 +901,16 @@ def _fee_run_tables(
         """
         return names.get(row.person_id, "")
 
+    def legal_entity(row: Any) -> str:
+        """Names the legal entity the money of a row goes to.
+
+        :param row: The row, with a ``books_id``.
+        :return: The name.
+        """
+        return entities[row.books_id]
+
     out, coverage = RegisterFeeRunExclusion, RegisterFeeCoverage
+    mandate, creditor = RegisterMandate, RegisterCreditor
     run, charge, debit, link = (
         RegisterFeeRun,
         RegisterFeeCharge,
@@ -857,10 +919,20 @@ def _fee_run_tables(
     )
     return [
         rows(
+            mandate,
+            REGISTER_MANDATES_SCHEMA,
+            mandate.person_id,
+            mandate.books_id,
+            person_name=person_name,
+            legal_entity=legal_entity,
+        ),
+        rows(creditor, REGISTER_CREDITORS_SCHEMA, creditor.books_id, legal_entity=legal_entity),
+        rows(
             run,
             REGISTER_FEE_RUNS_SCHEMA,
             run.created_at,
             run.id,
+            legal_entity=legal_entity,
             group_name=lambda row: groups.get(row.group_id, ""),
             fee_kind_names=lambda row: "; ".join(kinds.get(row.id, [])),
         ),
@@ -871,7 +943,14 @@ def _fee_run_tables(
             out.person_id,
             person_name=person_name,
         ),
-        rows(charge, REGISTER_FEE_CHARGES_SCHEMA, charge.due_on, charge.payer_name, charge.id),
+        rows(
+            charge,
+            REGISTER_FEE_CHARGES_SCHEMA,
+            charge.due_on,
+            charge.payer_name,
+            charge.id,
+            legal_entity=legal_entity,
+        ),
         rows(
             coverage,
             REGISTER_FEE_COVERAGE_SCHEMA,
@@ -918,6 +997,7 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
         .order_by(RegisterPerson.member_number, RegisterPerson.id)
     ).all()
     names = {p.id: _person_name(p) for p in people}
+    legal_entities = entity_names(db, account_id)
     user_ids = {p.user_id for p in people if p.user_id}
     user_names = (
         dict(db.execute(select(User.id, User.display_name).where(User.id.in_(user_ids))).all())
@@ -1129,6 +1209,7 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "remark": p.remark,
                         "memo": p.memo,
                         "gema_free": p.gema_free,
+                        "no_honours": p.no_honours,
                         "user_id": p.user_id,
                         "user_name": user_names.get(p.user_id, ""),
                         "has_photo": bool(p.photo_key),
@@ -1287,6 +1368,8 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "years": h.years,
                         "function_id": h.function_value_id,
                         "function_name": values.get(h.function_value_id, ""),
+                        "min_active_years": h.min_active_years,
+                        "max_years_after_end": h.max_years_after_end,
                         "position": h.position,
                         "archived": h.archived,
                         "created_at": h.created_at,
@@ -1363,6 +1446,8 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                     {
                         "id": k.id,
                         "name": k.name,
+                        "books_id": k.books_id,
+                        "legal_entity": legal_entities[k.books_id],
                         "amount": f"{k.amount:.2f}",
                         "rhythm": enum_text(k.rhythm),
                         "due_month": k.due_month,
@@ -1429,10 +1514,15 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "creditor_id": register_settings.creditor_id,
                         "iban_hint": register_settings.iban_hint,
                         "account_holder": register_settings.account_holder,
+                        "honorary_exempt": register_settings.honorary_exempt,
                     }
                 ]
                 if register_settings
-                and (register_settings.creditor_id or register_settings.iban_token)
+                and (
+                    register_settings.creditor_id
+                    or register_settings.iban_token
+                    or register_settings.honorary_exempt
+                )
                 else [],
             ),
             *_fee_run_tables(db, account_id, names),

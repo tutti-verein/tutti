@@ -32,7 +32,7 @@ from tutti.config import Settings
 from tutti.file_cleanup import delete_after_rollback
 from tutti.filestore import file_store
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
-from tutti.groups.transfer_rows import batches, read_value, target_of
+from tutti.groups.transfer_rows import BOOKS_KIND, batches, read_value, target_of
 from tutti.i18n import _
 from tutti.iban import iban_hint, normalize_iban, valid_iban
 from tutti.models import (
@@ -43,6 +43,7 @@ from tutti.models import (
     Instrument,
     PlanningPerson,
     RegisterBankAccount,
+    RegisterCreditor,
     RegisterFeeRun,
     RegisterField,
     RegisterFieldValue,
@@ -206,6 +207,7 @@ class RegisterImport:
         :param value: Value in the file.
         :return: Id in the new account, ``None`` for a group, role or instrument that is not here.
         :raises ValueError: For a row that is not in the file, or a value of another list.
+        :raises KeyError: For books that are not in the export.
         """
         if value is None:
             return None
@@ -214,6 +216,8 @@ class RegisterImport:
             return self.slugs.get(str(value))
         if table == "roles":
             return self.roles.get(str(value))
+        if table == "accounting_books":
+            return self.objects[(BOOKS_KIND, str(value))]
         if table == "instruments":
             found = self.instruments.get(str(value))
             if found is None:
@@ -284,7 +288,7 @@ class RegisterImport:
             row["value"] = value
 
     def bank_data(self, row: Row) -> None:
-        """Encrypts the IBAN of a person or the club with the key of this installation.
+        """Encrypts the IBAN of a person or a legal entity with the key of this installation.
 
         :param row: The row, ``iban`` becomes ``iban_token`` and the hint is written anew.
         """
@@ -456,7 +460,7 @@ def _restore(run: RegisterImport) -> None:
             run.field_values(rows)
         if model is RegisterSettings:
             _check_settings(rows)
-        if model in (RegisterBankAccount, RegisterSettings):
+        if model in (RegisterBankAccount, RegisterSettings, RegisterCreditor):
             for row in rows:
                 run.bank_data(row)
         if model is RegisterFeeRun:

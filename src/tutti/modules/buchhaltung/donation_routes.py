@@ -46,8 +46,8 @@ from tutti.modules.buchhaltung import (
 )
 from tutti.modules.buchhaltung.access import (
     AccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.donation_form import NEW_DONOR, DonationForm, DonationUpload
@@ -90,16 +90,16 @@ def load_donation(db: Session, ctx: GroupContext, donation_id: uuid.UUID) -> Don
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donations.find_donation(db, account_scope(ctx), donation_id)
+        return donations.find_donation(db, books_scope(ctx), donation_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
 
-def chosen_year(db: Session, account_id: uuid.UUID, year: str) -> int | None:
+def chosen_year(db: Session, books_id: uuid.UUID, year: str) -> int | None:
     """Reads the filter "Jahr".
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: What the address says.
     :return: The year, ``None`` for all; ``donations.usual_year`` for anything unknown.
     """
@@ -107,7 +107,7 @@ def chosen_year(db: Session, account_id: uuid.UUID, year: str) -> int | None:
         return None
     if year.isascii() and year.isdigit() and len(year) == 4 and int(year) >= MINYEAR:
         return int(year)
-    return donations.usual_year(db, account_id)
+    return donations.usual_year(db, books_id)
 
 
 def _state_of(state: str) -> DonationState | None:
@@ -143,19 +143,19 @@ def donations_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id, only = account_scope(ctx), _state_of(state)
-    wanted = chosen_year(db, account_id, year)
+    books_id, only = books_scope(ctx), _state_of(state)
+    wanted = chosen_year(db, books_id, year)
     q = q.strip()
-    setup = donation_setup.read_setup(db, account_id)
+    setup = donation_setup.read_setup(db, books_id)
     filters = {"year": wanted or ALL_YEARS, "state": only or "", "q": q}
     return render(
         request,
         ctx,
         "donations.html",
         path=donations_path(ctx),
-        result=donations.list_donations(db, account_id, year=wanted, state=only, text=q, page=page),
+        result=donations.list_donations(db, books_id, year=wanted, state=only, text=q, page=page),
         year=wanted,
-        years=donations.years(db, account_id),
+        years=donations.years(db, books_id),
         state=only,
         q=q,
         query=urlencode({name: value for name, value in filters.items() if value}),
@@ -184,7 +184,7 @@ def _open_transaction(
     if not text:
         return None
     try:
-        return bank_matching.find_transaction(db, account_scope(ctx), uuid.UUID(text))
+        return bank_matching.find_transaction(db, books_scope(ctx), uuid.UUID(text))
     except (ValueError, UnknownObjectError) as error:
         raise not_found() from error
 
@@ -209,12 +209,12 @@ def _form_page(
     :param choose_again: Whether a file was sent with a refused form.
     :return: The page, with the status of the refusal.
     """
-    account_id, donation = account_scope(ctx), row.donation if row else None
+    books_id, donation = books_scope(ctx), row.donation if row else None
     transaction = None if donation else _open_transaction(db, ctx, form.transaction)
     centers = (
         [
             each.center
-            for each in cost_centers.list_cost_centers(db, account_id)
+            for each in cost_centers.list_cost_centers(db, books_id)
             if not each.center.archived
         ]
         if transaction
@@ -229,11 +229,11 @@ def _form_page(
         donation=donation,
         transaction=transaction,
         path=donations_path(ctx),
-        donors=donors.all_donors(db, account_id),
+        donors=donors.all_donors(db, books_id),
         new_donor=NEW_DONOR,
-        people=donors.register_people(db, account_id, ctx.user),
-        entries=[] if transaction else donations.linkable_entries(db, account_id, donation),
-        ledgers=donations.income_ledgers(db, account_id) if transaction else [],
+        people=donors.register_people(db, books_id, ctx.user),
+        entries=[] if transaction else donations.linkable_entries(db, books_id, donation),
+        ledgers=donations.income_ledgers(db, books_id) if transaction else [],
         centers={
             kind: found
             for kind in CostCenterKind
@@ -267,7 +267,7 @@ def new_donation(
     :param donor: The donor.
     :return: The page, or a redirect to a transaction that is no open credit.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     form = DonationForm(donated_on=today().isoformat(), donor_id=str(donor or ""))
     credit = _open_transaction(db, ctx, transaction)
     if credit is not None:
@@ -280,12 +280,12 @@ def new_donation(
                 "amount": donation_form.amount_text(credit.amount),
                 "donated_on": credit.booked_on.isoformat(),
                 "name": credit.counterparty[: donors.TEXT_LIMITS["name"]],
-                "ledger_account_id": str(donations.usual_ledger(db, account_id) or ""),
+                "ledger_account_id": str(donations.usual_ledger(db, books_id) or ""),
             }
         )
     elif entry is not None:
         found = db.get(AccountingEntry, entry)
-        if found is None or found.account_id != account_id:
+        if found is None or found.books_id != books_id:
             raise not_found()
         form = form.model_copy(
             update={
@@ -354,7 +354,7 @@ def add_donation(
     """
     transaction = _open_transaction(db, ctx, form.transaction)
     with refusal_of(db) as refused:
-        donor_id = donation_form.chosen_donor(db, account_scope(ctx), form, ctx.user)
+        donor_id = donation_form.chosen_donor(db, books_scope(ctx), form, ctx.user)
         if transaction is not None:
             donation = donations.donate_transaction(
                 db,
@@ -406,8 +406,8 @@ def donation_page(
     :return: The page.
     """
     row = load_donation(db, ctx, accounting_donation_id)
-    donation, account_id = row.donation, account_scope(ctx)
-    setup = donation_setup.read_setup(db, account_id)
+    donation, books_id = row.donation, books_scope(ctx)
+    setup = donation_setup.read_setup(db, books_id)
     return render(
         request,
         ctx,
@@ -421,7 +421,7 @@ def donation_page(
         by_hand=donation.kind != DonationKind.MONEY
         or not donation_setup.machine_ready(setup.donations),
         limit=tax_values(donation.donated_on.year).simplified_donation_limit,
-        entries=donations.linkable_entries(db, account_id, donation)
+        entries=donations.linkable_entries(db, books_id, donation)
         if donation.kind == DonationKind.MONEY
         else [],
     )
@@ -469,7 +469,7 @@ def change_donation(
     row = load_donation(db, ctx, accounting_donation_id)
     donation_id, kept = row.donation.id, form.document_id
     with refusal_of(db) as refused:
-        donor_id = donation_form.chosen_donor(db, account_scope(ctx), form, ctx.user)
+        donor_id = donation_form.chosen_donor(db, books_scope(ctx), form, ctx.user)
         if document := _with_document(request, ctx, db, form):
             form = form.model_copy(update={"document_id": str(document.id)})
         donations.update_donation(

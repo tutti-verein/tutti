@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Modules that run in one group of the account only, with their leading group and the modal that
-   moves one to another group (#691). Used by the page of the account and by the app administration.
+   moves one to another group (#691). Only groups that share the main books may take over (#1389).
+   Used by the page of the account and by the app administration.
    Receives ``account``, ``groups``, ``leading`` (pairs of module and group) and, in the
    administration, ``from_admin``. #}
 {% if leading %}
@@ -8,7 +9,7 @@
 <p class="nw-muted">{{ _("Diese Module gehören dem ganzen Verein und laufen in genau einer Gruppe. Deren Rollen entscheiden, wer sie sieht.") }}</p>
 <ul class="nw-list">
   {% for module, leader in leading %}
-  {% set others = groups | rejectattr("id", "equalto", leader.id if leader else None) | list %}
+  {% set others = groups | selectattr("books_id", "equalto", account.id) | rejectattr("id", "equalto", leader.id if leader else None) | list %}
   <li class="nw-row">
     <span class="nw-grow">
       <strong>{{ module.label }}</strong>
@@ -21,7 +22,7 @@
   {% endfor %}
 </ul>
 {% for module, leader in leading %}
-{% set others = groups | rejectattr("id", "equalto", leader.id if leader else None) | list %}
+{% set others = groups | selectattr("books_id", "equalto", account.id) | rejectattr("id", "equalto", leader.id if leader else None) | list %}
 {% if others and account.state.value == "active" %}
 <div class="modal fade" id="leading-{{ module.key }}-modal" tabindex="-1" aria-labelledby="leading-{{ module.key }}-title" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">

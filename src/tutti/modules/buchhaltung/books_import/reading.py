@@ -13,11 +13,8 @@ Everything that cannot be read is a problem and stops the import, a sheet or col
 is only named.
 """
 
-import base64
-import json
 import re
 import unicodedata
-import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -35,15 +32,14 @@ from tutti.table_import import (
     ImportFileError,
     Sheet,
     normalize_header,
+    pack_field,
     parse_workbook,
     sheets_from_json,
+    unpack_field,
 )
 
 # Rows of the whole workbook; thirty years of a busy club
 MAX_TOTAL_ROWS = 20_000
-# Largest hidden field with the workbook, and what it may unpack to
-MAX_PACKED = 1_000_000
-MAX_UNPACKED = 10 * 1024 * 1024
 # Longest number of an account and longest name the file may have
 NUMBER_LENGTH = 20
 NAME_LENGTH = 100
@@ -248,18 +244,14 @@ def restore(data: object) -> tuple[Sheet, ...]:
 def pack(sheets: Sequence[Sheet]) -> str:
     """Writes the workbook for the hidden field that carries it to the next step.
 
-    A form field holds at most 1 MiB, percent-encoded. The books of twenty years are larger, so
-    the text is compressed.
-
     :param sheets: The workbook.
     :return: Text for ``unpack``.
-    :raises ImportFileError: When it is too large even so.
+    :raises ImportFileError: When it is too large even compressed.
     """
-    plain = json.dumps([sheet.to_json() for sheet in sheets], ensure_ascii=False).encode()
-    packed = base64.urlsafe_b64encode(zlib.compress(plain, 9)).decode().rstrip("=")
-    if len(packed) > MAX_PACKED or len(plain) > MAX_UNPACKED:
-        raise ImportFileError(_("Die Datei ist zu groß. Teile sie nach Jahren auf."))
-    return packed
+    try:
+        return pack_field([sheet.to_json() for sheet in sheets])
+    except ImportFileError as error:
+        raise ImportFileError(_("Die Datei ist zu groß. Teile sie nach Jahren auf.")) from error
 
 
 def unpack(text: str) -> tuple[Sheet, ...]:
@@ -269,19 +261,7 @@ def unpack(text: str) -> tuple[Sheet, ...]:
     :return: The sheets.
     :raises ImportFileError: When the field is missing, broken or over a limit.
     """
-    unpacker = zlib.decompressobj()
-    try:
-        content = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-        # A few bytes can stand for gigabytes, so it stops at the limit
-        plain = unpacker.decompress(content, MAX_UNPACKED)
-        if not unpacker.eof:
-            raise ValueError("incomplete")
-        data = json.loads(plain)
-    except (ValueError, zlib.error) as error:
-        raise ImportFileError(
-            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
-        ) from error
-    return restore(data)
+    return restore(unpack_field(text))
 
 
 def sheet_kind(name: str) -> str:

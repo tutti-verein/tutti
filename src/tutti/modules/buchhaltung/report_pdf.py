@@ -34,6 +34,7 @@ from tutti.loans.slip_render import (
 from tutti.models import AccountingFiscalYear, Group
 from tutti.modules.buchhaltung import labels
 from tutti.modules.buchhaltung.annual_report import AnnualReport, GroupAmount, ReportSide
+from tutti.modules.buchhaltung.books import report_name
 from tutti.modules.buchhaltung.ledger_groups import SIDES
 from tutti.modules.buchhaltung.report_texts import (
     drafts_text,
@@ -86,7 +87,7 @@ def load_sheet(
         title = _("{title} (vorläufig)").format(title=title)
     return ReportSheet(
         title=title,
-        group_name=group.name,
+        group_name=report_name(group),
         created_on=today(),
         logo=design.logo,
         color=design.color,

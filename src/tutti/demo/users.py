@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The demo users: one per typical role, members of both seeded groups (#256).
+"""The demo users: one per typical role, members of all seeded groups (#256).
 
 They sign in without the IdP (``routes.py``), so they never are app admins: an admin could delete
 the demo groups for everybody until the next reset. Their subjects start with ``demo:``, which no
@@ -26,6 +26,8 @@ from tutti.models import (
 )
 
 SUBJECT_PREFIX = "demo:"
+# Group that keeps the books of the friends' association (#1390, ``seed/foerderverein.py``)
+FRIENDS_SLUG = "foerderverein"
 # Any fixed number, taken while the demo users are repaired
 LOCK_ID = 0x7475_7474_6975_7372
 
@@ -129,7 +131,7 @@ def add_instrument(db: Session, membership: Membership, demo: DemoUser) -> None:
 
 
 def ensure_demo_users(db: Session) -> list[User]:
-    """Creates the demo users and gives them their membership and roles in every group.
+    """Creates the demo users and gives them their membership and roles in the groups.
 
     Runs at every demo login, so a visitor who left a group, removed another demo user or took
     a role away cannot spoil the demo until the next reset: missing memberships come back, the
@@ -156,6 +158,9 @@ def ensure_demo_users(db: Session) -> list[User]:
         # A demo user is never an app admin, even if an IdP token with its subject said so
         user.is_admin = False
         for group in groups:
+            # That group is for the board only
+            if group.slug == FRIENDS_SLUG and "board" not in demo.extra_roles:
+                continue
             membership = db.scalar(
                 select(Membership).where(
                     Membership.user_id == user.id, Membership.group_id == group.id

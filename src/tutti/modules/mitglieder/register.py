@@ -88,11 +88,13 @@ DEFAULT_FUNCTIONS = (
     "Inventarwart(in)",
 )
 
-# Qualifications a new card index starts with (#718): neutral names a club renames to its own
+# Qualifications a new card index starts with (#718): neutral names a club renames to its own. The
+# steps are those of the wind band associations, the junior badge comes before D1 (#1400)
 DEFAULT_QUALIFICATIONS = (
-    "Leistungsabzeichen D1 (Junior)",
-    "Leistungsabzeichen D2 (Bronze)",
-    "Leistungsabzeichen D3 (Silber)",
+    "Juniorabzeichen",
+    "Leistungsabzeichen D1 (Bronze)",
+    "Leistungsabzeichen D2 (Silber)",
+    "Leistungsabzeichen D3 (Gold)",
     "Dirigentenkurs",
     "Jugendleiterkarte",
     "Erste Hilfe",

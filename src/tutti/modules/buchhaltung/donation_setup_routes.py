@@ -22,7 +22,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import AccountingDonationSettings, DonationReceiptKind, NoticeKind
 from tutti.modules.buchhaltung import donation_receipts, donation_setup, setup
-from tutti.modules.buchhaltung.access import SETUP, AccountingSetupAccess, account_scope
+from tutti.modules.buchhaltung.access import SETUP, AccountingSetupAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.donation_receipt_routes import send_pdf
 from tutti.modules.buchhaltung.errors import AccountingError
@@ -104,8 +104,8 @@ def _setup_page(
     :param error: Why it was refused.
     :return: The page, with the status of ``error``.
     """
-    account_id = account_scope(ctx)
-    found = donation_setup.read_setup(db, account_id)
+    books_id = books_scope(ctx)
+    found = donation_setup.read_setup(db, books_id)
     return render(
         request,
         ctx,
@@ -113,7 +113,7 @@ def _setup_page(
         error=error,
         form=form or DonationSetupForm.of(found.donations),
         settings=found.donations,
-        books=setup.settings_of(db, account_id),
+        books=setup.settings_of(db, books_id),
         problems=donation_setup.problems(found),
         valid_until=donation_setup.valid_until(found.donations),
         expires=donation_setup.expires_soon(found.donations),
@@ -146,7 +146,7 @@ def save_donation_setup(
             values[name] = read_day(values[name], name) if values[name] else None
         values["notice_kind"] = read_optional(NoticeKind, form.notice_kind, "notice_kind")
         values["fees_deductible"] = bool(form.fees_deductible)
-        donation_setup.update(db, account_scope(ctx), values)
+        donation_setup.update(db, books_scope(ctx), values)
     if refused:
         return _setup_page(request, ctx, db, form, refused[0])
     flash(request, _("Gespeichert."))
@@ -174,7 +174,7 @@ def send_signature(request: Request, ctx: GroupContext, db: Session) -> Response
     :return: The picture.
     :raises HTTPException: 404 when there is none.
     """
-    key = donation_setup.read_setup(db, account_scope(ctx)).donations.signature_key
+    key = donation_setup.read_setup(db, books_scope(ctx)).donations.signature_key
     if key is None:
         raise not_found()
     try:
@@ -204,7 +204,7 @@ def store_signature(
             raise AccountingError(_("Bitte wähle ein Bild aus."), field="picture")
         enforce(request, "upload", str(ctx.user.id))
         donation_setup.store_signature(
-            db, request.app.state.settings, account_scope(ctx), picture.file
+            db, request.app.state.settings, books_scope(ctx), picture.file
         )
 
     return page_change(request, db, setup_path(ctx, PAGE), change)
@@ -225,7 +225,7 @@ def remove_signature(
         request,
         db,
         setup_path(ctx, PAGE),
-        lambda: donation_setup.remove_signature(db, request.app.state.settings, account_scope(ctx)),
+        lambda: donation_setup.remove_signature(db, request.app.state.settings, books_scope(ctx)),
         _("Unterschrift entfernt."),
     )
 
@@ -249,7 +249,7 @@ def sample_receipt(
         content = donation_receipts.sample(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             kind,
             with_signature=ctx.can(SETUP),
         )

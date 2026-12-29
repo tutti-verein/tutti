@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Models of the books of a club (module "Buchhaltung", #692).
 
-Everything belongs to the account, never to a group: a club keeps one set of books, the leading
-group only decides who works in them (``AccountModuleGroup``). The reference to the account has no
-``CASCADE`` on purpose, nor has any other reference that would take booked data along. Books are
-kept for ten years, so whoever deletes an account or a user must say what happens to them
-(``groups/account_deletion.py``); groups, projects and users that are gone leave ``NULL``.
+Everything belongs to a set of books (``AccountingBooks``, #1388), one per legal entity of the
+account, never to a group: the leading group only decides who works in them
+(``AccountModuleGroup``). The references to books and account have no ``CASCADE`` on purpose, nor
+has any other reference that would take booked data along. Books are kept for ten years, so whoever
+deletes an account or a user must say what happens to them (``groups/account_deletion.py``); groups,
+projects and users that are gone leave ``NULL``.
+
+Code names and asks for ``books_id`` only. ``account_id`` is what the tables hung on before; a
+trigger (migration 0176) derives it from the books, and the books of a row that an instance of the
+version before writes during an update. The column goes with a later version.
 
 What the apps keep offline carries ``change_seq`` from ``accounts.accounting_change_seq``
 (``modules/buchhaltung/events.py``); what is deleted leaves an ``AccountingSyncDeletion`` (#706).
@@ -30,6 +35,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -271,13 +277,27 @@ def _id() -> Mapped[uuid.UUID]:
     return mapped_column(primary_key=True, default=uuid.uuid4)
 
 
-def _account_id(*, primary_key: bool = False) -> Mapped[uuid.UUID]:
-    """Builds the reference to the account, without ``CASCADE`` (see the head of the file).
+def _books_id(*, primary_key: bool = False, index: bool = False) -> Mapped[uuid.UUID]:
+    """Builds the reference to the books, without ``CASCADE`` (see the head of the file).
 
-    :param primary_key: For a table with one row per account.
+    :param primary_key: For a table with one row per books.
+    :param index: For a table without another index that starts with the books.
     :return: Mapped column.
     """
-    return mapped_column(ForeignKey("accounts.id"), primary_key=primary_key)
+    return mapped_column(
+        ForeignKey("accounting_books.id"), primary_key=primary_key, index=index or None
+    )
+
+
+def _account_id(*, ondelete: str | None = None) -> Mapped[uuid.UUID]:
+    """Builds the reference to the account, which the database fills in (see the head of the file).
+
+    :param ondelete: What happens to the row with the account, nothing by default.
+    :return: Mapped column.
+    """
+    return mapped_column(
+        ForeignKey("accounts.id", ondelete=ondelete), server_default=FetchedValue()
+    )
 
 
 def _user_id() -> Mapped[uuid.UUID | None]:
@@ -329,8 +349,31 @@ def _amount() -> Mapped[Decimal]:
     return mapped_column(Numeric(10, 2))
 
 
+class AccountingBooks(Base):
+    """One set of books: that of a legal entity, e.g. of the club or of its friends' association.
+
+    Every account has its main books from the start, a trigger creates them with the account; they
+    carry the id of the account, which kept every row and every hash of the audit log valid when the
+    books became a level of their own (#1388). ``name`` is the legal entity, empty for the club
+    itself, which is called like the account. Rows go with their account, but only without content:
+    what refers to the books has no ``CASCADE``.
+    """
+
+    __tablename__ = "accounting_books"
+    # Groups refer to both columns
+    __table_args__ = (UniqueConstraint("id", "account_id"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = _text(200)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
 class AccountingSettings(Base):
-    """Settings of the books, one row per account, created when they are first needed.
+    """Settings of the books, one row per books, created when they are first needed.
 
     ``nonprofit`` decides whether the limit of § 64 Abs. 3 AO applies. The DATEV numbers and
     ``account_number_length`` come from the tax adviser; the accounts of the SKR 42 have five
@@ -347,7 +390,8 @@ class AccountingSettings(Base):
         CheckConstraint("account_number_length BETWEEN 4 AND 8", name="account_number_length"),
     )
 
-    account_id: Mapped[uuid.UUID] = _account_id(primary_key=True)
+    books_id: Mapped[uuid.UUID] = _books_id(primary_key=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     fiscal_year_start_month: Mapped[int] = mapped_column(
         SmallInteger, default=1, server_default=sql_text("1")
     )
@@ -383,11 +427,12 @@ class AccountingVatPeriod(Base):
     __tablename__ = "accounting_vat_periods"
     __table_args__ = (
         UniqueConstraint(
-            "account_id", "valid_from", name="uq_accounting_vat_periods_account_id_valid_from"
+            "books_id", "valid_from", name="uq_accounting_vat_periods_books_id_valid_from"
         ),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     valid_from: Mapped[date] = mapped_column(Date)
     status: Mapped[VatStatus] = mapped_column(string_enum(VatStatus))
@@ -405,12 +450,13 @@ class AccountingFiscalYear(Base):
 
     __tablename__ = "accounting_fiscal_years"
     __table_args__ = (
-        UniqueConstraint("account_id", "name", name="uq_accounting_fiscal_years_account_id_name"),
+        UniqueConstraint("books_id", "name", name="uq_accounting_fiscal_years_books_id_name"),
         CheckConstraint("ends_on > starts_on", name="ends_after_start"),
-        Index("ix_accounting_fiscal_years_account_id_starts_on", "account_id", "starts_on"),
+        Index("ix_accounting_fiscal_years_books_id_starts_on", "books_id", "starts_on"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     name: Mapped[str] = mapped_column(String(20))
     starts_on: Mapped[date] = mapped_column(Date)
@@ -444,12 +490,13 @@ class AccountingLedgerGroup(Base):
     __tablename__ = "accounting_ledger_groups"
     __table_args__ = (
         UniqueConstraint(
-            "account_id", "direction", "name", name="uq_accounting_ledger_groups_account_id_name"
+            "books_id", "direction", "name", name="uq_accounting_ledger_groups_books_id_name"
         ),
         CheckConstraint("direction <> 'transfer'", name="has_side"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     name: Mapped[str] = mapped_column(String(100))
     direction: Mapped[EntryDirection] = mapped_column(string_enum(EntryDirection))
@@ -470,11 +517,12 @@ class AccountingLedgerAccount(Base):
     __tablename__ = "accounting_ledger_accounts"
     __table_args__ = (
         UniqueConstraint(
-            "account_id", "number", name="uq_accounting_ledger_accounts_account_id_number"
+            "books_id", "number", name="uq_accounting_ledger_accounts_books_id_number"
         ),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     number: Mapped[str] = mapped_column(String(8))
     name: Mapped[str] = mapped_column(String(100))
@@ -500,9 +548,10 @@ class AccountingMoneyAccount(Base):
     """
 
     __tablename__ = "accounting_money_accounts"
-    __table_args__ = (Index("ix_accounting_money_accounts_account_id", "account_id"),)
+    __table_args__ = (Index("ix_accounting_money_accounts_books_id", "books_id"),)
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     name: Mapped[str] = mapped_column(String(100))
     kind: Mapped[MoneyAccountKind] = mapped_column(string_enum(MoneyAccountKind))
@@ -525,7 +574,8 @@ class AccountingProposalAccount(Base):
 
     __tablename__ = "accounting_proposal_accounts"
 
-    account_id: Mapped[uuid.UUID] = _account_id(primary_key=True)
+    books_id: Mapped[uuid.UUID] = _books_id(primary_key=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     topic: Mapped[ProposalTopic] = mapped_column(string_enum(ProposalTopic), primary_key=True)
     ledger_account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_ledger_accounts.id", ondelete="CASCADE"), index=True
@@ -547,7 +597,8 @@ class AccountingOpeningBalance(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     fiscal_year_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_fiscal_years.id"))
     money_account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_money_accounts.id"), index=True
@@ -566,22 +617,23 @@ class AccountingCostCenter(Base):
 
     __tablename__ = "accounting_cost_centers"
     __table_args__ = (
-        UniqueConstraint("account_id", "code", name="uq_accounting_cost_centers_account_id_code"),
+        UniqueConstraint("books_id", "code", name="uq_accounting_cost_centers_books_id_code"),
         # One cost center per group and per project; rows without one do not get in the way. With
         # the account, because a group may move to another club while its cost center stays
         UniqueConstraint(
-            "account_id", "group_id", name="uq_accounting_cost_centers_account_id_group_id"
+            "books_id", "group_id", name="uq_accounting_cost_centers_books_id_group_id"
         ),
         UniqueConstraint(
-            "account_id",
+            "books_id",
             "planning_project_id",
-            name="uq_accounting_cost_centers_account_id_project",
+            name="uq_accounting_cost_centers_books_id_project",
         ),
         Index("ix_accounting_cost_centers_group_id", "group_id"),
         Index("ix_accounting_cost_centers_planning_project_id", "planning_project_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     name: Mapped[str] = mapped_column(String(200))
     code: Mapped[str] = mapped_column(String(36))
@@ -622,7 +674,8 @@ class AccountingBudgetLine(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     fiscal_year_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_fiscal_years.id", ondelete="CASCADE")
     )
@@ -660,7 +713,8 @@ class AccountingEntryDocument(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_documents.id"), primary_key=True, index=True
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -679,11 +733,12 @@ class AccountingDocument(Base):
         CheckConstraint(
             "(storage_key IS NULL) <> (source_storage_key IS NULL)", name="one_storage_key"
         ),
-        Index("ix_accounting_documents_account_id_sha256", "account_id", "sha256"),
-        Index("ix_accounting_documents_account_id_change_seq", "account_id", "change_seq"),
+        Index("ix_accounting_documents_books_id_sha256", "books_id", "sha256"),
+        Index("ix_accounting_documents_books_id_change_seq", "books_id", "change_seq"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     storage_key: Mapped[str | None] = mapped_column(String(300))
     source_storage_key: Mapped[str | None] = mapped_column(String(300), index=True)
@@ -742,11 +797,12 @@ class AccountingEntry(Base):
             "amount > 0 OR reversal_of_id IS NOT NULL OR locked_at IS NOT NULL",
             name="amount_positive",
         ),
-        Index("ix_accounting_entries_account_id_booked_on", "account_id", "booked_on"),
-        Index("ix_accounting_entries_account_id_change_seq", "account_id", "change_seq"),
+        Index("ix_accounting_entries_books_id_booked_on", "books_id", "booked_on"),
+        Index("ix_accounting_entries_books_id_change_seq", "books_id", "change_seq"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     fiscal_year_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("accounting_fiscal_years.id")
@@ -854,7 +910,8 @@ class AccountingEntryLine(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     entry_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_entries.id", ondelete="CASCADE")
     )
@@ -893,12 +950,13 @@ class AccountingProposal(Base):
     __tablename__ = "accounting_proposals"
     __table_args__ = (
         UniqueConstraint(
-            "account_id", "source_kind", "source_id", name="uq_accounting_proposals_source"
+            "books_id", "source_kind", "source_id", name="uq_accounting_proposals_source"
         ),
-        Index("ix_accounting_proposals_account_id_status", "account_id", "status"),
+        Index("ix_accounting_proposals_books_id_status", "books_id", "status"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     source_kind: Mapped[str] = mapped_column(String(40))
     source_id: Mapped[uuid.UUID] = mapped_column()
@@ -961,7 +1019,8 @@ class AccountingProposalLine(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     proposal_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_proposals.id", ondelete="CASCADE")
     )
@@ -1002,10 +1061,11 @@ class AccountingRecurringEntry(Base):
             name="transfer_has_target",
         ),
         CheckConstraint("transfer_money_account_id <> money_account_id", name="transfer_moves"),
-        Index("ix_accounting_recurring_entries_account_id_next_on", "account_id", "next_on"),
+        Index("ix_accounting_recurring_entries_books_id_next_on", "books_id", "next_on"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     name: Mapped[str] = mapped_column(String(200))
     rhythm: Mapped[RecurringRhythm] = mapped_column(string_enum(RecurringRhythm))
@@ -1063,7 +1123,8 @@ class AccountingRecurringLine(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     recurring_entry_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_recurring_entries.id", ondelete="CASCADE")
     )
@@ -1097,11 +1158,12 @@ class AccountingBankImport(Base):
     __tablename__ = "accounting_bank_imports"
     __table_args__ = (
         UniqueConstraint("document_id", name="uq_accounting_bank_imports_document_id"),
-        Index("ix_accounting_bank_imports_account_id", "account_id"),
+        Index("ix_accounting_bank_imports_books_id", "books_id"),
         Index("ix_accounting_bank_imports_money_account_id_ends_on", "money_account_id", "ends_on"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     money_account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_money_accounts.id"))
     document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_documents.id"))
@@ -1133,7 +1195,7 @@ class AccountingBankTransaction(Base):
     __tablename__ = "accounting_bank_transactions"
     __table_args__ = (
         CheckConstraint("amount <> 0", name="amount_not_zero"),
-        Index("ix_accounting_bank_transactions_account_id_status", "account_id", "status"),
+        Index("ix_accounting_bank_transactions_books_id_status", "books_id", "status"),
         Index("ix_accounting_bank_transactions_import_id", "import_id"),
         Index(
             "ix_accounting_bank_transactions_money_account_id_booked_on",
@@ -1143,6 +1205,7 @@ class AccountingBankTransaction(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     money_account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_money_accounts.id"))
     import_id: Mapped[uuid.UUID] = mapped_column(
@@ -1194,7 +1257,8 @@ class AccountingBankLink(Base):
     entry_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_entries.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     created_by_id: Mapped[uuid.UUID | None] = _user_id()
     created_at: Mapped[datetime] = _created_at()
 
@@ -1209,10 +1273,11 @@ class AccountingBankRule(Base):
     __table_args__ = (
         CheckConstraint("iban_token <> '' OR search_text <> ''", name="has_condition"),
         CheckConstraint("direction <> 'transfer'", name="no_transfer"),
-        Index("ix_accounting_bank_rules_account_id", "account_id"),
+        Index("ix_accounting_bank_rules_books_id", "books_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     direction: Mapped[EntryDirection] = mapped_column(string_enum(EntryDirection))
     iban_token: Mapped[str] = mapped_column(Text, default="", server_default="")
@@ -1249,10 +1314,11 @@ class AccountingExpensePayment(Base):
     __tablename__ = "accounting_expense_payments"
     __table_args__ = (
         UniqueConstraint("reference", name="uq_accounting_expense_payments_reference"),
-        Index("ix_accounting_expense_payments_account_id", "account_id"),
+        Index("ix_accounting_expense_payments_books_id", "books_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     money_account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_money_accounts.id"), index=True
@@ -1284,10 +1350,10 @@ class AccountingExpenseClaim(Base):
 
     __tablename__ = "accounting_expense_claims"
     __table_args__ = (
-        UniqueConstraint("account_id", "number", name="uq_accounting_expense_claims_number"),
-        UniqueConstraint("account_id", "client_id", name="uq_accounting_expense_claims_client_id"),
+        UniqueConstraint("books_id", "number", name="uq_accounting_expense_claims_number"),
+        UniqueConstraint("books_id", "client_id", name="uq_accounting_expense_claims_client_id"),
         CheckConstraint("amount > 0", name="amount_positive"),
-        Index("ix_accounting_expense_claims_account_id_status", "account_id", "status"),
+        Index("ix_accounting_expense_claims_books_id_status", "books_id", "status"),
         Index("ix_accounting_expense_claims_user_id", "user_id"),
         Index(
             "ix_accounting_expense_claims_notice",
@@ -1297,6 +1363,7 @@ class AccountingExpenseClaim(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     client_id: Mapped[uuid.UUID | None] = mapped_column()
     number: Mapped[int] = mapped_column(Integer)
@@ -1380,10 +1447,11 @@ class AccountingExpenseDraft(Base):
     __tablename__ = "accounting_expense_drafts"
     __table_args__ = (
         CheckConstraint("amount > 0", name="amount_positive"),
-        Index("ix_accounting_expense_drafts_account_id_user_id", "account_id", "user_id"),
+        Index("ix_accounting_expense_drafts_books_id_user_id", "books_id", "user_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
@@ -1414,7 +1482,8 @@ class AccountingPayoutDetails(Base):
 
     __tablename__ = "accounting_payout_details"
 
-    account_id: Mapped[uuid.UUID] = _account_id(primary_key=True)
+    books_id: Mapped[uuid.UUID] = _books_id(primary_key=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
@@ -1425,7 +1494,7 @@ class AccountingPayoutDetails(Base):
 
 
 class AccountingDonationSettings(Base):
-    """What a club needs to confirm donations, one row per account (#700).
+    """What a club needs to confirm donations, one row per books (#700).
 
     Tax number and tax office are in ``AccountingSettings``. ``fees_deductible`` is false for a club
     whose membership fees cannot be deducted (§ 10b Abs. 1 Satz 8 EStG, music for leisure is one):
@@ -1436,7 +1505,8 @@ class AccountingDonationSettings(Base):
 
     __tablename__ = "accounting_donation_settings"
 
-    account_id: Mapped[uuid.UUID] = _account_id(primary_key=True)
+    books_id: Mapped[uuid.UUID] = _books_id(primary_key=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     club_name: Mapped[str] = _text(200)
     street: Mapped[str] = _text(200)
     postal_code: Mapped[str] = _text(32)
@@ -1465,13 +1535,14 @@ class AccountingDonor(Base):
 
     __tablename__ = "accounting_donors"
     __table_args__ = (
-        UniqueConstraint("account_id", "person_id", name="uq_accounting_donors_person_id"),
-        Index("ix_accounting_donors_account_id_name", "account_id", "name"),
+        UniqueConstraint("books_id", "person_id", name="uq_accounting_donors_person_id"),
+        Index("ix_accounting_donors_books_id_name", "books_id", "name"),
         Index("ix_accounting_donors_person_id", "person_id"),
         Index("ix_accounting_donors_user_id", "user_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_people.id", ondelete="SET NULL")
@@ -1504,13 +1575,14 @@ class AccountingDonation(Base):
         CheckConstraint(
             "(kind = 'in_kind') = (origin IS NOT NULL)", name="origin_only_for_in_kind"
         ),
-        Index("ix_accounting_donations_account_id_donated_on", "account_id", "donated_on"),
+        Index("ix_accounting_donations_books_id_donated_on", "books_id", "donated_on"),
         Index("ix_accounting_donations_donor_id", "donor_id"),
         Index("ix_accounting_donations_entry_id", "entry_id"),
         Index("ix_accounting_donations_document_id", "document_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     donor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_donors.id"))
     kind: Mapped[DonationKind] = mapped_column(string_enum(DonationKind))
@@ -1556,19 +1628,20 @@ class AccountingDonationReceipt(Base):
     __tablename__ = "accounting_donation_receipts"
     __table_args__ = (
         UniqueConstraint(
-            "account_id", "year", "number", name="uq_accounting_donation_receipts_number"
+            "books_id", "year", "number", name="uq_accounting_donation_receipts_number"
         ),
         CheckConstraint("(cancelled_at IS NULL) = (cancel_reason = '')", name="cancelled"),
         Index("ix_accounting_donation_receipts_donor_id", "donor_id"),
         Index("ix_accounting_donation_receipts_replaces_id", "replaces_id"),
         Index(
             "ix_accounting_donation_receipts_queued",
-            "account_id",
+            "books_id",
             postgresql_where=sql_text("mail_state = 'queued'"),
         ),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     # Year of the donations; the numbers start anew every year
     year: Mapped[int] = mapped_column(SmallInteger)
@@ -1634,7 +1707,7 @@ class AccountingDonationReceiptItem(Base):
     __tablename__ = "accounting_donation_receipt_items"
     __table_args__ = (
         Index("ix_accounting_donation_receipt_items_donation_id", "donation_id"),
-        Index("ix_accounting_donation_receipt_items_account_id", "account_id"),
+        Index("ix_accounting_donation_receipt_items_books_id", "books_id"),
     )
 
     receipt_id: Mapped[uuid.UUID] = mapped_column(
@@ -1643,13 +1716,14 @@ class AccountingDonationReceiptItem(Base):
     donation_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_donations.id"), primary_key=True
     )
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
 
 
 class AccountingAuditLog(Base):
     """A row of the log that proves what happened to the books (#695); written by ``audit.log``.
 
-    Rows are only added. A trigger of the database gives every row the next ``seq`` of the account
+    Rows are only added. A trigger of the database gives every row the next ``seq`` of the books
     and chains it: ``hash`` covers all columns and the hash of the row before, so a changed or
     missing row shows. ``actor_id`` is no foreign key and ``actor_name`` stays, the log names who
     it was after the user is gone. ``origin_account_id`` is the account an imported row was written
@@ -1658,11 +1732,12 @@ class AccountingAuditLog(Base):
 
     __tablename__ = "accounting_audit_log"
     __table_args__ = (
-        UniqueConstraint("account_id", "seq", name="uq_accounting_audit_log_account_id_seq"),
+        UniqueConstraint("books_id", "seq", name="uq_accounting_audit_log_books_id_seq"),
         Index("ix_accounting_audit_log_object_id", "object_id"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     # No foreign key: that account may be on another installation
     origin_account_id: Mapped[uuid.UUID | None] = mapped_column()
@@ -1691,12 +1766,15 @@ class AccountingSyncDeletion(Base):
 
     __tablename__ = "accounting_sync_deletions"
     __table_args__ = (
-        Index("ix_accounting_sync_deletions_account_id_change_seq", "account_id", "change_seq"),
+        Index("ix_accounting_sync_deletions_books_id_change_seq", "books_id", "change_seq"),
     )
 
     id: Mapped[uuid.UUID] = _id()
     # Nothing here has to be kept, so unlike the books it goes with the account
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    books_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounting_books.id", ondelete="CASCADE")
+    )
+    account_id: Mapped[uuid.UUID] = _account_id(ondelete="CASCADE")
     kind: Mapped[str] = mapped_column(String(32))
     # No foreign keys: the record outlives what it reports
     object_id: Mapped[uuid.UUID] = mapped_column()

@@ -3,10 +3,12 @@
    search and role filter (GET form, no script). Owners (``gruppe.rollen``) get a link to the roles page
    of each person instead of inline checkboxes (#469). Below: users who logged in but are no member yet,
    taken in as plain "Mitglied" with one button. ``open_loans`` counts the open loans per membership
-   (#424): such members are removed through the confirmation page. #}
+   (#424): such members are removed through the confirmation page. Where a module keeps the members
+   (``managed``), its dialog ``admission`` takes them in (#1375), for whoever may change its people. #}
 {% extends "admin/group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
 {% block admin_title %}{{ _("Mitglieder") }}{% endblock %}
+{% block scripts %}{% for script in (admission.scripts if admission else ()) %}<script src="{{ url_for('static', path=script) }}" defer></script>{% endfor %}{% endblock %}
 {% block admin_content %}
 {% set filtered = q or chosen_role %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/admin/members" %}
@@ -25,7 +27,7 @@
 {% if managed or not ask_email %}
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  {% if managed %}{{ _("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.") }}{% if ctx.can("mitglieder.lesen") %} <a href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>{% endif %}{% elif ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
+  {% if managed %}{{ _("In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung.") }}{% if admission %} {{ _("Wer sich schon angemeldet hat, lässt sich unten in einem Schritt aufnehmen.") }}{% endif %}{% if ctx.can("mitglieder.lesen") %} <a href="/g/{{ ctx.group.slug }}/register/people">{{ _("Zur Mitgliederliste") }}</a>{% endif %}{% elif ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
 </div>
 {% endif %}
 
@@ -107,7 +109,6 @@
 </div>
 {% endif %}
 
-{% if not managed %}
 <section class="nw-section" aria-labelledby="newcomers-heading">
 <h2 id="newcomers-heading">{{ _("Angemeldet, aber nicht in der Gruppe") }}</h2>
 {% if ask_email %}
@@ -129,12 +130,22 @@
   </div>
 </form>
 {% endif %}
+{% if newcomers and managed and not admission %}
+<p>{{ _("Aufnehmen kann hier nur, wer auch die Mitgliederkartei bearbeiten darf.") }}</p>
+{% endif %}
+{% if newcomers and admission %}{% include admission.template %}{% endif %}
 {% if newcomers %}
 <ul class="nw-list">
   {% for newcomer in newcomers %}
+  {% set button = admission.buttons.get(newcomer.id) if admission else none %}
   <li class="nw-row nw-member">
     {{ avatar(newcomer, None) }}
-    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{% if newcomer.email %}{{ newcomer.email }} · {% endif %}{{ _("erste Anmeldung %(date)s", date=newcomer.created_at | date_de) }}</small></span>
+    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{% if newcomer.email %}{{ newcomer.email }} · {% endif %}{{ _("erste Anmeldung %(date)s", date=newcomer.created_at | date_de) }}</small>{% if button and button.note %}<small>{{ button.note }}</small>{% endif %}</span>
+    {% if button %}
+    <div class="nw-actions">
+      <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#admission-modal" data-action="{{ admission.context.action }}" data-values="{{ button.values | tojson | forceescape }}" data-texts="{{ button.texts | tojson | forceescape }}" data-parts="{{ button.parts }}"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Aufnehmen") }}<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
+    </div>
+    {% elif not managed %}
     <div class="nw-actions">
       <form method="post" action="/g/{{ ctx.group.slug }}/admin/members">
         {% include "_csrf.html" %}
@@ -143,6 +154,7 @@
         <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Aufnehmen") }}<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
       </form>
     </div>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>
@@ -152,5 +164,4 @@
 <p>{{ _("Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung.") }}</p>
 {% endif %}
 </section>
-{% endif %}
 {% endblock %}

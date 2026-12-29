@@ -232,6 +232,35 @@ def test_several_accounts_leave_the_list_to_the_app_admin(
     assert synonym.status_code == 201
 
 
+def test_who_writes_in_the_inventory_reads_the_list(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """They choose the instrument of an item from it (#1398), but may not maintain it."""
+    group = make_group(db_session, "beispielstadt")
+    group.enabled_modules = ["noten", "inventar"]
+    api_member(db_session, group, Role.MEMBER, extra_roles=("inventar",))
+    headers = bearer(idp.token())
+
+    listed = client.get(BASE, headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["can_add"] is False
+    found = [item["name"] for item in listed.json()["instruments"]]
+    assert found == names(db_session)
+    first = listed.json()["instruments"][0]["id"]
+    assert client.post(BASE, headers=headers, json={"name": "Neu"}).status_code == 403
+    assert (
+        client.post(
+            f"{BASE}/{first}/synonyms", headers=headers, json={"synonym": "Neu"}
+        ).status_code
+        == 403
+    )
+
+    # Without the module the right opens nothing
+    group.enabled_modules = ["noten"]
+    db_session.commit()
+    assert client.get(BASE, headers=headers).status_code == 403
+
+
 def test_member_without_the_right_gets_403_and_outsider_404(
     client: TestClient, idp: FakeIdp, db_session: Session
 ) -> None:

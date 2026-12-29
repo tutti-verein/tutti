@@ -47,7 +47,7 @@ from tutti.modules.buchhaltung import (
     setup,
     years,
 )
-from tutti.modules.buchhaltung.access import SETUP, AccountingSetupAccess, account_scope
+from tutti.modules.buchhaltung.access import SETUP, AccountingSetupAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.charts import SKR42
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError
@@ -181,9 +181,9 @@ def _settings_page(
     :param error: Why it was refused.
     :return: The page, with the status of ``error``.
     """
-    account_id = account_scope(ctx)
-    rows = ledgers.ledger_accounts(db, account_id)
-    stored = SettingsForm.of(setup.settings_of(db, account_id))
+    books_id = books_scope(ctx)
+    rows = ledgers.ledger_accounts(db, books_id)
+    stored = SettingsForm.of(setup.settings_of(db, books_id))
     if form is not None and not form.account_number_length:
         # The field is closed once there are ledger accounts, so a browser leaves it out
         form.account_number_length = stored.account_number_length
@@ -194,13 +194,13 @@ def _settings_page(
         error=error,
         form=form or stored,
         months=labels.month_names(),
-        periods=setup.vat_periods(db, account_id),
-        vat_status=setup.vat_status_on(db, account_id, today()),
-        misfits=setup.entries_against_status(db, account_id),
+        periods=setup.vat_periods(db, books_id),
+        vat_status=setup.vat_status_on(db, books_id, today()),
+        misfits=setup.entries_against_status(db, books_id),
         limits=tax_values(today().year),
         ledgers=[row for row in rows if not row.archived and row.kind != LedgerKind.MONEY],
         has_ledgers=bool(rows),
-        chosen=ledgers.proposal_accounts(db, account_id),
+        chosen=ledgers.proposal_accounts(db, books_id),
         today=today(),
     )
 
@@ -236,7 +236,7 @@ def save_settings(
             values["account_number_length"] = read_number(
                 form.account_number_length, "account_number_length"
             )
-        setup.update_settings(db, account_scope(ctx), values)
+        setup.update_settings(db, books_scope(ctx), values)
     if refused:
         return _settings_page(request, ctx, db, form, refused[0])
     flash(request, _("Gespeichert."))
@@ -260,7 +260,7 @@ def add_vat_status(
     :param valid_from: First day it applies.
     :return: Redirect to the page with a toast.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     misfits = 0
 
     def change() -> None:
@@ -268,11 +268,11 @@ def add_vat_status(
         nonlocal misfits
         setup.set_vat_status(
             db,
-            account_id,
+            books_id,
             read_choice(VatStatus, status, "status"),
             read_day(valid_from, "valid_from"),
         )
-        misfits = setup.entries_against_status(db, account_id)
+        misfits = setup.entries_against_status(db, books_id)
 
     answer = page_change(request, db, setup_path(ctx) + "#umsatzsteuer", change)
     if misfits:
@@ -305,7 +305,7 @@ def delete_vat_status(
         request,
         db,
         setup_path(ctx) + "#umsatzsteuer",
-        lambda: setup.delete_vat_period(db, account_scope(ctx), vat_period_id),
+        lambda: setup.delete_vat_period(db, books_scope(ctx), vat_period_id),
         _("Eintrag entfernt."),
     )
 
@@ -343,7 +343,7 @@ def save_proposal_accounts(
             topic: read_id(text, topic.value) if (text := getattr(form, topic.value)) else None
             for topic in ProposalTopic
         }
-        ledgers.set_proposal_accounts(db, account_scope(ctx), chosen)
+        ledgers.set_proposal_accounts(db, books_scope(ctx), chosen)
 
     return page_change(request, db, setup_path(ctx) + "#vorschlaege", change)
 
@@ -389,9 +389,9 @@ def ledgers_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespo
     :param db: Database session of the request.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    rows = ledgers.list_ledgers(db, account_id)
-    groups = [row.group for row in ledger_groups.list_groups(db, account_id)]
+    books_id = books_scope(ctx)
+    rows = ledgers.list_ledgers(db, books_id)
+    groups = [row.group for row in ledger_groups.list_groups(db, books_id)]
     return render(
         request,
         ctx,
@@ -401,7 +401,7 @@ def ledgers_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespo
             for kind in LedgerKind
             if (found := [row for row in rows if row.ledger.kind == kind])
         ],
-        settings=setup.settings_of(db, account_id),
+        settings=setup.settings_of(db, books_id),
         groups=groups,
         group_names={group.id: group.name for group in groups},
         tax_keys={
@@ -430,7 +430,7 @@ def add_ledger(
         request,
         db,
         setup_path(ctx, "/ledger-accounts"),
-        lambda: ledgers.create_ledger_account(db, account_scope(ctx), **form.values()),
+        lambda: ledgers.create_ledger_account(db, books_scope(ctx), **form.values()),
         _("Konto angelegt."),
     )
 
@@ -448,7 +448,7 @@ def load_chart(request: Request, ctx: AccountingSetupAccess, db: DbSession) -> R
         request,
         db,
         setup_path(ctx, "/ledger-accounts"),
-        lambda: ledgers.load_chart(db, account_scope(ctx), SKR42),
+        lambda: ledgers.load_chart(db, books_scope(ctx), SKR42),
         _("Kontenrahmen übernommen."),
     )
 
@@ -476,7 +476,7 @@ def change_ledger(
         setup_path(ctx, "/ledger-accounts"),
         lambda: ledgers.update_ledger(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             ledger_account_id,
             {**form.values(), "archived": bool(form.archived)},
         ),
@@ -499,7 +499,7 @@ def delete_ledger(
         request,
         db,
         setup_path(ctx, "/ledger-accounts"),
-        lambda: ledgers.delete_ledger(db, account_scope(ctx), ledger_account_id),
+        lambda: ledgers.delete_ledger(db, books_scope(ctx), ledger_account_id),
         _("Konto gelöscht."),
     )
 
@@ -527,13 +527,13 @@ def money_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespons
     :param db: Database session of the request.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     return render(
         request,
         ctx,
         "setup_money.html",
-        rows=money_accounts.list_money_accounts(db, account_id),
-        free=money_accounts.free_ledgers(db, account_id),
+        rows=money_accounts.list_money_accounts(db, books_id),
+        free=money_accounts.free_ledgers(db, books_id),
         bank_available=data_crypto.available(request.app.state.settings),
     )
 
@@ -560,7 +560,7 @@ def add_money(
         lambda: money_accounts.create_money_account(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             name=form.name,
             kind=read_choice(MoneyAccountKind, form.kind, "kind"),
             ledger_account_id=read_id(form.ledger_account_id, "ledger_account_id"),
@@ -600,7 +600,7 @@ def change_money(
         if form.ledger_account_id:
             values["ledger_account_id"] = read_id(form.ledger_account_id, "ledger_account_id")
         money_accounts.update_money_account(
-            db, request.app.state.settings, account_scope(ctx), money_account_id, values
+            db, request.app.state.settings, books_scope(ctx), money_account_id, values
         )
 
     return page_change(request, db, setup_path(ctx, "/money-accounts"), change)
@@ -622,7 +622,7 @@ def delete_money(
         request,
         db,
         setup_path(ctx, "/money-accounts"),
-        lambda: money_accounts.delete_money_account(db, account_scope(ctx), money_account_id),
+        lambda: money_accounts.delete_money_account(db, books_scope(ctx), money_account_id),
         _("Geldkonto gelöscht."),
     )
 
@@ -639,7 +639,7 @@ def centers_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespo
     :param db: Database session of the request.
     :return: The page.
     """
-    rows = cost_centers.list_cost_centers(db, account_scope(ctx))
+    rows = cost_centers.list_cost_centers(db, books_scope(ctx))
     return render(
         request,
         ctx,
@@ -671,7 +671,7 @@ def add_center(
         request,
         db,
         setup_path(ctx, "/cost-centers"),
-        lambda: cost_centers.create_cost_center(db, account_scope(ctx), name=name, code=code),
+        lambda: cost_centers.create_cost_center(db, books_scope(ctx), name=name, code=code),
         _("Kostenstelle angelegt."),
     )
 
@@ -703,7 +703,7 @@ def change_center(
         setup_path(ctx, "/cost-centers"),
         lambda: cost_centers.update_cost_center(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             cost_center_id,
             {"name": name, "code": code, "archived": bool(archived)},
         ),
@@ -726,7 +726,7 @@ def delete_center(
         request,
         db,
         setup_path(ctx, "/cost-centers"),
-        lambda: cost_centers.delete_cost_center(db, account_scope(ctx), cost_center_id),
+        lambda: cost_centers.delete_cost_center(db, books_scope(ctx), cost_center_id),
         _("Kostenstelle gelöscht."),
     )
 
@@ -743,9 +743,9 @@ def years_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespons
     :param db: Database session of the request.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    found = years.list_years(db, account_id)
-    settings = setup.settings_of(db, account_id)
+    books_id = books_scope(ctx)
+    found = years.list_years(db, books_id)
+    settings = setup.settings_of(db, books_id)
     return render(
         request,
         ctx,
@@ -780,7 +780,7 @@ def add_year(
         first = read_number(year, "year") if year else None
         if first is not None and not 2000 <= first <= 2100:
             raise AccountingError(_("Bitte gib ein Jahr zwischen 2000 und 2100 ein."), field="year")
-        years.create_fiscal_year(db, account_scope(ctx), first)
+        years.create_fiscal_year(db, books_scope(ctx), first)
 
     return page_change(
         request, db, setup_path(ctx, "/fiscal-years"), change, _("Geschäftsjahr angelegt.")
@@ -803,7 +803,7 @@ def delete_year(
         request,
         db,
         setup_path(ctx, "/fiscal-years"),
-        lambda: years.delete_year(db, account_scope(ctx), fiscal_year_id),
+        lambda: years.delete_year(db, books_scope(ctx), fiscal_year_id),
         _("Geschäftsjahr gelöscht."),
     )
 
@@ -844,7 +844,7 @@ def _year_page(
     :raises HTTPException: 404 for a year of another club.
     """
     try:
-        year = years.find_year(db, account_scope(ctx), fiscal_year_id)
+        year = years.find_year(db, books_scope(ctx), fiscal_year_id)
     except UnknownObjectError as unknown:
         raise not_found() from unknown
     rows = years.balance_rows(db, year)
@@ -891,7 +891,7 @@ def save_balances(
     """
     entered = dict(zip(form.money_account_id, form.amount, strict=False))
     with refusal_of(db) as refused:
-        year = years.find_year(db, account_scope(ctx), fiscal_year_id)
+        year = years.find_year(db, books_scope(ctx), fiscal_year_id)
         amounts: dict[uuid.UUID, Decimal | None] = {
             read_id(money_id, "money_account_id"): read_amount(text, f"amount#{index}")
             if text.strip()

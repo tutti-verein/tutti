@@ -109,28 +109,26 @@ def seed_accounting(db: Session, settings: Settings, group: Group) -> None:
     :param settings: Settings naming the file store and the key for the IBAN.
     :param group: Leading group of the books.
     """
-    account_id = group.account_id
-    if db.scalar(
-        select(AccountingFiscalYear.id).where(AccountingFiscalYear.account_id == account_id)
-    ):
+    books_id = group.books_id
+    if db.scalar(select(AccountingFiscalYear.id).where(AccountingFiscalYear.books_id == books_id)):
         return
     base = today()
     prepare_books(db, group)
-    load_chart(db, account_id, SKR42)
+    load_chart(db, books_id, SKR42)
     ledger = {
         row.number: row
         for row in db.scalars(
-            select(AccountingLedgerAccount).where(AccountingLedgerAccount.account_id == account_id)
+            select(AccountingLedgerAccount).where(AccountingLedgerAccount.books_id == books_id)
         )
     }
     oldest = (base - timedelta(days=FIRST_DAY)).year
-    before = create_fiscal_year(db, account_id, oldest - 1)
-    years = [create_fiscal_year(db, account_id, year) for year in sorted({oldest, base.year})]
-    set_vat_status(db, account_id, VatStatus.SMALL_BUSINESS, before.starts_on)
+    before = create_fiscal_year(db, books_id, oldest - 1)
+    years = [create_fiscal_year(db, books_id, year) for year in sorted({oldest, base.year})]
+    set_vat_status(db, books_id, VatStatus.SMALL_BUSINESS, before.starts_on)
     bank = create_money_account(
         db,
         settings,
-        account_id,
+        books_id,
         name="Vereinskonto",
         kind=MoneyAccountKind.BANK,
         ledger_account_id=ledger["18000"].id,
@@ -140,28 +138,28 @@ def seed_accounting(db: Session, settings: Settings, group: Group) -> None:
     cash = create_money_account(
         db,
         settings,
-        account_id,
+        books_id,
         name="Barkasse",
         kind=MoneyAccountKind.CASH,
         ledger_account_id=ledger["16000"].id,
     )
     band = db.scalar(
         select(AccountingCostCenter).where(
-            AccountingCostCenter.account_id == account_id,
+            AccountingCostCenter.books_id == books_id,
             AccountingCostCenter.group_id == group.id,
         )
     )
-    youth = create_cost_center(db, account_id, name="Jugendarbeit", code="JUGEND")
+    youth = create_cost_center(db, books_id, name="Jugendarbeit", code="JUGEND")
     project = db.scalar(
         select(PlanningProject).where(
             PlanningProject.group_id == group.id, PlanningProject.name == FESTIVAL
         )
     )
-    festival = create_cost_center(db, account_id, name=FESTIVAL, code="FEST", project=project)
+    festival = create_cost_center(db, books_id, name=FESTIVAL, code="FEST", project=project)
     # Something archived on every list of the setup (#693)
-    create_cost_center(db, account_id, name="Altes Probelokal", code="LOKAL-ALT").archived = True
+    create_cost_center(db, books_id, name="Altes Probelokal", code="LOKAL-ALT").archived = True
     create_ledger_account(
-        db, account_id, number="69990", name="Vereinszeitung", kind=LedgerKind.EXPENSE
+        db, books_id, number="69990", name="Vereinszeitung", kind=LedgerKind.EXPENSE
     ).archived = True
 
     def line(
@@ -190,7 +188,7 @@ def seed_accounting(db: Session, settings: Settings, group: Group) -> None:
 
     # The festival of the year before is no part of the project, whose budget adds up all years
     last_festival = create_cost_center(
-        db, account_id, name=f"{FESTIVAL} {before.name}", code=f"FEST-{before.name}"
+        db, books_id, name=f"{FESTIVAL} {before.name}", code=f"FEST-{before.name}"
     )
     seed_year_before(
         db,
@@ -449,7 +447,7 @@ def seed_accounting(db: Session, settings: Settings, group: Group) -> None:
     imported = import_statement(db, settings, group, bank.id, statement, "Kontoauszug.xml")
     wanted = bank_matching.TransactionFilter(import_id=imported.id)
     # The newest first
-    rows = list(reversed(bank_matching.list_transactions(db, account_id, wanted).rows))
+    rows = list(reversed(bank_matching.list_transactions(db, books_id, wanted).rows))
     bank_matching.match(db, group, [rows[0].id], [deposit.id])
     bank_matching.match(db, group, [rows[1].id], [software.id])
     charge = EntryValues(
@@ -465,7 +463,7 @@ def seed_accounting(db: Session, settings: Settings, group: Group) -> None:
         db, group, bank_matching.create_entry(db, group, charge, transaction_ids=[rows[2].id])
     )
     bank_rules.remember(db, settings, rows[2], ledger["68550"].id, band.id, "Kontoführung")
-    _seed_budget(db, account_id, years[-1].id, ledger, {"": band, "J": youth, "F": festival})
+    _seed_budget(db, books_id, years[-1].id, ledger, {"": band, "J": youth, "F": festival})
     db.flush()
     # Early in a year nothing is booked in it yet
     newest = max((year for year in years if year.last_number), key=lambda year: year.starts_on)
@@ -492,7 +490,7 @@ BUDGET = (
 
 def _seed_budget(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     year_id: uuid.UUID,
     ledger: Mapping[str, AccountingLedgerAccount],
     centers: Mapping[str, AccountingCostCenter],
@@ -500,18 +498,18 @@ def _seed_budget(
     """Plans the current fiscal year (#701).
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The account.
     :param year_id: The year.
     :param ledger: Ledger accounts by number.
     :param centers: Cost centers by the short form in ``BUDGET``.
     """
     # No name of the shipped chart is on both sides
-    groups = {row.group.name: row.group.id for row in list_groups(db, account_id)}
+    groups = {row.group.name: row.group.id for row in list_groups(db, books_id)}
     for center, target, amount, note in BUDGET:
         group_id = groups.get(target)
         create_line(
             db,
-            account_id,
+            books_id,
             year_id,
             amount=Decimal(amount),
             ledger_account_id=ledger[target].id if group_id is None else None,
@@ -552,7 +550,7 @@ def _pay(db: Session, group: Group, proposal: AccountingProposal, booked_on: dat
     """
     bank = db.scalar(
         select(AccountingMoneyAccount.id).where(
-            AccountingMoneyAccount.account_id == group.account_id,
+            AccountingMoneyAccount.books_id == group.books_id,
             AccountingMoneyAccount.kind == MoneyAccountKind.BANK,
         )
     )
@@ -597,5 +595,5 @@ def _seed_proposals(db: Session, settings: Settings, group: Group, first: date) 
         db.flush()
     elsewhere = _purchase(db, db.scalars(others), base - timedelta(days=60), SCORE_SET_SOURCE)
     if elsewhere is not None:
-        proposals.reject(db, group.account_id, elsewhere.id, "War schon vor der Umstellung gebucht")
+        proposals.reject(db, group.books_id, elsewhere.id, "War schon vor der Umstellung gebucht")
     return paid

@@ -27,6 +27,7 @@ from tutti.groups.table_export import (
     TableSchema,
 )
 from tutti.models import (
+    AccountingBooks,
     Group,
     GroupRole,
     GroupSlugAlias,
@@ -63,6 +64,8 @@ GROUP_SCHEMA = TableSchema(
         ExportColumn("name", "Name", _TEXT),
         ExportColumn("account_id", "Konto-ID", _ID),
         ExportColumn("account_name", "Konto", _TEXT),
+        ExportColumn("accounting_books_id", "ID der weiteren Buchhaltung", _ID),
+        ExportColumn("accounting_books_name", "Weitere Buchhaltung", _TEXT),
         ExportColumn("enabled_modules", "Eingeschaltete Module", _TEXT),
         ExportColumn("module_order", "Reihenfolge der Module", _TEXT),
         ExportColumn("print_primary_color", "Druckfarbe", _TEXT),
@@ -255,9 +258,10 @@ def _suffix(name: str | None) -> str:
     return ("." + name.rsplit(".", 1)[1].lower()) if name and "." in name else ""
 
 
-def _group_table(group: Group, files: list[ExportFile]) -> ExportTable:
+def _group_table(db: Session, group: Group, files: list[ExportFile]) -> ExportTable:
     """Builds the table with the one row of the group's settings.
 
+    :param db: Database session.
     :param group: The group.
     :param files: Receives the logo and heading font when the group has them. The cells hold the
         relative path; ``resolve_file_paths`` turns it into the path in the archive.
@@ -278,12 +282,17 @@ def _group_table(group: Group, files: list[ExportFile]) -> ExportTable:
                 "heading_font_file",
             )
         )
+    # Only a group that does not share the main books of its account names any (#1389)
+    books_id = group.accounting_books_id
+    books = db.get(AccountingBooks, books_id) if books_id is not None else None
     row = {
         "id": group.id,
         "slug": group.slug,
         "name": group.name,
         "account_id": group.account_id,
         "account_name": group.account.name,
+        "accounting_books_id": group.accounting_books_id,
+        "accounting_books_name": books.name if books is not None else None,
         "enabled_modules": ", ".join(group.enabled_modules),
         "module_order": ", ".join(group.module_order or []),
         "print_primary_color": group.print_primary_color,
@@ -591,7 +600,7 @@ def core_tables(db: Session, group: Group) -> ModuleTables:
         for r in sorted(m.roles, key=lambda r: r.name)
     ]
     tables = [
-        _group_table(group, files),
+        _group_table(db, group, files),
         ExportTable.from_schema(MEMBERS_SCHEMA, members),
         ExportTable.from_schema(ROLES_SCHEMA, role_rows),
         ExportTable.from_schema(MEMBER_ROLES_SCHEMA, member_role_rows),

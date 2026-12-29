@@ -125,7 +125,7 @@ def test_books_that_are_switched_off_offer_no_cost_center(books: Books, youth: G
 
 def test_a_moved_group_leaves_an_archived_cost_center(books: Books, youth: Group) -> None:
     """The old club keeps it for its entries; back again it is used again."""
-    home = youth.account_id
+    home = youth.books_id
     project = make_project(books.db, youth, "Sommerkonzert")
     track_project(books.db, project, True)
     center_id = project_center(books.db, project).id
@@ -133,9 +133,9 @@ def test_a_moved_group_leaves_an_archived_cost_center(books: Books, youth: Group
     youth.account_id = other.id
     books.db.commit()
     [row] = center_of(books.db, youth)
-    assert (row.account_id, row.archived) == (home, True)
+    assert (row.books_id, row.archived) == (home, True)
     center = books.db.get(AccountingCostCenter, center_id)
-    assert (center.account_id, center.archived) == (home, True)
+    assert (center.books_id, center.archived) == (home, True)
 
     # What happens in the other club no longer reaches the books
     youth.name, project.name = "Jugend Musterhausen", "Herbstkonzert"
@@ -146,7 +146,7 @@ def test_a_moved_group_leaves_an_archived_cost_center(books: Books, youth: Group
     youth.account_id = home
     books.db.commit()
     [row] = center_of(books.db, youth)
-    assert (row.account_id, row.archived) == (home, False)
+    assert (row.books_id, row.archived) == (home, False)
 
 
 def test_the_switch_on_the_page_of_a_project(

@@ -5,7 +5,7 @@
    group pages. #}
 {% from "layout/_avatar.html" import avatar %}
 {% set user = request.state.user %}
-{# The profile belongs to a membership; the app admin outside a group has none #}
+{# The profile belongs to a membership; the app admin outside a group has none and is told so (#1375) #}
 {% set profile_url = "/g/" ~ ctx.group.slug ~ "/profile" if ctx is defined and ctx.is_member else none %}
 {% set on_profile = profile_url is not none and request.url.path.startswith(profile_url) %}
 <details class="nw-side-user"{% if on_profile %} open{% endif %}>
@@ -18,9 +18,13 @@
   </summary>
   <div class="nw-side-user-body">
     {% if user.email %}<p class="nw-side-user-head">{{ user.email }}</p>{% endif %}
+    {% set no_member = ctx is defined and not ctx.is_member %}
+    {% if no_member %}<p class="nw-side-user-head">{{ _("Ein Profil gehört zu einer Mitgliedschaft. In dieser Gruppe bist du kein Mitglied, deshalb hast du hier keins.") }}</p>{% endif %}
     <ul class="nw-side-list">
       {% if profile_url %}
       <li><a href="{{ profile_url }}" title="{{ _("Mein Profil") }}"{% if on_profile %} aria-current="page"{% endif %}><i class="bi bi-person" aria-hidden="true"></i><span class="nw-side-label">{{ _("Mein Profil") }}</span></a></li>
+      {% elif no_member %}
+      <li><a href="/g/{{ ctx.group.slug }}/admin/members#newcomers-heading" title="{{ _("Mitglied werden") }}"><i class="bi bi-person-plus" aria-hidden="true"></i><span class="nw-side-label">{{ _("Mitglied werden") }}</span></a></li>
       {% endif %}
     </ul>
     <p class="nw-side-heading" id="nw-mode-label"><span>{{ _("Farbmodus") }}</span></p>

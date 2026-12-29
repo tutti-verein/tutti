@@ -50,6 +50,7 @@ from tutti.models import (
     ObjectEvent,
 )
 from tutti.modules.buchhaltung import audit
+from tutti.modules.buchhaltung.books import books_of
 from tutti.modules.buchhaltung.documents import keep_sources
 from tutti.modules.buchhaltung.errors import AccountingError
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND
@@ -71,22 +72,22 @@ def retain_until(year: AccountingFiscalYear) -> date:
     return date(year.ends_on.year + RETENTION_YEARS, 12, 31)
 
 
-def books_retention(db: Session, account_id: uuid.UUID) -> Retention | None:
-    """Tells whether books of the club have to be kept, for the deletion of the account.
+def books_retention(db: Session, books_id: uuid.UUID) -> Retention | None:
+    """Tells whether some books have to be kept.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Reason and last day, ``None`` when nothing is booked in a year that still counts.
     """
     kept = [
         year
-        for year in list_years(db, account_id)
+        for year in list_years(db, books_id)
         if year.last_number and retain_until(year) >= today()
     ]
     # The club has to keep a copy of every donation receipt as well (§ 50 Abs. 7 EStDV, #700)
     issued_on = db.scalar(
         select(func.max(AccountingDonationReceipt.issued_on)).where(
-            AccountingDonationReceipt.account_id == account_id
+            AccountingDonationReceipt.books_id == books_id
         )
     )
     receipts_until = date(issued_on.year + RETENTION_YEARS, 12, 31) if issued_on else None
@@ -104,32 +105,50 @@ def books_retention(db: Session, account_id: uuid.UUID) -> Retention | None:
     return Retention(reason, receipts_until or retain_until(kept[0]))
 
 
+def account_retentions(db: Session, account_id: uuid.UUID) -> list[Retention]:
+    """Tells what of all the books of an account has to be kept, for its deletion.
+
+    :param db: Database session.
+    :param account_id: The account.
+    :return: One reason per set of books that somebody has to keep, the main ones first. Further
+        books name their legal entity.
+    """
+    kept = []
+    for books in books_of(db, account_id):
+        retention = books_retention(db, books.id)
+        if retention is None:
+            continue
+        reason = f"{books.name}: {retention.reason}" if books.name else retention.reason
+        kept.append(Retention(reason, retention.until))
+    return kept
+
+
 def note_retention(db: Session, account_id: uuid.UUID, lifted: bool) -> None:
-    """Writes into the audit log that the app admin lifted or restored the retention.
+    """Writes into the audit logs that the app admin lifted or restored the retention.
 
     :param db: Database session.
     :param account_id: The account.
     :param lifted: Whether deleting is allowed from now on.
     """
-    if db.get(AccountingSettings, account_id) is None:
-        return
-    lock_books(db, account_id)
     action = "retention_lifted" if lifted else "retention_restored"
-    audit.log(db, account_id, action, audit.BOOKS_KIND, None, "", {})
+    for books in books_of(db, account_id):
+        if db.get(AccountingSettings, books.id) is not None:
+            lock_books(db, books.id)
+            audit.log(db, books.id, action, audit.BOOKS_KIND, None, "", {})
 
 
-def expired_years(db: Session, account_id: uuid.UUID) -> Sequence[AccountingFiscalYear]:
+def expired_years(db: Session, books_id: uuid.UUID) -> Sequence[AccountingFiscalYear]:
     """Lists the fiscal years that no longer have to be kept.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Years, the oldest first.
     """
-    return [year for year in reversed(list_years(db, account_id)) if retain_until(year) < today()]
+    return [year for year in reversed(list_years(db, books_id)) if retain_until(year) < today()]
 
 
 def delete_expired_year(
-    db: Session, settings: Settings, account_id: uuid.UUID, year_id: uuid.UUID, confirm_name: str
+    db: Session, settings: Settings, books_id: uuid.UUID, year_id: uuid.UUID, confirm_name: str
 ) -> str:
     """Deletes the oldest fiscal year after its retention, with everything only it needed.
 
@@ -141,7 +160,7 @@ def delete_expired_year(
 
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year_id: Id of the year.
     :param confirm_name: Name of the year as typed.
     :return: Name of the deleted year.
@@ -149,10 +168,10 @@ def delete_expired_year(
     :raises AccountingError: When it is not the oldest one, still has to be kept, is not closed, has
         an open reversal, or the name does not match.
     """
-    lock_books(db, account_id)
-    year = find_year(db, account_id, year_id)
+    lock_books(db, books_id)
+    year = find_year(db, books_id, year_id)
     read_again(db, year)
-    years, name = list_years(db, account_id), year.name
+    years, name = list_years(db, books_id), year.name
     if retain_until(year) >= today():
         raise AccountingError(_("Dieses Geschäftsjahr muss noch aufbewahrt werden."), 409)
     if year is not years[-1]:
@@ -179,7 +198,7 @@ def delete_expired_year(
     claims = _claims_of(db, year)
     _delete_donations(db, settings, year)
     counts = _delete_entries(db, settings, year)
-    _delete_claims(db, settings, year.account_id, claims)
+    _delete_claims(db, settings, year.books_id, claims)
     counts["documents"] += _delete_files(db, settings, statements)
     for balance in db.scalars(
         select(AccountingOpeningBalance).where(AccountingOpeningBalance.fiscal_year_id == year.id)
@@ -188,10 +207,10 @@ def delete_expired_year(
     db.flush()
     db.delete(year)
     db.flush()
-    anchor = _delete_log(db, account_id, years[-2].starts_on if len(years) > 1 else today())
+    anchor = _delete_log(db, books_id, years[-2].starts_on if len(years) > 1 else today())
     forbid_deletion(db)
     data = {**counts, **({"anchor": anchor} if anchor else {})}
-    audit.log(db, account_id, "year_deleted", audit.YEAR_KIND, year_id, name, data)
+    audit.log(db, books_id, "year_deleted", audit.YEAR_KIND, year_id, name, data)
     return name
 
 
@@ -228,11 +247,11 @@ def _delete_statements(db: Session, year: AccountingFiscalYear) -> list[uuid.UUI
     statement, row = AccountingBankImport, AccountingBankTransaction
     old = db.scalars(
         select(statement).where(
-            statement.account_id == year.account_id, statement.ends_on <= year.ends_on
+            statement.books_id == year.books_id, statement.ends_on <= year.ends_on
         )
     ).all()
     document_ids = [each.document_id for each in old]
-    db.execute(delete(row).where(row.account_id == year.account_id, row.booked_on <= year.ends_on))
+    db.execute(delete(row).where(row.books_id == year.books_id, row.booked_on <= year.ends_on))
     # A later transaction that came with an old file cannot exist: the file ends before it
     for each in old:
         db.delete(each)
@@ -333,10 +352,10 @@ def _delete_entries(db: Session, settings: Settings, year: AccountingFiscalYear)
     return {"entries": len(entries), "documents": len(documents)}
 
 
-def _expired_receipts(account_id: uuid.UUID, first_kept: date) -> ColumnElement[bool]:
+def _expired_receipts(books_id: uuid.UUID, first_kept: date) -> ColumnElement[bool]:
     """Builds the condition for receipts nobody has to keep any more.
 
-    :param account_id: The account.
+    :param books_id: The books.
     :param first_kept: First day of issue that still counts.
     :return: Condition on ``AccountingDonationReceipt``; what a kept receipt replaced stays with it,
         however often it was replaced.
@@ -344,12 +363,12 @@ def _expired_receipts(account_id: uuid.UUID, first_kept: date) -> ColumnElement[
     receipt, older = AccountingDonationReceipt, aliased(AccountingDonationReceipt)
     kept = (
         select(receipt.id, receipt.replaces_id)
-        .where(receipt.account_id == account_id, receipt.issued_on >= first_kept)
+        .where(receipt.books_id == books_id, receipt.issued_on >= first_kept)
         .cte("kept", recursive=True)
     )
     kept = kept.union(select(older.id, older.replaces_id).where(older.id == kept.c.replaces_id))
     return and_(
-        receipt.account_id == account_id,
+        receipt.books_id == books_id,
         receipt.issued_on < first_kept,
         receipt.id.not_in(select(kept.c.id)),
     )
@@ -367,7 +386,7 @@ def _delete_donations(db: Session, settings: Settings, year: AccountingFiscalYea
     """
     receipt, item = AccountingDonationReceipt, AccountingDonationReceiptItem
     donation, donor = AccountingDonation, AccountingDonor
-    mine = _expired_receipts(year.account_id, date(today().year - RETENTION_YEARS, 1, 1))
+    mine = _expired_receipts(year.books_id, date(today().year - RETENTION_YEARS, 1, 1))
     receipts = db.scalars(select(receipt).where(mine)).all()
     ids = [row.id for row in receipts]
     delete_after_commit(db, file_store(settings), [row.storage_key for row in receipts])
@@ -380,7 +399,7 @@ def _delete_donations(db: Session, settings: Settings, year: AccountingFiscalYea
         db.flush()
     donations = db.scalars(
         select(donation).where(
-            donation.account_id == year.account_id,
+            donation.books_id == year.books_id,
             donation.donated_on <= year.ends_on,
             ~exists().where(item.donation_id == donation.id),
         )
@@ -418,7 +437,7 @@ def _claims_of(db: Session, year: AccountingFiscalYear) -> Sequence[AccountingEx
     )
     ended = claim.status.in_((ExpenseStatus.REJECTED, ExpenseStatus.DONATED))
     rows = db.scalars(
-        select(claim).where(claim.account_id == year.account_id, or_(claim.id.in_(paid), ended))
+        select(claim).where(claim.books_id == year.books_id, or_(claim.id.in_(paid), ended))
     ).all()
     return [
         row
@@ -431,14 +450,14 @@ def _claims_of(db: Session, year: AccountingFiscalYear) -> Sequence[AccountingEx
 def _delete_claims(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claims: Sequence[AccountingExpenseClaim],
 ) -> None:
     """Deletes expense claims with their receipts and history, and payment files left without any.
 
     :param db: Database session that may delete; the entries are gone.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claims: The claims.
     """
     if not claims:
@@ -454,7 +473,7 @@ def _delete_claims(
     payment, claim = AccountingExpensePayment, AccountingExpenseClaim
     for row in db.scalars(
         select(payment).where(
-            payment.account_id == account_id,
+            payment.books_id == books_id,
             payment.id.in_(payment_ids),
             ~exists().where(claim.payment_id == payment.id),
         )
@@ -463,17 +482,17 @@ def _delete_claims(
     db.flush()
 
 
-def _delete_log(db: Session, account_id: uuid.UUID, next_start: date) -> str | None:
+def _delete_log(db: Session, books_id: uuid.UUID, next_start: date) -> str | None:
     """Deletes the start of the audit log that no longer has to be kept.
 
     :param db: Database session that may delete.
-    :param account_id: The account.
+    :param books_id: The books.
     :param next_start: First day of the oldest year left, its entries need their rows.
     :return: Hash of the last deleted row, the next one follows on it; ``None`` when none went.
     """
     row = AccountingAuditLog
     first_kept = min(date(today().year - RETENTION_YEARS, 1, 1), next_start)
-    mine = row.account_id == account_id
+    mine = row.books_id == books_id
     # Only a piece from the start: the chain has no holes
     keep_from = db.scalar(
         select(func.min(row.seq)).where(mine, func.date(row.occurred_at) >= first_kept)
@@ -492,12 +511,10 @@ def nightly(db: Session, settings: Settings) -> int:
     :return: Number of clubs whose books are not what was locked.
     """
     broken = 0
-    for account_id in db.scalars(select(AccountingSettings.account_id)).all():
-        if audit.check_books(db, account_id) is not None:
+    for books_id in db.scalars(select(AccountingSettings.books_id)).all():
+        if audit.check_books(db, books_id) is not None:
             broken += 1
-        for year in expired_years(db, account_id):
-            logger.info(
-                "Fiscal year %s of account %s no longer has to be kept", year.id, account_id
-            )
+        for year in expired_years(db, books_id):
+            logger.info("Fiscal year %s of books %s no longer has to be kept", year.id, books_id)
         db.commit()
     return broken

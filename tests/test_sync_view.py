@@ -173,6 +173,11 @@ def test_the_view_names_group_member_rights_and_members(db_session: Session, clu
     with db_session.no_autoflush:
         assert view_of(db_session, ctx) != view
     club.account_id = own_account
+    # Other books of the same club hold other entries
+    club.accounting_books_id = uuid.uuid4()
+    with db_session.no_autoflush:
+        assert view_of(db_session, ctx) != view
+    club.accounting_books_id = None
     add_member(db_session, club, other, Role.MEMBER)
     assert view_of(db_session, ctx) != view
 

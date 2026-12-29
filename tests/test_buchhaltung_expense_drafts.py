@@ -94,7 +94,7 @@ def begin(
     :return: The draft.
     """
     draft = expense_drafts.create_draft(
-        books.db, books.settings, books.group.account_id, user, values, receipt
+        books.db, books.settings, books.group.books_id, user, values, receipt
     )
     books.db.commit()
     return draft
@@ -110,7 +110,7 @@ def submit(books: Books, user: User, draft_id: uuid.UUID, **bank: Any) -> Accoun
     :return: The claim.
     """
     claim = expense_drafts.submit_draft(
-        books.db, books.settings, books.group.account_id, draft_id, user, BankData(**bank)
+        books.db, books.settings, books.group.books_id, draft_id, user, BankData(**bank)
     )
     books.db.commit()
     return claim
@@ -122,9 +122,9 @@ def counted(books: Books) -> tuple[int, int]:
     :param books: The books.
     :return: The counter and what the rows add up to.
     """
-    account_id = books.group.account_id
-    counter = current(books.db, account_id, QuotaMetric.STORAGE)
-    return counter, storage_total(books.db, file_store(books.settings), account_id)
+    books_id = books.group.books_id
+    counter = current(books.db, books_id, QuotaMetric.STORAGE)
+    return counter, storage_total(books.db, file_store(books.settings), books_id)
 
 
 def keys(books: Books) -> list[AccountingExpenseDraft]:
@@ -213,12 +213,12 @@ def test_what_is_there_has_to_be_right(
 
 def test_another_receipt_and_deleting_free_the_storage(books: Books, anna: User) -> None:
     """The former file goes with the commit, the last one with the draft."""
-    account_id, store = books.group.account_id, file_store(books.settings)
+    books_id, store = books.group.books_id, file_store(books.settings)
     draft = begin(books, anna, FULL, upload())
     first = str(draft.storage_key)
     larger = upload(content=PDF + b"%" * 100)
     changed = expense_drafts.change_draft(
-        books.db, books.settings, account_id, draft.id, anna, None, upload=larger, version=1
+        books.db, books.settings, books_id, draft.id, anna, None, upload=larger, version=1
     )
     books.db.commit()
     assert (changed.version, changed.size) == (2, len(PDF) + 100)
@@ -226,12 +226,12 @@ def test_another_receipt_and_deleting_free_the_storage(books: Books, anna: User)
     assert store.size(first) is None
     with pytest.raises(AccountingError) as caught:
         expense_drafts.change_draft(
-            books.db, books.settings, account_id, draft.id, anna, FULL, version=1
+            books.db, books.settings, books_id, draft.id, anna, FULL, version=1
         )
     assert caught.value.status == 409
     books.db.rollback()
     second = str(changed.storage_key)
-    expense_drafts.delete_draft(books.db, books.settings, account_id, draft.id, anna)
+    expense_drafts.delete_draft(books.db, books.settings, books_id, draft.id, anna)
     books.db.commit()
     assert counted(books) == (0, 0)
     assert store.size(second) is None
@@ -452,7 +452,7 @@ def test_an_assistant_prepares_and_the_member_adds_the_receipt(
         expense_drafts.change_draft(
             books.db,
             settings,
-            books.group.account_id,
+            books.group.books_id,
             uuid.UUID(draft["id"]),
             user,
             None,

@@ -39,6 +39,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.fee_books import OfBooks, books_key
 from tutti.models.register import PaymentMethod
 
 
@@ -91,7 +92,7 @@ def _person_id() -> Mapped[uuid.UUID | None]:
     return mapped_column(ForeignKey("register_people.id", ondelete="SET NULL"), index=True)
 
 
-class RegisterFeeRun(Base):
+class RegisterFeeRun(OfBooks, Base):
     """A run that charges the fees due in a period and collects them.
 
     ``due_from`` and ``due_to`` limit the due days it takes, ``collect_on`` is the day the bank is
@@ -107,6 +108,7 @@ class RegisterFeeRun(Base):
         CheckConstraint(
             "status = 'draft' OR (reference IS NOT NULL AND closed_at IS NOT NULL)", name="closed"
         ),
+        books_key(),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -172,7 +174,7 @@ class RegisterFeeRunExclusion(Base):
     account_id: Mapped[uuid.UUID] = _account_id()
 
 
-class RegisterFeeCharge(Base):
+class RegisterFeeCharge(OfBooks, Base):
     """What somebody owes the club for a period, or for a debit that came back.
 
     ``person_id`` is who the fee is for, ``payer_person_id`` who pays. A fee for a returned debit
@@ -198,6 +200,7 @@ class RegisterFeeCharge(Base):
             name="period",
         ),
         Index("ix_register_fee_charges_account_id_status", "account_id", "status"),
+        books_key(),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

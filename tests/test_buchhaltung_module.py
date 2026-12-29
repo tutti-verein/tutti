@@ -116,7 +116,12 @@ def test_api_info_for_a_reader_and_403_for_a_plain_member(
     db_session.commit()
     answer = client.get(API, headers=headers)
     assert answer.status_code == 200
-    assert answer.json() == {"module": "buchhaltung", "scope": "account"}
+    assert answer.json() == {
+        "module": "buchhaltung",
+        "scope": "account",
+        "legal_entity": group.account.name,
+        "several_entities": False,
+    }
 
 
 def test_roles_split_the_work() -> None:

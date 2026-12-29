@@ -44,6 +44,7 @@ from tutti.models import (
     RegisterFeeRun,
     RegisterPerson,
 )
+from tutti.modules.mitglieder.fee_entities import entities
 from tutti.modules.mitglieder.fee_periods import period_label
 from tutti.modules.mitglieder.fee_runs import lock_fees, release_mandate
 from tutti.modules.mitglieder.fees import MAX_AMOUNT, RegisterFeeError, field_error
@@ -122,6 +123,7 @@ def list_charges(
     *,
     status: FeeChargeStatus | None = None,
     run_id: uuid.UUID | None = None,
+    books_id: uuid.UUID | None = None,
     search: str = "",
     limit: int | None = None,
     offset: int = 0,
@@ -132,6 +134,7 @@ def list_charges(
     :param account_id: The club.
     :param status: Only those of this state.
     :param run_id: Only those a run charged or collected.
+    :param books_id: Only those of the legal entity with these books.
     :param search: Part of the name or the member number of the payer or the person.
     :param limit: At most so many, all when left out.
     :param offset: How many to leave out before.
@@ -141,6 +144,8 @@ def list_charges(
     where = [charge.account_id == account_id]
     if status is not None:
         where.append(charge.status == status)
+    if books_id is not None:
+        where.append(charge.books_id == books_id)
     if run_id is not None:
         collected = (
             select(RegisterFeeDebitCharge.charge_id)
@@ -300,10 +305,22 @@ def _check_transaction(
     :param charges: What it is to settle.
     :return: The transaction.
     :raises RegisterFeeError: 404 for one the member may not see, 409 for one that paid something
-        else already, 422 when the amounts differ.
+        else already, 422 when the amounts differ or the charges are of several legal entities.
     """
+    # Money on the account of one legal entity does not pay what somebody owes another one
+    owners = {each.books_id for each in charges}
+    if len(owners) > 1:
+        raise RegisterFeeError(
+            _("Mit einem Umsatz lassen sich nur Beiträge desselben Rechtsträgers bezahlen."),
+            422,
+            "fee_charge_ids",
+        )
     payment = next(
-        (each for each in incoming_payments(db, ctx) if each.id == transaction_id),
+        (
+            each
+            for each in incoming_payments(db, ctx, books_id=owners.pop())
+            if each.id == transaction_id
+        ),
         None,
     )
     if payment is None:
@@ -618,6 +635,7 @@ def return_debit(
         db.add(
             RegisterFeeCharge(
                 account_id=account_id,
+                accounting_books_id=run.accounting_books_id,
                 run_id=run.id,
                 payer_person_id=debit.payer_person_id,
                 payer_name=debit.payer_name,
@@ -661,15 +679,34 @@ def matches(db: Session, ctx: GroupContext) -> list[Match]:
     """Suggests which transactions of the statement pay which open charges.
 
     Only what is beyond doubt: the amount is that of one charge or of everything a payer owes, the
-    text names the payer, and no other payer fits.
+    text names the payer, and no other payer fits. Each legal entity on its own: money on the
+    account of one does not pay what somebody owes another one.
 
     :param db: Database session.
     :param ctx: Group context of the request.
     :return: The suggestions, the latest transaction first; none without the books or without the
         right to read them.
     """
+    found = [
+        match
+        for entity in entities(db, ctx.group.account_id)
+        for match in _matches_of(db, ctx, entity.id)
+    ]
+    # Stable, so those of a day keep their order
+    return sorted(found, key=lambda each: each.payment.booked_on, reverse=True)
+
+
+def _matches_of(db: Session, ctx: GroupContext, books_id: uuid.UUID) -> list[Match]:
+    """Suggests which transactions pay the open charges of one legal entity, see ``matches``.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param books_id: Books of the entity.
+    :return: The suggestions, the latest transaction first.
+    """
     account_id = ctx.group.account_id
-    payments = incoming_payments(db, ctx, since=today() - timedelta(days=MATCH_DAYS))
+    since = today() - timedelta(days=MATCH_DAYS)
+    payments = incoming_payments(db, ctx, since, books_id)
     if not payments:
         return []
     used = set(
@@ -681,7 +718,7 @@ def matches(db: Session, ctx: GroupContext) -> list[Match]:
         )
     )
     owed: dict[object, list[RegisterFeeCharge]] = defaultdict(list)
-    for charge in list_charges(db, account_id, status=FeeChargeStatus.OPEN)[0]:
+    for charge in list_charges(db, account_id, status=FeeChargeStatus.OPEN, books_id=books_id)[0]:
         owed[charge.payer_person_id or charge.payer_name].append(charge)
     # What may be paid by one transaction, by amount: most transactions have no such amount
     by_amount: dict[Decimal, list[tuple[RegisterFeeCharge, ...]]] = defaultdict(list)

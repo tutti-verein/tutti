@@ -227,5 +227,5 @@ msgstr "As soon as someone enters a purchase with its cost and date or settles a
 msgid "Hier steht, was schon in den Büchern ist."
 msgstr "This is what is already in the books."
 
-msgid "Sucht in allen Gruppen des Vereins nach Käufen, Reparaturen und Kassenabrechnungen in diesem Zeitraum, für die es noch keinen Vorschlag gibt. Gebucht wird dabei nichts."
-msgstr "Looks in all groups of the club for purchases, repairs and cash reports in this period that have no suggestion yet. Nothing is booked."
+msgid "Sucht in allen Gruppen dieser Buchhaltung nach Käufen, Reparaturen und Kassenabrechnungen in diesem Zeitraum, für die es noch keinen Vorschlag gibt. Gebucht wird dabei nichts."
+msgstr "Looks in all groups of this accounting for purchases, repairs and cash reports in this period that have no suggestion yet. Nothing is booked."

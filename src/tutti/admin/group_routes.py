@@ -83,6 +83,7 @@ from tutti.modules import (
     GroupStatsAccess,
     InstrumentsAccess,
     ModuleNeededError,
+    member_admission,
     members_managed_by,
     ordered_modules,
     stats_module_keys,
@@ -606,8 +607,8 @@ def members_page(
     total = db.scalar(
         select(func.count()).select_from(Membership).where(Membership.group_id == ctx.group.id)
     )
-    managed = members_managed_by(ctx.group) is not None
     address = email.strip()[:MAX_EMAIL]
+    newcomers = users_without_membership(db, ctx.group, email=address, sees_all=ctx.user.is_admin)
     return templates.TemplateResponse(
         request,
         "admin/members.html",
@@ -618,11 +619,10 @@ def members_page(
             "roles": roles,
             "q": search,
             "chosen_role": chosen_role,
-            # Where a module keeps the memberships (#713) nobody is taken in by hand
-            "managed": managed,
-            "newcomers": []
-            if managed
-            else users_without_membership(db, ctx.group, email=address, sees_all=ctx.user.is_admin),
+            # Where a module keeps the memberships (#713) its dialog takes newcomers in (#1375)
+            "managed": members_managed_by(ctx.group) is not None,
+            "admission": member_admission(db, ctx, newcomers),
+            "newcomers": newcomers,
             "email": address,
             # Nobody knows which club a waiting user belongs to: the board names their address
             "ask_email": accounts_visible(db) and not ctx.user.is_admin,

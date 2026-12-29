@@ -103,3 +103,15 @@ msgstr "at least %(years)s"
 
 msgid "Mindestens, ein Beginn ist unbekannt"
 msgstr "At least, one start is not known"
+
+msgid "Die Mindestzahl aktiver Jahre muss zwischen 0 und %(max)d liegen."
+msgstr "The minimum of active years must be between 0 and %(max)d."
+
+msgid "Eine Mindestzahl aktiver Jahre gibt es nur bei der Gesamtmitgliedschaft."
+msgstr "A minimum of active years only goes with the whole membership."
+
+msgid "Ohne Regel gibt es keine Frist."
+msgstr "Without a rule there is no limit."
+
+msgid "Die Frist muss zwischen 1 und %(max)d Jahren liegen."
+msgstr "The limit must be between 1 and %(max)d years."

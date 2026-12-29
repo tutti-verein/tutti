@@ -39,7 +39,7 @@ from tutti.demo.tokens import (
     issue_token,
     verify_token,
 )
-from tutti.demo.users import DEMO_USERS, USERS_BY_KEY, ensure_demo_users
+from tutti.demo.users import DEMO_USERS, FRIENDS_SLUG, USERS_BY_KEY, ensure_demo_users
 from tutti.filestore import file_store
 from tutti.main import SESSION_COOKIE_NAME, create_app
 from tutti.models import Group, Membership, QuotaMetric, User
@@ -372,7 +372,8 @@ def test_reset_deletes_everything_and_seeds_again(
         demo_reset._migrate(own_settings)
         demo_reset.prepare_demo(engine, own_settings)
         with Session(engine) as db:
-            seeded = set(db.scalars(select(Group.slug)))
+            # The stand-in for the second seed below knows only the full groups (#1390)
+            seeded = set(db.scalars(select(Group.slug))) - {FRIENDS_SLUG}
             assert seeded
             memberships_before = set(db.scalars(select(Membership.id)))
             make_user(db, "Besucher")

@@ -115,6 +115,21 @@ def test_catalogue_tools_create_defaults_change_and_delete(
         assert "404" in error_text(unknown)
 
 
+def test_a_rule_for_supporting_members_is_set_through_the_tools(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The minimum of active years and the limit go in and come back (#1404)."""
+    keeper_setup(db_session)
+    rule = {"basis": "total_years", "years": 40, "min_active_years": 30, "max_years_after_end": 5}
+    with mcp_client(app, settings, db_session, idp) as client:
+        data = {"name": "Treuenadel", **rule}
+        made = run(client, idp, "create_register_honour", {**GROUP, "data": data, "dry_run": False})
+        assert {key: made["honour"][key] for key in rule} == rule
+        changes = {"honour": "Treuenadel", "data": {"min_active_years": 0}, "dry_run": False}
+        changed = run(client, idp, "update_register_honour", {**GROUP, **changes})
+        assert changed["honour"]["min_active_years"] == 0
+
+
 def test_the_dry_run_of_the_defaults_names_what_writing_creates(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:

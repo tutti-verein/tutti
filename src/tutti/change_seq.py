@@ -13,10 +13,11 @@ or each waits for the other. ``lock_groups_before_flush`` does that for every ta
 The order for the whole app, whatever a transaction needs of it (#1213):
 
 0. the advisory lock that keeps the groups in their account (``groups/account_lock.py``):
-   ``stay_in_account`` for whoever changes the card index, ``lock_for_move`` for a move, for
-   deleting the account and for the import of members, which writes many people one after the
-   other and so cannot keep to steps 6 to 8
-1. the entry of the group that leads a module for its account (``AccountModuleGroup``)
+   ``stay_in_account`` for whoever changes the card index, ``lock_for_move`` for a move, for a
+   group that gets other books (``buchhaltung/assignment.py``), for deleting the account and for
+   the import of members, which writes many people one after the other and so cannot keep to steps
+   6 to 8
+1. the entry of the group that leads a module for its books (``AccountModuleGroup``)
 2. an import job, or a fee run (``mitglieder/fee_runs.py``)
 3. the loans, all it needs by id; whoever ends a membership takes those of the member, their
    reference to it is emptied (``lock_groups_needed`` with ``loans``), and whoever takes a set

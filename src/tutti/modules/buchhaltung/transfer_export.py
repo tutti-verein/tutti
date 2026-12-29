@@ -44,6 +44,7 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules.buchhaltung.access import MODULE_KEY
 from tutti.modules.buchhaltung.audit_report import file_name
+from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.documents import document_file_key
 from tutti.modules.buchhaltung.setup import lock_books
 from tutti.modules.buchhaltung.transfer_tables import (
@@ -57,16 +58,16 @@ from tutti.modules.buchhaltung.transfer_tables import (
 )
 
 
-def _leader_id(db: Session, account_id: uuid.UUID) -> uuid.UUID | None:
+def _leader_id(db: Session, books_id: uuid.UUID) -> uuid.UUID | None:
     """Finds the group that leads the books, whether or not it has them switched on.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Id of the group, ``None`` while there is none.
     """
     return db.scalar(
         select(AccountModuleGroup.group_id).where(
-            AccountModuleGroup.account_id == account_id,
+            AccountModuleGroup.books_id == books_id,
             AccountModuleGroup.module_key == MODULE_KEY,
         )
     )
@@ -79,7 +80,7 @@ def leads(db: Session, group: Group) -> bool:
     :param group: The group.
     :return: Whether it does.
     """
-    return _leader_id(db, group.account_id) == group.id
+    return _leader_id(db, group.books_id) == group.id
 
 
 def carries(db: Session, group: Group, leading: bool) -> bool:
@@ -90,11 +91,11 @@ def carries(db: Session, group: Group, leading: bool) -> bool:
     :param leading: Whether it leads them.
     :return: ``True`` for the leading group and, when that has left the account, for the first one.
     """
-    if db.get(AccountingSettings, group.account_id) is None:
+    if db.get(AccountingSettings, group.books_id) is None:
         return False
-    if leading or _leader_id(db, group.account_id) is not None:
+    if leading or _leader_id(db, group.books_id) is not None:
         return leading
-    first = select(Group.id).where(Group.account_id == group.account_id)
+    first = select(Group.id).where(Group.books_id == group.books_id)
     return db.scalar(first.order_by(Group.name, Group.id).limit(1)) == group.id
 
 
@@ -114,20 +115,20 @@ def _clear(settings: Settings, token: str) -> str | None:
 
 
 def _table(
-    db: Session, settings: Settings, model: type, account_id: uuid.UUID, slugs: dict[Any, str]
+    db: Session, settings: Settings, model: type, books_id: uuid.UUID, slugs: dict[Any, str]
 ) -> dict[str, Any]:
     """Reads a table of the books.
 
     :param db: Database session with the books locked.
     :param settings: Settings with the key of the bank data.
     :param model: The model.
-    :param account_id: The account.
+    :param books_id: The books.
     :param slugs: Slug by id of the groups of the account.
     :return: ``columns`` with their names and ``rows`` with the values in that order.
     """
     found, table = columns(model), model.__table__  # type: ignore[attr-defined]
     order = table.c.seq if model is AccountingAuditLog else tuple(table.primary_key.columns)
-    query = select(*found.values()).where(table.c.account_id == account_id)
+    query = select(*found.values()).where(table.c.books_id == books_id)
     query = query.order_by(*order) if isinstance(order, tuple) else query.order_by(order)
     names = list(found)
     grouped = {name for name, column in found.items() if target_of(column) == "groups"}
@@ -138,7 +139,7 @@ def _table(
         if name in grouped:
             return slugs.get(value)
         if name == "origin_account_id":
-            return str(value or account_id)
+            return str(value or books_id)
         return jsonable(value)
 
     return {
@@ -174,15 +175,15 @@ def _people(db: Session, tables: dict[str, dict[str, Any]]) -> dict[str, str]:
     }
 
 
-def _registers(db: Session, account_id: uuid.UUID) -> dict[str, dict[str, str]]:
+def _registers(db: Session, books_id: uuid.UUID) -> dict[str, dict[str, str]]:
     """Notes what the cash registers of the projects name in the books.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Money account by register and ledger account by kind of income, as ids.
     """
     register, line = PlanningCashRegister, PlanningCashLine
-    groups = select(Group.id).where(Group.account_id == account_id)
+    groups = select(Group.id).where(Group.books_id == books_id)
     return {
         "money_accounts": {
             str(key): str(value)
@@ -203,35 +204,36 @@ def _registers(db: Session, account_id: uuid.UUID) -> dict[str, dict[str, str]]:
     }
 
 
-def books_data(db: Session, settings: Settings, account_id: uuid.UUID) -> dict[str, Any]:
+def books_data(db: Session, settings: Settings, books_id: uuid.UUID) -> dict[str, Any]:
     """Reads the books of an account as they are at one moment.
 
     :param db: Database session.
     :param settings: Settings with the key of the bank data.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: JSON-compatible content of ``buchhaltung.json``, still without the files.
     """
+    # Every group of the account: one that has other books by now is still named by what it booked
     slugs = {
         group_id: slug
         for group_id, slug in db.execute(
-            select(Group.id, Group.slug).where(Group.account_id == account_id)
+            select(Group.id, Group.slug).where(Group.account_id == account_of(db, books_id))
         ).tuples()
     }
     # Going back to the savepoint gives the lock back, only reading happened since
     moment = db.begin_nested()
     try:
-        lock_books(db, account_id)
+        lock_books(db, books_id)
         tables = {
-            model.__tablename__: _table(db, settings, model, account_id, slugs)  # type: ignore[attr-defined]
+            model.__tablename__: _table(db, settings, model, books_id, slugs)  # type: ignore[attr-defined]
             for model in models()
         }
         return {
             "version": BOOKS_VERSION,
             "exported_at": utc_now().isoformat(),
-            "account_id": str(account_id),
+            "account_id": str(books_id),
             "tables": tables,
             "people": _people(db, tables),
-            "cash_registers": _registers(db, account_id),
+            "cash_registers": _registers(db, books_id),
         }
     finally:
         moment.rollback()
@@ -261,14 +263,14 @@ def write_books(db: Session, group: Group, writer: ArchiveWriter) -> str:
     :param writer: Writes into the archive.
     :return: Path of ``buchhaltung.json``.
     """
-    account_id = group.account_id
-    data = books_data(db, settings_of(db), account_id)
+    books_id = group.books_id
+    data = books_data(db, settings_of(db), books_id)
     files: dict[str, dict[str, Any]] = {}
     for model, folder in FOLDERS.items():
         files[folder] = {}
         table = data["tables"][model.__tablename__]  # type: ignore[attr-defined]
         known = {row[table["columns"].index("id")] for row in table["rows"]}
-        for row in db.scalars(select(model).where(model.account_id == account_id)):  # type: ignore[attr-defined]
+        for row in db.scalars(select(model).where(model.books_id == books_id)):  # type: ignore[attr-defined]
             key, name = _file_of(row)
             if not key or str(row.id) not in known:
                 continue
@@ -277,7 +279,7 @@ def write_books(db: Session, group: Group, writer: ArchiveWriter) -> str:
             if isinstance(row, AccountingDocument):
                 # A file of another module, the import looks for it there first
                 files[folder][str(row.id)]["shared"] = row.storage_key is None
-    donations = db.get(AccountingDonationSettings, account_id)
+    donations = db.get(AccountingDonationSettings, books_id)
     if donations is not None and donations.signature_key:
         files[SIGNATURE] = {"path": writer.add(donations.signature_key, "unterschrift.png")}
     data["files"] = files

@@ -27,6 +27,8 @@ NAMESPACE = uuid.UUID("5f1d3c3e-8a51-4c8b-9a5e-1a0ad7e5c189")
 EDITOR_INDEX = 0
 INVENTORY_INDEX = 1
 COMMITTEE_INDEX = 2
+# Groups that keep the books of a second legal entity, no test user belongs to them alone (#1390)
+FRIENDS_PREFIX = "lastfoerderverein-"
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,15 @@ def group_slug(group: int) -> str:
     :return: Slug such as ``lastgruppe-007``.
     """
     return f"lastgruppe-{group:03d}"
+
+
+def friends_slug(group: int) -> str:
+    """Builds the slug of the group that keeps the books of the friends' association (#1390).
+
+    :param group: Number of the test group whose account it shares, from 0.
+    :return: Slug such as ``lastfoerderverein-007``.
+    """
+    return f"{FRIENDS_PREFIX}{group:03d}"
 
 
 def identity(index: int, members: int) -> Identity:

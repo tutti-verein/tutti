@@ -38,6 +38,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -51,6 +52,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.fee_books import OfBooks, books_key
 
 
 class ValueKind(StrEnum):
@@ -145,11 +147,17 @@ class HonourIssuer(StrEnum):
 
 
 class HonourBasis(StrEnum):
-    """What the years of an honour count (#717); ``none`` is an honour without a rule."""
+    """What the years of an honour count (#717); ``none`` is an honour without a rule.
+
+    ``supporting_years`` and ``total_years`` are the series for people who support the club and no
+    longer play (#1404).
+    """
 
     ACTIVE_YEARS = "active_years"
     MEMBER_YEARS = "member_years"
     FUNCTION_YEARS = "function_years"
+    SUPPORTING_YEARS = "supporting_years"
+    TOTAL_YEARS = "total_years"
     NONE = "none"
 
 
@@ -253,6 +261,8 @@ class RegisterPerson(Base):
     memo: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Exempt from the GEMA fee of the club
     gema_free: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Wants no further honours: never falls due again, what was awarded or planned stays (#1410)
+    no_honours: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # The login of the person, if there is one; the record stays when the user is deleted
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # Key of the portrait in the file store
@@ -641,10 +651,13 @@ class RegisterHonour(Base):
 
     The catalogue belongs to the club (account), like the value lists. ``basis`` says what the
     ``years`` count: the active years (status periods that count for the honours), the years of
-    membership (all status periods of a member) or the years in a function (``function_value_id``,
-    all functions when empty); ``none`` is an honour without a rule that is only entered by hand
-    and never falls due. An archived honour stays on the people who hold it but is no longer
-    offered or computed. Rows are written through ``modules/mitglieder/honours.py``.
+    membership (all status periods of a member), the years in a function (``function_value_id``,
+    all functions when empty), the years as a supporting member or active and supporting years
+    together (from ``min_active_years`` active ones on, #1404); ``none`` is an honour without a
+    rule that is only entered by hand and never falls due. With ``max_years_after_end`` it only
+    falls due so many years after the counted time ended. An archived honour stays on the people
+    who hold it but is no longer offered or computed. Rows are written through
+    ``modules/mitglieder/honours.py``.
     """
 
     __tablename__ = "register_honours"
@@ -659,6 +672,14 @@ class RegisterHonour(Base):
         CheckConstraint(
             "(basis = 'none' AND years IS NULL) OR (basis <> 'none' AND years > 0)",
             name="rule",
+        ),
+        CheckConstraint(
+            "min_active_years = 0 OR (min_active_years > 0 AND basis = 'total_years')",
+            name="min_active_years",
+        ),
+        CheckConstraint(
+            "max_years_after_end IS NULL OR (max_years_after_end > 0 AND basis <> 'none')",
+            name="max_years_after_end",
         ),
     )
 
@@ -677,6 +698,10 @@ class RegisterHonour(Base):
     function_value_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_values.id", ondelete="SET NULL")
     )
+    # Only for ``total_years``: active years somebody needs before both count together, 0 for none
+    min_active_years: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # How many years the end of the counted time may lie back, no limit when empty
+    max_years_after_end: Mapped[int | None] = mapped_column(Integer)
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = _created_at()
@@ -821,7 +846,7 @@ class PaymentMethod(StrEnum):
     CASH = "cash"
 
 
-class RegisterFeeKind(Base):
+class RegisterFeeKind(OfBooks, Base):
     """A kind of fee the club charges, e.g. "Förderndes Mitglied" with its amount (#719).
 
     The amount is per payment, the rhythm says how often it is due and ``due_month`` and
@@ -829,7 +854,7 @@ class RegisterFeeKind(Base):
     cycle). ``suggest_max_age`` and ``suggest_status_id`` mark who the kind is suggested for
     (a reduced fee for the young or for a status); they only suggest, nothing assigns a kind
     by itself. A family fee (``family``) is paid by one person for several. A kind in use cannot
-    be deleted, only archived.
+    be deleted, only archived. It belongs to one legal entity (``books_id``, #1391).
     """
 
     __tablename__ = "register_fee_kinds"
@@ -838,6 +863,7 @@ class RegisterFeeKind(Base):
         CheckConstraint("amount >= 0", name="amount"),
         CheckConstraint("due_month BETWEEN 1 AND 12", name="due_month"),
         CheckConstraint("due_day BETWEEN 1 AND 28", name="due_day"),
+        books_key(),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -892,18 +918,53 @@ class RegisterPersonFee(Base):
     remark: Mapped[str] = mapped_column(String(255), default="", server_default="")
 
 
-class RegisterBankAccount(Base):
+class MandateFields:
+    """Mixin with a SEPA mandate a person gave to a legal entity (#719, #1391).
+
+    ``mandate_first_used`` and ``mandate_last_used`` decide between first and recurring direct
+    debit and the expiry after 36 months without use (#720). ``mandate_outdated`` says that the
+    account changed since the mandate was signed: nothing is collected until its reference or its
+    day is renewed. ``last_mandate_reference`` and ``last_mandate_date`` keep the mandate when its
+    day is emptied, so the same one entered again is no new one.
+    """
+
+    mandate_reference: Mapped[str | None] = mapped_column(String(35))
+    mandate_date: Mapped[date | None] = mapped_column(Date)
+    mandate_first_used: Mapped[date | None] = mapped_column(Date)
+    mandate_last_used: Mapped[date | None] = mapped_column(Date)
+    mandate_outdated: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    last_mandate_reference: Mapped[str | None] = mapped_column(String(35))
+    last_mandate_date: Mapped[date | None] = mapped_column(Date)
+
+
+class CreditorFields:
+    """Mixin with how a legal entity charges its fees and collects them (#720, #1391).
+
+    ``creditor_id`` is its Gläubiger-Identifikationsnummer, ``iban_token`` the account the debits
+    are credited to (encrypted, see ``data_crypto``) and ``account_holder`` its holder when that is
+    not the name of the legal entity. ``honorary_exempt`` says that honorary members pay it no fee
+    (#1409).
+    """
+
+    creditor_id: Mapped[str] = mapped_column(String(35), default="", server_default="")
+    iban_token: Mapped[str] = mapped_column(Text, default="", server_default="")
+    iban_hint: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    account_holder: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    honorary_exempt: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+
+
+class RegisterBankAccount(MandateFields, Base):
     """Payment method, bank account and SEPA mandate of a person, one row per person (#719).
 
     The IBAN is only stored encrypted (``iban_token``, see ``data_crypto``); ``iban_hint`` keeps
-    the country and the last four digits for the masked display. The mandate reference is unique
-    in the club; ``mandate_first_used`` and ``mandate_last_used`` decide between first and
-    recurring direct debit and the expiry after 36 months without use (#720).
-    ``mandate_outdated`` says that the account changed since the mandate was signed: nothing is
-    collected until its reference or its day is renewed. ``last_mandate_reference`` and
-    ``last_mandate_date`` keep the mandate when its day is emptied, so the same one entered again
-    is no new one. Only people with ``mitglieder.beitraege`` see or change the row; a member sees
-    a masked part of their own (``own.own_bank``).
+    the country and the last four digits for the masked display. The mandate is the one for the
+    club itself, its reference is unique there; one for a further legal entity is a row of
+    ``RegisterMandate`` (#1391). Only people with ``mitglieder.beitraege`` see or change the row;
+    a member sees a masked part of their own (``own.own_bank``).
     """
 
     __tablename__ = "register_bank_accounts"
@@ -929,24 +990,72 @@ class RegisterBankAccount(Base):
     holder_person_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_people.id", ondelete="SET NULL")
     )
-    mandate_reference: Mapped[str | None] = mapped_column(String(35))
-    mandate_date: Mapped[date | None] = mapped_column(Date)
-    mandate_first_used: Mapped[date | None] = mapped_column(Date)
-    mandate_last_used: Mapped[date | None] = mapped_column(Date)
-    mandate_outdated: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false")
-    )
-    last_mandate_reference: Mapped[str | None] = mapped_column(String(35))
-    last_mandate_date: Mapped[date | None] = mapped_column(Date)
     updated_at: Mapped[datetime] = _updated_at()
 
 
-class RegisterSettings(Base):
+def _further_books_id() -> Mapped[uuid.UUID]:
+    """Builds the column of the further books a row is about.
+
+    :return: Part of the primary key.
+    """
+    return mapped_column(primary_key=True)
+
+
+def _further_books_key() -> ForeignKeyConstraint:
+    """Builds the reference to further books, which never are those of another account.
+
+    :return: Constraint over both columns; the row goes with the books.
+    """
+    return ForeignKeyConstraint(
+        ["books_id", "account_id"],
+        ["accounting_books.id", "accounting_books.account_id"],
+        ondelete="CASCADE",
+    )
+
+
+class RegisterMandate(MandateFields, Base):
+    """SEPA mandate a person gave to a further legal entity of the account (#1391).
+
+    A mandate for the club does not cover its friends' association. The bank account it was signed
+    for and the payment method stay those of the person (``RegisterBankAccount``).
+    """
+
+    __tablename__ = "register_mandates"
+    __table_args__ = (
+        UniqueConstraint("books_id", "mandate_reference", name="uq_register_mandates_reference"),
+        _further_books_key(),
+    )
+
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("register_people.id", ondelete="CASCADE"), primary_key=True
+    )
+    books_id: Mapped[uuid.UUID] = _further_books_id()
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class RegisterCreditor(CreditorFields, Base):
+    """How a further legal entity of the account charges and collects its fees (#1391).
+
+    Those of the club itself stand in ``RegisterSettings``.
+    """
+
+    __tablename__ = "register_creditors"
+    __table_args__ = (_further_books_key(),)
+
+    books_id: Mapped[uuid.UUID] = _further_books_id()
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+
+
+class RegisterSettings(CreditorFields, Base):
     """Settings of the member records of a club (#719), one row per account.
 
-    ``creditor_id`` is the Gläubiger-Identifikationsnummer of the club for SEPA direct debits,
-    ``iban_token`` the account the debits are credited to (encrypted, see ``data_crypto``) and
-    ``account_holder`` its holder when that is not the name of the club (#720).
+    The fields of ``CreditorFields`` are those of the club itself, a further legal entity has a
+    row of ``RegisterCreditor`` (#1391).
     """
 
     __tablename__ = "register_settings"
@@ -954,10 +1063,6 @@ class RegisterSettings(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
     )
-    creditor_id: Mapped[str] = mapped_column(String(35), default="", server_default="")
-    iban_token: Mapped[str] = mapped_column(Text, default="", server_default="")
-    iban_hint: Mapped[str] = mapped_column(String(40), default="", server_default="")
-    account_holder: Mapped[str] = mapped_column(String(100), default="", server_default="")
     # Months after leaving until the personal data may be erased (#724); the members who died:
     # ``None`` keeps them for the club chronicle, no reminder
     retention_left_months: Mapped[int] = mapped_column(Integer, default=24, server_default="24")

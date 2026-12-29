@@ -53,6 +53,7 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.buchhaltung import events  # noqa: F401  (registers the change numbers)
+from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.cost_centers import list_cost_centers
 from tutti.modules.buchhaltung.donors import hold_member
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError, field_error
@@ -210,17 +211,17 @@ def _check(values: ClaimValues, claim: AccountingExpenseClaim | None = None) -> 
 
 
 def center_choices(
-    db: Session, account_id: uuid.UUID, member: User | None
+    db: Session, books_id: uuid.UUID, member: User | None
 ) -> list[AccountingCostCenter]:
     """Lists the cost centers a claim can be for.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param member: The member who chooses, ``None`` for somebody who keeps the books.
     :return: Cost centers in use; for a member those of the groups and of the projects they may
         see, the names of the others are none of their business.
     """
-    centers = [row.center for row in list_cost_centers(db, account_id) if not row.center.archived]
+    centers = [row.center for row in list_cost_centers(db, books_id) if not row.center.archived]
     return centers if member is None else _visible_centers(db, member, centers)
 
 
@@ -275,51 +276,51 @@ def _visible_centers(
 
 
 def check_center(
-    db: Session, account_id: uuid.UUID, center_id: uuid.UUID | None, member: User | None
+    db: Session, books_id: uuid.UUID, center_id: uuid.UUID | None, member: User | None
 ) -> None:
     """Checks the cost center of a claim.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param center_id: Its id, ``None`` leaves it to the treasurer.
     :param member: As in ``center_choices``.
     :raises AccountingError: When it cannot be chosen.
     """
     if center_id is not None and center_id not in {
-        row.id for row in center_choices(db, account_id, member)
+        row.id for row in center_choices(db, books_id, member)
     }:
         raise AccountingError(
             _("Bitte wähle eine Gruppe oder ein Projekt aus der Liste."), field="cost_center_id"
         )
 
 
-def members(db: Session, account_id: uuid.UUID) -> Sequence[User]:
+def members(db: Session, books_id: uuid.UUID) -> Sequence[User]:
     """Lists who a claim can be entered for: the members of all groups of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Users by name.
     """
     inside = (
         select(Membership.user_id)
         .join(Group, Group.id == Membership.group_id)
-        .where(Group.account_id == account_id)
+        .where(Group.books_id == books_id)
     )
     return db.scalars(
         select(User).where(User.id.in_(inside)).order_by(User.display_name, User.id)
     ).all()
 
 
-def find_member(db: Session, account_id: uuid.UUID, user_id: uuid.UUID) -> User:
+def find_member(db: Session, books_id: uuid.UUID, user_id: uuid.UUID) -> User:
     """Finds the member a claim is entered for.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user_id: Their id.
     :return: The user.
     :raises AccountingError: When they are in no group of the club.
     """
-    member = next((row for row in members(db, account_id) if row.id == user_id), None)
+    member = next((row for row in members(db, books_id) if row.id == user_id), None)
     if member is None:
         raise AccountingError(_("Bitte wähle ein Mitglied aus der Liste."), field="user_id")
     return member
@@ -329,26 +330,26 @@ def find_member(db: Session, account_id: uuid.UUID, user_id: uuid.UUID) -> User:
 
 
 def payout_details(
-    db: Session, account_id: uuid.UUID, user_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, user_id: uuid.UUID
 ) -> AccountingPayoutDetails | None:
     """Reads the bank data a member keeps for the next claim.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user_id: The member.
     :return: The data, ``None`` for none.
     """
-    return db.get(AccountingPayoutDetails, (account_id, user_id), populate_existing=True)
+    return db.get(AccountingPayoutDetails, (books_id, user_id), populate_existing=True)
 
 
-def forget_payout_details(db: Session, account_id: uuid.UUID, user_id: uuid.UUID) -> None:
+def forget_payout_details(db: Session, books_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Deletes the bank data a member keeps for the next claim; the claims keep theirs.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user_id: The member.
     """
-    row = payout_details(db, account_id, user_id)
+    row = payout_details(db, books_id, user_id)
     if row is not None:
         db.delete(row)
         db.flush()
@@ -369,7 +370,7 @@ def _set_bank_data(
     if values.donate:
         claim.iban_token, claim.iban_hint, claim.account_holder = "", "", ""
         return
-    kept = payout_details(db, claim.account_id, claim.user_id) if claim.user_id else None
+    kept = payout_details(db, claim.books_id, claim.user_id) if claim.user_id else None
     holder = values.account_holder
     if values.iban:
         claim.iban_token = data_crypto.encrypt(settings, values.iban)
@@ -383,7 +384,7 @@ def _set_bank_data(
     if not values.remember or not claim.iban_token or claim.user_id is None:
         return
     if kept is None:
-        kept = AccountingPayoutDetails(account_id=claim.account_id, user_id=claim.user_id)
+        kept = AccountingPayoutDetails(books_id=claim.books_id, user_id=claim.user_id)
         db.add(kept)
     kept.iban_token = data_crypto.renew(settings, claim.iban_token)
     kept.iban_hint = claim.iban_hint
@@ -517,7 +518,7 @@ def _matching(text: str) -> ColumnElement[bool]:
 
 def list_claims(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     states: Collection[ExpenseStatus] | None = None,
     user_id: uuid.UUID | None = None,
@@ -528,7 +529,7 @@ def list_claims(
     """Lists claims.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param states: Only claims in one of these states.
     :param user_id: Only those of this member.
     :param text: Part of purpose or name, or a number.
@@ -537,7 +538,7 @@ def list_claims(
     :return: The page, the newest claims first, those that wait for something the other way round.
     """
     claim = AccountingExpenseClaim
-    conditions = [claim.account_id == account_id]
+    conditions = [claim.books_id == books_id]
     if states is not None:
         conditions.append(claim.status.in_(states))
     if user_id is not None:
@@ -563,18 +564,18 @@ def list_claims(
     return ClaimPage(with_entries(db, rows), total, Decimal(amount), page, pages)
 
 
-def count_by_status(db: Session, account_id: uuid.UUID) -> dict[ExpenseStatus, int]:
+def count_by_status(db: Session, books_id: uuid.UUID) -> dict[ExpenseStatus, int]:
     """Counts the claims of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Their number by state, a missing one means none.
     """
     claim = AccountingExpenseClaim
     return dict(
         db.execute(
             select(claim.status, func.count())
-            .where(claim.account_id == account_id)
+            .where(claim.books_id == books_id)
             .group_by(claim.status)
         )
         .tuples()
@@ -584,14 +585,14 @@ def count_by_status(db: Session, account_id: uuid.UUID) -> dict[ExpenseStatus, i
 
 def find_claim(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     states: Collection[ExpenseStatus] | None = None,
 ) -> ClaimRow:
     """Loads a claim of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param states: States the caller may see, ``None`` for all.
     :return: The claim.
@@ -599,9 +600,7 @@ def find_claim(
     """
     claim = db.scalar(
         select(AccountingExpenseClaim)
-        .where(
-            AccountingExpenseClaim.id == claim_id, AccountingExpenseClaim.account_id == account_id
-        )
+        .where(AccountingExpenseClaim.id == claim_id, AccountingExpenseClaim.books_id == books_id)
         .options(*_LOADED)
         .execution_options(populate_existing=True)
     )
@@ -611,18 +610,18 @@ def find_claim(
 
 
 def own_claim(
-    db: Session, account_id: uuid.UUID, claim_id: uuid.UUID, user_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, claim_id: uuid.UUID, user_id: uuid.UUID
 ) -> ClaimRow:
     """Loads a claim of a member.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param user_id: The member.
     :return: The claim.
     :raises UnknownObjectError: For the claim of somebody else, as if it did not exist.
     """
-    row = find_claim(db, account_id, claim_id)
+    row = find_claim(db, books_id, claim_id)
     if row.claim.user_id != user_id:
         raise UnknownObjectError
     return row
@@ -630,7 +629,7 @@ def own_claim(
 
 def lock_claim(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     states: Collection[ExpenseStatus],
     version: int | None = None,
@@ -638,7 +637,7 @@ def lock_claim(
     """Locks the books and loads a claim for a change.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param states: States the change is possible in.
     :param version: Change number the page showed.
@@ -646,12 +645,10 @@ def lock_claim(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is in another state or was changed meanwhile.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     claim = db.scalar(
         select(AccountingExpenseClaim)
-        .where(
-            AccountingExpenseClaim.id == claim_id, AccountingExpenseClaim.account_id == account_id
-        )
+        .where(AccountingExpenseClaim.id == claim_id, AccountingExpenseClaim.books_id == books_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -690,8 +687,9 @@ def keep_receipt(
         claim.storage_key, claim.size = upload.storage_key, upload.size
         claim.filename, claim.content_type = upload.filename, upload.content_type
         return
-    ensure_room(db, settings, claim.account_id, QuotaMetric.STORAGE)
-    account_id = claim.account_id
+    # From the books: the claim may be new and not in the database yet
+    account_id = account_of(db, claim.books_id)
+    ensure_room(db, settings, account_id, QuotaMetric.STORAGE)
     try:
         stored = store_receipt(
             upload.stream, upload.filename, settings, accounting_document_prefix(account_id, year)
@@ -713,14 +711,14 @@ class ClientIdTakenError(AccountingError):
 
 
 def sent_before(
-    db: Session, account_id: uuid.UUID, member: User, client_id: uuid.UUID | None
+    db: Session, books_id: uuid.UUID, member: User, client_id: uuid.UUID | None
 ) -> AccountingExpenseClaim | None:
     """Looks for a claim an app has sent already but got no answer for (#706).
 
     Locks the books until the transaction ends, so two requests cannot both hand it in.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param member: The member asking.
     :param client_id: Id the app chose, ``None`` for a request without one.
     :return: The claim handed in the first time.
@@ -728,10 +726,10 @@ def sent_before(
     """
     if client_id is None:
         return None
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     claim = db.scalar(
         select(AccountingExpenseClaim).where(
-            AccountingExpenseClaim.account_id == account_id,
+            AccountingExpenseClaim.books_id == books_id,
             AccountingExpenseClaim.client_id == client_id,
         )
     )
@@ -740,19 +738,19 @@ def sent_before(
     return claim
 
 
-def _next_number(db: Session, account_id: uuid.UUID) -> int:
+def _next_number(db: Session, books_id: uuid.UUID) -> int:
     """Takes the next number of a claim; that of a deleted one is never given again.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The number.
     """
-    books = settings_of(db, account_id)
+    books = settings_of(db, books_id)
     db.refresh(books, ["last_claim_number"])
     # Books from an older export bring claims but no counter
     highest = db.scalar(
         select(func.max(AccountingExpenseClaim.number)).where(
-            AccountingExpenseClaim.account_id == account_id
+            AccountingExpenseClaim.books_id == books_id
         )
     )
     books.last_claim_number = max(books.last_claim_number, highest or 0) + 1
@@ -762,7 +760,7 @@ def _next_number(db: Session, account_id: uuid.UUID) -> int:
 def submit(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     member: User,
     values: ClaimValues,
     upload: Upload | KeptFile,
@@ -773,7 +771,7 @@ def submit(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param member: Who gets the money.
     :param values: What was entered.
     :param upload: The receipt.
@@ -785,14 +783,14 @@ def submit(
     :raises QuotaExceededError: When the storage of the account is full.
     """
     values, own = _check(values), member.id == by.id
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     if not own:
-        find_member(db, account_id, member.id)
-    check_center(db, account_id, values.cost_center_id, member if own else None)
+        find_member(db, books_id, member.id)
+    check_center(db, books_id, values.cost_center_id, member if own else None)
     claim = AccountingExpenseClaim(
-        account_id=account_id,
+        books_id=books_id,
         client_id=client_id,
-        number=_next_number(db, account_id),
+        number=_next_number(db, books_id),
         user_id=member.id,
         member_name=member.display_name[:200],
         status=Status.SUBMITTED,
@@ -857,7 +855,7 @@ def _record_changes(
 def change(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     values: ClaimValues,
     *,
@@ -870,7 +868,7 @@ def change(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param values: All values, also the unchanged ones; without an IBAN the stored one stays.
     :param member: The member whose claim it is, ``None`` when the treasurer changes it.
@@ -884,11 +882,11 @@ def change(
     :raises QuotaExceededError: When the storage of the account is full.
     """
     if member is not None:
-        own_claim(db, account_id, claim_id, member.id)
-    claim = lock_claim(db, account_id, claim_id, OPEN, version)
+        own_claim(db, books_id, claim_id, member.id)
+    claim = lock_claim(db, books_id, claim_id, OPEN, version)
     values = _check(values, claim)
     if values.cost_center_id != claim.cost_center_id:
-        check_center(db, account_id, values.cost_center_id, member)
+        check_center(db, books_id, values.cost_center_id, member)
     before, bank_before = _shown(claim), (claim.iban_token, claim.account_holder)
     answers = member is not None and claim.status == Status.QUESTION
     if answers:
@@ -928,7 +926,7 @@ def values_of(claim: AccountingExpenseClaim) -> ClaimValues:
 def replace_receipt(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     upload: Upload,
     member: User | None,
@@ -938,7 +936,7 @@ def replace_receipt(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param upload: The file.
     :param member: The member whose claim it is, ``None`` when the treasurer changes it.
@@ -949,8 +947,8 @@ def replace_receipt(
     :raises QuotaExceededError: When the storage of the account is full.
     """
     if member is not None:
-        own_claim(db, account_id, claim_id, member.id)
-    claim = lock_claim(db, account_id, claim_id, OPEN, version)
+        own_claim(db, books_id, claim_id, member.id)
+    claim = lock_claim(db, books_id, claim_id, OPEN, version)
     before = _shown(claim)
     keep_receipt(db, settings, claim, upload, claim.spent_on.year)
     db.flush()
@@ -961,7 +959,7 @@ def replace_receipt(
 def delete_claim(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     member: User,
 ) -> None:
@@ -969,14 +967,14 @@ def delete_claim(
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param member: The member whose claim it is.
     :raises UnknownObjectError: When it is not theirs.
     :raises AccountingError: When it was approved meanwhile.
     """
-    own_claim(db, account_id, claim_id, member.id)
-    claim = lock_claim(db, account_id, claim_id, (*OPEN, Status.REJECTED))
+    own_claim(db, books_id, claim_id, member.id)
+    claim = lock_claim(db, books_id, claim_id, (*OPEN, Status.REJECTED))
     record(db, claim, "deleted", {"amount": claim.amount})
     delete_after_commit(db, file_store(settings), [claim.storage_key])
     db.delete(claim)
@@ -987,12 +985,12 @@ def delete_claim(
 
 
 def ask(
-    db: Session, account_id: uuid.UUID, claim_id: uuid.UUID, question: str, version: int | None
+    db: Session, books_id: uuid.UUID, claim_id: uuid.UUID, question: str, version: int | None
 ) -> AccountingExpenseClaim:
     """Sends a claim back to the member with a question.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param question: What the treasurer wants to know.
     :param version: Change number the page showed.
@@ -1001,7 +999,7 @@ def ask(
     :raises AccountingError: Without a question or when it is decided already.
     """
     question = clean_text(question, MAX_TEXT, "question", _("Bitte gib deine Frage ein."))
-    claim = lock_claim(db, account_id, claim_id, OPEN, version)
+    claim = lock_claim(db, books_id, claim_id, OPEN, version)
     claim.status, claim.question, claim.answer = Status.QUESTION, question, ""
     claim.notice, claim.notice_tries = NOTICE_QUESTION, 0
     db.flush()
@@ -1010,27 +1008,27 @@ def ask(
     return claim
 
 
-def second_approval_from(db: Session, account_id: uuid.UUID) -> Decimal | None:
+def second_approval_from(db: Session, books_id: uuid.UUID) -> Decimal | None:
     """Reads the amount from which a second person has to approve.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The amount, ``None`` while one approval is enough.
     """
     return db.scalar(
         select(AccountingSettings.second_approval_from).where(
-            AccountingSettings.account_id == account_id
+            AccountingSettings.books_id == books_id
         )
     )
 
 
 def _check_ledger(
-    db: Session, account_id: uuid.UUID, ledger_id: uuid.UUID | None
+    db: Session, books_id: uuid.UUID, ledger_id: uuid.UUID | None
 ) -> AccountingLedgerAccount:
     """Checks what a claim is booked on.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param ledger_id: Ledger account.
     :return: The ledger account.
     :raises AccountingError: When it is none for what the club buys.
@@ -1038,7 +1036,7 @@ def _check_ledger(
     ledger = db.get(AccountingLedgerAccount, ledger_id) if ledger_id else None
     if (
         ledger is None
-        or ledger.account_id != account_id
+        or ledger.books_id != books_id
         or ledger.archived
         or ledger.kind not in (LedgerKind.EXPENSE, LedgerKind.ASSET)
     ):
@@ -1078,7 +1076,7 @@ def _approved(db: Session, claim: AccountingExpenseClaim, user: User) -> None:
         from tutti.modules.buchhaltung.donations import donate_claim
 
         finish(claim, Status.DONATED)
-        group_id = group_of_books(db, claim.account_id)
+        group_id = group_of_books(db, claim.books_id)
         group = db.get(Group, group_id) if group_id else None
         if group is not None:
             donate_claim(db, group, claim, user)
@@ -1088,7 +1086,7 @@ def _approved(db: Session, claim: AccountingExpenseClaim, user: User) -> None:
 
 def approve(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     ledger_account_id: uuid.UUID | None,
     cost_center_id: uuid.UUID | None,
@@ -1098,7 +1096,7 @@ def approve(
     """Approves a claim; its proposal for an entry follows with the commit.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param ledger_account_id: What it is booked on.
     :param cost_center_id: What it is for, the member may have chosen something else.
@@ -1109,17 +1107,17 @@ def approve(
     :raises AccountingError: For a bad ledger account or cost center, when it is decided already or
         when it is donated and the user of the member is deleted.
     """
-    hold_member(db, account_id, claim_id)
-    claim = lock_claim(db, account_id, claim_id, OPEN, version)
+    hold_member(db, books_id, claim_id)
+    claim = lock_claim(db, books_id, claim_id, OPEN, version)
     _check_donor(claim)
-    ledger = _check_ledger(db, account_id, ledger_account_id)
+    ledger = _check_ledger(db, books_id, ledger_account_id)
     if cost_center_id != claim.cost_center_id:
-        check_center(db, account_id, cost_center_id, None)
+        check_center(db, books_id, cost_center_id, None)
     before = _shown(claim)
     claim.ledger_account_id, claim.cost_center_id = ledger.id, cost_center_id
     claim.approved_at, claim.approved_by_id = utc_now(), user.id
     claim.notice = ""
-    limit = second_approval_from(db, account_id)
+    limit = second_approval_from(db, books_id)
     if limit is not None and claim.amount >= limit:
         claim.status, claim.told_at = Status.SECOND_APPROVAL, None
     else:
@@ -1143,7 +1141,7 @@ def may_approve_second(claim: AccountingExpenseClaim, user: User) -> bool:
 
 def approve_second(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     user: User,
     version: int | None = None,
@@ -1151,7 +1149,7 @@ def approve_second(
     """Approves a claim as the second person.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param user: Who approves it.
     :param version: Change number the page showed.
@@ -1160,8 +1158,8 @@ def approve_second(
     :raises AccountingError: When it does not wait for one, the user approved it first or gets the
         money, or it is donated and the user of the member is deleted.
     """
-    hold_member(db, account_id, claim_id)
-    claim = lock_claim(db, account_id, claim_id, (Status.SECOND_APPROVAL,), version)
+    hold_member(db, books_id, claim_id)
+    claim = lock_claim(db, books_id, claim_id, (Status.SECOND_APPROVAL,), version)
     if not may_approve_second(claim, user):
         raise AccountingError(
             _(
@@ -1180,19 +1178,19 @@ def approve_second(
 
 
 def take_back(
-    db: Session, account_id: uuid.UUID, claim_id: uuid.UUID, version: int | None = None
+    db: Session, books_id: uuid.UUID, claim_id: uuid.UUID, version: int | None = None
 ) -> AccountingExpenseClaim:
     """Takes the approval of a claim back; its proposal goes with the commit.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param version: Change number the page showed.
     :return: The claim, flushed.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is in a payment file or paid already.
     """
-    claim = lock_claim(db, account_id, claim_id, (Status.APPROVED, Status.SECOND_APPROVAL), version)
+    claim = lock_claim(db, books_id, claim_id, (Status.APPROVED, Status.SECOND_APPROVAL), version)
     claim.status = Status.SUBMITTED
     claim.approved_at = claim.approved_by_id = None
     claim.second_approved_at = claim.second_approved_by_id = None
@@ -1204,7 +1202,7 @@ def take_back(
 
 def reject(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     claim_id: uuid.UUID,
     reason: str,
     states: Collection[ExpenseStatus],
@@ -1213,7 +1211,7 @@ def reject(
     """Rejects a claim; the member gets the reason and the bank data go.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Its id.
     :param reason: Why.
     :param states: States the user may reject in, a second person only what waits for them.
@@ -1223,7 +1221,7 @@ def reject(
     :raises AccountingError: Without a reason or when it is decided already.
     """
     reason = clean_text(reason, MAX_TEXT, "reason", _("Bitte gib an, warum du ablehnst."))
-    claim = lock_claim(db, account_id, claim_id, states, version)
+    claim = lock_claim(db, books_id, claim_id, states, version)
     claim.reason = reason
     claim.iban_token, claim.iban_hint, claim.account_holder = "", "", ""
     claim.notice, claim.notice_tries = NOTICE_REJECTED, 0

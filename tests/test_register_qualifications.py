@@ -33,6 +33,7 @@ from tutti.models import (
     ValueKind,
 )
 from tutti.modules.mitglieder import qualifications
+from tutti.modules.mitglieder.register import ensure_default_values
 from tutti.modules.mitglieder.table_export import register_tables
 from tutti.quotas.usage import current
 
@@ -108,6 +109,28 @@ def test_a_new_club_starts_with_the_usual_qualifications(env: Env) -> None:
         )
     }
     assert {"Erste Hilfe", "Jugendleiterkarte", "Dirigentenkurs"} <= names
+    # The junior badge comes before D1, as in the wind band associations (#1400)
+    assert {
+        "Juniorabzeichen",
+        "Leistungsabzeichen D1 (Bronze)",
+        "Leistungsabzeichen D2 (Silber)",
+        "Leistungsabzeichen D3 (Gold)",
+    } <= names
+
+
+def test_a_club_keeps_its_own_qualifications(env: Env) -> None:
+    """A filled list stays as it is when the defaults are looked after again (#1400)."""
+    listed = select(RegisterValue).where(RegisterValue.kind == ValueKind.QUALIFICATION)
+    badge, *others = env.db.scalars(listed.order_by(RegisterValue.position)).all()
+    badge.name = "Leistungsabzeichen D1 (Junior)"
+    for value in others:
+        env.db.delete(value)
+    env.db.commit()
+
+    ensure_default_values(env.db, env.group.account)
+    env.db.commit()
+
+    assert [value.name for value in env.db.scalars(listed)] == ["Leistungsabzeichen D1 (Junior)"]
 
 
 def test_a_qualification_is_entered_changed_and_removed(env: Env) -> None:

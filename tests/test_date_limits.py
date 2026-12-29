@@ -295,6 +295,7 @@ NEEDS: dict[str, dict[str, Any]] = {
         "value_id": "{value_id}",
     },
     "PersonIn": {"last_name": "Beispiel"},
+    "AdmissionIn": {"user_id": "{newcomer_id}", "person": {"last_name": "Neu"}},
     "PersonFeeIn": {"fee_kind_id": "{fee_kind_id}"},
     "FeeRunIn": {"title": "Jahresbeitrag", "fee_kind_ids": ["{fee_kind_id}"]},
     "FeePaymentIn": {"fee_charge_ids": ["{fee_charge_id}"]},
@@ -359,7 +360,7 @@ def samples(db_session: Session, settings: Settings) -> dict[str, str]:
     )
     claim.status, claim.payment_id = ExpenseStatus.SUBMITTED, None
     donation = AccountingDonation(
-        account_id=group.account_id,
+        books_id=group.books_id,
         donor_id=uuid.UUID(found["accounting_donor_id"]),
         kind=DonationKind.MONEY,
         amount=Decimal("5.00"),
@@ -380,6 +381,10 @@ def samples(db_session: Session, settings: Settings) -> dict[str, str]:
     honorary = RegisterValue(
         account_id=group.account_id, kind=ValueKind.STATUS, name="Ehrenmitglied"
     )
+    # Taking a newcomer in starts an area of the group
+    area = RegisterValue(
+        account_id=group.account_id, kind=ValueKind.AREA, name="Kapelle", group_id=group.id
+    )
     bylaw = CommitteeBylaw(
         id=uuid.uuid4(), group_id=group.id, kind=BylawKind.OTHER, title="Beitragsordnung"
     )
@@ -398,7 +403,7 @@ def samples(db_session: Session, settings: Settings) -> dict[str, str]:
         collect_on=date(2026, 5, 11),
         status=FeeRunStatus.DRAFT,
     )
-    db_session.add_all([honorary, bylaw, adopted, draft_run])
+    db_session.add_all([honorary, area, bylaw, adopted, draft_run])
     db_session.commit()
     return found | {
         "accounting_donation_id": str(donation.id),
@@ -407,6 +412,7 @@ def samples(db_session: Session, settings: Settings) -> dict[str, str]:
         "course_id": str(course.id),
         "draft_run_id": str(draft_run.id),
         "empty_meeting_id": str(meeting.id),
+        "newcomer_id": str(make_user(db_session, "Nora Neu").id),
         "old_meeting_id": str(old_meeting.id),
         "other_value_id": str(honorary.id),
     }

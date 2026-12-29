@@ -100,7 +100,7 @@ class BooksImport:
         self.settings: Settings = entry.state.settings
         self.reader = entry.state.reader
         self.group = entry.group
-        self.account_id = entry.group.account_id
+        self.books_id = entry.group.books_id
         self.slugs = {each.slug: each.group.id for each in imported}
         content = self.reader.read(str(entry.data["books"]))
         if content is None:
@@ -169,7 +169,7 @@ class BooksImport:
         own = [each for each in given if targets[each] == name]
         rows = []
         for values in table["rows"]:
-            row: Row = {"account_id": self.account_id}
+            row: Row = {"books_id": self.books_id}
             for each, value in zip(given, values, strict=True):
                 if each == IBAN:
                     row[IBAN] = value
@@ -268,7 +268,7 @@ class BooksImport:
             row["content_type"] = kind
         if "filename" in row:
             row["filename"] = clean_filename(row["filename"], suffix)
-        key = accounting_document_key(self.account_id, day.year, f"{uuid.uuid4()}{suffix}")
+        key = accounting_document_key(self.group.account_id, day.year, f"{uuid.uuid4()}{suffix}")
         row["storage_key"] = key
         if content is None:
             return False

@@ -47,7 +47,7 @@ def stat_snapshot(db: Session, group: Group) -> dict[str, int]:
     :return: Values by key of ``STAT_FIGURES``.
     """
     entry, claim, donation = AccountingEntry, AccountingExpenseClaim, AccountingDonation
-    year = current_year(list_years(db, group.account_id))
+    year = current_year(list_years(db, group.books_id))
 
     def count(model: type, *conditions: object) -> Select[tuple[int]]:
         """Builds the query that counts the rows of the club.
@@ -56,7 +56,7 @@ def stat_snapshot(db: Session, group: Group) -> dict[str, int]:
         :param conditions: What they have to meet.
         :return: The query.
         """
-        mine = model.account_id == group.account_id
+        mine = model.books_id == group.books_id
         return select(func.count()).select_from(model).where(mine, *conditions)
 
     queries = {
@@ -136,7 +136,7 @@ def overview_figures(db: Session, group: Group) -> list[OverviewFigure]:
     :param group: The leading group.
     :return: The figures in whole euros, nothing without a fiscal year.
     """
-    year = current_year(list_years(db, group.account_id))
+    year = current_year(list_years(db, group.books_id))
     if year is None:
         return []
     return figures_of(db, year, commercial_limit(db, year))

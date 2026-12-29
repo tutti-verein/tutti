@@ -390,7 +390,7 @@ def test_a_club_without_a_notice_issues_nothing(
     client: TestClient, books: Books, kim: User
 ) -> None:
     """Every page says what is missing and offers no button."""
-    donation_setup.update(books.db, books.group.account_id, {"notice_kind": None})
+    donation_setup.update(books.db, books.group.books_id, {"notice_kind": None})
     donor = make_donor(books, kim)
     donation = give(books, donor)
     for path in (GIFTS, RECEIPTS, f"{GIFTS}/{donation.id}", f"{DONORS}/{donor.id}", SETUP):

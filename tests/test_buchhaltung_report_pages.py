@@ -46,7 +46,7 @@ def books(db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPat
     """
     monkeypatch.setattr(journal, "today", lambda: date(YEAR, 6, 1))
     books = make_books(db_session, settings)
-    before = create_fiscal_year(db_session, books.group.account_id, YEAR - 1)
+    before = create_fiscal_year(db_session, books.group.books_id, YEAR - 1)
     set_opening_balance(db_session, before, books.bank, Decimal("1000.00"))
     old = date(YEAR - 1, 5, 4)
     books.booked("200.00", books.line("40000", "200.00"), direction=IN, booked_on=old)
@@ -113,7 +113,7 @@ def test_the_year_is_chosen_and_compared(client: TestClient, books: Books) -> No
     now = client.get(f"{PAGES}/annual", params={"year": "xyz"}).text
     assert "vorläufig" in now and "1 Entwurf zählt noch nicht." in now
     assert "nw-report-compared" in now
-    before = list_years(books.db, books.group.account_id)[-1]
+    before = list_years(books.db, books.group.books_id)[-1]
     old = client.get(f"{PAGES}/annual", params={"year": str(before.id)}).text
     assert "vorläufig" not in old and "nw-report-compared" not in old
     assert "Mitgliedsbeiträge" in old and "Festbetrieb" not in old
@@ -147,7 +147,7 @@ def test_the_start_page_warns_near_the_limit(client: TestClient, books: Books) -
     books.db.commit()
     assert f"liegt {YEAR} über der Besteuerungsgrenze" in client.get(START).text
     assert "überschritten" in client.get(f"{PAGES}/spheres").text
-    settings_of(books.db, books.group.account_id).nonprofit = False
+    settings_of(books.db, books.group.books_id).nonprofit = False
     books.db.commit()
     for path in (START, f"{PAGES}/spheres"):
         assert "Besteuerungsgrenze" not in client.get(path).text
@@ -234,7 +234,7 @@ def test_the_api_answers_the_areas(as_role: Call, books: Books) -> None:
         "percent": 2,
         "state": "ok",
     }
-    settings_of(books.db, books.group.account_id).nonprofit = False
+    settings_of(books.db, books.group.books_id).nonprofit = False
     books.db.commit()
     assert api("GET", "/reports/spheres")["commercial_limit"] is None
 

@@ -111,7 +111,7 @@ def receive(books: Books, score_set: ScoreSet, content: bytes = PDF) -> None:
     replace_receipt(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         score_set,
         io.BytesIO(content),
         "rechnung.pdf",
@@ -181,7 +181,7 @@ def test_a_bought_score_set_becomes_a_proposal_with_its_receipt(books: Books) ->
     assert document.storage_key is None
     assert stored(books, document) == PDF
     # It waits as a proposal, not a second time in the inbox of the receipts
-    assert list_documents(books.db, books.group.account_id, unlinked=True).total == 0
+    assert list_documents(books.db, books.group.books_id, unlinked=True).total == 0
 
 
 def test_booking_a_proposal_fills_in_everything(books: Books) -> None:
@@ -191,7 +191,7 @@ def test_booking_a_proposal_fills_in_everything(books: Books) -> None:
     assert (entry.text, entry.external_reference) == ("Böhmischer Traum", "RE-4711")
     assert (entry.document_date, entry.booked_on) == (DAY, DAY)
     assert [row.filename for row in documents_of(books.db, entry)] == ["rechnung.pdf"]
-    state = sources.states(books.db, books.group.account_id, "noten.score_set", [score_set.id])[
+    state = sources.states(books.db, books.group.books_id, "noten.score_set", [score_set.id])[
         score_set.id
     ]
     assert state.status == SourceStatus.BOOKED
@@ -318,17 +318,17 @@ def test_an_amount_taken_away_takes_the_proposal_back(books: Books) -> None:
 def test_a_rejected_proposal_stays_rejected(books: Books) -> None:
     """A change of the source does not bring it back, only ``reopen`` does."""
     score_set = buy(books)
-    account_id, proposal = books.group.account_id, proposal_of(books, score_set)
+    books_id, proposal = books.group.books_id, proposal_of(books, score_set)
     with pytest.raises(AccountingError, match="warum"):
-        proposals.reject(books.db, account_id, proposal.id, " ")
-    proposals.reject(books.db, account_id, proposal.id, "Privat bezahlt")
+        proposals.reject(books.db, books_id, proposal.id, " ")
+    proposals.reject(books.db, books_id, proposal.id, "Privat bezahlt")
     score_set.purchase_cost = Decimal("99.00")
     books.db.commit()
     proposal = proposal_of(books, score_set)
     assert (proposal.status, proposal.reason) == (ProposalStatus.REJECTED, "Privat bezahlt")
     with pytest.raises(AccountingError, match="schon erledigt"):
-        proposals.reject(books.db, account_id, proposal.id, "Doppelt")
-    assert proposals.reopen(books.db, account_id, proposal.id).status == ProposalStatus.OPEN
+        proposals.reject(books.db, books_id, proposal.id, "Doppelt")
+    assert proposals.reopen(books.db, books_id, proposal.id).status == ProposalStatus.OPEN
     assert (proposal.reason, proposal.amount) == ("", Decimal("99.00"))
 
 
@@ -351,7 +351,7 @@ def test_the_receipt_of_an_entry_outlives_its_source(
     if change == "replaced":
         receive(books, score_set, PDF + b"2")
     elif change == "removed":
-        remove_receipt(books.db, books.settings, books.group.account_id, score_set)
+        remove_receipt(books.db, books.settings, books.group.books_id, score_set)
     else:
         delete_score_set(books.db, score_set)
         books.db.commit()
@@ -413,7 +413,7 @@ def test_a_deleted_draft_opens_the_proposal_again(books: Books) -> None:
     """A draft is not booked yet for the source, and without it the proposal waits again."""
     score_set = buy(books)
     entry = take_over(books, proposal_of(books, score_set), book=False)
-    states = sources.states(books.db, books.group.account_id, "noten.score_set", [score_set.id])
+    states = sources.states(books.db, books.group.books_id, "noten.score_set", [score_set.id])
     assert states[score_set.id].status == SourceStatus.OPEN
     delete_draft(books.db, books.group, entry)
     assert proposal_of(books, score_set).status == ProposalStatus.OPEN
@@ -491,8 +491,8 @@ def test_a_proposal_of_another_club_does_not_exist(books: Books, settings: Setti
     )
     theirs = proposal_of(other, buy(other))
     for decide in (
-        lambda: proposals.reject(books.db, books.group.account_id, theirs.id, "Nein"),
-        lambda: proposals.reopen(books.db, books.group.account_id, theirs.id),
+        lambda: proposals.reject(books.db, books.group.books_id, theirs.id, "Nein"),
+        lambda: proposals.reopen(books.db, books.group.books_id, theirs.id),
         lambda: proposals.confirm(books.db, books.group, theirs.id),
     ):
         with pytest.raises(UnknownObjectError):
@@ -517,14 +517,15 @@ def invoice(books: Books, item: InventoryItem, **values: object):  # noqa: ANN20
     return attachment
 
 
-def buy_item(books: Books, group: Group | None = None) -> InventoryItem:
+def buy_item(books: Books, group: Group | None = None, number: str = "NS-1") -> InventoryItem:
     """Buys an item.
 
     :param books: The books.
     :param group: Group that buys it.
+    :param number: Its inventory number.
     :return: The item, committed.
     """
-    item = make_inventory_item(books.db, group or books.group, "Notenständer", number="NS-1")
+    item = make_inventory_item(books.db, group or books.group, "Notenständer", number=number)
     item.purchase_cost, item.purchase_date = Decimal("45.00"), DAY
     books.db.commit()
     return item
@@ -794,7 +795,7 @@ def test_purchases_and_bookings_never_block_each_other(
         item = make_inventory_item(setup, group, "Trompete", number="IN-1")
         setup.commit()
         ids = (score_set.id, item.id)
-        account_id, group_id, owner_id = account.id, group.id, owner.id
+        books_id, group_id, owner_id = account.id, group.id, owner.id
     errors: list[Exception] = []
 
     def run(work: Callable[[Session], None]) -> threading.Thread:
@@ -833,7 +834,7 @@ def test_purchases_and_bookings_never_block_each_other(
             # As the inventory does: group, then the file with its counter, at last the books
             item = first.get_one(InventoryItem, ids[1])
             attachment = att.add_attachment(first, settings, item, DOCUMENT, pdf_bytes(), "re.pdf")
-            threads = [run(save_score_set), run(lambda db: setup_books.lock_books(db, account_id))]
+            threads = [run(save_score_set), run(lambda db: setup_books.lock_books(db, books_id))]
             wait_for_locks(factory, *threads)
             item.purchase_cost, item.purchase_date = Decimal("20.00"), DAY
             att.set_purchase_receipt(first, attachment, True)
@@ -843,7 +844,7 @@ def test_purchases_and_bookings_never_block_each_other(
         assert errors == []
         with factory() as check:
             found = check.scalars(
-                select(AccountingProposal.amount).where(AccountingProposal.account_id == account_id)
+                select(AccountingProposal.amount).where(AccountingProposal.books_id == books_id)
             )
             assert sorted(found) == [Decimal("10.00"), Decimal("20.00")]
     finally:
@@ -851,13 +852,13 @@ def test_purchases_and_bookings_never_block_each_other(
             cleanup.info.update({SETTINGS: settings})
             allow_deletion(cleanup)
             for model in ACCOUNTING_MODELS:
-                for row in cleanup.scalars(select(model).where(model.account_id == account_id)):
+                for row in cleanup.scalars(select(model).where(model.account_id == books_id)):
                     cleanup.delete(row)
                 cleanup.flush()
             cleanup.delete(cleanup.get_one(Group, group_id))
             cleanup.flush()
-            cleanup.execute(delete(Piece).where(Piece.account_id == account_id))
-            cleanup.delete(cleanup.get_one(Account, account_id))
+            cleanup.execute(delete(Piece).where(Piece.account_id == books_id))
+            cleanup.delete(cleanup.get_one(Account, books_id))
             cleanup.delete(cleanup.get_one(User, owner_id))
             cleanup.commit()
 

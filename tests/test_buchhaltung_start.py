@@ -100,7 +100,7 @@ def add_claim(books: Books, user: User, status: ExpenseStatus, purpose: str) -> 
     """
     books.db.add(
         AccountingExpenseClaim(
-            account_id=books.group.account_id,
+            books_id=books.group.books_id,
             number=int(uuid.uuid4()) % 90000 + 1,
             user_id=user.id,
             member_name=user.display_name,
@@ -125,7 +125,7 @@ def add_donation(books: Books, name: str, amount: str, number: int | None = None
     :param amount: The amount.
     :param number: Number of its receipt.
     """
-    mine = {"account_id": books.group.account_id}
+    mine = {"books_id": books.group.books_id}
     donor = AccountingDonor(**mine, name=name)
     books.db.add(donor)
     books.db.flush()
@@ -166,7 +166,7 @@ def add_waiting(books: Books, member: User) -> None:
     :param books: The books.
     :param member: Who handed the expense claims in.
     """
-    mine = {"account_id": books.group.account_id}
+    mine = {"books_id": books.group.books_id}
     books.draft("5.00", text="Entwurf A")
     # An open month from long ago; the draft above lies in it too
     books.booked("6.00", text="Ohne Beleg")
@@ -322,7 +322,7 @@ def test_the_limit_says_how_much_is_left(books: Books) -> None:
     )
     [figure] = stats.overview_figures(books.db, books.group)
     assert (figure.value, figure.label) == (99, "über der Steuergrenze 2026")
-    settings_of(books.db, books.group.account_id).nonprofit = False
+    settings_of(books.db, books.group.books_id).nonprofit = False
     books.db.flush()
     assert stats.overview_figures(books.db, books.group) == []
 

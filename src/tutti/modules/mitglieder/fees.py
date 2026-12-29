@@ -26,6 +26,10 @@ the fees of the person and those they pay for others (``end_fees``, #1224). The 
 identifier of the club is a setting of the account. Nothing here commits; the caller owns the
 transaction.
 
+**Legal entities** (#1391): a kind belongs to the club or to a further legal entity of the account,
+e.g. its friends' association, which collects with a creditor identifier, a bank account and
+mandates of its own (``fee_entities``). IBAN and payment method of a person count for all of them.
+
 Whoever changes an assignment that exists locks the people it hangs on, then the assignments, both
 by id (``lock_fees_of_people``, ``_hold_fee``): rows of a person come before the change number of
 the card index (``change_seq``), and somebody may delete the person or let them leave meanwhile. No
@@ -58,18 +62,20 @@ from tutti.i18n import _
 from tutti.iban import iban_hint, normalize_iban, valid_iban
 from tutti.models import (
     FeeRhythm,
+    MandateFields,
     PaymentMethod,
     RegisterBankAccount,
     RegisterFeeKind,
     RegisterFeeRunKind,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonFee,
-    RegisterSettings,
     RegisterStatusPeriod,
     RegisterValue,
     ValueKind,
 )
-from tutti.modules.mitglieder import bank_log
+from tutti.modules.mitglieder import bank_log, fee_entities
+from tutti.modules.mitglieder.events import lock_people
 from tutti.modules.mitglieder.history import PERSON_KIND
 from tutti.modules.mitglieder.people import display_name
 from tutti.modules.mitglieder.register import running_on
@@ -120,15 +126,17 @@ class PersonFeeRow:
 
     :param entry: The assignment.
     :param kind: The fee kind.
-    :param amount: What is charged per payment: ``0`` when exempt, else the own amount or the one
-        of the kind.
+    :param amount: What is charged per payment: ``0`` when exempt or free as an honorary member,
+        else the own amount or the one of the kind.
     :param payer: The person who pays for a family fee, ``None`` when the person pays.
+    :param honorary: Whether the person pays nothing as an honorary member (#1409).
     """
 
     entry: RegisterPersonFee
     kind: RegisterFeeKind
     amount: Decimal
     payer: RegisterPerson | None
+    honorary: bool = False
 
 
 @dataclass(frozen=True)
@@ -277,9 +285,12 @@ def _kind_fields(db: Session, account_id: uuid.UUID, data: dict[str, object]) ->
     :param account_id: The club.
     :param data: The fields given; only the ones present are checked.
     :return: Column values.
-    :raises RegisterFeeError: 422 for bad input, 404 for a status of another club.
+    :raises RegisterFeeError: 422 for bad input, 404 for a status or a legal entity of another
+        club.
     """
     out: dict[str, object] = {}
+    if "books_id" in data:
+        out["accounting_books_id"] = _entity(db, account_id, data["books_id"]).stored_id
     if "name" in data:
         name = str(data["name"] or "").strip()
         if not name or len(name) > MAX_NAME:
@@ -344,13 +355,29 @@ def _kind_fields(db: Session, account_id: uuid.UUID, data: dict[str, object]) ->
     return out
 
 
+def _entity(db: Session, account_id: uuid.UUID, books_id: object) -> fee_entities.Entity:
+    """Finds the legal entity somebody named.
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param books_id: Id of its books, empty for the club itself.
+    :return: The entity.
+    :raises RegisterFeeError: 404 for books of another club.
+    """
+    found = fee_entities.find_entity(db, account_id, books_id)
+    if found is None:
+        raise RegisterFeeError("", 404)
+    return found
+
+
 def create_kind(db: Session, account_id: uuid.UUID, data: dict[str, object]) -> RegisterFeeKind:
     """Creates a fee kind at the end of the list.
 
     :param db: Database session; flushed, not committed.
     :param account_id: The club.
     :param data: ``name`` and ``amount`` are required; ``rhythm`` (default yearly), ``due_month``,
-        ``due_day``, ``suggest_max_age``, ``suggest_status_id`` and ``family`` are optional.
+        ``due_day``, ``suggest_max_age``, ``suggest_status_id``, ``family`` and ``books_id`` (the
+        legal entity, the club itself when left out) are optional.
     :return: The new kind.
     :raises RegisterFeeError: 422 for bad input, 409 for a name that is taken.
     """
@@ -376,9 +403,26 @@ def update_kind(
     :param kind: The kind.
     :param data: Fields to change.
     :return: The kind.
-    :raises RegisterFeeError: 422 for bad input, 409 for a name that is taken.
+    :raises RegisterFeeError: 422 for bad input, 409 for a name that is taken or another legal
+        entity while the kind is in use, 404 when somebody deleted it meanwhile.
     """
-    for key, value in _kind_fields(db, account_id, data).items():
+    values = _kind_fields(db, account_id, data)
+    if "accounting_books_id" in values:
+        # What refers to the kind waits for this lock, so nobody starts to use it meanwhile
+        held = select(RegisterFeeKind).where(RegisterFeeKind.id == kind.id).with_for_update()
+        if db.scalar(held.execution_options(populate_existing=True)) is None:
+            raise RegisterFeeError("", 404)
+        if values["accounting_books_id"] != kind.accounting_books_id and _kind_in_use(db, kind):
+            raise RegisterFeeError(
+                _(
+                    "Die Beitragsart ist vergeben und bleibt bei ihrem Rechtsträger. Lege für den "
+                    "anderen eine neue an."
+                ),
+                409,
+                "books_id",
+                api_code="in_use",
+            )
+    for key, value in values.items():
         setattr(kind, key, value)
     _flush_name(db, kind)
     return kind
@@ -400,6 +444,21 @@ def _flush_name(db: Session, kind: RegisterFeeKind) -> None:
         ) from error
 
 
+def _kind_in_use(db: Session, kind: RegisterFeeKind) -> bool:
+    """Tells whether a kind is assigned to somebody or part of a fee run.
+
+    :param db: Database session.
+    :param kind: The kind.
+    :return: Whether it is.
+    """
+    in_runs = db.scalar(
+        select(func.count())
+        .select_from(RegisterFeeRunKind)
+        .where(RegisterFeeRunKind.fee_kind_id == kind.id)
+    )
+    return bool(in_runs or kind_usage(db, [kind.id]).get(kind.id))
+
+
 def delete_kind(db: Session, account_id: uuid.UUID, kind: RegisterFeeKind) -> None:
     """Deletes a fee kind that nobody uses.
 
@@ -409,12 +468,7 @@ def delete_kind(db: Session, account_id: uuid.UUID, kind: RegisterFeeKind) -> No
     :raises RegisterFeeError: 409 when a person has the kind or a fee run charged it (archive it
         instead).
     """
-    in_runs = db.scalar(
-        select(func.count())
-        .select_from(RegisterFeeRunKind)
-        .where(RegisterFeeRunKind.fee_kind_id == kind.id)
-    )
-    if in_runs or kind_usage(db, [kind.id]).get(kind.id):
+    if _kind_in_use(db, kind):
         raise RegisterFeeError(
             _("Die Beitragsart ist vergeben und lässt sich nur archivieren."),
             409,
@@ -489,6 +543,26 @@ def _log(
     )
 
 
+def _free_as_honorary(
+    db: Session, person: RegisterPerson, kinds: Collection[RegisterFeeKind], day: date
+) -> set[uuid.UUID]:
+    """Finds the legal entities a person pays nothing to as an honorary member.
+
+    :param db: Database session.
+    :param person: The person.
+    :param kinds: The kinds of their fees.
+    :param day: The day.
+    :return: Ids of the books.
+    """
+    if not kinds or not fee_entities.honorary_people(db, [person.id], day):
+        return set()
+    return {
+        books_id
+        for books_id in {kind.books_id for kind in kinds}
+        if fee_entities.honorary_exempt(db, person.account_id, books_id)
+    }
+
+
 def person_fees(db: Session, person: RegisterPerson, on: date | None = None) -> list[PersonFeeRow]:
     """Lists the fees of a person, the running ones first and the newest start first.
 
@@ -503,15 +577,19 @@ def person_fees(db: Session, person: RegisterPerson, on: date | None = None) -> 
         .join(RegisterFeeKind, RegisterFeeKind.id == RegisterPersonFee.fee_kind_id)
         .where(RegisterPersonFee.person_id == person.id)
     ).all()
+    free = _free_as_honorary(db, person, [kind for _entry, kind in rows], day)
     result = []
     for entry, kind in rows:
+        # An assignment that is over keeps what it cost, whatever the person became afterwards
+        over = entry.valid_to is not None and entry.valid_to < day
+        honorary = kind.books_id in free and not entry.exempt and not over
         amount = (
             Decimal("0.00")
-            if entry.exempt
+            if entry.exempt or honorary
             else (entry.amount if entry.amount is not None else kind.amount)
         )
         payer = db.get(RegisterPerson, entry.payer_person_id) if entry.payer_person_id else None
-        result.append(PersonFeeRow(entry, kind, amount, payer))
+        result.append(PersonFeeRow(entry, kind, amount, payer, honorary))
     result.sort(
         key=lambda row: (
             not (
@@ -1018,10 +1096,10 @@ def get_bank(db: Session, person: RegisterPerson) -> RegisterBankAccount | None:
     return db.get(RegisterBankAccount, person.id)
 
 
-def mandate_state(row: RegisterBankAccount | None, on: date | None = None) -> MandateState:
-    """Tells whether the SEPA mandate of a person holds on a day.
+def mandate_state(row: MandateFields | None, on: date | None = None) -> MandateState:
+    """Tells whether a SEPA mandate of a person holds on a day.
 
-    :param row: The bank data, ``None`` for none.
+    :param row: The mandate: the bank data for that of the club, ``None`` for none.
     :param on: The day, today when left out.
     :return: ``none`` without a mandate date, ``iban_changed`` when it was signed for another
         account and not renewed since, ``expired`` when 36 months passed since the last use
@@ -1037,24 +1115,31 @@ def mandate_state(row: RegisterBankAccount | None, on: date | None = None) -> Ma
     return MandateState.ACTIVE
 
 
-def suggest_reference(db: Session, person: RegisterPerson) -> str:
+def suggest_reference(
+    db: Session, person: RegisterPerson, books_id: uuid.UUID | None = None
+) -> str:
     """Makes a free mandate reference from the member number.
 
     :param db: Database session.
     :param person: The person.
+    :param books_id: Books of the legal entity the mandate is for, the club when left out. Each has
+        references of its own, a bank tells them apart by the creditor identifier.
     :return: ``M<number>``, with a counter when taken; letters, digits and dashes only.
     """
+    further = books_id is not None and books_id != person.account_id
+    model = RegisterMandate if further else RegisterBankAccount
+    of_entity = (
+        RegisterMandate.books_id == books_id
+        if further
+        else RegisterBankAccount.account_id == person.account_id
+    )
     base = "M" + re.sub(r"[^A-Za-z0-9]", "", person.member_number or "") or "M"
     base = base[:30]
     candidate, counter = base, 1
     while db.scalar(
         select(func.count())
-        .select_from(RegisterBankAccount)
-        .where(
-            RegisterBankAccount.account_id == person.account_id,
-            RegisterBankAccount.mandate_reference == candidate,
-            RegisterBankAccount.person_id != person.id,
-        )
+        .select_from(model)
+        .where(of_entity, model.mandate_reference == candidate, model.person_id != person.id)
     ):
         counter += 1
         candidate = f"{base}-{counter}"
@@ -1078,7 +1163,7 @@ def same_iban(settings: Settings, row: RegisterBankAccount, iban: str) -> bool:
 
 
 def _check_mandate(
-    row: RegisterBankAccount, before: tuple[str | None, date | None], used: tuple, moved: bool
+    row: MandateFields, before: tuple[str | None, date | None], used: tuple, moved: bool
 ) -> None:
     """Keeps a mandate from being used for an account it was not signed for.
 
@@ -1086,7 +1171,7 @@ def _check_mandate(
     collected. The last mandate is remembered when its day is emptied, so the same one entered
     again is no new one. A renewed mandate was never used, whatever the one before says.
 
-    :param row: The bank data with the new values.
+    :param row: The mandate with the new values.
     :param before: Reference and day of the mandate before.
     :param used: Its first and last use before.
     :param moved: Whether the stored account changed or went.
@@ -1102,6 +1187,145 @@ def _check_mandate(
         if (row.mandate_first_used, row.mandate_last_used) == used:
             row.mandate_first_used = row.mandate_last_used = None
     row.last_mandate_reference, row.last_mandate_date = mandate if row.mandate_date else known
+
+
+def _write_mandate(
+    db: Session,
+    person: RegisterPerson,
+    books_id: uuid.UUID,
+    row: MandateFields,
+    data: Mapping[str, object],
+    moved: bool = False,
+) -> None:
+    """Writes the given fields of a mandate and works out what follows from them.
+
+    :param db: Database session; not flushed.
+    :param person: Who gave the mandate.
+    :param books_id: Books of the legal entity it is for.
+    :param row: The mandate.
+    :param data: ``mandate_reference`` (empty = made from the member number once a day is set),
+        ``mandate_date``, ``mandate_first_used`` and ``mandate_last_used``; fields left out stay.
+    :param moved: Whether the stored account of the person changed or went.
+    :raises RegisterFeeError: 422 for a wrong day or reference.
+    """
+    before = (row.mandate_reference, row.mandate_date)
+    used = (row.mandate_first_used, row.mandate_last_used)
+    for key in ("mandate_date", "mandate_first_used", "mandate_last_used"):
+        if key in data:
+            raw = data[key] or None
+            if raw is not None and not isinstance(raw, date):
+                try:
+                    raw = date.fromisoformat(str(raw))
+                except ValueError as error:
+                    raise RegisterFeeError(
+                        _("Bitte ein gültiges Datum eingeben."), 422, key
+                    ) from error
+            check_days(field_error, row, **{key: raw})
+            setattr(row, key, raw)
+    if "mandate_reference" in data:
+        reference = re.sub(r"\s+", "", str(data["mandate_reference"] or ""))
+        if len(reference) > 35 or not re.fullmatch(r"[A-Za-z0-9+?/:().,'-]*", reference):
+            raise RegisterFeeError(_("Die Mandatsreferenz ist ungültig."), 422, "mandate_reference")
+        row.mandate_reference = reference or None
+    if row.mandate_date is not None and not row.mandate_reference:
+        row.mandate_reference = suggest_reference(db, person, books_id)
+    _check_mandate(row, before, used, moved)
+
+
+def _flush_reference(db: Session) -> None:
+    """Flushes a mandate and turns a taken reference into an error.
+
+    :param db: Database session.
+    :raises RegisterFeeError: 409 when somebody else has the reference at the same legal entity.
+    """
+    try:
+        with db.begin_nested():
+            db.flush()
+    except IntegrityError as error:
+        raise RegisterFeeError(
+            _("Diese Mandatsreferenz gibt es schon."),
+            409,
+            "mandate_reference",
+            api_code="already_exists",
+        ) from error
+
+
+def _note_bank(db: Session, ctx: GroupContext, person: RegisterPerson, created: bool) -> None:
+    """Notes a change of the bank data in the history of the person and in the log of the access.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param person: The person.
+    :param created: Whether there was nothing before.
+    """
+    _log(db, ctx, person, "bank", None if created else "vorhanden", _("Bankdaten geändert"))
+    bank_log.record(db, ctx, bank_log.CHANGE, person)
+
+
+def _hold_bank(db: Session, person: RegisterPerson) -> RegisterBankAccount | None:
+    """Keeps others from changing the bank data and mandates of a person until the commit (#1391).
+
+    A new IBAN ends every mandate. Without the lock it would miss the first mandate for a further
+    legal entity that somebody enters at the same moment.
+
+    :param db: Database session.
+    :param person: The person.
+    :return: The bank data as they are now, ``None`` without any.
+    """
+    stay_in_account(db, person.account_id)
+    lock_people(db, [person.id])
+    return db.scalar(
+        select(RegisterBankAccount)
+        .where(RegisterBankAccount.person_id == person.id)
+        .execution_options(populate_existing=True)
+    )
+
+
+def set_mandate(
+    db: Session,
+    settings: Settings,
+    ctx: GroupContext,
+    person: RegisterPerson,
+    books_id: uuid.UUID,
+    data: dict[str, object],
+) -> None:
+    """Stores the mandate a person gave to a legal entity; fields left out stay (#1391).
+
+    :param db: Database session; flushed, not committed.
+    :param settings: Settings of the app (the key of the bank data).
+    :param ctx: Group context of the request.
+    :param person: The person.
+    :param books_id: Books of the entity.
+    :param data: ``mandate_reference``, ``mandate_date``, ``mandate_first_used`` and
+        ``mandate_last_used`` as for ``set_bank``.
+    :raises RegisterFeeError: 404 for books of another club, 409 for a taken reference, 422 for a
+        wrong day or reference.
+    """
+    # Read first: a later query would flush the mandate and stumble over a taken reference
+    first = _hold_bank(db, person) is None
+    entity = _entity(db, person.account_id, books_id)
+    if entity.main:
+        set_bank(db, settings, ctx, person, data)
+        return
+    row = db.get(RegisterMandate, (person.id, entity.id), populate_existing=True)
+    created = row is None
+    if row is None:
+        row = RegisterMandate(person_id=person.id, books_id=entity.id, account_id=person.account_id)
+    _write_mandate(db, person, entity.id, row, data)
+    if created and not (row.mandate_reference or row.mandate_date):
+        # Nothing was entered, so there is nothing to keep
+        bank_log.record(db, ctx, bank_log.VIEW, person)
+        return
+    if first:
+        # Account and payment method of the person, so whoever reads bank data finds one row
+        db.add(RegisterBankAccount(person_id=person.id, account_id=person.account_id))
+    db.add(row)
+    changed = created or db.is_modified(row)
+    _flush_reference(db)
+    if changed:
+        _note_bank(db, ctx, person, first)
+    else:
+        bank_log.record(db, ctx, bank_log.VIEW, person)
 
 
 def set_bank(
@@ -1137,13 +1361,11 @@ def set_bank(
         )
     if len(iban_text) > MAX_IBAN:
         raise RegisterFeeError(_("Die IBAN ist ungültig."), 422, "iban")
-    row = db.get(RegisterBankAccount, person.id)
+    row = _hold_bank(db, person)
     created = row is None
     if row is None:
         row = RegisterBankAccount(person_id=person.id, account_id=person.account_id)
         db.add(row)
-    mandate = (row.mandate_reference, row.mandate_date)
-    used = (row.mandate_first_used, row.mandate_last_used)
     moved = False
     if "payment_method" in data:
         try:
@@ -1182,40 +1404,16 @@ def set_bank(
             row.holder_person_id = holder_person.id
         else:
             row.holder_person_id = None
-    for key in ("mandate_date", "mandate_first_used", "mandate_last_used"):
-        if key in data:
-            raw = data[key] or None
-            if raw is not None and not isinstance(raw, date):
-                try:
-                    raw = date.fromisoformat(str(raw))
-                except ValueError as error:
-                    raise RegisterFeeError(
-                        _("Bitte ein gültiges Datum eingeben."), 422, key
-                    ) from error
-            check_days(field_error, row, **{key: raw})
-            setattr(row, key, raw)
-    if "mandate_reference" in data:
-        reference = re.sub(r"\s+", "", str(data["mandate_reference"] or ""))
-        if len(reference) > 35 or not re.fullmatch(r"[A-Za-z0-9+?/:().,'-]*", reference):
-            raise RegisterFeeError(_("Die Mandatsreferenz ist ungültig."), 422, "mandate_reference")
-        row.mandate_reference = reference or None
-    if row.mandate_date is not None and not row.mandate_reference:
-        row.mandate_reference = suggest_reference(db, person)
-    _check_mandate(row, mandate, used, moved)
+    _write_mandate(db, person, person.account_id, row, data, moved)
     changed = created or db.is_modified(row)
-    try:
-        with db.begin_nested():
-            db.flush()
-    except IntegrityError as error:
-        raise RegisterFeeError(
-            _("Diese Mandatsreferenz gibt es schon."),
-            409,
-            "mandate_reference",
-            api_code="already_exists",
-        ) from error
+    _flush_reference(db)
+    if moved:
+        # The mandates for further legal entities were signed for the former account, too
+        for further in fee_entities.further_mandates(db, [person.id])[person.id].values():
+            _write_mandate(db, person, further.books_id, further, {}, moved)
+        db.flush()
     if changed:
-        _log(db, ctx, person, "bank", None if created else "vorhanden", _("Bankdaten geändert"))
-        bank_log.record(db, ctx, bank_log.CHANGE, person)
+        _note_bank(db, ctx, person, created)
     else:
         # The answer shows the bank data all the same, so nobody looks at them unseen (#1068)
         bank_log.record(db, ctx, bank_log.VIEW, person)
@@ -1223,19 +1421,23 @@ def set_bank(
 
 
 def delete_bank(db: Session, ctx: GroupContext, person: RegisterPerson) -> bool:
-    """Removes all bank data of a person.
+    """Removes all bank data of a person with the mandates for every legal entity.
 
     :param db: Database session; flushed, not committed.
     :param ctx: Group context of the request.
     :param person: The person.
     :return: ``True`` when there was a row.
     """
-    row = db.get(RegisterBankAccount, person.id)
-    if row is None:
+    bank = _hold_bank(db, person)
+    rows = [*fee_entities.further_mandates(db, [person.id])[person.id].values()]
+    if bank is not None:
+        rows.append(bank)
+    if not rows:
         return False
     _log(db, ctx, person, "bank", "vorhanden", None)
     bank_log.record(db, ctx, bank_log.DELETE, person)
-    db.delete(row)
+    for row in rows:
+        db.delete(row)
     db.flush()
     return True
 
@@ -1244,7 +1446,11 @@ def delete_bank(db: Session, ctx: GroupContext, person: RegisterPerson) -> bool:
 
 
 def set_club_account(
-    db: Session, settings: Settings, account_id: uuid.UUID, data: dict[str, object]
+    db: Session,
+    settings: Settings,
+    account_id: uuid.UUID,
+    data: dict[str, object],
+    books_id: object = None,
 ) -> None:
     """Stores the bank account the direct debits are credited to (#720).
 
@@ -1252,9 +1458,10 @@ def set_club_account(
     :param settings: Settings of the app (the key of the bank data).
     :param account_id: The club.
     :param data: ``iban`` (empty = unchanged, ``clear_iban`` removes it) and ``account_holder``
-        (empty = the name of the club); fields left out stay.
+        (empty = the name of the legal entity); fields left out stay.
+    :param books_id: Books of the legal entity, the club itself when left out (#1391).
     :raises RegisterFeeError: 409 without ``DATA_ENCRYPTION_KEY``, 422 for an invalid IBAN
-        or a name that is too long.
+        or a name that is too long, 404 for books of another club.
     """
     iban = normalize_iban(str(data.get("iban") or ""))
     if iban and not data_crypto.available(settings):
@@ -1269,10 +1476,7 @@ def set_club_account(
     holder = " ".join(str(data.get("account_holder") or "").split())
     if len(holder) > MAX_NAME:
         raise RegisterFeeError(_("Der Name des Kontoinhabers ist zu lang."), 422, "account_holder")
-    row = db.get(RegisterSettings, account_id)
-    if row is None:
-        row = RegisterSettings(account_id=account_id)
-        db.add(row)
+    row = fee_entities.creditor_for(db, account_id, _entity(db, account_id, books_id))
     if iban:
         row.iban_token, row.iban_hint = data_crypto.encrypt(settings, iban), iban_hint(iban)
     elif data.get("clear_iban"):
@@ -1282,6 +1486,25 @@ def set_club_account(
     db.flush()
 
 
+def set_honorary_exempt(
+    db: Session, account_id: uuid.UUID, value: bool, books_id: object = None
+) -> None:
+    """Sets whether honorary members pay a legal entity no fee (#1409).
+
+    It counts for every fee that falls due from the next run on; what was charged stays.
+
+    :param db: Database session; flushed, not committed.
+    :param account_id: The club.
+    :param value: The setting.
+    :param books_id: Books of the entity, the club itself when left out.
+    :raises RegisterFeeError: 404 for books of another club.
+    """
+    entity = _entity(db, account_id, books_id)
+    if value or fee_entities.creditor_of(db, account_id, entity.id) is not None:
+        fee_entities.creditor_for(db, account_id, entity).honorary_exempt = value
+        db.flush()
+
+
 def creditor_id(db: Session, account_id: uuid.UUID) -> str:
     """Reads the creditor identifier of the club.
 
@@ -1289,28 +1512,27 @@ def creditor_id(db: Session, account_id: uuid.UUID) -> str:
     :param account_id: The club.
     :return: The identifier, empty when not set.
     """
-    row = db.get(RegisterSettings, account_id)
+    row = fee_entities.creditor_of(db, account_id, account_id)
     return row.creditor_id if row else ""
 
 
-def set_creditor_id(db: Session, account_id: uuid.UUID, text: str) -> str:
-    """Stores the creditor identifier of the club.
+def set_creditor_id(db: Session, account_id: uuid.UUID, text: str, books_id: object = None) -> str:
+    """Stores the creditor identifier of a legal entity.
 
     :param db: Database session; flushed, not committed.
     :param account_id: The club.
     :param text: What was typed; empty removes it.
+    :param books_id: Books of the entity, the club itself when left out (#1391).
     :return: The normalized identifier.
-    :raises RegisterFeeError: 422 when it does not have the shape of a creditor identifier.
+    :raises RegisterFeeError: 422 when it does not have the shape of a creditor identifier, 404 for
+        books of another club.
     """
     value = re.sub(r"\s+", "", text or "").upper()
     if value and not valid_creditor_id(value):
         raise RegisterFeeError(
             _("Die Gläubiger-ID hat die Form DE98ZZZ09999999999."), 422, "creditor_id"
         )
-    row = db.get(RegisterSettings, account_id)
-    if row is None:
-        row = RegisterSettings(account_id=account_id)
-        db.add(row)
+    row = fee_entities.creditor_for(db, account_id, _entity(db, account_id, books_id))
     row.creditor_id = value
     db.flush()
     return value

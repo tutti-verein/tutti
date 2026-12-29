@@ -158,18 +158,18 @@ def loaded() -> tuple[Any, ...]:
     )
 
 
-def find_entry(db: Session, account_id: uuid.UUID, entry_id: uuid.UUID) -> AccountingEntry:
+def find_entry(db: Session, books_id: uuid.UUID, entry_id: uuid.UUID) -> AccountingEntry:
     """Loads an entry of the club, freshly read, with everything a view needs.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param entry_id: Its id.
     :return: The entry.
     :raises UnknownObjectError: When the club has none with this id.
     """
     entry = db.scalar(
         select(AccountingEntry)
-        .where(AccountingEntry.id == entry_id, AccountingEntry.account_id == account_id)
+        .where(AccountingEntry.id == entry_id, AccountingEntry.books_id == books_id)
         .options(*loaded())
         .execution_options(populate_existing=True)
     )
@@ -238,15 +238,15 @@ def _line_conditions(wanted: EntryFilter) -> list[ColumnElement[bool]]:
     return found
 
 
-def entry_conditions(account_id: uuid.UUID, wanted: EntryFilter) -> list[ColumnElement[bool]]:
+def entry_conditions(books_id: uuid.UUID, wanted: EntryFilter) -> list[ColumnElement[bool]]:
     """Builds the conditions an entry has to meet.
 
-    :param account_id: The account.
+    :param books_id: The books.
     :param wanted: The filter.
     :return: Conditions on ``AccountingEntry``.
     """
     entry, line = AccountingEntry, AccountingEntryLine
-    found = [entry.account_id == account_id]
+    found = [entry.books_id == books_id]
     if text := wanted.text.strip():
         found.append(_text_condition(text))
     if wanted.starts_on:
@@ -271,7 +271,7 @@ def entry_conditions(account_id: uuid.UUID, wanted: EntryFilter) -> list[ColumnE
             ~exists().where(reversal.reversal_of_id == entry.id).correlate(entry),
         ]
     if wanted.tax_misfit:
-        found.append(exists().where(line.entry_id == entry.id, misfit(account_id)).correlate(entry))
+        found.append(exists().where(line.entry_id == entry.id, misfit(books_id)).correlate(entry))
     return found
 
 
@@ -332,7 +332,7 @@ def _sums(db: Session, wanted: EntryFilter, conditions: list[ColumnElement[bool]
 
 def list_entries(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     wanted: EntryFilter,
     page: int = 1,
     page_size: int = PAGE_SIZE,
@@ -340,14 +340,14 @@ def list_entries(
     """Lists the entries that match a filter, the newest first.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param wanted: The filter.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Entries per page.
     :return: The page with the sums of all matching entries.
     """
     entry = AccountingEntry
-    conditions = entry_conditions(account_id, wanted)
+    conditions = entry_conditions(books_id, wanted)
     total = db.scalar(select(func.count()).select_from(entry).where(*conditions)) or 0
     pages = max(1, -(-total // page_size))
     page = min(max(1, page), pages)
@@ -488,7 +488,7 @@ def money_ledger(
         select(func.count())
         .select_from(entry)
         .where(
-            entry.account_id == money.account_id,
+            entry.books_id == money.books_id,
             entry.status == EntryStatus.DRAFT,
             entry.booked_on.between(year.starts_on, year.ends_on),
             here,
@@ -556,24 +556,24 @@ class Overview:
         return sum((row.upcoming for row in self.balances), ZERO)
 
 
-def overview(db: Session, account_id: uuid.UUID) -> Overview:
+def overview(db: Session, books_id: uuid.UUID) -> Overview:
     """Collects the figures of the start page.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The figures.
     """
     money = AccountingMoneyAccount
-    year = current_year(list_years(db, account_id))
+    year = current_year(list_years(db, books_id))
     totals = closing_balances(db, year, today()) if year else {}
-    later = movements_after(db, account_id, today())
+    later = movements_after(db, books_id, today())
     in_year = [AccountingEntry.fiscal_year_id == year.id] if year else []  # drafts have no year
     return Overview(
         year=year,
         balances=[
             Balance(row, totals.get(row.id, ZERO), later.get(row.id, ZERO))
             for row in db.scalars(
-                select(money).where(money.account_id == account_id).order_by(money.name, money.id)
+                select(money).where(money.books_id == books_id).order_by(money.name, money.id)
             )
             # Money on an archived account is still there, the total would lack it
             if not row.archived or totals.get(row.id) or later.get(row.id)

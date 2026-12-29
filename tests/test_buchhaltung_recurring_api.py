@@ -225,7 +225,7 @@ def test_the_assistant_plans_before_it_writes(
     with mcp_client(app, settings, books.db, idp) as client:
         planned = run(client, idp, "create_accounting_recurring_entry", new)
         assert planned["would_create"]["lines"][0]["cost_center_id"] == str(books.festival.id)
-        assert recurring.list_recurring(books.db, books.group.account_id) == []
+        assert recurring.list_recurring(books.db, books.group.books_id) == []
         made = run(client, idp, "create_accounting_recurring_entry", new | write)
         assert made["recurring_entry"]["next_on"] == "2026-03-15"
 
@@ -252,7 +252,7 @@ def test_the_assistant_plans_before_it_writes(
         listed = run(client, idp, "list_accounting_recurring_entries", {})
         assert listed["name"] == "Miete"
         run(client, idp, "delete_accounting_recurring_entry", chosen | write)
-    assert recurring.list_recurring(books.db, books.group.account_id) == []
+    assert recurring.list_recurring(books.db, books.group.books_id) == []
 
 
 # ---- pages ---------------------------------------------------------------------------------
@@ -277,21 +277,21 @@ def test_the_form_creates_changes_and_deletes(client: TestClient, books: Books) 
     assert "Gemeinde" in page.text
     answer = client.post(PAGE, data=web_form(books), follow_redirects=False)
     assert answer.status_code == 303
-    rows = recurring.list_recurring(books.db, books.group.account_id)
+    rows = recurring.list_recurring(books.db, books.group.books_id)
     page = client.get(f"{PAGE}/{rows[0].id}").text
     assert 'value="Miete"' in page
     assert re.search(r'name="line_amount"[^>]*value=""', page)
 
     client.post(f"{PAGE}/{rows[0].id}", data=web_form(books, amount="130,00", paused="1"))
     books.db.expire_all()
-    row = recurring.find_recurring(books.db, books.group.account_id, rows[0].id)
+    row = recurring.find_recurring(books.db, books.group.books_id, rows[0].id)
     assert (str(row.amount), str(row.lines[0].amount), row.paused) == ("130.00", "130.00", True)
     assert "pausiert</span>" in client.get(PAGE).text
     client.post(f"{PAGE}/{row.id}/skip", data={"next_on": "2026-03-15"})
     books.db.expire_all()
     assert row.next_on == date(YEAR, 4, 15)
     client.post(f"{PAGE}/{row.id}/delete")
-    assert recurring.list_recurring(books.db, books.group.account_id) == []
+    assert recurring.list_recurring(books.db, books.group.books_id) == []
 
 
 def test_an_old_form_does_not_set_the_date_back(client: TestClient, books: Books) -> None:

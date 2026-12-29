@@ -13,7 +13,7 @@ from tutti.access import GroupContext
 from tutti.api.errors import ApiError
 from tutti.i18n import _
 from tutti.models import AccountingFiscalYear
-from tutti.modules.buchhaltung.access import account_scope
+from tutti.modules.buchhaltung.access import books_scope
 from tutti.modules.buchhaltung.annual_report import AnnualReport
 from tutti.modules.buchhaltung.journal import current_year
 from tutti.modules.buchhaltung.report_export import (
@@ -44,8 +44,8 @@ def report_year(
     :raises HTTPException: 409 while there is no year at all.
     """
     if fiscal_year_id is not None:
-        return find_year(db, account_scope(ctx), fiscal_year_id)
-    year = current_year(list_years(db, account_scope(ctx)))
+        return find_year(db, books_scope(ctx), fiscal_year_id)
+    year = current_year(list_years(db, books_scope(ctx)))
     if year is None:
         raise ApiError(status.HTTP_409_CONFLICT, "no_year", _("Es gibt noch kein Geschäftsjahr."))
     return year

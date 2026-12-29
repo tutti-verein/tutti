@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Permissions and the scope of the module "Buchhaltung" (#691).
 
-The books belong to the club: all data carries the ``account_id`` of the account, and the module
+The books belong to the club: all data carries a ``books_id`` (``AccountingBooks``), and the module
 runs in one group of it, the leading one (``ModuleSpec.single_group``, ``tutti.modules.leading``).
 A page or route is therefore opened the usual way, module on in the group of the path and
-permission in that group, and ``account_scope`` names the books it works on.
+permission in that group, and ``books_scope`` names the books it works on.
 
 Money needs its own rights: apart from handing in one's own expenses, no permission reaches the
 role "Ausschuss" by itself (``for_committee``). Two roles split the work, "Kassier" keeps the
@@ -137,29 +137,29 @@ def may_audit(ctx: GroupContext) -> bool:
     return ctx.can(AUDIT) and not ctx.can(WRITE)
 
 
-def account_scope(ctx: GroupContext) -> uuid.UUID:
-    """Names the books a request works on: those of the account of the group.
+def books_scope(ctx: GroupContext) -> uuid.UUID:
+    """Names the books a request works on: those of the group.
 
     Every query of the module filters by this id, never by the group of the path, so the books
     stay whole when another group of the club takes the module over.
 
     :param ctx: Group context of the request.
-    :return: Id of the account the group belongs to.
+    :return: Id of the books.
     """
-    return ctx.group.account_id
+    return ctx.group.books_id
 
 
 def book_group_ids(db: Session, ctx: GroupContext) -> list[uuid.UUID]:
     """Lists the groups whose history belongs to the books of a request.
 
     An event is stored with the group that led the books at the moment, so the history is read
-    over all groups of the account.
+    over all groups of the books.
 
     :param db: Database session.
     :param ctx: Group context of the request.
-    :return: Ids of the groups of the account.
+    :return: Ids of the groups of the books.
     """
-    return list(db.scalars(select(Group.id).where(Group.account_id == account_scope(ctx))))
+    return list(db.scalars(select(Group.id).where(Group.books_id == books_scope(ctx))))
 
 
 def refuse_bank_data(

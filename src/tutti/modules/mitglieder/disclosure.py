@@ -13,7 +13,7 @@ may ask at all.
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from typing import Any
 
@@ -49,6 +49,7 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder.access import FEES, PROTOCOL
 from tutti.modules.mitglieder.elsewhere import subject_of
+from tutti.modules.mitglieder.fee_entities import entity_names, further_mandates
 from tutti.modules.mitglieder.history import PERSON_HISTORY_KIND, PERSON_KIND
 from tutti.modules.mitglieder.people import display_name, person_sheet
 
@@ -91,6 +92,7 @@ def _master(person: RegisterPerson) -> tuple[tuple[str, str, str], ...]:
         ("remark", _("Bemerkung"), person.remark),
         ("memo", _("Notiz"), person.memo),
         ("gema_free", _("GEMA-befreit"), person.gema_free),
+        ("no_honours", _("Keine weiteren Ehrungen"), person.no_honours),
         ("created_at", _("Angelegt am"), person.created_at),
         ("erased_on", _("Daten gelöscht am"), person.erased_on),
     )
@@ -364,14 +366,27 @@ def _register_sections(
         fees = db.scalars(
             select(RegisterPersonFee).where(RegisterPersonFee.person_id == person.id)
         ).all()
-        fee_names = _names(db, RegisterFeeKind, {f.fee_kind_id for f in fees})
+        kinds = {
+            kind.id: kind
+            for kind in db.scalars(
+                select(RegisterFeeKind).where(RegisterFeeKind.id.in_({f.fee_kind_id for f in fees}))
+            )
+        }
+        entities = entity_names(db, account_id)
+        # Says nothing while the club is the only one that charges anything (#1391)
+        named = entities if len(entities) > 1 else {}
         out.append(
             Section(
                 "fees",
                 _("Beiträge"),
                 tuple(
                     row(
-                        ("name", _("Beitragsart"), fee_names.get(f.fee_kind_id, "")),
+                        ("name", _("Beitragsart"), kinds[f.fee_kind_id].name),
+                        (
+                            "legal_entity",
+                            _("Rechtsträger"),
+                            named.get(kinds[f.fee_kind_id].books_id, ""),
+                        ),
                         ("valid_from", _("Von"), f.valid_from),
                         ("valid_to", _("Bis"), f.valid_to),
                         ("amount", _("Betrag"), f.amount),
@@ -382,7 +397,7 @@ def _register_sections(
                 ),
             )
         )
-        out.extend(_fee_account(db, person))
+        out.extend(_fee_account(db, person, named))
         bank = db.get(RegisterBankAccount, person.id)
         if bank is not None:
             out.append(
@@ -413,10 +428,40 @@ def _register_sections(
                     ),
                 )
             )
+        mandates = further_mandates(db, [person.id])[person.id].values()
+        if mandates:
+            out.append(
+                Section(
+                    "mandates",
+                    _("Mandate für weitere Rechtsträger"),
+                    tuple(
+                        row(
+                            ("legal_entity", _("Rechtsträger"), entities[each.books_id]),
+                            ("mandate_reference", _("Mandatsreferenz"), each.mandate_reference),
+                            ("mandate_date", _("Mandat vom"), each.mandate_date),
+                            ("mandate_first_used", _("Erste Lastschrift"), each.mandate_first_used),
+                            ("mandate_last_used", _("Letzte Lastschrift"), each.mandate_last_used),
+                            (
+                                "last_mandate_reference",
+                                _("Letztes Mandat, Referenz"),
+                                each.last_mandate_reference,
+                            ),
+                            (
+                                "last_mandate_date",
+                                _("Letztes Mandat vom"),
+                                each.last_mandate_date,
+                            ),
+                        )
+                        for each in sorted(mandates, key=lambda each: entities[each.books_id])
+                    ),
+                )
+            )
     return out
 
 
-def _fee_account(db: Session, person: RegisterPerson) -> tuple[Section, Section]:
+def _fee_account(
+    db: Session, person: RegisterPerson, named: Mapping[uuid.UUID, str]
+) -> tuple[Section, Section]:
     """Gathers what the person was charged and what was debited from them.
 
     Whoever else pays for the person or is paid for is only named as the one the fee is for; that
@@ -425,6 +470,7 @@ def _fee_account(db: Session, person: RegisterPerson) -> tuple[Section, Section]
 
     :param db: Database session.
     :param person: The person.
+    :param named: Name of the legal entities by their books, empty when there is only one.
     :return: The charges and the direct debits, the latest first.
     """
     charge, debit = RegisterFeeCharge, RegisterFeeDebit
@@ -452,6 +498,7 @@ def _fee_account(db: Session, person: RegisterPerson) -> tuple[Section, Section]
             tuple(
                 row(
                     ("name", _("Beitragsart"), each.title),
+                    ("legal_entity", _("Rechtsträger"), named.get(each.books_id, "")),
                     ("person", _("Für"), each.person_name),
                     ("period_from", _("Von"), each.period_from),
                     ("period_to", _("Bis"), each.period_to),
@@ -480,6 +527,7 @@ def _fee_account(db: Session, person: RegisterPerson) -> tuple[Section, Section]
             tuple(
                 row(
                     ("collect_on", _("Eingezogen am"), runs[each.run_id].collect_on),
+                    ("legal_entity", _("Rechtsträger"), named.get(runs[each.run_id].books_id, "")),
                     ("cancelled", _("Zurückgenommen am"), runs[each.run_id].cancelled_at),
                     ("amount", _("Betrag"), each.amount),
                     ("purpose", _("Verwendungszweck"), each.purpose),

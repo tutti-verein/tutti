@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Dialogs of the section "Beiträge und Bankdaten" (#719), only included with the fees right and to whoever may edit:
-   "Beitrag hinzufügen", one "bearbeiten" and one "entfernen" per fee and "Bankdaten". Receives ``person``, ``base``,
+   "Beitrag hinzufügen", one "bearbeiten" and one "entfernen" per fee, "Bankdaten" and one per mandate for a further
+   legal entity (``further_mandates``, ``entity_names``, #1391). Receives ``person``, ``base``,
    ``fee_rows``, ``fee_choices`` (kinds to pick, not archived), ``bank``, ``bank_available``, ``method_labels`` and
    ``today``. The IBAN field is always empty: a new value replaces the stored one, an empty field keeps it. A refused
    entry opens the dialog again (modal-retry.js). #}
@@ -9,7 +10,7 @@
 <label class="form-label" for="{{ prefix }}-kind">{{ _("Beitragsart") }}</label>
 <select class="form-select" id="{{ prefix }}-kind" name="fee_kind_id" required>
   {% if not entry %}<option value="">{{ _("Bitte wählen") }}</option>{% endif %}
-  {% for kind in fee_choices %}<option value="{{ kind.id }}"{% if entry and entry.fee_kind_id == kind.id %} selected{% endif %}>{{ kind.name }} ({{ kind.amount|money }})</option>{% endfor %}
+  {% for kind in fee_choices %}<option value="{{ kind.id }}"{% if entry and entry.fee_kind_id == kind.id %} selected{% endif %}>{{ kind.name }} ({{ kind.amount|money }}){% if entity_names %} · {{ entity_names[kind.books_id] }}{% endif %}</option>{% endfor %}
   {% if entry and row.kind.archived %}<option value="{{ row.kind.id }}" selected>{{ row.kind.name }} ({{ _("archiviert") }})</option>{% endif %}
 </select>
 <div class="row g-2 mt-0">
@@ -34,6 +35,27 @@
 <div class="form-text">{{ _("Nur beim Familienbeitrag: die Person, die für diese Person zahlt. Leer: sie zahlt selbst.") }}</div>
 <label class="form-label mt-3" for="{{ prefix }}-remark">{{ _("Bemerkung") }}</label>
 <input class="form-control" id="{{ prefix }}-remark" name="remark" maxlength="255" value="{{ entry.remark if entry else '' }}">
+{% endmacro %}
+
+{# The fields of a mandate; ``row`` is the bank data for the club itself or a RegisterMandate, none for a new one #}
+{% macro mandate_fields(prefix, row, first=false) %}
+<label class="form-label{% if not first %} mt-3{% endif %}" for="{{ prefix }}-reference">{{ _("Mandatsreferenz") }}</label>
+<input class="form-control" id="{{ prefix }}-reference" name="mandate_reference" maxlength="35" value="{{ row.mandate_reference if row and row.mandate_reference else '' }}">
+<div class="form-text">{{ _("Leer: wird aus der Mitgliedsnummer gebildet, sobald ein Mandatsdatum steht.") }}</div>
+<div class="row g-2 mt-0">
+  <div class="col-12 col-sm-4">
+    <label class="form-label mt-3" for="{{ prefix }}-mandate-date">{{ _("Mandat unterschrieben") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-mandate-date" name="mandate_date" value="{{ row.mandate_date.isoformat() if row and row.mandate_date else '' }}">
+  </div>
+  <div class="col-6 col-sm-4">
+    <label class="form-label mt-3" for="{{ prefix }}-first">{{ _("Erstmals benutzt") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-first" name="mandate_first_used" value="{{ row.mandate_first_used.isoformat() if row and row.mandate_first_used else '' }}">
+  </div>
+  <div class="col-6 col-sm-4">
+    <label class="form-label mt-3" for="{{ prefix }}-last">{{ _("Zuletzt benutzt") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-last" name="mandate_last_used" value="{{ row.mandate_last_used.isoformat() if row and row.mandate_last_used else '' }}">
+  </div>
+</div>
 {% endmacro %}
 
 <div class="modal fade" id="fee-add-modal" tabindex="-1" aria-labelledby="fee-add-title" aria-hidden="true">
@@ -117,23 +139,8 @@
         <input class="form-control" id="bank-holder" name="holder_name" maxlength="100" value="{{ bank.holder_name if bank else '' }}">
         <label class="form-label mt-3" for="bank-holder-number">{{ _("Kontoinhaber ist Person Nr. (optional)") }}</label>
         <input class="form-control" id="bank-holder-number" name="holder_number" maxlength="40" value="{{ holder.member_number if holder else '' }}">
-        <label class="form-label mt-3" for="bank-reference">{{ _("Mandatsreferenz") }}</label>
-        <input class="form-control" id="bank-reference" name="mandate_reference" maxlength="35" value="{{ bank.mandate_reference if bank and bank.mandate_reference else '' }}">
-        <div class="form-text">{{ _("Leer: wird aus der Mitgliedsnummer gebildet, sobald ein Mandatsdatum steht.") }}</div>
-        <div class="row g-2 mt-0">
-          <div class="col-12 col-sm-4">
-            <label class="form-label mt-3" for="bank-mandate-date">{{ _("Mandat unterschrieben") }}</label>
-            <input class="form-control" type="date" id="bank-mandate-date" name="mandate_date" value="{{ bank.mandate_date.isoformat() if bank and bank.mandate_date else '' }}">
-          </div>
-          <div class="col-6 col-sm-4">
-            <label class="form-label mt-3" for="bank-first">{{ _("Erstmals benutzt") }}</label>
-            <input class="form-control" type="date" id="bank-first" name="mandate_first_used" value="{{ bank.mandate_first_used.isoformat() if bank and bank.mandate_first_used else '' }}">
-          </div>
-          <div class="col-6 col-sm-4">
-            <label class="form-label mt-3" for="bank-last">{{ _("Zuletzt benutzt") }}</label>
-            <input class="form-control" type="date" id="bank-last" name="mandate_last_used" value="{{ bank.mandate_last_used.isoformat() if bank and bank.mandate_last_used else '' }}">
-          </div>
-        </div>
+        {% if entity_names %}<h3 class="fs-6 mt-4 mb-0">{{ _("Mandat für %(name)s", name=entity_names[person.account_id]) }}</h3>{% endif %}
+        {{ mandate_fields("bank", bank) }}
       </div>
       <div class="modal-footer nw-actions">
         {% if bank %}<button type="submit" class="btn btn-outline-danger me-auto" formaction="{{ base }}/{{ person.id }}/bank/delete" formnovalidate data-nw-no-retry>{{ _("Alle Bankdaten entfernen") }}</button>{% endif %}
@@ -143,3 +150,25 @@
     </form>
   </div>
 </div>
+
+{% for entity, mandate, state in further_mandates %}
+<div class="modal fade" id="mandate-edit-{{ entity.id }}" tabindex="-1" aria-labelledby="mandate-title-{{ entity.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ person.id }}/bank/mandates/{{ entity.id }}" autocomplete="off">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="mandate-title-{{ entity.id }}">{{ _("Mandat für %(name)s", name=entity.name) }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Ein Mandat gilt nur für den Rechtsträger, dem es erteilt wurde. Konto und Zahlungsart stehen bei den Bankdaten.") }}</p>
+        {{ mandate_fields("mandate-" ~ entity.id, mandate, first=true) }}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}

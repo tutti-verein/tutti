@@ -46,7 +46,7 @@ from tutti.models import (
     RegisterPerson,
     User,
 )
-from tutti.modules.mitglieder import fees, photos
+from tutti.modules.mitglieder import fee_entities, fees, photos
 from tutti.modules.mitglieder.access import account_scope, maintainable_people
 from tutti.modules.mitglieder.changes import note_change
 from tutti.modules.mitglieder.consents import ConsentRow, consent_rows, set_consents
@@ -62,6 +62,20 @@ CONTACT_VALUE_FIELDS = ("kind", "scope", "value", "remark")
 
 
 @dataclass(frozen=True)
+class OwnMandate:
+    """A SEPA mandate the member gave to a further legal entity of the club (#1391).
+
+    :param legal_entity: Its name.
+    :param mandate_date: Day the mandate was signed.
+    :param mandate_state: Whether it holds today.
+    """
+
+    legal_entity: str
+    mandate_date: date | None
+    mandate_state: fees.MandateState
+
+
+@dataclass(frozen=True)
 class OwnBank:
     """The bank data a member sees of themselves, without what only the treasurer needs.
 
@@ -69,8 +83,11 @@ class OwnBank:
     :param iban_hint: Country and last four digits, empty without an IBAN.
     :param holder_name: Account holder as entered; whether that is a person of the card index is
         not said, their record is not the member's business.
-    :param mandate_date: Day the SEPA mandate was signed.
-    :param mandate_state: Whether the mandate holds today.
+    :param mandate_date: Day the SEPA mandate for the club itself was signed.
+    :param mandate_state: Whether that mandate holds today.
+    :param mandates: The mandates for further legal entities, by name.
+    :param club: Name of the club where a mandate for somebody else has to be told from its own,
+        else empty.
     """
 
     payment_method: PaymentMethod
@@ -78,6 +95,8 @@ class OwnBank:
     holder_name: str
     mandate_date: date | None
     mandate_state: fees.MandateState
+    mandates: tuple[OwnMandate, ...] = ()
+    club: str = ""
 
 
 @dataclass
@@ -131,12 +150,21 @@ def own_bank(db: Session, user: User, person: RegisterPerson) -> OwnBank | None:
     row = fees.get_bank(db, person)
     if row is None:
         return None
+    further = fee_entities.further_mandates(db, [person.id])[person.id]
+    club, *others = fee_entities.entities(db, person.account_id)
+    mandates = tuple(
+        OwnMandate(each.name, further[each.id].mandate_date, fees.mandate_state(further[each.id]))
+        for each in others
+        if each.id in further
+    )
     return OwnBank(
         payment_method=row.payment_method,
         iban_hint=row.iban_hint if row.iban_token else "",
         holder_name=row.holder_name,
         mandate_date=row.mandate_date,
         mandate_state=fees.mandate_state(row),
+        mandates=mandates,
+        club=club.name if mandates else "",
     )
 
 

@@ -126,7 +126,7 @@ def log_of(books: Books) -> list[tuple[str, str]]:
         (action, label)
         for action, label in books.db.execute(
             select(row.action, row.label)
-            .where(row.account_id == books.group.account_id)
+            .where(row.books_id == books.group.books_id)
             .order_by(row.seq)
         )
     ]
@@ -138,7 +138,7 @@ def check(books: Books) -> dict[str, Any] | None:
     :param books: The books.
     :return: The findings.
     """
-    return audit.check_books(books.db, books.group.account_id)
+    return audit.check_books(books.db, books.group.books_id)
 
 
 def past_the_triggers(books: Books, statement: str, **values: Any) -> None:
@@ -165,7 +165,7 @@ def test_locking_marks_everything_up_to_the_day(books: Books) -> None:
     assert lock(books) == 1
 
     assert first.locked_at and later.locked_at is None
-    state = locking.lock_state(books.db, books.group.account_id)
+    state = locking.lock_state(books.db, books.group.books_id)
     assert state.locked_until == MAY
     assert log_of(books)[-2:] == [
         ("locked", first.display_number),
@@ -231,7 +231,7 @@ def test_a_damaged_receipt_keeps_a_period_open(books: Books, missing: bool) -> N
     books.db.rollback()
 
     assert document.file_error_at is not None
-    assert locking.lock_state(books.db, books.group.account_id).damaged == 1
+    assert locking.lock_state(books.db, books.group.books_id).damaged == 1
     assert entry.locked_at is None
     path.write_bytes(content)
     lock(books)
@@ -248,7 +248,7 @@ def lock_marks(books: Books, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     read, marks = documents._digest, []
 
     def noted(store: FileStore, key: str) -> tuple[str, int]:
-        held = books.db.info.get(setup.LOCKED, {}).get(books.group.account_id)
+        held = books.db.info.get(setup.LOCKED, {}).get(books.group.books_id)
         marks.append(held is not None and held.is_active)
         return read(store, key)
 
@@ -267,7 +267,7 @@ def test_files_are_read_before_the_books_are_locked(
 
     lock(books)
     assert marks == [False, False]
-    locking.check_integrity(books.db, books.settings, books.group.account_id, books.year.id)
+    locking.check_integrity(books.db, books.settings, books.group.books_id, books.year.id)
     assert marks == [False] * 4
 
 
@@ -279,13 +279,13 @@ def test_a_receipt_that_comes_before_the_lock_is_read_too(
     books.db.commit()
     marks, lock_now = lock_marks(books, monkeypatch), locking.lock_books
 
-    def lock_late(db: Session, account_id: uuid.UUID) -> None:
+    def lock_late(db: Session, books_id: uuid.UUID) -> None:
         late = books.document()
         books.booked(document_ids=[late.id], no_document_reason="")
         file_store(books.settings).delete(late.storage_key)
         books.db.commit()
         marks.clear()
-        lock_now(db, account_id)
+        lock_now(db, books_id)
 
     monkeypatch.setattr(locking, "lock_books", lock_late)
     with pytest.raises(AccountingError, match="1 Beleg"):
@@ -320,11 +320,11 @@ def test_nothing_changes_in_a_locked_period(books: Books) -> None:
     with pytest.raises(AccountingError):
         set_opening_balance(books.db, books.year, books.bank, Decimal("1.00"))
     with pytest.raises(AccountingError):
-        create_fiscal_year(books.db, books.group.account_id, YEAR - 1)
+        create_fiscal_year(books.db, books.group.books_id, YEAR - 1)
     with pytest.raises(AccountingError):
-        delete_year(books.db, books.group.account_id, books.year.id)
+        delete_year(books.db, books.group.books_id, books.year.id)
     # A new money account still works, it starts at 0
-    assert checklist(books.db, books.group.account_id).opening_balances
+    assert checklist(books.db, books.group.books_id).opening_balances
 
 
 @pytest.mark.parametrize(
@@ -363,11 +363,11 @@ def test_the_database_refuses_changes_of_what_is_locked(books: Books, statement:
 
 def test_a_money_account_with_a_locked_opening_balance_stays(books: Books) -> None:
     """Deleting it would take the balance along, although nothing was ever booked there."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     savings = create_money_account(
         db,
         books.settings,
-        account_id,
+        books_id,
         name="Sparbuch",
         kind=MoneyAccountKind.BANK,
         ledger_account_id=books.ledger("18100").id,
@@ -375,7 +375,7 @@ def test_a_money_account_with_a_locked_opening_balance_stays(books: Books) -> No
     set_opening_balance(db, books.year, savings, Decimal("500.00"))
     lock(books)
     with pytest.raises(AccountingError, match="festgeschriebenen Anfangsbestand"):
-        delete_money_account(db, account_id, savings.id)
+        delete_money_account(db, books_id, savings.id)
 
 
 # --- months and hints
@@ -385,34 +385,34 @@ def test_open_months_end_where_drafts_begin(books: Books) -> None:
     """The form suggests the last finished month, old months are overdue."""
     books.booked()
     books.draft(booked_on=date(YEAR, 7, 10))
-    account_id = books.group.account_id
+    books_id = books.group.books_id
 
-    months = locking.open_months(books.db, account_id)
+    months = locking.open_months(books.db, books_id)
     assert len(months) == 12
     assert (months[4].entries, months[6].drafts) == (1, 1)
     assert locking.suggested_day(months) == date(YEAR, 6, 30)
-    assert locking.lock_state(books.db, account_id).overdue == date(YEAR, 5, 1)
+    assert locking.lock_state(books.db, books_id).overdue == date(YEAR, 5, 1)
 
     lock(books)
-    assert locking.open_months(books.db, account_id)[0].starts_on == date(YEAR, 6, 1)
-    assert locking.lock_state(books.db, account_id).overdue == date(YEAR, 7, 1)
+    assert locking.open_months(books.db, books_id)[0].starts_on == date(YEAR, 6, 1)
+    assert locking.lock_state(books.db, books_id).overdue == date(YEAR, 7, 1)
 
 
 def test_a_draft_before_the_first_year_makes_no_month_overdue(books: Books) -> None:
     """No page could lock that month, so the hint would never go away."""
     books.draft(booked_on=date(YEAR - 1, 7, 10))
-    account_id = books.group.account_id
-    assert locking.overdue_months(books.db, account_id) == []
-    assert locking.lock_state(books.db, account_id).overdue is None
+    books_id = books.group.books_id
+    assert locking.overdue_months(books.db, books_id) == []
+    assert locking.lock_state(books.db, books_id).overdue is None
 
 
 def test_a_recent_month_is_not_overdue(books: Books, move_to: Callable[[date], None]) -> None:
     """The hint comes sixty days after the end of the month."""
     books.booked()
     move_to(date(YEAR, 7, 30))
-    assert locking.lock_state(books.db, books.group.account_id).overdue is None
+    assert locking.lock_state(books.db, books.group.books_id).overdue is None
     move_to(date(YEAR, 7, 31))
-    assert locking.lock_state(books.db, books.group.account_id).overdue == date(YEAR, 5, 1)
+    assert locking.lock_state(books.db, books.group.books_id).overdue == date(YEAR, 5, 1)
 
 
 # --- reversals
@@ -568,7 +568,7 @@ def test_the_check_finds_an_entry_changed_behind_the_triggers(books: Books, stat
 
     findings = check(books)
     assert findings == {"chain": None, "entries": [entry.display_number], "count": 1}
-    state = locking.lock_state(books.db, books.group.account_id)
+    state = locking.lock_state(books.db, books.group.books_id)
     assert not state.intact and state.findings == findings and state.checked_at
 
 
@@ -596,12 +596,12 @@ def test_the_check_reads_the_files_of_a_year_on_request(books: Books) -> None:
     books.booked(document_ids=[document.id], no_document_reason="")
     lock(books)
     (books.settings.data_dir / document.storage_key).write_bytes(b"other")
-    account_id = books.group.account_id
+    books_id = books.group.books_id
 
-    locking.check_integrity(books.db, books.settings, account_id)
-    assert locking.lock_state(books.db, account_id).intact
-    locking.check_integrity(books.db, books.settings, account_id, books.year.id)
-    assert locking.lock_state(books.db, account_id).damaged == 1
+    locking.check_integrity(books.db, books.settings, books_id)
+    assert locking.lock_state(books.db, books_id).intact
+    locking.check_integrity(books.db, books.settings, books_id, books.year.id)
+    assert locking.lock_state(books.db, books_id).damaged == 1
 
 
 def test_the_nightly_check_looks_at_every_club(books: Books) -> None:
@@ -621,11 +621,11 @@ def test_the_nightly_check_looks_at_every_club(books: Books) -> None:
 def test_closing_a_year_carries_the_balances_over(books: Books) -> None:
     """The next year is opened with the closing balances, and nothing changes any more."""
     books.booked("25.00")
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     with pytest.raises(AccountingError, match="fest"):
         locking.close_year(books.db, books.group, books.year.id)
     lock(books, YEAR_END)
-    assert locking.year_rows(books.db, account_id)[0].closable
+    assert locking.year_rows(books.db, books_id)[0].closable
 
     user = make_user(books.db, "Kim Kassier")
     locking.close_year(books.db, books.group, books.year.id, user)
@@ -649,7 +649,7 @@ def test_closing_a_year_carries_the_balances_over(books: Books) -> None:
 
 def test_a_wrong_opening_balance_of_the_next_year_is_refused(books: Books) -> None:
     """Somebody typed another balance: it has to be put right before closing."""
-    following = create_fiscal_year(books.db, books.group.account_id)
+    following = create_fiscal_year(books.db, books.group.books_id)
     set_opening_balance(books.db, following, books.bank, Decimal("1.00"))
     lock(books, YEAR_END)
     with pytest.raises(AccountingError, match="Endbestand"):
@@ -660,11 +660,11 @@ def test_a_wrong_opening_balance_of_the_next_year_is_refused(books: Books) -> No
 
 def test_years_are_closed_in_their_order(books: Books, move_to: Callable[[date], None]) -> None:
     """The second year waits for the first one."""
-    following = create_fiscal_year(books.db, books.group.account_id)
+    following = create_fiscal_year(books.db, books.group.books_id)
     move_to(date(YEAR + 2, 1, 10))
     lock(books, following.ends_on)
     rows = {
-        row.year.name: row.closable for row in locking.year_rows(books.db, books.group.account_id)
+        row.year.name: row.closable for row in locking.year_rows(books.db, books.group.books_id)
     }
     assert rows == {str(YEAR): True, str(YEAR + 1): False}
     with pytest.raises(AccountingError, match=str(YEAR)):
@@ -727,7 +727,7 @@ def test_an_expired_year_is_deleted_with_what_only_it_needed(
     books: Books, move_to: Callable[[date], None]
 ) -> None:
     """Shared receipts and later reversals stay, the rest of the chain is still whole."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     document = books.document()
     old = books.booked(document_ids=[document.id], no_document_reason="")
     close_first_year(books)
@@ -736,12 +736,12 @@ def test_an_expired_year_is_deleted_with_what_only_it_needed(
     ids = {"entry": old.id, "document": document.id, "reversal": reversal.id}
     # The reversal carries the receipt along, so it does not belong to the old year alone
     move_to(date(YEAR + 11, 1, 1))
-    assert expiry.expired_years(db, account_id) == [books.year]
+    assert expiry.expired_years(db, books_id) == [books.year]
     with pytest.raises(AccountingError, match="Stornobuchungen"):
-        expiry.delete_expired_year(db, books.settings, account_id, books.year.id, str(YEAR))
+        expiry.delete_expired_year(db, books.settings, books_id, books.year.id, str(YEAR))
     lock(books, date(YEAR + 1, 1, 31))
 
-    name = expiry.delete_expired_year(db, books.settings, account_id, books.year.id, f" {YEAR} ")
+    name = expiry.delete_expired_year(db, books.settings, books_id, books.year.id, f" {YEAR} ")
     db.commit()
 
     assert name == str(YEAR)
@@ -751,7 +751,7 @@ def test_an_expired_year_is_deleted_with_what_only_it_needed(
     with db.begin_nested() as savepoint:
         db.execute(text("SET LOCAL session_replication_role = replica"))
         db.execute(text("DELETE FROM accounting_audit_log WHERE seq = 1"))
-        assert audit.chain_error(db, account_id) == 2
+        assert audit.chain_error(db, books_id) == 2
         savepoint.rollback()
     kept = db.get_one(AccountingEntry, ids["reversal"])
     db.refresh(kept)
@@ -767,7 +767,7 @@ def test_a_shared_receipt_of_a_purchase_gets_its_own_file(
     books: Books, move_to: Callable[[date], None]
 ) -> None:
     """The proposal goes with the year; the source may delete the file, the reversal keeps it."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     score_set = buy(books)
     old = take_over(books, proposal_of(books, score_set))
     [document] = documents_of(db, old)
@@ -776,9 +776,9 @@ def test_a_shared_receipt_of_a_purchase_gets_its_own_file(
     db.commit()
     move_to(date(YEAR + 11, 1, 1))
     lock(books, date(YEAR + 1, 1, 31))
-    expiry.delete_expired_year(db, books.settings, account_id, books.year.id, str(YEAR))
+    expiry.delete_expired_year(db, books.settings, books_id, books.year.id, str(YEAR))
     db.commit()
-    remove_receipt(db, books.settings, account_id, score_set)
+    remove_receipt(db, books.settings, books_id, score_set)
     db.refresh(document)
     assert document.storage_key is not None and stored(books, document)
 
@@ -787,7 +787,7 @@ def test_the_files_and_the_old_log_go_with_the_year(
     books: Books, move_to: Callable[[date], None]
 ) -> None:
     """Receipts of the year alone, their files, history and log rows are gone, the chain holds."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     move_to(date(YEAR, 12, 31))
     document = books.document()
     entry = books.booked(document_ids=[document.id], no_document_reason="")
@@ -798,7 +798,7 @@ def test_the_files_and_the_old_log_go_with_the_year(
     assert store.size(key)
     move_to(date(YEAR + 11, 1, 1))
 
-    expiry.delete_expired_year(db, books.settings, account_id, books.year.id, str(YEAR))
+    expiry.delete_expired_year(db, books.settings, books_id, books.year.id, str(YEAR))
     db.commit()
 
     assert store.size(key) is None
@@ -814,7 +814,7 @@ def test_the_files_and_the_old_log_go_with_the_year(
 
 def test_which_year_can_be_deleted(books: Books, move_to: Callable[[date], None]) -> None:
     """Only the oldest one, closed, over ten years old and with its name typed."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     books.booked()
 
     def refused(year: AccountingFiscalYear, message: str, name: str = "") -> None:
@@ -825,9 +825,9 @@ def test_which_year_can_be_deleted(books: Books, move_to: Callable[[date], None]
         :param name: Typed name, the right one when left out.
         """
         with pytest.raises(AccountingError, match=message):
-            expiry.delete_expired_year(db, books.settings, account_id, year.id, name or year.name)
+            expiry.delete_expired_year(db, books.settings, books_id, year.id, name or year.name)
 
-    following = create_fiscal_year(db, account_id)
+    following = create_fiscal_year(db, books_id)
     refused(books.year, "aufbewahrt")
     move_to(date(YEAR + 12, 1, 1))
     refused(following, f"zuerst das Geschäftsjahr {YEAR}")
@@ -876,11 +876,11 @@ def test_settings_of_other_clubs_are_untouched(books: Books, settings: Settings)
     other = make_books(books.db, settings, "zweitverein", account)
     books.booked()
     lock(books)
-    assert setup.locked_until(books.db, other.group.account_id) is None
-    assert audit.list_log(books.db, other.group.account_id).total == 0
-    assert books.db.get_one(AccountingSettings, books.group.account_id).locked_until == MAY
+    assert setup.locked_until(books.db, other.group.books_id) is None
+    assert audit.list_log(books.db, other.group.books_id).total == 0
+    assert books.db.get_one(AccountingSettings, books.group.books_id).locked_until == MAY
     entry_id = uuid.uuid4()
-    assert audit.list_log(books.db, books.group.account_id, object_id=entry_id).rows == []
+    assert audit.list_log(books.db, books.group.books_id, object_id=entry_id).rows == []
 
 
 def test_the_switch_opens_the_triggers_only_for_the_transaction(books: Books) -> None:
@@ -890,7 +890,7 @@ def test_the_switch_opens_the_triggers_only_for_the_transaction(books: Books) ->
     allow_deletion(books.db)
     books.db.execute(text("DELETE FROM accounting_audit_log WHERE seq = 0"))
     assert books.db.scalar(text("SELECT current_setting('tutti.retention_lifted', true)")) == "on"
-    assert list_cost_centers(books.db, books.group.account_id)
+    assert list_cost_centers(books.db, books.group.books_id)
 
 
 def test_a_factory_reset_waits_for_the_lifted_lock(books: Books) -> None:
@@ -936,21 +936,21 @@ def test_the_demo_books_have_a_locked_month_and_a_reversal_on_every_day(
 
     demo.seed_accounting(db_session, settings, group)
 
-    state = locking.lock_state(db_session, group.account_id)
+    state = locking.lock_state(db_session, group.books_id)
     assert state.locked_until is not None
     assert state.locked_until < day - timedelta(days=49)
     entries = db_session.scalars(
-        select(AccountingEntry).where(AccountingEntry.account_id == group.account_id)
+        select(AccountingEntry).where(AccountingEntry.books_id == group.books_id)
     ).all()
     reversal = next(entry for entry in entries if entry.reversal_of_id)
     original = next(entry for entry in entries if entry.id == reversal.reversal_of_id)
     assert original.locked_at is not None
     assert reversal.locked_at is None
-    assert audit.check_books(db_session, group.account_id) is None
+    assert audit.check_books(db_session, group.books_id) is None
     # The statement of the bank (#696) fits the books, whatever the year is
     check = next(
         row
-        for row in bank_matching.money_checks(db_session, group.account_id)
+        for row in bank_matching.money_checks(db_session, group.books_id)
         if row.money.name == "Vereinskonto"
     )
     assert (check.unexplained, check.open_count) == (0, 7)

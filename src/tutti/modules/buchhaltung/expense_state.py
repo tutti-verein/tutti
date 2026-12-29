@@ -30,7 +30,6 @@ from tutti.groups.accounts import remaining_group
 from tutti.history.service import record_event
 from tutti.i18n import N_
 from tutti.models import (
-    Account,
     AccountingExpenseClaim,
     AccountingProposal,
     AccountModuleGroup,
@@ -62,21 +61,19 @@ FACT_FIELDS = (
 NOTICE_REIMBURSED = "reimbursed"
 
 
-def leading_group_ids(
-    db: Session, account_ids: Collection[uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID]:
+def leading_group_ids(db: Session, books_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
     """Finds the groups that lead the books; also called while a flush runs, so on its connection.
 
     :param db: Database session.
-    :param account_ids: The accounts.
-    :return: Id of the leading group by account.
+    :param books_ids: The books.
+    :return: Id of the leading group by books.
     """
     lead = AccountModuleGroup
     return dict(
         db.connection()
         .execute(
-            select(lead.account_id, lead.group_id).where(
-                lead.module_key == MODULE_KEY, lead.account_id.in_(account_ids)
+            select(lead.books_id, lead.group_id).where(
+                lead.module_key == MODULE_KEY, lead.books_id.in_(books_ids)
             )
         )
         .tuples()
@@ -84,16 +81,16 @@ def leading_group_ids(
     )
 
 
-def group_of_books(db: Session, account_id: uuid.UUID) -> uuid.UUID | None:
+def group_of_books(db: Session, books_id: uuid.UUID) -> uuid.UUID | None:
     """Finds the group that what happens to a claim hangs on.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Id of the leading group. When it has just moved to another account, the one of a
         group that stayed: the claim remains with the club (#1204). ``None`` without any group.
     """
-    leading = leading_group_ids(db, [account_id]).get(account_id)
-    return leading or remaining_group(db, account_id, None, MODULE_KEY)
+    leading = leading_group_ids(db, [books_id]).get(books_id)
+    return leading or remaining_group(db, books_id, None, MODULE_KEY, of_books=True)
 
 
 def approval_day(claim: AccountingExpenseClaim) -> date | None:
@@ -116,7 +113,7 @@ def _touched(db: Session, row: object) -> Iterable[Touch]:
     assert isinstance(row, AccountingExpenseClaim)
     if not matters(db, row, FACT_FIELDS):
         return ()
-    group_id = leading_group_ids(db, [row.account_id]).get(row.account_id)
+    group_id = leading_group_ids(db, [row.books_id]).get(row.books_id)
     return (Touch(group_id, row),) if group_id else ()
 
 
@@ -130,11 +127,11 @@ def _load(db: Session, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, SourceF
     claims = db.scalars(
         select(AccountingExpenseClaim).where(AccountingExpenseClaim.id.in_(ids))
     ).all()
-    leaders = leading_group_ids(db, {claim.account_id for claim in claims})
+    leaders = leading_group_ids(db, {claim.books_id for claim in claims})
     return {
         claim.id: SourceFacts(
             id=claim.id,
-            group_id=leaders[claim.account_id],
+            group_id=leaders[claim.books_id],
             title=claim.purpose,
             path=f"/accounting/expenses/{claim.id}",
             amount=claim.amount if claim.status in OWED else None,
@@ -149,7 +146,7 @@ def _load(db: Session, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, SourceF
             cost_center_id=claim.cost_center_id,
         )
         for claim in claims
-        if claim.account_id in leaders
+        if claim.books_id in leaders
     }
 
 
@@ -169,8 +166,7 @@ def _find(
     lead, claim = AccountModuleGroup, AccountingExpenseClaim
     rows = db.scalars(
         select(claim)
-        .join(Account, Account.id == claim.account_id)
-        .join(lead, (lead.account_id == claim.account_id) & (lead.module_key == MODULE_KEY))
+        .join(lead, (lead.books_id == claim.books_id) & (lead.module_key == MODULE_KEY))
         .where(lead.group_id.in_(group_ids), claim.status.in_(TO_PAY))
     ).all()
     return {row.id for row in rows if (day := approval_day(row)) and first <= day <= last}
@@ -200,7 +196,7 @@ def record(
     :param event: What happened.
     :param data: Details.
     """
-    group_id = group_of_books(db, claim.account_id)
+    group_id = group_of_books(db, claim.books_id)
     if group_id is not None:
         record_event(
             db,

@@ -18,7 +18,7 @@ from tutti.api.models import ResponseModel
 from tutti.db import DbSession
 from tutti.models import MoneyAccountKind
 from tutti.modules.buchhaltung import journal, search
-from tutti.modules.buchhaltung.access import account_scope
+from tutti.modules.buchhaltung.access import books_scope
 from tutti.modules.buchhaltung.budget_report import budget_report
 from tutti.modules.buchhaltung.documents_api import AccountingDocumentOut, document_out
 from tutti.modules.buchhaltung.donations_api import DonationOut, donation_out
@@ -122,8 +122,8 @@ def get_accounting_overview(ctx: ApiGroupAccess, db: DbSession) -> AccountingOve
     :param db: Database session.
     :return: The figures.
     """
-    account_id = account_scope(ctx)
-    found, lock = journal.overview(db, account_id), lock_state(db, account_id)
+    books_id = books_scope(ctx)
+    found, lock = journal.overview(db, books_id), lock_state(db, books_id)
     year = found.year
     limit = commercial_limit(db, year) if year else None
     return AccountingOverviewOut(
@@ -182,7 +182,7 @@ def search_accounting(
     :param limit: Hits of each kind.
     :return: The hits; more of a kind are in its own list with the same ``q``.
     """
-    found = search.find(db, account_scope(ctx), q, limit)
+    found = search.find(db, books_scope(ctx), q, limit)
     if found is None:
         return AccountingSearchOut(
             amount_from=None,

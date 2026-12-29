@@ -829,20 +829,18 @@ def accounting_tables(db: Session, group: Group) -> ModuleTables:
     :param group: The leading group; the books of its account are exported.
     :return: Tables of ``TABLE_SCHEMAS`` and the receipts they refer to.
     """
-    account_id = group.account_id
+    books_id = group.books_id
 
     def read(model: Any, *order: Any) -> list[Any]:
         """Reads all rows of a table of the books.
 
-        :param model: ORM class with ``account_id``.
+        :param model: ORM class with ``books_id``.
         :param order: Columns to sort by, ending in a unique one.
         :return: The rows.
         """
-        return list(
-            db.scalars(select(model).where(model.account_id == account_id).order_by(*order))
-        )
+        return list(db.scalars(select(model).where(model.books_id == books_id).order_by(*order)))
 
-    settings = read(AccountingSettings, AccountingSettings.account_id)
+    settings = read(AccountingSettings, AccountingSettings.books_id)
     periods = read(AccountingVatPeriod, AccountingVatPeriod.valid_from)
     years = read(AccountingFiscalYear, AccountingFiscalYear.starts_on)
     ledger_groups = read(
@@ -942,7 +940,7 @@ def accounting_tables(db: Session, group: Group) -> ModuleTables:
     confirmation_labels = {row.id: row.label for row in confirmed}
     recurring_names = {row.id: row.name for row in recurring}
     # A cost center outlives the group that left the club (#1041), its present names are not ours
-    ours = Group.account_id == group.account_id
+    ours = Group.books_id == group.books_id
     group_names = _names(
         db, Group.id, Group.name, [row.group_id for row in [*centers, *proposals]], ours
     )
@@ -1287,7 +1285,7 @@ def accounting_tables(db: Session, group: Group) -> ModuleTables:
                 log,
                 lambda row: {
                     "data": _json(row.data),
-                    "origin_account_id": row.origin_account_id or row.account_id,
+                    "origin_account_id": row.origin_account_id or row.books_id,
                 },
             ),
         ],

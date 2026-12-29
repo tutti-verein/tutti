@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from tutti.access import GroupContext
 from tutti.background import BackgroundWorker
 from tutti.config import Settings
+from tutti.groups.accounts import remaining_group
 from tutti.i18n import N_, _l
 from tutti.models import (
     Group,
@@ -37,7 +38,14 @@ from tutti.models import (
     User,
     membership_roles,
 )
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
+from tutti.modules import (
+    MemberAdmission,
+    ModuleRole,
+    ModuleSpec,
+    NavEntry,
+    OverviewArea,
+    OverviewTile,
+)
 from tutti.modules.mitglieder import moving, reopened  # noqa: F401  (register their listeners)
 from tutti.modules.mitglieder.access import FEES, OWN, PROTOCOL, READ, SETUP, WRITE
 from tutti.modules.mitglieder.fee_accounting import SOURCES as FEE_SOURCES
@@ -61,6 +69,7 @@ def _load_routers() -> list[APIRouter]:
 
     :return: routers below ``/g/{slug}/register``
     """
+    from tutti.modules.mitglieder.admission_routes import router as admission_router
     from tutti.modules.mitglieder.changes_routes import router as changes_router
     from tutti.modules.mitglieder.disclosure_routes import router as disclosure_router
     from tutti.modules.mitglieder.fee_charge_routes import router as fee_charge_router
@@ -118,6 +127,7 @@ def _load_routers() -> list[APIRouter]:
         list_router,
         people_router,
         link_router,
+        admission_router,
         photo_router,
         relation_router,
         field_values_router,
@@ -170,6 +180,7 @@ def _load_api_routers() -> list[APIRouter]:
 
     :return: routers below ``/api/v1/g/{slug}/register``
     """
+    from tutti.modules.mitglieder.admission_api import router as admission_router
     from tutti.modules.mitglieder.api import router
     from tutti.modules.mitglieder.changes_api import router as changes_router
     from tutti.modules.mitglieder.consents_api import router as consents_router
@@ -219,6 +230,7 @@ def _load_api_routers() -> list[APIRouter]:
         honour_catalogue_router,
         honour_due_router,
         link_router,
+        admission_router,
         photos_router,
         relations_router,
         sync_router,
@@ -336,14 +348,16 @@ def _on_leave_account(db: Session, group: Group) -> None:
     db.flush()
 
 
-def _has_people(db: Session, account_id: uuid.UUID) -> bool:
-    """Tells whether the card index of a club has anybody in it.
+def _only_group_with_people(db: Session, group: Group) -> bool:
+    """Tells whether nobody would reach the card index of a club any more without a group.
 
     :param db: Database session.
-    :param account_id: The club.
-    :return: True when there is a person.
+    :param group: The group.
+    :return: True when it is the only group of the club and there is a person.
     """
-    people = select(RegisterPerson.id).where(RegisterPerson.account_id == account_id)
+    if remaining_group(db, group.account_id, group.id) is not None:
+        return False
+    people = select(RegisterPerson.id).where(RegisterPerson.account_id == group.account_id)
     return db.scalar(people.limit(1)) is not None
 
 
@@ -368,6 +382,21 @@ def _member_sheet_links(
         )
     )
     return {mid: f"/g/{ctx.group.slug}/register/people/{pid}" for mid, pid in rows}
+
+
+def _member_admission(
+    db: Session, ctx: GroupContext, users: Sequence[User]
+) -> MemberAdmission | None:
+    """Brings the dialog "Aufnehmen" to the member page of the group (#1375).
+
+    :param db: Database session of the request.
+    :param ctx: Group context of the viewer.
+    :param users: The signed-in users the page offers.
+    :return: The dialog, ``None`` for a viewer who may not take anybody in.
+    """
+    from tutti.modules.mitglieder.admission_routes import admission_dialog
+
+    return admission_dialog(db, ctx, users)
 
 
 def _on_login(db: Session, user: User) -> None:
@@ -616,11 +645,12 @@ MODULE = ModuleSpec(
     on_enable=_on_enable,
     on_disable=_on_disable,
     on_leave_account=_on_leave_account,
-    keeps_account_data=_has_people,
+    only_group_with_data=_only_group_with_people,
     on_login=_on_login,
     workers=_workers,
     # Memberships of the groups with the module come from the card index only (#713)
     manages_members=True,
     member_sheet_links=_member_sheet_links,
+    member_admission=_member_admission,
     suggested_instruments=suggested_instruments,
 )

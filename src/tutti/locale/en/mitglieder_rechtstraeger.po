@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the fees and mandates of several legal entities of a club (#1391).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Rechtsträger"
+msgstr "Legal entity"
+
+msgid "Mandate für weitere Rechtsträger"
+msgstr "Mandates for further legal entities"
+
+msgid "Für „%(name)s“ gibt es Beiträge oder Mandate in der Mitgliederkartei."
+msgstr "There are fees or mandates for \"%(name)s\" in the member records."
+
+msgid "Mit einem Umsatz lassen sich nur Beiträge desselben Rechtsträgers bezahlen."
+msgstr "One bank transaction can only pay fees of the same legal entity."
+
+msgid "Mandat gespeichert."
+msgstr "Mandate saved."
+
+msgid "Ein Lauf zieht für einen Rechtsträger ein. Lege für die Beitragsarten der anderen einen eigenen Lauf an."
+msgstr "A run collects for one legal entity. Create a separate run for the fee kinds of the others."
+
+msgid "Die Gläubiger-ID fehlt. Trage sie bei den Beitragsarten ein."
+msgstr "The creditor identifier is missing. Enter it with the fee kinds."
+
+msgid "Das Konto für die Gutschrift fehlt. Trage es bei den Beitragsarten ein."
+msgstr "The account for the credit is missing. Enter it with the fee kinds."
+
+msgid "Die Beitragsart ist vergeben und bleibt bei ihrem Rechtsträger. Lege für den anderen eine neue an."
+msgstr "The fee kind is in use and stays with its legal entity. Create a new one for the other."
+
+msgid "So heißen in Tutti mehrere Rechtsträger."
+msgstr "Several legal entities in Tutti have this name."
+
+msgid "Diesen Rechtsträger gibt es in Tutti nicht."
+msgstr "Tutti has no such legal entity."
+
+msgid "Die Zeile enthält kein Mandat."
+msgstr "The row has no mandate."
+
+msgid "Das Mandat gilt für ein anderes Konto als das gespeicherte."
+msgstr "The mandate is for another account than the stored one."
+
+msgid "Mandat für %(name)s"
+msgstr "Mandate for %(name)s"
+
+msgid "Ein Mandat gilt nur für den Rechtsträger, dem es erteilt wurde. Konto und Zahlungsart stehen bei den Bankdaten."
+msgstr "A mandate is only valid for the legal entity it was given to. Account and payment method are part of the bank data."
+
+msgid "Ein Lauf zieht für einen Rechtsträger ein. Wähle nur Beitragsarten, die an denselben gehen."
+msgstr "A run collects for one legal entity. Only choose fee kinds that go to the same one."
+
+msgid "Weitere Mandate"
+msgstr "Further mandates"
+
+msgid "unterschrieben am %(day)s"
+msgstr "signed on %(day)s"
+
+msgid "zuletzt benutzt am %(day)s"
+msgstr "last used on %(day)s"
+
+msgid "Mandat für %(name)s bearbeiten"
+msgstr "Edit mandate for %(name)s"
+
+msgid "Die eigene Nummer dieses Rechtsträgers für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn er keine Lastschrift nutzt."
+msgstr "This legal entity's own number for SEPA direct debits, issued by the Bundesbank. Leave empty if it does not use direct debits."
+
+msgid "Leer lassen, wenn das Konto auf den Namen dieses Rechtsträgers läuft."
+msgstr "Leave empty when the account is in the name of this legal entity."
+
+msgid "An wen das Geld geht. Ändern lässt es sich nur, solange niemand den Beitrag zahlt."
+msgstr "Who the money goes to. It can only be changed while nobody pays the fee."
+
+msgid "Angaben für Lastschriften"
+msgstr "Details for direct debits"

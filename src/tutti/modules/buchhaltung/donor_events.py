@@ -53,13 +53,13 @@ def _person_changed(mapper, connection: Connection, target: RegisterPerson) -> N
         return
     donor = AccountingDonor
     row = connection.execute(
-        select(donor.id, donor.account_id, *(getattr(donor, name) for name in values)).where(
+        select(donor.id, donor.books_id, *(getattr(donor, name) for name in values)).where(
             donor.person_id == target.id
         )
     ).first()
     if row is None or all(getattr(row, name) == value for name, value in values.items()):
         return
-    seq = next_change(connection, row.account_id)
+    seq = next_change(connection, row.books_id)
     connection.execute(
         update(donor)
         # The link may have been cut since the row was read

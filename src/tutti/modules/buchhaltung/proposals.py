@@ -117,26 +117,33 @@ def _content(proposal: AccountingProposal) -> tuple:
     )
 
 
-def _check_line(db: Session, account_id: uuid.UUID, line: ProposalLine) -> None:
+def _check_line(db: Session, books_id: uuid.UUID, line: ProposalLine) -> None:
     """Checks that a line only names a ledger account and a cost center of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param line: The line.
     :raises AccountingError: For one that does not exist here.
     """
     if line.ledger_account_id is not None:
         ledger = db.get(AccountingLedgerAccount, line.ledger_account_id)
-        if ledger is None or ledger.account_id != account_id:
+        if ledger is None or ledger.books_id != books_id:
             raise AccountingError(_("Dieses Sachkonto gibt es nicht."))
     if line.cost_center_id is not None:
         center = db.get(AccountingCostCenter, line.cost_center_id)
-        if center is None or center.account_id != account_id:
+        if center is None or center.books_id != books_id:
             raise AccountingError(_("Diese Kostenstelle gibt es nicht."))
 
 
 def propose(
-    db: Session, group: Group, source_kind: str, source_id: uuid.UUID, values: ProposalValues
+    db: Session,
+    group: Group,
+    source_kind: str,
+    source_id: uuid.UUID,
+    values: ProposalValues,
+    books_id: uuid.UUID | None = None,
+    *,
+    names_group: bool = True,
 ) -> AccountingProposal:
     """Creates the proposal of a source or brings it up to date.
 
@@ -145,23 +152,26 @@ def propose(
     :param source_kind: Kind of the source object, ``<module>.<object>``.
     :param source_id: Its id.
     :param values: What is proposed.
+    :param books_id: The books, those of the group when left out. What was booked before the group
+        got other books stays in the former ones.
+    :param names_group: Whether the proposal names the group.
     :return: The proposal, flushed.
     :raises AccountingError: When the amount is not positive, the lines do not add up or a receipt,
         ledger account or cost center belongs to another club.
     """
-    account_id = group.account_id
-    lock_books(db, account_id)
+    books_id = books_id or group.books_id
+    lock_books(db, books_id)
     amount = clean_amount(values.amount)
     if values.lines and sum(line.amount for line in values.lines) != values.amount:
         raise AccountingError(_("Die Aufteilung ergibt nicht den Betrag."))
-    if values.document is not None and values.document.account_id != group.account_id:
+    if values.document is not None and values.document.books_id != books_id:
         raise AccountingError(_("Diesen Beleg gibt es nicht."))
     for line in values.lines:
-        _check_line(db, account_id, line)
+        _check_line(db, books_id, line)
     proposal = db.scalar(
         select(AccountingProposal)
         .where(
-            AccountingProposal.account_id == group.account_id,
+            AccountingProposal.books_id == books_id,
             AccountingProposal.source_kind == source_kind,
             AccountingProposal.source_id == source_id,
         )
@@ -169,7 +179,7 @@ def propose(
     )
     if proposal is None:
         proposal = AccountingProposal(
-            account_id=group.account_id,
+            books_id=books_id,
             source_kind=source_kind,
             source_id=source_id,
             status=ProposalStatus.OPEN,
@@ -180,7 +190,7 @@ def propose(
         before = _content(proposal)
     with db.no_autoflush:
         proposal.withdrawn = False
-        proposal.group_id = group.id
+        proposal.group_id = group.id if names_group else None
         proposal.direction = values.direction
         proposal.amount = amount
         proposal.occurred_on = values.occurred_on
@@ -193,7 +203,7 @@ def propose(
             proposal.document_id = values.document.id if values.document else None
         lines = [
             AccountingProposalLine(
-                account_id=group.account_id,
+                books_id=books_id,
                 position=position,
                 text=line.text.strip(),
                 ledger_account_id=line.ledger_account_id,
@@ -214,19 +224,19 @@ def propose(
 
 
 def find_open(
-    db: Session, account_id: uuid.UUID, proposal_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, proposal_id: uuid.UUID
 ) -> AccountingProposal | None:
     """Loads a proposal that still waits, to fill in its entry.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Id of the proposal.
     :return: The proposal with its lines, ``None`` when it is done or not of this club.
     """
     return db.scalar(
         select(AccountingProposal).where(
             AccountingProposal.id == proposal_id,
-            AccountingProposal.account_id == account_id,
+            AccountingProposal.books_id == books_id,
             AccountingProposal.status == ProposalStatus.OPEN,
         )
     )
@@ -234,7 +244,7 @@ def find_open(
 
 def lock_proposal(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     proposal_id: uuid.UUID,
     *states: ProposalStatus,
     version: int | None = None,
@@ -242,7 +252,7 @@ def lock_proposal(
     """Locks the books and loads a proposal for a decision.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Id of the proposal.
     :param states: States the decision is possible in.
     :param version: Change number the decision was made on.
@@ -250,10 +260,10 @@ def lock_proposal(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When somebody else has decided or the source has changed meanwhile.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     proposal = db.scalar(
         select(AccountingProposal)
-        .where(AccountingProposal.id == proposal_id, AccountingProposal.account_id == account_id)
+        .where(AccountingProposal.id == proposal_id, AccountingProposal.books_id == books_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -300,7 +310,7 @@ def _decide(
 
 def accept(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     proposal_id: uuid.UUID,
     entry: AccountingEntry,
     user: User | None = None,
@@ -309,7 +319,7 @@ def accept(
     """Marks a proposal as done by an entry.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Id of the proposal.
     :param entry: The entry made from it.
     :param user: Who made the entry.
@@ -319,7 +329,7 @@ def accept(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is not open any more or a claim is more than the entry holds.
     """
-    proposal = lock_proposal(db, account_id, proposal_id, ProposalStatus.OPEN)
+    proposal = lock_proposal(db, books_id, proposal_id, ProposalStatus.OPEN)
     if proposal.source_kind == expense_state.EXPENSE_KIND:
         _check_reimburses(db, proposal, entry, "amount")
     current = version is None or version == proposal.change_seq
@@ -329,7 +339,7 @@ def accept(
 
 def reject(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     proposal_id: uuid.UUID,
     reason: str,
     user: User | None = None,
@@ -338,7 +348,7 @@ def reject(
     """Rejects a proposal; it stays rejected, whatever happens to its source.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Id of the proposal.
     :param reason: Why, for whoever asks later.
     :param user: Who rejects it.
@@ -355,7 +365,7 @@ def reject(
             _("Der Text darf höchstens %(max)s Zeichen lang sein.") % {"max": MAX_REASON},
             field="reason",
         )
-    proposal = lock_proposal(db, account_id, proposal_id, ProposalStatus.OPEN, version=version)
+    proposal = lock_proposal(db, books_id, proposal_id, ProposalStatus.OPEN, version=version)
     if proposal.source_kind == expense_state.EXPENSE_KIND:
         # The member has to hear of it, and the claim would still be waiting for its money
         raise AccountingError(_("Lehne die Auslage selbst ab, nicht ihren Vorschlag."), 409)
@@ -363,19 +373,19 @@ def reject(
 
 
 def reopen(
-    db: Session, account_id: uuid.UUID, proposal_id: uuid.UUID, user: User | None = None
+    db: Session, books_id: uuid.UUID, proposal_id: uuid.UUID, user: User | None = None
 ) -> AccountingProposal:
     """Takes a rejection back.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param proposal_id: Id of the proposal.
     :param user: Who does it.
     :return: The proposal, flushed.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is not rejected.
     """
-    proposal = lock_proposal(db, account_id, proposal_id, ProposalStatus.REJECTED)
+    proposal = lock_proposal(db, books_id, proposal_id, ProposalStatus.REJECTED)
     return _decide(db, proposal, ProposalStatus.OPEN, user)
 
 
@@ -438,7 +448,7 @@ def link(
     :param db: Database session.
     :param group: Leading group.
     :param proposal_id: Id of the open proposal.
-    :param entry: Entry of the account.
+    :param entry: Entry of the books.
     :param user: Who links them.
     :param attach: Adds the receipt of the proposal to the entry when it still takes one.
     :param version: Change number the page showed.
@@ -447,9 +457,7 @@ def link(
     :raises AccountingError: When it is not open, the entry is reversed, the money of the entry
         goes the other way or is too little for a claim.
     """
-    proposal = lock_proposal(
-        db, group.account_id, proposal_id, ProposalStatus.OPEN, version=version
-    )
+    proposal = lock_proposal(db, group.books_id, proposal_id, ProposalStatus.OPEN, version=version)
     entry = lock_entry(db, group, entry)
     check_not_reversed(db, entry)
     if entry.direction != proposal.direction:
@@ -502,7 +510,7 @@ def confirm(
     :raises AccountingError: When it is not changed or the entry takes no receipt any more.
     """
     proposal = lock_proposal(
-        db, group.account_id, proposal_id, ProposalStatus.CHANGED, version=version
+        db, group.books_id, proposal_id, ProposalStatus.CHANGED, version=version
     )
     entry = db.get(AccountingEntry, proposal.entry_id) if proposal.entry_id else None
     if attach and entry is not None:
@@ -510,22 +518,22 @@ def confirm(
     return _decide(db, proposal, ProposalStatus.ACCEPTED, user, entry)
 
 
-def withdraw(db: Session, account_id: uuid.UUID, source_kind: str, source_id: uuid.UUID) -> None:
+def withdraw(db: Session, books_id: uuid.UUID, source_kind: str, source_id: uuid.UUID) -> None:
     """Takes a proposal back because its source is gone.
 
     An open or rejected one is deleted. One that led to an entry is marked ``changed``: the books
     stay as they are, the treasurer decides. Once is enough, a confirmed one stays confirmed.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param source_kind: Kind of the source object.
     :param source_id: Its id.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     proposal = db.scalar(
         select(AccountingProposal)
         .where(
-            AccountingProposal.account_id == account_id,
+            AccountingProposal.books_id == books_id,
             AccountingProposal.source_kind == source_kind,
             AccountingProposal.source_id == source_id,
         )

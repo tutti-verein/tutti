@@ -116,6 +116,7 @@ def test_a_member_reads_their_own_bank_data_masked(
         "holder_name": "Maria Beispiel",
         "mandate_date": today().isoformat(),
         "mandate_state": "active",
+        "mandates": [],
     }
     changed = env.client.patch(ME, json={"city": "Beispielstadt"}, headers=env.headers)
     same = env.client.get(f"{ME}/people/{mother.id}", headers=env.headers)
@@ -157,6 +158,7 @@ def test_bank_data_without_iban_and_mandate(env: Env, settings: Settings) -> Non
         "holder_name": None,
         "mandate_date": None,
         "mandate_state": "none",
+        "mandates": [],
     }
     web(env, settings)
     page = env.client.get(PAGE).text

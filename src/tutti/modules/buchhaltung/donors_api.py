@@ -20,7 +20,7 @@ from tutti.api.versions import SeenNumber
 from tutti.db import DbSession
 from tutti.groups.routes import not_found
 from tutti.modules.buchhaltung import donors
-from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.donors import TEXT_LIMITS, DonorRow, DonorValues
 from tutti.modules.buchhaltung.errors import UnknownObjectError
@@ -111,7 +111,7 @@ def load_donor(db: DbSession, ctx: GroupContext, donor_id: uuid.UUID) -> DonorRo
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donors.find_donor(db, account_scope(ctx), donor_id)
+        return donors.find_donor(db, books_scope(ctx), donor_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -149,7 +149,7 @@ def list_donors(
     :return: The page.
     """
     found = donors.list_donors(
-        db, account_scope(ctx), text=q, page=paging.page, page_size=paging.per_page
+        db, books_scope(ctx), text=q, page=paging.page, page_size=paging.per_page
     )
     return DonorsOut(
         **paging.of(found.rows, found.total, donor_out),
@@ -167,7 +167,7 @@ def list_donor_people(ctx: ApiAccountingWriteAccess, db: DbSession) -> DonorPeop
     return DonorPeopleOut(
         people=[
             DonorPersonOut(id=each.id, first_name=each.first_name, last_name=each.last_name)
-            for each in donors.register_people(db, account_scope(ctx), ctx.user)
+            for each in donors.register_people(db, books_scope(ctx), ctx.user)
         ]
     )
 
@@ -183,7 +183,7 @@ def add_donor(ctx: ApiAccountingWriteAccess, db: DbSession, body: DonorIn) -> Do
     """
     with api_change(db):
         donor = donors.create_donor(
-            db, account_scope(ctx), DonorValues(**body.model_dump()), ctx.user
+            db, books_scope(ctx), DonorValues(**body.model_dump()), ctx.user
         )
     return donor_out(load_donor(db, ctx, donor.id))
 
@@ -218,7 +218,7 @@ def patch_donor(
     with api_change(db):
         donors.update_donor(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             donor.id,
             DonorValues(**{**values, **changes}),
             ctx.user,
@@ -240,5 +240,5 @@ def delete_donor(
     """
     donor = load_donor(db, ctx, accounting_donor_id).donor
     with api_change(db):
-        donors.delete_donor(db, account_scope(ctx), donor.id)
+        donors.delete_donor(db, books_scope(ctx), donor.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -32,10 +32,43 @@ BASE = "/register"
 KINDS = f"{BASE}/fee-kinds"
 PersonArg = Annotated[str, Field(description="UUID, member number or name")]
 KindArg = Annotated[str, Field(description="UUID of the fee kind or its name")]
+EntityArg = Annotated[
+    str | None,
+    Field(
+        max_length=200,
+        description="Legal entity, e.g. the friends' association, by name or books_id; only "
+        "needed when the club has several (see get_register_fee_settings)",
+    ),
+]
 Amount = Annotated[str, Field(pattern=r"^\d{1,5}(\.\d{1,2})?$", description="Euros, e.g. 30.00")]
 RhythmArg = Annotated[
     str, Field(pattern="^(yearly|half_yearly|quarterly|monthly)$", description="Payment rhythm")
 ]
+
+
+async def find_books_id(call: CallApi, ctx: Context, group: str | None, wanted: str) -> str:
+    """Finds the books of a legal entity by their id or its name (#1391).
+
+    :param call: Sends one request to the API of a group.
+    :param ctx: Context of the tool call.
+    :param group: Slug or ``None``.
+    :param wanted: UUID or name from the assistant.
+    :return: The id of the books.
+    :raises ToolError: 404 when the club has no such legal entity, 409 when several are called so.
+    """
+    settings = await call(ctx, group, "GET", f"{BASE}/fee-settings")
+    rows = settings["legal_entities"]
+    if any(row["books_id"] == wanted.strip().casefold() for row in rows):
+        return wanted.strip().casefold()
+    found = [row["books_id"] for row in rows if fold(row["name"]) == fold(wanted)]
+    if not found:
+        raise not_found(f"Den Rechtsträger „{wanted}“")
+    if len(found) > 1:
+        raise refuse(
+            409,
+            f"Mehrere Rechtsträger heißen „{wanted}“, gib die books_id an: {', '.join(found)}.",
+        )
+    return found[0]
 
 
 def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
@@ -46,6 +79,7 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
     """
 
     person_id = partial(find_person_id, call)
+    books_id = partial(find_books_id, call)
 
     async def kind_row(ctx: Context, group: str | None, wanted: str) -> dict[str, Any]:
         """Finds a fee kind of the club by UUID or name.
@@ -93,8 +127,8 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
     @server.tool(annotations=READ)
     async def list_register_fee_kinds(ctx: Context, group: GroupArg = None) -> Any:
         """List the fee kinds of the club (needs mitglieder.beitraege or mitglieder.einrichten):
-        name, amount, rhythm, due day, suggestion by age or status, whether it is a family fee,
-        archived or not."""
+        name, legal entity it is paid to, amount, rhythm, due day, suggestion by age or status,
+        whether it is a family fee, archived or not."""
         rows = await call(ctx, group, "GET", KINDS)
         return {"count": len(rows), "fee_kinds": rows}
 
@@ -108,6 +142,7 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         due_day: Annotated[int, Field(ge=1, le=28)] = 1,
         suggest_max_age: Annotated[int | None, Field(ge=0, le=120)] = None,
         family: Annotated[bool, Field(description="One person pays for several")] = False,
+        legal_entity: EntityArg = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
@@ -122,6 +157,8 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
             "suggest_max_age": suggest_max_age,
             "family": family,
         }
+        if legal_entity is not None:
+            body["books_id"] = await books_id(ctx, group, legal_entity)
         if dry_run:
             return plan(would_create=body)
         return done(fee_kind=await call(ctx, group, "POST", KINDS, body=body))
@@ -138,11 +175,13 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         suggest_max_age: Annotated[int | None, Field(ge=0, le=120)] = None,
         family: bool | None = None,
         archived: Annotated[bool | None, Field(description="true hides it for new entries")] = None,
+        legal_entity: EntityArg = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Change a fee kind (needs mitglieder.einrichten). Fields left out stay. With
-        dry_run=true (default) it only shows the kind and the change."""
+        """Change a fee kind (needs mitglieder.einrichten). Fields left out stay. The legal entity
+        only changes while nobody has the fee. With dry_run=true (default) it only shows the kind
+        and the change."""
         found = await kind_row(ctx, group, fee_kind)
         given = {
             "name": name,
@@ -155,6 +194,8 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
             "archived": archived,
         }
         body = {k: v for k, v in given.items() if v is not None}
+        if legal_entity is not None:
+            body["books_id"] = await books_id(ctx, group, legal_entity)
         if dry_run:
             return plan(fee_kind=found, would_change=body)
         return done(fee_kind=await call(ctx, group, "PATCH", f"{KINDS}/{found['id']}", body=body))
@@ -175,7 +216,9 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
     async def get_register_fee_settings(ctx: Context, group: GroupArg = None) -> Any:
         """Read what the club needs for direct debits (needs mitglieder.beitraege or
         mitglieder.einrichten): creditor ID, holder of the account, whether its IBAN is there (only
-        the masked hint) and whether the data encryption key is set on the server."""
+        the masked hint) and whether the data encryption key is set on the server. legal_entities
+        has the same for each legal entity, e.g. the club and its friends' association.
+        honorary_exempt tells whether honorary members pay it no fee."""
         return await call(ctx, group, "GET", f"{BASE}/fee-settings")
 
     @server.tool(annotations=WRITE)
@@ -189,16 +232,28 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
             str | None,
             Field(max_length=100, description="Holder of the club's account, empty removes"),
         ] = None,
+        honorary_exempt: Annotated[
+            bool | None,
+            Field(description="Honorary members pay no fee, whatever kind; false charges them"),
+        ] = None,
+        legal_entity: EntityArg = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Set the creditor ID of the club or the holder of its account (needs
-        mitglieder.einrichten); what you leave out stays. The IBAN is typed in Tutti. With
-        dry_run=true (default) it only says what would be set."""
-        wanted = {"creditor_id": creditor_id, "account_holder": account_holder}
+        """Set the creditor ID of the club, or of another legal entity, the holder of its account
+        or whether honorary members pay it no fee (needs mitglieder.einrichten); what you leave
+        out stays. The IBAN is typed in
+        Tutti. With dry_run=true (default) it only says what would be set."""
+        wanted = {
+            "creditor_id": creditor_id,
+            "account_holder": account_holder,
+            "honorary_exempt": honorary_exempt,
+        }
         body = {name: value for name, value in wanted.items() if value is not None}
         if not body:
             raise refuse(422, "Es ist nichts zu ändern.")
+        if legal_entity is not None:
+            body["books_id"] = await books_id(ctx, group, legal_entity)
         if dry_run:
             return plan(would_set=body)
         return done(settings=await call(ctx, group, "PATCH", f"{BASE}/fee-settings", body=body))
@@ -208,7 +263,8 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context, person: PersonArg, group: GroupArg = None
     ) -> Any:
         """List the fees of a person (needs mitglieder.beitraege), the running ones first: kind,
-        days, amount, own amount, exemption, payer of a family fee."""
+        days, amount, own amount, exemption (honorary_exempt: free as an honorary member by the
+        fee settings), payer of a family fee."""
         pid = await person_id(ctx, group, person)
         rows = await call(ctx, group, "GET", f"{PEOPLE}/{pid}/fees")
         return {"person_id": pid, "count": len(rows), "fees": rows}
@@ -299,7 +355,8 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context, person: PersonArg, group: GroupArg = None
     ) -> Any:
         """Read the bank data of a person (needs mitglieder.beitraege): payment method, masked
-        IBAN hint (never the IBAN), BIC, holder, mandate reference and days, mandate state."""
+        IBAN hint (never the IBAN), BIC, holder, mandate reference and days, mandate state. The
+        mandate is the one for the club itself, mandates has those for further legal entities."""
         pid = await person_id(ctx, group, person)
         return await call(ctx, group, "GET", f"{PEOPLE}/{pid}/bank")
 
@@ -339,3 +396,44 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             return plan(person_id=pid, would_change=body)
         return done(bank=await call(ctx, group, "PATCH", f"{PEOPLE}/{pid}/bank", body=body))
+
+    @server.tool(annotations=WRITE)
+    async def update_register_person_mandate(
+        ctx: Context,
+        person: PersonArg,
+        legal_entity: Annotated[
+            str,
+            Field(
+                max_length=200,
+                description="Who the mandate was given to, by name or books_id (see "
+                "get_register_fee_settings)",
+            ),
+        ],
+        mandate_reference: Annotated[str | None, Field(max_length=35)] = None,
+        mandate_date: Annotated[
+            date | None, Field(description="Day the mandate was signed")
+        ] = None,
+        mandate_first_used: date | None = None,
+        mandate_last_used: date | None = None,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Change the SEPA mandate a person gave to one legal entity of the club, e.g. its friends'
+        association (needs mitglieder.beitraege). The account stays that of the bank data. Fields
+        left out stay. With dry_run=true (default) it only says what would change."""
+        pid = await person_id(ctx, group, person)
+        books = await books_id(ctx, group, legal_entity)
+        body = {"mandate_reference": mandate_reference} if mandate_reference is not None else {}
+        for name, day in (
+            ("mandate_date", mandate_date),
+            ("mandate_first_used", mandate_first_used),
+            ("mandate_last_used", mandate_last_used),
+        ):
+            if day is not None:
+                body[name] = day.isoformat()
+        if not body:
+            raise refuse(422, "Es ist nichts zu ändern.")
+        if dry_run:
+            return plan(person_id=pid, books_id=books, would_change=body)
+        path = f"{PEOPLE}/{pid}/bank/mandates/{books}"
+        return done(bank=await call(ctx, group, "PATCH", path, body=body))

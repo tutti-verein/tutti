@@ -2,20 +2,23 @@
 """Sample books for the tests of the module Buchhaltung (#692 and later issues)."""
 
 import io
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.factories import make_group
+from tests.factories import make_group, make_user
 from tutti.config import Settings
 from tutti.db import SETTINGS
+from tutti.groups.accounts import create_account
 from tutti.models import (
     Account,
+    AccountingBooks,
     AccountingCostCenter,
     AccountingDocument,
     AccountingEntry,
@@ -43,6 +46,7 @@ from tutti.modules.buchhaltung import (
     recurring,
     recurring_form,
 )
+from tutti.modules.buchhaltung.assignment import assign_group
 from tutti.modules.buchhaltung.charts import SKR42
 from tutti.modules.buchhaltung.cost_centers import create_cost_center
 from tutti.modules.buchhaltung.documents import DocumentValues, store_document
@@ -115,7 +119,7 @@ class Books:
         """
         return self.db.scalars(
             select(AccountingLedgerAccount).where(
-                AccountingLedgerAccount.account_id == self.group.account_id,
+                AccountingLedgerAccount.books_id == self.group.books_id,
                 AccountingLedgerAccount.number == number,
             )
         ).one()
@@ -196,25 +200,36 @@ def make_books(
     db.info[SETTINGS] = settings
     group = make_group(db, slug, "Stadtkapelle Beispielstadt", account)
     switch_modules(db, group, [*group.enabled_modules, "buchhaltung"])
-    account_id = group.account_id
-    load_chart(db, account_id, SKR42)
+    # Switching the module on gave the group its cost center
+    centers = select(AccountingCostCenter).where(AccountingCostCenter.group_id == group.id)
+    return fill_books(db, settings, group, db.scalars(centers).one())
+
+
+def fill_books(db: Session, settings: Settings, group: Group, band: AccountingCostCenter) -> Books:
+    """Fills empty books with chart, fiscal year, money accounts and a cost center.
+
+    :param db: Database session, committed.
+    :param settings: Settings of the app.
+    :param group: Group that leads the books.
+    :param band: Its cost center.
+    :return: The books.
+    """
+    books_id = group.books_id
+    load_chart(db, books_id, SKR42)
     books = Books(
         db,
         settings,
         group,
-        create_fiscal_year(db, account_id, YEAR),
+        create_fiscal_year(db, books_id, YEAR),
         None,  # type: ignore[arg-type]
         None,  # type: ignore[arg-type]
-        # Switching the module on gave the group its cost center
-        db.scalars(
-            select(AccountingCostCenter).where(AccountingCostCenter.group_id == group.id)
-        ).one(),
-        create_cost_center(db, account_id, name="Sommerfest", code="FEST"),
+        band,
+        create_cost_center(db, books_id, name="Sommerfest", code="FEST"),
     )
     books.bank = create_money_account(
         db,
         settings,
-        account_id,
+        books_id,
         name="Vereinskonto",
         kind=MoneyAccountKind.BANK,
         ledger_account_id=books.ledger("18000").id,
@@ -222,13 +237,44 @@ def make_books(
     books.cash = create_money_account(
         db,
         settings,
-        account_id,
+        books_id,
         name="Barkasse",
         kind=MoneyAccountKind.CASH,
         ledger_account_id=books.ledger("16000").id,
     )
     db.commit()
     return books
+
+
+class Two(NamedTuple):
+    """The books of the club and those of its friends' association."""
+
+    club: Books
+    friends: Books
+
+
+def make_two_books(db: Session, settings: Settings) -> Two:
+    """Creates an account whose friends' association keeps books of its own (#1389).
+
+    :param db: Database session, committed.
+    :param settings: Settings of the app.
+    :return: Both books, filled alike and each led by a group of its own.
+    """
+    owner = make_user(db, "Kim")
+    account = create_account(db, "Musikverein Beispielstadt", [owner])
+    club = make_books(db, settings, account=account)
+    books = AccountingBooks(
+        id=uuid.uuid4(), account_id=account.id, name="Förderverein Beispielstadt"
+    )
+    db.add(books)
+    group = make_group(db, "foerderverein", "Förderverein", account)
+    assign_group(db, settings, group, books)
+    switch_modules(db, group, [*group.enabled_modules, "buchhaltung"])
+    # The one in the books of the club, from before the group was assigned, is archived
+    centers = select(AccountingCostCenter).where(
+        AccountingCostCenter.group_id == group.id, AccountingCostCenter.books_id == group.books_id
+    )
+    return Two(club, fill_books(db, settings, group, db.scalars(centers).one()))
 
 
 def make_lockable_books(

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the stock import: CSV and Excel reading, mapping, report, creating, rights, API."""
 
+import base64
 import datetime
 import io
 import json
+import zlib
 
 import pytest
 from fastapi import FastAPI
@@ -14,12 +16,15 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
-from tests.helpers import log_in
+from tests.helpers import large_csv, log_in
 from tests.test_links import own_app
+from tutti import table_import
 from tutti.config import Settings
 from tutti.models import Group, Piece, Role, ScoreSet, ScoreSetStatus, User
+from tutti.modules.noten.stock_import import routes
 from tutti.modules.noten.stock_import.service import (
     MAX_ROWS,
+    ImportConflictError,
     ImportFileError,
     Table,
     analyze,
@@ -156,6 +161,10 @@ def test_table_from_tampered_json_is_checked() -> None:
         Table.from_json({"headers": "x"})
     with pytest.raises(ImportFileError):
         Table.from_json({"headers": ["a"], "rows": [["x"]] * (MAX_ROWS + 1)})
+    # Far over the limits it ends before the slow checks of a table
+    for headers, rows in (([""] * 500_000, []), (["a"], [[""] * 500_000])):
+        with pytest.raises(ImportFileError, match="nicht mehr lesbar"):
+            Table.from_json({"headers": headers, "rows": rows}, whole=True)
 
 
 # --- the report ------------------------------------------------------------------------------
@@ -265,7 +274,7 @@ def table_field(page: str) -> str:
     """Extracts the hidden table field of the first form on a review page.
 
     :param page: HTML of the review page.
-    :return: The JSON text of the table.
+    :return: The packed table.
     """
     import html
     import re
@@ -329,6 +338,27 @@ def test_rows_with_errors_are_left_out_on_confirm(
     assert list(titles) == ["Marsch", "Walzer"]
 
 
+def test_an_archive_number_somebody_else_took_is_named(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The review comes back with the message, nothing is created (#1416)."""
+
+    def taken(*_args: object) -> int:
+        """Answers as when the number is given away during the import."""
+        raise ImportConflictError
+
+    monkeypatch.setattr(routes, "apply_import", taken)
+    log_in(client, editor, settings)
+
+    page = client.post(f"{BASE}/confirm", data=form_of(upload(client, CSV).text))
+
+    assert "Eine Archivnummer wurde inzwischen vergeben." in page.text
+
+
 def test_changing_the_mapping_checks_again(
     client: TestClient, settings: Settings, editor: User
 ) -> None:
@@ -340,6 +370,43 @@ def test_changing_the_mapping_checks_again(
     page = client.post(f"{BASE}/check", data=check).text
 
     assert "1 neu" in page
+
+
+def test_a_large_table_reaches_the_next_step(
+    client: TestClient, settings: Settings, editor: User
+) -> None:
+    """Its text is longer than a form field may be, packed it fits (#1384)."""
+    log_in(client, editor, settings)
+    fields = form_of(upload(client, large_csv(["Titel"], ["Marsch {n}"]).encode("cp1252")).text)
+
+    page = client.post(f"{BASE}/check", data=fields)
+
+    assert page.status_code == 200 and "250 neu" in page.text
+
+
+def test_a_table_too_large_even_packed_is_refused_at_the_upload(
+    client: TestClient, settings: Settings, editor: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The form of the next step could not carry it, so the message comes at once."""
+    monkeypatch.setattr(table_import, "MAX_PACKED", 20)
+    log_in(client, editor, settings)
+
+    page = upload(client, CSV)
+
+    assert page.status_code == 400 and "Teile sie in mehrere Dateien auf" in page.text
+
+
+def test_a_packed_table_comes_back_and_a_broken_one_is_refused() -> None:
+    """The field is text of the browser: cut off, nested without end or endless it is an error."""
+    data = {"headers": ["Titel"], "rows": [["Müller – Marsch"]]}
+    packed = table_import.pack_field(data)
+    assert table_import.unpack_field(packed) == data
+    endless = zlib.compress(b" " * (table_import.MAX_UNPACKED + 1))
+    nested = zlib.compress(b"[" * 200_000)
+    broken = [base64.urlsafe_b64encode(each).decode() for each in (endless, nested, b"abc")]
+    for text in ("", "abc", "ä", json.dumps(data), packed[:-5], *broken):
+        with pytest.raises(ImportFileError, match="nicht mehr lesbar"):
+            table_import.unpack_field(text)
 
 
 def test_a_column_that_is_no_number_counts_as_not_chosen(

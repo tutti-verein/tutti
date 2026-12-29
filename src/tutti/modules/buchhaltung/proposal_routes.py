@@ -22,7 +22,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, ngettext
 from tutti.models import AccountingProposal, ProposalStatus
 from tutti.modules.buchhaltung import journal, proposal_list, proposals, sources
-from tutti.modules.buchhaltung.access import AccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.entry_routes import books_path, load_entry, render
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError
@@ -51,7 +51,7 @@ def load_proposal(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return proposal_list.find_proposal(db, account_scope(ctx), accounting_proposal_id)
+        return proposal_list.find_proposal(db, books_scope(ctx), accounting_proposal_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -117,18 +117,18 @@ def proposals_page(
     :param page: Page from 1.
     :return: The page; open ones come with the payment that fits best.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     status = status if status in proposal_list.TABS else "open"
-    result = proposal_list.list_proposals(db, account_id, proposal_list.TABS[status], page)
-    counts = proposal_list.count_by_status(db, account_id)
-    year = journal.current_year(list_years(db, account_id))
+    result = proposal_list.list_proposals(db, books_id, proposal_list.TABS[status], page)
+    counts = proposal_list.count_by_status(db, books_id)
+    year = journal.current_year(list_years(db, books_id))
     return render(
         request,
         ctx,
         "proposals.html",
         result=result,
         views=proposal_list.describe(db, ctx, result.rows),
-        paid=proposal_list.payments(db, account_id, result.rows),
+        paid=proposal_list.payments(db, books_id, result.rows),
         status=status,
         counts={
             key: sum(counts.get(each, 0) for each in states)
@@ -199,7 +199,7 @@ def proposal_page(
         row=row,
         view=view,
         is_open=is_open,
-        paid=proposal_list.payments(db, row.account_id, [row]).get(row.id, []),
+        paid=proposal_list.payments(db, row.books_id, [row]).get(row.id, []),
         offered=proposal_list.candidates(db, row) if is_open else [],
         attachable=row.status == ProposalStatus.CHANGED
         and entry is not None
@@ -239,7 +239,7 @@ def reject_proposal(
         db,
         _target(ctx, row, back),
         lambda: proposals.reject(
-            db, row.account_id, row.id, reason, ctx.user, read_number(version, "version")
+            db, row.books_id, row.id, reason, ctx.user, read_number(version, "version")
         ),
         _("Vorschlag abgelehnt."),
         keep_text=True,
@@ -263,7 +263,7 @@ def reopen_proposal(
         request,
         db,
         _target(ctx, row),
-        lambda: proposals.reopen(db, row.account_id, row.id, ctx.user),
+        lambda: proposals.reopen(db, row.books_id, row.id, ctx.user),
         _("Der Vorschlag ist wieder offen."),
     )
 

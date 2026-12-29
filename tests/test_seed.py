@@ -25,10 +25,11 @@ from tests.transfer_helpers import changed, differences, export_and_forget, plai
 from tutti.access import load_group_context
 from tutti.clock import today
 from tutti.config import Settings
-from tutti.demo.users import ensure_demo_users
+from tutti.demo.users import FRIENDS_SLUG, ensure_demo_users
 from tutti.filestore import file_store
 from tutti.groups.account_deletion import delete_account
 from tutti.groups.account_import import import_archive
+from tutti.groups.accounts import default_account
 from tutti.groups.roles import COMMITTEE_KEY, standard_role, sync_standard_roles
 from tutti.loans.people import person_loans, recipients
 from tutti.loans.receipt import build_receipt
@@ -40,7 +41,6 @@ from tutti.models import (
     AccountingEntry,
     AccountingFiscalYear,
     AccountingProposal,
-    AccountingSettings,
     AccountState,
     AttachmentKind,
     EntryDirection,
@@ -210,9 +210,10 @@ def all_groups(db: Session) -> list[Group]:
     """Loads all demo groups, German and English, for tests that name items with ``text``.
 
     :param db: Database session.
-    :return: Beispielstadt, Musterhausen and Exampleton.
+    :return: Beispielstadt, Musterhausen and Exampleton; the friends' association has nothing but
+        its books (#1390).
     """
-    return list(db.scalars(select(Group).order_by(Group.id)))
+    return list(db.scalars(select(Group).where(Group.slug != FRIENDS_SLUG).order_by(Group.id)))
 
 
 def count_in(db: Session, model: type, group_ids: list[int] | None) -> int:
@@ -234,7 +235,8 @@ def test_seed_creates_the_groups_with_a_setlist(db_session: Session, seeded: int
     created_groups = seeded
 
     assert created_groups == 3
-    assert count(db_session, Group) == 3
+    # And the group that keeps the books of the friends' association (#1390)
+    assert count(db_session, Group) == 4
     german_ids = [group.id for group in german_groups(db_session)]
     # The concert bands also have the big score set (#904), one more piece per language
     assert count(db_session, Piece) == 12
@@ -947,6 +949,28 @@ def test_demo_user_gets_the_instrument_once_per_group(
     ensure_demo_users(db_session)
     db_session.expire_all()
     assert instruments_of_max() == ["Posaune"] * 3
+
+
+def test_the_friends_association_of_the_demo_keeps_books_of_its_own(
+    db_session: Session, seeded: int
+) -> None:
+    """Entries, a draft and the opening balance in separate books, seen by its board (#1390)."""
+    from tutti.modules.buchhaltung.audit import check_books
+
+    group = group_named(db_session, FRIENDS_SLUG)
+    entries = db_session.scalars(
+        select(AccountingEntry).where(AccountingEntry.books_id == group.books_id)
+    ).all()
+    assert group.books_id != group.account_id == group_named(db_session, "beispielstadt").books_id
+    assert group.enabled_modules == ["buchhaltung"]
+    assert sorted(entry.status.value for entry in entries) == ["booked"] * 5 + ["draft"]
+    assert check_books(db_session, group.books_id) is None
+    ensure_demo_users(db_session)
+    names = select(User.display_name).join(Membership).where(Membership.group_id == group.id)
+    assert set(db_session.scalars(names)) == {
+        *("Lena Beispiel", "Paul Klang", "Rita Zug"),
+        "Vera Vorstand",
+    }
 
 
 def test_demo_newcomer_starts_the_onboarding_without_an_instrument(
@@ -1759,7 +1783,9 @@ def test_the_reports_of_the_seeded_years_add_up(db_session: Session, seeded: int
 
     sign = {EntryDirection.IN: 1, EntryDirection.OUT: -1, EntryDirection.TRANSFER: 0}
     years = db_session.scalars(
-        select(AccountingFiscalYear).order_by(AccountingFiscalYear.starts_on)
+        select(AccountingFiscalYear)
+        .where(AccountingFiscalYear.books_id == default_account(db_session).id)
+        .order_by(AccountingFiscalYear.starts_on)
     ).all()
     open_years = sorted({(today() - timedelta(days=FIRST_DAY)).year, today().year})
     assert [year.starts_on.year for year in years] == [open_years[0] - 1, *open_years]
@@ -2139,7 +2165,7 @@ def test_seed_gives_a_member_a_calendar_subscription(
 
 def test_seed_switches_ausschuss_on_for_the_demo_groups(db_session: Session) -> None:
     """All three demo groups show the module Ausschuss (#592)."""
-    groups = db_session.scalars(select(Group)).all()
+    groups = all_groups(db_session)
 
     assert len(groups) == 3
     assert all("ausschuss" in demo.enabled_modules for demo in groups)
@@ -2150,7 +2176,7 @@ def test_seed_switches_inventar_on_for_the_demo_groups(db_session: Session) -> N
 
     Moved here from ``tests/test_inventar_module.py``, where it seeded the whole demo again (#781).
     """
-    groups = db_session.scalars(select(Group)).all()
+    groups = all_groups(db_session)
 
     assert len(groups) == 3
     assert all("inventar" in demo.enabled_modules for demo in groups)
@@ -2826,7 +2852,7 @@ def test_seed_gives_every_group_templates_and_a_copied_setlist(
 ) -> None:
     """Each demo group has a setlist and a folder template; the copy names its origin (#854)."""
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         templates = {
             template.kind: template
             for template in db_session.scalars(
@@ -2862,7 +2888,6 @@ def test_seed_gives_every_group_templates_and_a_copied_setlist(
 def test_seed_writes_one_card_index_with_every_state(db_session: Session, seeded: int) -> None:
     """The demo club has about forty people showing every state of the card index (#709)."""
     from tutti.clock import today
-    from tutti.groups.accounts import default_account
     from tutti.models import (
         GroupRole,
         RegisterContact,
@@ -3000,7 +3025,6 @@ def test_seed_links_demo_people_and_keeps_one_access_link_open(
 ) -> None:
     """Linked demo people hold register memberships; one other person has an open link (#713)."""
     from tutti.clock import now
-    from tutti.groups.accounts import default_account
     from tutti.models import Membership, MembershipSource, RegisterAccessLink, RegisterPerson
 
     account = default_account(db_session)
@@ -3042,7 +3066,6 @@ def test_seed_functions_give_register_roles(db_session: Session, seeded: int) ->
 
 def test_seed_has_consents_and_one_open_change_notice(db_session: Session, seeded: int) -> None:
     """Linked demo people gave consents themselves, others on paper; one notice is open (#715)."""
-    from tutti.groups.accounts import default_account
     from tutti.models import (
         ChangeGroup,
         ConsentKind,
@@ -3076,7 +3099,6 @@ def test_seed_has_custom_fields_with_values_and_photos(
 ) -> None:
     """The demo club has fields of every kind (one for editors), values and six photos (#716)."""
     from tutti.filestore import file_store
-    from tutti.groups.accounts import default_account
     from tutti.models import (
         ChangeGroup,
         ConsentKind,
@@ -3129,7 +3151,6 @@ def test_seed_has_a_family_external_guardians_and_a_minor_without_one(
     db_session: Session, seeded: int
 ) -> None:
     """The demo club shows a guardian with a login, external guardians and a lone minor (#716)."""
-    from tutti.groups.accounts import default_account
     from tutti.models import RegisterPerson, RegisterRelation
     from tutti.modules.mitglieder.access import maintainable_people
     from tutti.modules.mitglieder.register import is_external, is_minor, member_count
@@ -3164,8 +3185,13 @@ def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
 ) -> None:
     """The demo club shows every state of the honours: awarded, planned, due this and next year."""
     from tutti.clock import today
-    from tutti.groups.accounts import default_account
-    from tutti.models import HonourState, RegisterHonour, RegisterPersonHonour
+    from tutti.models import (
+        HonourBasis,
+        HonourState,
+        RegisterHonour,
+        RegisterPerson,
+        RegisterPersonHonour,
+    )
     from tutti.modules.mitglieder.honours import due_entries
 
     account = default_account(db_session)
@@ -3178,10 +3204,16 @@ def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
         select(RegisterPersonHonour).where(RegisterPersonHonour.account_id == account.id)
     ).all()
 
-    assert len(catalogue) == 7
+    assert len(catalogue) == 9
     assert {e.state for e in entries} == {HonourState.AWARDED, HonourState.PLANNED}
     assert {e.year for e in entries if e.state == HonourState.PLANNED} == {year}
-    assert due_entries(db_session, account.id, year)
+    listed = {entry.honour.basis for entry in due_entries(db_session, account.id, year)}
+    assert {HonourBasis.SUPPORTING_YEARS, HonourBasis.TOTAL_YEARS} <= listed
+    # One honorary member wants no further honours (#1410)
+    unwilling = select(RegisterPerson).where(
+        RegisterPerson.account_id == account.id, RegisterPerson.no_honours
+    )
+    assert db_session.scalars(unwilling).one().last_name == "Engel"
     assert due_entries(db_session, account.id, year + 1)
 
 
@@ -3192,12 +3224,13 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     from pydantic import SecretStr
 
     from tutti import data_crypto
-    from tutti.groups.accounts import default_account
     from tutti.models import (
         RegisterBankAccount,
+        RegisterCreditor,
         RegisterFeeCharge,
         RegisterFeeKind,
         RegisterFeeRun,
+        RegisterMandate,
         RegisterPerson,
         RegisterPersonFee,
         RegisterSettings,
@@ -3205,6 +3238,7 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     from tutti.modules.mitglieder import fee_preview
     from tutti.modules.mitglieder.own import own_bank
     from tutti.seed import GROUPS
+    from tutti.seed.foerderverein import FEE_KIND, seed_friends_fees
     from tutti.seed.mitglieder import (
         demo_register,
         seed_register_fee_runs,
@@ -3212,6 +3246,10 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     )
 
     account = default_account(db_session)
+    club, friends = (
+        db_session.scalars(select(Group).where(Group.slug == slug)).one()
+        for slug in ("beispielstadt", "foerderverein")
+    )
 
     kinds = db_session.scalars(
         select(RegisterFeeKind).where(RegisterFeeKind.account_id == account.id)
@@ -3219,12 +3257,21 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     banks = db_session.scalars(
         select(RegisterBankAccount).where(RegisterBankAccount.account_id == account.id)
     ).all()
-    assert len(kinds) == 4 and any(k.family for k in kinds)
+    assert len(kinds) == 5 and any(k.family for k in kinds)
+    # One of them belongs to the association with books of its own (#1391)
+    (own,) = (k for k in kinds if k.accounting_books_id)
+    assert (own.name, own.accounting_books_id) == (FEE_KIND, friends.books_id)
+    assert db_session.scalars(select(RegisterCreditor)).one().creditor_id
+    assert len(db_session.scalars(select(RegisterMandate)).all()) == 2
     assert db_session.scalars(select(RegisterPersonFee)).all()
     assert db_session.scalars(select(RegisterSettings)).one().creditor_id
     assert len(banks) >= 3 and not any(b.iban_token for b in banks)
     # Without a key nobody is debited, a run still says who owes what (#720)
-    closed, draft = db_session.scalars(select(RegisterFeeRun).order_by(RegisterFeeRun.status))
+    closed, draft = db_session.scalars(
+        select(RegisterFeeRun)
+        .where(RegisterFeeRun.accounting_books_id.is_(None))
+        .order_by(RegisterFeeRun.status)
+    )
     assert (str(closed.status), closed.debit_count) == ("closed", 0)
     assert closed.charge_count == len(db_session.scalars(select(RegisterFeeCharge)).all()) > 5
     assert fee_preview.build(db_session, settings, draft).positions
@@ -3232,8 +3279,10 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     for model in (
         RegisterFeeCharge,
         RegisterFeeRun,
+        RegisterMandate,
         RegisterBankAccount,
         RegisterPersonFee,
+        RegisterCreditor,
         RegisterSettings,
         RegisterFeeKind,
     ):
@@ -3267,13 +3316,20 @@ def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
     seed_register_fee_runs(db_session, settings, demo)
     assert len(db_session.scalars(select(RegisterFeeRun)).all()) == 2
 
+    # The run of the association collects for itself, from those who signed for it (#1391)
+    seed_friends_fees(db_session, settings, club, friends)
+    run = db_session.scalars(
+        select(RegisterFeeRun).where(RegisterFeeRun.accounting_books_id == friends.books_id)
+    ).one()
+    preview = fee_preview.build(db_session, settings, run)
+    assert (len(preview.positions), preview.debits.count, preview.blockers) == (3, 2, ())
+
 
 def test_seed_register_start_page_has_a_birthday_and_a_mandate(
     db_session: Session, seeded: int
 ) -> None:
     """The start page of the demo club lists a birthday and an expiring mandate (#725)."""
     from tutti.clock import today
-    from tutti.groups.accounts import default_account
     from tutti.modules.mitglieder.start import mandates_expiring, occasions
     from tutti.modules.mitglieder.stats import counts
 
@@ -3293,7 +3349,7 @@ def test_the_demo_books_travel_with_the_account(
     The demo has locked years, reversals, bank statements, claims, donations, a finished audit,
     cash registers and purchases of other modules.
     """
-    account_id = db_session.scalars(select(AccountingSettings.account_id)).one()
+    account_id = default_account(db_session).id
     before = books_data(db_session, settings, account_id)
     people = register_data(db_session, account_id)
 

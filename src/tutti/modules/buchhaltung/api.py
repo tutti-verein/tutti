@@ -12,7 +12,9 @@ from pydantic import Field
 
 from tutti.access import ApiGroupAccess
 from tutti.api.models import ResponseModel
-from tutti.modules.buchhaltung.access import MODULE_KEY
+from tutti.db import DbSession
+from tutti.modules.buchhaltung.access import MODULE_KEY, books_scope
+from tutti.modules.buchhaltung.books import entity_note, legal_name
 
 router = APIRouter(prefix="/api/v1/g/{slug}/accounting", tags=["accounting"])
 
@@ -22,16 +24,30 @@ class AccountingInfoOut(ResponseModel):
 
     module: str = Field(description="Key of the module, always `buchhaltung`")
     scope: str = Field(
-        description="Whose books these are: always `account`, the club keeps one set of books and "
-        "one of its groups leads them"
+        description="Always `account`: the books belong to a legal entity of the account and one "
+        "of its groups leads them"
+    )
+    legal_entity: str = Field(
+        description="Whose books these are, e.g. the club or its friends' association"
+    )
+    several_entities: bool = Field(
+        description="The account keeps books for more than one legal entity; show `legal_entity` "
+        "above the bookkeeping then"
     )
 
 
 @router.get("", response_model=AccountingInfoOut)
-def accounting_info(ctx: ApiGroupAccess) -> AccountingInfoOut:
-    """Tells that the group leads the bookkeeping of the club.
+def accounting_info(ctx: ApiGroupAccess, db: DbSession) -> AccountingInfoOut:
+    """Tells that the group leads the books of a legal entity, and of which one (#1390).
 
     :param ctx: Group context from the token; the registry has checked switch and permission.
-    :return: The module key and the scope of the books.
+    :param db: Database session of the request.
+    :return: The module key, the scope of the books and their legal entity.
     """
-    return AccountingInfoOut(module=MODULE_KEY, scope="account")
+    note = entity_note(db, ctx.group)
+    return AccountingInfoOut(
+        module=MODULE_KEY,
+        scope="account",
+        legal_entity=note or legal_name(db, books_scope(ctx)),
+        several_entities=note is not None,
+    )

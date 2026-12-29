@@ -63,13 +63,11 @@ class GroupRow:
     budget_lines: int
 
 
-def list_groups(
-    db: Session, account_id: uuid.UUID, only: uuid.UUID | None = None
-) -> list[GroupRow]:
+def list_groups(db: Session, books_id: uuid.UUID, only: uuid.UUID | None = None) -> list[GroupRow]:
     """Lists the groups of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param only: Id of the one wanted.
     :return: Groups for income, then those for expenses, each in their order.
     """
@@ -82,7 +80,7 @@ def list_groups(
         .scalar_subquery()
         for user in (AccountingLedgerAccount, AccountingBudgetLine)
     ]
-    query = select(model, *counts).where(model.account_id == account_id)
+    query = select(model, *counts).where(model.books_id == books_id)
     if only is not None:
         query = query.where(model.id == only)
     first = case((model.direction == EntryDirection.IN, 0), else_=1)
@@ -92,28 +90,28 @@ def list_groups(
     ]
 
 
-def find_group(db: Session, account_id: uuid.UUID, group_id: uuid.UUID) -> GroupRow:
+def find_group(db: Session, books_id: uuid.UUID, group_id: uuid.UUID) -> GroupRow:
     """Loads a group of the club with its use.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param group_id: Its id.
     :return: The group.
     :raises UnknownObjectError: When the club has none with this id.
     """
-    rows = list_groups(db, account_id, group_id)
+    rows = list_groups(db, books_id, group_id)
     if not rows:
         raise UnknownObjectError
     return rows[0]
 
 
 def check_group(
-    db: Session, account_id: uuid.UUID, group_id: uuid.UUID | None, kind: LedgerKind
+    db: Session, books_id: uuid.UUID, group_id: uuid.UUID | None, kind: LedgerKind
 ) -> None:
     """Checks the group chosen for a ledger account.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param group_id: The group, ``None`` for none.
     :param kind: Kind of the ledger account.
     :raises AccountingError: When the club has no such group or it is for the other side.
@@ -121,7 +119,7 @@ def check_group(
     if group_id is None:
         return
     group = db.get(AccountingLedgerGroup, group_id)
-    if group is None or group.account_id != account_id:
+    if group is None or group.books_id != books_id:
         raise AccountingError(_("Diese Kontengruppe gibt es nicht."), field="ledger_group_id")
     if group.direction != side_of(kind):
         raise AccountingError(
@@ -131,7 +129,7 @@ def check_group(
 
 def _free_name(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     direction: EntryDirection,
     name: str,
     group_id: uuid.UUID | None = None,
@@ -139,7 +137,7 @@ def _free_name(
     """Checks the name of a group.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param direction: Side of the group.
     :param name: Name as entered.
     :param group_id: The group that keeps its name, ``None`` for a new one.
@@ -149,7 +147,7 @@ def _free_name(
     name = clean_name(name, NAME_LENGTH)
     model = AccountingLedgerGroup
     query = select(model.id).where(
-        model.account_id == account_id,
+        model.books_id == books_id,
         model.direction == direction,
         func.lower(model.name) == name.lower(),
     )
@@ -166,24 +164,24 @@ def _free_name(
 
 
 def create_group(
-    db: Session, account_id: uuid.UUID, *, name: str, direction: EntryDirection
+    db: Session, books_id: uuid.UUID, *, name: str, direction: EntryDirection
 ) -> AccountingLedgerGroup:
     """Adds a group as the last one of its side.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param name: Name, unique on its side.
     :param direction: For income or for expenses.
     :return: The new group, flushed.
     :raises AccountingError: For a bad or taken name or a transfer as the side.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     if direction not in SIDES:
         raise AccountingError(
             _("Eine Kontengruppe ist für Einnahmen oder für Ausgaben."), field="direction"
         )
-    name = _free_name(db, account_id, direction, name)
-    rows = list_groups(db, account_id)
+    name = _free_name(db, books_id, direction, name)
+    rows = list_groups(db, books_id)
     if len(rows) >= MAX_GROUPS:
         raise AccountingError(
             _("Mehr als %(num)s Kontengruppen sind nicht möglich.") % {"num": MAX_GROUPS},
@@ -192,7 +190,7 @@ def create_group(
         )
     last = max((row.group.position for row in rows if row.group.direction == direction), default=0)
     group = AccountingLedgerGroup(
-        account_id=account_id, name=name, direction=direction, position=last + 1
+        books_id=books_id, name=name, direction=direction, position=last + 1
     )
     db.add(group)
     db.flush()
@@ -200,12 +198,12 @@ def create_group(
 
 
 def update_group(
-    db: Session, account_id: uuid.UUID, group_id: uuid.UUID, changes: Mapping[str, Any]
+    db: Session, books_id: uuid.UUID, group_id: uuid.UUID, changes: Mapping[str, Any]
 ) -> AccountingLedgerGroup:
     """Renames a group or moves it to another place.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param group_id: Its id.
     :param changes: ``name`` and ``position`` (from 1, beyond the last means the last); what is
         left out stays. The side of a group is fixed.
@@ -213,14 +211,14 @@ def update_group(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: For a bad or taken name.
     """
-    lock_books(db, account_id)
-    group = find_group(db, account_id, group_id).group
+    lock_books(db, books_id)
+    group = find_group(db, books_id, group_id).group
     if "name" in changes:
-        group.name = _free_name(db, account_id, group.direction, changes["name"], group.id)
+        group.name = _free_name(db, books_id, group.direction, changes["name"], group.id)
     if "position" in changes:
         others = [
             row.group
-            for row in list_groups(db, account_id)
+            for row in list_groups(db, books_id)
             if row.group.direction == group.direction and row.group.id != group.id
         ]
         others.insert(max(0, changes["position"] - 1), group)
@@ -230,17 +228,17 @@ def update_group(
     return group
 
 
-def delete_group(db: Session, account_id: uuid.UUID, group_id: uuid.UUID) -> None:
+def delete_group(db: Session, books_id: uuid.UUID, group_id: uuid.UUID) -> None:
     """Deletes a group; its ledger accounts stay without one.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param group_id: Its id.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When a budget is planned for it.
     """
-    lock_books(db, account_id)
-    row = find_group(db, account_id, group_id)
+    lock_books(db, books_id)
+    row = find_group(db, books_id, group_id)
     if row.budget_lines:
         raise AccountingError(
             _("Für diese Kontengruppe gibt es Planwerte im Budget. Lösche sie dort zuerst."),
@@ -258,18 +256,18 @@ def delete_group(db: Session, account_id: uuid.UUID, group_id: uuid.UUID) -> Non
 
 
 def groups_for_chart(
-    db: Session, account_id: uuid.UUID, wanted: tuple[ChartGroup, ...]
+    db: Session, books_id: uuid.UUID, wanted: tuple[ChartGroup, ...]
 ) -> tuple[dict[tuple[EntryDirection, str], uuid.UUID], bool]:
     """Finds the groups of a shipped chart in the books, and creates them in books without any.
 
     A club that has groups already has made its own order: nothing is added to it.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param wanted: Groups of the chart in their order.
     :return: Id by side and name, and whether the groups were created now.
     """
-    present = [row.group for row in list_groups(db, account_id)]
+    present = [row.group for row in list_groups(db, books_id)]
     created = not present
     if created:
         places = dict.fromkeys(SIDES, 0)
@@ -277,7 +275,7 @@ def groups_for_chart(
             places[group.direction] += 1
             present.append(
                 AccountingLedgerGroup(
-                    account_id=account_id,
+                    books_id=books_id,
                     name=group.name,
                     direction=group.direction,
                     position=places[group.direction],

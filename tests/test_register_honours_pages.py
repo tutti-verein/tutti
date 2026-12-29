@@ -125,6 +125,8 @@ def test_the_page_lists_who_falls_due_and_a_break_pushes_it_back(
     assert pick(berta, silver) not in page_2019
     assert pick(berta, silver) in page_2020
     assert "Anna Ohnepause" in page_2019 and "01.01.2000" in page_2019
+    # The issuer has a colour of its own (#1412)
+    assert '<span class="nw-badge nw-issuer-verband ms-1">Verband</span>' in page_2019
 
 
 def test_a_bad_year_goes_back_to_the_default(env: Env, settings: Settings) -> None:
@@ -471,6 +473,8 @@ def test_the_catalogue_page_creates_changes_archives_and_deletes(
     assert (sun.years, sun.basis.value) == (12, "member_years")
     page = env.client.get(CATALOGUE).text
     assert "Ehrennadel Sonne" in page and "Verbandsehrennadel Gold mit Diamant" in page
+    for issuer, label in (("verband", "Verband"), ("verein", "Verein")):
+        assert f'<span class="nw-badge nw-issuer-{issuer} ms-1">{label}</span>' in page
 
     refused = env.client.post(
         CATALOGUE,

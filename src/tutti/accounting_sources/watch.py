@@ -77,21 +77,23 @@ def note_sources(session: Session, flush_context: object, instances: object) -> 
     if not found or books is None:
         return
     # On the connection: the session is in the middle of a flush
-    accounts = dict(
+    books_of = dict(
         session.connection()
         .execute(
-            select(Group.id, Group.account_id).where(
+            select(Group.id, Group.books_id).where(
                 Group.id.in_({touch.group_id for _source, touch in found})
             )
         )
         .tuples()
         .all()
     )
-    kept = set(books[1].keeping(session, set(accounts.values())))
+    # A source that names its books itself does not depend on those of its group
+    wanted = [touch.books_id or books_of.get(touch.group_id) for _source, touch in found]
+    kept = set(books[1].keeping(session, {each for each in wanted if each is not None}))
     session.info.setdefault(CLUBS, set()).update(kept)
     noted = session.info.setdefault(NOTED, {})
-    for source, touch in found:
-        if accounts.get(touch.group_id) in kept:
+    for (source, touch), books_id in zip(found, wanted, strict=True):
+        if books_id in kept:
             noted.setdefault(source.kind, []).append(touch.source)
 
 

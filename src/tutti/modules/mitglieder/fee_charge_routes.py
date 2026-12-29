@@ -24,6 +24,7 @@ from tutti.models import FeeChargeStatus, PaymentMethod
 from tutti.modules.mitglieder import fee_charges as service
 from tutti.modules.mitglieder import fee_runs
 from tutti.modules.mitglieder.access import RegisterFeesAccess, account_scope
+from tutti.modules.mitglieder.fee_entities import shown_names
 from tutti.modules.mitglieder.fee_periods import period_label
 from tutti.modules.mitglieder.fee_routes import METHOD_LABELS, form_day, refuse
 from tutti.modules.mitglieder.fees import RegisterFeeError
@@ -57,6 +58,7 @@ def charges_page(
     tab: Annotated[str, Query(max_length=10)] = "open",
     q: Annotated[str, Query(max_length=100)] = "",
     run: Annotated[uuid.UUID | None, Query()] = None,
+    entity: Annotated[str, Query(max_length=40)] = "",
     page: Annotated[int, Query(ge=1, le=10000)] = 1,
 ) -> HTMLResponse | RedirectResponse:
     """Lists what members owe or paid.
@@ -67,6 +69,8 @@ def charges_page(
     :param tab: ``open``, ``paid``, ``waived`` or ``all``; anything else counts as ``open``.
     :param q: Part of a name or member number.
     :param run: Only what this run charged or collected.
+    :param entity: Books of a legal entity, only what is owed to it; anything unknown counts as
+        all.
     :param page: Page of the list.
     :return: The page.
     """
@@ -77,16 +81,19 @@ def charges_page(
             chosen = fee_runs.find_run(db, account_scope(ctx), run)
         except RegisterFeeError as error:
             return refuse(request, error, charges_path(ctx))
+    names = shown_names(db, account_scope(ctx))
+    books_id = next((each for each in names if str(each) == entity), None)
     rows, total, amount = service.list_charges(
         db,
         account_scope(ctx),
         status=TABS[tab],
         run_id=run,
+        books_id=books_id,
         search=q,
         limit=PER_PAGE,
         offset=(page - 1) * PER_PAGE,
     )
-    filters = {"q": q.strip(), "run": str(run or "")}
+    filters = {"q": q.strip(), "run": str(run or ""), "entity": str(books_id or "")}
     kept = {name: value for name, value in filters.items() if value}
     return templates.TemplateResponse(
         request,
@@ -102,6 +109,8 @@ def charges_page(
             "tab": tab,
             "q": q,
             "run": chosen,
+            "entity_names": names,
+            "entity": books_id,
             "page": page,
             "pages": max(1, -(-total // PER_PAGE)),
             "query": urlencode({"tab": tab} | kept),

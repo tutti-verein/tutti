@@ -216,6 +216,28 @@ def test_a_member_comes_with_everything(script: ModuleType, tables: Tables) -> N
     assert result.photos == {1: JPEG} and result.checks == []
 
 
+def test_the_stored_use_of_a_mandate_goes_before_the_given_day(
+    script: ModuleType, tables: Tables
+) -> None:
+    """The field of a person counts, the option only for who has none (#1401)."""
+    anna = tables["COMPersonen"][0]
+    given = date(2026, 3, 1)
+
+    def used(stored: str | None, last_collection: date | None) -> Any:
+        anna["Mandat letzte Benutzung"] = stored
+        return of(convert(script, tables, last_collection), "Bankdaten", 1)[0][-1]
+
+    assert used("2025-04-15 00:00:00", given) == used("2025-04-15", None) == date(2025, 4, 15)
+    assert used(None, given) == used("1899-12-30 00:00:00", given) == given
+    # A day before the signature belongs to an earlier mandate
+    assert used("2012-04-15", given) is None
+    # A typing mistake would keep the mandate alive for years
+    assert used("2062-04-15", given) == given and used("2062-04-15", None) is None
+    assert "in der Zukunft" in hints(convert(script, tables))
+    anna["Zahlungsart (Nr)"] = 1
+    assert used("2025-04-15", given) is None
+
+
 def test_former_and_deceased_come_without_contacts(script: ModuleType, tables: Tables) -> None:
     """Their history and honours stay, the leaving begins on the day after the last end."""
     result = convert(script, tables)

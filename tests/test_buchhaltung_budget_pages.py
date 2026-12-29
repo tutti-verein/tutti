@@ -111,7 +111,7 @@ def test_a_year_starts_with_the_one_before(client: TestClient, books: Books) -> 
     log_in_as(client, books, "kassier")
     planned(books, "68200", "300.00")
     planned(books, "40000", "900.00")
-    following = create_fiscal_year(books.db, books.group.account_id, YEAR + 1)
+    following = create_fiscal_year(books.db, books.group.books_id, YEAR + 1)
     books.ledger("40000").archived = True
     books.db.commit()
     page = client.get(f"{SETUP}/budget", params={"year": str(following.id)}).text

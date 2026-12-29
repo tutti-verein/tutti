@@ -270,6 +270,15 @@ msgstr "Short note"
 msgid "GEMA-frei"
 msgstr "Exempt from GEMA fee"
 
+msgid "Keine weiteren Ehrungen"
+msgstr "No further honours"
+
+msgid "Die Person wird für keine Ehrung mehr vorgeschlagen. Verliehene und vorgesehene bleiben."
+msgstr "The person is no longer suggested for any honour. Awarded and planned ones stay."
+
+msgid "Möchte keine weiteren Ehrungen."
+msgstr "Wants no further honours."
+
 msgid "Kontaktdaten"
 msgstr "Contact data"
 

@@ -39,8 +39,8 @@ from tutti.modules.buchhaltung.access import (
     ClaimDecisionAccess,
     ClaimsAccess,
     SecondApprovalAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.entry_routes import books_path, render
@@ -87,7 +87,7 @@ def load_claim(db: Session, ctx: GroupContext, claim_id: uuid.UUID) -> expenses.
     :raises HTTPException: 404 for one of another club, or in a state they do not see.
     """
     try:
-        return expenses.find_claim(db, account_scope(ctx), claim_id, visible_states(ctx))
+        return expenses.find_claim(db, books_scope(ctx), claim_id, visible_states(ctx))
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -114,9 +114,9 @@ def expenses_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id, only = account_scope(ctx), visible_states(ctx)
+    books_id, only = books_scope(ctx), visible_states(ctx)
     tab = tab if tab in expenses.TABS and only is None else "open"
-    counts = expenses.count_by_status(db, account_id)
+    counts = expenses.count_by_status(db, books_id)
     paying = tab == "pay" and ctx.can(WRITE)
     return render(
         request,
@@ -130,12 +130,12 @@ def expenses_page(
             for key, states in expenses.TABS.items()
         },
         result=expenses.list_claims(
-            db, account_id, states=only or expenses.TABS[tab], text=q, page=page
+            db, books_id, states=only or expenses.TABS[tab], text=q, page=page
         ),
         q=q.strip(),
         query=urlencode({"tab": tab, **({"q": q.strip()} if q.strip() else {})}),
-        payments=expense_payments.list_payments(db, account_id) if tab == "pay" else [],
-        payable_from=expense_payments.payable_from(db, account_id) if paying else [],
+        payments=expense_payments.list_payments(db, books_id) if tab == "pay" else [],
+        payable_from=expense_payments.payable_from(db, books_id) if paying else [],
         today=today(),
         last_day=today() + timedelta(days=expense_payments.MAX_DAYS_AHEAD),
     )
@@ -161,7 +161,7 @@ def _form_page(
     :param choose_again: Whether a receipt was sent with a refused form.
     :return: The page, with the status of the refusal.
     """
-    account_id, claim = account_scope(ctx), row.claim if row else None
+    books_id, claim = books_scope(ctx), row.claim if row else None
     return render(
         request,
         ctx,
@@ -173,8 +173,8 @@ def _form_page(
         choose_again=choose_again,
         path=expenses_path(ctx),
         own=False,
-        people=[] if claim else expenses.members(db, account_id),
-        centers=expense_form.center_groups(db, account_id, None, claim),
+        people=[] if claim else expenses.members(db, books_id),
+        centers=expense_form.center_groups(db, books_id, None, claim),
         iban_hint=claim.iban_hint if claim and claim.iban_token else "",
         kept=None,
         can_store=data_crypto.available(request.app.state.settings),
@@ -211,7 +211,7 @@ def add_expense(
     :return: Redirect to the claim, or the form again with what is wrong.
     """
     with refusal_of(db) as refused:
-        member = expenses.find_member(db, account_scope(ctx), read_id(form.user_id, "user_id"))
+        member = expenses.find_member(db, books_scope(ctx), read_id(form.user_id, "user_id"))
         values = expense_form.read_form(form)
         if receipt is None:
             raise AccountingError(_("Bitte wähle den Beleg aus."), field="receipt")
@@ -219,7 +219,7 @@ def add_expense(
         claim = expenses.submit(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             member,
             values,
             receipt,
@@ -248,11 +248,11 @@ def expense_page(
     :param accounting_expense_claim_id: The claim.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     row = load_claim(db, ctx, accounting_expense_claim_id)
     claim, writes = row.claim, ctx.can(WRITE)
     waits_for_second = claim.status == ExpenseStatus.SECOND_APPROVAL
-    usual = proposal_accounts(db, account_id).get(ProposalTopic.EXPENSE)
+    usual = proposal_accounts(db, books_id).get(ProposalTopic.EXPENSE)
     return render(
         request,
         ctx,
@@ -263,7 +263,7 @@ def expense_page(
         iban=expense_form.shown_iban(request.app.state.settings, claim) if writes else "",
         old=expenses.is_old(claim),
         old_after=expenses.OLD_AFTER_MONTHS,
-        limit=expenses.second_approval_from(db, account_id),
+        limit=expenses.second_approval_from(db, books_id),
         open=claim.status in expenses.OPEN,
         to_pay=claim.status in expenses.TO_PAY,
         may_second=waits_for_second
@@ -279,7 +279,7 @@ def expense_page(
             if (
                 found := [
                     each
-                    for each in ledger_accounts(db, account_id)
+                    for each in ledger_accounts(db, books_id)
                     if each.kind == kind and not each.archived
                 ]
             )
@@ -287,10 +287,8 @@ def expense_page(
         if writes
         else {},
         chosen_ledger=claim.ledger_account_id or usual,
-        centers=expense_form.center_groups(db, account_id, None, claim) if writes else {},
-        money=[
-            each.money for each in list_money_accounts(db, account_id) if not each.money.archived
-        ]
+        centers=expense_form.center_groups(db, books_id, None, claim) if writes else {},
+        money=[each.money for each in list_money_accounts(db, books_id) if not each.money.archived]
         if writes
         else [],
         today=today(),
@@ -351,7 +349,7 @@ def change_expense(
         expenses.change(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             row.claim.id,
             expense_form.read_form(form),
             member=None,
@@ -417,7 +415,7 @@ def ask_about_expense(
         db,
         expenses_path(ctx, f"/{claim.id}"),
         lambda: expenses.ask(
-            db, account_scope(ctx), claim.id, question, expense_form.read_version(version)
+            db, books_scope(ctx), claim.id, question, expense_form.read_version(version)
         ),
         _("Rückfrage gestellt."),
         keep_text=True,
@@ -452,7 +450,7 @@ def approve_expense(
         expenses_path(ctx, f"/{claim.id}"),
         lambda: expenses.approve(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             claim.id,
             read_id(ledger_account_id, "ledger_account_id"),
             read_id(cost_center_id, "cost_center_id") if cost_center_id else None,
@@ -486,7 +484,7 @@ def approve_expense_second(
         db,
         expenses_path(ctx),
         lambda: expenses.approve_second(
-            db, account_scope(ctx), claim.id, ctx.user, expense_form.read_version(version)
+            db, books_scope(ctx), claim.id, ctx.user, expense_form.read_version(version)
         ),
         _("%(claim)s freigegeben.") % {"claim": claim.label},
     )
@@ -515,7 +513,7 @@ def take_expense_back(
         db,
         expenses_path(ctx, f"/{claim.id}"),
         lambda: expenses.take_back(
-            db, account_scope(ctx), claim.id, expense_form.read_version(version)
+            db, books_scope(ctx), claim.id, expense_form.read_version(version)
         ),
         _("Freigabe zurückgenommen."),
     )
@@ -548,7 +546,7 @@ def reject_expense(
         db,
         target,
         lambda: expenses.reject(
-            db, account_scope(ctx), claim.id, reason, states, expense_form.read_version(version)
+            db, books_scope(ctx), claim.id, reason, states, expense_form.read_version(version)
         ),
         _("%(claim)s abgelehnt.") % {"claim": claim.label},
         keep_text=True,
@@ -622,7 +620,7 @@ def take_expense_out(
         db,
         expenses_path(ctx, f"/{claim.id}"),
         lambda: expense_payments.take_out(
-            db, account_scope(ctx), claim.id, expense_form.read_version(version)
+            db, books_scope(ctx), claim.id, expense_form.read_version(version)
         ),
         _("Aus der Zahlungsdatei genommen."),
     )
@@ -676,7 +674,7 @@ def load_payment(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return expense_payments.find_payment(db, account_scope(ctx), payment_id)
+        return expense_payments.find_payment(db, books_scope(ctx), payment_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -699,7 +697,7 @@ def expense_payment_file(
     payment = load_payment(db, ctx, accounting_expense_payment_id).payment
     with refusal_of(db) as refused:
         name, content = expense_payments.payment_file(
-            db, request.app.state.settings, account_scope(ctx), payment.id
+            db, request.app.state.settings, books_scope(ctx), payment.id
         )
     if refused:
         flash(request, str(refused[0]), "danger")
@@ -767,7 +765,7 @@ def cancel_expense_payment(
         request,
         db,
         expenses_path(ctx, "?tab=pay"),
-        lambda: expense_payments.cancel_payment(db, account_scope(ctx), payment.id),
+        lambda: expense_payments.cancel_payment(db, books_scope(ctx), payment.id),
         _("Zahlungsdatei verworfen."),
     )
 

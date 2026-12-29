@@ -177,7 +177,7 @@ def _check_text(value: str, limit: int, field: str) -> str:
 
 def _money_account(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     money_account_id: uuid.UUID,
     keep: Sequence[uuid.UUID],
     field: str,
@@ -185,7 +185,7 @@ def _money_account(
     """Loads a money account of the club for an entry.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Id as sent.
     :param keep: Money accounts the entry already uses, they may be archived by now.
     :param field: Name of the field.
@@ -193,7 +193,7 @@ def _money_account(
     :raises AccountingError: When it does not exist here or is archived.
     """
     row = db.get(AccountingMoneyAccount, money_account_id)
-    if row is None or row.account_id != account_id:
+    if row is None or row.books_id != books_id:
         raise AccountingError(_("Dieses Geldkonto gibt es nicht."), field=field)
     if row.archived and row.id not in keep:
         raise coded(
@@ -207,7 +207,7 @@ def _money_account(
 
 def _build_line(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     values: LineValues,
     position: int,
     day: date,
@@ -216,7 +216,7 @@ def _build_line(
     """Checks a line and computes its tax.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param values: The line as entered.
     :param position: Position in the entry, from 1.
     :param day: Day that decides about the tax.
@@ -227,7 +227,7 @@ def _build_line(
     """
     place = f"lines.{position - 1}"
     ledger = db.get(AccountingLedgerAccount, values.ledger_account_id)
-    if ledger is None or ledger.account_id != account_id:
+    if ledger is None or ledger.books_id != books_id:
         raise AccountingError(
             _("Dieses Sachkonto gibt es nicht."), field=f"{place}.ledger_account_id"
         )
@@ -247,7 +247,7 @@ def _build_line(
         )
     if values.cost_center_id is not None:
         center = db.get(AccountingCostCenter, values.cost_center_id)
-        if center is None or center.account_id != account_id:
+        if center is None or center.books_id != books_id:
             raise AccountingError(
                 _("Diese Kostenstelle gibt es nicht."), field=f"{place}.cost_center_id"
             )
@@ -260,7 +260,7 @@ def _build_line(
                 "archived",
             )
     amount = clean_amount(values.amount, negative=True, field=f"{place}.amount")
-    status = vat_status_on(db, account_id, day)
+    status = vat_status_on(db, books_id, day)
     key = values.tax_key or effective_key(ledger.default_tax_key, ledger.kind, status)
     if key not in keys_for(ledger.kind, status):
         raise AccountingError(
@@ -271,7 +271,7 @@ def _build_line(
     rate = rate_of(key, day)
     net_amount, tax_amount = split_amount(amount, key, rate)
     return AccountingEntryLine(
-        account_id=account_id,
+        books_id=books_id,
         position=position,
         ledger_account=ledger,
         cost_center_id=values.cost_center_id,
@@ -296,7 +296,7 @@ class Checked:
 
 def check_values(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     values: EntryValues,
     used_money: Sequence[uuid.UUID | None] = (),
     used: Sequence[uuid.UUID] = (),
@@ -304,14 +304,14 @@ def check_values(
     """Checks the values of a draft without writing anything; the day itself is not checked.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param values: The values.
     :param used_money: Money accounts the entry already uses, they may be archived by now.
     :param used: Ledger accounts and cost centers it already uses, likewise.
     :return: Amount, texts and lines; the lines are not in the session.
     :raises AccountingError: When a value is not allowed.
     """
-    _money_account(db, account_id, values.money_account_id, used_money, "money_account_id")
+    _money_account(db, books_id, values.money_account_id, used_money, "money_account_id")
     transfer = values.direction == EntryDirection.TRANSFER
     if transfer != (values.transfer_money_account_id is not None):
         raise AccountingError(
@@ -321,7 +321,7 @@ def check_values(
     if transfer:
         _money_account(
             db,
-            account_id,
+            books_id,
             values.transfer_money_account_id,
             used_money,
             "transfer_money_account_id",
@@ -340,7 +340,7 @@ def check_values(
             _("Eine Buchung hat höchstens %(max)s Zeilen.") % {"max": MAX_LINES}, field="lines"
         )
     lines = [
-        _build_line(db, account_id, line, position, values.tax_day, used)
+        _build_line(db, books_id, line, position, values.tax_day, used)
         for position, line in enumerate(values.lines, start=1)
     ]
     amount = clean_amount(values.amount, field="amount")
@@ -358,7 +358,7 @@ def _fill(db: Session, entry: AccountingEntry, values: EntryValues) -> None:
     :param values: The values.
     :raises AccountingError: When a value is not allowed.
     """
-    account_id = entry.account_id
+    books_id = entry.books_id
     check_days(
         field_error,
         entry,
@@ -366,11 +366,11 @@ def _fill(db: Session, entry: AccountingEntry, values: EntryValues) -> None:
         document_date=values.document_date,
         service_date=values.service_date,
     )
-    check_unlocked(db, account_id, values.booked_on, "booked_on")
+    check_unlocked(db, books_id, values.booked_on, "booked_on")
     used_money = [entry.money_account_id, entry.transfer_money_account_id]
     used = [line.ledger_account_id for line in entry.lines]
     used += [line.cost_center_id for line in entry.lines if line.cost_center_id]
-    checked = check_values(db, account_id, values, used_money, used)
+    checked = check_values(db, books_id, values, used_money, used)
     with db.no_autoflush:
         for name in PLAIN_FIELDS:
             setattr(entry, name, checked.texts.get(name, getattr(values, name)))
@@ -416,9 +416,7 @@ def _set_documents(
             field="document_ids",
         )
     document = AccountingDocument
-    known = select(document.id).where(
-        document.account_id == entry.account_id, document.id.in_(wanted)
-    )
+    known = select(document.id).where(document.books_id == entry.books_id, document.id.in_(wanted))
     if set(db.scalars(known)) != wanted:
         raise AccountingError(_("Diesen Beleg gibt es nicht."), field="document_ids")
     links = {
@@ -432,7 +430,7 @@ def _set_documents(
     for document_id in wanted - links.keys():
         db.add(
             AccountingEntryDocument(
-                entry_id=entry.id, document_id=document_id, account_id=entry.account_id
+                entry_id=entry.id, document_id=document_id, books_id=entry.books_id
             )
         )
     db.flush()
@@ -558,7 +556,7 @@ def record(
     record_event(db, group_id=group.id, kind=ENTRY_KIND, object_id=entry.id, event=event, data=data)
     if entry.status == EntryStatus.BOOKED:
         db.flush()
-        audit.log(db, entry.account_id, event, ENTRY_KIND, entry.id, entry.display_number, data)
+        audit.log(db, entry.books_id, event, ENTRY_KIND, entry.id, entry.display_number, data)
 
 
 # ---- actions -------------------------------------------------------------------------------
@@ -576,10 +574,10 @@ def lock_entry(
     :return: The entry, freshly read.
     :raises EntryConflictError: When it was changed or deleted since, or belongs to another club.
     """
-    lock_books(db, group.account_id)
+    lock_books(db, group.books_id)
     locked = db.scalar(
         select(AccountingEntry)
-        .where(AccountingEntry.id == entry.id, AccountingEntry.account_id == group.account_id)
+        .where(AccountingEntry.id == entry.id, AccountingEntry.books_id == group.books_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
@@ -600,7 +598,7 @@ def check_open(db: Session, entry: AccountingEntry) -> None:
         raise AccountingError(_("Diese Buchung ist festgeschrieben."), 409, api_code="closed")
     if entry.status == EntryStatus.BOOKED:
         try:
-            open_year_on(db, entry.account_id, entry.booked_on)
+            open_year_on(db, entry.books_id, entry.booked_on)
         except AccountingError as error:
             error.field = ""
             raise
@@ -740,7 +738,7 @@ def claims_paid_by(db: Session, entry: AccountingEntry, but: uuid.UUID | None = 
     proposal = AccountingProposal
     found = db.scalar(
         select(func.sum(proposal.amount)).where(
-            proposal.account_id == entry.account_id,
+            proposal.books_id == entry.books_id,
             proposal.entry_id == entry.id,
             proposal.source_kind == EXPENSE_KIND,
             proposal.id != but if but is not None else true(),
@@ -786,10 +784,10 @@ def create_entry(
     :return: The draft, flushed.
     :raises AccountingError: When a value is not allowed.
     """
-    lock_books(db, group.account_id)
+    lock_books(db, group.books_id)
     entry = AccountingEntry(
         id=uuid.uuid4(),
-        account_id=group.account_id,
+        books_id=group.books_id,
         status=EntryStatus.DRAFT,
         version=0,
         created_by_id=user.id if user else None,
@@ -814,7 +812,7 @@ def update_entry(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Entry of the account.
+    :param entry: Entry of the books.
     :param values: All values, also the unchanged ones.
     :param version: Version the caller saw.
     :return: The changed entry, flushed.
@@ -828,7 +826,7 @@ def update_entry(
     check_not_reversed(db, entry)
     booked = entry.status == EntryStatus.BOOKED
     if booked:
-        year = fiscal_year_on(db, entry.account_id, values.booked_on)
+        year = fiscal_year_on(db, entry.books_id, values.booked_on)
         if year is None or year.id != entry.fiscal_year_id:
             raise AccountingError(
                 _(
@@ -869,7 +867,7 @@ def book_entry(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Draft of the account.
+    :param entry: Draft of the books.
     :param user: Who books it.
     :param version: Version the caller saw.
     :param no_document_reason: Why there is no receipt, empty keeps what the draft says.
@@ -904,7 +902,7 @@ def number_entry(db: Session, entry: AccountingEntry, user: User | None) -> None
     :param user: Who books it.
     :raises AccountingError: When its day has no open fiscal year or is locked.
     """
-    year = open_year_on(db, entry.account_id, entry.booked_on)
+    year = open_year_on(db, entry.books_id, entry.booked_on)
     year.last_number += 1
     entry.fiscal_year = year
     entry.number = year.last_number
@@ -920,7 +918,7 @@ def delete_draft(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Entry of the account.
+    :param entry: Entry of the books.
     :param version: Version the caller saw.
     :raises EntryConflictError: When somebody else changed it meanwhile.
     :raises AccountingError: When it is booked or a donation belongs to it.

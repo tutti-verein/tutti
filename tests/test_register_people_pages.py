@@ -463,13 +463,16 @@ def test_edit_master_data_and_contacts(
             "city": "Beispielstadt",
             "memo": "Bringt Kuchen mit",
             "gema_free": "1",
+            "no_honours": "1",
         },
         follow_redirects=False,
     )
     assert sent.status_code == 303 and sent.headers["location"] == path
     db_session.refresh(anna)
     assert anna.last_name == "Muster" and anna.gema_free and anna.birth_date == date(1990, 1, 2)
-    assert anna.memo == "Bringt Kuchen mit"
+    assert anna.memo == "Bringt Kuchen mit" and anna.no_honours
+    sheet = client.get(path).text
+    assert "Möchte keine weiteren Ehrungen." in sheet and 'id="edit-no_honours"' in sheet
 
     # A number of another person and a bad date are refused and the sheet stays as it was
     post(client, f"{path}/edit", {"member_number": "2", "last_name": "Zwei"})
@@ -477,10 +480,11 @@ def test_edit_master_data_and_contacts(
     client.post(f"{path}/edit", data={"member_number": "1", "last_name": "A", "birth_date": "x"})
     db_session.refresh(anna)
     assert anna.last_name == "Muster"
-    # Unchecked GEMA box switches it off
+    # Unchecked boxes switch it off
     client.post(f"{path}/edit", data={"member_number": "1", "last_name": "Muster"})
     db_session.refresh(anna)
-    assert not anna.gema_free and other.member_number == "2"
+    assert not anna.gema_free and not anna.no_honours and other.member_number == "2"
+    assert "Möchte keine weiteren Ehrungen." not in client.get(path).text
 
     client.post(
         f"{path}/contacts",

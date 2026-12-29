@@ -146,6 +146,9 @@ API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/admin/catalog/{piece_id}",
     "/api/v1/accounts/{account_id}/stats",
     "/api/v1/accounts/{account_id}/modules/{key}/group",
+    "/api/v1/accounts/{account_id}/books",
+    "/api/v1/accounts/{account_id}/books/{books_id}",
+    "/api/v1/accounts/{account_id}/books/{books_id}/groups",
     "/api/v1/accounts/{account_id}/exports",
     "/api/v1/accounts/{account_id}/exports/{export_id}/download",
 }

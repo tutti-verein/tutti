@@ -345,7 +345,7 @@ def test_a_payment_names_the_transaction_that_does_not_fit(
     (anna,) = charges_of(env, club, "Anna")
     path = f"{CHARGES}/payments".removeprefix(API)
     payment = SimpleNamespace(id=uuid.uuid4(), booked_on=date(2027, 2, 26), amount=29)
-    monkeypatch.setattr(fee_charges, "incoming_payments", lambda *_: [payment])
+    monkeypatch.setattr(fee_charges, "incoming_payments", lambda *_, **_more: [payment])
     body = {"fee_charge_ids": [anna], "bank_transaction_id": str(payment.id)}
 
     assert named(ask(env, "POST", path, body)) == ["bank_transaction_id"]

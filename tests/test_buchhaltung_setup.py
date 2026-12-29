@@ -110,15 +110,15 @@ def test_the_small_business_hides_only_the_rates() -> None:
 
 def test_the_vat_status_changes_on_its_day(books: Books) -> None:
     """Without an entry a club is a small business, a second one on the same day replaces it."""
-    account_id = books.group.account_id
-    assert vat_status_on(books.db, account_id, date(2026, 1, 1)) == VatStatus.SMALL_BUSINESS
+    books_id = books.group.books_id
+    assert vat_status_on(books.db, books_id, date(2026, 1, 1)) == VatStatus.SMALL_BUSINESS
 
-    set_vat_status(books.db, account_id, VatStatus.STANDARD, date(2026, 7, 1))
-    assert vat_status_on(books.db, account_id, date(2026, 6, 30)) == VatStatus.SMALL_BUSINESS
-    assert vat_status_on(books.db, account_id, date(2026, 7, 1)) == VatStatus.STANDARD
+    set_vat_status(books.db, books_id, VatStatus.STANDARD, date(2026, 7, 1))
+    assert vat_status_on(books.db, books_id, date(2026, 6, 30)) == VatStatus.SMALL_BUSINESS
+    assert vat_status_on(books.db, books_id, date(2026, 7, 1)) == VatStatus.STANDARD
 
-    set_vat_status(books.db, account_id, VatStatus.SMALL_BUSINESS, date(2026, 7, 1))
-    assert vat_status_on(books.db, account_id, date(2027, 1, 1)) == VatStatus.SMALL_BUSINESS
+    set_vat_status(books.db, books_id, VatStatus.SMALL_BUSINESS, date(2026, 7, 1))
+    assert vat_status_on(books.db, books_id, date(2027, 1, 1)) == VatStatus.SMALL_BUSINESS
 
 
 # --- chart
@@ -150,36 +150,36 @@ def test_loading_the_chart_again_keeps_changed_accounts(books: Books) -> None:
     books.ledger("68200").name = "Notenmaterial"
     books.db.flush()
 
-    assert load_chart(books.db, books.group.account_id, SKR42) == 0
+    assert load_chart(books.db, books.group.books_id, SKR42) == 0
     assert books.ledger("68200").name == "Notenmaterial"
 
 
 def test_own_ledger_accounts_are_checked(books: Books) -> None:
     """Length, digits, uniqueness and the tax key are checked."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     values = {"name": "Probenlager", "kind": LedgerKind.EXPENSE}
-    created = create_ledger_account(books.db, account_id, number="68999", **values)
+    created = create_ledger_account(books.db, books_id, number="68999", **values)
 
     assert not created.from_chart
     for number in ("68999", "6899", "6899a", "٦٨٩٩٩"):
         with pytest.raises(AccountingError):
-            create_ledger_account(books.db, account_id, number=number, **values)
+            create_ledger_account(books.db, books_id, number=number, **values)
     with pytest.raises(AccountingError, match="Steuerschlüssel"):
         create_ledger_account(
-            books.db, account_id, number="68998", default_tax_key=TaxKey.OUTPUT_STANDARD, **values
+            books.db, books_id, number="68998", default_tax_key=TaxKey.OUTPUT_STANDARD, **values
         )
 
 
 def test_a_chart_needs_its_number_length(db_session: Session) -> None:
     """A club with four-digit numbers cannot load the five-digit chart."""
     group = make_group(db_session, "vierstellig")
-    settings_of(db_session, group.account_id).account_number_length = 4
+    settings_of(db_session, group.books_id).account_number_length = 4
     db_session.flush()
 
     with pytest.raises(AccountingError, match="5 Stellen"):
-        load_chart(db_session, group.account_id, SKR42)
+        load_chart(db_session, group.books_id, SKR42)
     with pytest.raises(LookupError):
-        load_chart(db_session, group.account_id, "skr99")
+        load_chart(db_session, group.books_id, "skr99")
 
 
 # --- money accounts and cost centers
@@ -190,7 +190,7 @@ def test_the_iban_is_stored_encrypted_and_survives_a_new_key(books: Books) -> No
     row = create_money_account(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         name="Festkonto",
         kind=MoneyAccountKind.BANK,
         ledger_account_id=books.ledger("18100").id,
@@ -223,7 +223,7 @@ def test_money_accounts_are_checked(books: Books) -> None:
     ):
         with pytest.raises(AccountingError):
             create_money_account(
-                books.db, books.settings, books.group.account_id, **{**base, **change}
+                books.db, books.settings, books.group.books_id, **{**base, **change}
             )
 
 
@@ -231,7 +231,7 @@ def test_cost_centers_outlive_their_group_and_project(books: Books) -> None:
     """Deleting the project keeps the cost center with its name."""
     project = make_project(books.db, books.group, "Herbstkonzert")
     row = create_cost_center(
-        books.db, books.group.account_id, name="Herbstkonzert", code="HK26", project=project
+        books.db, books.group.books_id, name="Herbstkonzert", code="HK26", project=project
     )
     books.db.commit()
     assert row.kind == CostCenterKind.PROJECT
@@ -244,15 +244,15 @@ def test_cost_centers_outlive_their_group_and_project(books: Books) -> None:
 
 def test_a_group_and_a_project_have_one_cost_center(books: Books) -> None:
     """A second one is refused with a message, both at once is a mistake of the caller."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     project = make_project(books.db, books.group, "Sommerfest")
-    create_cost_center(books.db, account_id, name="Fest", code="SF", project=project)
+    create_cost_center(books.db, books_id, name="Fest", code="SF", project=project)
     for target in ({"project": project}, {"group": books.group}):
         with pytest.raises(AccountingError, match="schon eine Kostenstelle"):
-            create_cost_center(books.db, account_id, name="Doppelt", code="DOPPELT", **target)
+            create_cost_center(books.db, books_id, name="Doppelt", code="DOPPELT", **target)
     with pytest.raises(ValueError, match="group or a project"):
         create_cost_center(
-            books.db, account_id, name="Beides", code="B", project=project, group=books.group
+            books.db, books_id, name="Beides", code="B", project=project, group=books.group
         )
 
 
@@ -260,7 +260,7 @@ def test_a_group_and_a_project_have_one_cost_center(books: Books) -> None:
 def test_cost_center_codes_must_fit_datev_and_be_unique(books: Books, code: str) -> None:
     """DATEV takes 36 characters without blanks and umlauts."""
     with pytest.raises(AccountingError):
-        create_cost_center(books.db, books.group.account_id, name="Neu", code=code)
+        create_cost_center(books.db, books.group.books_id, name="Neu", code=code)
 
 
 def test_a_cost_center_stands_for_a_group_of_the_club(books: Books) -> None:
@@ -271,7 +271,7 @@ def test_a_cost_center_stands_for_a_group_of_the_club(books: Books) -> None:
     )
 
     with pytest.raises(AccountingError, match="gehört nicht"):
-        create_cost_center(books.db, books.group.account_id, name="Fremd", code="FR", group=foreign)
+        create_cost_center(books.db, books.group.books_id, name="Fremd", code="FR", group=foreign)
 
 
 # --- fiscal years
@@ -280,9 +280,9 @@ def test_a_cost_center_stands_for_a_group_of_the_club(books: Books) -> None:
 def test_fiscal_years_may_start_in_any_month_and_never_overlap(db_session: Session) -> None:
     """A year from September is named after both years; one that overlaps is refused."""
     group = make_group(db_session, "herbst")
-    settings = settings_of(db_session, group.account_id)
+    settings = settings_of(db_session, group.books_id)
     settings.fiscal_year_start_month = 9
-    year = create_fiscal_year(db_session, group.account_id, 2026)
+    year = create_fiscal_year(db_session, group.books_id, 2026)
 
     assert (year.name, year.starts_on, year.ends_on) == (
         "2026-27",
@@ -290,24 +290,24 @@ def test_fiscal_years_may_start_in_any_month_and_never_overlap(db_session: Sessi
         date(2027, 8, 31),
     )
     with pytest.raises(AccountingError, match="2026-27"):
-        create_fiscal_year(db_session, group.account_id, 2026)
+        create_fiscal_year(db_session, group.books_id, 2026)
     with pytest.raises(AccountingError, match="Lücke"):
-        create_fiscal_year(db_session, group.account_id, 2028)
-    assert create_fiscal_year(db_session, group.account_id, 2025).ends_on == date(2026, 8, 31)
+        create_fiscal_year(db_session, group.books_id, 2028)
+    assert create_fiscal_year(db_session, group.books_id, 2025).ends_on == date(2026, 8, 31)
 
 
 def test_another_start_month_makes_a_short_year_first(db_session: Session) -> None:
     """The short year fills the time until the first full one, so the years stay without a gap."""
     group = make_group(db_session, "rumpf")
-    settings = settings_of(db_session, group.account_id)
-    create_fiscal_year(db_session, group.account_id, 2026)
+    settings = settings_of(db_session, group.books_id)
+    create_fiscal_year(db_session, group.books_id, 2026)
     settings.fiscal_year_start_month = 4
     db_session.flush()
-    short = create_fiscal_year(db_session, group.account_id)
+    short = create_fiscal_year(db_session, group.books_id)
     settings.fiscal_year_start_month = 10
     db_session.flush()
-    shorter = create_fiscal_year(db_session, group.account_id)
-    full = create_fiscal_year(db_session, group.account_id)
+    shorter = create_fiscal_year(db_session, group.books_id)
+    full = create_fiscal_year(db_session, group.books_id)
 
     assert [(year.name, year.starts_on, year.ends_on) for year in (short, shorter, full)] == [
         ("2027", date(2027, 1, 1), date(2027, 3, 31)),
@@ -330,7 +330,7 @@ def test_changes_of_the_setup_get_a_change_number(books: Books) -> None:
     """The apps keep the accounts offline, so each has a number of its own."""
     numbers = books.db.scalars(
         select(AccountingLedgerAccount.change_seq).where(
-            AccountingLedgerAccount.account_id == books.group.account_id
+            AccountingLedgerAccount.books_id == books.group.books_id
         )
     ).all()
 

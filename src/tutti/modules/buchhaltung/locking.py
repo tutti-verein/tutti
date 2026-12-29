@@ -140,12 +140,12 @@ def _month_end(day: date) -> date:
 
 
 def _entry_counts(
-    db: Session, account_id: uuid.UUID, last: date | None
+    db: Session, books_id: uuid.UUID, last: date | None
 ) -> dict[date, tuple[int, int]]:
     """Counts the open entries by month.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param last: Last locked day.
     :return: Booked entries and drafts by the first day of the month.
     """
@@ -154,24 +154,24 @@ def _entry_counts(
     draft = entry.status == EntryStatus.DRAFT
     rows = db.execute(
         select(month, func.count().filter(~draft), func.count().filter(draft))
-        .where(entry.account_id == account_id, *([entry.booked_on > last] if last else []))
+        .where(entry.books_id == books_id, *([entry.booked_on > last] if last else []))
         .group_by(month)
     )
     return {moment.date(): (booked, drafts) for moment, booked, drafts in rows}
 
 
-def lock_state(db: Session, account_id: uuid.UUID) -> LockState:
+def lock_state(db: Session, books_id: uuid.UUID) -> LockState:
     """Reads how far the books are locked, for the start page and the page of the locking.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The state.
     """
-    settings = db.get(AccountingSettings, account_id)
+    settings = db.get(AccountingSettings, books_id)
     last = settings.locked_until if settings else None
-    counts = _entry_counts(db, account_id, last)
+    counts = _entry_counts(db, books_id, last)
     # A draft from before the first fiscal year lies in no month that could be locked
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     first = years[-1].starts_on.replace(day=1) if years else date.max
     late = [
         month for month in counts if month >= first and _month_end(month) + REMIND_AFTER < today()
@@ -179,7 +179,7 @@ def lock_state(db: Session, account_id: uuid.UUID) -> LockState:
     document = AccountingDocument
     damaged = db.scalar(
         select(func.count()).where(
-            document.account_id == account_id, document.file_error_at.is_not(None)
+            document.books_id == books_id, document.file_error_at.is_not(None)
         )
     )
     return LockState(
@@ -188,23 +188,23 @@ def lock_state(db: Session, account_id: uuid.UUID) -> LockState:
         checked_at=settings.integrity_checked_at if settings else None,
         findings=settings.integrity_findings if settings else None,
         damaged=damaged or 0,
-        expired=[year.name for year in expired_years(db, account_id)],
+        expired=[year.name for year in expired_years(db, books_id)],
     )
 
 
-def open_months(db: Session, account_id: uuid.UUID) -> list[MonthRow]:
+def open_months(db: Session, books_id: uuid.UUID) -> list[MonthRow]:
     """Lists the months that are not locked yet, up to the current one.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Months, the oldest first; empty without a fiscal year.
     """
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     if not years:
         return []
-    settings = db.get(AccountingSettings, account_id)
+    settings = db.get(AccountingSettings, books_id)
     last = settings.locked_until if settings else None
-    counts = _entry_counts(db, account_id, last)
+    counts = _entry_counts(db, books_id, last)
     day = max(years[-1].starts_on, last + timedelta(days=1)) if last else years[-1].starts_on
     until, rows = min(today(), years[0].ends_on), []
     while day <= until:
@@ -214,14 +214,14 @@ def open_months(db: Session, account_id: uuid.UUID) -> list[MonthRow]:
     return rows
 
 
-def overdue_months(db: Session, account_id: uuid.UUID) -> list[MonthRow]:
+def overdue_months(db: Session, books_id: uuid.UUID) -> list[MonthRow]:
     """Lists the open months that should have been locked long ago.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Months, the oldest first.
     """
-    return [month for month in open_months(db, account_id) if month.overdue]
+    return [month for month in open_months(db, books_id) if month.overdue]
 
 
 def suggested_day(months: Sequence[MonthRow]) -> date | None:
@@ -239,16 +239,16 @@ def suggested_day(months: Sequence[MonthRow]) -> date | None:
     return found
 
 
-def year_rows(db: Session, account_id: uuid.UUID) -> list[YearRow]:
+def year_rows(db: Session, books_id: uuid.UUID) -> list[YearRow]:
     """Lists the fiscal years for closing.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Years, the newest first.
     """
-    settings = db.get(AccountingSettings, account_id)
+    settings = db.get(AccountingSettings, books_id)
     last = settings.locked_until if settings else None
-    years, rows, before = list_years(db, account_id), [], True
+    years, rows, before = list_years(db, books_id), [], True
     for year in reversed(years):
         closed = year.status == FiscalYearStatus.CLOSED
         ready = bool(last and year.ends_on <= last)
@@ -335,8 +335,8 @@ def lock_until(db: Session, settings: Settings, group: Group, day: date) -> int:
     :raises AccountingError: For a day that does not work, drafts in the period, damaged receipts or
         opening balances that do not follow from the year before.
     """
-    account_id, entry = group.account_id, AccountingEntry
-    mine = (entry.account_id == account_id, entry.booked_on <= day)
+    books_id, entry = group.books_id, AccountingEntry
+    mine = (entry.books_id == books_id, entry.booked_on <= day)
     todo = entry.locked_at.is_(None)
     count_drafts = (
         select(func.count()).select_from(entry).where(*mine, entry.status == EntryStatus.DRAFT)
@@ -344,10 +344,10 @@ def lock_until(db: Session, settings: Settings, group: Group, day: date) -> int:
     # The slow part before the lock, unless it is clear that this ends with a refusal
     refused = day >= today() or db.scalar(count_drafts)
     read = {} if refused else read_files(db, settings, and_(*mine, todo))
-    lock_books(db, account_id)
-    books = settings_of(db, account_id)
+    lock_books(db, books_id)
+    books = settings_of(db, books_id)
     db.refresh(books)
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     _check_day(years, books.locked_until, day)
     drafts = db.scalar(count_drafts)
     if drafts:
@@ -408,7 +408,7 @@ def lock_until(db: Session, settings: Settings, group: Group, day: date) -> int:
             period,
         )
     )
-    audit.log_rows(db, account_id, log)
+    audit.log_rows(db, books_id, log)
     return len(rows)
 
 
@@ -416,7 +416,7 @@ def lock_until(db: Session, settings: Settings, group: Group, day: date) -> int:
 
 
 def check_integrity(
-    db: Session, settings: Settings, account_id: uuid.UUID, year_id: uuid.UUID | None = None
+    db: Session, settings: Settings, books_id: uuid.UUID, year_id: uuid.UUID | None = None
 ) -> None:
     """Checks log and locked entries, and on request the files of the receipts of a fiscal year.
 
@@ -424,15 +424,15 @@ def check_integrity(
 
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year_id: Id of the year whose files are read, ``None`` for none.
     :raises UnknownObjectError: When the club has no year with this id.
     """
-    year = find_year(db, account_id, year_id) if year_id else None
+    year = find_year(db, books_id, year_id) if year_id else None
     # Reading the files takes longest, the check of the log locks the books
     mine = AccountingEntry.fiscal_year_id == year.id if year is not None else None
     read = read_files(db, settings, mine) if mine is not None else {}
-    audit.check_books(db, account_id)
+    audit.check_books(db, books_id)
     if mine is not None:
         check_files(db, settings, mine, read)
 
@@ -454,9 +454,9 @@ def close_year(
     :raises AccountingError: When it is closed already, not locked to its end, the year before is
         open or the next one starts with other balances.
     """
-    account_id = group.account_id
-    lock_books(db, account_id)
-    year = find_year(db, account_id, year_id)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    year = find_year(db, books_id, year_id)
     read_again(db, year)
     if year.status != FiscalYearStatus.OPEN:
         raise AccountingError(
@@ -464,14 +464,14 @@ def close_year(
             409,
             api_code="closed",
         )
-    books = settings_of(db, account_id)
+    books = settings_of(db, books_id)
     db.refresh(books)
     if books.locked_until is None or books.locked_until < year.ends_on:
         raise AccountingError(
             _("Schreibe zuerst alles bis zum %(day)s fest.") % {"day": format_day(year.ends_on)},
             409,
         )
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     before = next((row for row in years if row.ends_on < year.starts_on), None)
     if before is not None and before.status != FiscalYearStatus.CLOSED:
         raise AccountingError(
@@ -479,12 +479,12 @@ def close_year(
         )
     following = next((row for row in reversed(years) if row.starts_on > year.ends_on), None)
     if following is None:
-        following = create_fiscal_year(db, account_id)
+        following = create_fiscal_year(db, books_id)
     entered = opening_balances(db, following)
     closing = closing_balances(db, year)
     for money in db.scalars(
         select(AccountingMoneyAccount)
-        .where(AccountingMoneyAccount.account_id == account_id)
+        .where(AccountingMoneyAccount.books_id == books_id)
         .order_by(AccountingMoneyAccount.name)
     ):
         amount = closing.get(money.id, ZERO)
@@ -494,7 +494,7 @@ def close_year(
             if amount or not money.archived:
                 db.add(
                     AccountingOpeningBalance(
-                        account_id=account_id,
+                        books_id=books_id,
                         fiscal_year_id=following.id,
                         money_account_id=money.id,
                         amount=amount,
@@ -517,14 +517,14 @@ def close_year(
         money.name: closing.get(money.id, ZERO)
         for money in db.scalars(
             select(AccountingMoneyAccount).where(
-                AccountingMoneyAccount.account_id == account_id,
+                AccountingMoneyAccount.books_id == books_id,
                 AccountingMoneyAccount.id.in_(closing),
             )
         )
     }
     audit.log(
         db,
-        account_id,
+        books_id,
         "year_closed",
         audit.YEAR_KIND,
         year.id,

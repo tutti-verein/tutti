@@ -562,11 +562,11 @@ def prepare_data(
         "    db.commit()\n"
         # "Meine Auslagen" shows what the demo user handed in and one claim not finished yet
         "    for claim in db.scalars(select(AccountingExpenseClaim).where(\n"
-        "        AccountingExpenseClaim.account_id == group.account_id,\n"
+        "        AccountingExpenseClaim.books_id == group.books_id,\n"
         f"        AccountingExpenseClaim.purpose.in_({OWN_CLAIMS!r}))):\n"
         "        claim.user_id, claim.member_name = user.id, user.display_name\n"
         "    draft = db.scalars(select(AccountingExpenseDraft).where(\n"
-        "        AccountingExpenseDraft.account_id == group.account_id,\n"
+        "        AccountingExpenseDraft.books_id == group.books_id,\n"
         f"        AccountingExpenseDraft.purpose == {OWN_DRAFT!r})).one()\n"
         "    draft.user_id = user.id\n"
         "    db.commit()\n"

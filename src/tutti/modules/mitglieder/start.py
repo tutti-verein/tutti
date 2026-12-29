@@ -21,8 +21,10 @@ from tutti.models import (
     ConsentKind,
     RegisterBankAccount,
     RegisterConsent,
+    RegisterMandate,
     RegisterPerson,
 )
+from tutti.modules.mitglieder import fee_entities
 from tutti.modules.mitglieder.access import FEES, SETUP, WRITE, account_scope
 from tutti.modules.mitglieder.active_years import anniversaries, anniversary_spans, yearly_days
 from tutti.modules.mitglieder.changes import open_count
@@ -74,11 +76,13 @@ class MandateDue:
     :param person_id: The person.
     :param name: Display name.
     :param expires_on: The day the mandate ends.
+    :param legal_entity: Who it was given to, empty for the club itself (#1391).
     """
 
     person_id: uuid.UUID
     name: str
     expires_on: date
+    legal_entity: str = ""
 
 
 @dataclass
@@ -181,22 +185,22 @@ def mandates_expiring(
     """
     last = on + timedelta(days=days)
     members = member_birth_dates(db, account_id, on)
-    rows = db.execute(
-        select(RegisterBankAccount, RegisterPerson)
-        .join(RegisterPerson, RegisterPerson.id == RegisterBankAccount.person_id)
-        .where(
-            RegisterBankAccount.account_id == account_id,
-            RegisterBankAccount.mandate_date.is_not(None),
-        )
-    ).all()
+    entities = {each.id: each.name for each in fee_entities.entities(db, account_id)[1:]}
     result = []
-    for bank, person in rows:
-        if person.id not in members or mandate_state(bank, on) is not MandateState.ACTIVE:
-            continue
-        ends = add_months(bank.mandate_last_used or bank.mandate_date, MANDATE_EXPIRY_MONTHS)
-        if ends <= last:
-            result.append(MandateDue(person.id, display_name(person), ends))
-    return sorted(result, key=lambda row: (row.expires_on, row.name))[:LIMIT]
+    for model in (RegisterBankAccount, RegisterMandate):
+        rows = db.execute(
+            select(model, RegisterPerson)
+            .join(RegisterPerson, RegisterPerson.id == model.person_id)
+            .where(model.account_id == account_id, model.mandate_date.is_not(None))
+        ).all()
+        for row, person in rows:
+            if person.id not in members or mandate_state(row, on) is not MandateState.ACTIVE:
+                continue
+            ends = add_months(row.mandate_last_used or row.mandate_date, MANDATE_EXPIRY_MONTHS)
+            if ends <= last:
+                entity = entities[row.books_id] if isinstance(row, RegisterMandate) else ""
+                result.append(MandateDue(person.id, display_name(person), ends, entity))
+    return sorted(result, key=lambda row: (row.expires_on, row.name, row.legal_entity))[:LIMIT]
 
 
 def upcoming(db: Session, ctx: GroupContext) -> Upcoming:

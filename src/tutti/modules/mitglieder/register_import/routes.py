@@ -13,7 +13,6 @@ upload page takes a ZIP file of photos, a third one the workbook of ``history_ro
 The page needs ``mitglieder.einrichten``, uploading and writing also ``mitglieder.bearbeiten``.
 """
 
-import json
 from collections.abc import Sequence
 from typing import Annotated
 
@@ -54,7 +53,14 @@ from tutti.modules.mitglieder.register_import.service import (
     read_files,
 )
 from tutti.ratelimit import enforce
-from tutti.table_import import ImportFileError, Sheet, Table, read_upload
+from tutti.table_import import (
+    ImportFileError,
+    Sheet,
+    Table,
+    pack_field,
+    read_upload,
+    unpack_field,
+)
 from tutti.templating import templates
 
 router = APIRouter(
@@ -86,9 +92,10 @@ def sheets_to_field(sheets: Sequence[Sheet]) -> str:
     """Writes the lists for the hidden field that carries them to the next step.
 
     :param sheets: The lists.
-    :return: JSON for ``sheets_from_field``.
+    :return: Text for ``sheets_from_field``.
+    :raises ImportFileError: When they are too large for a form field.
     """
-    return json.dumps([sheet.to_json() for sheet in sheets], ensure_ascii=False)
+    return pack_field([sheet.to_json() for sheet in sheets])
 
 
 def sheets_from_field(text: str) -> tuple[Sheet, ...]:
@@ -96,14 +103,11 @@ def sheets_from_field(text: str) -> tuple[Sheet, ...]:
 
     The limits are those of ``read_files``: each list as long as a file, all together longer.
 
-    :param text: JSON of all sheets, possibly tampered with.
+    :param text: Text of ``sheets_to_field``, possibly tampered with.
     :return: The sheets.
     :raises ImportFileError: When the field is missing, broken or over a limit.
     """
-    try:
-        data = json.loads(text)
-    except ValueError as error:
-        raise ImportFileError(_(BROKEN)) from error
+    data = unpack_field(text)
     if not isinstance(data, list) or not data or len(data) > MAX_TOTAL_SHEETS:
         raise ImportFileError(_(BROKEN))
     sheets = []
@@ -202,15 +206,19 @@ def render_review(
     :param ctx: Group context of the request.
     :param report: The report of ``analyze``.
     :param error: Message about the last step.
-    :return: The page.
+    :return: The page, or the upload forms when the lists are too large for the next step.
     """
+    try:
+        sheets_json = sheets_to_field(report.sheets)
+    except ImportFileError as problem:
+        return render_upload(request, ctx, str(problem))
     return templates.TemplateResponse(
         request,
         "mitglieder/import_review.html",
         {
             "ctx": ctx,
             "report": report,
-            "sheets_json": sheets_to_field(report.sheets),
+            "sheets_json": sheets_json,
             "roles": ROLE_LABELS,
             "kinds": KIND_LABELS,
             "preview_rows": PREVIEW_ROWS,

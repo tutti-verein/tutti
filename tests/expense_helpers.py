@@ -39,8 +39,8 @@ def make_expense_books(
     move_clock(monkeypatch, TODAY)
     settings.data_encryption_key = SecretStr(data_crypto.new_key())
     books = make_books(db, settings, slug)
-    account_id = books.group.account_id
-    update_money_account(db, settings, account_id, books.bank.id, {"iban": OWN_IBAN})
+    books_id = books.group.books_id
+    update_money_account(db, settings, books_id, books.bank.id, {"iban": OWN_IBAN})
     set_opening_balance(db, books.year, books.bank, Decimal("1000.00"))
     db.commit()
     return books
@@ -101,7 +101,7 @@ def hand_in(
     claim = expenses.submit(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         member,
         values(amount, **changes),
         upload(),
@@ -123,7 +123,7 @@ def approve(books: Books, claim: AccountingExpenseClaim, user: User) -> Accounti
     """
     expenses.approve(
         books.db,
-        books.group.account_id,
+        books.group.books_id,
         claim.id,
         books.ledger("68200").id,
         claim.cost_center_id,
@@ -152,6 +152,6 @@ def ask_twice_from(books: Books, amount: str | None) -> None:
     :param books: The books.
     :param amount: The amount, ``None`` for never.
     """
-    row = books.db.get_one(AccountingSettings, books.group.account_id)
+    row = books.db.get_one(AccountingSettings, books.group.books_id)
     row.second_approval_from = Decimal(amount) if amount else None
     books.db.commit()

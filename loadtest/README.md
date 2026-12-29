@@ -34,6 +34,7 @@ Der Seed legt standardmäßig 300 Gruppen an, jede mit eigenem Konto und allen M
 | Stimmen (PDF, 8 je Notensatz) | 800 | 240.000 |
 | Setlists mit je 12 Stücken | 5 | 1.500 |
 | Gegenstände im Inventar aus allen Bereichen | 150 | 45.000 |
+| Gruppe des Fördervereins mit eigenen Büchern (`lastfoerderverein-…`), ein Viertel der Buchungen | 1 | 300 |
 
 Mitglied 0 jeder Gruppe ist Notenwart und Besitzer des Kontos, Mitglied 1 Inventarwart. Etwa ein
 Viertel der Instrumente und Bekleidungsteile ist an Mitglieder ausgegeben. Alle Namen und Titel sind
@@ -42,7 +43,7 @@ Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts`, `--items`
 
 Die Testbenutzer heißen `musiker-00000@loadtest.invalid` bis `musiker-11999@loadtest.invalid` und
 haben alle dasselbe Passwort. Der Seed weigert sich, wenn die Datenbank eine Gruppe enthält, die
-nicht mit `lastgruppe-` beginnt.
+weder mit `lastgruppe-` noch mit `lastfoerderverein-` beginnt.
 
 ## Szenarien
 

@@ -42,11 +42,11 @@ class Found:
         return self.entries.total + self.documents.total + self.donations.total
 
 
-def find(db: Session, account_id: uuid.UUID, text: str, hits: int = HITS) -> Found | None:
+def find(db: Session, books_id: uuid.UUID, text: str, hits: int = HITS) -> Found | None:
     """Looks for a text, a number or an amount.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param text: What was typed.
     :param hits: How many of each kind to load.
     :return: What was found, ``None`` for an empty text.
@@ -56,8 +56,8 @@ def find(db: Session, account_id: uuid.UUID, text: str, hits: int = HITS) -> Fou
         return None
     wanted = journal.EntryFilter(text=text)
     return Found(
-        journal.list_entries(db, account_id, wanted, page_size=hits),
-        documents.list_documents(db, account_id, text=text, page_size=hits),
-        donations.list_donations(db, account_id, text=text, page_size=hits),
+        journal.list_entries(db, books_id, wanted, page_size=hits),
+        documents.list_documents(db, books_id, text=text, page_size=hits),
+        donations.list_donations(db, books_id, text=text, page_size=hits),
         read_span(text),
     )

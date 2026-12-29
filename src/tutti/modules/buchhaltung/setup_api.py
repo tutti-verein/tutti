@@ -42,7 +42,7 @@ from tutti.models import (
 from tutti.modules.buchhaltung import cost_centers, ledgers, money_accounts, setup, years
 from tutti.modules.buchhaltung.access import (
     ApiAccountingSetupAccess,
-    account_scope,
+    books_scope,
     refuse_bank_data,
 )
 from tutti.modules.buchhaltung.answers import DryRun, api_change
@@ -113,13 +113,13 @@ def settings_out(request: Request, ctx: ApiGroupAccess, db: DbSession) -> Accoun
     :param db: Database session.
     :return: The settings.
     """
-    row = setup.settings_of(db, account_scope(ctx))
+    row = setup.settings_of(db, books_scope(ctx))
     return AccountingSettingsOut(
         **{
             name: getattr(row, name)
             for name in AccountingSettingsPatch.model_fields.keys() | {"chart"}
         },
-        vat_status=setup.vat_status_on(db, account_scope(ctx), today()),
+        vat_status=setup.vat_status_on(db, books_scope(ctx), today()),
         data_encryption_available=data_crypto.available(request.app.state.settings),
     )
 
@@ -152,7 +152,7 @@ def patch_settings(
     if "second_approval_from" in body.model_fields_set:
         refuse_assistant(ctx, _("Der Betrag für die zweite Freigabe"))
     with api_change(db):
-        setup.update_settings(db, account_scope(ctx), body.model_dump(exclude_unset=True))
+        setup.update_settings(db, books_scope(ctx), body.model_dump(exclude_unset=True))
     return settings_out(request, ctx, db)
 
 
@@ -177,7 +177,7 @@ def get_checklist(ctx: ApiGroupAccess, db: DbSession) -> AccountingChecklistOut:
     :param db: Database session.
     :return: The steps.
     """
-    steps = checklist(db, account_scope(ctx))
+    steps = checklist(db, books_scope(ctx))
     return AccountingChecklistOut(complete=steps.complete, **vars(steps))
 
 
@@ -218,9 +218,9 @@ def vat_out(ctx: ApiGroupAccess, db: DbSession) -> VatPeriodsOut:
     return VatPeriodsOut(
         periods=[
             VatPeriodOut(id=row.id, status=row.status, valid_from=row.valid_from)
-            for row in setup.vat_periods(db, account_scope(ctx))
+            for row in setup.vat_periods(db, books_scope(ctx))
         ],
-        entries_against_status=setup.entries_against_status(db, account_scope(ctx)),
+        entries_against_status=setup.entries_against_status(db, books_scope(ctx)),
     )
 
 
@@ -247,7 +247,7 @@ def add_vat_period(
     :return: All statuses.
     """
     with api_change(db):
-        setup.set_vat_status(db, account_scope(ctx), body.status, body.valid_from)
+        setup.set_vat_status(db, books_scope(ctx), body.status, body.valid_from)
     return vat_out(ctx, db)
 
 
@@ -263,7 +263,7 @@ def remove_vat_period(
     :return: The statuses left.
     """
     with api_change(db):
-        setup.delete_vat_period(db, account_scope(ctx), vat_period_id)
+        setup.delete_vat_period(db, books_scope(ctx), vat_period_id)
     return vat_out(ctx, db)
 
 
@@ -308,7 +308,7 @@ def list_tax_keys(
     :return: Every key, marked whether it may be chosen on that day.
     """
     on = day or today()
-    vat_status = setup.vat_status_on(db, account_scope(ctx), on)
+    vat_status = setup.vat_status_on(db, books_scope(ctx), on)
     values = tax_values(on.year)
     return TaxKeysOut(
         day=on,
@@ -426,7 +426,7 @@ def list_ledger_accounts(ctx: ApiGroupAccess, db: DbSession) -> list[LedgerAccou
     :param db: Database session.
     :return: The ledger accounts.
     """
-    return [ledger_out(row) for row in ledgers.list_ledgers(db, account_scope(ctx))]
+    return [ledger_out(row) for row in ledgers.list_ledgers(db, books_scope(ctx))]
 
 
 @router.post("/ledger-accounts", status_code=status.HTTP_201_CREATED)
@@ -441,8 +441,8 @@ def add_ledger_account(
     :return: The new ledger account.
     """
     with api_change(db):
-        ledger = ledgers.create_ledger_account(db, account_scope(ctx), **body.model_dump())
-    return ledger_out(ledgers.find_ledger(db, account_scope(ctx), ledger.id))
+        ledger = ledgers.create_ledger_account(db, books_scope(ctx), **body.model_dump())
+    return ledger_out(ledgers.find_ledger(db, books_scope(ctx), ledger.id))
 
 
 @router.post("/ledger-accounts/load-chart")
@@ -454,16 +454,16 @@ def load_chart_api(ctx: ApiAccountingSetupAccess, db: DbSession, body: ChartIn) 
     :param body: Which chart.
     :return: The accounts that were added.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db, dry_run=body.dry_run):
-        setup.lock_books(db, account_id)
-        before = {row.number for row in ledgers.ledger_accounts(db, account_id)}
-        added = ledgers.load_chart(db, account_id, body.chart)
+        setup.lock_books(db, books_id)
+        before = {row.number for row in ledgers.ledger_accounts(db, books_id)}
+        added = ledgers.load_chart(db, books_id, body.chart)
         answer = ChartOut(
             added=added,
             ledger_accounts=[
                 ChartAccountOut(number=row.number, name=row.name)
-                for row in ledgers.ledger_accounts(db, account_id)
+                for row in ledgers.ledger_accounts(db, books_id)
                 if row.number not in before
             ],
         )
@@ -487,9 +487,9 @@ def patch_ledger_account(
     """
     with api_change(db):
         ledgers.update_ledger(
-            db, account_scope(ctx), ledger_account_id, body.model_dump(exclude_unset=True)
+            db, books_scope(ctx), ledger_account_id, body.model_dump(exclude_unset=True)
         )
-    return ledger_out(ledgers.find_ledger(db, account_scope(ctx), ledger_account_id))
+    return ledger_out(ledgers.find_ledger(db, books_scope(ctx), ledger_account_id))
 
 
 @router.delete("/ledger-accounts/{ledger_account_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -504,7 +504,7 @@ def remove_ledger_account(
     :return: Empty answer.
     """
     with api_change(db):
-        ledgers.delete_ledger(db, account_scope(ctx), ledger_account_id)
+        ledgers.delete_ledger(db, books_scope(ctx), ledger_account_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -530,7 +530,7 @@ def proposal_accounts_out(ctx: ApiGroupAccess, db: DbSession) -> list[ProposalAc
     :param db: Database session.
     :return: One row per topic.
     """
-    chosen = ledgers.proposal_accounts(db, account_scope(ctx))
+    chosen = ledgers.proposal_accounts(db, books_scope(ctx))
     return [ProposalAccountOut(topic=topic, ledger_account_id=chosen[topic]) for topic in chosen]
 
 
@@ -557,7 +557,7 @@ def patch_proposal_accounts(
     :return: One row per topic.
     """
     with api_change(db, names={topic.value: f"accounts.{topic.value}" for topic in ProposalTopic}):
-        ledgers.set_proposal_accounts(db, account_scope(ctx), body.accounts)
+        ledgers.set_proposal_accounts(db, books_scope(ctx), body.accounts)
     return proposal_accounts_out(ctx, db)
 
 
@@ -627,7 +627,7 @@ def list_money_accounts_api(ctx: ApiGroupAccess, db: DbSession) -> list[MoneyAcc
     :param db: Database session.
     :return: The money accounts.
     """
-    return [money_out(row) for row in money_accounts.list_money_accounts(db, account_scope(ctx))]
+    return [money_out(row) for row in money_accounts.list_money_accounts(db, books_scope(ctx))]
 
 
 @router.post("/money-accounts", status_code=status.HTTP_201_CREATED)
@@ -646,9 +646,9 @@ def add_money_account(
     refuse_bank_data(ctx, body)
     with api_change(db):
         money = money_accounts.create_money_account(
-            db, request.app.state.settings, account_scope(ctx), **body.model_dump()
+            db, request.app.state.settings, books_scope(ctx), **body.model_dump()
         )
-    return money_out(money_accounts.find_money_account(db, account_scope(ctx), money.id))
+    return money_out(money_accounts.find_money_account(db, books_scope(ctx), money.id))
 
 
 @router.patch("/money-accounts/{money_account_id}")
@@ -675,12 +675,12 @@ def patch_money_account(
         money_accounts.update_money_account(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             money_account_id,
             iban_changes(body.model_dump(exclude_unset=True)),
             assistant=ctx.assistant,
         )
-    return money_out(money_accounts.find_money_account(db, account_scope(ctx), money_account_id))
+    return money_out(money_accounts.find_money_account(db, books_scope(ctx), money_account_id))
 
 
 @router.delete("/money-accounts/{money_account_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -697,7 +697,7 @@ def remove_money_account(
     """
     with api_change(db):
         money_accounts.delete_money_account(
-            db, account_scope(ctx), money_account_id, assistant=ctx.assistant
+            db, books_scope(ctx), money_account_id, assistant=ctx.assistant
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -764,7 +764,7 @@ def list_cost_centers_api(ctx: ApiGroupAccess, db: DbSession) -> list[CostCenter
     :param db: Database session.
     :return: The cost centers.
     """
-    return [center_out(row) for row in cost_centers.list_cost_centers(db, account_scope(ctx))]
+    return [center_out(row) for row in cost_centers.list_cost_centers(db, books_scope(ctx))]
 
 
 @router.post("/cost-centers", status_code=status.HTTP_201_CREATED)
@@ -779,8 +779,8 @@ def add_cost_center(
     :return: The new cost center.
     """
     with api_change(db):
-        center = cost_centers.create_cost_center(db, account_scope(ctx), **body.model_dump())
-    return center_out(cost_centers.find_cost_center(db, account_scope(ctx), center.id))
+        center = cost_centers.create_cost_center(db, books_scope(ctx), **body.model_dump())
+    return center_out(cost_centers.find_cost_center(db, books_scope(ctx), center.id))
 
 
 @router.patch("/cost-centers/{cost_center_id}")
@@ -800,9 +800,9 @@ def patch_cost_center(
     """
     with api_change(db):
         cost_centers.update_cost_center(
-            db, account_scope(ctx), cost_center_id, body.model_dump(exclude_unset=True)
+            db, books_scope(ctx), cost_center_id, body.model_dump(exclude_unset=True)
         )
-    return center_out(cost_centers.find_cost_center(db, account_scope(ctx), cost_center_id))
+    return center_out(cost_centers.find_cost_center(db, books_scope(ctx), cost_center_id))
 
 
 @router.delete("/cost-centers/{cost_center_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -817,7 +817,7 @@ def remove_cost_center(
     :return: Empty answer.
     """
     with api_change(db):
-        cost_centers.delete_cost_center(db, account_scope(ctx), cost_center_id)
+        cost_centers.delete_cost_center(db, books_scope(ctx), cost_center_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -916,7 +916,7 @@ def list_fiscal_years(ctx: ApiGroupAccess, db: DbSession) -> list[FiscalYearOut]
     :param db: Database session.
     :return: The years.
     """
-    return [year_out(year) for year in years.list_years(db, account_scope(ctx))]
+    return [year_out(year) for year in years.list_years(db, books_scope(ctx))]
 
 
 @router.post("/fiscal-years", status_code=status.HTTP_201_CREATED)
@@ -931,7 +931,7 @@ def add_fiscal_year(
     :return: The new year.
     """
     with api_change(db):
-        year = years.create_fiscal_year(db, account_scope(ctx), body.year)
+        year = years.create_fiscal_year(db, books_scope(ctx), body.year)
     return year_out(year)
 
 
@@ -947,7 +947,7 @@ def remove_fiscal_year(
     :return: Empty answer.
     """
     with api_change(db):
-        years.delete_year(db, account_scope(ctx), fiscal_year_id)
+        years.delete_year(db, books_scope(ctx), fiscal_year_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -963,7 +963,7 @@ def get_opening_balances(
     :return: One row per money account.
     """
     with api_change(db):
-        year = years.find_year(db, account_scope(ctx), fiscal_year_id)
+        year = years.find_year(db, books_scope(ctx), fiscal_year_id)
     return balances_out(db, year)
 
 
@@ -990,7 +990,7 @@ def put_opening_balances(
         for name in OpeningBalanceIn.model_fields
     }
     with api_change(db, names=names):
-        year = years.find_year(db, account_scope(ctx), fiscal_year_id)
+        year = years.find_year(db, books_scope(ctx), fiscal_year_id)
         years.set_opening_balances(
             db, year, {row.money_account_id: row.amount for row in body.balances}
         )

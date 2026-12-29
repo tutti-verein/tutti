@@ -118,6 +118,14 @@ class OwnPatch(RequestModel):
     )
 
 
+class OwnMandateOut(ResponseModel):
+    """Your SEPA mandate for a further legal entity, for example a friends' association."""
+
+    legal_entity: str
+    mandate_date: date | None = Field(description="Day it was signed")
+    mandate_state: MandateState = Field(description="As in the bank data")
+
+
 class OwnBankOut(ResponseModel):
     """The own bank data, read only; the fields mean the same as in `BankOut`."""
 
@@ -127,9 +135,14 @@ class OwnBankOut(ResponseModel):
         "an IBAN"
     )
     holder_name: OptionalText
-    mandate_date: date | None = Field(description="Day the SEPA mandate was signed")
+    mandate_date: date | None = Field(
+        description="Day the SEPA mandate for the club itself was signed"
+    )
     mandate_state: MandateState = Field(
-        description="`none`, `active` or `expired` (36 months without use)"
+        description="`none`, `active`, `expired` (36 months without use) or `iban_changed`"
+    )
+    mandates: list[OwnMandateOut] = Field(
+        description="Mandates for further legal entities, by name; empty when there is none"
     )
 
 
@@ -154,6 +167,9 @@ class OwnRegisterOut(ResponseModel):
     country: OptionalText
     remark: OptionalText
     gema_free: bool
+    no_honours: bool = Field(
+        description="No further honours, as noted in the card index (#1410); read only"
+    )
     age: int | None = Field(description="Full years today")
     main_status: ValueRefOut | None
     active_years: ActiveYearsOut
@@ -236,7 +252,16 @@ def own_bank_out(bank: service.OwnBank | None) -> OwnBankOut | None:
     :param bank: The masked data, ``None`` for none.
     :return: The API model, ``None`` for none.
     """
-    return None if bank is None else OwnBankOut(**vars(bank))
+    if bank is None:
+        return None
+    return OwnBankOut(
+        payment_method=bank.payment_method,
+        iban_hint=bank.iban_hint,
+        holder_name=bank.holder_name,
+        mandate_date=bank.mandate_date,
+        mandate_state=bank.mandate_state,
+        mandates=[OwnMandateOut(**vars(each)) for each in bank.mandates],
+    )
 
 
 def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegisterOut:
@@ -268,6 +293,7 @@ def own_out(db: Session, ctx: GroupContext, person: RegisterPerson) -> OwnRegist
         country=person.country,
         remark=person.remark,
         gema_free=person.gema_free,
+        no_honours=person.no_honours,
         age=sheet.age,
         main_status=ref_out(sheet.main_status),
         active_years=ActiveYearsOut(

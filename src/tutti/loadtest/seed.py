@@ -64,13 +64,20 @@ from tutti.groups.roles import (
     standard_role,
 )
 from tutti.home_blocks.layout import normalize_home_prefs
-from tutti.loadtest.accounting import seed_accounting
-from tutti.loadtest.identities import Identity, group_slug, identities, identity
+from tutti.loadtest.accounting import seed_accounting, seed_friends
+from tutti.loadtest.identities import (
+    FRIENDS_PREFIX,
+    Identity,
+    group_slug,
+    identities,
+    identity,
+)
 from tutti.loans.service import record_confirmation, record_loan
 from tutti.loans.slip_settings import store_slip_settings
 from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
     Account,
+    AccountingBooks,
     CalendarFeed,
     CashCountKind,
     ChangeGroup,
@@ -172,6 +179,7 @@ from tutti.models import (
     RegisterFunctionPeriod,
     RegisterHonour,
     RegisterInstrument,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -253,6 +261,8 @@ FORSCORE_BACKUP_LIBRARY = "Lasttest"
 
 # Prefix of every load-test group; anything else in the database stops the seed
 SLUG_PREFIX = "lastgruppe-"
+# The books of the friends' association hold this part of the entries of the club (#1390)
+FRIENDS_SHARE = 4
 
 # Word lists for invented titles and names, so the search has something to tell apart
 TITLE_FORMS = ["Marsch", "Polka", "Walzer", "Choral", "Ouvertüre", "Rhapsodie", "Serenade", "Suite"]
@@ -459,7 +469,9 @@ class SeedSize:
     :ivar bookings: Entries in the books of each account (#692), spread over about three years,
         every eighth with a receipt, the newest ones drafts; with chart of accounts, money
         accounts and cost centers. Every eighth paid a claim of a member back (#699), twelve more
-        claims wait. Every sixth is a donation, every second of them confirmed (#700). 0 for none.
+        claims wait. Every sixth is a donation, every second of them confirmed (#700). A friends'
+        association keeps books of its own in every account, with a quarter of them (#1390). 0 for
+        none.
     :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the tiles
         (#672) and of the start page (#1365), see ``CUSTOM_LAYOUT_TILES`` and
         ``CUSTOM_HOME_ORDER``; 0 for none.
@@ -522,7 +534,7 @@ def check_database(db: Session) -> set[str]:
     :raises SeedError: when another group exists or the instruments are missing.
     """
     slugs = set(db.scalars(select(Group.slug)))
-    foreign = sorted(slug for slug in slugs if not slug.startswith(SLUG_PREFIX))
+    foreign = sorted(slug for slug in slugs if not slug.startswith((SLUG_PREFIX, FRIENDS_PREFIX)))
     if foreign:
         raise SeedError(
             f"Die Datenbank enthält fremde Gruppen ({', '.join(foreign[:3])}), "
@@ -900,10 +912,75 @@ def seed_group(
         seed_accounting(
             db, settings, group, size.bookings, store, pdfs[0], [user for _, user in members]
         )
+        # After the books of the club, whose change numbers go on in the second ones (#1390)
+        if size.bookings >= FRIENDS_SHARE:
+            seed_friends(
+                db,
+                settings,
+                account,
+                number,
+                size.bookings // FRIENDS_SHARE,
+                store,
+                pdfs[0],
+                editor,
+            )
+            if size.register:
+                _friends_fees(db, account.id)
     # Last and without random numbers, so no other data changes (#604)
     if size.calendar_feeds:
         seed_calendar_feeds(db, users[: size.calendar_feeds])
     db.commit()
+
+
+def _friends_fees(db: Session, account_id: uuid.UUID) -> None:
+    """Lets part of the members pay a fee to the friends' association too (#1391).
+
+    Every second person with bank data gets its fee and gave it a mandate, so the lists of fees,
+    mandates and charges have to tell two legal entities apart.
+
+    :param db: Database session, the caller commits.
+    :param account_id: The account; its second books are there already.
+    """
+    books_id = db.scalars(
+        select(AccountingBooks.id).where(
+            AccountingBooks.account_id == account_id, AccountingBooks.id != account_id
+        )
+    ).one()
+    kind = RegisterFeeKind(
+        account_id=account_id,
+        accounting_books_id=books_id,
+        name="Förderverein",
+        amount=Decimal("24.00"),
+        rhythm=FeeRhythm.YEARLY,
+        position=3,
+    )
+    db.add(kind)
+    db.flush()
+    people = db.scalars(
+        select(RegisterBankAccount.person_id)
+        .where(RegisterBankAccount.account_id == account_id)
+        .order_by(RegisterBankAccount.person_id)
+    ).all()
+    day = today()
+    for person_id in people[::2]:
+        db.add(
+            RegisterPersonFee(
+                account_id=account_id,
+                person_id=person_id,
+                fee_kind_id=kind.id,
+                valid_from=day.replace(month=1, day=1),
+            )
+        )
+        db.add(
+            RegisterMandate(
+                person_id=person_id,
+                books_id=books_id,
+                account_id=account_id,
+                mandate_reference=f"FV-{person_id.hex[:12]}",
+                mandate_date=day - timedelta(days=90),
+            )
+        )
+    db.flush()
 
 
 def loadtest_calendar_token(user_id: uuid.UUID) -> str:
@@ -1790,13 +1867,16 @@ def seed_register(
                 "created_at": clock_now(),
             }
         )
-    # The catalogue of honours (#717): the usual steps and one short rule, so the people of the
-    # load test reach something in the due list; the first step is awarded to every
-    # ``REGISTER_HONOUR_EVERY``-th person and the short one planned for some others
+    # The catalogue of honours (#717): the usual steps, one of each rule for supporting members
+    # (#1404) and one short rule, so the people of the load test reach something in the due list.
+    # The first step is awarded to every ``REGISTER_HONOUR_EVERY``-th person and the short one
+    # planned for some others
     honour_ids = []
     for position, (honour_name, issuer, basis, years) in enumerate(
         (
             *DEFAULT_HONOURS,
+            ("Fördernadel Lasttest", HonourIssuer.CLUB, HonourBasis.SUPPORTING_YEARS, 5),
+            ("Treuenadel Lasttest", HonourIssuer.CLUB, HonourBasis.TOTAL_YEARS, 10),
             ("Ehrennadel Lasttest", HonourIssuer.CLUB, HonourBasis.ACTIVE_YEARS, 5),
         )
     ):
@@ -1809,6 +1889,8 @@ def seed_register(
                 "issuer": issuer,
                 "basis": basis,
                 "years": years,
+                "min_active_years": 5 if basis == HonourBasis.TOTAL_YEARS else 0,
+                "max_years_after_end": 5 if basis == HonourBasis.TOTAL_YEARS else None,
                 "position": position,
                 "archived": False,
             }
@@ -3785,10 +3867,16 @@ def describe_data(db: Session, size: SeedSize) -> dict:
 
     :param db: Database session.
     :param size: Amounts the run was seeded with.
-    :return: Groups with score sets, files, setlists, inventory items and returned item loans,
-        and the users with their group and roles.
+    :return: Groups with score sets, files, setlists, inventory items and returned item loans and
+        the group with the second books of the account, and the users with their group and roles.
     """
     groups = {}
+    friends = {
+        account_id: slug
+        for account_id, slug in db.execute(
+            select(Group.account_id, Group.slug).where(Group.slug.startswith(FRIENDS_PREFIX))
+        )
+    }
     for group in db.scalars(
         select(Group).where(Group.slug.startswith(SLUG_PREFIX)).order_by(Group.slug)
     ):
@@ -3801,6 +3889,7 @@ def describe_data(db: Session, size: SeedSize) -> dict:
         for score_set_id, file_id in files:
             by_set.setdefault(str(score_set_id), []).append(str(file_id))
         groups[group.slug] = {
+            "friends": friends.get(group.account_id),
             "score_sets": [{"id": key, "files": value} for key, value in sorted(by_set.items())],
             "setlists": [
                 str(setlist_id)

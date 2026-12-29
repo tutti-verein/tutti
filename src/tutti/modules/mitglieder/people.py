@@ -22,7 +22,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -44,14 +44,20 @@ from tutti.models import (
     RegisterAreaPeriod,
     RegisterBankAccount,
     RegisterContact,
+    RegisterCreditor,
     RegisterFeeCharge,
+    RegisterFeeKind,
     RegisterField,
     RegisterFunctionPeriod,
     RegisterInstrument,
+    RegisterMandate,
     RegisterPerson,
+    RegisterPersonFee,
+    RegisterSettings,
     RegisterStatusPeriod,
     RegisterValue,
     Sharing,
+    StatusMeaning,
     User,
     ValueKind,
 )
@@ -123,6 +129,7 @@ TEXT_FIELDS = (
     "memo",
 )
 DATE_FIELDS = ("birth_date", "wedding_date")
+FLAGS = ("gema_free", "no_honours")
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -327,17 +334,95 @@ def incomplete_filter(wanted: Incomplete | None, *, sees_fees: bool) -> Incomple
     return Incomplete.CONTACTS
 
 
-def _incomplete_clause(wanted: Incomplete) -> ColumnElement[bool]:
+def _incomplete_clause(wanted: Incomplete, on: date) -> ColumnElement[bool]:
     """Builds the condition for people who lack something.
 
-    :param wanted: What they lack.
+    :param wanted: What they lack; the mandate is that of each legal entity they pay fees to.
+    :param on: The day, fees that ended before need no mandate.
     :return: The condition for a query of ``RegisterPerson``.
     """
     contacts = ~exists().where(RegisterContact.person_id == RegisterPerson.id)
+    bank, fee, kind = RegisterBankAccount, RegisterPersonFee, RegisterFeeKind
+
+    # An honorary member owes nothing to a legal entity that says so (#1409)
+    period, creditor, club = RegisterStatusPeriod, RegisterCreditor, RegisterSettings
+    honorary = (
+        exists()
+        .where(
+            period.person_id == fee.person_id,
+            period.value_id == RegisterValue.id,
+            RegisterValue.meaning == StatusMeaning.HONORARY,
+            or_(period.valid_from.is_(None), period.valid_from <= on),
+            or_(period.valid_to.is_(None), period.valid_to >= on),
+        )
+        .correlate(fee)
+    )
+    waived = or_(
+        exists()
+        .where(creditor.books_id == kind.accounting_books_id, creditor.honorary_exempt)
+        .correlate(kind),
+        and_(
+            kind.accounting_books_id.is_(None),
+            exists()
+            .where(club.account_id == kind.account_id, club.honorary_exempt)
+            .correlate(kind),
+        ),
+    )
+
+    free = and_(honorary, waived)
+
+    def assigned(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+        """Builds the condition that the person has to pay for an assignment that has not ended.
+
+        :param conditions: What the assignment and its kind have to meet.
+        :return: The condition.
+        """
+        return (
+            exists()
+            .where(
+                or_(
+                    fee.payer_person_id == bank.person_id,
+                    and_(fee.payer_person_id.is_(None), fee.person_id == bank.person_id),
+                ),
+                or_(fee.valid_to.is_(None), fee.valid_to >= on),
+                fee.exempt.is_(False),
+                kind.id == fee.fee_kind_id,
+                *conditions,
+            )
+            .correlate(bank)
+        )
+
+    def pays(*conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+        """Builds the condition that the person pays a fee that costs something.
+
+        :param conditions: What the kind of the fee has to meet.
+        :return: The condition.
+        """
+        return assigned(~free, *conditions)
+
+    # Named, because SQLAlchemy only finds the tables of the query right around this one itself
+    signed = (
+        exists()
+        .where(
+            RegisterMandate.person_id == bank.person_id,
+            RegisterMandate.books_id == kind.accounting_books_id,
+            RegisterMandate.mandate_date.is_not(None),
+        )
+        .correlate(bank, kind)
+    )
+    to_club, to_other = kind.accounting_books_id.is_(None), kind.accounting_books_id.is_not(None)
     mandate = exists().where(
-        RegisterBankAccount.person_id == RegisterPerson.id,
-        RegisterBankAccount.payment_method == PaymentMethod.DIRECT_DEBIT,
-        RegisterBankAccount.mandate_date.is_(None),
+        bank.person_id == RegisterPerson.id,
+        bank.payment_method == PaymentMethod.DIRECT_DEBIT,
+        or_(
+            # Who pays another legal entity only owes the club itself no mandate (#1391), and
+            # neither does who pays nothing as an honorary member
+            and_(
+                bank.mandate_date.is_(None),
+                or_(pays(to_club), and_(~pays(to_other), ~assigned(free))),
+            ),
+            pays(to_other, ~signed),
+        ),
     )
     return {
         Incomplete.CONTACTS: contacts,
@@ -404,7 +489,7 @@ def _filtered(
     if flt.unguarded:
         query = query.where(unguarded_minor_clause(on))
     if flt.incomplete is not None:
-        query = query.where(_incomplete_clause(flt.incomplete))
+        query = query.where(_incomplete_clause(flt.incomplete, on))
     if not flt.former and flt.status_id is None:
         query = query.where(
             ~exists().where(
@@ -812,8 +897,9 @@ def _clean_fields(
     check_days(
         field_error, person, historic=True, **{name: cleaned.get(name) for name in DATE_FIELDS}
     )
-    if "gema_free" in values and values["gema_free"] is not None:
-        cleaned["gema_free"] = bool(values["gema_free"])
+    for name in FLAGS:
+        if values.get(name) is not None:
+            cleaned[name] = bool(values[name])
     return cleaned
 
 
@@ -967,7 +1053,7 @@ def create_person(
 
     :param db: Database session; flushed, not committed.
     :param ctx: Group context of the request (its account is the club, its group owns the event).
-    :param values: Master data (``TEXT_FIELDS``, ``DATE_FIELDS``, ``gema_free``).
+    :param values: Master data (``TEXT_FIELDS``, ``DATE_FIELDS``, ``FLAGS``).
     :param member_number: Free choice; the next free number when ``None`` or empty.
     :param contacts: Contacts in order.
     :param initial_status_id: A status value to start with, none when ``None``.

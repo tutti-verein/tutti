@@ -17,11 +17,11 @@ import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, object_session, sessionmaker
 
 from tutti.access import (
     ApiGroupAccess,
@@ -283,6 +283,57 @@ class ModuleNeededError(Exception):
 
 
 @dataclass(frozen=True)
+class AccountPage:
+    """A page of a module about a whole account, for its owners and the app admins (#1390).
+
+    :param label: Name of the page.
+    :param description: One sentence on what it is for.
+    :param icon: Name of the icon.
+    :param path: Path below ``/accounts/{account_id}``; its router is a public one of the module.
+    """
+
+    label: str
+    description: str
+    icon: str
+    path: str
+
+
+@dataclass(frozen=True)
+class AdmissionButton:
+    """What the button "Aufnehmen" of one signed-in user brings into the dialog (#1375).
+
+    :param values: Fields of the form by name (``data-values`` of ``dialog-fill.js``).
+    :param texts: Texts of the dialog by name (``data-texts``).
+    :param parts: Parts of the dialog to show, separated by spaces (``data-parts``).
+    :param note: Line below the name on the page, empty for none.
+    """
+
+    values: Mapping[str, str]
+    texts: Mapping[str, str]
+    parts: str = ""
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class MemberAdmission:
+    """The dialog of the module that keeps the members, for taking somebody in (#1375).
+
+    :param template: Template of the dialog, included once by the member page of the group; its
+        modal has the id ``admission-modal``.
+    :param scripts: Scripts it needs, as paths below ``static``.
+    :param context: What the template reads as ``admission.context``, with ``action``, the address
+        of the form.
+    :param buttons: Button by id of the user; users without one cannot be taken in right now, the
+        template says why.
+    """
+
+    template: str
+    scripts: tuple[str, ...]
+    context: Mapping[str, Any]
+    buttons: Mapping[uuid.UUID, AdmissionButton]
+
+
+@dataclass(frozen=True)
 class ModuleSpec:
     """Description of a module as the core sees it.
 
@@ -306,9 +357,9 @@ class ModuleSpec:
     :param roles: ready-made roles the module fills: usually one with all its permissions, more
         when the work is split (the bookkeeping has "Kassier" and "Kassenprüfer", #691); empty for
         none
-    :param single_group: the data belongs to the account and only one group of it, the leading
-        one, may have the module switched on; its roles apply (the bookkeeping, #691). The rule
-        lives in ``tutti.modules.leading``.
+    :param single_group: the data belongs to a legal entity of the account and only one of the
+        groups that share its books, the leading one, may have the module switched on; its roles
+        apply (the bookkeeping, #691, #1389). The rule lives in ``tutti.modules.leading``.
     :param read_permission: permission every route of the module below a group needs (the module's
         "read" right), ``None`` when the module has none. A member without it gets 403 and does
         not see the module in navigation and overview.
@@ -319,6 +370,11 @@ class ModuleSpec:
     :param nav_menu: key of another module whose menu takes the entries while it is switched on
         (the PDF import belongs to "Noten"), ``None`` for a menu of its own
     :param tiles: tiles for the overview of the API, in display order
+    :param account_pages: pages about the whole account, linked from the page of the account and its
+        page in the app administration (#1390)
+    :param page_note: short text above the pages of the module, called with the group and the path
+        below ``/g/{slug}``; ``None`` for a page without one. The bookkeeping names the legal entity
+        there when an account has several (#1390).
     :param admin_nav: pages that set the module up (categories, imports, shares), shown in the
         administration of the group as a section titled with ``label`` (#466); paths are below
         ``/g/{slug}`` like those of ``nav``
@@ -444,9 +500,9 @@ class ModuleSpec:
         module was switched off there: a module that sets it keeps its data in the account, so
         nothing of the group and nothing in the account may point across afterwards. Also called
         while the module is off. ``None`` for a module whose data moves along with the group.
-    :param keeps_account_data: Tells whether the module has data in an account (#1100), e.g. books
-        that are set up; the last group of the account does not leave them behind. ``None`` for a
-        module whose data moves along with the group.
+    :param only_group_with_data: Tells whether a group is the last one that reaches data of the
+        module which stays in the account (#1100), e.g. books that are set up; it does not leave
+        them behind. ``None`` for a module whose data moves along with the group.
     :param on_login: Called with every login of a user, once the user is saved (#713, #1213), e.g.
         to bring memberships up to date; a failure is logged and never stops the login.
         ``None`` for a module that has nothing to do at login.
@@ -458,6 +514,10 @@ class ModuleSpec:
         the URL by membership id. Only members the module knows and the viewer may read get one,
         so the core shows a link where one comes back and a plain badge otherwise (see
         ``member_sheet_links``). ``None`` for a module that has no such sheets.
+    :param member_admission: The dialog that takes a signed-in user into a group whose members the
+        module manages (#1375), called with the database session, the group context of the viewer
+        and the users the member page offers. It returns ``None`` when the viewer lacks the rights,
+        and is ``None`` itself for a module without such a dialog.
     :param suggested_instruments: Instruments the module knows for a member and their profile in the
         group lacks (#721), offered on the profile page. ``None`` for a module that knows none.
     """
@@ -482,6 +542,8 @@ class ModuleSpec:
     tiles: tuple[OverviewTile, ...] = ()
     overview_areas: tuple[OverviewArea, ...] = ()
     admin_nav: tuple[NavEntry, ...] = ()
+    account_pages: tuple[AccountPage, ...] = ()
+    page_note: Callable[[Session, Group, str], str | None] | None = None
     template_dir: Path | None = field(default=None)
     template_globals: Mapping[str, object] = field(default_factory=dict)
     template_filters: Mapping[str, Callable[..., object]] = field(default_factory=dict)
@@ -531,11 +593,14 @@ class ModuleSpec:
     check_leave_account: Callable[[Session, Group], None] | None = None
     on_disable: Callable[[Session, Group], None] | None = None
     on_leave_account: Callable[[Session, Group], None] | None = None
-    keeps_account_data: Callable[[Session, uuid.UUID], bool] | None = None
+    only_group_with_data: Callable[[Session, Group], bool] | None = None
     on_login: Callable[[Session, User], None] | None = None
     manages_members: bool = False
     member_sheet_links: (
         Callable[[Session, GroupContext, set[uuid.UUID]], dict[uuid.UUID, str]] | None
+    ) = None
+    member_admission: (
+        Callable[[Session, GroupContext, Sequence[User]], MemberAdmission | None] | None
     ) = None
     suggested_instruments: Callable[[Session, Group, User], list[Instrument]] | None = None
 
@@ -631,7 +696,7 @@ def switch_modules(
     the import of an account sets the modules with the group and calls ``run_enable_hooks``
     itself. Only a real change calls a hook; a module that was on already is left alone, and
     the `on_disable` hook of a module that goes from on to off runs after the switch. A module with
-    ``single_group`` goes on only in the leading group of the account (``leading.claim``). Flushed,
+    ``single_group`` goes on only in the group that leads its books (``leading.claim``). Flushed,
     not committed.
 
     :param db: Database session.
@@ -640,8 +705,8 @@ def switch_modules(
     :param keep_needed: Keys of modules nobody chose to switch off. One of them that may not go off
         right now stays on instead of refusing the change (#1110).
     :return: Keys of the modules that were switched on just now, in registry order.
-    :raises ModuleTakenError: when another group of the account leads one of the modules; nothing
-        is switched then.
+    :raises ModuleTakenError: when another group with the same books leads one of the modules;
+        nothing is switched then.
     :raises GroupMovedError: when the group has just moved to another account.
     :raises ModuleNeededError: when a module may not go off right now (``check_disable``); nothing
         is switched then either.
@@ -657,6 +722,9 @@ def switch_modules(
     if has_moved(db, group, group.account_id):
         # Else the group would lead a module of the account it has left
         raise GroupMovedError
+    with db.no_autoflush:
+        # It may have got other books meanwhile, then it would lead the former ones (#1389)
+        db.refresh(group, ["accounting_books_id"])
     before = set(group.enabled_modules or [])
     for module in MODULES:
         # Also for a module that seems to be on: it may have moved to another group since the
@@ -775,6 +843,22 @@ def member_sheet_links(
     if module is None or module.member_sheet_links is None or not membership_ids:
         return {}
     return module.member_sheet_links(db, ctx, membership_ids)
+
+
+def member_admission(
+    db: Session, ctx: GroupContext, users: Sequence[User]
+) -> MemberAdmission | None:
+    """Asks the module that manages the members for its dialog to take somebody in (#1375).
+
+    :param db: Database session of the request.
+    :param ctx: Group context of the viewer.
+    :param users: The signed-in users the member page offers.
+    :return: The dialog, ``None`` when no module manages the members or the viewer lacks the rights.
+    """
+    module = members_managed_by(ctx.group)
+    if module is None or module.member_admission is None:
+        return None
+    return module.member_admission(db, ctx, users)
 
 
 def suggested_instruments(db: Session, group: Group, user: User) -> list[Instrument]:
@@ -1004,6 +1088,44 @@ def module_routers() -> list[APIRouter]:
         routers.append(api_guarded)
         routers.extend(module.load_public_routers())
     return routers
+
+
+def account_pages(db: Session, settings: Settings, account_id: uuid.UUID) -> list[AccountPage]:
+    """Lists the pages the modules have about an account.
+
+    :param db: Database session.
+    :param settings: Settings of the app, they decide which modules the account includes.
+    :param account_id: The account.
+    :return: Pages in registry order, without those of a module the account does not include.
+    """
+    from tutti.quotas.entitlements import entitlements_for
+
+    included = entitlements_for(settings).limits_for(db, account_id).modules
+    return [
+        page
+        for module in MODULES
+        if included is None or module.key in included
+        for page in module.account_pages
+    ]
+
+
+def page_note(ctx: GroupContext, path: str) -> str | None:
+    """Finds what a module says above one of its pages.
+
+    :param ctx: Group context of the page.
+    :param path: Path of the request.
+    :return: The text, ``None`` for a page without one.
+    """
+    below = path.removeprefix(f"/g/{ctx.group.slug}")
+    db = object_session(ctx.group)
+    if below == path or db is None:
+        return None
+    for module in MODULES:
+        if module.page_note is None or not module_enabled(ctx.group, module.key):
+            continue
+        if (note := module.page_note(db, ctx.group, below)) is not None:
+            return note
+    return None
 
 
 def module_template_dirs() -> list[Path]:
@@ -1521,6 +1643,7 @@ STATS_ENTRY = NavEntry("stats", N_("Statistik"), "bar-chart", "/admin/stats")
 USAGE_ENTRY = NavEntry("usage", N_("Verbrauch"), "speedometer2", "/admin/usage", GROUP_ADMIN)
 # Key of the module whose section takes the instruments
 SCORES_MODULE = "noten"
+INVENTORY_MODULE = "inventar"
 
 # Sections of the app administration, paths below /admin; only app admins reach it
 APP_ADMIN_ENTRIES = (
@@ -1665,6 +1788,20 @@ def may_manage_instruments(ctx: GroupContext) -> bool:
     return ctx.can(GROUP_ADMIN)
 
 
+def may_read_instruments(ctx: GroupContext) -> bool:
+    """Tells whether the user may read the shared instrument list (#1398).
+
+    Whoever enters items in the inventory chooses the instrument of an item from it, without
+    maintaining the list.
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for who maintains the list or writes in the inventory of the group.
+    """
+    return may_manage_instruments(ctx) or (
+        module_enabled(ctx.group, INVENTORY_MODULE) and ctx.can("inventar.schreiben")
+    )
+
+
 # Dependencies of the routes that follow these rules, for the web pages and the API; they name
 # ``gruppe.verwalten`` and ``noten.schreiben`` as the permission the route sweep of the tests knows
 # them by, the rule above decides
@@ -1673,6 +1810,9 @@ InstrumentsAccess = Annotated[
 ]
 ApiInstrumentsAccess = Annotated[
     GroupContext, Depends(RequireApiRight("noten.schreiben", may_manage_instruments))
+]
+ApiInstrumentsReadAccess = Annotated[
+    GroupContext, Depends(RequireApiRight("noten.schreiben", may_read_instruments))
 ]
 GroupStatsAccess = Annotated[GroupContext, Depends(RequireRight(GROUP_ADMIN, may_see_stats))]
 ApiGroupStatsAccess = Annotated[GroupContext, Depends(RequireApiRight(GROUP_ADMIN, may_see_stats))]

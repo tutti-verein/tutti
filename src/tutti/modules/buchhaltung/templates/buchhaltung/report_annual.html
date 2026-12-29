@@ -49,7 +49,7 @@
 </div>
 {% else %}
 <div class="nw-report-stage{% if report.previous %} nw-report-compared{% endif %}" id="report">
-  <p class="nw-report-title">{{ ctx.group.name }} · {{ _("Kassenbericht") }} {{ report.year.name }}{% if report.provisional %} ({{ pgettext("report", "vorläufig") }}){% endif %}</p>
+  <p class="nw-report-title">{{ report_name(ctx.group) }} · {{ _("Kassenbericht") }} {{ report.year.name }}{% if report.provisional %} ({{ pgettext("report", "vorläufig") }}){% endif %}</p>
   <dl class="nw-facts nw-facts-compact">
     <div><dt>{{ _("Bestand am Anfang") }}</dt><dd class="text-nowrap">{{ report.opening|money_grouped }}</dd></div>
     <div><dt>{{ _("Einnahmen") }}</dt><dd class="text-nowrap">{{ report.income.amount|money_grouped }}</dd></div>

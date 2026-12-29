@@ -43,7 +43,7 @@ from tutti.models import (
     EntryStatus,
 )
 from tutti.modules.buchhaltung import bank_imports, bank_matching, bank_rules
-from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.bank_csv import MAX_NAME, CsvMapping
 from tutti.modules.buchhaltung.bank_files import MAX_FILE_BYTES
@@ -366,7 +366,7 @@ def get_transaction(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return bank_matching.find_transaction(db, account_scope(ctx), bank_transaction_id)
+        return bank_matching.find_transaction(db, books_scope(ctx), bank_transaction_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -383,7 +383,7 @@ def get_import(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return bank_imports.find_import(db, account_scope(ctx), bank_import_id)
+        return bank_imports.find_import(db, books_scope(ctx), bank_import_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -474,20 +474,20 @@ def rule_out(rule: AccountingBankRule) -> BankRuleOut:
 
 
 def _detail(
-    request: Request, db: DbSession, account_id: uuid.UUID, transaction_id: uuid.UUID
+    request: Request, db: DbSession, books_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> BankTransactionDetailOut:
     """Builds a transaction with everything that helps to assign it.
 
     :param request: Current request, for the key of the bank data.
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param transaction_id: The transaction.
     :return: The answer.
     """
-    row = bank_matching.find_transaction(db, account_id, transaction_id)
+    row = bank_matching.find_transaction(db, books_id, transaction_id)
     is_open = row.status == BankTransactionStatus.OPEN
     rule = bank_rules.rule_for(db, request.app.state.settings, row) if is_open else None
-    found = bank_matching.suggest(db, account_id, [row]).get(row.id, [])
+    found = bank_matching.suggest(db, books_id, [row]).get(row.id, [])
     return BankTransactionDetailOut(
         **transaction_out(row, found).model_dump(),
         assigned_with=[_brief(each) for each in bank_matching.assigned_with(db, row)],
@@ -546,7 +546,7 @@ def get_bank_overview(ctx: ApiGroupAccess, db: DbSession) -> list[BankMoneyOut]:
                 )
             },
         )
-        for each in bank_matching.money_checks(db, account_scope(ctx))
+        for each in bank_matching.money_checks(db, books_scope(ctx))
     ]
 
 
@@ -586,9 +586,9 @@ def list_transactions_api(
         import_id=import_id,
     )
     found = bank_matching.list_transactions(
-        db, account_scope(ctx), wanted, paging.page, paging.per_page
+        db, books_scope(ctx), wanted, paging.page, paging.per_page
     )
-    suggested = bank_matching.suggest(db, account_scope(ctx), found.rows)
+    suggested = bank_matching.suggest(db, books_scope(ctx), found.rows)
     return BankTransactionsOut(
         **paging.of(
             found.rows, found.total, lambda row: transaction_out(row, suggested.get(row.id, []))
@@ -608,7 +608,7 @@ def get_transaction_api(
     :param row: Transaction of the path.
     :return: The transaction.
     """
-    return _detail(request, db, account_scope(ctx), row.id)
+    return _detail(request, db, books_scope(ctx), row.id)
 
 
 @router.get("/bank-transactions/{bank_transaction_id}/candidates")
@@ -650,7 +650,7 @@ def match_transaction_api(
         bank_matching.match(
             db, ctx.group, [row.id, *body.transaction_ids], body.entry_ids, ctx.user
         )
-    return _detail(request, db, account_scope(ctx), row.id)
+    return _detail(request, db, books_scope(ctx), row.id)
 
 
 @router.delete("/bank-transactions/{bank_transaction_id}/match")
@@ -667,7 +667,7 @@ def release_transaction_api(
     """
     with api_change(db):
         bank_matching.release(db, ctx.group, row.id)
-    return _detail(request, db, account_scope(ctx), row.id)
+    return _detail(request, db, books_scope(ctx), row.id)
 
 
 # ---- files ---------------------------------------------------------------------------------
@@ -689,7 +689,7 @@ def list_imports_api(
     :return: The page.
     """
     found = bank_imports.list_imports(
-        db, account_scope(ctx), money_account_id, paging.page, paging.per_page
+        db, books_scope(ctx), money_account_id, paging.page, paging.per_page
     )
     return BankImportsOut(
         **paging.of(found.rows, found.total, import_out),
@@ -732,7 +732,7 @@ def add_import_api(
     except QuotaExceededError as error:
         db.rollback()
         raise api_error(error) from error
-    return import_out(bank_imports.find_import(db, account_scope(ctx), row.id))
+    return import_out(bank_imports.find_import(db, books_scope(ctx), row.id))
 
 
 @router.get("/bank-imports/{bank_import_id}")
@@ -778,7 +778,7 @@ def get_csv_mapping_api(
     :raises HTTPException: 404 for an account of another club.
     """
     try:
-        money = find_money_account(db, account_scope(ctx), money_account_id).money
+        money = find_money_account(db, books_scope(ctx), money_account_id).money
     except UnknownObjectError as error:
         raise not_found() from error
     mapping = CsvMapping.from_json(money.csv_mapping)
@@ -817,7 +817,7 @@ def put_csv_mapping_api(
         skip=tuple((each.column, each.text) for each in body.skip),
     )
     with api_change(db):
-        money = bank_imports.set_csv_mapping(db, account_scope(ctx), money_account_id, mapping)
+        money = bank_imports.set_csv_mapping(db, books_scope(ctx), money_account_id, mapping)
     return _mapping_out(CsvMapping.from_json(money.csv_mapping) or mapping)
 
 
@@ -835,7 +835,7 @@ def delete_csv_mapping_api(
     :return: Empty answer.
     """
     with api_change(db):
-        bank_imports.set_csv_mapping(db, account_scope(ctx), money_account_id, None)
+        bank_imports.set_csv_mapping(db, books_scope(ctx), money_account_id, None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -852,7 +852,7 @@ def get_rule(bank_rule_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> Acc
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return bank_rules.find_rule(db, account_scope(ctx), bank_rule_id)
+        return bank_rules.find_rule(db, books_scope(ctx), bank_rule_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -868,7 +868,7 @@ def list_rules_api(ctx: ApiGroupAccess, db: DbSession) -> list[BankRuleOut]:
     :param db: Database session.
     :return: Rules by name and text.
     """
-    return [rule_out(rule) for rule in bank_rules.list_rules(db, account_scope(ctx))]
+    return [rule_out(rule) for rule in bank_rules.list_rules(db, books_scope(ctx))]
 
 
 @router.post("/setup/bank-rules", status_code=status.HTTP_201_CREATED)
@@ -883,22 +883,22 @@ def add_rule_api(
     :param body: The rule.
     :return: The rule.
     """
-    settings, account_id = request.app.state.settings, account_scope(ctx)
+    settings, books_id = request.app.state.settings, books_scope(ctx)
     # Without an IBAN the transaction needs a text to look for
     with api_change(db, names={"remember": "search_text"}):
         if body.transaction_id is not None:
             rule = bank_rules.remember(
                 db,
                 settings,
-                bank_matching.find_transaction(db, account_id, body.transaction_id),
+                bank_matching.find_transaction(db, books_id, body.transaction_id),
                 body.ledger_account_id,
                 body.cost_center_id,
                 body.search_text,
             )
         else:
             values = bank_rules.RuleValues(**body.model_dump(exclude={"transaction_id"}))
-            rule = bank_rules.save_rule(db, settings, account_id, values)
-    return rule_out(bank_rules.find_rule(db, account_id, rule.id))
+            rule = bank_rules.save_rule(db, settings, books_id, values)
+    return rule_out(bank_rules.find_rule(db, books_id, rule.id))
 
 
 @router.patch("/setup/bank-rules/{bank_rule_id}")
@@ -920,8 +920,8 @@ def patch_rule_api(
     """
     changes = iban_changes(body.model_dump(exclude_unset=True))
     with api_change(db):
-        bank_rules.change_rule(db, request.app.state.settings, account_scope(ctx), rule.id, changes)
-    return rule_out(bank_rules.find_rule(db, account_scope(ctx), rule.id))
+        bank_rules.change_rule(db, request.app.state.settings, books_scope(ctx), rule.id, changes)
+    return rule_out(bank_rules.find_rule(db, books_scope(ctx), rule.id))
 
 
 @router.delete("/setup/bank-rules/{bank_rule_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -934,5 +934,5 @@ def delete_rule_api(ctx: ApiAccountingWriteAccess, db: DbSession, rule: RuleByPa
     :return: Empty answer.
     """
     with api_change(db):
-        bank_rules.delete_rule(db, account_scope(ctx), rule.id)
+        bank_rules.delete_rule(db, books_scope(ctx), rule.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

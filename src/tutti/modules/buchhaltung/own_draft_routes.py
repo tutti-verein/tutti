@@ -20,7 +20,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import AccountingExpenseDraft
 from tutti.modules.buchhaltung import expense_drafts, expense_form, expenses
-from tutti.modules.buchhaltung.access import account_scope
+from tutti.modules.buchhaltung.access import books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.errors import UnknownObjectError
 from tutti.modules.buchhaltung.expense_answers import refusal_of, send_receipt
@@ -47,7 +47,7 @@ def load_draft(db: Session, ctx: GroupContext, draft_id: uuid.UUID) -> Accountin
     :raises HTTPException: 404 for a draft of somebody else.
     """
     try:
-        return expense_drafts.own_draft(db, account_scope(ctx), draft_id, ctx.user.id)
+        return expense_drafts.own_draft(db, books_scope(ctx), draft_id, ctx.user.id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -71,7 +71,7 @@ def add_own_draft(
         draft = expense_drafts.create_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             ctx.user,
             expense_form.read_draft(form),
             receipt,
@@ -95,7 +95,7 @@ def own_draft_page(
     :return: The page.
     """
     draft = load_draft(db, ctx, accounting_expense_draft_id)
-    kept = expenses.payout_details(db, account_scope(ctx), ctx.user.id)
+    kept = expenses.payout_details(db, books_scope(ctx), ctx.user.id)
     form = expense_form.new_form(ctx.user, kept, draft)
     return form_page(request, ctx, db, form, draft=draft)
 
@@ -126,7 +126,7 @@ def change_own_draft(
         expense_drafts.change_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             draft.id,
             ctx.user,
             expense_form.read_draft(form),
@@ -161,11 +161,11 @@ def submit_own_draft(
     :param receipt: The receipt or another one, ``None`` takes the one of the draft.
     :return: Redirect to the claim, or the form again with what is wrong.
     """
-    account_id, draft_id = account_scope(ctx), accounting_expense_draft_id
+    books_id, draft_id = books_scope(ctx), accounting_expense_draft_id
     settings = request.app.state.settings
     # Before the look, so of two at once the second finds the claim of the first
-    lock_books(db, account_id)
-    before = expense_drafts.handed_in(db, account_id, draft_id, ctx.user)
+    lock_books(db, books_id)
+    before = expense_drafts.handed_in(db, books_id, draft_id, ctx.user)
     if before is not None:
         # Sent twice, for example by a double click
         return redirect_to(own_path(ctx, f"/{before.id}"))
@@ -176,10 +176,10 @@ def submit_own_draft(
         values = expense_form.read_draft(form)
         version = expense_form.read_version(form.version)
         expense_drafts.change_draft(
-            db, settings, account_id, draft_id, ctx.user, values, upload=receipt, version=version
+            db, settings, books_id, draft_id, ctx.user, values, upload=receipt, version=version
         )
         bank = expense_drafts.BankData(form.iban, form.account_holder, bool(form.remember))
-        claim = expense_drafts.submit_draft(db, settings, account_id, draft_id, ctx.user, bank)
+        claim = expense_drafts.submit_draft(db, settings, books_id, draft_id, ctx.user, bank)
     if refused:
         draft = load_draft(db, ctx, draft_id)
         return form_page(
@@ -209,7 +209,7 @@ def delete_own_draft(
         db,
         own_path(ctx),
         lambda: expense_drafts.delete_draft(
-            db, request.app.state.settings, account_scope(ctx), draft.id, ctx.user
+            db, request.app.state.settings, books_scope(ctx), draft.id, ctx.user
         ),
         _("Entwurf gelöscht."),
     )

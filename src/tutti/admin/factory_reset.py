@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from tutti.config import Settings
 from tutti.filestore import INSTANCE_CACHE, file_store
 from tutti.groups.account_export import unfinished_exports
+from tutti.groups.accounts import STANDARD_ACCOUNT
 from tutti.groups.retention import allow_deletion, refusals
 from tutti.i18n import N_, _
 from tutti.models import (
@@ -70,8 +71,6 @@ PARTLY_KEPT: dict[str, Callable[[Table], ColumnElement[bool]]] = {
 # Stored files of users (pictures) and accounts (exports) live below these keys
 USER_PREFIX = "users"
 ACCOUNT_PREFIX = "accounts"
-# Name of the account a fresh installation has (migration 0027)
-STANDARD_ACCOUNT = "Standard"
 
 # Marked with N_ and translated where raised: the texts are module constants
 WRONG_CONFIRMATION = N_("Der eingegebene Name stimmt nicht mit dem Namen der Installation überein.")

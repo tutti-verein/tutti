@@ -59,8 +59,8 @@ from tutti.modules.buchhaltung.access import (
     AUDIT,
     WRITE,
     AccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.audit_view import entry_audit
@@ -131,7 +131,7 @@ def load_entry(db: Session, ctx: GroupContext, accounting_entry_id: uuid.UUID) -
     :raises HTTPException: 404 for an entry of another club.
     """
     try:
-        return journal.find_entry(db, account_scope(ctx), accounting_entry_id)
+        return journal.find_entry(db, books_scope(ctx), accounting_entry_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -226,8 +226,8 @@ def journal_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    years = list_years(db, account_id)
+    books_id = books_scope(ctx)
+    years = list_years(db, books_id)
     shown_year, first, last = _period(years, year, starts_on, ends_on)
     wanted = journal.EntryFilter(
         text=q,
@@ -261,18 +261,16 @@ def journal_page(
         request,
         ctx,
         "entries.html",
-        result=journal.list_entries(db, account_id, wanted, page),
+        result=journal.list_entries(db, books_id, wanted, page),
         wanted=wanted,
         years=years,
         shown_year=shown_year,
         filters=filters,
         more=any(more.values()),
         query=urlencode({"year": shown_year, **filters}),
-        money_rows=[row.money for row in list_money_accounts(db, account_id)],
-        ledger_rows=[
-            row for row in ledger_accounts(db, account_id) if row.kind != LedgerKind.MONEY
-        ],
-        center_rows=[row.center for row in list_cost_centers(db, account_id)],
+        money_rows=[row.money for row in list_money_accounts(db, books_id)],
+        ledger_rows=[row for row in ledger_accounts(db, books_id) if row.kind != LedgerKind.MONEY],
+        center_rows=[row.center for row in list_cost_centers(db, books_id)],
     )
 
 
@@ -294,7 +292,7 @@ def _transaction(
         return None
     try:
         return bank_matching.find_transaction(
-            db, account_scope(ctx), read_id(form.transaction_id, "transaction_id")
+            db, books_scope(ctx), read_id(form.transaction_id, "transaction_id")
         )
     except AccountingError as error:
         raise not_found() from error
@@ -311,7 +309,7 @@ def _proposals(
     :return: The one it is made from first; one that is done meanwhile is left out.
     """
     wanted = [choice(uuid.UUID, each) for each in (form.proposal_id, *form.also_id) if each]
-    found = [proposals.find_open(db, account_scope(ctx), each) for each in wanted if each]
+    found = [proposals.find_open(db, books_scope(ctx), each) for each in wanted if each]
     return [each for each in found if each is not None]
 
 
@@ -368,7 +366,7 @@ def _form_page(
         entry=entry,
         errors=entry_form.errors_of(form, error),
         outdated=bool(entry and error and is_outdated(error)),
-        choices=entry_form.choices(db, account_scope(ctx), form, entry, transaction=transaction),
+        choices=entry_form.choices(db, books_scope(ctx), form, entry, transaction=transaction),
         limits=entries.TEXT_LIMITS,
         transaction=transaction,
         views=proposal_list.describe(db, ctx, waiting),
@@ -546,10 +544,10 @@ def new_entry(
         form = entry_form.transaction_form(
             row,
             bank_rules.rule_for(db, request.app.state.settings, row),
-            proposals.find_open(db, account_scope(ctx), proposal) if proposal else None,
+            proposals.find_open(db, books_scope(ctx), proposal) if proposal else None,
         )
     elif proposal:
-        waiting = proposals.find_open(db, account_scope(ctx), proposal)
+        waiting = proposals.find_open(db, books_scope(ctx), proposal)
         if waiting is None:
             flash(request, _("Dieser Vorschlag ist schon erledigt."), "danger", refused=False)
             return redirect_to(books_path(ctx, "/proposals"))
@@ -560,7 +558,7 @@ def new_entry(
         form = entry_form.copy_of(db, load_entry(db, ctx, copy))
     else:
         row = load_document(db, ctx, document) if document else None
-        form = entry_form.new_form(db, account_scope(ctx), row.document if row else None)
+        form = entry_form.new_form(db, books_scope(ctx), row.document if row else None)
     return _form_page(request, ctx, db, form)
 
 
@@ -687,7 +685,7 @@ def render_entry(
         label_of=label_of,
         max_audit_text=MAX_TEXT,
         sources=proposal_list.describe(db, ctx, entry.proposals),
-        gifts=donations.list_donations(db, entry.account_id, entry_id=entry.id).rows,
+        gifts=donations.list_donations(db, entry.books_id, entry_id=entry.id).rows,
         donatable=ctx.can(WRITE) and donations.suits(db, entry),
         draft=entry.status == EntryStatus.DRAFT,
         editable=ctx.can(WRITE) and changeable(entry),
@@ -892,12 +890,12 @@ def ledger_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     try:
-        money = find_money_account(db, account_id, money_account_id).money
+        money = find_money_account(db, books_id, money_account_id).money
     except UnknownObjectError as error:
         raise not_found() from error
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     chosen = next((row for row in years if str(row.id) == year), journal.current_year(years))
     return render(
         request,

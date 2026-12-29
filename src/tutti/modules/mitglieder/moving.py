@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from tutti.change_seq import has_changes
 from tutti.groups.account_lock import has_moved, stay_in_account
 from tutti.groups.accounts import remaining_group
-from tutti.groups.event_handover import accounts_of, hand_over
+from tutti.groups.event_handover import hand_over, owners_of
 from tutti.models import Group, ObjectEvent, RegisterField, RegisterPerson, RegisterValue
 from tutti.modules.mitglieder.access import MODULE_KEY
 from tutti.modules.mitglieder.events import SHEET_PARTS, holders, lock_people
@@ -105,7 +105,7 @@ def hold_groups(session: Session, flush_context: object, instances: object) -> N
     ]
     people.update(entry.object_id for entry in entries)
     with session.no_autoflush:
-        account_of = accounts_of(session, RegisterPerson, people - {None})
+        account_of = owners_of(session, RegisterPerson, people - {None})
         for account_id in sorted((accounts | set(account_of.values())) - {None}):
             stay_in_account(session, account_id)
         _lock_numbered(session)

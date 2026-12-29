@@ -18,7 +18,7 @@ from tutti.flash import flash
 from tutti.form_limits import ManyFieldsRoute
 from tutti.forms import SubmittedForm, errors_at, text_fields
 from tutti.i18n import _, ngettext
-from tutti.modules.buchhaltung.access import BooksImportAccess, account_scope
+from tutti.modules.buchhaltung.access import BooksImportAccess, books_scope
 from tutti.modules.buchhaltung.books_import.planning import (
     CENTER,
     LEDGER,
@@ -136,7 +136,7 @@ def upload_books(
     program = program.strip()
     try:
         sheets = read_file(file.filename or "", read_upload(request, file))
-        report = analyze(db, account_scope(ctx), sheets, BooksOptions(program=program))
+        report = analyze(db, books_scope(ctx), sheets, BooksOptions(program=program))
         return _render_review(request, ctx, report)
     except ImportFileError as error:
         return _render_upload(request, ctx, str(error), program)
@@ -176,7 +176,7 @@ def check_books(
     enforce(request, "upload", str(ctx.user.id))
     form = text_fields(submitted)
     try:
-        report = analyze(db, account_scope(ctx), unpack(form.get("sheets", "")), _options(form))
+        report = analyze(db, books_scope(ctx), unpack(form.get("sheets", "")), _options(form))
         return _render_review(request, ctx, report)
     except ImportFileError as error:
         return _render_upload(request, ctx, str(error))
@@ -197,11 +197,11 @@ def confirm_books(
     """
     enforce(request, "upload", str(ctx.user.id))
     form = text_fields(submitted)
-    options, account_id = _options(form), account_scope(ctx)
-    lock_books(db, account_id)
+    options, books_id = _options(form), books_scope(ctx)
+    lock_books(db, books_id)
     try:
         sheets = unpack(form.get("sheets", ""))
-        report = analyze(db, account_id, sheets, options)
+        report = analyze(db, books_id, sheets, options)
         if report.digest != form.get("checked"):
             message = _(
                 "Seit der letzten Prüfung hat sich etwas geändert. Sieh dir den Bericht noch "
@@ -215,9 +215,7 @@ def confirm_books(
             outcome = apply_books(db, request.app.state.settings, ctx.group, report, ctx.user)
         except AccountingError as error:
             db.rollback()
-            return _render_review(
-                request, ctx, analyze(db, account_id, sheets, options), str(error)
-            )
+            return _render_review(request, ctx, analyze(db, books_id, sheets, options), str(error))
     except ImportFileError as error:
         return _render_upload(request, ctx, str(error))
     db.commit()

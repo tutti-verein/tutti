@@ -97,3 +97,9 @@ msgstr "Duties in the shift plan"
 
 msgid "Vorgang"
 msgstr "Action"
+
+msgid "Buchhaltung von „%(name)s“"
+msgstr "Books of “%(name)s”"
+
+msgid "Sie wird getrennt geführt. Bitte die Auskunft dort abrufen."
+msgstr "They are kept separately. Please request the information there."

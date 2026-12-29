@@ -13,6 +13,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.groups.accounts import remaining_group
 from tutti.models import (
     AccountingFiscalYear,
     AccountingLedgerAccount,
@@ -32,23 +33,33 @@ def prepare_books(db: Session, group: Group) -> None:
     :param db: Database session.
     :param group: The leading group.
     """
-    settings_of(db, group.account_id)
-    ensure_group_centers(db, group.account_id)
+    settings_of(db, group.books_id)
+    ensure_group_centers(db, group.books_id)
 
 
-def books_set_up(db: Session, account_id: uuid.UUID) -> bool:
-    """Tells whether somebody has begun to set up the books of a club.
+def books_set_up(db: Session, books_id: uuid.UUID) -> bool:
+    """Tells whether somebody has begun to set up some books.
 
     What ``prepare_books`` does by itself does not count, nobody would miss it.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: True when there is a ledger account, a money account or a fiscal year.
     """
     tables = (AccountingLedgerAccount, AccountingMoneyAccount, AccountingFiscalYear)
-    return any(
-        db.scalar(select(exists().where(table.account_id == account_id))) for table in tables
-    )
+    return any(db.scalar(select(exists().where(table.books_id == books_id))) for table in tables)
+
+
+def only_group_of_books(db: Session, group: Group) -> bool:
+    """Tells whether nobody would reach the books any more without a group.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: True when no other group shares its books and somebody has begun to set them up.
+    """
+    if remaining_group(db, group.books_id, group.id, of_books=True) is not None:
+        return False
+    return books_set_up(db, group.books_id)
 
 
 @dataclass(frozen=True)
@@ -78,40 +89,38 @@ class Checklist:
         return all(vars(self).values())
 
 
-def checklist(db: Session, account_id: uuid.UUID) -> Checklist:
+def checklist(db: Session, books_id: uuid.UUID) -> Checklist:
     """Finds out what of the setup is done.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The steps.
     """
     day = today()
     year, ledger = AccountingFiscalYear, AccountingLedgerAccount
     money, balance = AccountingMoneyAccount, AccountingOpeningBalance
-    active = (money.account_id == account_id, money.archived.is_(False))
+    active = (money.books_id == books_id, money.archived.is_(False))
     # Balances count from the first year on; later years carry them over
     first = (
         select(year.id)
-        .where(year.account_id == account_id)
+        .where(year.books_id == books_id)
         .order_by(year.starts_on)
         .limit(1)
         .scalar_subquery()
     )
-    start = select(func.min(year.starts_on)).where(year.account_id == account_id).scalar_subquery()
+    start = select(func.min(year.starts_on)).where(year.books_id == books_id).scalar_subquery()
     row = db.execute(
         select(
-            exists().where(AccountingVatPeriod.account_id == account_id),
-            exists().where(ledger.account_id == account_id),
+            exists().where(AccountingVatPeriod.books_id == books_id),
+            exists().where(ledger.books_id == books_id),
             exists().where(*active),
+            exists().where(year.books_id == books_id, year.starts_on <= day, year.ends_on >= day),
             exists().where(
-                year.account_id == account_id, year.starts_on <= day, year.ends_on >= day
-            ),
-            exists().where(
-                AccountingSettings.account_id == account_id,
+                AccountingSettings.books_id == books_id,
                 AccountingSettings.locked_until >= start,
             )
             | (
-                exists().where(year.account_id == account_id)
+                exists().where(year.books_id == books_id)
                 & exists().where(*active)
                 & ~exists().where(
                     *active,

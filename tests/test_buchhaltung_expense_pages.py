@@ -172,7 +172,7 @@ def test_a_question_is_answered(client: TestClient, books: Books, anna: User) ->
     log_in(client, anna, books.settings)
     old = fields(client.get(f"{MINE}/{claim.id}/edit").text)
     assert old["amount"] == "1234,50"
-    expenses.ask(books.db, books.group.account_id, claim.id, "Für welche Probe?", None)
+    expenses.ask(books.db, books.group.books_id, claim.id, "Für welche Probe?", None)
     books.db.commit()
     assert "Der Kassier fragt: Für welche Probe?" in client.get(f"{MINE}/{claim.id}").text
     # The start page brings the question to the member (#1365), until it is answered
@@ -384,7 +384,7 @@ def test_the_setup_asks_for_the_amount(client: TestClient, books: Books, kim: Us
         data["second_approval_from"] = typed_amount
         assert "Gespeichert." in client.post(setup, data=data).text
         books.db.expire_all()
-        row = books.db.get_one(AccountingSettings, books.group.account_id)
+        row = books.db.get_one(AccountingSettings, books.group.books_id)
         assert row.second_approval_from == stored
         shown = 'value="1500,00"' if stored else 'value=""'
         field = client.get(setup).text.split('name="second_approval_from"')[1].split(">")[0]

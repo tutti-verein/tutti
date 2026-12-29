@@ -136,8 +136,9 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
     async def list_register_honours(ctx: Context, group: GroupArg = None) -> Any:
         """List the catalogue of honours of the member records (needs mitglieder.lesen): name,
         issuer (verband, verein, kreis), the rule (basis active_years, member_years,
-        function_years or none, and the years), an optional function, whether it is archived and
-        how many people hold it. The catalogue belongs to the club."""
+        function_years, supporting_years, total_years or none, and the years), an optional
+        function, min_active_years, max_years_after_end, whether it is archived and how many
+        people hold it. The catalogue belongs to the club."""
         rows = await catalogue(ctx, group)
         return {"count": len(rows), "honours": rows}
 
@@ -147,8 +148,12 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
     ) -> dict[str, Any]:
         """Add an honour to the catalogue (needs mitglieder.einrichten). basis is active_years
         (years with a status that counts for honours), member_years (all years of membership),
-        function_years (years in a function, function_value_id optional) or none (no rule, never
-        falls due); years is required with a rule. 409 for a name that exists. With dry_run=true
+        function_years (years in a function, function_value_id optional), supporting_years (years
+        as a supporting or honorary member), total_years (active and supporting years together,
+        min_active_years says how many of them must be active) or none (no rule, never falls due);
+        years is required with a rule. supporting_years and total_years are only for people who
+        are not active at the end of the year. max_years_after_end leaves out people whose counted
+        time ended more years ago. 409 for a name that exists. With dry_run=true
         (default) it only shows what would be created."""
         body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
@@ -347,11 +352,12 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         31 December of the year; a person reaches an honour when the years its rule counts are
         full calendar years (joining on 1 January 2017 makes 10 years at the end of 2026).
         Honours already awarded or planned are not listed again, a lower step is left out when a
-        higher one of the same series was awarded, people who died are never due. With
+        higher one of the same series was awarded, people who died or want no further honours
+        (no_honours of the person) are never due. Of the rules
+        supporting_years and total_years only the highest step reached is listed. With
         incomplete=true the years are a minimum because a period has no known start; whoever
         reaches the years only with such a period is missing. Also lists the honours planned for
-        that year. The order list as CSV is a download and not
-        available through the assistant."""
+        that year. The order list as CSV is a download and not available through the assistant."""
         params = {"year": year} if year else None
         return await call(ctx, group, "GET", f"{DUE}/due", params)
 

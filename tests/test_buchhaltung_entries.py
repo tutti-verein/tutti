@@ -70,7 +70,7 @@ def events_of(db: Session, entry_id: object) -> list[ObjectEvent]:
 
 def test_entry_with_three_lines_two_cost_centers_and_two_tax_keys(books: Books) -> None:
     """The lines keep their own account, cost center and tax and add up to the entry."""
-    set_vat_status(books.db, books.group.account_id, VatStatus.STANDARD, date(2026, 1, 1))
+    set_vat_status(books.db, books.group.books_id, VatStatus.STANDARD, date(2026, 1, 1))
     entry = books.booked(
         "310.00",
         books.line("42051", "107.00", cost_center_id=books.festival.id),
@@ -104,7 +104,7 @@ def test_entry_with_three_lines_two_cost_centers_and_two_tax_keys(books: Books) 
 
 def test_service_date_decides_the_vat_status(books: Books) -> None:
     """The club leaves the small business in July; what was done before keeps the old status."""
-    set_vat_status(books.db, books.group.account_id, VatStatus.STANDARD, date(2026, 7, 1))
+    set_vat_status(books.db, books.group.books_id, VatStatus.STANDARD, date(2026, 7, 1))
     income = {"direction": EntryDirection.IN, "booked_on": date(2026, 7, 20)}
 
     before = books.draft("107.00", books.line("42010", "107.00"), **income)
@@ -186,7 +186,7 @@ def test_numbers_have_no_gap_after_deleting_a_draft(books: Books) -> None:
 
 def test_each_fiscal_year_counts_on_its_own(books: Books) -> None:
     """The first entry of the next year starts at one again."""
-    create_fiscal_year(books.db, books.group.account_id, 2027)
+    create_fiscal_year(books.db, books.group.books_id, 2027)
     books.booked()
 
     assert books.booked(booked_on=date(2027, 1, 2)).display_number == "2027-0001"
@@ -227,7 +227,7 @@ def test_two_bookings_at_once_get_different_numbers(
         books = make_books(setup, settings, "wettlauf-buchung", account)
         entry_ids = [books.draft().id, books.draft().id]
         setup.commit()
-        account_id, group_id, owner_id = account.id, books.group.id, owner.id
+        books_id, group_id, owner_id = account.id, books.group.id, owner.id
     numbers: list[int] = []
 
     def book_second() -> None:
@@ -255,12 +255,12 @@ def test_two_bookings_at_once_get_different_numbers(
         with factory() as cleanup:
             allow_deletion(cleanup)
             for model in ACCOUNTING_MODELS:
-                for row in cleanup.scalars(select(model).where(model.account_id == account_id)):
+                for row in cleanup.scalars(select(model).where(model.account_id == books_id)):
                     cleanup.delete(row)
                 cleanup.flush()
             cleanup.delete(cleanup.get_one(Group, group_id))
             cleanup.flush()
-            cleanup.delete(cleanup.get_one(Account, account_id))
+            cleanup.delete(cleanup.get_one(Account, books_id))
             cleanup.delete(cleanup.get_one(User, owner_id))
             cleanup.commit()
 
@@ -299,7 +299,7 @@ def test_an_old_version_is_refused(books: Books) -> None:
 
 def test_a_booked_entry_stays_in_its_fiscal_year(books: Books) -> None:
     """Its number belongs to the year, so another year is refused; a locked one never changes."""
-    create_fiscal_year(books.db, books.group.account_id, 2027)
+    create_fiscal_year(books.db, books.group.books_id, 2027)
     entry = books.booked()
 
     with pytest.raises(AccountingError, match="anderen Geschäftsjahr"):

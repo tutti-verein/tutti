@@ -19,6 +19,8 @@ from tutti.models import (
     AccountingExpenseClaim,
 )
 from tutti.modules.buchhaltung.access import MODULE_KEY, READ
+from tutti.modules.buchhaltung.books import books_of, legal_name
+from tutti.modules.buchhaltung.start import books_set_up
 
 
 def disclosure(db: Session, subject: Subject) -> Part:
@@ -36,9 +38,9 @@ def disclosure(db: Session, subject: Subject) -> Part:
     if lead is not None and lead.id != subject.group.id:
         # A right held in another group does not open the books
         why = _("Die Buchhaltung läuft in einer anderen Gruppe. Bitte die Auskunft dort abrufen.")
-        return Part(missing=(Missing(what, why),))
+        return Part(missing=(Missing(what, why), *_other_books(db, subject)))
     if not subject.can(READ):
-        return Part(missing=(Missing(what, not_allowed()),))
+        return Part(missing=(Missing(what, not_allowed()), *_other_books(db, subject)))
     who = [AccountingDonor.person_id == subject.person_id]
     if subject.user_id is not None:
         # A donor linked to a person belongs to that person, whoever has the login by now
@@ -47,7 +49,7 @@ def disclosure(db: Session, subject: Subject) -> Part:
         )
     donors = db.scalars(
         select(AccountingDonor)
-        .where(AccountingDonor.account_id == subject.account_id, or_(*who))
+        .where(AccountingDonor.books_id == subject.group.books_id, or_(*who))
         .order_by(AccountingDonor.created_at)
     ).all()
     ids = [donor.id for donor in donors]
@@ -111,7 +113,26 @@ def disclosure(db: Session, subject: Subject) -> Part:
             ),
         ),
     )
-    return Part(sections, _claims(db, subject))
+    return Part(sections, (*_claims(db, subject), *_other_books(db, subject)))
+
+
+def _other_books(db: Session, subject: Subject) -> tuple[Missing, ...]:
+    """Names the further legal entities of the account that keep books of their own (#1389).
+
+    Whether the person occurs there is only for those to see who may read these books.
+
+    :param db: Database session.
+    :param subject: The person.
+    :return: One entry per set of books that somebody has begun to keep.
+    """
+    return tuple(
+        Missing(
+            _("Buchhaltung von „%(name)s“") % {"name": legal_name(db, books.id)},
+            _("Sie wird getrennt geführt. Bitte die Auskunft dort abrufen."),
+        )
+        for books in books_of(db, subject.group.account_id)
+        if books.id != subject.group.books_id and books_set_up(db, books.id)
+    )
 
 
 def _claims(db: Session, subject: Subject) -> tuple[Missing, ...]:
@@ -127,7 +148,7 @@ def _claims(db: Session, subject: Subject) -> tuple[Missing, ...]:
         select(func.count())
         .select_from(AccountingExpenseClaim)
         .where(
-            AccountingExpenseClaim.account_id == subject.account_id,
+            AccountingExpenseClaim.books_id == subject.group.books_id,
             AccountingExpenseClaim.user_id == subject.user_id,
         )
     )

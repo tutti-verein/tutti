@@ -45,7 +45,7 @@ def seed_donations(db: Session, settings: Settings, group: Group) -> Decimal:
     :param group: Leading group with its books.
     :return: What came in on the bank account before its statement starts.
     """
-    account_id, base = group.account_id, today()
+    books_id, base = group.books_id, today()
     treasurer = db.scalars(
         select(User)
         .join(Membership, Membership.user_id == User.id)
@@ -56,12 +56,12 @@ def seed_donations(db: Session, settings: Settings, group: Group) -> Decimal:
         return Decimal(0)
     update_settings(
         db,
-        account_id,
+        books_id,
         {"nonprofit": True, "tax_number": "12/345/67890", "tax_office": "Beispielstadt"},
     )
     donation_setup.update(
         db,
-        account_id,
+        books_id,
         {
             "club_name": "Stadtkapelle Beispielstadt e. V.",
             "street": "Musterweg 1",
@@ -78,15 +78,15 @@ def seed_donations(db: Session, settings: Settings, group: Group) -> Decimal:
         db.scalars(query).one()
         for query in (
             select(AccountingLedgerAccount.id).where(
-                AccountingLedgerAccount.account_id == account_id,
+                AccountingLedgerAccount.books_id == books_id,
                 AccountingLedgerAccount.number == LEDGER,
             ),
             select(AccountingMoneyAccount.id).where(
-                AccountingMoneyAccount.account_id == account_id,
+                AccountingMoneyAccount.books_id == books_id,
                 AccountingMoneyAccount.kind == MoneyAccountKind.BANK,
             ),
             select(AccountingCostCenter.id).where(
-                AccountingCostCenter.account_id == account_id,
+                AccountingCostCenter.books_id == books_id,
                 AccountingCostCenter.group_id == group.id,
             ),
         )
@@ -101,7 +101,7 @@ def seed_donations(db: Session, settings: Settings, group: Group) -> Decimal:
         :return: The id.
         """
         values = donors.DonorValues(name, street, "12345", "Beispielstadt", email=email)
-        return donors.create_donor(db, account_id, values, treasurer).id
+        return donors.create_donor(db, books_id, values, treasurer).id
 
     def money(donor_id: uuid.UUID, name: str, days: int, amount: str, purpose: str) -> uuid.UUID:
         """Books money on the bank account and enters the donation.

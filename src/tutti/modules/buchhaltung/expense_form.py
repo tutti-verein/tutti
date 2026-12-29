@@ -214,19 +214,19 @@ def new_form(
 
 def center_groups(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     member: User | None,
     claim: AccountingExpenseClaim | AccountingExpenseDraft | None = None,
 ) -> dict[CostCenterKind, list[AccountingCostCenter]]:
     """Lists the cost centers of the select by their kind.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param member: Who chooses, see ``expenses.center_choices``.
     :param claim: The claim or draft that is changed; its own cost center is always there.
     :return: Kinds with at least one cost center.
     """
-    rows = expenses.center_choices(db, account_id, member)
+    rows = expenses.center_choices(db, books_id, member)
     if (
         claim is not None
         and claim.cost_center

@@ -278,9 +278,7 @@ def test_long_texts_still_fit_on_one_page(books: Books, kim: User, erika: Accoun
 @pytest.mark.parametrize("kind", FORM)
 def test_samples_are_marked_and_not_stored(books: Books, kind: DonationReceiptKind) -> None:
     """Every template can be looked at before the first real receipt."""
-    found = text_of(
-        donation_receipts.sample(books.db, books.settings, books.group.account_id, kind)
-    )
+    found = text_of(donation_receipts.sample(books.db, books.settings, books.group.books_id, kind))
     assert "MUSTER" in found and "Beispielstadt" in found
     assert books.db.scalars(select(AccountingDonationReceipt)).all() == []
 
@@ -295,7 +293,7 @@ def test_machine_made_receipts_name_the_tax_office(
     found = pdf_text(books, receipt)
     assert "Kim Kasse, Kassier" in found
     assert "wurde dem Finanzamt Beispielstadt am 07.01.2025 angezeigt." in found
-    donation_setup.remove_signature(books.db, books.settings, books.group.account_id)
+    donation_setup.remove_signature(books.db, books.settings, books.group.books_id)
     books.db.commit()
     assert not confirm(books, give(books, erika), kim).machine_made
 
@@ -314,10 +312,10 @@ def test_only_money_goes_without_a_signature_by_hand(
 def test_the_specimen_shows_the_signature_only_to_who_may_see_it(books: Books) -> None:
     """Whoever only reads the books gets the one with an empty line."""
     machine_made(books)
-    account_id, money = books.group.account_id, DonationReceiptKind.MONEY
+    books_id, money = books.group.books_id, DonationReceiptKind.MONEY
     for allowed in (False, True):
         found = donation_receipts.sample(
-            books.db, books.settings, account_id, money, with_signature=allowed
+            books.db, books.settings, books_id, money, with_signature=allowed
         )
         assert ("maschinell erstellt" in text_of(found)) is allowed
 
@@ -352,7 +350,7 @@ def test_a_club_that_may_not_confirm_is_told_why(
 def test_the_last_day_of_a_notice_counts(books: Books, kim: User, erika: AccountingDonor) -> None:
     """And the page warns half a year ahead."""
     set_up(books, notice_date=date(YEAR - 5, 5, 20))
-    row = donation_setup.read_setup(books.db, books.group.account_id).donations
+    row = donation_setup.read_setup(books.db, books.group.books_id).donations
     assert donation_setup.valid_until(row) == date(YEAR, 5, 20)
     assert donation_setup.expires_soon(row)
     confirm(books, give(books, erika), kim)
@@ -360,7 +358,7 @@ def test_the_last_day_of_a_notice_counts(books: Books, kim: User, erika: Account
 
 def test_only_nonprofit_clubs_confirm(books: Books, kim: User, erika: AccountingDonor) -> None:
     """The switch of the setup counts."""
-    books.db.get_one(AccountingSettings, books.group.account_id).nonprofit = False
+    books.db.get_one(AccountingSettings, books.group.books_id).nonprofit = False
     books.db.commit()
     with pytest.raises(AccountingError, match="gemeinnützig"):
         confirm(books, give(books, erika), kim)
@@ -410,7 +408,7 @@ def test_an_issued_receipt_cannot_be_changed(
         with pytest.raises(DatabaseError), db.begin_nested():
             db.execute(text(statement))
     values = donors.DonorValues("Erika Neu", "Neue Straße 1", "11111", "Neustadt")
-    donors.update_donor(db, books.group.account_id, erika.id, values, kim)
+    donors.update_donor(db, books.group.books_id, erika.id, values, kim)
     db.commit()
     db.refresh(receipt)
     assert (receipt.donor_name, receipt.donor_city) == ("Erika Beispiel", "Beispielstadt")
@@ -467,7 +465,7 @@ def test_receipts_are_listed_and_printed_together(
     books: Books, kim: User, erika: AccountingDonor
 ) -> None:
     """A search finds number and name; the file for printing leaves cancelled ones out."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     cancelled = confirm(books, give(books, erika), kim)
     donation_receipts.cancel(db, books.group, cancelled.id, "Fehler", kim)
     confirm(books, give(books, erika), kim)
@@ -475,16 +473,16 @@ def test_receipts_are_listed_and_printed_together(
 
     def found(**wanted: Any) -> list[str]:
         """Reads the numbers of the matching receipts."""
-        return [row.label for row in donation_receipts.list_receipts(db, account_id, **wanted).rows]
+        return [row.label for row in donation_receipts.list_receipts(db, books_id, **wanted).rows]
 
     assert found(year=YEAR) == ["ZB-2026-0003", "ZB-2026-0002", "ZB-2026-0001"]
     assert found(text="olga") == found(text="zb-2026-0003") == ["ZB-2026-0003"]
     assert found(year=YEAR - 1) == []
-    merged = donation_receipts.merged_pdf(db, books.settings, account_id, YEAR)
+    merged = donation_receipts.merged_pdf(db, books.settings, books_id, YEAR)
     assert merged is not None
     with pymupdf.open(stream=merged) as document:
         assert document.page_count == 2
-    assert donation_receipts.merged_pdf(db, books.settings, account_id, YEAR - 1) is None
+    assert donation_receipts.merged_pdf(db, books.settings, books_id, YEAR - 1) is None
 
 
 def test_receipts_count_in_the_storage(books: Books, kim: User, erika: AccountingDonor) -> None:
@@ -511,19 +509,19 @@ def test_receipts_of_another_club_are_unknown(
 
 def test_a_new_signature_replaces_the_old_file(books: Books) -> None:
     """Only a picture is taken; the former file goes with the commit."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     machine_made(books)
-    row, store = donation_setup.read_setup(db, account_id).donations, file_store(settings)
+    row, store = donation_setup.read_setup(db, books_id).donations, file_store(settings)
     old = row.signature_key
     assert old is not None and store.size(old)
-    donation_setup.store_signature(db, settings, account_id, signature())
+    donation_setup.store_signature(db, settings, books_id, signature())
     db.commit()
     assert row.signature_key != old and store.size(old) is None
     fake = signature()
     fake.write(b"nonsense")
     fake.seek(0)
     with pytest.raises(AccountingError) as failed:
-        donation_setup.store_signature(db, settings, account_id, fake)
+        donation_setup.store_signature(db, settings, books_id, fake)
     assert failed.value.field == "signature"
 
 
@@ -534,18 +532,18 @@ def test_only_machine_made_receipts_go_by_mail(
     books: Books, kim: User, erika: AccountingDonor, sent: list[tuple[Any, ...]]
 ) -> None:
     """One that needs a signature by hand is refused."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     by_hand = confirm(books, give(books, erika), kim)
     with pytest.raises(AccountingError, match="Unterschrift von Hand"):
-        donation_receipts.queue_mail(db, settings, account_id, by_hand.id)
+        donation_receipts.queue_mail(db, settings, books_id, by_hand.id)
     machine_made(books)
     receipt = confirm(books, give(books, erika), kim)
     with pytest.raises(AccountingError) as failed:
         donation_receipts.queue_mail(
-            db, settings, account_id, receipt.id, "a@example.org, b@example.org"
+            db, settings, books_id, receipt.id, "a@example.org, b@example.org"
         )
     assert failed.value.field == "email"
-    donation_receipts.queue_mail(db, settings, account_id, receipt.id)
+    donation_receipts.queue_mail(db, settings, books_id, receipt.id)
     db.commit()
 
     now = datetime.now(UTC)
@@ -582,7 +580,7 @@ def test_a_mail_is_tried_three_times(
     monkeypatch.setattr(donation_mail, "send_mail", refuse)
     machine_made(books)
     receipt = confirm(books, give(books, erika), kim)
-    donation_receipts.queue_mail(db, settings, books.group.account_id, receipt.id)
+    donation_receipts.queue_mail(db, settings, books.group.books_id, receipt.id)
     db.commit()
     now = datetime.now(UTC)
     for tries, state in ((1, "queued"), (2, "queued"), (3, "failed"), (3, "failed")):
@@ -596,16 +594,16 @@ def test_send_all_leaves_out_who_has_no_address(
     books: Books, kim: User, erika: AccountingDonor, sent: list[tuple[Any, ...]]
 ) -> None:
     """And what was sent already; a cancelled one leaves the queue."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     machine_made(books)
     first = confirm(books, give(books, erika), kim)
     confirm(books, give(books, make_donor(books, kim, "Olga Ohne", email="")), kim)
-    assert donation_receipts.count_unsent(db, account_id, YEAR) == 1
-    assert donation_receipts.queue_year(db, settings, account_id, YEAR) == (1, 1)
+    assert donation_receipts.count_unsent(db, books_id, YEAR) == 1
+    assert donation_receipts.queue_year(db, settings, books_id, YEAR) == (1, 1)
     donation_receipts.cancel(db, books.group, first.id, "Fehler", kim)
     db.commit()
     assert donation_mail.send_receipt_mails(db, settings, datetime.now(UTC)) == 0
-    assert donation_receipts.queue_year(db, settings, account_id, YEAR) == (0, 1)
+    assert donation_receipts.queue_year(db, settings, books_id, YEAR) == (0, 1)
 
 
 # ---- retention -----------------------------------------------------------------------------
@@ -615,7 +613,7 @@ def test_everything_a_kept_receipt_replaced_is_kept(
     books: Books, kim: User, erika: AccountingDonor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The third one was issued a year later, so the first two stay with it."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     donation, chain = give(books, erika), []
     for day in (GIVEN, GIVEN, date(YEAR + 1, 2, 1)):
         move_clock(monkeypatch, max(day, date(YEAR, 12, 1)))
@@ -627,7 +625,7 @@ def test_everything_a_kept_receipt_replaced_is_kept(
     locking.close_year(db, books.group, books.year.id)
     db.commit()
     move_clock(monkeypatch, date(YEAR + 11, 1, 2))
-    expiry.delete_expired_year(db, settings, account_id, books.year.id, str(YEAR))
+    expiry.delete_expired_year(db, settings, books_id, books.year.id, str(YEAR))
     db.commit()
     left = db.scalars(
         select(AccountingDonationReceipt.id).order_by(AccountingDonationReceipt.number)
@@ -642,14 +640,14 @@ def test_receipts_are_kept_for_ten_years_from_their_issue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One issued in the next year outlives the fiscal year of its donation."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     early, late = give(books, erika, "10.00"), give(books, erika, "20.00")
     first = confirm(books, early, kim)
     move_clock(monkeypatch, date(YEAR + 1, 2, 1))
     second = confirm(books, late, kim)
     set_opening_balance(db, books.year, books.cash, Decimal("0.00"))
     db.commit()
-    retention = expiry.books_retention(db, account_id)
+    retention = expiry.books_retention(db, books_id)
     assert retention is not None and retention.until == date(YEAR + 11, 12, 31)
     locking.lock_until(db, settings, books.group, date(YEAR, 12, 31))
     locking.close_year(db, books.group, books.year.id)
@@ -658,7 +656,7 @@ def test_receipts_are_kept_for_ten_years_from_their_issue(
     second_id, key = second.id, first.storage_key
 
     move_clock(monkeypatch, date(YEAR + 11, 1, 2))
-    expiry.delete_expired_year(db, settings, account_id, books.year.id, str(YEAR))
+    expiry.delete_expired_year(db, settings, books_id, books.year.id, str(YEAR))
     db.commit()
     db.expire_all()
     assert db.get(AccountingDonationReceipt, ids["first"]) is None

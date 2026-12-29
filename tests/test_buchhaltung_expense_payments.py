@@ -137,7 +137,7 @@ def content_of(books: Books, payment: AccountingExpensePayment) -> bytes:
     :return: The XML.
     """
     return expense_payments.payment_file(
-        books.db, books.settings, books.group.account_id, payment.id
+        books.db, books.settings, books.group.books_id, payment.id
     )[1]
 
 
@@ -158,7 +158,7 @@ def load(books: Books, *moves: Move, content: bytes | None = None) -> bank_impor
         "auszug.xml",
     )
     books.db.commit()
-    return bank_imports.find_import(books.db, books.group.account_id, row.id)
+    return bank_imports.find_import(books.db, books.group.books_id, row.id)
 
 
 def states(books: Books, claims: list[AccountingExpenseClaim]) -> list[str]:
@@ -292,21 +292,21 @@ def test_a_file_needs_claims_that_can_be_paid(books: Books, anna: User, kim: Use
 
 def test_a_file_is_given_up_or_loses_a_claim(books: Books, anna: User, kim: User) -> None:
     """What the bank refused goes back into the list; an empty file disappears."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     claims = approved(books, anna, kim, "10.00", "20.00")
     payment = pay(books, claims)
-    expense_payments.take_out(books.db, account_id, claims[0].id)
+    expense_payments.take_out(books.db, books_id, claims[0].id)
     books.db.commit()
     assert states(books, claims) == ["approved", "handed_over"]
-    [row] = expense_payments.list_payments(books.db, account_id)
+    [row] = expense_payments.list_payments(books.db, books_id)
     assert (row.count, row.amount, row.settled) == (1, Decimal("20.00"), 0)
     assert content_of(books, payment).count(b"<CdtTrfTxInf>") == 1
-    assert expense_payments.cancel_payment(books.db, account_id, payment.id) == 1
+    assert expense_payments.cancel_payment(books.db, books_id, payment.id) == 1
     books.db.commit()
     assert states(books, claims) == ["approved", "approved"]
-    assert expense_payments.list_payments(books.db, account_id) == []
+    assert expense_payments.list_payments(books.db, books_id) == []
     with pytest.raises(UnknownObjectError):
-        expense_payments.find_payment(books.db, account_id, payment.id)
+        expense_payments.find_payment(books.db, books_id, payment.id)
     # The same claims go into a new file with a reference of its own
     assert pay(books, claims).reference != payment.reference
 
@@ -330,7 +330,7 @@ def leave(books: Books, *claims: AccountingExpenseClaim) -> None:
     :param claims: The claims.
     """
     for claim in claims:
-        expense_payments.take_out(books.db, books.group.account_id, claim.id)
+        expense_payments.take_out(books.db, books.group.books_id, claim.id)
         books.db.commit()
 
 
@@ -478,13 +478,13 @@ def test_a_claim_without_an_iban_stops_the_file(books: Books, anna: User, kim: U
 
 def test_the_file_stays_the_same_when_the_club_changes(books: Books, anna: User, kim: User) -> None:
     """One reference is one file: the bank would not notice another debtor as a repetition."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     first = pay(books, approved(books, anna, kim, "10.00"))
     before = content_of(books, first)
     assert OWN_IBAN.encode() in before
 
-    update_money_account(db, books.settings, account_id, books.bank.id, {"iban": OTHER_IBAN})
-    db.get_one(Account, account_id).name = "Anderer Verein"
+    update_money_account(db, books.settings, books_id, books.bank.id, {"iban": OTHER_IBAN})
+    db.get_one(Account, books.group.account_id).name = "Anderer Verein"
     db.commit()
 
     assert content_of(books, first) == before
@@ -556,10 +556,10 @@ def test_a_deleted_draft_opens_the_claim_again(books: Books, anna: User, kim: Us
     delete_draft(books.db, books.group, entry)
     books.db.commit()
     assert states(books, claims) == ["handed_over", "reimbursed"]
-    row = expense_payments.find_payment(books.db, books.group.account_id, payment.id)
+    row = expense_payments.find_payment(books.db, books.group.books_id, payment.id)
     assert (row.count, row.settled) == (1, 1)
     # Giving the file up leaves the paid one alone
-    expense_payments.cancel_payment(books.db, books.group.account_id, payment.id)
+    expense_payments.cancel_payment(books.db, books.group.books_id, payment.id)
     books.db.commit()
     assert states(books, claims) == ["approved", "reimbursed"]
 
@@ -708,7 +708,7 @@ def test_claims_go_with_their_fiscal_year(
     assert claims == [paid]
     expiry.allow_deletion(books.db)
     expiry._delete_entries(books.db, books.settings, year)
-    expiry._delete_claims(books.db, books.settings, books.group.account_id, claims)
+    expiry._delete_claims(books.db, books.settings, books.group.books_id, claims)
     books.db.commit()
     assert books.db.scalars(select(AccountingExpenseClaim)).all() == [waiting]
     assert books.db.scalars(select(AccountingExpensePayment)).all() == []

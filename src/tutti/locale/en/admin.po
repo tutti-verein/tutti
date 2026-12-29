@@ -1201,3 +1201,9 @@ msgstr "%(group)s: The print design was invalid, the default applies."
 #: admin/instruments.py
 msgid "Synonym"
 msgstr "Synonym"
+
+msgid "Aufnehmen kann hier nur, wer auch die Mitgliederkartei bearbeiten darf."
+msgstr "Only people who may also edit the member records can add somebody here."
+
+msgid "Wer sich schon angemeldet hat, lässt sich unten in einem Schritt aufnehmen."
+msgstr "Anyone who has signed in already can be added below in one step."

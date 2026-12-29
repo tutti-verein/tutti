@@ -43,12 +43,12 @@ BOOKED = N_("Auf diesem Geldkonto ist schon gebucht. Archiviere es, statt es zu 
 
 
 def _money_ledger(
-    db: Session, account_id: uuid.UUID, ledger_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, ledger_id: uuid.UUID
 ) -> AccountingLedgerAccount:
     """Loads the ledger account a money account is to get.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param ledger_id: Id of the ledger account.
     :return: The ledger account.
     :raises AccountingError: When the club has none of kind ``money`` with this id, or another money
@@ -57,7 +57,7 @@ def _money_ledger(
     ledger = db.get(AccountingLedgerAccount, ledger_id)
     if (
         ledger is None
-        or ledger.account_id != account_id
+        or ledger.books_id != books_id
         or ledger.kind != LedgerKind.MONEY
         or ledger.archived
     ):
@@ -93,7 +93,7 @@ def _clean_iban(iban: str, kind: MoneyAccountKind) -> str:
 def create_money_account(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     name: str,
     kind: MoneyAccountKind,
@@ -104,7 +104,7 @@ def create_money_account(
 
     :param db: Database session.
     :param settings: Settings of the app with the key for the bank data.
-    :param account_id: The account.
+    :param books_id: The books.
     :param name: Name.
     :param kind: Kind.
     :param ledger_account_id: Its account in the chart, of kind ``money`` and not taken yet.
@@ -113,12 +113,12 @@ def create_money_account(
     :raises AccountingError: For no name, a wrong ledger account or a wrong IBAN.
     :raises DataLockedError: For an IBAN without ``DATA_ENCRYPTION_KEY``.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     name = clean_name(name, NAME_LENGTH)
-    ledger_account = _money_ledger(db, account_id, ledger_account_id)
+    ledger_account = _money_ledger(db, books_id, ledger_account_id)
     iban = _clean_iban(iban, kind)
     row = AccountingMoneyAccount(
-        account_id=account_id,
+        books_id=books_id,
         name=name,
         kind=kind,
         ledger_account=ledger_account,
@@ -145,12 +145,12 @@ class MoneyRow:
 
 
 def list_money_accounts(
-    db: Session, account_id: uuid.UUID, only: uuid.UUID | None = None
+    db: Session, books_id: uuid.UUID, only: uuid.UUID | None = None
 ) -> list[MoneyRow]:
     """Lists the money accounts of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param only: Id of the one account wanted.
     :return: Money accounts by name, archived ones last.
     """
@@ -169,7 +169,7 @@ def list_money_accounts(
     )
     query = (
         select(model, entries)
-        .where(model.account_id == account_id)
+        .where(model.books_id == books_id)
         .options(joinedload(model.ledger_account))
     )
     if only is not None:
@@ -180,33 +180,33 @@ def list_money_accounts(
     ]
 
 
-def find_money_account(db: Session, account_id: uuid.UUID, money_account_id: uuid.UUID) -> MoneyRow:
+def find_money_account(db: Session, books_id: uuid.UUID, money_account_id: uuid.UUID) -> MoneyRow:
     """Loads a money account of the club with its use.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Its id.
     :return: The money account.
     :raises UnknownObjectError: When the club has none with this id.
     """
-    rows = list_money_accounts(db, account_id, money_account_id)
+    rows = list_money_accounts(db, books_id, money_account_id)
     if not rows:
         raise UnknownObjectError
     return rows[0]
 
 
-def free_ledgers(db: Session, account_id: uuid.UUID) -> list[AccountingLedgerAccount]:
+def free_ledgers(db: Session, books_id: uuid.UUID) -> list[AccountingLedgerAccount]:
     """Lists the ledger accounts for money that no money account has yet.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Ledger accounts by number, without archived ones.
     """
     return list(
         db.scalars(
             select(AccountingLedgerAccount)
             .where(
-                AccountingLedgerAccount.account_id == account_id,
+                AccountingLedgerAccount.books_id == books_id,
                 AccountingLedgerAccount.kind == LedgerKind.MONEY,
                 AccountingLedgerAccount.archived.is_(False),
                 ~exists().where(
@@ -221,7 +221,7 @@ def free_ledgers(db: Session, account_id: uuid.UUID) -> list[AccountingLedgerAcc
 def update_money_account(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     money_account_id: uuid.UUID,
     changes: Mapping[str, Any],
     *,
@@ -231,7 +231,7 @@ def update_money_account(
 
     :param db: Database session.
     :param settings: Settings of the app with the key for the bank data.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Its id.
     :param changes: New values: ``name``, ``kind``, ``ledger_account_id``, ``archived``, ``iban``
         (an empty one keeps the stored one) and ``clear_iban``; what is left out stays.
@@ -242,8 +242,8 @@ def update_money_account(
     :raises DataLockedError: For an IBAN without ``DATA_ENCRYPTION_KEY``.
     :raises HTTPException: 403 for an assistant when another kind would remove the IBAN (#1124).
     """
-    lock_books(db, account_id)
-    found = find_money_account(db, account_id, money_account_id)
+    lock_books(db, books_id)
+    found = find_money_account(db, books_id, money_account_id)
     row = found.money
     if row.iban_token and changes.get("kind", row.kind) != MoneyAccountKind.BANK:
         refuse_assistant_call(assistant, _("Das Ändern der Art eines Geldkontos mit IBAN"))
@@ -258,7 +258,7 @@ def update_money_account(
                 "ledger_account_id",
                 api_code="in_use",
             )
-        row.ledger_account = _money_ledger(db, account_id, ledger_id)
+        row.ledger_account = _money_ledger(db, books_id, ledger_id)
     kind = changes.get("kind", row.kind)
     iban = _clean_iban(changes.get("iban") or "", kind)
     if iban:
@@ -275,12 +275,12 @@ def update_money_account(
 
 
 def delete_money_account(
-    db: Session, account_id: uuid.UUID, money_account_id: uuid.UUID, *, assistant: bool = False
+    db: Session, books_id: uuid.UUID, money_account_id: uuid.UUID, *, assistant: bool = False
 ) -> None:
     """Deletes a money account without entries, with its opening balances.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Its id.
     :param assistant: Whether an AI assistant asks (``ctx.assistant``).
     :raises UnknownObjectError: When the club has none with this id.
@@ -289,8 +289,8 @@ def delete_money_account(
     :raises HTTPException: 403 for an assistant when it has an IBAN: a person takes bank data away
         (#1078, #1124).
     """
-    lock_books(db, account_id)
-    found = find_money_account(db, account_id, money_account_id)
+    lock_books(db, books_id)
+    found = find_money_account(db, books_id, money_account_id)
     if found.entries:
         raise AccountingError(_(BOOKED), 409, api_code="in_use")
     if db.scalar(select(exists().where(AccountingBankImport.money_account_id == found.money.id))):
@@ -343,7 +343,7 @@ def delete_money_account(
         )
         .where(AccountingOpeningBalance.money_account_id == found.money.id)
     ).all()
-    last = locked_until(db, account_id)
+    last = locked_until(db, books_id)
     if any(
         year.status != FiscalYearStatus.OPEN or (last is not None and year.starts_on <= last)
         for _balance, year in balances

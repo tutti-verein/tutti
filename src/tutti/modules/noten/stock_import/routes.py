@@ -7,7 +7,6 @@ never stored: the parsed table travels in a hidden field from page to page and i
 against the limits and the database at every step.
 """
 
-import json
 from typing import Annotated
 
 from fastapi import APIRouter, File, Request, UploadFile, status
@@ -33,7 +32,7 @@ from tutti.modules.noten.stock_import.service import (
 )
 from tutti.parts import short_number
 from tutti.ratelimit import enforce
-from tutti.table_import import read_upload
+from tutti.table_import import pack_field, read_upload, unpack_field
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/admin/stock-import")
@@ -73,8 +72,12 @@ def render_review(
     :param table: The parsed table.
     :param mapping: Current column mapping.
     :param error: Message when the mapping is incomplete.
-    :return: The page.
+    :return: The page, or the upload form when the table is too large for the next step.
     """
+    try:
+        table_json = pack_field(table.to_json())
+    except ImportFileError as problem:
+        return render_upload(request, ctx, str(problem))
     report = None
     if error is None:
         try:
@@ -87,7 +90,7 @@ def render_review(
         {
             "ctx": ctx,
             "table": table,
-            "table_json": json.dumps(table.to_json(), ensure_ascii=False),
+            "table_json": table_json,
             "preview": table.rows[:PREVIEW_ROWS],
             "mapping": mapping,
             "FIELDS": FIELDS,
@@ -166,12 +169,7 @@ def read_step(submitted: FormData) -> tuple[Table, Mapping, dict[str, str]]:
     :raises ImportFileError: When the table field is missing or broken.
     """
     form = text_fields(submitted)
-    try:
-        table = Table.from_json(json.loads(form.get("table", "")))
-    except (ValueError, TypeError) as error:
-        raise ImportFileError(
-            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
-        ) from error
+    table = Table.from_json(unpack_field(form.get("table", "")))
     return table, mapping_from_form(form, table), form
 
 
@@ -207,7 +205,7 @@ def confirm_import(
     :return: Redirect to the score list, or the review page with an error.
     """
     try:
-        table, mapping, _ = read_step(form)
+        table, mapping, _names = read_step(form)
         report = analyze(db, ctx.group.id, ctx.group.account_id, table, mapping)
     except ImportFileError as error:
         return render_upload(request, ctx, str(error))

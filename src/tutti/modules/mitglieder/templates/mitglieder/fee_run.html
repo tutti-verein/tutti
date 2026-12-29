@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# A closed or cancelled fee run (run_page in fee_run_routes.py, #720): its sums, the file for the bank and the direct
    debits, each with the way to write its return down. Receives ``run``, ``kinds``, ``debits``, ``accounting``
-   (ShownState or none), the labels, the paths, ``today``, ``closed_on`` (first day a debit can come back),
+   (ShownState or none), ``entity_names`` (empty for a single legal entity), the labels, the paths, ``today``, ``closed_on`` (first day a debit can come back),
    ``collection_due`` (taking it back has to be confirmed) and ``collection_ahead`` (a debit that comes back too). #}
 {% extends "group_base.html" %}
 {% from "_accounting_state.html" import accounting_fact with context %}
@@ -25,6 +25,7 @@
 <div class="alert alert-info" role="status">{{ _("Lade die Datei im Onlinebanking hoch und gib sie dort frei, spätestens am letzten Bankarbeitstag vor dem %(day)s. Lade sie nur einmal hoch.", day=run.collect_on|date_de) }}</div>
 {% endif %}
 <dl class="nw-facts">
+  {% if entity_names %}<div><dt>{{ _("Rechtsträger") }}</dt><dd>{{ entity_names[run.books_id] }}</dd></div>{% endif %}
   <div><dt>{{ _("Stand") }}</dt><dd><span class="nw-badge nw-badge-{{ status_badges[run.status] }}">{{ status_labels[run.status] }}</span></dd></div>
   <div><dt>{{ _("Berechnet") }}</dt><dd><a href="{{ charges_url }}?tab=all&run={{ run.id }}">{{ ngettext("%(num)s Beitrag", "%(num)s Beiträge", run.charge_count) }}</a> · {{ run.charge_total|money_grouped }}</dd></div>
   <div><dt>{{ _("Lastschriften") }}</dt><dd>{{ run.debit_count }} · {{ run.debit_total|money_grouped }}</dd></div>

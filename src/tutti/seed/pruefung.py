@@ -73,7 +73,7 @@ def seed_audits(
     for index in AUDITORS:
         members[index][0].roles.append(standard_role(db, group.id, ROLE))
     db.flush()
-    account_id = group.account_id
+    books_id = group.books_id
 
     def begin(year: AccountingFiscalYear) -> AccountingAudit:
         """Starts an audit of a year and draws a sample.
@@ -83,7 +83,7 @@ def seed_audits(
         """
         values = audits.AuditValues(fiscal_year_id=year.id, auditor_ids=[first.id, second.id])
         row = audits.start_audit(db, group, first, values)
-        audits.draw_sample(db, account_id, row.id, first, size=SAMPLE)
+        audits.draw_sample(db, books_id, row.id, first, size=SAMPLE)
         return row
 
     def note(
@@ -101,14 +101,14 @@ def seed_audits(
         :param state: What they think.
         :param text: What they wrote.
         """
-        audits.mark_entry(db, account_id, row.id, mark.entry_id, user, state, text)
+        audits.mark_entry(db, books_id, row.id, mark.entry_id, user, state, text)
 
     done = begin(before)
     asked, *others = _marks(db, done)
     note(done, asked, first, AuditMarkState.QUESTION, "Wo ist das beschlossen worden?")
     audits.answer_question(
         db,
-        account_id,
+        books_id,
         done.id,
         asked.entry_id,
         treasurer,

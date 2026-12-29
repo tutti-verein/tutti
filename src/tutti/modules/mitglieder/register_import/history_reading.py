@@ -119,6 +119,8 @@ SHEETS: dict[str, SheetKind] = {
             "reference": ("mandatsreferenz",),
             "mandate_date": ("mandatvom", "mandatsdatum"),
             "last_used": ("mandatzuletztgenutzt", "letztereinzug"),
+            # Who the mandate was given to, empty for the club itself (#1391)
+            "legal_entity": ("rechtstraeger",),
         },
         (),
     ),
@@ -266,7 +268,7 @@ def _bank(cells: dict[str, str]) -> dict[str, Any]:
     """Reads the bank data of a row.
 
     :param cells: Text by column.
-    :return: The fields of ``fees.set_bank``.
+    :return: The fields of ``fees.set_bank`` and ``legal_entity``, the one the mandate is for.
     :raises _RowError: For a wrong IBAN or day, or a mandate without an account.
     """
     iban = normalize_iban(cells["iban"])
@@ -281,8 +283,12 @@ def _bank(cells: dict[str, str]) -> dict[str, Any]:
         "mandate_date": _day(cells["mandate_date"], historic=False),
         "mandate_last_used": _day(cells["last_used"], historic=False),
     }
-    if not iban and any(
-        data[key] for key in ("mandate_reference", "mandate_date", "mandate_last_used")
+    entity = " ".join(cells["legal_entity"].split())
+    # A mandate for a further legal entity may rely on the account another row brings
+    if (
+        not iban
+        and not entity
+        and any(data[key] for key in ("mandate_reference", "mandate_date", "mandate_last_used"))
     ):
         raise _RowError(_("Zum Mandat fehlt die IBAN."))
     signed, used = data["mandate_date"], data["mandate_last_used"]
@@ -291,7 +297,7 @@ def _bank(cells: dict[str, str]) -> dict[str, Any]:
     found = {key: value for key, value in data.items() if value}
     if not found:
         raise _RowError(_("Die Zeile enthält keine Angaben."))
-    return found
+    return found | ({"legal_entity": entity} if entity else {})
 
 
 def _details(cells: dict[str, str]) -> dict[str, Any]:

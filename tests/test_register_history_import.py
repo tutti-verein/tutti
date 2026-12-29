@@ -22,10 +22,11 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
+from tests.helpers import large_csv
 from tests.test_inventar_import_pages import form_of
 from tests.test_register_honours_pages import sign_in
 from tests.test_register_people_api import Env, env  # noqa: F401
-from tutti import data_crypto
+from tutti import data_crypto, table_import
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.groups.roles import BOARD_KEY
@@ -98,7 +99,7 @@ BOOK: Book = {
     ],
     "Qualifikationen": [
         ["Mitgliedsnummer", "Qualifikation", "Erworben am", "Gültig bis", "Bemerkung"],
-        ["12", "Leistungsabzeichen D2 (Bronze)", "01.07.2002", None, None],
+        ["12", "Leistungsabzeichen D2 (Silber)", "01.07.2002", None, None],
     ],
     "Beziehungen": [
         ["Mitgliedsnummer", "Beziehung", "Andere Mitgliedsnummer"],
@@ -773,3 +774,23 @@ def test_a_broken_file_stands_at_its_own_field(club: Env, settings: Settings) ->
     assert answer.status_code == 400 and 'id="history-error"' in answer.text
     broken = club.client.post(f"{PAGE}/check", data={"sheets": "kein JSON"})
     assert broken.status_code == 400
+
+
+def test_a_large_history_reaches_the_next_step(
+    club: Env, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its text is longer than a form field may be (#1384); what does not fit is refused at once."""
+    sign_in(club, settings)
+    text = large_csv(
+        ["Mitgliedsnummer", "Art", "Wert", "Von"], ["12", "Status", "Aktiv", "01.09.1998"]
+    )
+    book = {"Zeiträume": [line.split(";") for line in text.splitlines()]}
+    review = upload(club, book)
+    checked = club.client.post(f"{PAGE}/check", data=fields_of(review.text))
+    assert checked.status_code == 200, checked.text
+    assert fields_of(checked.text)["sheets"] == fields_of(review.text)["sheets"]
+
+    monkeypatch.setattr(table_import, "MAX_PACKED", 20)
+    refused = upload(club, BOOK)
+    assert refused.status_code == 400 and 'id="history-error"' in refused.text
+    assert "Teile sie in mehrere Dateien auf" in refused.text

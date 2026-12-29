@@ -9,7 +9,7 @@ Der Import nimmt eine Excel-Datei mit festem Aufbau, sie ist hier beschrieben. F
 3. Lade die Datei hoch. Tutti ändert noch nichts, sondern zeigt, was es schreiben würde.
 4. Ordne zu, wofür Geldkonten, Sachkonten und Kostenstellen stehen, und bestätige.
 
-Mehrere Vereine, etwa Hauptverein und Förderverein, haben getrennte Bücher. Jeder braucht in Tutti sein eigenes Konto und seine eigene Datei.
+Mehrere Vereine, etwa Hauptverein und Förderverein, haben getrennte Bücher und je eine eigene Datei. In einem gemeinsamen Konto legst du sie unter „Getrennte Buchhaltung“ an (siehe [Funktionen](funktionen.md)) und spielst jede Datei in der Gruppe ein, die diese Bücher führt.
 
 ## Was der Import macht
 

@@ -11,7 +11,7 @@ does. An AI assistant prepares runs but neither closes nor takes back one nor ge
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -37,6 +37,7 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder import fee_charges, fee_runs
 from tutti.modules.mitglieder.access import ApiRegisterFeesAccess, account_scope
+from tutti.modules.mitglieder.fee_entities import entity_names
 from tutti.modules.mitglieder.fee_preview import (
     Blocker,
     Caution,
@@ -103,6 +104,11 @@ class FeeRunOut(ResponseModel):
     ends_on: date = Field(description="Last due day it charges")
     collect_on: date = Field(description="Day the bank debits")
     fee_kind_ids: list[uuid.UUID]
+    books_id: uuid.UUID = Field(
+        description="Books of the legal entity it collects for, for the club itself the id of the "
+        "account"
+    )
+    legal_entity: str = Field(description="Name of that legal entity")
     status: FeeRunStatus = Field(description="`draft`, `closed` or `cancelled`")
     reference: str | None = Field(description="Message id of the file, `null` for a draft")
     charge_count: int | None = Field(description="Number of charges, `null` for a draft")
@@ -130,7 +136,9 @@ class FeeRunIn(RequestModel):
     collect_on: date = Field(
         description="A day banks work, at least two such days ahead and not before `ends_on`"
     )
-    fee_kind_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    fee_kind_ids: list[uuid.UUID] = Field(
+        min_length=1, max_length=200, description="All of the same legal entity"
+    )
 
 
 class FeeRunPatch(RequestModel):
@@ -280,17 +288,24 @@ def runs_out(db: Session, runs: list[RegisterFeeRun]) -> list[FeeRunOut]:
     """Builds the answers for runs.
 
     :param db: Database session.
-    :param runs: The runs.
+    :param runs: The runs, all of one club.
     :return: One each, in the same order.
     """
     ids = [run.id for run in runs]
     kinds, files = fee_runs.run_kinds(db, ids), fee_runs.runs_with_file(db, ids)
-    return [_run_out(run, kinds[run.id], run.id in files) for run in runs]
+    names = entity_names(db, runs[0].account_id) if runs else {}
+    return [_run_out(names, run, kinds[run.id], run.id in files) for run in runs]
 
 
-def _run_out(run: RegisterFeeRun, kinds: list[RegisterFeeKind], has_file: bool) -> FeeRunOut:
+def _run_out(
+    names: Mapping[uuid.UUID, str],
+    run: RegisterFeeRun,
+    kinds: list[RegisterFeeKind],
+    has_file: bool,
+) -> FeeRunOut:
     """Builds the answer for a run.
 
+    :param names: Names of the legal entities by their books.
     :param run: The run.
     :param kinds: Its fee kinds.
     :param has_file: Whether there is a file for the bank.
@@ -304,6 +319,8 @@ def _run_out(run: RegisterFeeRun, kinds: list[RegisterFeeKind], has_file: bool) 
         ends_on=run.due_to,
         collect_on=run.collect_on,
         fee_kind_ids=[kind.id for kind in kinds],
+        books_id=run.books_id,
+        legal_entity=names[run.books_id],
         status=run.status,
         reference=run.reference,
         charge_count=None if draft else run.charge_count,

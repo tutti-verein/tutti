@@ -1,19 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Reading uploaded tables (CSV, Excel) for the imports of the modules.
 
-The stock import of the scores (``modules/noten/stock_import``) reads one table, the import of the
-inventory (``modules/inventar/excel_import``) every sheet of a workbook. Both read the upload from
-memory and never store it; the web pages carry the parsed table from step to step instead, so it
-is checked against the same limits again whenever it comes back.
+The stock import of the scores (``modules/noten/stock_import``) and the list of helpers
+(``modules/organisation``) read one table, the imports of the inventory, the member records and the
+bookkeeping every sheet of a workbook. All read the upload from memory and never store it; the web
+pages carry the parsed table from step to step instead (``pack_field``), so it is checked against
+the same limits again whenever it comes back.
 
 Limits keep a bad file from hurting the server: size (``read_upload``), number of sheets, rows and
 columns, length of a cell.
 """
 
+import base64
 import csv
 import datetime
 import io
+import json
 import zipfile
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +36,9 @@ MAX_CELL_LENGTH = 500
 MAX_PLAN_LENGTH = 100_000
 MAX_SHEETS = 30
 MAX_SHEET_NAME_LENGTH = 100
+# Largest hidden field with a table, below the 1 MiB Starlette takes, and what it may unpack to
+MAX_PACKED = 1_000_000
+MAX_UNPACKED = 10 * 1024 * 1024
 CSV_DELIMITERS = ";,\t|"
 
 
@@ -64,15 +71,16 @@ class Table:
         :raises ImportFileError: When the structure or the limits are wrong.
         """
         try:
-            headers = tuple(str(h) for h in data["headers"])  # type: ignore[index]
-            rows = tuple(tuple(str(c) for c in row) for row in data["rows"])  # type: ignore[index]
+            lines = [data["headers"], *data["rows"]]  # type: ignore[index]
+            # What ``to_json`` wrote keeps the limits, and the checks below are slow for millions
+            if len(lines) > MAX_ROWS + 1 or max(map(len, lines)) > MAX_COLUMNS:
+                raise ValueError("over a limit")
+            headers, *rows = ([str(cell) for cell in line] for line in lines)
         except (TypeError, KeyError, ValueError) as error:
             raise ImportFileError(
                 _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
             ) from error
-        return checked_table(
-            headers, [list(row) for row in rows], allow_empty=allow_empty, whole=whole
-        )
+        return checked_table(headers, rows, allow_empty=allow_empty, whole=whole)
 
 
 @dataclass(frozen=True)
@@ -115,6 +123,45 @@ def sheets_from_json(
         sheets.append(Sheet(entry["name"].strip()[:MAX_SHEET_NAME_LENGTH], table))
     _check_total(sheets, max_rows)
     return tuple(sheets)
+
+
+def pack_field(data: object) -> str:
+    """Writes a table for the hidden field that carries it to the next step of a web page.
+
+    A form field holds at most 1 MiB, and a large table is longer than that as JSON (#1384), so
+    the text is compressed.
+
+    :param data: JSON-compatible value, from ``Table.to_json`` or ``Sheet.to_json``.
+    :return: Text for ``unpack_field``.
+    :raises ImportFileError: When it is too large even so.
+    """
+    plain = json.dumps(data, ensure_ascii=False).encode()
+    packed = base64.urlsafe_b64encode(zlib.compress(plain, 9)).decode().rstrip("=")
+    if len(packed) > MAX_PACKED or len(plain) > MAX_UNPACKED:
+        raise ImportFileError(_("Die Datei ist zu groß. Teile sie in mehrere Dateien auf."))
+    return packed
+
+
+def unpack_field(text: str) -> Any:
+    """Reads the hidden field with a table.
+
+    :param text: Text of ``pack_field``, possibly tampered with.
+    :return: The value, its content is not checked yet.
+    :raises ImportFileError: When the field is missing, broken or over a limit.
+    """
+    unpacker = zlib.decompressobj()
+    try:
+        content = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        # A few bytes can stand for gigabytes, so it stops at the limit
+        plain = unpacker.decompress(content, MAX_UNPACKED)
+        if not unpacker.eof:
+            raise ValueError("incomplete")
+        return json.loads(plain)
+    # Deeply nested lists exhaust the recursion of the parser
+    except (ValueError, zlib.error, RecursionError) as error:
+        raise ImportFileError(
+            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
+        ) from error
 
 
 def normalize_header(header: str) -> str:

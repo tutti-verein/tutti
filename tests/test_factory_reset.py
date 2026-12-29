@@ -42,6 +42,7 @@ from tutti.main import ALL_ROUTERS, create_app
 from tutti.mcp_server.gateway import GatewayError, check_path
 from tutti.models import (
     Account,
+    AccountingBooks,
     ExportState,
     Group,
     ImportJobStatus,
@@ -114,12 +115,16 @@ def test_content_reset_empties_groups_and_accounts_and_keeps_the_setup(
         deleted = reset_content(db_session, settings, admin, f"  {INSTANCE} ")
 
     assert deleted == len(groups)
+    # The standard account is created anew and has its main books at once
+    anew = {"accounts", "accounting_books"}
     for table in Base.metadata.sorted_tables:
-        if table.name in KEPT_TABLES or table.name in PARTLY_KEPT or table.name == "accounts":
+        if table.name in KEPT_TABLES or table.name in PARTLY_KEPT or table.name in anew:
             continue
         rows = db_session.scalar(select(func.count()).select_from(table))
         assert rows == 0, table.name
     assert db_session.scalars(select(Account.name)).all() == [STANDARD_ACCOUNT]
+    books = db_session.scalars(select(AccountingBooks.id)).all()
+    assert books == db_session.scalars(select(Account.id)).all()
     assert count(db_session, User) == users_before
     assert count(db_session, Instrument) == instruments_before
     assert count(db_session, InstrumentSynonym) == standard_synonyms

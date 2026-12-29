@@ -7,13 +7,13 @@ fields a browser sends, a choice changed at the last moment, broken forms and th
 """
 
 # ruff: noqa: F811
-import json
 import re
 
 import httpx2
 import pytest
 from sqlalchemy import func, select
 
+from tests.helpers import large_csv
 from tests.markup import refused_fields
 from tests.test_inventar_import_pages import form_of
 from tests.test_register_honours_pages import sign_in
@@ -25,6 +25,7 @@ from tutti.modules.mitglieder.access import SETUP, WRITE
 from tutti.modules.mitglieder.people import RegisterPersonError
 from tutti.modules.mitglieder.register_import import service
 from tutti.modules.mitglieder.register_import.service import MAX_TOTAL_SHEETS
+from tutti.table_import import pack_field
 
 BASE = "/g/beispiel/register/import"
 
@@ -217,14 +218,27 @@ def test_the_result_says_once_that_the_import_is_done(
 def test_a_hidden_field_with_too_many_sheets_is_refused(page: Env) -> None:
     """Each sheet costs time on the page, so their number has a limit before they are read."""
     sheet = {"name": "A", "headers": ["Name"], "rows": []}
-    sheets = json.dumps([sheet] * (MAX_TOTAL_SHEETS + 1))
+    sheets = pack_field([sheet] * (MAX_TOTAL_SHEETS + 1))
     answer = page.client.post(f"{BASE}/check", data={"sheets": sheets})
     assert answer.status_code == 400 and "lade die Datei neu hoch" in answer.text
 
 
+def test_a_large_list_reaches_the_next_step(page: Env) -> None:
+    """Its text is longer than a form field may be, packed it fits (#1384)."""
+    lists = {"Liste.csv": large_csv(["Nummer", "Vorname", "Name"], ["{n}", "Anna", "Muster {n}"])}
+    review = page.client.post(BASE, files=files_of(lists))
+    answer = page.client.post(f"{BASE}/check", data=form_of(review.text, "/check"))
+    assert answer.status_code == 200 and "Muster 1" in answer.text
+
+
 @pytest.mark.parametrize(
     "sheets",
-    ["", "[]", "{}", "nothing", '[{"name": 1}]', '[{"name": "A", "headers": 5}]'],
+    [
+        "",
+        "[]",
+        "nothing",
+        *(pack_field(data) for data in ([], {}, [{"name": 1}], [{"name": "A", "headers": 5}])),
+    ],
 )
 @pytest.mark.parametrize("step", ["check", "confirm"])
 def test_a_broken_form_asks_for_the_file_again(page: Env, step: str, sheets: str) -> None:

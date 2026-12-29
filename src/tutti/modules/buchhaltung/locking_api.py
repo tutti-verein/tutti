@@ -20,7 +20,7 @@ from tutti.api.paging import PageOut, Paging
 from tutti.db import DbSession
 from tutti.models import FiscalYearStatus
 from tutti.modules.buchhaltung import audit, expiry, locking
-from tutti.modules.buchhaltung.access import ApiAccountingLockAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingLockAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.ratelimit import enforce
 
@@ -120,7 +120,7 @@ class AuditRowOut(ResponseModel):
         "`donation_signature_stored`, "
         "`donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, "
         "`audit_started`, `audit_deleted`, `audit_closed`, `bank_matched`, `bank_released`, "
-        "`imported`"
+        "`books_renamed`, `books_imported`, `imported`"
     )
     object_kind: str = Field(
         description="`buchhaltung.entry`, `buchhaltung.document`, `buchhaltung.fiscal_year`, "
@@ -156,15 +156,15 @@ def integrity_out(state: locking.LockState) -> IntegrityOut:
     )
 
 
-def locking_out(db: DbSession, account_id: uuid.UUID) -> LockingOut:
+def locking_out(db: DbSession, books_id: uuid.UUID) -> LockingOut:
     """Builds the state of the locking for an answer.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The answer.
     """
-    state = locking.lock_state(db, account_id)
-    months = locking.open_months(db, account_id)
+    state = locking.lock_state(db, books_id)
+    months = locking.open_months(db, books_id)
     return LockingOut(
         locked_until=state.locked_until,
         suggested_until=locking.suggested_day(months),
@@ -180,7 +180,7 @@ def locking_out(db: DbSession, account_id: uuid.UUID) -> LockingOut:
                 retain_until=row.retain_until,
                 deletable=row.deletable,
             )
-            for row in locking.year_rows(db, account_id)
+            for row in locking.year_rows(db, books_id)
         ],
         integrity=integrity_out(state),
     )
@@ -194,7 +194,7 @@ def get_locking(ctx: ApiGroupAccess, db: DbSession) -> LockingOut:
     :param db: Database session.
     :return: The state.
     """
-    return locking_out(db, account_scope(ctx))
+    return locking_out(db, books_scope(ctx))
 
 
 @router.post("/locking")
@@ -211,7 +211,7 @@ def lock_books_api(
     """
     with api_change(db, names={"day": "until"}):
         count = locking.lock_until(db, request.app.state.settings, ctx.group, body.until)
-    return LockedOut(locked_entries=count, locking=locking_out(db, account_scope(ctx)))
+    return LockedOut(locked_entries=count, locking=locking_out(db, books_scope(ctx)))
 
 
 @router.post("/integrity")
@@ -227,10 +227,10 @@ def check_integrity_api(
     :return: What was found.
     """
     enforce(request, "books_check", str(ctx.user.id))
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db):
-        locking.check_integrity(db, request.app.state.settings, account_id, body.fiscal_year_id)
-    return integrity_out(locking.lock_state(db, account_id))
+        locking.check_integrity(db, request.app.state.settings, books_id, body.fiscal_year_id)
+    return integrity_out(locking.lock_state(db, books_id))
 
 
 @router.get("/audit-log")
@@ -251,7 +251,7 @@ def get_audit_log(
     :return: The page.
     """
     found = audit.list_log(
-        db, account_scope(ctx), object_id=object_id, page=paging.page, page_size=paging.per_page
+        db, books_scope(ctx), object_id=object_id, page=paging.page, page_size=paging.per_page
     )
     return AuditLogOut(
         **paging.of(
@@ -277,7 +277,7 @@ def close_fiscal_year_api(
     """
     with api_change(db):
         locking.close_year(db, ctx.group, fiscal_year_id, ctx.user)
-    return locking_out(db, account_scope(ctx))
+    return locking_out(db, books_scope(ctx))
 
 
 @router.post(
@@ -303,7 +303,7 @@ def delete_expired_year_api(
         expiry.delete_expired_year(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             fiscal_year_id,
             body.confirm_name,
         )

@@ -200,6 +200,7 @@ def _encrypted_columns() -> tuple[Any, ...]:
         AccountingMoneyAccount,
         AccountingPayoutDetails,
         RegisterBankAccount,
+        RegisterCreditor,
         RegisterFeeRun,
         RegisterSettings,
     )
@@ -207,6 +208,7 @@ def _encrypted_columns() -> tuple[Any, ...]:
     return (
         RegisterBankAccount.iban_token,
         RegisterSettings.iban_token,
+        RegisterCreditor.iban_token,
         # A whole file with the IBANs of a fee run
         RegisterFeeRun.file_token,
         AccountingMoneyAccount.iban_token,

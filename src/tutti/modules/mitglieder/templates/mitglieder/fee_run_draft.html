@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The preview of a fee run (run_page in fee_run_routes.py, #720): what closing it would charge and collect now, by payer.
    Receives ``run``, ``preview`` (fee_preview.Preview) with its positions in ``debited``, ``undebited`` and ``excluded``,
-   ``blockers`` (texts), ``creditor_changed`` (closing it has to be confirmed), the labels, ``period_label``, ``short_notice``, ``can_setup``, the paths and what ``run_fields``
+   ``entity_names`` (legal entities by books, empty for a single one), ``blockers`` (texts), ``creditor_changed`` (closing it has to be confirmed), the labels, ``period_label``, ``short_notice``, ``can_setup``, the paths and what ``run_fields``
    needs. "Abschließen" sends the fingerprint of this preview. #}
 {% extends "group_base.html" %}
 {% from "mitglieder/_fee_run_macros.html" import dialog, run_fields with context %}
@@ -46,7 +46,7 @@
 <div class="alert alert-warning" role="status">
   <strong>{{ _("So lässt sich der Lauf noch nicht abschließen:") }}</strong>
   <ul class="mb-0">{% for text in blockers %}<li>{{ text }}</li>{% endfor %}</ul>
-  {% if can_setup %}<a href="/g/{{ ctx.group.slug }}/register/fee-kinds#glaeubiger">{{ _("Angaben des Vereins für Lastschriften") }}</a>{% endif %}
+  {% if can_setup %}<a href="/g/{{ ctx.group.slug }}/register/fee-kinds#glaeubiger">{{ _("Angaben für Lastschriften") }}</a>{% endif %}
 </div>
 {% endif %}
 {% if creditor_changed %}
@@ -56,6 +56,7 @@
 <div class="alert alert-info" role="status">{{ _("Bis zum Einzug sind es weniger als %(count)s Tage. So lange vorher müssen die Mitglieder davon wissen, wenn ihr keine kürzere Frist vereinbart habt.", count=notice_days) }}</div>
 {% endif %}
 <dl class="nw-facts">
+  {% if entity_names %}<div><dt>{{ _("Rechtsträger") }}</dt><dd>{{ entity_names[run.books_id] }}</dd></div>{% endif %}
   <div><dt>{{ _("Lastschriften") }}</dt><dd>{{ preview.debits.count }} · {{ preview.debits.amount|money_grouped }}</dd></div>
   <div><dt>{{ _("Bleiben offen") }}</dt><dd>{{ preview.others.count }} · {{ preview.others.amount|money_grouped }}</dd></div>
   <div><dt>{{ _("Fällig") }}</dt><dd>{{ run.due_from|date_de }} – {{ run.due_to|date_de }}</dd></div>

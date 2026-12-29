@@ -76,6 +76,9 @@ class SourceFacts:
     :param project_id: Project it belongs to; its cost center wins over that of the group.
     :param cost_center_id: Cost center the source names itself, wins over both.
     :param document_date: Day of the receipt when it is not ``occurred_on``.
+    :param books_id: Books the source itself belongs to, whatever group it names: the fees of a
+        friends' association are collected in the card index of the club (#1391). Without it the
+        books of the group count.
     """
 
     id: uuid.UUID
@@ -93,6 +96,7 @@ class SourceFacts:
     project_id: uuid.UUID | None = None
     cost_center_id: uuid.UUID | None = None
     document_date: date | None = None
+    books_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -101,10 +105,12 @@ class Touch:
 
     :param group_id: Group it belongs to.
     :param source: Its id, or the new object itself, whose id is only known after the flush.
+    :param books_id: Books the source itself belongs to, those of the group without it.
     """
 
     group_id: uuid.UUID
     source: object
+    books_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -123,7 +129,9 @@ class AccountingSource:
     :param load: Looks up sources by id, whatever their group; one that is gone is left out.
     :param find: Ids of the sources of some groups with an amount and a day in a period.
     :param of_account: Whether the sources belong to the club and not to a group: they and their
-        proposals stay when a group moves to another account, and every group shows their state.
+        proposals stay when a group moves to another account or gets other books, and every group
+        with the same books shows their state. One that names its books itself is found and shown
+        in the whole account.
     """
 
     kind: str
@@ -231,17 +239,18 @@ class AccountingTarget:
     """What the bookkeeping does with the sources; all of it flushes and never commits.
 
     :param permission: Permission in the leading group that lets a member see entries.
-    :param keeping: Names those of the accounts given that ever kept books, the others have
+    :param keeping: Names those of the books given that anybody ever kept, the others have
         nothing to do with purchases. Called while a flush runs, so it only reads.
-    :param lock: Locks the books of accounts, right before the transaction commits.
+    :param lock: Locks some books, right before the transaction commits.
     :param keep: Saves receipts whose file goes or moves with this transaction. An error stops the
         transaction, a receipt of the books must not get lost.
     :param sync: Creates, updates or takes back the proposals of sources and returns how many
         failed; those are logged and do not hold up the others.
     :param leave: Takes back what a group proposed, before it moves to another account.
-    :param states: What became of sources, by id; one without a proposal is left out.
-    :param choices: What a source of income may suggest in the books of an account.
-    :param incoming: Money that came to an account from a day on, never with an IBAN.
+    :param states: What became of sources, by id; one without a proposal is left out. Without books
+        whichever ones it was proposed in count.
+    :param choices: What a source of income may suggest in some books.
+    :param incoming: Money that came in from a day on, never with an IBAN.
     """
 
     permission: str
@@ -267,9 +276,9 @@ class AccountingTarget:
         ],
         int,
     ]
-    leave: Callable[[Session, uuid.UUID, uuid.UUID], None]
+    leave: Callable[[Session, uuid.UUID, uuid.UUID], object]
     states: Callable[
-        [Session, uuid.UUID, str, Collection[uuid.UUID]], Mapping[uuid.UUID, SourceState]
+        [Session, uuid.UUID | None, str, Collection[uuid.UUID]], Mapping[uuid.UUID, SourceState]
     ]
     choices: Callable[[Session, uuid.UUID], BookingChoices]
     incoming: Callable[[Session, uuid.UUID, date | None], Sequence[IncomingPayment]]

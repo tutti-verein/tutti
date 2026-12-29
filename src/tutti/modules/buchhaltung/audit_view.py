@@ -144,7 +144,7 @@ def was_changed() -> ColumnElement[bool]:
     return (
         exists()
         .where(
-            row.account_id == entry.account_id,
+            row.books_id == entry.books_id,
             row.object_id == entry.id,
             row.object_kind == ENTRY_KIND,
             row.action == "updated",
@@ -163,10 +163,10 @@ def _money_rows(db: Session, row: AccountingAudit) -> list[MoneyRow]:
     money, year = AccountingMoneyAccount, row.fiscal_year
     starts = start_balances(db, year)
     moved = movements(db, year, row.ends_on)
-    checks = {check.money.id: check for check in money_checks(db, row.account_id, row.ends_on)}
+    checks = {check.money.id: check for check in money_checks(db, row.books_id, row.ends_on)}
     found = []
     for each in db.scalars(
-        select(money).where(money.account_id == row.account_id).order_by(money.name, money.id)
+        select(money).where(money.books_id == row.books_id).order_by(money.name, money.id)
     ):
         balance = starts.get(each.id, (ZERO, False))[0] + moved.get(each.id, ZERO)
         if balance or each.id in moved or not each.archived:
@@ -191,7 +191,7 @@ def _cash_counts(db: Session, row: AccountingAudit) -> list[DocumentRow]:
     documents = db.scalars(
         select(document)
         .where(
-            document.account_id == row.account_id,
+            document.books_id == row.books_id,
             document.kind == AccountingDocumentKind.CASH_COUNT,
             or_(mine, document.document_date.between(row.starts_on, row.ends_on)),
         )
@@ -240,14 +240,14 @@ def check_period(db: Session, row: AccountingAudit) -> PeriodCheck:
     ).one()
     drafts = db.scalar(
         select(func.count()).where(
-            entry.account_id == row.account_id,
+            entry.books_id == row.books_id,
             entry.status == EntryStatus.DRAFT,
             entry.booked_on.between(row.starts_on, row.ends_on),
         )
     )
     proposals = db.scalar(
         select(func.count()).where(
-            proposal.account_id == row.account_id,
+            proposal.books_id == row.books_id,
             proposal.status == ProposalStatus.OPEN,
             proposal.occurred_on.between(row.starts_on, row.ends_on),
         )
@@ -259,11 +259,11 @@ def check_period(db: Session, row: AccountingAudit) -> PeriodCheck:
     ).one()
     sums = list_entries(
         db,
-        row.account_id,
+        row.books_id,
         EntryFilter(starts_on=row.starts_on, ends_on=row.ends_on, status=EntryStatus.BOOKED),
         page_size=1,
     ).sums
-    lock = lock_state(db, row.account_id)
+    lock = lock_state(db, row.books_id)
     return PeriodCheck(
         entries=counts[0],
         sums=sums,
@@ -572,7 +572,7 @@ def open_audit_of(db: Session, entry: AccountingEntry) -> AccountingAudit | None
     return db.scalar(
         select(row)
         .where(
-            row.account_id == entry.account_id,
+            row.books_id == entry.books_id,
             row.closed_at.is_(None),
             or_(
                 noted,
@@ -644,17 +644,17 @@ def entry_audit(
 
 
 def _waiting(
-    account_id: uuid.UUID, state: AuditMarkState, auditor_id: uuid.UUID | None
+    books_id: uuid.UUID, state: AuditMarkState, auditor_id: uuid.UUID | None
 ) -> list[ColumnElement[bool]]:
     """Builds the conditions for the marks of open audits that wait for somebody.
 
-    :param account_id: The account.
+    :param books_id: The books.
     :param state: The state.
     :param auditor_id: Only audits of this auditor.
     :return: Conditions on marks joined with their audit.
     """
     mark, row = AccountingAuditMark, AccountingAudit
-    conditions = [mark.account_id == account_id, mark.state == state, row.closed_at.is_(None)]
+    conditions = [mark.books_id == books_id, mark.state == state, row.closed_at.is_(None)]
     if auditor_id is not None:
         conditions.append(
             or_(row.first_auditor_id == auditor_id, row.second_auditor_id == auditor_id)
@@ -664,14 +664,14 @@ def _waiting(
 
 def count_waiting_marks(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     state: AuditMarkState,
     auditor_id: uuid.UUID | None = None,
 ) -> int:
     """Counts what ``waiting_marks`` lists, for the start page.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param state: The state.
     :param auditor_id: Only audits of this auditor.
     :return: Number of marks.
@@ -680,21 +680,21 @@ def count_waiting_marks(
         select(func.count())
         .select_from(AccountingAuditMark)
         .join(AccountingAudit, AccountingAudit.id == AccountingAuditMark.audit_id)
-        .where(*_waiting(account_id, state, auditor_id))
+        .where(*_waiting(books_id, state, auditor_id))
     )
     return db.scalar(query) or 0
 
 
 def waiting_marks(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     state: AuditMarkState,
     auditor_id: uuid.UUID | None = None,
 ) -> list[AccountingAuditMark]:
     """Lists the marks of open audits that wait for somebody.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param state: ``question`` for what the treasurer answers, ``answered`` for the auditors.
     :param auditor_id: Only audits of this auditor.
     :return: The marks with entry and audit, by number.
@@ -705,7 +705,7 @@ def waiting_marks(
             select(mark)
             .join(row, row.id == mark.audit_id)
             .join(entry, entry.id == mark.entry_id)
-            .where(*_waiting(account_id, state, auditor_id))
+            .where(*_waiting(books_id, state, auditor_id))
             .options(
                 joinedload(mark.audit).joinedload(row.fiscal_year),
                 joinedload(mark.entry).options(

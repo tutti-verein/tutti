@@ -134,6 +134,16 @@ def register_core_tools(server: MCPServer, call: CallApi, call_user: CallUser) -
         return await call_user(ctx, "GET", f"/accounts/{found['id']}/stats")
 
     @server.tool(annotations=READ)
+    async def list_accounting_books(ctx: Context, account: AccountArg) -> dict[str, Any]:
+        """List the legal entities of an account that keep books of their own, e.g. the club and
+        its friends' association, with the groups that book in each and the group that leads it
+        (owners only). Accounting tools always work on the books of the group they name.
+        Creating, renaming, deleting and assigning groups is done by a person in Tutti."""
+        found = await account_of(ctx, account)
+        books = await call_user(ctx, "GET", f"/accounts/{found['id']}/books")
+        return {"account": found["name"], "count": len(books), "books": books}
+
+    @server.tool(annotations=READ)
     async def list_account_exports(ctx: Context, account: AccountArg) -> dict[str, Any]:
         """List the exports of an account, newest first, with status (queued, running, done,
         failed), size and until when the file can be downloaded. The file itself is not

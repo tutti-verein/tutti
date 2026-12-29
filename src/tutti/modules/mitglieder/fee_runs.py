@@ -35,10 +35,10 @@ from tutti.config import Settings
 from tutti.date_limits import check_days
 from tutti.i18n import _
 from tutti.models import (
+    CreditorFields,
     FeeChargeStatus,
     FeeRunStatus,
     PaymentMethod,
-    RegisterBankAccount,
     RegisterFeeCharge,
     RegisterFeeCoverage,
     RegisterFeeDebit,
@@ -54,6 +54,7 @@ from tutti.modules.mitglieder import bank_log
 from tutti.modules.mitglieder.direct_debit import Collection as Debit
 from tutti.modules.mitglieder.direct_debit import Creditor, direct_debit
 from tutti.modules.mitglieder.fee_accounting import FEE_RUN_KIND
+from tutti.modules.mitglieder.fee_entities import creditor_name, creditor_of, mandate_of
 from tutti.modules.mitglieder.fee_periods import period_label
 from tutti.modules.mitglieder.fee_preview import (
     Blocker,
@@ -62,7 +63,6 @@ from tutti.modules.mitglieder.fee_preview import (
     Position,
     Preview,
     build,
-    creditor_name,
     date_blockers,
 )
 from tutti.modules.mitglieder.fees import RegisterFeeError, field_error
@@ -249,25 +249,38 @@ def _check_dates(run: RegisterFeeRun, *, collect: bool) -> None:
 
 
 def _set_kinds(db: Session, run: RegisterFeeRun, kind_ids: Collection[uuid.UUID]) -> None:
-    """Sets the fee kinds of a draft.
+    """Sets the fee kinds of a draft and with them the legal entity it collects for.
 
     :param db: Database session.
     :param run: The draft, flushed.
     :param kind_ids: The kinds.
-    :raises RegisterFeeError: 422 without a kind, 404 for one of another club.
+    :raises RegisterFeeError: 422 without a kind or for those of several legal entities, 404 for
+        one of another club.
     """
     wanted = set(kind_ids)
     if not wanted:
         raise RegisterFeeError(_("Bitte wähle mindestens eine Beitragsart."), 422, "fee_kind_ids")
-    known = set(
-        db.scalars(
-            select(RegisterFeeKind.id).where(
-                RegisterFeeKind.account_id == run.account_id, RegisterFeeKind.id.in_(wanted)
-            )
-        )
-    )
-    if known != wanted:
+    # Held, so a kind does not go to another legal entity while the run takes it
+    found = db.scalars(
+        select(RegisterFeeKind)
+        .where(RegisterFeeKind.account_id == run.account_id, RegisterFeeKind.id.in_(wanted))
+        .order_by(RegisterFeeKind.id)
+        .with_for_update(read=True, key_share=True)
+        .execution_options(populate_existing=True)
+    ).all()
+    if {kind.id for kind in found} != wanted:
         raise RegisterFeeError("", 404)
+    owners = {kind.accounting_books_id for kind in found}
+    if len(owners) > 1:
+        raise RegisterFeeError(
+            _(
+                "Ein Lauf zieht für einen Rechtsträger ein. Lege für die Beitragsarten der anderen "
+                "einen eigenen Lauf an."
+            ),
+            422,
+            "fee_kind_ids",
+        )
+    run.accounting_books_id = owners.pop()
     present = {
         row.fee_kind_id: row
         for row in db.scalars(select(RegisterFeeRunKind).where(RegisterFeeRunKind.run_id == run.id))
@@ -424,11 +437,9 @@ def blocker_text(blocker: Blocker) -> str:
     """
     return {
         Blocker.EMPTY: _("In diesem Zeitraum ist kein Beitrag offen."),
-        Blocker.NO_CREDITOR_ID: _(
-            "Die Gläubiger-ID des Vereins fehlt. Trage sie bei den Beitragsarten ein."
-        ),
+        Blocker.NO_CREDITOR_ID: _("Die Gläubiger-ID fehlt. Trage sie bei den Beitragsarten ein."),
         Blocker.NO_BANK_ACCOUNT: _(
-            "Das Konto des Vereins für die Gutschrift fehlt. Trage es bei den Beitragsarten ein."
+            "Das Konto für die Gutschrift fehlt. Trage es bei den Beitragsarten ein."
         ),
         Blocker.DATA_LOCKED: _(
             "Bankdaten sind gesperrt: Der Schlüssel DATA_ENCRYPTION_KEY ist nicht gesetzt."
@@ -501,6 +512,7 @@ def _write_charge(
     charge = RegisterFeeCharge(
         id=uuid.uuid4(),
         account_id=run.account_id,
+        accounting_books_id=run.accounting_books_id,
         run_id=run.id,
         payer_person_id=position.payer.id,
         payer_name=display_name(position.payer),
@@ -550,8 +562,9 @@ def _write_debit(
     :param number: Number within the file.
     :return: The debit.
     """
-    bank = position.bank
-    assert bank is not None and bank.mandate_date and bank.mandate_reference and position.sequence
+    mandate = position.mandate
+    assert mandate is not None and mandate.mandate_date and mandate.mandate_reference
+    assert position.sequence
     debit = RegisterFeeDebit(
         id=uuid.uuid4(),
         account_id=run.account_id,
@@ -560,14 +573,14 @@ def _write_debit(
         payer_name=display_name(position.payer),
         payer_number=position.payer.member_number,
         holder_name=position.holder,
-        mandate_reference=bank.mandate_reference,
-        mandate_date=bank.mandate_date,
+        mandate_reference=mandate.mandate_reference,
+        mandate_date=mandate.mandate_date,
         sequence=position.sequence,
         amount=position.amount,
         end_to_end_id=f"{run.reference}-{number}",
         purpose=_purpose(position),
-        first_used_before=bank.mandate_first_used,
-        last_used_before=bank.mandate_last_used,
+        first_used_before=mandate.mandate_first_used,
+        last_used_before=mandate.mandate_last_used,
     )
     db.add(debit)
     db.flush()
@@ -579,13 +592,13 @@ def _write_debit(
                 debit_id=debit.id, charge_id=charge.id, account_id=run.account_id
             )
         )
-    days = [day for day in (bank.mandate_first_used, bank.mandate_last_used) if day]
-    if not any(day >= bank.mandate_date for day in days):
+    days = [day for day in (mandate.mandate_first_used, mandate.mandate_last_used) if day]
+    if not any(day >= mandate.mandate_date for day in days):
         # Days before the signature belong to the mandate before this one
-        bank.mandate_first_used, bank.mandate_last_used = run.collect_on, run.collect_on
+        mandate.mandate_first_used = mandate.mandate_last_used = run.collect_on
     else:
-        bank.mandate_first_used = bank.mandate_first_used or min(days)
-        bank.mandate_last_used = max(run.collect_on, *days)
+        mandate.mandate_first_used = mandate.mandate_first_used or min(days)
+        mandate.mandate_last_used = max(run.collect_on, *days)
     return debit
 
 
@@ -593,7 +606,7 @@ def _write_file(
     db: Session,
     settings: Settings,
     run: RegisterFeeRun,
-    club: RegisterSettings,
+    club: CreditorFields | None,
     debits: Sequence[tuple[RegisterFeeDebit, Position]],
 ) -> None:
     """Builds the file for the bank and stores it encrypted.
@@ -601,17 +614,17 @@ def _write_file(
     :param db: Database session.
     :param settings: Settings of the app with the key for the bank data.
     :param run: The run, closed.
-    :param club: Settings of the club.
+    :param club: Creditor data of the legal entity the run collects for.
     :param debits: The debits with their positions.
     :raises DataLockedError: When the server cannot read an IBAN.
     """
-    assert run.reference is not None and run.closed_at is not None
+    assert run.reference is not None and run.closed_at is not None and club is not None
     content = direct_debit(
         reference=run.reference,
         created_at=to_local(run.closed_at).replace(tzinfo=None),
         collect_on=run.collect_on,
         creditor=Creditor(
-            name=creditor_name(db, run.account_id),
+            name=creditor_name(db, run.account_id, run.books_id),
             iban=data_crypto.decrypt(settings, club.iban_token),
             creditor_id=club.creditor_id,
         ),
@@ -647,7 +660,7 @@ def _write(
     settings: Settings,
     ctx: GroupContext,
     run: RegisterFeeRun,
-    club: RegisterSettings,
+    club: CreditorFields | None,
     preview: Preview,
 ) -> None:
     """Writes down what a run charges and collects.
@@ -656,7 +669,7 @@ def _write(
     :param settings: Settings of the app with the key for the bank data.
     :param ctx: Group context of the request.
     :param run: The run.
-    :param club: Settings of the club.
+    :param club: Creditor data of the legal entity the run collects for.
     :param preview: What it does.
     """
     taken = [each for each in preview.positions if not each.excluded]
@@ -700,8 +713,9 @@ def close_run(
         the creditor identifier changed and nobody confirmed it.
     """
     account_id = ctx.group.account_id
-    club = lock_fees(db, account_id)
+    lock_fees(db, account_id)
     run = _draft(db, account_id, run_id)
+    club = creditor_of(db, account_id, run.books_id, lock=True)
     preview = build(db, settings, run)
     if preview.blockers:
         raise RegisterFeeError(blocker_text(preview.blockers[0]), 409)
@@ -781,10 +795,10 @@ def _booked(db: Session, run: RegisterFeeRun) -> bool:
     :return: Whether the treasurer booked the money, so the bank did collect it.
     """
     books = bookkeeping()
-    if books is None or run.account_id not in books[1].keeping(db, [run.account_id]):
+    if books is None or run.books_id not in books[1].keeping(db, [run.books_id]):
         return False
-    books[1].lock(db, [run.account_id])
-    state = books[1].states(db, run.account_id, FEE_RUN_KIND, [run.id]).get(run.id)
+    books[1].lock(db, [run.books_id])
+    state = books[1].states(db, run.books_id, FEE_RUN_KIND, [run.id]).get(run.id)
     return state is not None and state.status == SourceStatus.BOOKED
 
 
@@ -807,15 +821,15 @@ def release_mandate(db: Session, run: RegisterFeeRun, debit: RegisterFeeDebit) -
     :param run: The run of the debit.
     :param debit: The debit.
     """
-    bank = db.get(RegisterBankAccount, debit.payer_person_id) if debit.payer_person_id else None
+    mandate = mandate_of(db, debit.payer_person_id, run.account_id, run.books_id)
     if (
-        bank is not None
-        and bank.mandate_reference == debit.mandate_reference
-        and bank.mandate_date == debit.mandate_date
-        and bank.mandate_last_used == run.collect_on
+        mandate is not None
+        and mandate.mandate_reference == debit.mandate_reference
+        and mandate.mandate_date == debit.mandate_date
+        and mandate.mandate_last_used == run.collect_on
     ):
-        bank.mandate_first_used = debit.first_used_before
-        bank.mandate_last_used = debit.last_used_before
+        mandate.mandate_first_used = debit.first_used_before
+        mandate.mandate_last_used = debit.last_used_before
 
 
 def cancel_run(

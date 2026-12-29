@@ -13,12 +13,14 @@ input 422, a taken name or reference, a fee kind in use and locked bank data 409
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import Field
+from sqlalchemy.orm import Session
 
 from tutti import data_crypto
 from tutti.access import ApiGroupAccess, refuse_assistant
@@ -34,9 +36,9 @@ from tutti.api.models import (
 )
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.models import PaymentMethod, RegisterFeeKind, RegisterPerson, RegisterSettings
+from tutti.models import PaymentMethod, RegisterFeeKind, RegisterPerson
 from tutti.models.register import FeeRhythm
-from tutti.modules.mitglieder import bank_log
+from tutti.modules.mitglieder import bank_log, fee_entities
 from tutti.modules.mitglieder import fees as service
 from tutti.modules.mitglieder.access import (
     FEES,
@@ -58,10 +60,15 @@ bank_router = APIRouter(
 
 
 class FeeKindOut(ResponseModel):
-    """A fee kind of the club."""
+    """A fee kind of the club or a further legal entity."""
 
     id: uuid.UUID
     name: str
+    books_id: uuid.UUID = Field(
+        description="Books of the legal entity the fee goes to, for the club itself the id of the "
+        "account"
+    )
+    legal_entity: str = Field(description="Name of that legal entity")
     amount: Decimal = Field(description="Euros per payment as decimal text")
     rhythm: FeeRhythm
     due_month: int = Field(description="Month it falls due (first month of the cycle), 1 to 12")
@@ -84,6 +91,11 @@ class FeeKindIn(RequestModel):
     suggest_max_age: int | None = Field(None, ge=0, le=120)
     suggest_status_id: uuid.UUID | None = None
     family: bool = False
+    books_id: uuid.UUID | None = Field(
+        None,
+        description="Books of the legal entity the fee goes to (`legal_entities` of the settings); "
+        "left out: the club itself",
+    )
 
 
 class FeeKindPatch(RequestModel):
@@ -98,6 +110,28 @@ class FeeKindPatch(RequestModel):
     suggest_status_id: uuid.UUID | None = Field(None, description="`null` removes it")
     family: Omittable[bool] = None
     archived: Omittable[bool] = Field(None, description="An archived kind cannot be assigned")
+    books_id: Omittable[uuid.UUID] = Field(
+        None,
+        description="Books of the legal entity the fee goes to; `409` once somebody has the fee or "
+        "a run used it",
+    )
+
+
+class LegalEntityOut(ResponseModel):
+    """What a legal entity of the club collects its fees with."""
+
+    books_id: uuid.UUID = Field(description="Its books, for the club itself the id of the account")
+    name: str
+    main: bool = Field(description="It is the club itself")
+    creditor_id: OptionalText = Field(
+        description="Creditor identifier for direct debits, `null` when unset"
+    )
+    has_iban: bool = Field(description="Whether the account for the credit is stored")
+    iban_hint: OptionalText = Field(description="Country and last four digits of it")
+    account_holder: OptionalText = Field(
+        description="Holder of that account, `null` for the name of the legal entity"
+    )
+    honorary_exempt: bool = Field(description="Honorary members pay it no fee")
 
 
 class FeeSettingsOut(ResponseModel):
@@ -113,22 +147,35 @@ class FeeSettingsOut(ResponseModel):
     account_holder: OptionalText = Field(
         description="Holder of that account, `null` for the name of the club"
     )
+    honorary_exempt: bool = Field(description="Honorary members pay the club no fee")
     data_encryption_available: bool = Field(
         description="`false` while `DATA_ENCRYPTION_KEY` is not set: IBANs cannot be stored or read"
+    )
+    legal_entities: list[LegalEntityOut] = Field(
+        description="Every legal entity that may charge fees: first the club itself, whose data "
+        "are also the fields above, then further ones like a friends' association"
     )
 
 
 class FeeSettingsPatch(RequestModel):
-    """Changes of the settings; fields left out stay."""
+    """Changes of the settings of one legal entity; fields left out stay."""
 
+    books_id: uuid.UUID | None = Field(
+        None, description="Books of the legal entity; left out: the club itself"
+    )
     creditor_id: BlankText = Field(None, max_length=40, description="Empty removes it")
     iban: Annotated[str, Shown(max_length=service.MAX_IBAN)] | None = Field(
         None,
-        description="Account of the club the direct debits are credited to, stored encrypted; "
-        "`null` removes it. `409` while `DATA_ENCRYPTION_KEY` is not set",
+        description="Account of the legal entity the direct debits are credited to, stored "
+        "encrypted; `null` removes it. `409` while `DATA_ENCRYPTION_KEY` is not set",
     )
     account_holder: BlankText = Field(
-        None, max_length=service.MAX_NAME, description="Empty for the name of the club"
+        None, max_length=service.MAX_NAME, description="Empty for the name of the legal entity"
+    )
+    honorary_exempt: Omittable[bool] = Field(
+        None,
+        description="Honorary members pay the legal entity no fee: whoever has a status of that "
+        "meaning on the day a fee falls due; what was charged before stays",
     )
 
 
@@ -141,13 +188,17 @@ class PersonFeeOut(ResponseModel):
     valid_from: date
     valid_to: date | None
     amount: Decimal = Field(
-        description="What is charged per payment: 0 when exempt, else the own amount or the one "
-        "of the kind"
+        description="What is charged per payment: 0 when exempt or free as an honorary member, "
+        "else the own amount or the one of the kind"
     )
     own_amount: Decimal | None = Field(
         description="The amount of this assignment, `null` for the kind's"
     )
     exempt: bool
+    honorary_exempt: bool = Field(
+        description="Free today because honorary members pay the legal entity no fee "
+        "(`honorary_exempt` of the settings)"
+    )
     payer_person_id: uuid.UUID | None = Field(description="Who pays for a family fee")
     payer_name: OptionalText = Field(None, description="Name of who pays for a family fee")
     remark: OptionalText
@@ -179,6 +230,20 @@ class PersonFeePatch(RequestModel):
     remark: BlankText = Field(None, max_length=service.MAX_REMARK)
 
 
+class MandateOut(ResponseModel):
+    """The SEPA mandate of a person for a further legal entity."""
+
+    books_id: uuid.UUID = Field(description="Books of the legal entity")
+    legal_entity: str
+    mandate_reference: str | None
+    mandate_date: date | None
+    mandate_first_used: date | None
+    mandate_last_used: date | None
+    mandate_state: service.MandateState = Field(
+        description="As for the bank data, `none` without a mandate"
+    )
+
+
 class BankOut(ResponseModel):
     """The bank data of a person; the IBAN is only shown masked."""
 
@@ -201,8 +266,23 @@ class BankOut(ResponseModel):
     mandate_state: service.MandateState = Field(
         description="`none`, `active`, `expired` (36 months without use) or `iban_changed` "
         "(signed for another account; nothing is collected before the reference or the day of "
-        "the mandate is renewed)"
+        "the mandate is renewed). The `mandate_` fields here are those for the club itself"
     )
+    mandates: list[MandateOut] = Field(
+        description="One entry for each further legal entity of the club, also without a mandate; "
+        "empty when there is none"
+    )
+
+
+class MandateFieldsPatch(RequestModel):
+    """Changes of a SEPA mandate; fields left out stay."""
+
+    mandate_reference: str | None = Field(
+        None, max_length=35, description="Empty: made from the member number once a day is set"
+    )
+    mandate_date: date | None = Field(None, description="Day the mandate was signed")
+    mandate_first_used: date | None = None
+    mandate_last_used: date | None = None
 
 
 class BankPatch(RequestModel):
@@ -249,9 +329,10 @@ def get_person(ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID) -> Regi
         raise refuse(error) from error
 
 
-def kind_out(kind: RegisterFeeKind, in_use: int) -> FeeKindOut:
+def kind_out(names: Mapping[uuid.UUID, str], kind: RegisterFeeKind, in_use: int) -> FeeKindOut:
     """Builds the answer for a fee kind.
 
+    :param names: Names of the legal entities by their books, read once for the whole answer.
     :param kind: The kind.
     :param in_use: Number of assignments.
     :return: The answer.
@@ -259,6 +340,8 @@ def kind_out(kind: RegisterFeeKind, in_use: int) -> FeeKindOut:
     return FeeKindOut(
         id=kind.id,
         name=kind.name,
+        books_id=kind.books_id,
+        legal_entity=names[kind.books_id],
         amount=kind.amount,
         rhythm=kind.rhythm,
         due_month=kind.due_month,
@@ -286,6 +369,7 @@ def fee_out(row: service.PersonFeeRow) -> PersonFeeOut:
         amount=row.amount,
         own_amount=row.entry.amount,
         exempt=row.entry.exempt,
+        honorary_exempt=row.honorary,
         payer_person_id=row.entry.payer_person_id,
         payer_name=service_name(row.payer),
         remark=row.entry.remark,
@@ -303,15 +387,45 @@ def service_name(person: RegisterPerson | None) -> str:
     return " ".join(part for part in (person.first_name, person.last_name) if part)
 
 
-def bank_out(request: Request, row, on: date | None = None) -> BankOut:  # noqa: ANN001
+def mandates_out(db: Session, person: RegisterPerson, on: date | None = None) -> list[MandateOut]:
+    """Builds the entries of the mandates for the further legal entities.
+
+    :param db: Database session.
+    :param person: The person.
+    :param on: The day the state is computed for, today when left out.
+    :return: One entry for each such entity, by name.
+    """
+    given = fee_entities.further_mandates(db, [person.id])[person.id]
+    found = []
+    for entity in fee_entities.entities(db, person.account_id)[1:]:
+        row = given.get(entity.id)
+        found.append(
+            MandateOut(
+                books_id=entity.id,
+                legal_entity=entity.name,
+                mandate_reference=row.mandate_reference if row else None,
+                mandate_date=row.mandate_date if row else None,
+                mandate_first_used=row.mandate_first_used if row else None,
+                mandate_last_used=row.mandate_last_used if row else None,
+                mandate_state=service.mandate_state(row, on),
+            )
+        )
+    return found
+
+
+def bank_out(
+    request: Request, db: Session, person: RegisterPerson, on: date | None = None
+) -> BankOut:
     """Builds the answer for the bank data of a person.
 
     :param request: Current request (the settings say whether the bank data are unlocked).
-    :param row: The bank data row or ``None``.
+    :param db: Database session.
+    :param person: The person.
     :param on: The day the mandate state is computed for, today when left out.
     :return: The answer; the IBAN itself is never part of it.
     """
     available = data_crypto.available(request.app.state.settings)
+    row, mandates = service.get_bank(db, person), mandates_out(db, person, on)
     if row is None:
         return BankOut(
             exists=False,
@@ -327,6 +441,7 @@ def bank_out(request: Request, row, on: date | None = None) -> BankOut:  # noqa:
             mandate_first_used=None,
             mandate_last_used=None,
             mandate_state=service.MandateState.NONE,
+            mandates=mandates,
         )
     return BankOut(
         exists=True,
@@ -342,6 +457,7 @@ def bank_out(request: Request, row, on: date | None = None) -> BankOut:  # noqa:
         mandate_first_used=row.mandate_first_used,
         mandate_last_used=row.mandate_last_used,
         mandate_state=service.mandate_state(row, on),
+        mandates=mandates,
     )
 
 
@@ -361,7 +477,8 @@ def list_kinds(ctx: ApiGroupAccess, db: DbSession) -> list[FeeKindOut]:
         raise HTTPException(status.HTTP_403_FORBIDDEN)
     kinds = service.list_kinds(db, account_scope(ctx))
     usage = service.kind_usage(db, [kind.id for kind in kinds])
-    return [kind_out(kind, usage.get(kind.id, 0)) for kind in kinds]
+    names = fee_entities.entity_names(db, account_scope(ctx))
+    return [kind_out(names, kind, usage.get(kind.id, 0)) for kind in kinds]
 
 
 def fee_values(
@@ -398,7 +515,7 @@ def create_kind(ctx: ApiRegisterSetupAccess, db: DbSession, body: FeeKindIn) -> 
         db.rollback()
         raise refuse(error) from error
     db.commit()
-    return kind_out(kind, 0)
+    return kind_out(fee_entities.entity_names(db, kind.account_id), kind, 0)
 
 
 @kind_router.patch("/{fee_kind_id}", response_model=FeeKindOut)
@@ -421,7 +538,8 @@ def update_kind(
         db.rollback()
         raise refuse(error) from error
     db.commit()
-    return kind_out(kind, service.kind_usage(db, [kind.id]).get(kind.id, 0))
+    names = fee_entities.entity_names(db, kind.account_id)
+    return kind_out(names, kind, service.kind_usage(db, [kind.id]).get(kind.id, 0))
 
 
 @kind_router.delete("/{fee_kind_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -455,13 +573,30 @@ def settings_out(request: Request, db: DbSession, ctx: ApiGroupAccess) -> FeeSet
     :param ctx: Group context.
     :return: The settings, the IBAN only masked.
     """
-    row = db.get(RegisterSettings, account_scope(ctx))
+    account_id, found = account_scope(ctx), []
+    for entity in fee_entities.entities(db, account_id):
+        row = fee_entities.creditor_of(db, account_id, entity.id)
+        found.append(
+            LegalEntityOut(
+                books_id=entity.id,
+                name=entity.name,
+                main=entity.main,
+                creditor_id=row.creditor_id if row else "",
+                has_iban=bool(row and row.iban_token),
+                iban_hint=row.iban_hint if row else "",
+                account_holder=row.account_holder if row else "",
+                honorary_exempt=row is not None and row.honorary_exempt,
+            )
+        )
+    club = found[0]
     return FeeSettingsOut(
-        creditor_id=row.creditor_id if row else "",
-        has_iban=bool(row and row.iban_token),
-        iban_hint=row.iban_hint if row else "",
-        account_holder=row.account_holder if row else "",
+        creditor_id=club.creditor_id,
+        has_iban=club.has_iban,
+        iban_hint=club.iban_hint,
+        account_holder=club.account_holder,
+        honorary_exempt=club.honorary_exempt,
         data_encryption_available=data_crypto.available(request.app.state.settings),
+        legal_entities=found,
     )
 
 
@@ -491,17 +626,28 @@ def patch_settings(
     :param db: Database session.
     :param body: The changes.
     :return: The settings.
-    :raises HTTPException: 403 for an IBAN sent by an assistant, 409 while the bank data are
-        locked, 422 for a creditor identifier or IBAN of the wrong shape.
+    :raises HTTPException: 403 for an IBAN sent by an assistant, 404 for books of another club, 409
+        while the bank data are locked, 422 for a creditor identifier or IBAN of the wrong shape.
     """
     if "iban" in body.model_fields_set:
         refuse_assistant(ctx, _("Das Eintragen von Bankdaten"))
+    # Also when nothing else was sent, else unknown books would look like saved ones
+    if fee_entities.find_entity(db, account_scope(ctx), body.books_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
     try:
         if body.creditor_id is not None:
-            service.set_creditor_id(db, account_scope(ctx), body.creditor_id)
-        account = iban_changes(body.model_dump(exclude_unset=True, exclude={"creditor_id"}))
+            service.set_creditor_id(db, account_scope(ctx), body.creditor_id, body.books_id)
+        account = iban_changes(
+            body.model_dump(
+                exclude_unset=True, exclude={"creditor_id", "books_id", "honorary_exempt"}
+            )
+        )
         if account:
-            service.set_club_account(db, request.app.state.settings, account_scope(ctx), account)
+            service.set_club_account(
+                db, request.app.state.settings, account_scope(ctx), account, body.books_id
+            )
+        if body.honorary_exempt is not None:
+            service.set_honorary_exempt(db, account_scope(ctx), body.honorary_exempt, body.books_id)
     except service.RegisterFeeError as error:
         db.rollback()
         raise refuse(error) from error
@@ -620,11 +766,10 @@ def get_bank(
     :raises HTTPException: 404 for an unknown person or one of another club.
     """
     person = get_person(ctx, db, person_id)
-    row = service.get_bank(db, person)
-    if row is not None:
+    if service.get_bank(db, person) is not None:
         bank_log.record(db, ctx, bank_log.VIEW, person)
         db.commit()
-    return bank_out(request, row)
+    return bank_out(request, db, person)
 
 
 @bank_router.patch("", response_model=BankOut)
@@ -651,7 +796,7 @@ def patch_bank(
         refuse_assistant(ctx, _("Das Eintragen von Bankdaten"))
     person = get_person(ctx, db, person_id)
     try:
-        row = service.set_bank(
+        service.set_bank(
             db,
             request.app.state.settings,
             ctx,
@@ -662,7 +807,46 @@ def patch_bank(
         db.rollback()
         raise refuse(error) from error
     db.commit()
-    return bank_out(request, row)
+    return bank_out(request, db, person)
+
+
+@bank_router.patch("/mandates/{books_id}", response_model=BankOut)
+def patch_mandate(
+    request: Request,
+    ctx: ApiRegisterFeesAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    books_id: uuid.UUID,
+    body: MandateFieldsPatch,
+) -> BankOut:
+    """Changes the mandate of a person for a legal entity; fields left out stay (#1391).
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.beitraege``.
+    :param db: Database session.
+    :param person_id: Id of the person.
+    :param books_id: Books of the legal entity; those of the club itself change the mandate of the
+        bank data.
+    :param body: The changes.
+    :return: The bank data with all mandates.
+    :raises HTTPException: 404 for an unknown person or books of another club, 409 for a taken
+        reference, 422 for a wrong day.
+    """
+    person = get_person(ctx, db, person_id)
+    try:
+        service.set_mandate(
+            db,
+            request.app.state.settings,
+            ctx,
+            person,
+            books_id,
+            body.model_dump(exclude_unset=True, mode="json"),
+        )
+    except service.RegisterFeeError as error:
+        db.rollback()
+        raise refuse(error) from error
+    db.commit()
+    return bank_out(request, db, person)
 
 
 @bank_router.delete("", status_code=status.HTTP_204_NO_CONTENT)

@@ -24,6 +24,7 @@ from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, 
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import fold
+from tutti.mcp_server.register_common import PEOPLE, PER_PAGE, find_person_row
 from tutti.modules.mitglieder.consent_models import ConsentChanges
 from tutti.modules.mitglieder.own_api import OwnContactPatch, OwnPatch
 from tutti.modules.mitglieder.people_api import ContactIn, PersonIn, PersonPatch, SortKey
@@ -32,7 +33,6 @@ from tutti.modules.mitglieder.values_api import RegisterValueIn, RegisterValuePa
 
 BASE = "/register"
 VALUES = f"{BASE}/values"
-PEOPLE = f"{BASE}/people"
 USERS = f"{BASE}/users"
 ME = f"{BASE}/me"
 CHANGES = f"{BASE}/changes"
@@ -251,26 +251,7 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
             return {"id": sheet["id"], "member_number": sheet["member_number"]} | {
                 "name": f"{sheet['first_name']} {sheet['last_name']}".strip()
             }
-        page = await call(ctx, group, "GET", PEOPLE, {"q": text, "per_page": 10})
-        # Only an exact member number or an exact name counts, never a hit on city or contact
-        found = [
-            r
-            for r in page["items"]
-            if r["member_number"].casefold() == text.casefold() or fold(r["name"]) == fold(text)
-        ]
-        if not found:
-            if page["items"]:
-                names = "; ".join(f"{r['member_number']} {r['name']}" for r in page["items"])
-                raise refuse(
-                    404,
-                    f"Keine Person mit genau dieser Mitgliedsnummer oder diesem Namen „{wanted}“. "
-                    f"Ähnliche Treffer: {names}. Gib UUID, Nummer oder vollen Namen an.",
-                )
-            raise not_found(f"Die Person „{wanted}“")
-        if len(found) > 1:
-            names = "; ".join(f"{r['member_number']} {r['name']}" for r in found)
-            raise refuse(409, f"„{wanted}“ passt auf mehrere Personen ({names}), gib die UUID an.")
-        return found[0]
+        return await find_person_row(call, ctx, group, text)
 
     @server.tool(annotations=READ)
     async def search_register_people(
@@ -385,7 +366,9 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             words = f"{data.first_name} {data.last_name}".strip()
             hits = (
-                await call(ctx, group, "GET", PEOPLE, {"q": words, "per_page": 10})
+                await call(
+                    ctx, group, "GET", PEOPLE, {"q": words, "former": True, "per_page": PER_PAGE}
+                )
                 if words and data.birth_date
                 else {"items": []}
             )
@@ -409,7 +392,8 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
     ) -> dict[str, Any]:
         """Change master data, member number or contacts of a person (needs
         mitglieder.bearbeiten). Fields left out stay, null empties a text or date; contacts
-        replaces the whole contact list. With dry_run=true (default) it only names the person
+        replaces the whole contact list; no_honours=true notes that the person wants no further
+        honours and never falls due for one. With dry_run=true (default) it only names the person
         and the change."""
         found = await person_of(ctx, group, person)
         body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)

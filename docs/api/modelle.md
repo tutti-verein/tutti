@@ -404,6 +404,45 @@ Body von `PUT /accounts/{account_id}/modules/{key}/group` (#691).
 |---|---|---|
 | `group` | Text | Kurzname einer Gruppe des Kontos, die das Modul ab jetzt führt |
 
+### AccountBooksOut
+
+Die Bücher eines Rechtsträgers im Konto (#1390). Antwort der Routen `/accounts/{account_id}/books`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | |
+| `name` | Text | der Rechtsträger, bei den Büchern des Vereins der Name des Kontos |
+| `main` | Wahrheitswert | die Bücher des Vereins selbst, sie lassen sich weder umbenennen noch löschen |
+| `groups` | Liste von [AccountGroupOut](#accountgroupout) | Gruppen, die darin buchen |
+| `leading_group` | [AccountGroupOut](#accountgroupout) oder `null` | die Gruppe, deren Rollen entscheiden, wer die Bücher sieht, `null`, solange es keine gibt |
+| `enabled` | Wahrheitswert | die führende Gruppe hat die Buchhaltung eingeschaltet |
+| `deletable` | Wahrheitswert | niemand hat bisher darin gearbeitet |
+
+### AccountBooksIn
+
+Body von `POST /accounts/{account_id}/books` (#1390).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | Name des Rechtsträgers, höchstens 200 Zeichen |
+| `group` | Text | Kurzname der Gruppe, die diese Bücher ab jetzt führt |
+
+### AccountBooksPatch
+
+Body von `PATCH /accounts/{account_id}/books/{books_id}` (#1390).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name des Rechtsträgers, höchstens 200 Zeichen |
+
+### BooksGroupIn
+
+Body von `POST /accounts/{account_id}/books/{books_id}/groups` (#1390).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `group` | Text | Kurzname einer Gruppe des Kontos |
+
 ### StatsOut
 
 Die Statistik einer Gruppe, nur gezählt.
@@ -489,7 +528,7 @@ Register eines Instruments (#904), in der Reihenfolge einer Partitur.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `instruments` | Liste von [InstrumentOut](#instrumentout) | die Liste in Partiturreihenfolge |
-| `can_add` | Bool | ob der Aufrufer die Liste selbst ändern darf: `false` für eine Gruppe in einer Installation mit mehreren Konten |
+| `can_add` | Bool | ob der Aufrufer die Liste selbst ändern darf: `false` für eine Gruppe in einer Installation mit mehreren Konten und für jeden, der sie nur für das Inventar liest |
 
 ### InstrumentCreateIn
 
@@ -9756,6 +9795,7 @@ Das Stammblatt einer Person. Antwort von `GET`, `POST` und `PATCH …/register/p
 | `remark` | Text? | kurze Bemerkung für Listen |
 | `memo` | Text? | lange Notiz; `null` für jeden ohne `mitglieder.bearbeiten` |
 | `gema_free` | Boolean | von der GEMA-Meldung ausgenommen |
+| `no_honours` | Boolean | möchte keine weiteren Ehrungen und steht nie unter den fälligen (#1410) |
 | `user_id` | UUID? | Anmeldung der Person, falls es eine gibt |
 | `linked_user` | [LinkedUserOut](#linkeduserout)? | das verknüpfte Konto mit Namen, `null` ohne eines |
 | `access_link` | [AccessLinkInfoOut](#accesslinkinfoout)? | der offene Zugangslink, `null` ohne einen und ohne Schreibrecht (`mitglieder.bearbeiten`); das Token steht nie hier |
@@ -9876,6 +9916,50 @@ Body von `PUT …/register/people/{person_id}/user` (#713).
 |---|---|---|
 | `user_id` | UUID | Konto aus `GET …/register/users` |
 
+### AdmissionCandidateOut
+
+Wer sich angemeldet hat und nicht in der Gruppe ist (#1375). Antwort von `GET …/register/admissions`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Kontos, `user_id` von `POST …/register/admissions` |
+| `display_name` | Text | Anzeigename |
+| `email` | Text? | E-Mail-Adresse |
+| `person` | [`AdmissionPersonOut`](#admissionpersonout)? | die Person der Kartei, mit der das Konto schon verknüpft ist; `null`, wenn der Aufruf eine nennen muss |
+
+### AdmissionPersonOut
+
+Die Person, mit der ein Konto schon verknüpft ist. Teil von [`AdmissionCandidateOut`](#admissioncandidateout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Person |
+| `member_number` | Text | Mitgliedsnummer |
+| `name` | Text | Vor- und Nachname |
+
+### AdmissionIn
+
+Body von `POST …/register/admissions` (#1375).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `user_id` | UUID, **Pflicht** | Konto aus `GET …/register/admissions` |
+| `email` | Text? | die Adresse, mit der `GET …/register/admissions?email=` das Konto gefunden hat; nötig, wenn es ohne Gruppe wartet und die Installation mehrere Konten hat |
+| `person_id` | UUID? | die Person der Kartei, zu der das Konto gehört; darf fehlen, wenn es schon verknüpft ist |
+| `person` | [`PersonIn`](#personin)? | statt `person_id` eine neue Person, wie bei `POST …/register/people` |
+| `area_id` | UUID? | Bereich dieser Gruppe, beginnt heute; ohne Angabe der erste der Gruppe |
+| `function_id` | UUID? | Funktion, beginnt heute und bringt ihre Rolle mit |
+| `role_ids` | Liste von UUID | weitere Rollen der Gruppe neben „Mitglied“, höchstens 50, braucht `gruppe.rollen`; Standard leer |
+
+### AdmissionOut
+
+Was beim Aufnehmen entstanden ist (#1375).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person` | [`RegisterPersonOut`](#registerpersonout) | das Stammblatt der Person |
+| `member` | [`MemberOut`](#memberout) | das neue Mitglied der Gruppe |
+
 ### PersonIn
 
 Body von `POST …/register/people`. Ein Vorname oder Nachname ist nötig, alle Texte sind sonst optional und leer, wenn sie fehlen.
@@ -9900,6 +9984,7 @@ Body von `POST …/register/people`. Ein Vorname oder Nachname ist nötig, alle 
 | `remark` | Text? | kurze Bemerkung, höchstens 255 Zeichen |
 | `memo` | Text? | lange Notiz, höchstens 20000 Zeichen |
 | `gema_free` | Boolean | von der GEMA-Meldung ausgenommen, Standard `false` |
+| `no_honours` | Boolean | möchte keine weiteren Ehrungen (#1410), Standard `false`; verliehene und vorgesehene bleiben |
 | `contacts` | Liste von [ContactIn](#contactin) | Kontakte, höchstens 50 |
 | `initial_status_id` | UUID? | Status, mit dem die Person beginnt (Eintrag der Statusliste, nicht archiviert); ohne Angabe keiner. Es gelten die Regeln eines Zeitraums, der später dazukommt: Die Zeit als „Aushilfe“, „Gast“ oder „Extern“ zählt nicht für Ehrungen, und der Verlauf nennt den Zeitraum (#1069) |
 | `initial_status_from` | Datum? | Beginn dieses Status, ohne Angabe heute |
@@ -9907,12 +9992,12 @@ Body von `POST …/register/people`. Ein Vorname oder Nachname ist nötig, alle 
 
 ### PersonPatch
 
-Body von `PATCH …/register/people/{person_id}`. Ausgelassene Felder bleiben, `null` leert einen Text oder ein Datum (nicht aber `member_number`, `gema_free` und `contacts`).
+Body von `PATCH …/register/people/{person_id}`. Ausgelassene Felder bleiben, `null` leert einen Text oder ein Datum (nicht aber `member_number`, `gema_free`, `no_honours` und `contacts`).
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `member_number` | Text | neue Mitgliedsnummer, 1 bis 32 Zeichen, nicht leer |
-| `salutation`, `first_name`, `last_name`, `birth_name`, `birth_date`, `birth_place`, `marital_status`, `wedding_date`, `occupation`, `street`, `postal_code`, `city`, `district`, `country`, `remark`, `memo`, `gema_free` | wie in [PersonIn](#personin)? | die Felder mit denselben Grenzen; Vor- und Nachname dürfen danach nicht beide leer sein |
+| `salutation`, `first_name`, `last_name`, `birth_name`, `birth_date`, `birth_place`, `marital_status`, `wedding_date`, `occupation`, `street`, `postal_code`, `city`, `district`, `country`, `remark`, `memo`, `gema_free`, `no_honours` | wie in [PersonIn](#personin)? | die Felder mit denselben Grenzen; Vor- und Nachname dürfen danach nicht beide leer sein |
 | `contacts` | Liste von [ContactIn](#contactin) | ersetzt alle Kontakte der Person in dieser Reihenfolge, höchstens 50; `[]` leert die Liste, kein `null` |
 
 ### ContactKind
@@ -9969,6 +10054,7 @@ Das eigene Stammblatt, Antwort von `GET` und `PATCH …/register/me` (#715). All
 | `country` | Text? | Land |
 | `remark` | Text? | kurze Bemerkung für Listen |
 | `gema_free` | Boolean | von der GEMA-Meldung ausgenommen |
+| `no_honours` | Boolean | Vermerk „Keine weiteren Ehrungen“ der Kartei (#1410), nur lesbar |
 | `age` | Zahl? | volle Jahre heute, `null` ohne Geburtsdatum |
 | `main_status` | [ValueRefOut](#valuerefout)? | erster laufender Status in der Reihenfolge der Statusliste |
 | `active_years` | [ActiveYearsOut](#activeyearsout) | Zeit, die für Ehrungen zählt |
@@ -9994,6 +10080,17 @@ Die eigenen Bankdaten in [OwnRegisterOut](#ownregisterout) (#1240), nur lesbar. 
 | `iban_hint` | Text? | Land und letzte vier Stellen, etwa `DE•• •••• 3000`, `null` ohne IBAN |
 | `holder_name` | Text? | Name des Kontoinhabers, wie er eingetragen ist |
 | `mandate_date` | Datum? | Tag der Unterschrift, `null` ohne Mandat |
+| `mandate_state` | [MandateState](#mandatestate) | Stand des Mandats |
+| `mandates` | Liste von [OwnMandateOut](#ownmandateout) | Mandate für weitere Rechtsträger, nach Name; leer ohne (#1391) |
+
+### OwnMandateOut
+
+Dein SEPA-Mandat für einen weiteren Rechtsträger, etwa einen Förderverein (#1391), in [OwnBankOut](#ownbankout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `legal_entity` | Text | Name des Rechtsträgers |
+| `mandate_date` | Datum? | Tag der Unterschrift |
 | `mandate_state` | [MandateState](#mandatestate) | Stand des Mandats |
 
 ### OwnPatch
@@ -10212,6 +10309,8 @@ Eine Ehrung des Katalogs (#717). Antwort der Routen unter `…/register/honour-c
 | `years` | Zahl? | volle Jahre, die erreicht sein müssen, `null` ohne Regel |
 | `function_value_id` | UUID? | Funktion einer Regel `function_years`, `null` für jede Funktion |
 | `function_name` | Text? | Name dieser Funktion, `null` ohne |
+| `min_active_years` | Zahl | aktive Jahre, die eine Regel `total_years` mindestens verlangt, 0 ohne Mindestzahl |
+| `max_years_after_end` | Zahl? | Frist: so viele Jahre darf das Ende der gezählten Zeit am Stichtag höchstens zurückliegen, `null` ohne Frist |
 | `position` | Zahl | Platz im Katalog, der erste ist 0 |
 | `archived` | Boolean | eine archivierte Ehrung wird nicht mehr angeboten und nicht berechnet |
 | `usage` | Zahl | Zahl der Personen, die die Ehrung haben (vorgesehen oder verliehen) |
@@ -10227,6 +10326,8 @@ Body von `POST …/register/honour-catalog`.
 | `basis` | [HonourBasis](#honourbasis) | Standard `none` |
 | `years` | Zahl? | 1 bis 100, Pflicht mit einer Regel, ohne Regel nicht erlaubt (`422`) |
 | `function_value_id` | UUID? | nur bei `function_years`: Id einer Funktion aus `…/register/values` |
+| `min_active_years` | Zahl | nur bei `total_years`: 0 bis 100, Standard 0 (keine Mindestzahl) |
+| `max_years_after_end` | Zahl? | nur mit einer Regel: 1 bis 100, `null` (Standard) ohne Frist |
 
 ### HonourPatch
 
@@ -10236,9 +10337,11 @@ Body von `PATCH …/register/honour-catalog/{honour_id}`; ausgelassene Felder bl
 |---|---|---|
 | `name` | Text | neuer Name |
 | `issuer` | [HonourIssuer](#honourissuer) | neuer Herausgeber |
-| `basis` | [HonourBasis](#honourbasis) | neue Grundlage; `none` entfernt Jahre und Funktion |
+| `basis` | [HonourBasis](#honourbasis) | neue Grundlage; was nicht zu ihr gehört, entfällt: bei `none` Jahre und Frist, ohne `function_years` die Funktion, ohne `total_years` die Mindestzahl |
 | `years` | Zahl? | neue Jahre |
 | `function_value_id` | UUID? | neue Funktion, `null` für jede Funktion |
+| `min_active_years` | Zahl | neue Mindestzahl aktiver Jahre, 0 für keine |
+| `max_years_after_end` | Zahl? | neue Frist, `null` für keine |
 | `archived` | Boolean | archivieren oder wieder anbieten |
 
 ### HonourOrder
@@ -10412,6 +10515,8 @@ Was die Jahre einer Ehrung zählen ([HonourOut](#honourout)).
 | `active_years` | aktive Jahre: Statuszeiträume, die für Ehrungen zählen |
 | `member_years` | Mitgliedsjahre: alle Statuszeiträume eines Mitglieds |
 | `function_years` | Funktionsjahre: die Zeiträume einer Funktion oder aller Funktionen |
+| `supporting_years` | fördernde Jahre: die Statuszeiträume mit der Bedeutung `supporting`, dazu die mit `honorary`, soweit die Person nicht zugleich aktiv war |
+| `total_years` | Gesamtmitgliedschaft: aktive und fördernde Jahre zusammen, mit mindestens `min_active_years` aktiven |
 | `none` | ohne Regel, die Ehrung wird nie fällig und nur von Hand eingetragen |
 
 ### HonourState
@@ -10526,6 +10631,8 @@ Eine Beitragsart des Vereins (#719). Antwort der Routen unter `…/register/fee-
 | `family` | Boolean | eine Person zahlt für mehrere |
 | `archived` | Boolean | archivierte Arten lassen sich nicht zuweisen |
 | `in_use` | Zahl | Zahl der Beiträge von Personen, die die Art benutzen |
+| `books_id` | UUID | Bücher des Rechtsträgers, an den der Beitrag geht, für den Verein selbst die Id des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 
 ### FeeKindIn
 
@@ -10541,6 +10648,7 @@ Body von `POST …/register/fee-kinds`.
 | `suggest_max_age` | Zahl? | 0 bis 120 |
 | `suggest_status_id` | UUID? | Status des Vereins |
 | `family` | Boolean | Standard `false` |
+| `books_id` | UUID? | Bücher des Rechtsträgers, an den der Beitrag geht, aus `legal_entities` von [FeeSettingsOut](#feesettingsout); ohne Angabe der Verein selbst (#1391) |
 
 ### FeeKindPatch
 
@@ -10557,6 +10665,7 @@ Body von `PATCH …/register/fee-kinds/{fee_kind_id}`; ausgelassene Felder bleib
 | `suggest_status_id` | UUID? | `null` entfernt den Vorschlag |
 | `family` | Boolean | Familienart |
 | `archived` | Boolean | archiviert die Art oder holt sie zurück |
+| `books_id` | UUID | anderer Rechtsträger, `409`, sobald jemand den Beitrag hat oder ein Lauf ihn benutzt hat (#1391) |
 
 ### FeeRhythm
 
@@ -10579,7 +10688,24 @@ Einstellungen der Beiträge (#719). Antwort der Routen unter `…/register/fee-s
 | `has_iban` | Boolean | ob das Konto des Vereins für die Gutschrift gespeichert ist |
 | `iban_hint` | Text? | Land und letzte vier Stellen davon, etwa `DE•• •••• 3000` |
 | `account_holder` | Text? | Kontoinhaber, `null` für den Namen des Vereins |
+| `honorary_exempt` | Boolean | Ehrenmitglieder zahlen dem Verein keinen Beitrag (#1409) |
 | `data_encryption_available` | Boolean | `false`, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist: IBANs lassen sich weder speichern noch ändern |
+| `legal_entities` | Liste von [LegalEntityOut](#legalentityout) | alle Rechtsträger, die Beiträge erheben können (#1391): zuerst der Verein selbst, dessen Angaben auch die Felder darüber sind, dann weitere wie ein Förderverein |
+
+### LegalEntityOut
+
+Womit ein Rechtsträger des Vereins seine Beiträge einzieht (#1391), in [FeeSettingsOut](#feesettingsout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `books_id` | UUID | seine Bücher, für den Verein selbst die Id des Kontos |
+| `name` | Text | Name des Rechtsträgers |
+| `main` | Boolean | es ist der Verein selbst |
+| `creditor_id` | Text? | Gläubiger-ID für Lastschriften, `null` ohne |
+| `has_iban` | Boolean | ob das Konto für die Gutschrift gespeichert ist |
+| `iban_hint` | Text? | Land und letzte vier Stellen davon |
+| `account_holder` | Text? | Kontoinhaber, `null` für den Namen des Rechtsträgers |
+| `honorary_exempt` | Boolean | Ehrenmitglieder zahlen ihm keinen Beitrag (#1409) |
 
 ### FeeSettingsPatch
 
@@ -10590,6 +10716,8 @@ Body von `PATCH …/register/fee-settings`.
 | `creditor_id` | Text? | Gläubiger-ID der Form `DE98ZZZ09999999999`, höchstens 40 Zeichen; leer entfernt sie (`422` bei falscher Form) |
 | `iban` | Text? | Konto des Vereins, dem die Lastschriften gutgeschrieben werden, wird verschlüsselt gespeichert; `null` entfernt es (`409` ohne `DATA_ENCRYPTION_KEY`, `403` für einen KI-Assistenten) |
 | `account_holder` | Text? | Kontoinhaber, leer für den Namen des Vereins |
+| `honorary_exempt` | Boolean | Ehrenmitglieder zahlen dem Rechtsträger keinen Beitrag, egal welcher Art; es zählt der Status am Tag der Fälligkeit, schon berechnete Beiträge bleiben (#1409) |
+| `books_id` | UUID? | Bücher des Rechtsträgers, dessen Angaben sich ändern; ohne Angabe der Verein selbst (#1391) |
 
 ### PersonFeeOut
 
@@ -10602,9 +10730,10 @@ Ein Beitrag einer Person (#719). Antwort der Routen unter `…/register/people/{
 | `fee_kind_name` | Text | Name der Art |
 | `valid_from` | Datum | erster Tag |
 | `valid_to` | Datum? | letzter Tag, `null` ohne Ende |
-| `amount` | Dezimalzahl als Text | Euro je Zahlung: 0 bei Befreiung, sonst `own_amount` oder der Betrag der Art |
+| `amount` | Dezimalzahl als Text | Euro je Zahlung: 0 bei Befreiung und für beitragsfreie Ehrenmitglieder, sonst `own_amount` oder der Betrag der Art |
 | `own_amount` | Dezimalzahl als Text? | eigener Betrag dieser Zuweisung, `null` für den der Art |
 | `exempt` | Boolean | befreit |
+| `honorary_exempt` | Boolean | heute beitragsfrei, weil Ehrenmitglieder dem Rechtsträger keinen Beitrag zahlen (`honorary_exempt` in [FeeSettingsOut](#feesettingsout)) |
 | `payer_person_id` | UUID? | wer bei einer Familienart zahlt |
 | `payer_name` | Text? | Name des Zahlungspflichtigen, `null` ohne |
 | `remark` | Text? | Bemerkung |
@@ -10656,6 +10785,32 @@ Die Bankdaten einer Person (#719), die IBAN nur maskiert. Antwort der Routen unt
 | `mandate_first_used` | Datum? | erste Benutzung |
 | `mandate_last_used` | Datum? | letzte Benutzung |
 | `mandate_state` | [MandateState](#mandatestate) | Stand des Mandats |
+| `mandates` | Liste von [MandateOut](#mandateout) | die Mandate für weitere Rechtsträger, je einer ein Eintrag, auch ohne Mandat; leer, wenn es keinen weiteren gibt (#1391). Die Felder darüber sind das Mandat für den Verein selbst |
+
+### MandateOut
+
+Das SEPA-Mandat einer Person für einen weiteren Rechtsträger (#1391), in [BankOut](#bankout). Es gilt für das Konto der Person.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `books_id` | UUID | Bücher des Rechtsträgers |
+| `legal_entity` | Text | Name des Rechtsträgers |
+| `mandate_reference` | Text? | Mandatsreferenz |
+| `mandate_date` | Datum? | Tag der Unterschrift |
+| `mandate_first_used` | Datum? | erste Benutzung |
+| `mandate_last_used` | Datum? | letzte Benutzung |
+| `mandate_state` | [MandateState](#mandatestate) | Stand des Mandats, `none` ohne |
+
+### MandateFieldsPatch
+
+Body von `PATCH …/register/people/{person_id}/bank/mandates/{books_id}` (#1391); ausgelassene Felder bleiben.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `mandate_reference` | Text? | höchstens 35 Zeichen, je Rechtsträger eindeutig (`409`); leer: aus der Mitgliedsnummer, sobald ein Mandatstag gesetzt ist |
+| `mandate_date` | Datum? | Tag der Unterschrift |
+| `mandate_first_used` | Datum? | erste Benutzung |
+| `mandate_last_used` | Datum? | letzte Benutzung |
 
 ### BankPatch
 
@@ -10751,6 +10906,7 @@ Ein Lastschriftmandat, das bald abläuft, in [UpcomingOut](#upcomingout).
 | `person_id` | UUID | Id der Person |
 | `name` | Text | Name der Person |
 | `expires_on` | Datum | Tag, an dem das Mandat abläuft |
+| `legal_entity` | Text? | wem es erteilt ist, wenn das nicht der Verein selbst ist, sonst `null` (#1391) |
 
 ### ErasureCheckOut
 
@@ -10843,6 +10999,8 @@ Ein Beitragslauf (#720). Antwort der Routen unter `…/register/fee-runs`.
 | `created_at` | Zeit | angelegt |
 | `closed_at` | Zeit? | abgeschlossen |
 | `cancelled_at` | Zeit? | zurückgenommen |
+| `books_id` | UUID | Bücher des Rechtsträgers, für den er einzieht, für den Verein selbst die Id des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 
 ### FeeRunsOut
 
@@ -10875,7 +11033,7 @@ Body von `POST …/register/fee-runs`.
 | `starts_on` | Datum? | erste Fälligkeit, ohne Angabe der 1. Januar des Jahres von `ends_on` |
 | `ends_on` | Datum | letzte Fälligkeit |
 | `collect_on` | Datum | Bankarbeitstag, mindestens zwei Bankarbeitstage voraus und nicht vor `ends_on` |
-| `fee_kind_ids` | Liste von UUID | mindestens eine Beitragsart |
+| `fee_kind_ids` | Liste von UUID | mindestens eine Beitragsart, alle an denselben Rechtsträger (#1391) |
 
 ### FeeRunPatch
 
@@ -10887,7 +11045,7 @@ Body von `PATCH …/register/fee-runs/{fee_run_id}`; ausgelassene Felder bleiben
 | `starts_on` | Datum | erste Fälligkeit |
 | `ends_on` | Datum | letzte Fälligkeit |
 | `collect_on` | Datum | Tag des Einzugs |
-| `fee_kind_ids` | Liste von UUID | alle Beitragsarten des Laufs |
+| `fee_kind_ids` | Liste von UUID | alle Beitragsarten des Laufs, alle an denselben Rechtsträger (#1391) |
 
 ### FeeRunPreviewOut
 
@@ -11089,6 +11247,8 @@ Was jemand schuldet, bezahlt hat oder nicht mehr zahlen muss. Antwort der Routen
 | `paid_via` | [PaymentMethod](#paymentmethod)? | wie sie bezahlt wurde |
 | `waived_on` | Datum? | erlassen am, nur bei `waived` |
 | `waive_reason` | Text? | Grund des Erlasses, `null` ohne Erlass und wenn die Person gelöscht ist oder ihre Daten gelöscht sind |
+| `books_id` | UUID | Bücher des Rechtsträgers, dem das Geld zusteht, für den Verein selbst die Id des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 
 ### FeeChargeStatus
 
@@ -11246,7 +11406,9 @@ Antwort von `GET /api/v1/g/{slug}/accounting`.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `module` | Text | Schlüssel des Moduls, immer `buchhaltung` |
-| `scope` | Text | wem die Bücher gehören, immer `account`: dem Verein, geführt in einer seiner Gruppen |
+| `scope` | Text | wem die Bücher gehören, immer `account`: einem Rechtsträger des Kontos, geführt in einer seiner Gruppen |
+| `legal_entity` | Text | wessen Bücher das sind, z. B. der Verein oder sein Förderverein (#1390) |
+| `several_entities` | Wahrheitswert | das Konto führt Bücher für mehr als einen Rechtsträger, `legal_entity` gehört dann über die Buchhaltung (#1390) |
 
 ### AccountingSettingsOut
 
@@ -14342,7 +14504,7 @@ Eine Zeile des Protokolls der Bücher.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `action` | Text | `booked` (gebucht), `updated` (geändert), `reversed` (storniert), `locked` (Buchung festgeschrieben), `period_locked` (Zeitraum festgeschrieben), `year_closed` (Geschäftsjahr abgeschlossen), `year_deleted` (nach Ablauf der Frist gelöscht), `retention_lifted` und `retention_restored` (Löschsperre aufgehoben, wieder gesetzt), `second_approval_changed` (Betrag für die zweite Freigabe geändert), `vat_status_changed` (Umsatzsteuerstatus geändert), `donation_setup_changed` (Angaben für Zuwendungsbestätigungen geändert), `donation_signature_stored` und `donation_signature_removed` (Unterschrift hinterlegt, gelöscht), `receipt_issued` und `receipt_cancelled` (Zuwendungsbestätigung ausgestellt, storniert), `audit_started`, `audit_closed` und `audit_deleted` (Kassenprüfung angelegt, abgeschlossen, gelöscht), `bank_matched` und `bank_released` (Kontoumsatz zugeordnet, gelöst), `imported` (Bücher aus einem Kontoexport übernommen), `books_imported` (Buchungen eines anderen Programms übernommen) |
+| `action` | Text | `booked` (gebucht), `updated` (geändert), `reversed` (storniert), `locked` (Buchung festgeschrieben), `period_locked` (Zeitraum festgeschrieben), `year_closed` (Geschäftsjahr abgeschlossen), `year_deleted` (nach Ablauf der Frist gelöscht), `retention_lifted` und `retention_restored` (Löschsperre aufgehoben, wieder gesetzt), `second_approval_changed` (Betrag für die zweite Freigabe geändert), `vat_status_changed` (Umsatzsteuerstatus geändert), `donation_setup_changed` (Angaben für Zuwendungsbestätigungen geändert), `donation_signature_stored` und `donation_signature_removed` (Unterschrift hinterlegt, gelöscht), `receipt_issued` und `receipt_cancelled` (Zuwendungsbestätigung ausgestellt, storniert), `audit_started`, `audit_closed` und `audit_deleted` (Kassenprüfung angelegt, abgeschlossen, gelöscht), `bank_matched` und `bank_released` (Kontoumsatz zugeordnet, gelöst), `books_renamed` (Rechtsträger umbenannt), `imported` (Bücher aus einem Kontoexport übernommen), `books_imported` (Buchungen eines anderen Programms übernommen) |
 | `actor_name` | Text? | wer es war, `null` für Tutti selbst |
 | `data` | Objekt | Einzelheiten je `action`, siehe unter der Tabelle |
 | `hash` | Text | SHA-256 über die Zeile und die Prüfsumme der Zeile davor |

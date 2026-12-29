@@ -145,7 +145,7 @@ def ask(books: Books, claim: AccountingExpenseClaim, question: str = "Wofür war
     :param claim: The claim.
     :param question: The question.
     """
-    expenses.ask(books.db, books.group.account_id, claim.id, question, None)
+    expenses.ask(books.db, books.group.books_id, claim.id, question, None)
     books.db.commit()
     books.db.refresh(claim)
 
@@ -227,7 +227,7 @@ def test_the_member_hears_what_became_of_it(
     outbox.take()
 
     ask(books, asked)
-    expenses.reject(books.db, books.group.account_id, refused.id, "Schon erstattet", expenses.OPEN)
+    expenses.reject(books.db, books.group.books_id, refused.id, "Schon erstattet", expenses.OPEN)
     books.db.commit()
     approve(books, paid, kim)
     expense_payments.book_by_hand(
@@ -270,7 +270,7 @@ def test_a_mail_to_the_member_is_tried_three_times(
     expenses.change(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         claim.id,
         expenses.values_of(claim),
         member=anna,
@@ -298,7 +298,7 @@ def test_an_answered_question_is_not_asked_again(books: Books, anna: User, outbo
     expenses.change(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         claim.id,
         expenses.values_of(claim),
         member=anna,

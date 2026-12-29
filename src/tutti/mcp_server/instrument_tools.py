@@ -116,7 +116,8 @@ def register_instrument_tools(server: MCPServer, call: CallApi) -> None:
         holz, blech, schlagwerk, sonstiges) and the synonyms that count for the group: the
         standard ones and those of its account. can_add tells whether the group may change the
         list itself (false with several accounts: then only the app admin does). Needs the right
-        to write in the score archive (noten.schreiben)."""
+        to write in the score archive (noten.schreiben) or, to choose the instrument of an item,
+        in the inventory (inventar.schreiben)."""
         listing = await call(ctx, group, "GET", BASE)
         return {
             "count": len(listing["instruments"]),

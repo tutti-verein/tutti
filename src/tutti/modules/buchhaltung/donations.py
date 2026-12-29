@@ -279,7 +279,7 @@ def of_year(year: int) -> ColumnElement[bool]:
 
 def list_donations(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     year: int | None = None,
     state: DonationState | None = None,
@@ -293,7 +293,7 @@ def list_donations(
     """Lists the donations of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year: Only this calendar year.
     :param state: Only donations in this state.
     :param kind: Only this kind.
@@ -306,7 +306,7 @@ def list_donations(
     :return: The page with the sum of all matching donations.
     """
     donation, donor = AccountingDonation, AccountingDonor
-    conditions = [donation.account_id == account_id]
+    conditions = [donation.books_id == books_id]
     if year is not None:
         conditions.append(of_year(year))
     if state is not None:
@@ -371,53 +371,53 @@ def load_rows(db: Session, donation_ids: Collection[uuid.UUID]) -> list[Donation
     return _rows(db, rows)
 
 
-def years(db: Session, account_id: uuid.UUID) -> list[int]:
+def years(db: Session, books_id: uuid.UUID) -> list[int]:
     """Lists the calendar years with donations.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Years, the newest first, always with the current one.
     """
     found = db.scalars(
         select(extract("year", AccountingDonation.donated_on))
-        .where(AccountingDonation.account_id == account_id)
+        .where(AccountingDonation.books_id == books_id)
         .distinct()
     )
     return sorted({today().year, *(int(year) for year in found)}, reverse=True)
 
 
-def usual_year(db: Session, account_id: uuid.UUID) -> int:
+def usual_year(db: Session, books_id: uuid.UUID) -> int:
     """Chooses the year the pages of the donations open with (#1127).
 
     A donation whose entry is missing or reversed counts as open too: the list of donations asks
     for it, and it needs its receipt after that.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Last year until the end of March while one of its donations has no valid receipt,
         else the current year.
     """
     now = today()
     open_donation = select(AccountingDonation.id).where(
-        AccountingDonation.account_id == account_id, of_year(now.year - 1), ~confirmed()
+        AccountingDonation.books_id == books_id, of_year(now.year - 1), ~confirmed()
     )
     if now.month <= LAST_MONTH_FOR_LAST_YEAR and db.scalar(open_donation.limit(1)):
         return now.year - 1
     return now.year
 
 
-def find_donation(db: Session, account_id: uuid.UUID, donation_id: uuid.UUID) -> DonationRow:
+def find_donation(db: Session, books_id: uuid.UUID, donation_id: uuid.UUID) -> DonationRow:
     """Loads a donation of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donation_id: Its id.
     :return: The donation, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
     """
     donation = db.scalar(
         select(AccountingDonation)
-        .where(AccountingDonation.id == donation_id, AccountingDonation.account_id == account_id)
+        .where(AccountingDonation.id == donation_id, AccountingDonation.books_id == books_id)
         .options(*_loaded())
         .execution_options(populate_existing=True)
     )
@@ -500,7 +500,7 @@ def suits(db: Session, entry: AccountingEntry) -> bool:
 
 def _check_entry(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     entry_id: uuid.UUID,
     amount: Decimal,
     donated_on: date,
@@ -512,7 +512,7 @@ def _check_entry(
     confirmation of the wrong year. The entry that corrects a reversed one is always right.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param entry_id: Id of the entry.
     :param amount: Amount of the donation.
     :param donated_on: Day of the donation.
@@ -522,7 +522,7 @@ def _check_entry(
         another time.
     """
     entry = db.get(AccountingEntry, entry_id, populate_existing=True)
-    if entry is None or entry.account_id != account_id or not takes_donations(db, entry):
+    if entry is None or entry.books_id != books_id or not takes_donations(db, entry):
         raise AccountingError(
             _("Bitte wähle eine Einnahme, die nicht storniert ist."), field="entry_id"
         )
@@ -548,14 +548,14 @@ def _check_entry(
 
 def _checked(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     values: DonationValues,
     donation: AccountingDonation | None = None,
 ) -> dict[str, Any]:
     """Checks what was entered, apart from the entry.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param values: The values as entered.
     :param donation: The donation being changed, ``None`` for a new one.
     :return: Values by column; what a kind does not have is empty.
@@ -579,7 +579,7 @@ def _checked(
         raise AccountingError(_("Das Datum liegt in der Zukunft."), field="donated_on")
     check_days(field_error, donation, donated_on=values.donated_on)
     try:
-        find_donor(db, account_id, values.donor_id)
+        find_donor(db, books_id, values.donor_id)
     except UnknownObjectError as error:
         raise AccountingError(_("Bitte wähle einen Spender aus."), field="donor_id") from error
     if values.kind != DonationKind.MONEY:
@@ -599,7 +599,7 @@ def _checked(
         raise AccountingError(_("Bitte gib an, wie der Wert ermittelt wurde."), field="valuation")
     if values.document_id is not None:
         document = db.get(AccountingDocument, values.document_id)
-        if document is None or document.account_id != account_id:
+        if document is None or document.books_id != books_id:
             raise AccountingError(_("Diesen Beleg gibt es nicht."), field="document_id")
     return found
 
@@ -662,12 +662,12 @@ def create_donation(
     :return: The donation, flushed.
     :raises AccountingError: For a bad value or an entry that does not hold enough.
     """
-    lock_books(db, group.account_id)
-    checked = _checked(db, group.account_id, values)
+    lock_books(db, group.books_id)
+    checked = _checked(db, group.books_id, values)
     if checked["entry_id"] is not None:
         _check_entry(
             db,
-            group.account_id,
+            group.books_id,
             checked["entry_id"],
             checked["amount"],
             checked["donated_on"],
@@ -694,7 +694,7 @@ def _add(
     """
     donation = AccountingDonation(
         id=uuid.uuid4(),
-        account_id=group.account_id,
+        books_id=group.books_id,
         claim_id=claim_id,
         created_by_id=user.id if user else None,
         **checked,
@@ -707,20 +707,20 @@ def _add(
 
 
 def lock_donation(
-    db: Session, account_id: uuid.UUID, donation_id: uuid.UUID, version: int | None = None
+    db: Session, books_id: uuid.UUID, donation_id: uuid.UUID, version: int | None = None
 ) -> DonationRow:
     """Locks the books and loads a donation for a change.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donation_id: Its id.
     :param version: Change number the page showed.
     :return: The donation, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it was changed meanwhile.
     """
-    lock_books(db, account_id)
-    row = find_donation(db, account_id, donation_id)
+    lock_books(db, books_id)
+    row = find_donation(db, books_id, donation_id)
     if version is not None and version != row.donation.change_seq:
         raise AccountingError(
             _("Die Spende hat sich inzwischen geändert. Bitte sieh sie dir noch einmal an."),
@@ -749,7 +749,7 @@ def update_donation(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: For a bad value or while a receipt confirms it.
     """
-    row = lock_donation(db, group.account_id, donation_id, version)
+    row = lock_donation(db, group.books_id, donation_id, version)
     donation = row.donation
     if row.receipt is not None:
         raise AccountingError(
@@ -757,7 +757,7 @@ def update_donation(
             % {"receipt": row.receipt.label},
             409,
         )
-    checked = _checked(db, group.account_id, values, donation)
+    checked = _checked(db, group.books_id, values, donation)
     if donation.claim_id is not None and (
         checked["kind"] != donation.kind or checked["amount"] != donation.amount
     ):
@@ -769,7 +769,7 @@ def update_donation(
     if checked["entry_id"] is not None:
         _check_entry(
             db,
-            group.account_id,
+            group.books_id,
             checked["entry_id"],
             checked["amount"],
             checked["donated_on"],
@@ -820,14 +820,14 @@ def link_entry(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is no money or the entry does not fit.
     """
-    row = lock_donation(db, group.account_id, donation_id, version)
+    row = lock_donation(db, group.books_id, donation_id, version)
     donation = row.donation
     if donation.kind != DonationKind.MONEY:
         raise AccountingError(_("Nur eine Geldspende gehört zu einer Buchung."), 409, "entry_id")
     if entry_id is None and row.receipt is not None:
         raise AccountingError(_("Bitte wähle eine Buchung aus der Liste."), field="entry_id")
     if entry_id is not None:
-        _check_entry(db, group.account_id, entry_id, donation.amount, donation.donated_on, donation)
+        _check_entry(db, group.books_id, entry_id, donation.amount, donation.donated_on, donation)
     _write(db, group, donation, {"entry_id": entry_id})
     return donation
 
@@ -844,7 +844,7 @@ def delete_donation(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When there is a receipt, also a cancelled one.
     """
-    row = lock_donation(db, group.account_id, donation_id, version)
+    row = lock_donation(db, group.books_id, donation_id, version)
     if row.receipts:
         raise AccountingError(
             _(
@@ -869,12 +869,12 @@ def delete_donation(
 
 
 def linkable_entries(
-    db: Session, account_id: uuid.UUID, donation: AccountingDonation | None = None
+    db: Session, books_id: uuid.UUID, donation: AccountingDonation | None = None
 ) -> Sequence[AccountingEntry]:
     """Lists the entries a donation of money can belong to.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donation: The donation to link; its own entry is always in the list.
     :return: Income with free money on an account for donations or near the day, the newest first.
     """
@@ -901,7 +901,7 @@ def linkable_entries(
     return db.scalars(
         select(entry)
         .where(
-            entry.account_id == account_id,
+            entry.books_id == books_id,
             entry.direction == EntryDirection.IN,
             entry.reversal_of_id.is_(None),
             ~exists().where(reversal.c.reversal_of_id == entry.id).correlate(entry),
@@ -913,18 +913,18 @@ def linkable_entries(
     ).all()
 
 
-def income_ledgers(db: Session, account_id: uuid.UUID) -> Sequence[AccountingLedgerAccount]:
+def income_ledgers(db: Session, books_id: uuid.UUID) -> Sequence[AccountingLedgerAccount]:
     """Lists the ledger accounts donated money can be booked on.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Accounts for income by number.
     """
     ledger = AccountingLedgerAccount
     return db.scalars(
         select(ledger)
         .where(
-            ledger.account_id == account_id,
+            ledger.books_id == books_id,
             ledger.kind == LedgerKind.INCOME,
             ledger.archived.is_(False),
         )
@@ -932,16 +932,16 @@ def income_ledgers(db: Session, account_id: uuid.UUID) -> Sequence[AccountingLed
     ).all()
 
 
-def usual_ledger(db: Session, account_id: uuid.UUID) -> uuid.UUID | None:
+def usual_ledger(db: Session, books_id: uuid.UUID) -> uuid.UUID | None:
     """Suggests the ledger account for donated money.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The one the last donation was booked on, else the one of the shipped chart.
     """
     ledger, line, donation = AccountingLedgerAccount, AccountingEntryLine, AccountingDonation
     usable = (
-        ledger.account_id == account_id,
+        ledger.books_id == books_id,
         ledger.kind == LedgerKind.INCOME,
         ledger.archived.is_(False),
     )
@@ -996,9 +996,9 @@ def donate_transaction(
     :raises UnknownObjectError: When the club has no such transaction.
     :raises AccountingError: When it is assigned already, no credit, or cannot be booked.
     """
-    account_id = group.account_id
-    lock_books(db, account_id)
-    transaction = bank_matching.find_transaction(db, account_id, transaction_id)
+    books_id = group.books_id
+    lock_books(db, books_id)
+    transaction = bank_matching.find_transaction(db, books_id, transaction_id)
     if transaction.status != BankTransactionStatus.OPEN:
         raise AccountingError(
             _("Dieser Umsatz ist schon zugeordnet."), 409, api_code="already_done"
@@ -1007,12 +1007,12 @@ def donate_transaction(
         raise AccountingError(_("Nur ein Geldeingang kann eine Spende sein."), 409)
     checked = _checked(
         db,
-        account_id,
+        books_id,
         DonationValues(
             donor_id, DonationKind.MONEY, transaction.amount, transaction.booked_on, purpose
         ),
     )
-    donor = find_donor(db, account_id, donor_id).donor
+    donor = find_donor(db, books_id, donor_id).donor
     text = _("Spende von %(name)s") % {"name": donor.name}
     entry = bank_matching.create_entry(
         db,
@@ -1056,7 +1056,7 @@ def donate_claim(
     member = db.get(User, claim.user_id) if claim.user_id else None
     if member is None:
         return None
-    donor = donor_of_user(db, group.account_id, member)
+    donor = donor_of_user(db, group.books_id, member)
     return _add(
         db,
         group,

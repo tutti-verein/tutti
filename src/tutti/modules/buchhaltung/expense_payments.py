@@ -36,7 +36,6 @@ from tutti.config import Settings
 from tutti.date_limits import any_day, check_days
 from tutti.i18n import _, format_day
 from tutti.models import (
-    Account,
     AccountingBankTransaction,
     AccountingExpenseClaim,
     AccountingExpensePayment,
@@ -52,6 +51,7 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules.buchhaltung import bank_matching, sources
 from tutti.modules.buchhaltung.bank_files import comparable
+from tutti.modules.buchhaltung.books import legal_name
 from tutti.modules.buchhaltung.entry_form import proposal_form, read_entry
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError, field_error
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND, EXPENSES_SOURCE, record
@@ -211,7 +211,7 @@ def book_by_hand(
     :raises AccountingError: When it is not approved, or the day or money account cannot be used.
     """
     _paid_day(paid_on)
-    claim = lock_claim(db, group.account_id, claim_id, TO_PAY, version)
+    claim = lock_claim(db, group.books_id, claim_id, TO_PAY, version)
     _book(db, settings, group, claim, money_account_id, paid_on, user)
     return claim
 
@@ -250,18 +250,18 @@ def _next_reference(reference: str) -> str:
     return f"{_first_reference(reference)}-{_version_of(reference) + 1}"
 
 
-def payable_from(db: Session, account_id: uuid.UUID) -> Sequence[AccountingMoneyAccount]:
+def payable_from(db: Session, books_id: uuid.UUID) -> Sequence[AccountingMoneyAccount]:
     """Lists the bank accounts a file can be made for.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Those with an IBAN, by name.
     """
     money = AccountingMoneyAccount
     return db.scalars(
         select(money)
         .where(
-            money.account_id == account_id,
+            money.books_id == books_id,
             money.archived.is_(False),
             money.kind == MoneyAccountKind.BANK,
             money.iban_token != "",
@@ -294,7 +294,7 @@ def create_payment(
         a day or bank account that does not work.
     :raises DataLockedError: When the server cannot read the bank data.
     """
-    account_id, chosen = group.account_id, sorted(set(claim_ids))
+    books_id, chosen = group.books_id, sorted(set(claim_ids))
     if not chosen:
         raise AccountingError(_("Bitte wähle mindestens eine Auslage."), field="claim_id")
     if len(chosen) > MAX_CLAIMS:
@@ -307,13 +307,13 @@ def create_payment(
             % {"day": format_day(today() + timedelta(days=MAX_DAYS_AHEAD))},
             field="execute_on",
         )
-    lock_books(db, account_id)
-    money = next((row for row in payable_from(db, account_id) if row.id == money_account_id), None)
+    lock_books(db, books_id)
+    money = next((row for row in payable_from(db, books_id) if row.id == money_account_id), None)
     if money is None:
         raise AccountingError(_("Bitte wähle ein Bankkonto mit IBAN."), field="money_account_id")
     # Refuses here what could not be read when the file is built
     debtor_iban = data_crypto.decrypt(settings, money.iban_token)
-    claims = [lock_claim(db, account_id, each, (ExpenseStatus.APPROVED,)) for each in chosen]
+    claims = [lock_claim(db, books_id, each, (ExpenseStatus.APPROVED,)) for each in chosen]
     for claim in claims:
         if not iban_of(settings, claim):
             raise AccountingError(
@@ -323,11 +323,11 @@ def create_payment(
                 "claim_id",
             )
     payment = AccountingExpensePayment(
-        account_id=account_id,
+        books_id=books_id,
         money_account_id=money.id,
         reference=new_reference(),
         execute_on=execute_on,
-        debtor_name=db.get_one(Account, account_id).name,
+        debtor_name=legal_name(db, books_id),
         # Not a copy of the token, it may still have the former key
         iban_token=data_crypto.encrypt(settings, debtor_iban),
         iban_hint=money.iban_hint,
@@ -344,17 +344,17 @@ def create_payment(
     return payment
 
 
-def _payment(db: Session, account_id: uuid.UUID, payment_id: uuid.UUID) -> AccountingExpensePayment:
+def _payment(db: Session, books_id: uuid.UUID, payment_id: uuid.UUID) -> AccountingExpensePayment:
     """Loads a payment file of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param payment_id: Its id.
     :return: The payment, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
     """
     payment = db.get(AccountingExpensePayment, payment_id, populate_existing=True)
-    if payment is None or payment.account_id != account_id:
+    if payment is None or payment.books_id != books_id:
         raise UnknownObjectError
     return payment
 
@@ -375,13 +375,13 @@ def _claims_of(db: Session, payment_id: uuid.UUID) -> Sequence[AccountingExpense
 
 
 def payment_file(
-    db: Session, settings: Settings, account_id: uuid.UUID, payment_id: uuid.UUID
+    db: Session, settings: Settings, books_id: uuid.UUID, payment_id: uuid.UUID
 ) -> tuple[str, bytes]:
     """Builds the file of a payment, the same one until a claim leaves it.
 
     :param db: Database session.
     :param settings: Settings of the app with the key for the bank data.
-    :param account_id: The account.
+    :param books_id: The books.
     :param payment_id: Id of the payment.
     :return: Name and content.
     :raises UnknownObjectError: When the club has none with this id.
@@ -394,14 +394,14 @@ def payment_file(
         db.execute(
             select(kept, claim)
             .join(claim, claim.payment_id == kept.id)
-            .where(kept.id == payment_id, kept.account_id == account_id)
+            .where(kept.id == payment_id, kept.books_id == books_id)
             .order_by(claim.number)
             .execution_options(populate_existing=True)
         )
         .tuples()
         .all()
     )
-    payment = rows[0][0] if rows else _payment(db, account_id, payment_id)
+    payment = rows[0][0] if rows else _payment(db, books_id, payment_id)
     claims = [row[1] for row in rows]
     if not claims or any(claim.status != ExpenseStatus.HANDED_OVER for claim in claims):
         raise AccountingError(
@@ -417,7 +417,7 @@ def payment_file(
         reference=payment.reference,
         created_at=to_local(payment.created_at).replace(tzinfo=None),
         execute_on=payment.execute_on,
-        debtor=payment.debtor_name or db.get_one(Account, account_id).name,
+        debtor=payment.debtor_name or legal_name(db, books_id),
         debtor_iban=data_crypto.decrypt(
             settings, payment.iban_token or payment.money_account.iban_token
         ),
@@ -436,12 +436,12 @@ def payment_file(
 
 
 def list_payments(
-    db: Session, account_id: uuid.UUID, only: uuid.UUID | None = None
+    db: Session, books_id: uuid.UUID, only: uuid.UUID | None = None
 ) -> list[PaymentRow]:
     """Lists the payment files with claims that are still on their way.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param only: Id of the one wanted, also when it is settled.
     :return: Payments, the oldest first.
     """
@@ -457,7 +457,7 @@ def list_payments(
         )
         .join(payment.money_account)
         .outerjoin(claim, claim.payment_id == payment.id)
-        .where(payment.account_id == account_id)
+        .where(payment.books_id == books_id)
         .options(contains_eager(payment.money_account))
         .group_by(payment.id, AccountingMoneyAccount.id)
         .order_by(payment.created_at, payment.id)
@@ -466,16 +466,16 @@ def list_payments(
     return [PaymentRow(*row) for row in db.execute(query).tuples()]
 
 
-def find_payment(db: Session, account_id: uuid.UUID, payment_id: uuid.UUID) -> PaymentRow:
+def find_payment(db: Session, books_id: uuid.UUID, payment_id: uuid.UUID) -> PaymentRow:
     """Loads a payment file of the club with its totals.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param payment_id: Its id.
     :return: The payment.
     :raises UnknownObjectError: When the club has none with this id.
     """
-    rows = list_payments(db, account_id, payment_id)
+    rows = list_payments(db, books_id, payment_id)
     if not rows:
         raise UnknownObjectError
     return rows[0]
@@ -508,34 +508,34 @@ def _take_out(
 
 
 def take_out(
-    db: Session, account_id: uuid.UUID, claim_id: uuid.UUID, version: int | None = None
+    db: Session, books_id: uuid.UUID, claim_id: uuid.UUID, version: int | None = None
 ) -> AccountingExpenseClaim:
     """Takes one claim out of its file, e.g. because the bank did not carry it out.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: Id of the claim.
     :param version: Change number the page showed.
     :return: The claim, approved.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is in no file.
     """
-    claim = lock_claim(db, account_id, claim_id, (ExpenseStatus.HANDED_OVER,), version)
-    _take_out(db, _payment(db, account_id, claim.payment_id) if claim.payment_id else None, [claim])
+    claim = lock_claim(db, books_id, claim_id, (ExpenseStatus.HANDED_OVER,), version)
+    _take_out(db, _payment(db, books_id, claim.payment_id) if claim.payment_id else None, [claim])
     return claim
 
 
-def cancel_payment(db: Session, account_id: uuid.UUID, payment_id: uuid.UUID) -> int:
+def cancel_payment(db: Session, books_id: uuid.UUID, payment_id: uuid.UUID) -> int:
     """Gives a payment file up; what the bank has carried out of it already stays.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param payment_id: Id of the payment.
     :return: How many claims wait for their money again.
     :raises UnknownObjectError: When the club has none with this id.
     """
-    lock_books(db, account_id)
-    payment = _payment(db, account_id, payment_id)
+    lock_books(db, books_id)
+    payment = _payment(db, books_id, payment_id)
     waiting = [
         claim for claim in _claims_of(db, payment.id) if claim.status == ExpenseStatus.HANDED_OVER
     ]
@@ -564,8 +564,8 @@ def book_payment(
     :raises AccountingError: When none is left or the day cannot be used.
     """
     _paid_day(paid_on)
-    lock_books(db, group.account_id)
-    payment = _payment(db, group.account_id, payment_id)
+    lock_books(db, group.books_id)
+    payment = _payment(db, group.books_id, payment_id)
     waiting = [
         claim for claim in _claims_of(db, payment.id) if claim.status == ExpenseStatus.HANDED_OVER
     ]
@@ -673,7 +673,7 @@ def settle(
         list(
             db.scalars(
                 select(claim)
-                .where(claim.account_id == group.account_id, claim.status.in_(TO_PAY))
+                .where(claim.books_id == group.books_id, claim.status.in_(TO_PAY))
                 .order_by(claim.number)
                 .execution_options(populate_existing=True)
             )

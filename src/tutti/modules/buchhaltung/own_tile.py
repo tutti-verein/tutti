@@ -35,7 +35,7 @@ def _open_entries(db: Session, ctx: GroupContext) -> BlockContent:
     """
     claim = AccountingExpenseClaim
     where = (
-        claim.account_id == ctx.group.account_id,
+        claim.books_id == ctx.group.books_id,
         claim.user_id == ctx.user.id,
         claim.status == ExpenseStatus.QUESTION,
     )
@@ -46,7 +46,7 @@ def _open_entries(db: Session, ctx: GroupContext) -> BlockContent:
         .order_by(claim.updated_at, claim.id)
         .limit(LIMIT)
     ).all()
-    drafts = list_drafts(db, ctx.group.account_id, ctx.user.id)
+    drafts = list_drafts(db, ctx.group.books_id, ctx.user.id)
     entries = [
         HomeEntry(
             label=purpose,
@@ -96,7 +96,7 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
     counts = dict(
         db.execute(
             select(claim.status, func.count())
-            .where(claim.account_id == ctx.group.account_id, claim.user_id == ctx.user.id)
+            .where(claim.books_id == ctx.group.books_id, claim.user_id == ctx.user.id)
             .group_by(claim.status)
         )
         .tuples()
@@ -127,7 +127,7 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
         select(func.count())
         .select_from(AccountingExpenseDraft)
         .where(
-            AccountingExpenseDraft.account_id == ctx.group.account_id,
+            AccountingExpenseDraft.books_id == ctx.group.books_id,
             AccountingExpenseDraft.user_id == ctx.user.id,
         )
     )

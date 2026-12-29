@@ -26,7 +26,7 @@ from tutti.db import DbSession
 from tutti.groups.routes import not_found
 from tutti.models import AccountingExpenseDraft
 from tutti.modules.buchhaltung import expense_drafts, expenses
-from tutti.modules.buchhaltung.access import account_scope, refuse_bank_data
+from tutti.modules.buchhaltung.access import books_scope, refuse_bank_data
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.errors import UnknownObjectError
 from tutti.modules.buchhaltung.expense_answers import api_upload, send_receipt
@@ -147,7 +147,7 @@ def load_draft(db: Session, ctx: GroupContext, draft_id: uuid.UUID) -> Accountin
     :raises HTTPException: 404 for a draft of somebody else.
     """
     try:
-        return expense_drafts.own_draft(db, account_scope(ctx), draft_id, ctx.user.id)
+        return expense_drafts.own_draft(db, books_scope(ctx), draft_id, ctx.user.id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -175,7 +175,7 @@ def list_my_expense_drafts(ctx: OwnAccess, db: DbSession) -> MyExpenseDraftsOut:
     :param db: Database session.
     :return: The drafts.
     """
-    drafts = expense_drafts.list_drafts(db, account_scope(ctx), ctx.user.id)
+    drafts = expense_drafts.list_drafts(db, books_scope(ctx), ctx.user.id)
     hidden = expenses.hidden_centers(db, ctx.user, drafts)
     return MyExpenseDraftsOut(drafts=[draft_out(draft, hidden) for draft in drafts])
 
@@ -197,7 +197,7 @@ def add_my_expense_draft(
         draft = expense_drafts.create_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             ctx.user,
             expense_drafts.DraftValues(**body.model_dump()),
         )
@@ -242,7 +242,7 @@ def patch_my_expense_draft(
         expense_drafts.change_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             draft.id,
             ctx.user,
             expense_drafts.DraftValues(**(now | changes)),
@@ -267,7 +267,7 @@ def delete_my_expense_draft(
         expense_drafts.delete_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_expense_draft_id,
             ctx.user,
         )
@@ -323,7 +323,7 @@ def put_my_expense_draft_file(
         expense_drafts.change_draft(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_expense_draft_id,
             ctx.user,
             None,
@@ -361,16 +361,16 @@ def submit_my_expense_draft(
     :raises HTTPException: 422 when something is missing, first of all the receipt, 409 for another
         version or a server without key for bank data, 403 for bank data from an assistant.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     refuse_bank_data(ctx, body)
     with api_change(db):
         # Before the look, so of two at once the second finds the claim of the first
-        lock_books(db, account_id)
-        before = expense_drafts.handed_in(db, account_id, accounting_expense_draft_id, ctx.user)
+        lock_books(db, books_id)
+        before = expense_drafts.handed_in(db, books_id, accounting_expense_draft_id, ctx.user)
         claim = before or expense_drafts.submit_draft(
             db,
             request.app.state.settings,
-            account_id,
+            books_id,
             accounting_expense_draft_id,
             ctx.user,
             expense_drafts.BankData(body.iban, body.account_holder, body.remember),

@@ -9,6 +9,7 @@ the same for one person by year. Everything needs ``mitglieder.beitraege``.
 """
 
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -22,6 +23,7 @@ from tutti.db import DbSession
 from tutti.models import FeeChargeStatus, PaymentMethod, RegisterFeeCharge
 from tutti.modules.mitglieder import fee_charges as service
 from tutti.modules.mitglieder.access import ApiRegisterFeesAccess, account_scope
+from tutti.modules.mitglieder.fee_entities import entity_names
 from tutti.modules.mitglieder.fee_runs_api import fee_change
 from tutti.modules.mitglieder.fees_api import get_person
 
@@ -38,6 +40,11 @@ class FeeChargeOut(ResponseModel):
 
     id: uuid.UUID
     fee_run_id: uuid.UUID | None = Field(description="Run that charged it")
+    books_id: uuid.UUID = Field(
+        description="Books of the legal entity the money is owed to, for the club itself the id of "
+        "the account"
+    )
+    legal_entity: str = Field(description="Name of that legal entity")
     payer_person_id: uuid.UUID | None = Field(description="`null` once the person was deleted")
     payer_name: str
     payer_number: str
@@ -113,15 +120,18 @@ class FeeAccountYearOut(ResponseModel):
     )
 
 
-def charge_out(charge: RegisterFeeCharge) -> FeeChargeOut:
+def charge_out(names: Mapping[uuid.UUID, str], charge: RegisterFeeCharge) -> FeeChargeOut:
     """Builds the answer for a charge.
 
+    :param names: Names of the legal entities by their books, read once for the whole answer.
     :param charge: The charge.
     :return: The answer.
     """
     return FeeChargeOut(
         id=charge.id,
         fee_run_id=charge.run_id,
+        books_id=charge.books_id,
+        legal_entity=names[charge.books_id],
         payer_person_id=charge.payer_person_id,
         payer_name=charge.payer_name,
         payer_number=charge.payer_number,
@@ -151,6 +161,9 @@ def list_fee_charges(
     fee_run_id: Annotated[
         uuid.UUID | None, Query(description="Only what this run charged or collected")
     ] = None,
+    books_id: Annotated[
+        uuid.UUID | None, Query(description="Only what is owed to the legal entity of these books")
+    ] = None,
     q: Annotated[
         str, Query(max_length=MAX_SEARCH, description="Part of a name or a member number")
     ] = "",
@@ -162,6 +175,7 @@ def list_fee_charges(
     :param paging: The page.
     :param status: Only charges of this state.
     :param fee_run_id: Only those of a run.
+    :param books_id: Only those of a legal entity.
     :param q: Part of a name or number.
     :return: The charges and their sum.
     """
@@ -170,11 +184,15 @@ def list_fee_charges(
         account_scope(ctx),
         status=status,
         run_id=fee_run_id,
+        books_id=books_id,
         search=q,
         limit=paging.per_page,
         offset=paging.offset,
     )
-    return FeeChargesOut(**paging.of(rows, total, charge_out), amount=amount)
+    names = entity_names(db, account_scope(ctx))
+    return FeeChargesOut(
+        **paging.of(rows, total, lambda row: charge_out(names, row)), amount=amount
+    )
 
 
 @router.get("/bank-matches", response_model=list[FeeMatchOut])
@@ -185,6 +203,7 @@ def list_fee_bank_matches(ctx: ApiRegisterFeesAccess, db: DbSession) -> list[Fee
     :param db: Database session.
     :return: The suggestions of the last year, none while the club keeps no books in Tutti.
     """
+    names = entity_names(db, account_scope(ctx))
     return [
         FeeMatchOut(
             bank_transaction_id=each.payment.id,
@@ -192,7 +211,7 @@ def list_fee_bank_matches(ctx: ApiRegisterFeesAccess, db: DbSession) -> list[Fee
             amount=each.payment.amount,
             counterparty=each.payment.counterparty,
             purpose=each.payment.purpose,
-            charges=[charge_out(charge) for charge in each.charges],
+            charges=[charge_out(names, charge) for charge in each.charges],
         )
         for each in service.matches(db, ctx)
     ]
@@ -220,7 +239,8 @@ def record_fee_payment(
             method=body.method,
             transaction_id=body.bank_transaction_id,
         )
-    return [charge_out(each) for each in charges]
+    names = entity_names(db, account_scope(ctx))
+    return [charge_out(names, each) for each in charges]
 
 
 @router.patch("/{fee_charge_id}", response_model=FeeChargeOut)
@@ -239,7 +259,7 @@ def update_fee_charge(
     """
     with fee_change(db):
         charge = service.set_to_collect(db, account_scope(ctx), fee_charge_id, body.to_collect)
-    return charge_out(charge)
+    return charge_out(entity_names(db, charge.account_id), charge)
 
 
 @router.delete("/{fee_charge_id}/payment", status_code=status.HTTP_204_NO_CONTENT)
@@ -277,7 +297,7 @@ def waive_fee_charge(
     """
     with fee_change(db):
         charge = service.waive_charge(db, ctx, fee_charge_id, body.reason)
-    return charge_out(charge)
+    return charge_out(entity_names(db, charge.account_id), charge)
 
 
 @router.delete("/{fee_charge_id}/waiver", status_code=status.HTTP_204_NO_CONTENT)
@@ -310,13 +330,14 @@ def get_person_fee_account(
     :raises HTTPException: 404 for an unknown person or one of another club.
     """
     person = get_person(ctx, db, person_id)
+    names = entity_names(db, person.account_id)
     return [
         FeeAccountYearOut(
             year=each.year,
             paid=each.paid,
             open=each.open,
             waived=each.waived,
-            charges=[charge_out(charge) for charge in each.charges],
+            charges=[charge_out(names, charge) for charge in each.charges],
         )
         for each in service.person_account(db, person)
     ]

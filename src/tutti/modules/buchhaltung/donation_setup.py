@@ -32,6 +32,7 @@ from tutti.filestore import file_store
 from tutti.i18n import _, format_day
 from tutti.models import AccountingDonationSettings, AccountingSettings, NoticeKind
 from tutti.modules.buchhaltung import audit
+from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.errors import AccountingError, field_error
 from tutti.modules.buchhaltung.setup import lock_books, settings_of
 from tutti.storage import accounting_signature_key
@@ -68,23 +69,21 @@ class DonationSetup:
     books: AccountingSettings
 
 
-def read_setup(db: Session, account_id: uuid.UUID) -> DonationSetup:
+def read_setup(db: Session, books_id: uuid.UUID) -> DonationSetup:
     """Reads the settings and creates them empty if needed.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The settings, flushed.
     """
-    row = db.get(AccountingDonationSettings, account_id)
+    row = db.get(AccountingDonationSettings, books_id)
     if row is None:
         # Pages read the settings without the lock of the books, so two may be the first at once
         db.execute(
-            insert(AccountingDonationSettings)
-            .values(account_id=account_id)
-            .on_conflict_do_nothing()
+            insert(AccountingDonationSettings).values(books_id=books_id).on_conflict_do_nothing()
         )
-        row = db.get_one(AccountingDonationSettings, account_id)
-    return DonationSetup(row, settings_of(db, account_id))
+        row = db.get_one(AccountingDonationSettings, books_id)
+    return DonationSetup(row, settings_of(db, books_id))
 
 
 def valid_until(row: AccountingDonationSettings) -> date | None:
@@ -155,18 +154,18 @@ def expires_soon(row: AccountingDonationSettings) -> bool:
 
 
 def update(
-    db: Session, account_id: uuid.UUID, changes: Mapping[str, Any]
+    db: Session, books_id: uuid.UUID, changes: Mapping[str, Any]
 ) -> AccountingDonationSettings:
     """Changes the settings; the audit log keeps what was there before.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param changes: New values by column name; what is left out stays.
     :return: The settings, flushed.
     :raises AccountingError: For a text that is too long or a day in the future.
     """
-    lock_books(db, account_id)
-    row, values = read_setup(db, account_id).donations, dict(changes)
+    lock_books(db, books_id)
+    row, values = read_setup(db, books_id).donations, dict(changes)
     for name, limit in TEXT_LIMITS.items():
         if name in values:
             values[name] = " ".join(values[name].split())
@@ -190,7 +189,7 @@ def update(
     if changed:
         audit.log(
             db,
-            account_id,
+            books_id,
             "donation_setup_changed",
             audit.BOOKS_KIND,
             None,
@@ -231,7 +230,7 @@ def signature_png(upload: BinaryIO) -> bytes:
 
 
 def store_signature(
-    db: Session, settings: Settings, account_id: uuid.UUID, upload: BinaryIO
+    db: Session, settings: Settings, books_id: uuid.UUID, upload: BinaryIO
 ) -> AccountingDonationSettings:
     """Stores the picture of the signature; the former one goes with the commit.
 
@@ -240,37 +239,37 @@ def store_signature(
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param upload: Readable stream of the upload.
     :return: The settings, flushed.
     :raises AccountingError: When it is no usable picture.
     """
     content = signature_png(upload)
-    lock_books(db, account_id)
-    row, store = read_setup(db, account_id).donations, file_store(settings)
-    key = accounting_signature_key(account_id, f"{uuid.uuid4()}.png")
+    lock_books(db, books_id)
+    row, store = read_setup(db, books_id).donations, file_store(settings)
+    key = accounting_signature_key(account_of(db, books_id), f"{uuid.uuid4()}.png")
     delete_after_rollback(db, store, [key])
     store.write_bytes(key, content)
     if row.signature_key:
         delete_after_commit(db, store, [row.signature_key])
     row.signature_key = key
     db.flush()
-    audit.log(db, account_id, "donation_signature_stored", audit.BOOKS_KIND, None, "", {})
+    audit.log(db, books_id, "donation_signature_stored", audit.BOOKS_KIND, None, "", {})
     return row
 
 
-def remove_signature(db: Session, settings: Settings, account_id: uuid.UUID) -> None:
+def remove_signature(db: Session, settings: Settings, books_id: uuid.UUID) -> None:
     """Deletes the picture of the signature; from then on receipts are signed by hand.
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     """
-    lock_books(db, account_id)
-    row = read_setup(db, account_id).donations
+    lock_books(db, books_id)
+    row = read_setup(db, books_id).donations
     if row.signature_key is None:
         return
     delete_after_commit(db, file_store(settings), [row.signature_key])
     row.signature_key = None
     db.flush()
-    audit.log(db, account_id, "donation_signature_removed", audit.BOOKS_KIND, None, "", {})
+    audit.log(db, books_id, "donation_signature_removed", audit.BOOKS_KIND, None, "", {})

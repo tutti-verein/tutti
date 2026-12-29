@@ -50,7 +50,7 @@ from tutti.models import (
     TaxKey,
 )
 from tutti.modules.buchhaltung import expenses
-from tutti.modules.buchhaltung.access import account_scope
+from tutti.modules.buchhaltung.access import books_scope
 from tutti.modules.buchhaltung.events import (
     COST_CENTER,
     DOCUMENT,
@@ -397,7 +397,7 @@ def _page(
     :return: The page.
     :raises HTTPException: 410 with code ``cursor_expired`` when the app has to sync in full.
     """
-    purge_deleted(db, scope.account_id)
+    purge_deleted(db, scope.books_id)
     db.commit()
     try:
         return changes_since(db, scope, view_of(db, ctx), since, limit)
@@ -440,7 +440,7 @@ def list_accounting_changes(
     :raises HTTPException: 410 with code ``cursor_expired`` when the cursor is too old, damaged or
         from before a change of rights.
     """
-    scope = Scope(account_scope(ctx))
+    scope = Scope(books_scope(ctx))
     page = _page(db, ctx, scope, since, limit)
     lists: dict[str, Any] = {
         name: [convert(row) for row in _load(db, scope, page, kind)]
@@ -468,7 +468,7 @@ def list_my_expense_changes(
     :return: The page with the cursor for the next call.
     :raises HTTPException: 410 with code ``cursor_expired`` as in ``GET /accounting/sync``.
     """
-    scope = Scope(account_scope(ctx), ctx.user.id)
+    scope = Scope(books_scope(ctx), ctx.user.id)
     page = _page(db, ctx, scope, since, limit)
     claims = _load(db, scope, page, EXPENSE)
     hidden = expenses.hidden_centers(db, ctx.user, claims)

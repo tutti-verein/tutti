@@ -19,7 +19,7 @@ from tutti.db import DbSession
 from tutti.i18n import _, ngettext
 from tutti.models import EntryDirection
 from tutti.modules.buchhaltung import budget, cost_centers, ledger_groups, ledgers, years
-from tutti.modules.buchhaltung.access import AccountingSetupAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingSetupAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.budget_report import side_of_line
 from tutti.modules.buchhaltung.errors import AccountingError
@@ -95,11 +95,11 @@ def budget_page(
     :param year: Id of a fiscal year; the current one without it.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    found = years.list_years(db, account_id)
+    books_id = books_scope(ctx)
+    found = years.list_years(db, books_id)
     chosen = next((row for row in found if str(row.id) == year), current_year(found))
-    groups = [row.group for row in ledger_groups.list_groups(db, account_id)]
-    rows = [row for row in ledgers.ledger_accounts(db, account_id) if not row.archived]
+    groups = [row.group for row in ledger_groups.list_groups(db, books_id)]
+    rows = [row for row in ledgers.ledger_accounts(db, books_id) if not row.archived]
     return render(
         request,
         ctx,
@@ -112,7 +112,7 @@ def budget_page(
         ledgers={side: [row for row in rows if side_of(row.kind) == side] for side in SIDES},
         centers=[
             row.center
-            for row in cost_centers.list_cost_centers(db, account_id)
+            for row in cost_centers.list_cost_centers(db, books_id)
             if not row.center.archived
         ],
     )
@@ -139,7 +139,7 @@ def add_plan(
         request,
         db,
         budget_path(ctx, fiscal_year_id),
-        lambda: budget.create_line(db, account_scope(ctx), fiscal_year_id, **form.values()),
+        lambda: budget.create_line(db, books_scope(ctx), fiscal_year_id, **form.values()),
         names=TARGET_INPUT,
     )
 
@@ -168,7 +168,7 @@ def take_over_plan(
         nonlocal done
         done = budget.take_over(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             fiscal_year_id,
             read_choice(budget.BudgetSource, source, "source"),
         )
@@ -215,7 +215,7 @@ def _year_of(db: DbSession, ctx: GroupContext, line_id: uuid.UUID) -> uuid.UUID 
     :return: Id of the year, empty for an unknown plan: the change itself answers 404 then.
     """
     try:
-        return budget.find_line(db, account_scope(ctx), line_id).fiscal_year_id
+        return budget.find_line(db, books_scope(ctx), line_id).fiscal_year_id
     except AccountingError:
         return ""
 
@@ -241,8 +241,8 @@ def change_plan(
 
     def change() -> None:
         """Finds the plan first, so an unknown one answers 404 whatever the form says."""
-        budget.find_line(db, account_scope(ctx), budget_line_id)
-        budget.update_line(db, account_scope(ctx), budget_line_id, form.values())
+        budget.find_line(db, books_scope(ctx), budget_line_id)
+        budget.update_line(db, books_scope(ctx), budget_line_id, form.values())
 
     return page_change(request, db, target, change, names=TARGET_INPUT)
 
@@ -263,7 +263,7 @@ def delete_plan(
         request,
         db,
         budget_path(ctx, _year_of(db, ctx, budget_line_id)),
-        lambda: budget.delete_line(db, account_scope(ctx), budget_line_id),
+        lambda: budget.delete_line(db, books_scope(ctx), budget_line_id),
         _("Planwert gelöscht."),
     )
 
@@ -280,7 +280,7 @@ def groups_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespon
     :param db: Database session of the request.
     :return: The page.
     """
-    rows = ledger_groups.list_groups(db, account_scope(ctx))
+    rows = ledger_groups.list_groups(db, books_scope(ctx))
     return render(
         request,
         ctx,
@@ -312,7 +312,7 @@ def add_group(
         setup_path(ctx, "/ledger-groups"),
         lambda: ledger_groups.create_group(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             name=name,
             direction=read_choice(EntryDirection, direction, "direction"),
         ),
@@ -347,7 +347,7 @@ def change_group(
             changes["name"] = name
         if position:
             changes["position"] = read_number(position, "position")
-        ledger_groups.update_group(db, account_scope(ctx), ledger_group_id, changes)
+        ledger_groups.update_group(db, books_scope(ctx), ledger_group_id, changes)
 
     return page_change(request, db, setup_path(ctx, "/ledger-groups"), change)
 
@@ -368,6 +368,6 @@ def delete_group(
         request,
         db,
         setup_path(ctx, "/ledger-groups"),
-        lambda: ledger_groups.delete_group(db, account_scope(ctx), ledger_group_id),
+        lambda: ledger_groups.delete_group(db, books_scope(ctx), ledger_group_id),
         _("Kontengruppe gelöscht."),
     )

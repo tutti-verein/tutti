@@ -350,7 +350,8 @@ def test_group_members_page_points_to_the_card_index(
 
     assert "In dieser Gruppe kommen Mitglieder über die Mitgliederverwaltung." in page
     assert 'href="/g/kapelle/register/people"' in page
-    assert "Angemeldet, aber nicht in der Gruppe" not in page
+    # Who signed in already can be taken in right there (#1375)
+    assert "lässt sich unten in einem Schritt aufnehmen" in page
 
 
 def test_claim_page_names_the_club_by_the_group_of_the_area(

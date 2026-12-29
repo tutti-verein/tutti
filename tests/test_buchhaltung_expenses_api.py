@@ -149,7 +149,7 @@ def test_a_member_hands_in_and_answers(
     treasurer = {"question": "Wofür?", "version": sent["version"]}
     path = f"{MINE}/{sent['id']}"
     api("POST", f"{CLUB}/{sent['id']}/ask", treasurer, status=403)
-    expenses.ask(books.db, books.group.account_id, uuid.UUID(sent["id"]), "Wofür?", None)
+    expenses.ask(books.db, books.group.books_id, uuid.UUID(sent["id"]), "Wofür?", None)
     books.db.commit()
     asked = api("GET", path)
     assert (asked["status"], asked["question"]) == ("question", "Wofür?")

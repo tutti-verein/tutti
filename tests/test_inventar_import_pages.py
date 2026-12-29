@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import large_csv, log_in
 from tests.test_inventar_import import LOAN_HEAD, xlsx
 from tests.test_inventar_pages import member_with
 from tutti.config import Settings
@@ -403,3 +403,13 @@ def test_without_create_categories_no_category_is_created(client, db_session, gr
     assert not db_session.scalar(
         select(InventoryCategory).where(InventoryCategory.name == "Biertisch")
     )
+
+
+def test_a_large_sheet_reaches_the_next_step(client: TestClient, keeper: User) -> None:
+    """Its text is longer than a form field may be, packed it fits (#1384)."""
+    content = large_csv(["Inventar-Nr.", "Gegenstand"], ["IN-{n}", "Pult {n}"]).encode("cp1252")
+    review = client.post(BASE, files={"file": ("inventar.csv", content)})
+
+    page = client.post(f"{BASE}/check", data=form_of(review.text, "/check"))
+
+    assert page.status_code == 200 and "Pult 1" in page.text

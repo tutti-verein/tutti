@@ -203,7 +203,7 @@
 {% endif %}
 
 {# Honours (#717): every reader sees them, the keeper enters, changes and removes them in dialogs #}
-{% if honours or can_write %}
+{% if honours or can_write or person.no_honours %}
 <section class="nw-section" id="ehrungen" aria-labelledby="honours-heading">
   <div class="nw-section-head">
     <h2 id="honours-heading">{{ _("Ehrungen") }}</h2>
@@ -213,6 +213,7 @@
     </div>
     {% endif %}
   </div>
+  {% if person.no_honours %}<p class="nw-muted"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Möchte keine weiteren Ehrungen.") }}</p>{% endif %}
   {% if honours %}
   <ul class="nw-list">
     {% for found in honours %}

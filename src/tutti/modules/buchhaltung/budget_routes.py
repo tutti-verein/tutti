@@ -22,7 +22,7 @@ from tutti.forms import day_or_none
 from tutti.groups.routes import not_found
 from tutti.models import AccountingCostCenter, AccountingFiscalYear, EntryStatus
 from tutti.modules.buchhaltung import labels
-from tutti.modules.buchhaltung.access import READ, SETUP, BudgetAccess, account_scope
+from tutti.modules.buchhaltung.access import READ, SETUP, BudgetAccess, books_scope
 from tutti.modules.buchhaltung.budget_answers import export_answer, visible_report
 from tutti.modules.buchhaltung.budget_figures import difference
 from tutti.modules.buchhaltung.budget_report import BudgetReport, BudgetRow
@@ -97,7 +97,7 @@ def _shown(
     :param center: Id of a cost center or ``none``.
     :return: The report.
     """
-    years = list_years(db, account_scope(ctx))
+    years = list_years(db, books_scope(ctx))
     chosen = next((row for row in years if str(row.id) == year), current_year(years))
     if chosen is None:
         return Shown(years, None, None, "")
@@ -110,7 +110,7 @@ def _shown(
     if center == NO_CENTER:
         picked = None
     else:
-        known = list_cost_centers(db, account_scope(ctx))
+        known = list_cost_centers(db, books_scope(ctx))
         picked = next((row.center for row in known if str(row.center.id) == center), None)
         if picked is None:
             return Shown(years, whole, whole, "", centers)

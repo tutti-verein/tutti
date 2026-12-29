@@ -785,6 +785,9 @@ msgstr "Please save the file as .xlsx or CSV."
 msgid "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
 msgstr "The table can no longer be read. Please upload the file again."
 
+msgid "Die Datei ist zu groß. Teile sie in mehrere Dateien auf."
+msgstr "The file is too large. Split it into several files."
+
 msgid "fertig"
 msgstr "done"
 
@@ -1917,3 +1920,9 @@ msgstr "person no longer listed"
 #: templates/_field_error.html, templates/base.html
 msgid "Die Datei musst du noch einmal auswählen."
 msgstr "You have to choose the file once more."
+
+msgid "Ein Profil gehört zu einer Mitgliedschaft. In dieser Gruppe bist du kein Mitglied, deshalb hast du hier keins."
+msgstr "A profile belongs to a membership. You are not a member of this group, so you have none here."
+
+msgid "Mitglied werden"
+msgstr "Become a member"

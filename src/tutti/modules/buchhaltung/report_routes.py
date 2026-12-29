@@ -19,7 +19,7 @@ from tutti.db import DbSession
 from tutti.groups.routes import not_found
 from tutti.models import AccountingFiscalYear, EntryStatus, Sphere
 from tutti.modules.buchhaltung import labels
-from tutti.modules.buchhaltung.access import WRITE, account_scope
+from tutti.modules.buchhaltung.access import WRITE, books_scope
 from tutti.modules.buchhaltung.annual_report import annual_report
 from tutti.modules.buchhaltung.journal import NO_SPHERE, current_year
 from tutti.modules.buchhaltung.report_answers import annual_file, sphere_file
@@ -58,7 +58,7 @@ def _exported(db: DbSession, ctx: GroupContext, year: str) -> AccountingFiscalYe
     :return: The year.
     :raises HTTPException: 404 for an unknown year and while there is none.
     """
-    chosen = _chosen(list_years(db, account_scope(ctx)), year)
+    chosen = _chosen(list_years(db, books_scope(ctx)), year)
     if chosen is None or (year and str(chosen.id) != year):
         raise not_found()
     return chosen
@@ -129,7 +129,7 @@ def annual_page(
     :param centers: Set to also show the cost centers.
     :return: The page.
     """
-    years = list_years(db, account_scope(ctx))
+    years = list_years(db, books_scope(ctx))
     chosen = _chosen(years, year)
     report = annual_report(db, chosen) if chosen else None
     return _render(request, ctx, "report_annual.html", years, report, centers=bool(centers))
@@ -171,7 +171,7 @@ def spheres_page(
     :param year: Id of a fiscal year; the current one without it.
     :return: The page.
     """
-    years = list_years(db, account_scope(ctx))
+    years = list_years(db, books_scope(ctx))
     chosen = _chosen(years, year)
     report = sphere_report(db, chosen) if chosen else None
     return _render(

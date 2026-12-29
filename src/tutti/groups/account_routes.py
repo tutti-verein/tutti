@@ -29,6 +29,7 @@ from tutti.groups.accounts import groups_of, owned_account
 from tutti.groups.routes import redirect_to
 from tutti.i18n import _
 from tutti.models import Account
+from tutti.modules import account_pages
 from tutti.modules.leading import LeadingGroupError, leading_groups, set_leading_group
 from tutti.quotas.usage import usage_of
 from tutti.stats.labels import LABELS, label_for
@@ -77,6 +78,7 @@ def account_page(
             "groups": groups_of(db, account),
             "exports": list_exports(db, account),
             "leading": leading_groups(db, account),
+            "account_pages": account_pages(db, request.app.state.settings, account.id),
             "lines": usage_of(db, request.app.state.settings, account.id),
             "group_stats": [
                 (group, group_stats(db, group, charts=True)) for group in groups_of(db, account)

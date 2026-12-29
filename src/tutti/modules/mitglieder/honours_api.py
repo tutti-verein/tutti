@@ -58,14 +58,21 @@ class HonourOut(ResponseModel):
     name: str = Field(description="Name, unique in the club (ignoring case)")
     issuer: HonourIssuer = Field(description="`verband`, `verein` or `kreis`")
     basis: HonourBasis = Field(
-        description="What the years count: `active_years`, `member_years`, `function_years` or "
-        "`none` (no rule, the honour never falls due)"
+        description="What the years count: `active_years`, `member_years`, `function_years`, "
+        "`supporting_years`, `total_years` or `none` (no rule, the honour never falls due)"
     )
     years: int | None = Field(description="Full years to reach, `null` without a rule")
     function_value_id: uuid.UUID | None = Field(
         description="Function of a `function_years` rule, `null` for any function"
     )
     function_name: OptionalText = Field(description="Name of that function, `null` without one")
+    min_active_years: int = Field(
+        description="Active years a `total_years` rule asks for, 0 without a minimum"
+    )
+    max_years_after_end: int | None = Field(
+        description="How many years before the day of reckoning the counted time may have ended, "
+        "`null` without a limit"
+    )
     position: int = Field(description="Place in the catalogue, the first is 0")
     archived: bool = Field(description="An archived honour is no longer offered or computed")
     usage: int = Field(description="Number of people who hold it, planned or awarded")
@@ -81,6 +88,19 @@ class HonourIn(RequestModel):
     function_value_id: uuid.UUID | None = Field(
         None, description="Only with `function_years`: id of a function from `/register/values`"
     )
+    min_active_years: int = Field(
+        0,
+        ge=0,
+        le=service.MAX_YEARS,
+        description="Only with `total_years`: active years a person needs, 0 without a minimum",
+    )
+    max_years_after_end: int | None = Field(
+        None,
+        ge=1,
+        le=service.MAX_YEARS,
+        description="Only with a rule: how many years the end of the counted time may lie back, "
+        "`null` without a limit",
+    )
 
 
 class HonourPatch(RequestModel):
@@ -91,6 +111,8 @@ class HonourPatch(RequestModel):
     basis: Omittable[HonourBasis] = None
     years: int | None = Field(None, ge=1, le=service.MAX_YEARS)
     function_value_id: uuid.UUID | None = None
+    min_active_years: Omittable[int] = Field(None, ge=0, le=service.MAX_YEARS)
+    max_years_after_end: int | None = Field(None, ge=1, le=service.MAX_YEARS)
     archived: Omittable[bool] = None
 
 
@@ -272,6 +294,8 @@ def honour_out(row: service.HonourRow) -> HonourOut:
         years=honour.years,
         function_value_id=honour.function_value_id,
         function_name=row.function_name,
+        min_active_years=honour.min_active_years,
+        max_years_after_end=honour.max_years_after_end,
         position=honour.position,
         archived=honour.archived,
         usage=row.usage,
@@ -414,6 +438,8 @@ def post_honour(ctx: ApiRegisterSetupAccess, db: DbSession, body: HonourIn) -> H
             basis=body.basis,
             years=body.years,
             function_value_id=body.function_value_id,
+            min_active_years=body.min_active_years,
+            max_years_after_end=body.max_years_after_end,
         )
     except service.RegisterHonourError as error:
         db.rollback()
@@ -755,6 +781,11 @@ def get_due(ctx: ApiGroupAccess, db: DbSession, year: YearArg = None) -> HonourD
     of 2026). Honours already awarded or planned are not listed again, a lower step is left out
     when a higher one of the same series was awarded, and only people who are in the club on that
     day or left in that year appear, never one with the status "Verstorben" by then.
+
+    `supporting_years` and `total_years` are for people who are supporting or honorary members on
+    that day and not active. Of each only the highest step reached is listed, and per issuer only
+    `total_years` when a person reaches both. With `max_years_after_end` an honour is left out once
+    the counted time ended longer ago.
 
     :param ctx: Group context; the registry has checked the module switch and the read right.
     :param db: Database session.

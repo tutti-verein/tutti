@@ -1,6 +1,6 @@
 # Table export
 
-Tutti writes the data of a group as tables that open in Excel, LibreOffice, or any other spreadsheet program. The tables belong to the account export (ZIP on the account page, version 4). They are meant for reading, analysing, and processing further; to move groups to another Tutti installation, use the account import with `export.json`.
+Tutti writes the data of a group as tables that open in Excel, LibreOffice, or any other spreadsheet program. The tables belong to the account export (ZIP on the account page, version 5). They are meant for reading, analysing, and processing further; to move groups to another Tutti installation, use the account import with `export.json`.
 
 ## Structure of the archive
 
@@ -17,6 +17,7 @@ files/<Group>/…                          files (parts, logos, photos, receipts
 - The module `allgemein` ("General") holds what belongs to no module: group, members, roles, history, loans, loan terms, short links, value lists, the role log, and former short names. Every module that is switched on has its own workbook (`## <Module>` below).
 - `files/<Group>/` has the same folder name as `tables/<Group>/`.
 - References to files appear in the tables as the full path of the file in the archive, exactly as it is (`files/<Group>/allgemein/logo.png`).
+- `buchhaltung.json` lies with the group that leads the accounting. When several legal entities of an account keep separate books, each has a file of its own with its group.
 - The older files `metadata/*.csv` stay in the archive for now.
 
 ## Joining the tables
@@ -99,6 +100,8 @@ The settings of the group, exactly one row.
 | `name` | text | Name of the group |
 | `account_id` | ID | ID of the account the group belongs to |
 | `account_name` | text | Name of the account |
+| `accounting_books_id` | ID | ID of the further books in the account the group belongs to (e.g. those of the friends' association), empty for the main books |
+| `accounting_books_name` | text | Name of the club that keeps these further books, empty for the main books |
 | `enabled_modules` | text | Modules that are switched on, separated by commas |
 | `module_order` | text | Order of the modules in the menu, separated by commas |
 | `print_primary_color` | text | Main colour of the print templates (`#rrggbb`) |
@@ -2200,6 +2203,7 @@ The master sheets, one row per person.
 | `remark` | text | Short remark shown in lists |
 | `memo` | text | Note, the long text for editors only (module export: only with the right to edit) |
 | `gema_free` | yes/no | Whether the person is exempt from the club's GEMA fee |
+| `no_honours` | yes/no | Whether the person wants no further honours (#1410) |
 | `user_id` | ID | ID of the user when the person can log in |
 | `user_name` | text | Name of that user |
 | `has_photo` | yes/no | Whether a photo is stored |
@@ -2402,10 +2406,12 @@ The honour catalogue of the club (#717), one row per honour. The name is unique 
 | `id` | ID | ID of the honour |
 | `name` | text | Name of the honour |
 | `issuer` | text | Who awards it: `verband` (association), `verein` (club) or `kreis` (district) |
-| `basis` | text | What the years count: `active_years`, `member_years`, `function_years` or `none` (no rule, never falls due) |
+| `basis` | text | What the years count: `active_years`, `member_years`, `function_years`, `supporting_years`, `total_years` (whole membership) or `none` (no rule, never falls due) |
 | `years` | number | Full years that must be reached, empty without a rule |
 | `function_id` | ID | ID of the function in `register_values`, only for `function_years` (empty: any function) |
 | `function_name` | text | Name of that function |
+| `min_active_years` | number | Active years `total_years` asks for at least, 0 without a minimum |
+| `max_years_after_end` | number | How many years before the day of reckoning the counted time may have ended at most, empty without a limit |
 | `position` | number | Place in the catalogue, the first is 0 |
 | `archived` | yes/no | Whether the honour is archived (no longer offered or computed) |
 | `created_at` | time | Time of creation |
@@ -2478,6 +2484,8 @@ The fee kinds of the club (#719), one row per fee kind. The export holds the tab
 |---|---|---|
 | `id` | ID | ID of the fee kind |
 | `name` | text | Name |
+| `books_id` | ID | ID of the books of the legal entity the fee goes to, for the club itself the ID of the account (#1391) |
+| `legal_entity` | text | Name of that legal entity |
 | `amount` | text | Amount in euros with two decimal places |
 | `rhythm` | text | `yearly`, `half_yearly`, `quarterly` or `monthly` |
 | `due_month` | number | Due in month (1 to 12) |
@@ -2511,7 +2519,7 @@ The fees of the people (#719), one row per assignment of a fee kind to a person 
 
 ### register_bank_accounts
 
-The bank data of the people (#719), one row per person with bank data. The IBAN is never part of the export: it is encrypted in the database, the export only holds the shortened form (`DE•• •••• 3000`).
+The bank data of the people (#719), one row per person with bank data. The mandate is the one for the club itself, further ones are in `register_mandates`. The IBAN is never part of the export: it is encrypted in the database, the export only holds the shortened form (`DE•• •••• 3000`).
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -2534,13 +2542,46 @@ The bank data of the people (#719), one row per person with bank data. The IBAN 
 
 ### register_settings
 
-The settings of the card index (#719, #720), one row once the creditor ID or the account of the club is set.
+The settings of the card index (#719, #720), one row once the creditor ID or the account of the club is set or honorary members pay no fee. Those of further legal entities are in `register_creditors`.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `creditor_id` | text | Creditor identifier of the club for SEPA direct debits |
 | `iban_hint` | text | Country and last four digits of the IBAN the bank credits collected fees to |
 | `account_holder` | text | Holder of that account, empty for the name of the club |
+| `honorary_exempt` | yes/no | Whether honorary members pay the club no fee (#1409) |
+
+### register_mandates
+
+The SEPA mandates for further legal entities of the account, for example a friends' association (#1391), one row per person and legal entity. The mandate for the club itself is in `register_bank_accounts`, and so is the bank account all mandates are for.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `person_id` | ID | ID of the person |
+| `person_name` | text | Name of the person |
+| `books_id` | ID | ID of the books of the legal entity |
+| `legal_entity` | text | Name of that legal entity |
+| `mandate_reference` | text | Mandate reference |
+| `mandate_date` | date | Day the SEPA mandate was signed |
+| `mandate_first_used` | date | Day of the first direct debit |
+| `mandate_last_used` | date | Day of the last direct debit |
+| `mandate_outdated` | yes/no | Whether the IBAN changed since the mandate |
+| `last_mandate_reference` | text | Reference of the last mandate that was entered completely |
+| `last_mandate_date` | date | Day of signature of that mandate |
+| `updated_at` | time | Time of the last change |
+
+### register_creditors
+
+What further legal entities of the account collect fees with (#1391), one row per legal entity with such data. Those of the club itself are in `register_settings`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `books_id` | ID | ID of the books of the legal entity |
+| `legal_entity` | text | Name of that legal entity |
+| `creditor_id` | text | Its creditor identifier for SEPA direct debits |
+| `iban_hint` | text | Country and last four digits of the IBAN the bank credits collected fees to |
+| `account_holder` | text | Holder of that account, empty for the name of the legal entity |
+| `honorary_exempt` | yes/no | Whether honorary members pay it no fee (#1409) |
 
 ### register_fee_runs
 
@@ -2550,6 +2591,8 @@ The fee runs (#720), one row per run, drafts included. The file for the bank is 
 |---|---|---|
 | `id` | ID | ID of the run |
 | `title` | text | Name of the run |
+| `books_id` | ID | ID of the books of the legal entity it collects for, for the club itself the ID of the account (#1391) |
+| `legal_entity` | text | Name of that legal entity |
 | `group_id` | ID | ID of the group it was made in |
 | `group_name` | text | Name of that group |
 | `status` | text | `draft`, `closed` or `cancelled` (taken back) |
@@ -2585,6 +2628,8 @@ What the members owe, paid or no longer have to pay (#720), one row per fee and 
 |---|---|---|
 | `id` | ID | ID of the charge |
 | `run_id` | ID | ID of the run that charged it |
+| `books_id` | ID | ID of the books of the legal entity the money is owed to, for the club itself the ID of the account (#1391) |
+| `legal_entity` | text | Name of that legal entity |
 | `payer_person_id` | ID | ID of the person who pays, empty once they were deleted |
 | `payer_name` | text | Name of that person when it was charged |
 | `payer_number` | text | Member number of that person |
@@ -2690,7 +2735,7 @@ What was assigned when member lists were imported (#722), so the next import sug
 
 Workbook `buchhaltung.xlsx`.
 
-All tables start with `accounting_`. The books belong to the club (the account) and are therefore in the export once, in the folder of the leading group. The receipts are below `files/<group>/buchhaltung/documents/`, also those whose file lies in another module. Not exported are the IBANs of the money accounts and members (only country and last four digits) and the internal keys of the file store.
+All tables start with `accounting_`. The books belong to the club and are therefore in the export once, in the folder of the leading group. When the account keeps further books, such as those of the friends' association, they are kept apart in the folder of the group that leads them. The receipts are below `files/<group>/buchhaltung/documents/`, also those whose file lies in another module. Not exported are the IBANs of the money accounts and members (only country and last four digits) and the internal keys of the file store.
 
 ### accounting_settings
 
@@ -3417,7 +3462,7 @@ The audit log of the books (#695): who booked, changed, reversed, locked or clos
 | `occurred_at` | time | When |
 | `actor_id` | ID | ID of the person, empty for Tutti itself |
 | `actor_name` | text | Name of the person at that time |
-| `action` | text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_imported` (bookings of another program taken over) or `imported` (taken over from an account export) |
+| `action` | text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_renamed` (legal entity renamed), `books_imported` (bookings of another program taken over) or `imported` (taken over from an account export) |
 | `object_kind` | text | `buchhaltung.entry` (booking), `buchhaltung.document` (receipt), `buchhaltung.fiscal_year` (fiscal year), `buchhaltung.donation_receipt` (donation receipt), `buchhaltung.audit` (audit) or `buchhaltung.books` (the books) |
 | `object_id` | ID | ID of the object, empty for a period |
 | `label` | text | What people know it by, e.g. the receipt number |

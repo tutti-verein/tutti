@@ -32,6 +32,10 @@ BATCH = 500
 YEARS = range(1900, 2201)
 
 
+# Kind of the books of a further legal entity in the ``objects`` of an import (#1391)
+BOOKS_KIND = "accounting.books"
+
+
 def target_of(column: Column[Any]) -> str:
     """Names the table a column refers to.
 

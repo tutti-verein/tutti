@@ -655,6 +655,9 @@ class Editor(WebUser):
     def accounting(self) -> None:
         """Opens the pages of the accounting and reads its API (#691 to #705, #1004)."""
         self.page(f"/g/{self.slug}/accounting", name="/g/[slug]/accounting")
+        # The second books of the account, of its friends' association (#1390)
+        if friends := self.group_data.get("friends"):
+            self.page(f"/g/{friends}/accounting", name="/g/[slug]/accounting")
         journal = f"/g/{self.slug}/accounting/entries"
         self.page(journal, name="/g/[slug]/accounting/entries")
         self.page(

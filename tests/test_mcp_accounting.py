@@ -37,7 +37,12 @@ def test_reader_gets_the_info(
     member(db_session, group, Role.MEMBER, extra_roles=("kassier",))
     with mcp_client(app, settings, db_session, idp) as client:
         info = run(client, idp, "get_accounting_info", GROUP)
-    assert info == {"module": "buchhaltung", "scope": "account"}
+    assert info == {
+        "module": "buchhaltung",
+        "scope": "account",
+        "legal_entity": group.account.name,
+        "several_entities": False,
+    }
 
 
 @pytest.mark.parametrize(

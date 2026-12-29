@@ -404,6 +404,45 @@ Body of `PUT /accounts/{account_id}/modules/{key}/group` (#691).
 |---|---|---|
 | `group` | text | short name of a group of the account that leads the module from now on |
 
+### AccountBooksOut
+
+The books of a legal entity of the account (#1390). Answer of the routes `/accounts/{account_id}/books`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | |
+| `name` | text | the legal entity, for the books of the club the name of the account |
+| `main` | boolean | the books of the club itself, they can be neither renamed nor deleted |
+| `groups` | list of [AccountGroupOut](#accountgroupout) | groups that book in them |
+| `leading_group` | [AccountGroupOut](#accountgroupout) or `null` | the group whose roles decide who sees the books, `null` while there is none |
+| `enabled` | boolean | the leading group has the accounting switched on |
+| `deletable` | boolean | nobody has worked in them yet |
+
+### AccountBooksIn
+
+Body of `POST /accounts/{account_id}/books` (#1390).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | name of the legal entity, at most 200 characters |
+| `group` | text | short name of the group that leads these books from now on |
+
+### AccountBooksPatch
+
+Body of `PATCH /accounts/{account_id}/books/{books_id}` (#1390).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name of the legal entity, at most 200 characters |
+
+### BooksGroupIn
+
+Body of `POST /accounts/{account_id}/books/{books_id}/groups` (#1390).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `group` | text | short name of a group of the account |
+
 ### StatsOut
 
 The statistics of a group, counts only.
@@ -489,7 +528,7 @@ Register of an instrument (#904), in the order of a score.
 | Field | Type | Meaning |
 |---|---|---|
 | `instruments` | list of [InstrumentOut](#instrumentout) | the list in score order |
-| `can_add` | bool | whether the caller may change the list itself: `false` for a group in an installation with several accounts |
+| `can_add` | bool | whether the caller may change the list itself: `false` for a group in an installation with several accounts and for anyone who reads it only for the inventory |
 
 ### InstrumentCreateIn
 
@@ -9760,6 +9799,7 @@ The master sheet of a person. Response of `GET`, `POST` and `PATCH …/register/
 | `remark` | text? | Short note shown in lists |
 | `memo` | text? | Long note; `null` for everyone without `mitglieder.bearbeiten` |
 | `gema_free` | boolean | Exempt from the GEMA report |
+| `no_honours` | boolean | Wants no further honours and is never listed as falling due (#1410) |
 | `user_id` | UUID? | Login of the person, if there is one |
 | `linked_user` | [LinkedUserOut](#linkeduserout)? | The linked login with its name, `null` without one |
 | `access_link` | [AccessLinkInfoOut](#accesslinkinfoout)? | The open access link, `null` without one and without the right to edit (`mitglieder.bearbeiten`); the token is never shown here |
@@ -9880,6 +9920,50 @@ Body of `PUT …/register/people/{person_id}/user` (#713).
 |---|---|---|
 | `user_id` | UUID | Login from `GET …/register/users` |
 
+### AdmissionCandidateOut
+
+Somebody who has signed in and is not in the group (#1375). Answer of `GET …/register/admissions`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the login, `user_id` of `POST …/register/admissions` |
+| `display_name` | text | Display name |
+| `email` | text? | Email address |
+| `person` | [`AdmissionPersonOut`](#admissionpersonout)? | the person of the card index the login is linked to already; `null` when the request has to name one |
+
+### AdmissionPersonOut
+
+The person a login is linked to already. Part of [`AdmissionCandidateOut`](#admissioncandidateout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the person |
+| `member_number` | text | Member number |
+| `name` | text | First and last name |
+
+### AdmissionIn
+
+Body of `POST …/register/admissions` (#1375).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `user_id` | UUID, **required** | Login from `GET …/register/admissions` |
+| `email` | text? | the address `GET …/register/admissions?email=` found the login by; needed when it waits without a group and the installation has several accounts |
+| `person_id` | UUID? | the person of the card index the login belongs to; may be left out when it is linked already |
+| `person` | [`PersonIn`](#personin)? | a new person instead of `person_id`, as in `POST …/register/people` |
+| `area_id` | UUID? | area of this group, starts today; the first one of the group when left out |
+| `function_id` | UUID? | function, starts today and brings its role with it |
+| `role_ids` | list of UUID | further roles of the group besides "Member", at most 50, needs `gruppe.rollen`; empty by default |
+
+### AdmissionOut
+
+What the admission made (#1375).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person` | [`RegisterPersonOut`](#registerpersonout) | the master sheet of the person |
+| `member` | [`MemberOut`](#memberout) | the new member of the group |
+
 ### PersonIn
 
 Body of `POST …/register/people`. A first or last name is required, all other texts are optional and empty when left out.
@@ -9904,6 +9988,7 @@ Body of `POST …/register/people`. A first or last name is required, all other 
 | `remark` | text? | Short note, at most 255 characters |
 | `memo` | text? | Long note, at most 20000 characters |
 | `gema_free` | boolean | Exempt from the GEMA report, default `false` |
+| `no_honours` | boolean | Wants no further honours (#1410), default `false`; awarded and planned ones stay |
 | `contacts` | list of [ContactIn](#contactin) | Contacts, at most 50 |
 | `initial_status_id` | UUID? | Status to start with (an entry of the status list, not archived); none when left out. The rules of a period added later apply: time as "Aushilfe", "Gast" or "Extern" does not count for honours, and the history names the period (#1069) |
 | `initial_status_from` | date? | Start day of that status, today when left out |
@@ -9911,12 +9996,12 @@ Body of `POST …/register/people`. A first or last name is required, all other 
 
 ### PersonPatch
 
-Body of `PATCH …/register/people/{person_id}`. Fields left out stay, `null` empties a text or date (but not `member_number`, `gema_free` and `contacts`).
+Body of `PATCH …/register/people/{person_id}`. Fields left out stay, `null` empties a text or date (but not `member_number`, `gema_free`, `no_honours` and `contacts`).
 
 | Field | Type | Meaning |
 |---|---|---|
 | `member_number` | text | New member number, 1 to 32 characters, not empty |
-| `salutation`, `first_name`, `last_name`, `birth_name`, `birth_date`, `birth_place`, `marital_status`, `wedding_date`, `occupation`, `street`, `postal_code`, `city`, `district`, `country`, `remark`, `memo`, `gema_free` | as in [PersonIn](#personin)? | The fields with the same limits; first and last name must not both be empty afterwards |
+| `salutation`, `first_name`, `last_name`, `birth_name`, `birth_date`, `birth_place`, `marital_status`, `wedding_date`, `occupation`, `street`, `postal_code`, `city`, `district`, `country`, `remark`, `memo`, `gema_free`, `no_honours` | as in [PersonIn](#personin)? | The fields with the same limits; first and last name must not both be empty afterwards |
 | `contacts` | list of [ContactIn](#contactin) | Replaces all contacts of the person in this order, at most 50; `[]` empties the list, no `null` |
 
 ### ContactKind
@@ -9973,6 +10058,7 @@ The own master sheet, response of `GET` and `PATCH …/register/me` (#715). All 
 | `country` | text? | Country |
 | `remark` | text? | Short note for lists |
 | `gema_free` | boolean | Exempt from the GEMA report |
+| `no_honours` | boolean | The note "No further honours" of the card index (#1410), read only |
 | `age` | number? | Full years today, `null` without a birth date |
 | `main_status` | [ValueRefOut](#valuerefout)? | First running status in the order of the status list |
 | `active_years` | [ActiveYearsOut](#activeyearsout) | Time that counts for the honours |
@@ -9998,6 +10084,17 @@ Your own bank data in [OwnRegisterOut](#ownregisterout) (#1240), read only. The 
 | `iban_hint` | text? | Country and last four digits, for example `DE•• •••• 3000`, `null` without an IBAN |
 | `holder_name` | text? | Name of the account holder as entered |
 | `mandate_date` | date? | Day it was signed, `null` without a mandate |
+| `mandate_state` | [MandateState](#mandatestate) | State of the mandate |
+| `mandates` | list of [OwnMandateOut](#ownmandateout) | Mandates for further legal entities, by name; empty when there is none (#1391) |
+
+### OwnMandateOut
+
+Your SEPA mandate for a further legal entity, for example a friends' association (#1391), in [OwnBankOut](#ownbankout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `legal_entity` | text | Name of the legal entity |
+| `mandate_date` | date? | Day it was signed |
 | `mandate_state` | [MandateState](#mandatestate) | State of the mandate |
 
 ### OwnPatch
@@ -10216,6 +10313,8 @@ An honour of the catalogue (#717). Answer of the routes below `…/register/hono
 | `years` | number? | full years that must be reached, `null` without a rule |
 | `function_value_id` | UUID? | function of a `function_years` rule, `null` for any function |
 | `function_name` | text? | name of that function, `null` without one |
+| `min_active_years` | number | active years a `total_years` rule asks for at least, 0 without a minimum |
+| `max_years_after_end` | number? | limit: how many years before the day of reckoning the counted time may have ended at most, `null` without a limit |
 | `position` | number | place in the catalogue, the first is 0 |
 | `archived` | boolean | an archived honour is no longer offered or computed |
 | `usage` | number | number of people who hold the honour (planned or awarded) |
@@ -10231,6 +10330,8 @@ Body of `POST …/register/honour-catalog`.
 | `basis` | [HonourBasis](#honourbasis) | default `none` |
 | `years` | number? | 1 to 100, required with a rule, not allowed without one (`422`) |
 | `function_value_id` | UUID? | only with `function_years`: id of a function from `…/register/values` |
+| `min_active_years` | number | only with `total_years`: 0 to 100, default 0 (no minimum) |
+| `max_years_after_end` | number? | only with a rule: 1 to 100, `null` (default) without a limit |
 
 ### HonourPatch
 
@@ -10240,9 +10341,11 @@ Body of `PATCH …/register/honour-catalog/{honour_id}`; fields left out stay.
 |---|---|---|
 | `name` | text | new name |
 | `issuer` | [HonourIssuer](#honourissuer) | new issuer |
-| `basis` | [HonourBasis](#honourbasis) | new basis; `none` drops years and function |
+| `basis` | [HonourBasis](#honourbasis) | new basis; what does not go with it is dropped: with `none` years and limit, without `function_years` the function, without `total_years` the minimum |
 | `years` | number? | new years |
 | `function_value_id` | UUID? | new function, `null` for any function |
+| `min_active_years` | number | new minimum of active years, 0 for none |
+| `max_years_after_end` | number? | new limit, `null` for none |
 | `archived` | boolean | archive or offer again |
 
 ### HonourOrder
@@ -10416,6 +10519,8 @@ What the years of an honour count ([HonourOut](#honourout)).
 | `active_years` | active years: status periods that count for honours |
 | `member_years` | years of membership: all status periods of a member |
 | `function_years` | function years: the periods of one function or of all functions |
+| `supporting_years` | supporting years: the status periods with the meaning `supporting`, and those with `honorary` as far as the person was not active at the same time |
+| `total_years` | whole membership: active and supporting years together, with at least `min_active_years` active ones |
 | `none` | no rule, the honour never falls due and is only entered by hand |
 
 ### HonourState
@@ -10530,6 +10635,8 @@ A fee kind of the club (#719). Answer of the routes below `…/register/fee-kind
 | `family` | boolean | One person pays for several |
 | `archived` | boolean | Archived kinds cannot be assigned |
 | `in_use` | number | How many fees of people use the kind |
+| `books_id` | UUID | Books of the legal entity the fee goes to, for the club itself the id of the account (#1391) |
+| `legal_entity` | text | name of that legal entity |
 
 ### FeeKindIn
 
@@ -10545,6 +10652,7 @@ Body of `POST …/register/fee-kinds`.
 | `suggest_max_age` | number? | 0 to 120 |
 | `suggest_status_id` | UUID? | Status of the club |
 | `family` | boolean | Default `false` |
+| `books_id` | UUID? | Books of the legal entity the fee goes to, from `legal_entities` of [FeeSettingsOut](#feesettingsout); left out: the club itself (#1391) |
 
 ### FeeKindPatch
 
@@ -10561,6 +10669,7 @@ Body of `PATCH …/register/fee-kinds/{fee_kind_id}`; fields left out stay.
 | `suggest_status_id` | UUID? | `null` removes the suggestion |
 | `family` | boolean | Family kind |
 | `archived` | boolean | Archives the kind or brings it back |
+| `books_id` | UUID | another legal entity, `409` once somebody has the fee or a run used it (#1391) |
 
 ### FeeRhythm
 
@@ -10583,7 +10692,24 @@ Settings of the fees (#719). Answer of the routes below `…/register/fee-settin
 | `has_iban` | boolean | whether the account of the club for the credit is stored |
 | `iban_hint` | text? | country and last four digits of it, for example `DE•• •••• 3000` |
 | `account_holder` | text? | holder of the account, `null` for the name of the club |
+| `honorary_exempt` | boolean | honorary members pay the club no fee (#1409) |
 | `data_encryption_available` | boolean | `false` while `DATA_ENCRYPTION_KEY` is not set: IBANs can be neither stored nor changed |
+| `legal_entities` | list of [LegalEntityOut](#legalentityout) | every legal entity that may charge fees (#1391): first the club itself, whose data are also the fields above, then further ones like a friends' association |
+
+### LegalEntityOut
+
+What a legal entity of the club collects its fees with (#1391), in [FeeSettingsOut](#feesettingsout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `books_id` | UUID | its books, for the club itself the id of the account |
+| `name` | text | name of the legal entity |
+| `main` | boolean | it is the club itself |
+| `creditor_id` | text? | creditor identifier for direct debits, `null` when unset |
+| `has_iban` | boolean | whether the account for the credit is stored |
+| `iban_hint` | text? | country and last four digits of it |
+| `account_holder` | text? | holder of that account, `null` for the name of the legal entity |
+| `honorary_exempt` | boolean | honorary members pay it no fee (#1409) |
 
 ### FeeSettingsPatch
 
@@ -10594,6 +10720,8 @@ Body of `PATCH …/register/fee-settings`.
 | `creditor_id` | text? | Creditor identifier of the shape `DE98ZZZ09999999999`, at most 40 characters; empty removes it (`422` for a wrong shape) |
 | `iban` | text? | account of the club the direct debits are credited to, stored encrypted; `null` removes it (`409` without `DATA_ENCRYPTION_KEY`, `403` for an AI assistant) |
 | `account_holder` | text? | holder of the account, empty for the name of the club |
+| `honorary_exempt` | boolean | honorary members pay the legal entity no fee of any kind; the status on the due day counts, what was charged before stays (#1409) |
+| `books_id` | UUID? | books of the legal entity whose data change; left out: the club itself (#1391) |
 
 ### PersonFeeOut
 
@@ -10606,9 +10734,10 @@ A fee of a person (#719). Answer of the routes below `…/register/people/{perso
 | `fee_kind_name` | text | Name of the kind |
 | `valid_from` | date | First day |
 | `valid_to` | date? | Last day, `null` for no end |
-| `amount` | decimal as text | Euros per payment: 0 when exempt, else `own_amount` or the amount of the kind |
+| `amount` | decimal as text | Euros per payment: 0 when exempt and for honorary members who pay no fee, else `own_amount` or the amount of the kind |
 | `own_amount` | decimal as text? | Own amount of this assignment, `null` for the kind's |
 | `exempt` | boolean | Exempt |
+| `honorary_exempt` | boolean | Free today because honorary members pay the legal entity no fee (`honorary_exempt` in [FeeSettingsOut](#feesettingsout)) |
 | `payer_person_id` | UUID? | Who pays for a family kind |
 | `payer_name` | text? | Name of the payer, `null` for none |
 | `remark` | text? | Remark |
@@ -10660,6 +10789,32 @@ The bank data of a person (#719), the IBAN only masked. Answer of the routes bel
 | `mandate_first_used` | date? | First use |
 | `mandate_last_used` | date? | Last use |
 | `mandate_state` | [MandateState](#mandatestate) | State of the mandate |
+| `mandates` | list of [MandateOut](#mandateout) | The mandates for further legal entities, one entry each, also without a mandate; empty when there is none (#1391). The fields above are the mandate for the club itself |
+
+### MandateOut
+
+The SEPA mandate of a person for a further legal entity (#1391), in [BankOut](#bankout). It is for the account of the person.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `books_id` | UUID | Books of the legal entity |
+| `legal_entity` | text | Name of the legal entity |
+| `mandate_reference` | text? | Mandate reference |
+| `mandate_date` | date? | Day it was signed |
+| `mandate_first_used` | date? | First use |
+| `mandate_last_used` | date? | Last use |
+| `mandate_state` | [MandateState](#mandatestate) | State of the mandate, `none` without one |
+
+### MandateFieldsPatch
+
+Body of `PATCH …/register/people/{person_id}/bank/mandates/{books_id}` (#1391); fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mandate_reference` | text? | At most 35 characters, unique for each legal entity (`409`); empty: made from the member number once a mandate day is set |
+| `mandate_date` | date? | Day it was signed |
+| `mandate_first_used` | date? | First use |
+| `mandate_last_used` | date? | Last use |
 
 ### BankPatch
 
@@ -10755,6 +10910,7 @@ A SEPA mandate that expires soon, in [UpcomingOut](#upcomingout).
 | `person_id` | UUID | Id of the person |
 | `name` | text | Name of the person |
 | `expires_on` | date | Day the mandate expires |
+| `legal_entity` | text? | Who it was given to when that is not the club itself, else `null` (#1391) |
 
 ### ErasureCheckOut
 
@@ -10847,6 +11003,8 @@ A fee run (#720). Answer of the routes below `…/register/fee-runs`.
 | `created_at` | time | created |
 | `closed_at` | time? | closed |
 | `cancelled_at` | time? | taken back |
+| `books_id` | UUID | books of the legal entity it collects for, for the club itself the id of the account (#1391) |
+| `legal_entity` | text | name of that legal entity |
 
 ### FeeRunsOut
 
@@ -10879,7 +11037,7 @@ Body of `POST …/register/fee-runs`.
 | `starts_on` | date? | first due day, 1 January of the year of `ends_on` when left out |
 | `ends_on` | date | last due day |
 | `collect_on` | date | a day banks work, at least two such days ahead and not before `ends_on` |
-| `fee_kind_ids` | list of UUID | at least one fee kind |
+| `fee_kind_ids` | list of UUID | at least one fee kind, all for the same legal entity (#1391) |
 
 ### FeeRunPatch
 
@@ -10891,7 +11049,7 @@ Body of `PATCH …/register/fee-runs/{fee_run_id}`; fields left out stay.
 | `starts_on` | date | first due day |
 | `ends_on` | date | last due day |
 | `collect_on` | date | day of the collection |
-| `fee_kind_ids` | list of UUID | all fee kinds of the run |
+| `fee_kind_ids` | list of UUID | all fee kinds of the run, all for the same legal entity (#1391) |
 
 ### FeeRunPreviewOut
 
@@ -11093,6 +11251,8 @@ What somebody owes, paid or no longer has to pay. Answer of the routes below `�
 | `paid_via` | [PaymentMethod](#paymentmethod)? | how it was paid |
 | `waived_on` | date? | day it was waived, only for `waived` |
 | `waive_reason` | text? | why it was waived, `null` without a waiver and once the person was deleted or their data erased |
+| `books_id` | UUID | books of the legal entity the money is owed to, for the club itself the id of the account (#1391) |
+| `legal_entity` | text | name of that legal entity |
 
 ### FeeChargeStatus
 
@@ -11250,7 +11410,9 @@ Response of `GET /api/v1/g/{slug}/accounting`.
 | Field | Type | Meaning |
 |---|---|---|
 | `module` | text | Key of the module, always `buchhaltung` |
-| `scope` | text | whose books these are, always `account`: those of the club, kept in one of its groups |
+| `scope` | text | whose books these are, always `account`: those of a legal entity of the account, kept in one of its groups |
+| `legal_entity` | text | whose books these are, e.g. the club or its friends' association (#1390) |
+| `several_entities` | boolean | the account keeps books for more than one legal entity, `legal_entity` belongs above the accounting then (#1390) |
 
 ### AccountingSettingsOut
 
@@ -14346,7 +14508,7 @@ A row of the audit log of the books.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `action` | text | `booked`, `updated`, `reversed`, `locked` (an entry), `period_locked`, `year_closed`, `year_deleted` (after its retention period), `retention_lifted` and `retention_restored` (lock against deletion lifted, set again), `second_approval_changed` (amount for the second approval changed), `vat_status_changed` (VAT status changed), `donation_setup_changed` (settings for donation receipts), `donation_signature_stored` and `donation_signature_removed` (picture of the signature), `receipt_issued` and `receipt_cancelled` (donation receipt), `audit_started`, `audit_closed` and `audit_deleted` (audit of the books), `bank_matched` and `bank_released` (bank transaction assigned, released), `imported` (books taken over from an account export), `books_imported` (bookings of another program taken over) |
+| `action` | text | `booked`, `updated`, `reversed`, `locked` (an entry), `period_locked`, `year_closed`, `year_deleted` (after its retention period), `retention_lifted` and `retention_restored` (lock against deletion lifted, set again), `second_approval_changed` (amount for the second approval changed), `vat_status_changed` (VAT status changed), `donation_setup_changed` (settings for donation receipts), `donation_signature_stored` and `donation_signature_removed` (picture of the signature), `receipt_issued` and `receipt_cancelled` (donation receipt), `audit_started`, `audit_closed` and `audit_deleted` (audit of the books), `bank_matched` and `bank_released` (bank transaction assigned, released), `books_renamed` (legal entity renamed), `imported` (books taken over from an account export), `books_imported` (bookings of another program taken over) |
 | `actor_name` | text? | who it was, `null` for Tutti itself |
 | `data` | object | Details per `action`, see below the table |
 | `hash` | text | SHA-256 over the row and the checksum of the row before |

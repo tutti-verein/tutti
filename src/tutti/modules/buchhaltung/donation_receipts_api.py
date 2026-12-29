@@ -23,7 +23,7 @@ from tutti.groups.routes import not_found
 from tutti.i18n import _
 from tutti.models import AccountingDonationReceipt, DonationReceiptKind, ReceiptMail
 from tutti.modules.buchhaltung import donation_receipts
-from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.donation_receipt_routes import send_pdf
 from tutti.modules.buchhaltung.errors import UnknownObjectError
@@ -131,7 +131,7 @@ def load_receipt(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donation_receipts.find_receipt(db, account_scope(ctx), receipt_id)
+        return donation_receipts.find_receipt(db, books_scope(ctx), receipt_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -180,7 +180,7 @@ def list_donation_receipts(
     """
     found = donation_receipts.list_receipts(
         db,
-        account_scope(ctx),
+        books_scope(ctx),
         year=year,
         donor_id=donor_id,
         text=q,
@@ -207,14 +207,14 @@ def issue_donation_receipts(
         storage is full.
     """
     refuse_assistant(ctx, _("Das Ausstellen einer Zuwendungsbestätigung"))
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_upload(db):
         result = donation_receipts.issue_year(
             db, request.app.state.settings, ctx.group, body.year, ctx.user, body.donor_id
         )
     return DonationReceiptsIssuedOut(
         receipts=[
-            receipt_out(donation_receipts.find_receipt(db, account_id, each.id))
+            receipt_out(donation_receipts.find_receipt(db, books_id, each.id))
             for each in result.receipts
         ],
         skipped=[
@@ -248,7 +248,7 @@ def get_donation_receipts_file(
     """
     with api_change(db):
         content = donation_receipts.merged_pdf(
-            db, request.app.state.settings, account_scope(ctx), year
+            db, request.app.state.settings, books_scope(ctx), year
         )
     if content is None:
         raise not_found()
@@ -271,7 +271,7 @@ def mail_donation_receipts(
     refuse_assistant(ctx, _("Das Verschicken einer Zuwendungsbestätigung"))
     with api_change(db):
         queued, without = donation_receipts.queue_year(
-            db, request.app.state.settings, account_scope(ctx), body.year
+            db, request.app.state.settings, books_scope(ctx), body.year
         )
     return DonationReceiptsMailedOut(queued=queued, without_address=without)
 
@@ -359,6 +359,6 @@ def mail_donation_receipt(
     refuse_assistant(ctx, _("Das Verschicken einer Zuwendungsbestätigung"))
     with api_change(db):
         donation_receipts.queue_mail(
-            db, request.app.state.settings, account_scope(ctx), receipt.id, body.email
+            db, request.app.state.settings, books_scope(ctx), receipt.id, body.email
         )
     return receipt_out(load_receipt(db, ctx, receipt.id))

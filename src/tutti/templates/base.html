@@ -141,6 +141,8 @@
       <main id="inhalt" class="nw-main">
         {# A note above the page, such as the onboarding of new members (#534) #}
         {% block notice %}{% endblock %}
+        {# One line of the module the page belongs to, e.g. whose books these are (#1390) #}
+        {% block page_note %}{% endblock %}
         {% block content %}{% endblock %}
       </main>
     </div>

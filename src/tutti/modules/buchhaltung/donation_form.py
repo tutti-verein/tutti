@@ -113,18 +113,18 @@ def read_donor(form: DonorForm) -> DonorValues:
     )
 
 
-def chosen_donor(db: Session, account_id: uuid.UUID, form: DonationForm, user: User) -> uuid.UUID:
+def chosen_donor(db: Session, books_id: uuid.UUID, form: DonationForm, user: User) -> uuid.UUID:
     """Finds the donor of a donation and enters a new one.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param form: The form.
     :param user: Who enters it.
     :return: Id of the donor.
     :raises AccountingError: When none was chosen or the new one is refused.
     """
     if form.donor_id == NEW_DONOR:
-        return create_donor(db, account_id, read_donor(form), user).id
+        return create_donor(db, books_id, read_donor(form), user).id
     return read_id(form.donor_id, "donor_id")
 
 

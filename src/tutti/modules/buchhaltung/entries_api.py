@@ -36,8 +36,8 @@ from tutti.models import (
 from tutti.modules.buchhaltung import bank_matching, entries, journal
 from tutti.modules.buchhaltung.access import (
     ApiAccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.errors import UnknownObjectError
@@ -303,7 +303,7 @@ def get_entry(
     :raises HTTPException: 404 for an entry of another club.
     """
     try:
-        return journal.find_entry(db, account_scope(ctx), accounting_entry_id)
+        return journal.find_entry(db, books_scope(ctx), accounting_entry_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -485,7 +485,7 @@ def list_entries_api(
     :param wanted: The filter.
     :return: The page.
     """
-    found = journal.list_entries(db, account_scope(ctx), wanted, paging.page, paging.per_page)
+    found = journal.list_entries(db, books_scope(ctx), wanted, paging.page, paging.per_page)
     return AccountingEntriesOut(
         **paging.of(found.entries, found.total, entry_out),
         sums=sums_out(found.sums),
@@ -524,7 +524,7 @@ def add_entry_api(
         )
         if body.book:
             entry = entries.book_entry(db, ctx.group, entry, ctx.user)
-    return entry_out(journal.find_entry(db, account_scope(ctx), entry.id))
+    return entry_out(journal.find_entry(db, books_scope(ctx), entry.id))
 
 
 @router.get("/entries/{accounting_entry_id}")
@@ -556,7 +556,7 @@ def patch_entry_api(
         entries.update_entry(
             db, ctx.group, entry, replace(entries.values_of(entry), **changes), body.version
         )
-    return entry_out(journal.find_entry(db, account_scope(ctx), entry.id))
+    return entry_out(journal.find_entry(db, books_scope(ctx), entry.id))
 
 
 @router.delete("/entries/{accounting_entry_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -595,7 +595,7 @@ def book_entry_api(
         entries.book_entry(
             db, ctx.group, entry, ctx.user, body.version, no_document_reason=body.no_document_reason
         )
-    return entry_out(journal.find_entry(db, account_scope(ctx), entry.id))
+    return entry_out(journal.find_entry(db, books_scope(ctx), entry.id))
 
 
 @router.post("/entries/{accounting_entry_id}/reverse", status_code=status.HTTP_201_CREATED)
@@ -617,7 +617,7 @@ def reverse_entry_api(
         reversal = reverse_entry(
             db, ctx.group, entry, body.booked_on, body.reason, ctx.user, body.version
         )
-    return entry_out(journal.find_entry(db, account_scope(ctx), reversal.id))
+    return entry_out(journal.find_entry(db, books_scope(ctx), reversal.id))
 
 
 add_event_routes(
@@ -654,13 +654,13 @@ def get_money_ledger(
     :return: The ledger.
     :raises HTTPException: 404 for an account or a year of another club or without any year.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     try:
-        money = find_money_account(db, account_id, money_account_id).money
+        money = find_money_account(db, books_id, money_account_id).money
         year = (
-            find_year(db, account_id, fiscal_year_id)
+            find_year(db, books_id, fiscal_year_id)
             if fiscal_year_id
-            else journal.current_year(list_years(db, account_id))
+            else journal.current_year(list_years(db, books_id))
         )
     except UnknownObjectError as error:
         raise not_found() from error

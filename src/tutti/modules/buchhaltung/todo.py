@@ -23,7 +23,7 @@ from tutti.models import (
     ProposalStatus,
 )
 from tutti.modules.buchhaltung import expenses
-from tutti.modules.buchhaltung.access import WRITE, account_scope, may_audit
+from tutti.modules.buchhaltung.access import WRITE, books_scope, may_audit
 from tutti.modules.buchhaltung.audit_view import count_waiting_marks
 from tutti.modules.buchhaltung.bank_imports import count_open
 from tutti.modules.buchhaltung.documents import count_unlinked
@@ -99,7 +99,7 @@ def _count_entries(db: Session, ctx: GroupContext, wanted: EntryFilter) -> int:
     :param wanted: The filter.
     :return: Their number.
     """
-    conditions = entry_conditions(account_scope(ctx), wanted)
+    conditions = entry_conditions(books_scope(ctx), wanted)
     query = select(func.count()).select_from(AccountingEntry).where(*conditions)
     return db.scalar(query) or 0
 
@@ -112,9 +112,9 @@ def open_tasks(db: Session, ctx: GroupContext) -> list[Task]:
         task for whoever enters bookings, its answer one for the auditors of that audit.
     :return: The tasks with something to do, in the order of ``TaskKind``.
     """
-    account_id = account_scope(ctx)
-    claims = expenses.count_by_status(db, account_id)
-    proposals = count_by_status(db, account_id)
+    books_id = books_scope(ctx)
+    claims = expenses.count_by_status(db, books_id)
+    proposals = count_by_status(db, books_id)
 
     def claimed(states: tuple[ExpenseStatus, ...]) -> int:
         """Adds up the claims in some states.
@@ -125,11 +125,11 @@ def open_tasks(db: Session, ctx: GroupContext) -> list[Task]:
         return sum(claims.get(state, 0) for state in states)
 
     counts = {
-        TaskKind.AUDIT_QUESTIONS: count_waiting_marks(db, account_id, AuditMarkState.QUESTION)
+        TaskKind.AUDIT_QUESTIONS: count_waiting_marks(db, books_id, AuditMarkState.QUESTION)
         if ctx.can(WRITE)
         else 0,
         TaskKind.AUDIT_ANSWERS: count_waiting_marks(
-            db, account_id, AuditMarkState.ANSWERED, ctx.user.id
+            db, books_id, AuditMarkState.ANSWERED, ctx.user.id
         )
         if may_audit(ctx)
         else 0,
@@ -137,11 +137,11 @@ def open_tasks(db: Session, ctx: GroupContext) -> list[Task]:
         TaskKind.EXPENSES_TO_PAY: claimed(expenses.TABS["pay"]),
         TaskKind.OPEN_PROPOSALS: proposals.get(ProposalStatus.OPEN, 0),
         TaskKind.CHANGED_PROPOSALS: proposals.get(ProposalStatus.CHANGED, 0),
-        TaskKind.OPEN_BANK_TRANSACTIONS: count_open(db, account_id),
-        TaskKind.UNLINKED_DOCUMENTS: count_unlinked(db, account_id),
+        TaskKind.OPEN_BANK_TRANSACTIONS: count_open(db, books_id),
+        TaskKind.UNLINKED_DOCUMENTS: count_unlinked(db, books_id),
         TaskKind.DRAFTS: _count_entries(db, ctx, EntryFilter(status=EntryStatus.DRAFT)),
         TaskKind.ENTRIES_WITHOUT_DOCUMENT: _count_entries(db, ctx, WITHOUT_DOCUMENT),
-        TaskKind.BLOCKED_RECURRING_ENTRIES: len(obstacles(db, account_id)),
-        TaskKind.OVERDUE_MONTHS: len(overdue_months(db, account_id)),
+        TaskKind.BLOCKED_RECURRING_ENTRIES: len(obstacles(db, books_id)),
+        TaskKind.OVERDUE_MONTHS: len(overdue_months(db, books_id)),
     }
     return [Task(kind, counts[kind]) for kind in TaskKind if counts[kind]]

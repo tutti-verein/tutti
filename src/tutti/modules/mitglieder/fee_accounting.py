@@ -5,8 +5,9 @@ The bank credits all direct debits of a run in one sum, so a closed run proposes
 sum, split by fee kind, on the usual ledger account of the membership fees. The amount stays what
 was collected: a debit that comes back is a transaction of its own on the statement. Fees paid by
 transfer or in cash are booked from the statement or the cash book like any other money. The run
-belongs to the club, not to a group; the group it was made in only names the cost center. The
-module knows nothing of the books, see ``tutti.accounting_sources``.
+belongs to the club, not to a group; the group it was made in only names the cost center. A run for
+a further legal entity goes into its books (#1391). The module knows nothing of the books, see
+``tutti.accounting_sources``.
 """
 
 import uuid
@@ -40,13 +41,13 @@ def _groups_of(db: Session, account_ids: Collection[uuid.UUID]) -> dict[uuid.UUI
 
     :param db: Session, maybe in the middle of a flush; so it asks the connection.
     :param account_ids: The clubs.
-    :return: Id of the oldest group by club.
+    :return: Id of the oldest group by club, before others one with the books of the club itself.
     """
     found: dict[uuid.UUID, uuid.UUID] = {}
     for account_id, group_id in db.connection().execute(
         select(Group.account_id, Group.id)
         .where(Group.account_id.in_(account_ids))
-        .order_by(Group.created_at.desc(), Group.id)
+        .order_by(Group.accounting_books_id.is_(None), Group.created_at.desc(), Group.id)
     ):
         found[account_id] = group_id
     return found
@@ -63,7 +64,7 @@ def _touched(session: Session, row: object) -> Iterable[Touch]:
     if row.status == FeeRunStatus.DRAFT or not matters(session, row, FIELDS):
         return ()
     group_id = row.group_id or _groups_of(session, [row.account_id]).get(row.account_id)
-    return (Touch(group_id, row.id),) if group_id else ()
+    return (Touch(group_id, row.id, row.books_id),) if group_id else ()
 
 
 def _lines(
@@ -122,6 +123,7 @@ def _load(db: Session, ids: Collection[uuid.UUID]) -> Mapping[uuid.UUID, SourceF
             reference=run.reference or "",
             income=True,
             lines=lines.get(run.id, ()) if booked else (),
+            books_id=run.books_id,
         )
     return found
 
@@ -132,7 +134,7 @@ def _find(
     """Finds the closed runs whose money came in a period.
 
     :param db: Database session.
-    :param group_ids: Groups of the club that have the module on.
+    :param group_ids: Groups of the club that have the module on, whatever their books.
     :param first: First day.
     :param last: Last day.
     :return: Their ids.

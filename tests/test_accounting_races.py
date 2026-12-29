@@ -30,26 +30,32 @@ from tests.donation_helpers import (
     make_donor,
 )
 from tests.expense_helpers import TODAY, approve, approved, hand_in, join, upload, values
-from tests.factories import make_group
+from tests.factories import make_group, make_score_set
 from tests.race_helpers import race
 from tests.test_mail import relay
 from tests.test_races import MORNING, SLUG
 from tests.test_races import factory as factory  # Fixture with sessions that really commit
 from tutti.access import load_group_context
 from tutti.config import Settings
+from tutti.db import SETTINGS
 from tutti.groups.accounts import create_account, move_group
 from tutti.history.service import add_correction, history_kind_for
 from tutti.models import (
     Account,
+    AccountingBooks,
     AccountingDonation,
     AccountingExpenseClaim,
     AccountingExpensePayment,
+    AccountingProposal,
+    AccountModuleGroup,
     DonationKind,
     ExpenseStatus,
     Group,
     ObjectEvent,
+    ScoreSet,
     User,
 )
+from tutti.modules import switch_modules
 from tutti.modules.buchhaltung import (
     donation_mail,
     donation_receipts,
@@ -59,9 +65,10 @@ from tutti.modules.buchhaltung import (
     expenses,
     locking,
 )
+from tutti.modules.buchhaltung.assignment import assign_group
 from tutti.modules.buchhaltung.documents import DocumentValues, store_document
-from tutti.modules.buchhaltung.years import set_opening_balance
-from tutti.modules.leading import account_history_kinds
+from tutti.modules.buchhaltung.years import create_fiscal_year, set_opening_balance
+from tutti.modules.leading import account_history_kinds, set_leading_group
 
 # One worker for all races, they share the migrated template
 pytestmark = pytest.mark.xdist_group("races")
@@ -146,8 +153,8 @@ def new_claim(club: Club) -> Change:
 
         :param db: Session of the request.
         """
-        kim, account_id = db.get_one(User, club.kim.id), club.leading(db).account_id
-        expenses.submit(db, club.settings, account_id, kim, values(), upload(), kim)
+        kim, books_id = db.get_one(User, club.kim.id), club.leading(db).books_id
+        expenses.submit(db, club.settings, books_id, kim, values(), upload(), kim)
 
     return submit
 
@@ -192,7 +199,7 @@ def mailed(club: Club) -> Change:
     donor = make_donor(club.books, club.kim)
     receipt = confirm(club.books, give(club.books, donor), club.kim)
     donation_receipts.queue_mail(
-        club.books.db, club.settings, club.books.group.account_id, receipt.id
+        club.books.db, club.settings, club.books.group.books_id, receipt.id
     )
     club.books.db.commit()
     return lambda db: donation_mail.send_receipt_mails(db, club.settings, MORNING)
@@ -255,8 +262,8 @@ def test_a_claim_given_as_a_donation_is_not_lost(factory: sessionmaker, club: Cl
 
         :param db: Session of the request.
         """
-        kim, account_id = db.get_one(User, club.kim.id), club.leading(db).account_id
-        expenses.approve(db, account_id, claim.id, ledger, claim.cost_center_id, kim)
+        kim, books_id = db.get_one(User, club.kim.id), club.leading(db).books_id
+        expenses.approve(db, books_id, claim.id, ledger, claim.cost_center_id, kim)
 
     _, outcome = race(factory, club.move, approve_it)
 
@@ -271,7 +278,7 @@ def test_two_claims_leave_a_file_at_the_same_time(factory: sessionmaker, club: C
     """The second one counts on from the first one, so every file has an id of its own (#1261)."""
     books = club.books
     claims = approved(books, club.kim, club.kim, "10.00", "20.00", "40.00")
-    ids, account_id = [claim.id for claim in claims], books.group.account_id
+    ids, books_id = [claim.id for claim in claims], books.group.books_id
     payment = expense_payments.create_payment(
         books.db, club.settings, books.group, ids, books.bank.id, TODAY + timedelta(days=1)
     )
@@ -286,8 +293,8 @@ def test_two_claims_leave_a_file_at_the_same_time(factory: sessionmaker, club: C
 
             :param db: Session of the request.
             """
-            assert expense_payments.find_payment(db, account_id, payment_id).payment.reference
-            expense_payments.take_out(db, account_id, claim_id)
+            assert expense_payments.find_payment(db, books_id, payment_id).payment.reference
+            expense_payments.take_out(db, books_id, claim_id)
 
         return take_out
 
@@ -302,7 +309,7 @@ def test_a_download_never_mixes_two_files(factory: sessionmaker, club: Club) -> 
     """A claim leaves between two statements: old id with old content, or new with new (#1261)."""
     books = club.books
     claims = approved(books, club.kim, club.kim, "10.00", "20.00")
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     payment = expense_payments.create_payment(
         books.db,
         club.settings,
@@ -322,16 +329,103 @@ def test_a_download_never_mixes_two_files(factory: sessionmaker, club: Club) -> 
             return
         gone.append(True)
         with factory() as other:
-            expense_payments.take_out(other, account_id, claims[0].id)
+            expense_payments.take_out(other, books_id, claims[0].id)
             other.commit()
 
     with factory() as db:
-        assert expense_payments.find_payment(db, account_id, payment_id).count == 2
+        assert expense_payments.find_payment(db, books_id, payment_id).count == 2
         event.listen(db.connection(), "after_cursor_execute", leave)
-        before = expense_payments.payment_file(db, club.settings, account_id, payment_id)
-        after = expense_payments.payment_file(db, club.settings, account_id, payment_id)
+        before = expense_payments.payment_file(db, club.settings, books_id, payment_id)
+        after = expense_payments.payment_file(db, club.settings, books_id, payment_id)
 
     for (name, content), file_id, count in ((before, reference, 2), (after, f"{reference}-2", 1)):
         assert name == f"{file_id}.xml"
         assert f"<MsgId>{file_id}</MsgId>".encode() in content
         assert content.count(b"<CdtTrfTxInf>") == count
+
+
+@pytest.fixture
+def friends(club: Club) -> AccountingBooks:
+    """Gives the club books of its friends' association, led by a group of their own.
+
+    :param club: The club.
+    :return: The books.
+    """
+    db, account = club.books.db, club.books.group.account
+    books = AccountingBooks(
+        id=uuid.uuid4(), account_id=account.id, name="Förderverein Beispielstadt"
+    )
+    db.add(books)
+    group = make_group(db, "foerderverein", "Förderverein", account)
+    assign_group(db, club.settings, group, books)
+    switch_modules(db, group, [*group.enabled_modules, "buchhaltung"])
+    create_fiscal_year(db, group.books_id, YEAR)
+    db.commit()
+    return books
+
+
+def assigning(club: Club, books: AccountingBooks) -> Change:
+    """Gives the group that stays in the club other books.
+
+    :param club: The club.
+    :param books: The books.
+    :return: The request.
+    """
+    return lambda db: assign_group(
+        db,
+        club.settings,
+        db.get_one(Group, club.stays.id),
+        db.get_one(AccountingBooks, books.id),
+    )
+
+
+def test_a_purchase_during_an_assignment_goes_to_the_new_books(
+    factory: sessionmaker, club: Club, friends: AccountingBooks
+) -> None:
+    """The purchase waits for the books and then sees where its group belongs."""
+    score_set = make_score_set(club.books.db, club.stays, "Böhmischer Traum")
+    club.books.db.commit()
+
+    def buying(db: Session) -> None:
+        """Enters what the score set cost.
+
+        :param db: Session of the request.
+        """
+        db.info[SETTINGS] = club.settings
+        row = db.get_one(ScoreSet, score_set.id)
+        row.purchase_cost, row.purchase_date = Decimal("12.00"), date(YEAR, 3, 1)
+
+    _done, outcome = race(factory, assigning(club, friends), buying)
+
+    assert outcome is None
+    with factory() as db:
+        found = db.scalars(select(AccountingProposal.books_id)).all()
+    assert found == [friends.id]
+
+
+def test_a_new_leading_group_is_looked_up_in_its_new_books(
+    factory: sessionmaker, club: Club, friends: AccountingBooks
+) -> None:
+    """Whoever waited for the assignment takes the place there, the main books keep their group."""
+
+    def leading(db: Session) -> None:
+        """Makes the group lead the bookkeeping.
+
+        :param db: Session of the request.
+        """
+        group = db.get_one(Group, club.stays.id)
+        set_leading_group(db, club.settings, group.account, "buchhaltung", group)
+
+    _done, outcome = race(factory, assigning(club, friends), leading)
+
+    assert outcome is None
+    with factory() as db:
+        leaders = dict(
+            db.execute(select(AccountModuleGroup.books_id, AccountModuleGroup.group_id))
+            .tuples()
+            .all()
+        )
+    assert leaders == {
+        club.books.group.account_id: club.books.group.id,
+        friends.id: club.stays.id,
+    }

@@ -14,7 +14,7 @@
   <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person.id }}">{{ person.first_name }} {{ person.last_name }}</a></strong>
   <small>
     #{{ person.member_number }}
-    · {{ _("%(years)s Jahre", years=entry.years_text) }}
+    · {{ entry.counted_text }}
     {% if entry.joined %}· {{ _("Eintritt %(day)s", day=entry.joined|date_de) }}{% endif %}
   </small>
 </span>
@@ -103,7 +103,7 @@
   {% endif %}
   {% for honour, entries in groups %}
   <h3 class="fs-6 mt-3">{{ honour.name }}
-    <span class="nw-badge ms-1">{{ issuer_labels[honour.issuer] }}</span>
+    <span class="nw-badge nw-issuer-{{ honour.issuer.value }} ms-1">{{ issuer_labels[honour.issuer] }}</span>
     <span class="nw-badge ms-1">{{ _("%(years)s Jahre", years=honour.years) }}</span>
   </h3>
   <ul class="nw-list">

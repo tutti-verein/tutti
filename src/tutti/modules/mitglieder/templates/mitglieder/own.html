@@ -161,7 +161,10 @@
     {# A mandate is only for the direct debit, a date left from before would confuse #}
     {% if own.bank.payment_method == "direct_debit" %}
     {{ fact(_("Mandat unterschrieben"), day(own.bank.mandate_date)) }}
-    {{ fact(_("Mandat"), mandate_labels[own.bank.mandate_state]) }}
+    {{ fact(_("Mandat für %(name)s", name=own.bank.club) if own.bank.club else _("Mandat"), mandate_labels[own.bank.mandate_state]) }}
+    {% for each in own.bank.mandates %}
+    {{ fact(_("Mandat für %(name)s", name=each.legal_entity), mandate_labels[each.mandate_state] ~ (" · " ~ _("unterschrieben am %(day)s", day=day(each.mandate_date)) if each.mandate_date else "")) }}
+    {% endfor %}
     {% endif %}
   </dl>
   {% else %}

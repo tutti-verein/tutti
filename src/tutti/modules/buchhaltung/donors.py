@@ -36,6 +36,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules.buchhaltung import events  # noqa: F401  (registers the change numbers)
+from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.donor_events import register_values
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError
 from tutti.modules.buchhaltung.setup import lock_books
@@ -119,41 +120,42 @@ def missing_address(donor: AccountingDonor) -> bool:
 # ---- the member register -------------------------------------------------------------------
 
 
-def register_on(db: Session, account_id: uuid.UUID) -> bool:
+def register_on(db: Session, books_id: uuid.UUID) -> bool:
     """Tells whether the club uses the member register.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Whether the module is on in one of its groups.
     """
     return bool(
         db.scalar(
             select(
                 exists().where(
-                    Group.account_id == account_id, Group.enabled_modules.any(REGISTER_MODULE)
+                    Group.account_id == account_of(db, books_id),
+                    Group.enabled_modules.any(REGISTER_MODULE),
                 )
             )
         )
     )
 
 
-def register_people(db: Session, account_id: uuid.UUID, user: User) -> Sequence[RegisterPerson]:
+def register_people(db: Session, books_id: uuid.UUID, user: User) -> Sequence[RegisterPerson]:
     """Lists the people of the register who can be linked with a donor.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user: Who chooses; without the right to read the register the list is empty.
-    :return: People by last name who are no donor yet.
+    :return: People by last name who are no donor of these books yet.
     """
-    if not can_read_register(db, user, account_id):
+    if not can_read_register(db, user, account_of(db, books_id)):
         return []
     person, donor = RegisterPerson, AccountingDonor
     return db.scalars(
         select(person)
         .where(
-            person.account_id == account_id,
+            person.account_id == account_of(db, books_id),
             person.erased_on.is_(None),
-            ~exists().where(donor.person_id == person.id),
+            ~exists().where(donor.person_id == person.id, donor.books_id == books_id),
         )
         .order_by(person.last_name, person.first_name, person.id)
     ).all()
@@ -194,41 +196,43 @@ def _shared_email(db: Session, person_id: uuid.UUID) -> str:
     )
 
 
-def _hold_people(db: Session, account_id: uuid.UUID, which: ColumnElement[bool]) -> set[uuid.UUID]:
+def _hold_people(db: Session, books_id: uuid.UUID, which: ColumnElement[bool]) -> set[uuid.UUID]:
     """Locks people of the register a donor is, was or will be linked with, before the books.
 
     :param db: Database session, the books are not locked yet.
-    :param account_id: The account.
+    :param books_id: The books.
     :param which: Condition on ``RegisterPerson``.
     :return: Ids of the people.
     """
     person = RegisterPerson
-    found = set(db.scalars(select(person.id).where(person.account_id == account_id, which)))
+    found = set(
+        db.scalars(select(person.id).where(person.account_id == account_of(db, books_id), which))
+    )
     lock_people(db, found)
     return found
 
 
-def hold_member(db: Session, account_id: uuid.UUID, claim_id: uuid.UUID) -> None:
+def hold_member(db: Session, books_id: uuid.UUID, claim_id: uuid.UUID) -> None:
     """Locks the person of the member who handed in a claim, before the claim is approved.
 
     The approval may make a donor of the member (``donor_of_user``), with the books locked.
 
     :param db: Database session, the books are not locked yet.
-    :param account_id: The account.
+    :param books_id: The books.
     :param claim_id: The claim.
     """
     claim = AccountingExpenseClaim
-    member = select(claim.user_id).where(claim.id == claim_id, claim.account_id == account_id)
-    _hold_people(db, account_id, RegisterPerson.user_id.in_(member))
+    member = select(claim.user_id).where(claim.id == claim_id, claim.books_id == books_id)
+    _hold_people(db, books_id, RegisterPerson.user_id.in_(member))
 
 
 def _find_person(
-    db: Session, account_id: uuid.UUID, person_id: uuid.UUID, user: User, donor: AccountingDonor
+    db: Session, books_id: uuid.UUID, person_id: uuid.UUID, user: User, donor: AccountingDonor
 ) -> RegisterPerson:
     """Loads the person a donor is linked with.
 
     :param db: Database session with the person (``_hold_people``) and the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param person_id: Id as sent.
     :param user: Who links them.
     :param donor: The donor.
@@ -237,16 +241,22 @@ def _find_person(
         the person is another donor already.
     """
     person = None
-    if can_read_register(db, user, account_id):
+    if can_read_register(db, user, account_of(db, books_id)):
         # Fresh: the person may have changed or gone while this request waited for the lock
         person = db.get(RegisterPerson, person_id, populate_existing=True)
-    if person is None or person.account_id != account_id or person.erased_on is not None:
+    if (
+        person is None
+        or person.account_id != account_of(db, books_id)
+        or person.erased_on is not None
+    ):
         raise AccountingError(
             _("Diese Person steht nicht in der Mitgliederkartei."), field="person_id"
         )
     taken = db.scalar(
         select(AccountingDonor.id).where(
-            AccountingDonor.person_id == person.id, AccountingDonor.id != donor.id
+            AccountingDonor.books_id == books_id,
+            AccountingDonor.person_id == person.id,
+            AccountingDonor.id != donor.id,
         )
     )
     if taken is not None:
@@ -259,19 +269,20 @@ def _find_person(
     return person
 
 
-def donor_of_user(db: Session, account_id: uuid.UUID, user: User) -> AccountingDonor:
+def donor_of_user(db: Session, books_id: uuid.UUID, user: User) -> AccountingDonor:
     """Finds the donor a member is, and creates it if needed.
 
     :param db: Database session with the person (``hold_member``) and the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user: The member.
     :return: The donor, flushed; without a record in the register only the name is known.
     """
     donor, person = AccountingDonor, None
-    if register_on(db, account_id):
+    if register_on(db, books_id):
+        person_account = account_of(db, books_id)
         person = db.scalar(
             select(RegisterPerson).where(
-                RegisterPerson.account_id == account_id,
+                RegisterPerson.account_id == person_account,
                 RegisterPerson.user_id == user.id,
                 RegisterPerson.erased_on.is_(None),
             )
@@ -280,7 +291,7 @@ def donor_of_user(db: Session, account_id: uuid.UUID, user: User) -> AccountingD
     found = db.scalars(
         select(donor)
         .where(
-            donor.account_id == account_id,
+            donor.books_id == books_id,
             or_(own, donor.person_id == person.id) if person else own,
         )
         .order_by(donor.person_id.is_(None), donor.created_at, donor.id)
@@ -289,7 +300,7 @@ def donor_of_user(db: Session, account_id: uuid.UUID, user: User) -> AccountingD
         found.user_id = user.id
         db.flush()
         return found
-    row = AccountingDonor(account_id=account_id, user_id=user.id, name=user.display_name[:250])
+    row = AccountingDonor(books_id=books_id, user_id=user.id, name=user.display_name[:250])
     if person is not None and (person.first_name or person.last_name):
         _take_from_register(row, person)
         row.email = _shared_email(db, person.id)
@@ -327,7 +338,7 @@ def _with_sums(db: Session, donors: Sequence[AccountingDonor]) -> list[DonorRow]
 
 def list_donors(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     text: str = "",
     page: int = 1,
@@ -336,14 +347,14 @@ def list_donors(
     """Lists the donors of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param text: Part of name, city or email address.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Donors per page.
     :return: The page.
     """
     donor = AccountingDonor
-    conditions = [donor.account_id == account_id]
+    conditions = [donor.books_id == books_id]
     if text := text.strip():
         conditions.append(
             or_(
@@ -366,43 +377,41 @@ def list_donors(
     return DonorPage(_with_sums(db, rows), total, page, pages)
 
 
-def all_donors(db: Session, account_id: uuid.UUID) -> Sequence[AccountingDonor]:
+def all_donors(db: Session, books_id: uuid.UUID) -> Sequence[AccountingDonor]:
     """Lists every donor for the select of a form.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Donors by name.
     """
     donor = AccountingDonor
     return db.scalars(
-        select(donor)
-        .where(donor.account_id == account_id)
-        .order_by(func.lower(donor.name), donor.id)
+        select(donor).where(donor.books_id == books_id).order_by(func.lower(donor.name), donor.id)
     ).all()
 
 
-def find_donor(db: Session, account_id: uuid.UUID, donor_id: uuid.UUID) -> DonorRow:
+def find_donor(db: Session, books_id: uuid.UUID, donor_id: uuid.UUID) -> DonorRow:
     """Loads a donor of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donor_id: Its id.
     :return: The donor, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
     """
     donor = db.get(AccountingDonor, donor_id, populate_existing=True)
-    if donor is None or donor.account_id != account_id:
+    if donor is None or donor.books_id != books_id:
         raise UnknownObjectError
     return _with_sums(db, [donor])[0]
 
 
 def _fill(
-    db: Session, account_id: uuid.UUID, donor: AccountingDonor, values: DonorValues, user: User
+    db: Session, books_id: uuid.UUID, donor: AccountingDonor, values: DonorValues, user: User
 ) -> None:
     """Checks what was entered and writes it into a donor.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donor: The donor.
     :param values: What was entered; of a linked donor only the email address counts.
     :param user: Who enters it.
@@ -421,7 +430,7 @@ def _fill(
     donor.email = texts["email"]
     if values.person_id is not None:
         if values.person_id != donor.person_id:
-            person = _find_person(db, account_id, values.person_id, user, donor)
+            person = _find_person(db, books_id, values.person_id, user, donor)
             _take_from_register(donor, person)
             if not (donor.name or "").strip():
                 raise AccountingError(_("Bitte gib einen Namen ein."), field="person_id")
@@ -435,22 +444,22 @@ def _fill(
 
 
 def create_donor(
-    db: Session, account_id: uuid.UUID, values: DonorValues, user: User
+    db: Session, books_id: uuid.UUID, values: DonorValues, user: User
 ) -> AccountingDonor:
     """Creates a donor.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param values: What was entered.
     :param user: Who enters it.
     :return: The donor, flushed.
     :raises AccountingError: See ``_fill``.
     """
     if values.person_id is not None:
-        _hold_people(db, account_id, RegisterPerson.id == values.person_id)
-    lock_books(db, account_id)
-    donor = AccountingDonor(id=uuid.uuid4(), account_id=account_id)
-    _fill(db, account_id, donor, values, user)
+        _hold_people(db, books_id, RegisterPerson.id == values.person_id)
+    lock_books(db, books_id)
+    donor = AccountingDonor(id=uuid.uuid4(), books_id=books_id)
+    _fill(db, books_id, donor, values, user)
     db.add(donor)
     db.flush()
     return donor
@@ -458,7 +467,7 @@ def create_donor(
 
 def lock_donor(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     donor_id: uuid.UUID,
     version: int | None = None,
     person_id: uuid.UUID | None = None,
@@ -466,7 +475,7 @@ def lock_donor(
     """Locks the person of a donor and the books, and loads the donor for a change.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donor_id: Its id.
     :param version: Change number the page showed.
     :param person_id: The person the donor will be linked with, ``None`` for none or the same.
@@ -476,9 +485,9 @@ def lock_donor(
     """
     linked = select(AccountingDonor.person_id).where(AccountingDonor.id == donor_id)
     people = or_(RegisterPerson.id.in_(linked), RegisterPerson.id == person_id)
-    held = _hold_people(db, account_id, people)
-    lock_books(db, account_id)
-    donor = find_donor(db, account_id, donor_id).donor
+    held = _hold_people(db, books_id, people)
+    lock_books(db, books_id)
+    donor = find_donor(db, books_id, donor_id).donor
     if (version is not None and version != donor.change_seq) or (
         # Linked with somebody else during the wait: that person would be locked too late
         donor.person_id is not None and donor.person_id not in held
@@ -493,7 +502,7 @@ def lock_donor(
 
 def update_donor(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     donor_id: uuid.UUID,
     values: DonorValues,
     user: User,
@@ -502,7 +511,7 @@ def update_donor(
     """Changes a donor; receipts issued before keep name and address as they were.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donor_id: Its id.
     :param values: All values, also the unchanged ones; without a person the link goes, name and
         address then are what was entered.
@@ -512,25 +521,25 @@ def update_donor(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: See ``_fill``.
     """
-    donor = lock_donor(db, account_id, donor_id, version, values.person_id)
-    _fill(db, account_id, donor, values, user)
+    donor = lock_donor(db, books_id, donor_id, version, values.person_id)
+    _fill(db, books_id, donor, values, user)
     db.flush()
     return donor
 
 
 def delete_donor(
-    db: Session, account_id: uuid.UUID, donor_id: uuid.UUID, version: int | None = None
+    db: Session, books_id: uuid.UUID, donor_id: uuid.UUID, version: int | None = None
 ) -> None:
     """Deletes a donor entered by mistake.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param donor_id: Its id.
     :param version: Change number the page showed.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When there are donations or receipts of them.
     """
-    donor = lock_donor(db, account_id, donor_id, version)
+    donor = lock_donor(db, books_id, donor_id, version)
     used = or_(
         exists().where(AccountingDonation.donor_id == donor.id),
         exists().where(AccountingDonationReceipt.donor_id == donor.id),

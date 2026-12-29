@@ -45,11 +45,11 @@ class Retention:
 class RetentionSource:
     """How a module takes part, see ``ModuleSpec.retention``.
 
-    :param find: Finds what an account has to keep, ``None`` for nothing.
+    :param find: Finds what an account has to keep.
     :param note: Writes down that the app admin lifted (``True``) or restored the retention.
     """
 
-    find: Callable[[Session, uuid.UUID], Retention | None]
+    find: Callable[[Session, uuid.UUID], list[Retention]]
     note: Callable[[Session, uuid.UUID, bool], None]
 
 
@@ -71,8 +71,7 @@ def retentions(db: Session, account: Account) -> list[Retention]:
     :param account: The account.
     :return: The reasons, empty when it may be deleted.
     """
-    found = (source.find(db, account.id) for source in _sources())
-    return [retention for retention in found if retention is not None]
+    return [retention for source in _sources() for retention in source.find(db, account.id)]
 
 
 def refusal(db: Session, account: Account) -> str | None:

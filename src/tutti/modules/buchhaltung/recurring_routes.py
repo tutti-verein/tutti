@@ -22,7 +22,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, ngettext
 from tutti.models import AccountingRecurringEntry
 from tutti.modules.buchhaltung import entry_form, recurring
-from tutti.modules.buchhaltung.access import AccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.entries import TEXT_LIMITS
 from tutti.modules.buchhaltung.entry_routes import books_path, load_entry, render
@@ -54,7 +54,7 @@ def load_recurring(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return recurring.find_recurring(db, account_scope(ctx), recurring_entry_id)
+        return recurring.find_recurring(db, books_scope(ctx), recurring_entry_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -89,9 +89,9 @@ def recurring_page(
     :param blocked: Not empty to list only those that could not get their draft.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    rows = recurring.list_recurring(db, account_id)
-    reasons = recurring.obstacles(db, account_id, rows)
+    books_id = books_scope(ctx)
+    rows = recurring.list_recurring(db, books_id)
+    reasons = recurring.obstacles(db, books_id, rows)
     return render(
         request,
         ctx,
@@ -133,7 +133,7 @@ def _form_page(
         form=form.entry,
         row=row,
         errors=entry_form.errors_of(form.entry, error),
-        choices=entry_form.choices(db, account_scope(ctx), form.entry, with_documents=False),
+        choices=entry_form.choices(db, books_scope(ctx), form.entry, with_documents=False),
         limits={**TEXT_LIMITS, "name": recurring.NAME_LENGTH},
         path=books_path(ctx, PAGE),
     )
@@ -203,7 +203,7 @@ def new_recurring(
     if entry:
         form = form_from(db, load_entry(db, ctx, entry))
     else:
-        form = RecurringForm(entry=entry_form.new_form(db, account_scope(ctx)))
+        form = RecurringForm(entry=entry_form.new_form(db, books_scope(ctx)))
     return _form_page(request, ctx, db, form)
 
 

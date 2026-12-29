@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The history of the books while the leading group moves to another account (#1204).
+"""The history of the books while the leading group leaves them (#1204, #1389).
 
-The books belong to the account, their events hang on the leading group. A move locks the books of
-the old account before the group leaves (``move_group``), so with the books locked nobody moves it:
+The books belong to the account, their events hang on the leading group. It leaves them for another
+account (``move_group``) or for other books of the same one (``assign_group``). Both lock the
+former books before the group leaves, so with the books locked nobody moves it:
 whoever changes them is through before the move, which then hands the event over with the older
 ones, or finds out here that the group is gone. A ``before_flush`` listener does that, as events
 come from many places. It needs no lock of its own; only a correction, which changes nothing in
 the books, has not locked them before. Importing this module registers the listener.
 """
 
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from tutti.groups.event_handover import accounts_of, hand_over
+from tutti.groups.event_handover import hand_over, owners_of
 from tutti.models import (
+    AccountingBooks,
     AccountingDocument,
     AccountingDonation,
     AccountingEntry,
@@ -51,10 +53,13 @@ def keep_history(session: Session, flush_context: object, instances: object) -> 
     with session.no_autoflush:
         entries = []
         for kind, rows in by_kind.items():
-            account_of = accounts_of(session, BOOKS_KINDS[kind], {row.object_id for row in rows})
-            entries += [
-                (row, account_of[row.object_id]) for row in rows if row.object_id in account_of
-            ]
-        for account_id in sorted({account_id for _row, account_id in entries}):
-            lock_books(session, account_id)
-        hand_over(session, entries, MODULE_KEY)
+            ids = {row.object_id for row in rows}
+            books_of = owners_of(session, BOOKS_KINDS[kind], ids, "books_id")
+            entries += [(row, books_of[row.object_id]) for row in rows if row.object_id in books_of]
+        found = {books_id for _row, books_id in entries}
+        books = select(AccountingBooks.id, AccountingBooks.account_id)
+        clubs = dict(session.execute(books.where(AccountingBooks.id.in_(found))).tuples().all())
+        # The lock is on the account, so its id gives the order
+        for books_id in sorted(clubs, key=clubs.__getitem__):
+            lock_books(session, books_id)
+        hand_over(session, entries, MODULE_KEY, of_books=True)

@@ -31,6 +31,7 @@ from tutti.models import DebitSequence, FeeRunStatus, RegisterFeeRun
 from tutti.modules.mitglieder import fee_charges, fee_runs, fees
 from tutti.modules.mitglieder.access import SETUP, RegisterFeesAccess, account_scope
 from tutti.modules.mitglieder.fee_accounting import FEE_RUN_KIND
+from tutti.modules.mitglieder.fee_entities import shown_names
 from tutti.modules.mitglieder.fee_periods import period_label
 from tutti.modules.mitglieder.fee_preview import (
     MAX_DAYS_AHEAD,
@@ -122,14 +123,23 @@ def _form_context(ctx: GroupAccess, db: DbSession, run: RegisterFeeRun | None) -
     """
     collect_on = next_bank_day(today() + timedelta(days=NOTICE_DAYS))
     chosen = {kind.id for kind in fee_runs.run_kinds(db, [run.id])[run.id]} if run else None
-    kinds = [
-        kind
-        for kind in fees.list_kinds(db, account_scope(ctx))
-        if not kind.archived or (chosen and kind.id in chosen)
-    ]
+    names = shown_names(db, account_scope(ctx))
+    order = list(names)
+    # A run collects for one legal entity, so their kinds stand together, those of the club first
+    kinds = sorted(
+        (
+            kind
+            for kind in fees.list_kinds(db, account_scope(ctx))
+            if not kind.archived or (chosen and kind.id in chosen)
+        ),
+        key=lambda kind: order.index(kind.books_id) if order else 0,
+    )
     return {
         "kinds": kinds,
-        "chosen": {kind.id for kind in kinds} if chosen is None else chosen,
+        "chosen": {kind.id for kind in kinds if kind.books_id == kinds[0].books_id}
+        if chosen is None
+        else chosen,
+        "entity_names": names,
         "values": {
             "title": run.title if run else _("Beiträge {year}").format(year=collect_on.year),
             "due_from": run.due_from if run else date(collect_on.year, 1, 1),
@@ -276,6 +286,7 @@ def run_page(
         "status_badges": STATUS_BADGES,
         "period_label": period_label,
         "can_setup": ctx.can(SETUP),
+        "entity_names": shown_names(db, run.account_id),
     }
     if run.status == FeeRunStatus.DRAFT:
         preview = build(db, request.app.state.settings, run)

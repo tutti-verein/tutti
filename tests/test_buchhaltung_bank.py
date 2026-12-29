@@ -84,7 +84,7 @@ def books(db_session: Session, settings: Settings) -> Books:
     settings.data_encryption_key = SecretStr(data_crypto.new_key())
     books = make_books(db_session, settings)
     changes = {"iban": OWN_IBAN}
-    update_money_account(db_session, settings, books.group.account_id, books.bank.id, changes)
+    update_money_account(db_session, settings, books.group.books_id, books.bank.id, changes)
     set_opening_balance(db_session, books.year, books.bank, Decimal("100.00"))
     db_session.commit()
     return books
@@ -113,7 +113,7 @@ def rows(books: Books, **wanted: object) -> list[AccountingBankTransaction]:
     :return: The transactions.
     """
     found = bank_matching.list_transactions(
-        books.db, books.group.account_id, bank_matching.TransactionFilter(**wanted)
+        books.db, books.group.books_id, bank_matching.TransactionFilter(**wanted)
     )
     return list(reversed(found.rows))
 
@@ -166,10 +166,10 @@ def test_an_import_keeps_file_transactions_and_balances(books: Books) -> None:
     document = books.db.get(AccountingDocument, row.document_id)
     assert (document.content_type, document.document_date) == ("application/xml", NEXT)
     assert file_store(books.settings).size(document.storage_key) == document.size
-    assert count_unlinked(books.db, books.group.account_id) == 0
+    assert count_unlinked(books.db, books.group.books_id) == 0
     with pytest.raises(AccountingError, match="eingelesener Kontoauszug"):
         delete_document(books.db, books.settings, books.group, document)
-    assert bank_imports.find_import(books.db, books.group.account_id, row.id).gap == 0
+    assert bank_imports.find_import(books.db, books.group.books_id, row.id).gap == 0
 
 
 def test_the_same_file_is_refused_an_overlapping_one_is_not(books: Books) -> None:
@@ -263,14 +263,14 @@ def test_unknown_columns_are_explained_once(books: Books) -> None:
         load(books, content, "bank.csv")
     books.db.rollback()
     kept = bank_imports.store_file(books.db, books.settings, books.group, content, "bank.csv")
-    assert count_unlinked(books.db, books.group.account_id) == 1
+    assert count_unlinked(books.db, books.group.books_id) == 1
     mapping = CsvMapping(booked_on="Tag", amount="Wert", counterparty="Wer", purpose=("Notiz",))
     row = bank_imports.import_stored(
         books.db, books.settings, books.group, books.bank.id, kept.id, mapping
     )
     assert row.document_id == kept.id
     assert kept.document_date == DAY
-    assert count_unlinked(books.db, books.group.account_id) == 0
+    assert count_unlinked(books.db, books.group.books_id) == 0
     books.db.commit()
     load(books, content.replace(b"04.05", b"06.05"), "bank2.csv")
     assert [each.counterparty for each in rows(books)] == ["Eva", "Eva"]
@@ -320,7 +320,7 @@ def test_a_kept_file_is_explained_once(books: Books) -> None:
     paypal = create_money_account(
         db,
         settings,
-        group.account_id,
+        group.books_id,
         name="PayPal",
         kind=MoneyAccountKind.PAYPAL,
         ledger_account_id=books.ledger("18100").id,
@@ -354,7 +354,7 @@ def test_a_locked_receipt_is_read_without_a_change(
 def test_an_archived_account_takes_no_statement(books: Books) -> None:
     """Checked with the value of the database, not the one read before the lock."""
     changes = {"archived": True}
-    update_money_account(books.db, books.settings, books.group.account_id, books.bank.id, changes)
+    update_money_account(books.db, books.settings, books.group.books_id, books.bank.id, changes)
     books.db.commit()
     with pytest.raises(AccountingError, match="archiviert"):
         load(books, camt([FEE]))
@@ -427,7 +427,7 @@ def test_a_transfer_takes_a_transaction_on_each_side(books: Books) -> None:
         lines=(),
     )
     row = only(books, Move(DAY, "80.00", "", "", "Bareinzahlung"))
-    assert bank_matching.suggest(books.db, books.group.account_id, [row])[row.id][0].entry is entry
+    assert bank_matching.suggest(books.db, books.group.books_id, [row])[row.id][0].entry is entry
     match(books, [row], [entry])
     assert row.status == MATCHED
 
@@ -489,7 +489,7 @@ def test_an_entry_is_made_from_a_transaction_and_a_proposal(books: Books) -> Non
         ProposalValues(EntryDirection.OUT, Decimal("19.90"), DAY, "Noten", "Musikhaus Muster"),
     )
     books.db.commit()
-    best = bank_matching.suggest(books.db, books.group.account_id, [row])[row.id][0]
+    best = bank_matching.suggest(books.db, books.group.books_id, [row])[row.id][0]
     assert best.proposal is proposal
     with pytest.raises(AccountingError, match="muss gleich sein"):
         bank_matching.create_entry(
@@ -528,11 +528,11 @@ def test_the_better_suggestion_comes_first(books: Books) -> None:
     )
     books.booked("19.90", booked_on=date(YEAR, 1, 5))
     books.booked("19.80")
-    found = bank_matching.suggest(books.db, books.group.account_id, [row])[row.id]
+    found = bank_matching.suggest(books.db, books.group.books_id, [row])[row.id]
     assert [each.entry.id for each in found] == [right.id, plain.id]
     assert [each.level for each in found] == ["sure", "possible"]
     match(books, [row], [right])
-    assert bank_matching.suggest(books.db, books.group.account_id, [row]) == {}
+    assert bank_matching.suggest(books.db, books.group.books_id, [row]) == {}
 
 
 def test_the_page_of_a_transaction_offers_everything_near(books: Books) -> None:
@@ -550,20 +550,20 @@ def test_the_page_of_a_transaction_offers_everything_near(books: Books) -> None:
 
 def test_the_check_explains_the_difference(books: Books) -> None:
     """Open transactions and entries without one make up the difference to the bank."""
-    account_id = books.group.account_id
-    before = bank_matching.money_checks(books.db, account_id)
+    books_id = books.group.books_id
+    before = bank_matching.money_checks(books.db, books_id)
     assert [(each.money.name, each.last_import) for each in before] == [("Vereinskonto", None)]
     load(books, camt([FEE, STRINGS]))
     books.booked("7.00")
     books.booked("9.00", booked_on=date(YEAR, 5, 20))
-    check = bank_matching.money_checks(books.db, account_id)[0]
+    check = bank_matching.money_checks(books.db, books_id)[0]
     assert (check.balance, check.balance_on) == (Decimal("130.10"), NEXT)
     assert check.booked == Decimal("93.00")
     assert (check.open_count, check.open_sum) == (2, Decimal("30.10"))
     assert (check.unmatched_count, check.unmatched_sum) == (1, Decimal("-7.00"))
     assert (check.difference, check.unexplained) == (Decimal("37.10"), Decimal(0))
     match(books, [rows(books)[1]], [books.booked("19.90")])
-    check = bank_matching.money_checks(books.db, account_id)[0]
+    check = bank_matching.money_checks(books.db, books_id)[0]
     assert (check.difference, check.unexplained) == (Decimal("57.00"), Decimal(0))
 
 
@@ -575,11 +575,11 @@ def test_the_check_knows_what_is_assigned_but_not_booked(books: Books) -> None:
     draft = bank_matching.create_entry(books.db, books.group, values, transaction_ids=[spent.id])
     later = books.booked("50.00", direction=EntryDirection.IN, booked_on=NEXT + timedelta(days=2))
     match(books, [paid], [later])
-    check = bank_matching.money_checks(books.db, books.group.account_id)[0]
+    check = bank_matching.money_checks(books.db, books.group.books_id)[0]
     assert (check.difference, check.assigned_rest) == (Decimal("30.10"), Decimal("30.10"))
     assert (check.unmatched_count, check.unexplained) == (0, Decimal(0))
     book_entry(books.db, books.group, draft)
-    check = bank_matching.money_checks(books.db, books.group.account_id)[0]
+    check = bank_matching.money_checks(books.db, books.group.books_id)[0]
     assert (check.assigned_rest, check.unexplained) == (Decimal("50.00"), Decimal(0))
 
 
@@ -590,7 +590,7 @@ def test_a_rule_is_remembered_and_found_again(books: Books) -> None:
     """The IBAN goes before the text, the same condition again changes the rule."""
     row = only(books, STRINGS)
     notes, other = books.ledger("68200"), books.ledger("64200")
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     by_text = bank_rules.remember(db, settings, row, other.id, None, "musikhaus")
     assert bank_rules.rule_for(db, settings, row) is by_text
     by_iban = bank_rules.remember(db, settings, row, other.id, None)
@@ -598,34 +598,34 @@ def test_a_rule_is_remembered_and_found_again(books: Books) -> None:
     again = bank_rules.remember(db, settings, row, notes.id, books.festival.id)
     assert again.id == by_iban.id
     assert again.ledger_account_id == notes.id
-    assert len(bank_rules.list_rules(db, account_id)) == 2
+    assert len(bank_rules.list_rules(db, books_id)) == 2
     assert SHOP_IBAN not in again.iban_token
     # Money back from the same shop is no expense
     back = only(books, replace(STRINGS, amount="19.90"))
     assert bank_rules.rule_for(db, settings, back) is None
     with pytest.raises(AccountingError):
-        delete_cost_center(db, account_id, books.festival.id)
+        delete_cost_center(db, books_id, books.festival.id)
     with pytest.raises(AccountingError):
-        delete_ledger(db, account_id, notes.id)
+        delete_ledger(db, books_id, notes.id)
 
 
 def test_a_rule_with_an_archived_cost_center_rests(books: Books) -> None:
     """The entry it fills in would be refused."""
     row = only(books, STRINGS)
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     ledger = books.ledger("68200").id
     rule = bank_rules.remember(db, settings, row, ledger, books.festival.id)
     assert bank_rules.rule_for(db, settings, row) is rule
-    update_cost_center(db, account_id, books.festival.id, {"archived": True})
+    update_cost_center(db, books_id, books.festival.id, {"archived": True})
     assert bank_rules.rule_for(db, settings, row) is None
 
 
 def test_a_rule_needs_a_condition(books: Books) -> None:
     """Without IBAN and text it would fit everything."""
-    db, settings, account_id = books.db, books.settings, books.group.account_id
+    db, settings, books_id = books.db, books.settings, books.group.books_id
     ledger = books.ledger("68200").id
     values = bank_rules.RuleValues(EntryDirection.OUT, ledger, search_text="Strom")
-    rule = bank_rules.save_rule(db, settings, account_id, values)
+    rule = bank_rules.save_rule(db, settings, books_id, values)
     for changes in (
         {"search_text": ""},
         {"search_text": "a!"},
@@ -636,17 +636,17 @@ def test_a_rule_needs_a_condition(books: Books) -> None:
         {"cost_center_id": uuid.uuid4()},
     ):
         with pytest.raises(AccountingError):
-            bank_rules.change_rule(db, settings, account_id, rule.id, changes)
+            bank_rules.change_rule(db, settings, books_id, rule.id, changes)
         db.refresh(rule)
-    bank_rules.change_rule(db, settings, account_id, rule.id, {"iban": SHOP_IBAN})
-    bank_rules.change_rule(db, settings, account_id, rule.id, {"search_text": ""})
+    bank_rules.change_rule(db, settings, books_id, rule.id, {"iban": SHOP_IBAN})
+    bank_rules.change_rule(db, settings, books_id, rule.id, {"search_text": ""})
     assert rule.iban_hint
     with pytest.raises(AccountingError):
         changes = {"clear_iban": True}
-        bank_rules.change_rule(db, settings, account_id, rule.id, changes)
-    bank_rules.delete_rule(db, account_id, rule.id)
+        bank_rules.change_rule(db, settings, books_id, rule.id, changes)
+    bank_rules.delete_rule(db, books_id, rule.id)
     with pytest.raises(UnknownObjectError):
-        bank_rules.delete_rule(db, account_id, rule.id)
+        bank_rules.delete_rule(db, books_id, rule.id)
 
 
 # ---- the rest of the books -----------------------------------------------------------------
@@ -656,7 +656,7 @@ def test_a_money_account_with_statements_stays(books: Books) -> None:
     """It can only be archived."""
     only(books, FEE)
     with pytest.raises(AccountingError, match="Kontoauszüge"):
-        delete_money_account(books.db, books.group.account_id, books.bank.id)
+        delete_money_account(books.db, books.group.books_id, books.bank.id)
 
 
 def test_a_new_key_covers_transactions_and_rules(books: Books) -> None:
@@ -746,8 +746,8 @@ def test_a_change_of_the_key_goes_on_after_it_was_cut_off(
 
 def test_statements_go_with_the_fiscal_year(books: Books, monkeypatch: pytest.MonkeyPatch) -> None:
     """After the retention the statements of the year go; one that goes on keeps its later part."""
-    db, account_id = books.db, books.group.account_id
-    create_fiscal_year(db, account_id, YEAR + 1)
+    db, books_id = books.db, books.group.books_id
+    create_fiscal_year(db, books_id, YEAR + 1)
     later = Move(date(YEAR + 1, 1, 4), "5.00")
     load(books, camt([FEE, STRINGS]))
     across = load(books, camt([Move(date(YEAR, 12, 30), "4.00"), later], number="2"))
@@ -757,7 +757,7 @@ def test_statements_go_with_the_fiscal_year(books: Books, monkeypatch: pytest.Mo
     move_clock(monkeypatch, date(YEAR + 11, 2, 1))
     lock_until(db, books.settings, books.group, date(YEAR, 12, 31))
     close_year(db, books.group, books.year.id)
-    expiry.delete_expired_year(db, books.settings, account_id, books.year.id, str(YEAR))
+    expiry.delete_expired_year(db, books.settings, books_id, books.year.id, str(YEAR))
     db.commit()
     assert [each.booked_on for each in rows(books)] == [later.day]
     assert [each.id for each in db.scalars(select(AccountingBankImport))] == [across.id]

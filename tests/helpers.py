@@ -5,7 +5,7 @@ import base64
 import json
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 import httpx2
@@ -147,3 +147,21 @@ def count_queries(bind: Connection | Engine) -> Iterator[list[str]]:
         yield statements
     finally:
         event.remove(bind, "before_cursor_execute", record)
+
+
+def large_csv(headers: Sequence[str], row: Sequence[str]) -> str:
+    """Builds a table whose text is longer than a form field may be (1 MiB, #1384).
+
+    :param headers: Headers of the columns the import knows.
+    :param row: Their values in every row, ``{n}`` stands for the number of the row.
+    :return: Text of a CSV file, its other columns mean nothing. As cp1252, the encoding of Excel,
+        it is below the upload limit of the tests, as UTF-8 in a form it is twice as long.
+    """
+    fill = [f"Spalte {column}" for column in range(12)]
+    lines = [";".join([*headers, *fill])]
+    for number in range(1, 251):
+        cells = [cell.format(n=number) for cell in row]
+        lines.append(";".join([*cells, *(f"äöüß{number}ÄÖÜ" * 28 for _column in range(12))]))
+    content = "\n".join(lines)
+    assert len(content.encode("cp1252")) < 1024 * 1024 < len(content.encode())
+    return content

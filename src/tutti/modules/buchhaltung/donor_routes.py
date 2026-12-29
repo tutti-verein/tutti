@@ -29,7 +29,7 @@ from tutti.modules.buchhaltung import (
     donations,
     donors,
 )
-from tutti.modules.buchhaltung.access import AccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.donation_form import DonorForm
 from tutti.modules.buchhaltung.donors import DonorRow
 from tutti.modules.buchhaltung.entry_routes import books_path, render
@@ -62,7 +62,7 @@ def load_donor(db: Session, ctx: GroupContext, donor_id: uuid.UUID) -> DonorRow:
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donors.find_donor(db, account_scope(ctx), donor_id)
+        return donors.find_donor(db, books_scope(ctx), donor_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -90,7 +90,7 @@ def donors_page(
         ctx,
         "donors.html",
         path=donors_path(ctx),
-        result=donors.list_donors(db, account_scope(ctx), text=q, page=page),
+        result=donors.list_donors(db, books_scope(ctx), text=q, page=page),
         q=q,
         query=urlencode({"q": q}) if q else "",
         missing_address=donors.missing_address,
@@ -123,7 +123,7 @@ def _form_page(
         form=form,
         donor=row.donor if row else None,
         path=donors_path(ctx),
-        people=donors.register_people(db, account_scope(ctx), ctx.user),
+        people=donors.register_people(db, books_scope(ctx), ctx.user),
         donor_limits=donors.TEXT_LIMITS,
         errors=errors_at(error),
         outdated=bool(error and is_outdated(error)),
@@ -155,9 +155,7 @@ def add_donor(
     :return: Redirect to the donor, or the form again with what is wrong.
     """
     with refusal_of(db) as refused:
-        donor = donors.create_donor(
-            db, account_scope(ctx), donation_form.read_donor(form), ctx.user
-        )
+        donor = donors.create_donor(db, books_scope(ctx), donation_form.read_donor(form), ctx.user)
     if refused:
         return _form_page(request, ctx, db, form, error=refused[0])
     flash(request, _("%(name)s eingetragen.") % {"name": donor.name})
@@ -176,8 +174,8 @@ def donor_page(
     :param accounting_donor_id: The donor.
     :return: The page.
     """
-    row, account_id = load_donor(db, ctx, accounting_donor_id), account_scope(ctx)
-    gifts = donations.list_donations(db, account_id, donor_id=row.donor.id, page_size=200)
+    row, books_id = load_donor(db, ctx, accounting_donor_id), books_scope(ctx)
+    gifts = donations.list_donations(db, books_id, donor_id=row.donor.id, page_size=200)
     ready = [each for each in gifts.rows if not donation_receipts.blocked(each)]
     return render(
         request,
@@ -188,11 +186,11 @@ def donor_page(
         path=donors_path(ctx),
         gifts=gifts,
         receipts=donation_receipts.list_receipts(
-            db, account_id, donor_id=row.donor.id, page_size=200
+            db, books_id, donor_id=row.donor.id, page_size=200
         ).rows,
         # Years with something to confirm, the newest first
         open_years=sorted({each.donation.donated_on.year for each in ready}, reverse=True),
-        problems=donation_setup.problems(donation_setup.read_setup(db, account_id)),
+        problems=donation_setup.problems(donation_setup.read_setup(db, books_id)),
         address_missing=donors.missing_address(row.donor),
         this_year=today().year,
     )
@@ -235,7 +233,7 @@ def change_donor(
     with refusal_of(db) as refused:
         donors.update_donor(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             donor_id,
             donation_form.read_donor(form),
             ctx.user,
@@ -266,7 +264,7 @@ def delete_donor(
     """
     donor_id = load_donor(db, ctx, accounting_donor_id).donor.id
     with refusal_of(db) as refused:
-        donors.delete_donor(db, account_scope(ctx), donor_id, read_version(version))
+        donors.delete_donor(db, books_scope(ctx), donor_id, read_version(version))
     if refused:
         flash(request, str(refused[0]), "danger", refused=False)
         return redirect_to(donors_path(ctx, f"/{donor_id}"))

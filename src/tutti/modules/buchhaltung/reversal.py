@@ -47,7 +47,7 @@ COPIED = (
     "transfer_money_account_id",
 )
 COPIED_LINE = (
-    "account_id",
+    "books_id",
     "position",
     "ledger_account_id",
     "cost_center_id",
@@ -71,7 +71,7 @@ def reverse_entry(
 
     :param db: Database session.
     :param group: Leading group.
-    :param entry: Booked entry of the account.
+    :param entry: Booked entry of the books.
     :param day: Day of the reversal, not before the entry.
     :param reason: Why, becomes part of the text.
     :param user: Who reverses it.
@@ -105,7 +105,7 @@ def reverse_entry(
     }
     reversal = AccountingEntry(
         id=uuid.uuid4(),
-        account_id=original.account_id,
+        books_id=original.books_id,
         booked_on=day,
         # Without it the day of the reversal would decide about VAT status and rate
         service_date=original.service_date
@@ -133,7 +133,7 @@ def reverse_entry(
     for document in documents:
         db.add(
             AccountingEntryDocument(
-                entry_id=reversal.id, document_id=document.id, account_id=original.account_id
+                entry_id=reversal.id, document_id=document.id, books_id=original.books_id
             )
         )
     db.flush()

@@ -1,0 +1,17 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Links to the pages modules have about the whole account (``ModuleSpec.account_pages``, #1390).
+   Used by the page of the account and by the app administration.
+   Receives ``account`` and ``account_pages``. #}
+{% if account_pages %}
+<ul class="nw-list mt-3">
+  {% for page in account_pages %}
+  <li>
+    <a href="/accounts/{{ account.id }}{{ page.path }}">
+      <i class="bi bi-{{ page.icon }}" aria-hidden="true"></i>
+      <span class="nw-grow"><strong>{{ page.label }}</strong><small>{{ page.description }}</small></span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

@@ -28,6 +28,7 @@ from tutti.models import (
     AccountingBankImport,
     AccountingBankRule,
     AccountingBankTransaction,
+    AccountingBooks,
     AccountingBudgetLine,
     AccountingCostCenter,
     AccountingDocument,
@@ -236,7 +237,8 @@ from tutti.modules.organisation.shifts import (
 # "accounting_donor_id", "accounting_donation_id" and "accounting_donation_receipt_id" (#700,
 # covered in test_buchhaltung_donations_api.py), "ledger_group_id" and "budget_line_id" (#701,
 # covered in test_buchhaltung_budget_api.py), "accounting_audit_id" (#704, covered in
-# test_buchhaltung_audit_pages.py)
+# test_buchhaltung_audit_pages.py); "books_id" a further legal entity of the account a mandate is
+# for (#1391, covered in test_register_fee_entities.py)
 GLOBAL_PARAMETERS = {
     "module",
     "instrument_id",
@@ -286,6 +288,7 @@ GLOBAL_PARAMETERS = {
     "ledger_group_id",
     "budget_line_id",
     "accounting_audit_id",
+    "books_id",
 }
 
 # Bytes of the stored files of the sample photo; the routes send them as they are
@@ -852,26 +855,29 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     committee_bylaw_draft = committee_bylaws.create_version(db, committee_bylaw, None)
     db.commit()
 
+    # A friends' association next to the club, a mandate may be for it (#1391)
+    association = AccountingBooks(account_id=foreign.account_id, name="Förderverein Fremd")
+    db.add(association)
     # The books of the club (#693): one row per kind the setup names in a path
     chart_account = AccountingLedgerAccount(
-        account_id=foreign.account_id, number="18000", name="Fremde Bank", kind=LedgerKind.MONEY
+        books_id=foreign.books_id, number="18000", name="Fremde Bank", kind=LedgerKind.MONEY
     )
     fiscal_year = AccountingFiscalYear(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         name="2026",
         starts_on=date(2026, 1, 1),
         ends_on=date(2026, 12, 31),
     )
     vat_period = AccountingVatPeriod(
-        account_id=foreign.account_id, valid_from=date(2026, 1, 1), status=VatStatus.SMALL_BUSINESS
+        books_id=foreign.books_id, valid_from=date(2026, 1, 1), status=VatStatus.SMALL_BUSINESS
     )
     cost_center = AccountingCostCenter(
-        account_id=foreign.account_id, name="Fremd", code="FREMD", kind=CostCenterKind.CUSTOM
+        books_id=foreign.books_id, name="Fremd", code="FREMD", kind=CostCenterKind.CUSTOM
     )
     db.add_all([chart_account, fiscal_year, vat_period, cost_center])
     db.flush()
     money_account = AccountingMoneyAccount(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         name="Fremdes Konto",
         kind=MoneyAccountKind.BANK,
         ledger_account_id=chart_account.id,
@@ -880,7 +886,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.flush()
     # What they plan to spend, for a group of accounts (#701)
     ledger_group = AccountingLedgerGroup(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         name="Fremde Ausgaben",
         direction=EntryDirection.OUT,
         position=1,
@@ -888,7 +894,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(ledger_group)
     db.flush()
     budget_line = AccountingBudgetLine(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         fiscal_year_id=fiscal_year.id,
         ledger_group_id=ledger_group.id,
         amount=Decimal("25.00"),
@@ -896,14 +902,14 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(budget_line)
     # An entry and a receipt of these books (#694)
     accounting_entry = AccountingEntry(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         booked_on=date(2026, 5, 4),
         direction=EntryDirection.OUT,
         amount=Decimal("25.00"),
         money_account_id=money_account.id,
     )
     accounting_document = AccountingDocument(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         storage_key="fremd/beleg.pdf",
         filename="fremd.pdf",
         content_type="application/pdf",
@@ -913,7 +919,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     # A payment that comes again (#1004)
     recurring_entry = AccountingRecurringEntry(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         name="Fremde Miete",
         rhythm=RecurringRhythm.MONTHLY,
         next_on=date(2030, 1, 1),
@@ -924,7 +930,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     # How its bank transactions are booked (#696)
     bank_rule = AccountingBankRule(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         direction=EntryDirection.OUT,
         search_text="Fremd",
         ledger_account_id=chart_account.id,
@@ -933,7 +939,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.flush()
     # A statement of the bank with one transaction (#696)
     bank_import = AccountingBankImport(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         money_account_id=money_account.id,
         document_id=accounting_document.id,
         file_format=BankFileFormat.CAMT,
@@ -947,7 +953,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(bank_import)
     db.flush()
     bank_transaction = AccountingBankTransaction(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         money_account_id=money_account.id,
         import_id=bank_import.id,
         position=1,
@@ -959,7 +965,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(bank_transaction)
     # A purchase that waits to be booked (#697)
     accounting_proposal = AccountingProposal(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         group_id=foreign.id,
         source_kind="noten.score_set",
         source_id=score_set.id,
@@ -972,7 +978,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(accounting_proposal)
     # What a member paid for the club, on its way to them (#699)
     expense_payment = AccountingExpensePayment(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         money_account_id=money_account.id,
         reference="TUTTI-FREMD",
         execute_on=date(2026, 5, 4),
@@ -980,7 +986,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(expense_payment)
     db.flush()
     expense_claim = AccountingExpenseClaim(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         number=1,
         user_id=foreign_user.id,
         member_name="Fremder",
@@ -997,7 +1003,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(expense_claim)
     # One they have only begun (#707)
     expense_draft = AccountingExpenseDraft(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         user_id=foreign_user.id,
         purpose="Fremder Entwurf",
         storage_key="fremd/entwurf.pdf",
@@ -1007,18 +1013,18 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     db.add(expense_draft)
     # A donation with its receipt (#700)
-    donor = AccountingDonor(account_id=foreign.account_id, name="Fremder Spender")
+    donor = AccountingDonor(books_id=foreign.books_id, name="Fremder Spender")
     db.add(donor)
     db.flush()
     donation = AccountingDonation(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         donor_id=donor.id,
         kind=DonationKind.MONEY,
         amount=Decimal("25.00"),
         donated_on=date(2026, 5, 4),
     )
     donation_receipt = AccountingDonationReceipt(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         year=2026,
         number=1,
         kind=DonationReceiptKind.MONEY,
@@ -1039,7 +1045,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.flush()
     db.add(
         AccountingDonationReceiptItem(
-            account_id=foreign.account_id,
+            books_id=foreign.books_id,
             receipt_id=donation_receipt.id,
             donation_id=donation.id,
         )
@@ -1048,7 +1054,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     # so numbers have been given out; the draft above is no part of it
     fiscal_year.last_number = 1
     audit = AccountingAudit(
-        account_id=foreign.account_id,
+        books_id=foreign.books_id,
         fiscal_year_id=fiscal_year.id,
         starts_on=fiscal_year.starts_on,
         ends_on=fiscal_year.ends_on,
@@ -1073,6 +1079,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "accounting_entry_id": str(accounting_entry.id),
         "accounting_document_id": str(accounting_document.id),
         "recurring_entry_id": str(recurring_entry.id),
+        "books_id": str(association.id),
         "bank_import_id": str(bank_import.id),
         "bank_transaction_id": str(bank_transaction.id),
         "bank_rule_id": str(bank_rule.id),

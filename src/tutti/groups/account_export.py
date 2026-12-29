@@ -63,6 +63,7 @@ from tutti.loans.slip_settings import slip_settings
 from tutti.models import (
     Account,
     AccountExport,
+    AccountingBooks,
     ExportState,
     Group,
     Loan,
@@ -92,9 +93,10 @@ LEGACY_EXPORT_FORMATS = ("notenwart-account-export",)
 # "tuning" and "parts" instead of "part_count". Version 3 (#293): every group has "modules"
 # with the part of each module (today the inventory). The import still reads the older versions,
 # they bring no module data. Version 4 (#728) adds the readable tables below ``tables/``; the
-# import reads ``export.json`` as before
-EXPORT_VERSION = 4
-READABLE_VERSIONS = (1, 2, 3, 4)
+# import reads ``export.json`` as before. Version 5 (#1389): an account may have several books, an
+# older Tutti would take those of the first group for the only ones
+EXPORT_VERSION = 5
+READABLE_VERSIONS = (1, 2, 3, 4, 5)
 EXPORT_RETENTION_DAYS = 7
 
 
@@ -545,6 +547,8 @@ def _group_data(
     return {
         "slug": group.slug,
         "name": group.name,
+        # Which of the ``books`` of the account, empty for the main ones (#1389)
+        "books": str(group.accounting_books_id) if group.accounting_books_id else None,
         "enabled_modules": list(group.enabled_modules),
         "module_order": list(group.module_order) if group.module_order else None,
         "design": {
@@ -972,6 +976,17 @@ def build_archive(
             "version": EXPORT_VERSION,
             "exported_at": utc_now().isoformat(),
             "account": {"name": account.name},
+            # Books of further legal entities; what is in them comes with their leading group
+            "books": [
+                {"id": str(books.id), "name": books.name}
+                for books in db.scalars(
+                    select(AccountingBooks)
+                    .where(
+                        AccountingBooks.account_id == account.id, AccountingBooks.id != account.id
+                    )
+                    .order_by(AccountingBooks.name, AccountingBooks.id)
+                )
+            ],
             "groups": [
                 _group_data(db, settings, group, archive, folders[group.id]) for group in groups
             ],

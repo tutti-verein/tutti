@@ -76,15 +76,19 @@ def _render(
     :param ctx: Group context of the request.
     :param report: The report of ``analyze``.
     :param error: Message about the last step.
-    :return: The page.
+    :return: The page, or the upload forms when the lists are too large for the next step.
     """
+    try:
+        sheets_json = sheets_to_field(report.sheets)
+    except ImportFileError as problem:
+        return _failed(request, ctx, problem)
     return templates.TemplateResponse(
         request,
         "mitglieder/import_history.html",
         {
             "ctx": ctx,
             "report": report,
-            "sheets_json": sheets_to_field(report.sheets),
+            "sheets_json": sheets_json,
             "kinds": KIND_LABELS,
             "labels": ENTRY_LABELS,
             "errors": errors_at(error),

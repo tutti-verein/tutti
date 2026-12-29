@@ -18,15 +18,16 @@ from tutti.groups.accounts import remaining_group
 from tutti.models import Group, ObjectEvent
 
 
-def accounts_of(
-    session: Session, model: type[Any], ids: Collection[uuid.UUID]
+def owners_of(
+    session: Session, model: type[Any], ids: Collection[uuid.UUID], owner: str = "account_id"
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """Finds the accounts of objects, in one query for all the session does not know.
+    """Finds the accounts or books of objects, in one query for all the session does not know.
 
     :param session: Session being flushed, without autoflush.
-    :param model: Class of the objects, with an ``account_id``.
+    :param model: Class of the objects.
     :param ids: Ids of the objects.
-    :return: Account id by object id; an object that is gone is missing.
+    :param owner: Column with what the objects belong to, ``books_id`` for those of the books.
+    :return: Id of the owner by object id; an object that is gone is missing.
     """
     if not ids:
         return {}
@@ -37,40 +38,46 @@ def accounts_of(
             known[object_id] = row
     # Past the attribute: that would read every expired object again, one by one
     found = {
-        object_id: account_id
+        object_id: owner_id
         for object_id, row in known.items()
-        if (account_id := row.__dict__.get("account_id")) is not None
+        if (owner_id := row.__dict__.get(owner)) is not None
     }
     if missing := wanted - found.keys():
-        rows = session.execute(select(model.id, model.account_id).where(model.id.in_(missing)))
+        rows = session.execute(select(model.id, getattr(model, owner)).where(model.id.in_(missing)))
         found.update(rows.tuples().all())
     return found
 
 
 def hand_over(
-    session: Session, entries: Collection[tuple[ObjectEvent, uuid.UUID]], module_key: str
+    session: Session,
+    entries: Collection[tuple[ObjectEvent, uuid.UUID]],
+    module_key: str,
+    *,
+    of_books: bool = False,
 ) -> None:
     """Gives events to a group of the club when theirs has just moved away.
 
     Call it once nobody can move the group any more.
 
     :param session: Session being flushed, without autoflush.
-    :param entries: The new events, each with the account of its object.
+    :param entries: The new events, each with the account of its object, or with its books.
     :param module_key: The module of the objects; a group that has it on comes first.
+    :param of_books: The objects belong to books, not to the whole account.
     """
     if not entries:
         return
     # The group in the session is as old as the request, the database knows better
-    groups = select(Group.id, Group.account_id).where(
-        Group.id.in_({entry.group_id for entry, _account in entries})
+    owner = Group.books_id if of_books else Group.account_id
+    groups = select(Group.id, owner).where(
+        Group.id.in_({entry.group_id for entry, _owner in entries})
     )
     now = dict(session.execute(groups).tuples().all())
     heirs: dict[uuid.UUID, uuid.UUID | None] = {}
-    for entry, account_id in entries:
+    for entry, owner_id in entries:
         left = entry.group_id
-        if now.get(left, account_id) == account_id:
+        if now.get(left, owner_id) == owner_id:
             continue
         if left not in heirs:
-            heirs[left] = remaining_group(session, account_id, left, module_key)
+            heirs[left] = remaining_group(session, owner_id, left, module_key, of_books=of_books)
         if (heir := heirs[left]) is not None:
             entry.group_id = heir

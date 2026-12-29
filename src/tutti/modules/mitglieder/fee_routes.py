@@ -3,10 +3,11 @@
 
 The page **Beitragsarten** in the administration (``/g/{slug}/register/fee-kinds``, setup right)
 lists the kinds the club charges with their use and holds the creditor identifier and the account
-of the club for direct debits; kinds are
+of each legal entity for direct debits; kinds are
 created, changed and deleted in dialogs. On the sheet of a person the section "Beiträge und
 Bankdaten" (fees right only) assigns fees (``…/people/{id}/fees``) and saves the bank data
-(``…/people/{id}/bank``). A refused entry goes back with a red toast and reopens its dialog
+(``…/people/{id}/bank``, a mandate for a further legal entity below ``…/mandates``). A refused
+entry goes back with a red toast and reopens its dialog
 (``modal-retry.js``); a person or object of another club is a 404. The IBAN is never rendered.
 """
 
@@ -27,9 +28,9 @@ from tutti.flash import flash
 from tutti.forms import read_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
-from tutti.models import FeeRhythm, PaymentMethod, RegisterPerson, RegisterSettings, ValueKind
+from tutti.models import FeeRhythm, PaymentMethod, RegisterPerson, ValueKind
+from tutti.modules.mitglieder import fee_entities, values
 from tutti.modules.mitglieder import fees as service
-from tutti.modules.mitglieder import values
 from tutti.modules.mitglieder.access import (
     RegisterFeesAccess,
     RegisterSetupAccess,
@@ -144,8 +145,12 @@ def kinds_page(request: Request, ctx: RegisterSetupAccess, db: DbSession) -> HTM
             "status_names": {value.id: value.name for value in statuses},
             "base": kinds_path(ctx),
             "rhythm_labels": RHYTHM_LABELS,
-            # Creditor identifier and account of the club, the IBAN only masked
-            "club": db.get(RegisterSettings, account_id),
+            # Creditor identifier and account of each legal entity, the IBAN only masked
+            "creditors": [
+                (entity, fee_entities.creditor_of(db, account_id, entity.id))
+                for entity in fee_entities.entities(db, account_id)
+            ],
+            "entity_names": fee_entities.shown_names(db, account_id),
             "bank_available": data_crypto.available(request.app.state.settings),
         },
     )
@@ -160,8 +165,9 @@ def save_settings_route(
     iban: Annotated[str, Form()] = "",
     clear_iban: Annotated[str, Form(max_length=4)] = "",
     account_holder: Annotated[str, Form(max_length=300)] = "",
+    books_id: Annotated[str, Form(max_length=40)] = "",
 ) -> RedirectResponse:
-    """Saves the creditor identifier and the account of the club; an empty IBAN keeps the stored.
+    """Saves creditor identifier and account of a legal entity; an empty IBAN keeps the stored.
 
     :param request: Current request.
     :param ctx: Group context with ``mitglieder.einrichten``.
@@ -169,17 +175,19 @@ def save_settings_route(
     :param creditor_id: As entered, empty removes it.
     :param iban: A new IBAN, empty for the stored one.
     :param clear_iban: Set to remove the stored IBAN.
-    :param account_holder: Holder of the account, empty for the name of the club.
+    :param account_holder: Holder of the account, empty for the name of the legal entity.
+    :param books_id: Books of the legal entity, empty for the club itself.
     :return: Redirect to the page with a toast.
     """
     target = kinds_path(ctx)
     try:
-        service.set_creditor_id(db, account_scope(ctx), creditor_id)
+        service.set_creditor_id(db, account_scope(ctx), creditor_id, books_id)
         service.set_club_account(
             db,
             request.app.state.settings,
             account_scope(ctx),
             {"iban": iban, "clear_iban": bool(clear_iban), "account_holder": account_holder},
+            books_id,
         )
     except service.RegisterFeeError as error:
         db.rollback()
@@ -187,6 +195,29 @@ def save_settings_route(
     db.commit()
     flash(request, _("Gespeichert."))
     return redirect_to(target)
+
+
+@kind_router.post("/honorary", response_model=None)
+def save_honorary_route(
+    request: Request,
+    ctx: RegisterSetupAccess,
+    db: DbSession,
+    exempt: Annotated[list[str], Form(max_length=1000)] = [],  # noqa: B006
+) -> RedirectResponse:
+    """Saves which legal entities honorary members pay no fee.
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.einrichten``.
+    :param db: Database session of the request.
+    :param exempt: Books of the entities that were ticked, the others charge them like anybody.
+    :return: Redirect to the page with a toast.
+    """
+    account_id = account_scope(ctx)
+    for entity in fee_entities.entities(db, account_id):
+        service.set_honorary_exempt(db, account_id, str(entity.id) in exempt, entity.id)
+    db.commit()
+    flash(request, _("Gespeichert."))
+    return redirect_to(f"{kinds_path(ctx)}#ehrenmitglieder")
 
 
 @kind_router.post("", response_model=None)
@@ -202,6 +233,7 @@ def create_kind_route(
     suggest_max_age: Annotated[str, Form(max_length=4)] = "",
     suggest_status_id: Annotated[str, Form(max_length=40)] = "",
     family: Annotated[str, Form(max_length=4)] = "",
+    books_id: Annotated[str, Form(max_length=40)] = "",
 ) -> RedirectResponse:
     """Adds a fee kind at the end of the list.
 
@@ -216,6 +248,7 @@ def create_kind_route(
     :param suggest_max_age: Suggested up to this age, empty for none.
     :param suggest_status_id: Suggested for this status, empty for none.
     :param family: Set for a family fee.
+    :param books_id: Books of the legal entity it goes to, empty for the club itself.
     :return: Redirect to the page with a toast.
     """
     target = kinds_path(ctx)
@@ -232,6 +265,7 @@ def create_kind_route(
                 "suggest_max_age": suggest_max_age,
                 "suggest_status_id": suggest_status_id,
                 "family": bool(family),
+                "books_id": books_id,
             },
         )
     except service.RegisterFeeError as error:
@@ -257,6 +291,7 @@ def update_kind_route(
     suggest_status_id: Annotated[str, Form(max_length=40)] = "",
     family: Annotated[str, Form(max_length=4)] = "",
     archived: Annotated[str, Form(max_length=4)] = "",
+    books_id: Annotated[str, Form(max_length=40)] = "",
 ) -> RedirectResponse:
     """Changes a fee kind; the checkboxes count as off when missing.
 
@@ -273,6 +308,8 @@ def update_kind_route(
     :param suggest_status_id: Suggested for this status, empty for none.
     :param family: Set for a family fee.
     :param archived: Set for an archived kind.
+    :param books_id: Books of the legal entity it goes to; empty, as while the club is the only
+        one, leaves it.
     :return: Redirect to the page with a toast.
     """
     target = kinds_path(ctx)
@@ -292,6 +329,7 @@ def update_kind_route(
                 "suggest_status_id": suggest_status_id,
                 "family": bool(family),
                 "archived": bool(archived),
+                **({"books_id": books_id} if books_id else {}),
             },
         )
     except service.RegisterFeeError as error:
@@ -580,6 +618,55 @@ def save_bank_route(
     return redirect_to(target)
 
 
+@bank_router.post("/mandates/{books_id}", response_model=None)
+def save_mandate_route(
+    request: Request,
+    ctx: RegisterFeesAccess,
+    db: DbSession,
+    person_id: uuid.UUID,
+    books_id: uuid.UUID,
+    mandate_reference: Annotated[str, Form(max_length=60)] = "",
+    mandate_date: Annotated[str, Form(max_length=20)] = "",
+    mandate_first_used: Annotated[str, Form(max_length=20)] = "",
+    mandate_last_used: Annotated[str, Form(max_length=20)] = "",
+) -> RedirectResponse:
+    """Saves the mandate a person gave to a further legal entity (#1391).
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.beitraege``.
+    :param db: Database session of the request.
+    :param person_id: The person of the sheet.
+    :param books_id: Books of the legal entity.
+    :param mandate_reference: Mandate reference, empty to make it from the member number.
+    :param mandate_date: Day the mandate was signed.
+    :param mandate_first_used: Day of the first direct debit.
+    :param mandate_last_used: Day of the last direct debit.
+    :return: Redirect to the section on the sheet, with a toast.
+    """
+    person = load_person(ctx, db, person_id)
+    target = sheet_path(ctx, person.id)
+    try:
+        service.set_mandate(
+            db,
+            request.app.state.settings,
+            ctx,
+            person,
+            books_id,
+            {
+                "mandate_reference": mandate_reference,
+                "mandate_date": mandate_date,
+                "mandate_first_used": mandate_first_used,
+                "mandate_last_used": mandate_last_used,
+            },
+        )
+    except service.RegisterFeeError as error:
+        db.rollback()
+        return refuse(request, error, target)
+    db.commit()
+    flash(request, _("Mandat gespeichert."))
+    return redirect_to(target)
+
+
 @bank_router.post("/delete", response_model=None)
 def delete_bank_route(
     request: Request, ctx: RegisterFeesAccess, db: DbSession, person_id: uuid.UUID
@@ -619,6 +706,11 @@ def fee_context(
     )
     if holder is not None and holder.account_id != person.account_id:
         holder = None
+    given = fee_entities.further_mandates(db, [person.id])[person.id]
+    further = [
+        (entity, given.get(entity.id), service.mandate_state(given.get(entity.id), day))
+        for entity in fee_entities.entities(db, person.account_id)[1:]
+    ]
     return {
         "fee_rows": service.person_fees(db, person, day),
         "fee_choices": service.list_kinds(db, person.account_id, include_archived=False),
@@ -627,6 +719,9 @@ def fee_context(
         "holder": holder,
         "bank_available": data_crypto.available(settings),
         "mandate_state": service.mandate_state(bank, day),
+        # Legal entity, mandate or none and its state, for each but the club itself
+        "further_mandates": further,
+        "entity_names": fee_entities.shown_names(db, person.account_id),
         "mandate_labels": MANDATE_LABELS,
         "method_labels": METHOD_LABELS,
         "rhythm_labels": RHYTHM_LABELS,

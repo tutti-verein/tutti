@@ -63,3 +63,6 @@ msgstr "Runs in the group “%(group)s”."
 
 msgid "Die Gruppe ist gerade in ein anderes Konto umgezogen. Bitte versuche es noch einmal."
 msgstr "The group has just moved to another account. Please try again."
+
+msgid "Zur Buchhaltung von „%(name)s“ gehört nur diese Gruppe. Ordne ihr zuerst eine weitere zu."
+msgstr "Only this group belongs to the books of “%(name)s”. Assign another one to them first."

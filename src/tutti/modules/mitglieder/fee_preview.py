@@ -7,12 +7,16 @@ what somebody saw; ``Preview.fingerprint`` tells whether something changed in be
 A fee is charged when its due day lies in the days of the run and the kind was assigned to the
 person on that day. Left out are fees that are free of charge or cost nothing, fees of people who
 had left or died by then (they are named, so the treasurer can end the assignment), and periods
-that are charged already. A family fee is charged once per payer: with the amount of the payer when
-the kind is assigned to them, else the highest one of the family. Families that share somebody
-belong together, also over several people (A pays for B, B for C, C for D): one of them is charged,
-the others are left out and named, and all of them once an earlier run charged any of them. So
-whoever pays for each other, in a circle or a chain, never pays twice. Any other kind is charged for
-each person, a payer only pays them together.
+that are charged already. Where the legal entity says so, whoever is an honorary member on the due
+day costs nothing either (#1409); the fees they pay for others stay.
+
+A family fee is charged once per payer: with the amount of the payer when the kind is assigned to
+them, else the highest one of the family. Honorary members who are free do not count for it, so it
+falls away only when nobody else is in the family. Families that share somebody belong together,
+also over several people (A pays for B, B for C, C for D): one of them is charged, the others are
+left out and named, and all of them once an earlier run charged any of them. So whoever pays for
+each other, in a circle or a chain, never pays twice. Any other kind is charged for each person, a
+payer only pays them together.
 
 Everything a payer owes becomes one position. It is debited when they pay by direct debit and
 nothing stands in the way (``Problem``); otherwise the charge stays open and waits for a payment.
@@ -36,10 +40,11 @@ from tutti.bank_days import add_bank_days, is_bank_day
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.models import (
-    Account,
+    CreditorFields,
     DebitSequence,
     FeeChargeStatus,
     FeeRunStatus,
+    MandateFields,
     PaymentMethod,
     RegisterBankAccount,
     RegisterFeeCharge,
@@ -51,10 +56,15 @@ from tutti.models import (
     RegisterFeeRunKind,
     RegisterPerson,
     RegisterPersonFee,
-    RegisterSettings,
     RegisterStatusPeriod,
     RegisterValue,
     StatusMeaning,
+)
+from tutti.modules.mitglieder.fee_entities import (
+    creditor_name,
+    creditor_of,
+    honorary_exempt,
+    mandates_for,
 )
 from tutti.modules.mitglieder.fee_periods import Period, due_days, period_around
 from tutti.modules.mitglieder.fees import MandateState, mandate_state
@@ -187,6 +197,7 @@ class Position:
     :param sequence: First or recurring debit, ``None`` when nothing is debited.
     :param holder: Holder of the account.
     :param bank: Their bank data.
+    :param mandate: The mandate they gave to the legal entity of the run.
     """
 
     payer: RegisterPerson
@@ -198,6 +209,7 @@ class Position:
     sequence: DebitSequence | None = None
     holder: str = ""
     bank: RegisterBankAccount | None = None
+    mandate: MandateFields | None = None
 
     @property
     def debited(self) -> bool:
@@ -262,17 +274,25 @@ class Preview:
 
 @dataclass(frozen=True)
 class _Due:
-    """An assignment that falls due."""
+    """An assignment that falls due.
+
+    :param fee: The assignment.
+    :param kind: Its kind.
+    :param due_on: The day.
+    :param period: What it is for.
+    :param honorary: The person pays nothing as an honorary member.
+    """
 
     fee: RegisterPersonFee
     kind: RegisterFeeKind
     due_on: date
     period: Period
+    honorary: bool = False
 
     @property
     def amount(self) -> Decimal:
         """What it costs."""
-        if self.fee.exempt:
+        if self.fee.exempt or self.honorary:
             return ZERO
         return self.kind.amount if self.fee.amount is None else self.fee.amount
 
@@ -299,13 +319,18 @@ class _Cover:
 
 
 class _Charged:
-    """Which periods earlier runs charged."""
+    """Which periods earlier runs charged for one legal entity."""
 
-    def __init__(self, db: Session, account_id: uuid.UUID, first: date, last: date) -> None:
-        """Reads the coverage of the club that overlaps the days.
+    def __init__(
+        self, db: Session, account_id: uuid.UUID, books_id: uuid.UUID, first: date, last: date
+    ) -> None:
+        """Reads the coverage of a legal entity that overlaps the days.
+
+        A fee for the club takes nothing away from one for its friends' association (#1391).
 
         :param db: Database session.
         :param account_id: The club.
+        :param books_id: Books of the legal entity.
         :param first: First day.
         :param last: Last day.
         """
@@ -321,7 +346,12 @@ class _Charged:
                 charge.payer_name,
             )
             .join(charge, charge.id == row.charge_id)
-            .where(row.account_id == account_id, row.period_from <= last, row.period_to >= first)
+            .where(
+                row.account_id == account_id,
+                charge.books_id == books_id,
+                row.period_from <= last,
+                row.period_to >= first,
+            )
             .order_by(row.period_from, charge.payer_name, charge.id)
         ).tuples():
             cover = _Cover(kind_id, Period(start, end), payer_id, payer_name)
@@ -368,11 +398,12 @@ def _overlap(one: Period, other: Period) -> bool:
     return one.first <= other.last and one.last >= other.first
 
 
-def _load_due(db: Session, run: RegisterFeeRun) -> list[_Due]:
+def _load_due(db: Session, run: RegisterFeeRun, statuses: "_Statuses") -> list[_Due]:
     """Reads the assignments that fall due in the days of a run.
 
     :param db: Database session.
     :param run: The run.
+    :param statuses: Who was an honorary member.
     :return: One per person, kind and due day; of several the one that started last.
     """
     rows = db.execute(
@@ -386,18 +417,23 @@ def _load_due(db: Session, run: RegisterFeeRun) -> list[_Due]:
         )
         .order_by(RegisterPersonFee.valid_from, RegisterPersonFee.id)
     ).tuples()
+    free = honorary_exempt(db, run.account_id, run.books_id)
     found: dict[tuple[uuid.UUID, uuid.UUID, date], _Due] = {}
     for fee, kind in rows:
         for day in due_days(kind, run.due_from, run.due_to):
             if fee.valid_from <= day and (fee.valid_to is None or fee.valid_to >= day):
                 found[fee.person_id, kind.id, day] = _Due(
-                    fee, kind, day, period_around(day, kind.rhythm)
+                    fee,
+                    kind,
+                    day,
+                    period_around(day, kind.rhythm),
+                    free and statuses.honorary(fee.person_id, day),
                 )
     return list(found.values())
 
 
 class _Statuses:
-    """Who had left or died on a day."""
+    """Who had left or died on a day, and who was an honorary member."""
 
     def __init__(self, db: Session, account_id: uuid.UUID) -> None:
         """Reads the statuses that end or found a membership.
@@ -443,6 +479,15 @@ class _Statuses:
         """
         found = self._on(person_id, day)
         return bool(found & set(GONE)) and not found & set(MEMBER)
+
+    def honorary(self, person_id: uuid.UUID, day: date) -> bool:
+        """Tells whether somebody is an honorary member.
+
+        :param person_id: The person.
+        :param day: The day.
+        :return: Whether a status says so, also beside another one.
+        """
+        return StatusMeaning.HONORARY in self._on(person_id, day)
 
     def deceased(self, person_id: uuid.UUID, day: date) -> bool:
         """Tells whether somebody has died.
@@ -561,10 +606,13 @@ def _family_amount(rows: list[_Due]) -> Decimal:
     """Tells what a family pays.
 
     :param rows: The assignments of the family.
-    :return: The amount of the payer when the kind is assigned to them, else the highest one.
+    :return: The amount of the payer when the kind is assigned to them, else the highest one. An
+        honorary member who is free says nothing about the others, unlike a payer whose own
+        assignment is free of charge.
     """
-    own = next((each for each in rows if each.fee.person_id == each.payer_id), None)
-    return own.amount if own else max(each.amount for each in rows)
+    paying = [each for each in rows if not each.honorary or each.fee.exempt]
+    own = next((each for each in paying if each.fee.person_id == each.payer_id), None)
+    return own.amount if own else max((each.amount for each in paying), default=ZERO)
 
 
 def _new_items(
@@ -578,10 +626,14 @@ def _new_items(
     :param statuses: Who had left.
     :return: Charges by payer, and the fees left out that somebody should look at.
     """
-    found, skipped = _load_due(db, run), []
+    found, skipped = _load_due(db, run, statuses), []
     # Whole years, so a period of any length that overlaps is seen
     charged = _Charged(
-        db, run.account_id, date(run.due_from.year, 1, 1), date(run.due_to.year, 12, 31)
+        db,
+        run.account_id,
+        run.books_id,
+        date(run.due_from.year, 1, 1),
+        date(run.due_to.year, 12, 31),
     )
     names = dict(
         db.execute(
@@ -667,6 +719,8 @@ def _open_items(
         select(charge)
         .where(
             charge.account_id == run.account_id,
+            # Also those without a kind: a returned debit cost the legal entity that made it
+            charge.books_id == run.books_id,
             charge.status == FeeChargeStatus.OPEN,
             charge.to_collect.is_(True),
             charge.payer_person_id.is_not(None),
@@ -692,27 +746,31 @@ def _open_items(
     return found
 
 
-def sequence_of(bank: RegisterBankAccount) -> DebitSequence:
+def sequence_of(mandate: MandateFields) -> DebitSequence:
     """Tells whether a mandate was used before.
 
-    :param bank: Bank data with a mandate.
+    :param mandate: A mandate with the day it was signed.
     :return: ``first`` until it was used; days before it was signed belong to the one before.
     """
-    signed = bank.mandate_date
+    signed = mandate.mandate_date
     assert signed is not None
     used = any(
         day is not None and day >= signed
-        for day in (bank.mandate_first_used, bank.mandate_last_used)
+        for day in (mandate.mandate_first_used, mandate.mandate_last_used)
     )
     return DebitSequence.RECURRING if used else DebitSequence.FIRST
 
 
 def _problems(
-    bank: RegisterBankAccount | None, collect_on: date, deceased: bool
+    bank: RegisterBankAccount | None,
+    mandate: MandateFields | None,
+    collect_on: date,
+    deceased: bool,
 ) -> tuple[Problem, ...]:
     """Lists what stands in the way of a direct debit.
 
     :param bank: Bank data of somebody who pays by direct debit.
+    :param mandate: The mandate they gave to the legal entity of the run.
     :param collect_on: Day the money is due.
     :param deceased: Whether the payer has died.
     :return: The problems.
@@ -722,13 +780,13 @@ def _problems(
         found.append(Problem.NO_IBAN)
     elif bank.iban_hint[:2] not in EEA:
         found.append(Problem.IBAN_ABROAD)
-    state = mandate_state(bank, collect_on)
+    state = mandate_state(mandate, collect_on)
     if (
-        bank is None
+        mandate is None
         or state == MandateState.NONE
-        or not bank.mandate_reference
+        or not mandate.mandate_reference
         # Signed later than today: it does not hold yet
-        or (bank.mandate_date is not None and bank.mandate_date > today())
+        or (mandate.mandate_date is not None and mandate.mandate_date > today())
     ):
         found.append(Problem.NO_MANDATE)
     elif state == MandateState.IBAN_CHANGED:
@@ -743,6 +801,7 @@ def _position(
     items: list[Item],
     run: RegisterFeeRun,
     bank: RegisterBankAccount | None,
+    mandate: MandateFields | None,
     holders: dict[uuid.UUID, RegisterPerson],
     excluded: bool,
     deceased: bool,
@@ -753,6 +812,7 @@ def _position(
     :param items: Their charges.
     :param run: The run.
     :param bank: Their bank data.
+    :param mandate: The mandate they gave to the legal entity of the run.
     :param holders: People by id, for the holder of the account.
     :param excluded: Whether they were taken out of the run.
     :param deceased: Whether they have died.
@@ -771,13 +831,13 @@ def _position(
     method = bank.payment_method if bank else PaymentMethod.TRANSFER
     problems: tuple[Problem, ...] = ()
     if method == PaymentMethod.DIRECT_DEBIT:
-        problems = _problems(bank, run.collect_on, deceased)
+        problems = _problems(bank, mandate, run.collect_on, deceased)
     elif any(each.charge is not None for each in items):
         problems = (Problem.NO_DIRECT_DEBIT,)
     sequence, holder = None, ""
     if method == PaymentMethod.DIRECT_DEBIT and not problems:
-        assert bank is not None
-        sequence = sequence_of(bank)
+        assert bank is not None and mandate is not None
+        sequence = sequence_of(mandate)
         person = holders.get(bank.holder_person_id) if bank.holder_person_id else None
         holder = display_name(person) if person else bank.holder_name or display_name(payer)
     return Position(
@@ -790,6 +850,7 @@ def _position(
         sequence=sequence,
         holder=holder,
         bank=bank,
+        mandate=mandate,
     )
 
 
@@ -833,7 +894,8 @@ def _blockers(
         return (Blocker.EMPTY,)
     if not any(each.debited for each in taken):
         return ()
-    found, club = list(date_blockers(run.collect_on)), db.get(RegisterSettings, run.account_id)
+    found = list(date_blockers(run.collect_on))
+    club = creditor_of(db, run.account_id, run.books_id)
     if club is None or not club.creditor_id:
         found.append(Blocker.NO_CREDITOR_ID)
     if club is None or not club.iban_token:
@@ -857,18 +919,23 @@ def _warnings(
     :return: The warnings, none when no mandate was used for another creditor.
     """
     mandates = {
-        (each.payer.id, each.bank.mandate_reference)
+        (each.payer.id, each.mandate.mandate_reference)
         for each in positions
-        if each.debited and each.bank and each.sequence == DebitSequence.RECURRING
+        if each.debited and each.mandate and each.sequence == DebitSequence.RECURRING
     }
-    club = db.get(RegisterSettings, run.account_id)
+    club = creditor_of(db, run.account_id, run.books_id)
     if not mandates or club is None or not club.creditor_id:
         return ()
     debit, last = RegisterFeeDebit, {}
     for payer_id, reference, creditor in db.execute(
         select(debit.payer_person_id, debit.mandate_reference, RegisterFeeRun.creditor_id)
         .join(RegisterFeeRun, RegisterFeeRun.id == debit.run_id)
-        .where(debit.account_id == run.account_id, RegisterFeeRun.status == FeeRunStatus.CLOSED)
+        .where(
+            debit.account_id == run.account_id,
+            # Another legal entity has another identifier, and its mandates are others
+            RegisterFeeRun.books_id == run.books_id,
+            RegisterFeeRun.status == FeeRunStatus.CLOSED,
+        )
         .order_by(
             debit.payer_person_id,
             debit.mandate_reference,
@@ -883,14 +950,14 @@ def _warnings(
 
 
 def _fingerprint(
-    run: RegisterFeeRun, positions: Iterable[Position], club: RegisterSettings | None, holder: str
+    run: RegisterFeeRun, positions: Iterable[Position], club: CreditorFields | None, holder: str
 ) -> str:
     """Hashes everything that decides who pays what, when and to whom.
 
     :param run: The run.
     :param positions: Its positions.
-    :param club: Settings of the club.
-    :param holder: Holder of the account of the club.
+    :param club: Creditor data of the legal entity.
+    :param holder: Holder of its account.
     :return: Hexadecimal digits; the tokens of the IBANs are hashed, never readable.
     """
     parts: list[object] = [
@@ -900,14 +967,16 @@ def _fingerprint(
         (club.creditor_id, club.iban_token, holder) if club else ("", "", holder),
     ]
     for each in positions:
-        bank = each.bank if each.debited else None
+        bank, mandate = (each.bank, each.mandate) if each.debited else (None, None)
         parts.append(
             (
                 each.payer.id,
                 each.excluded,
                 each.sequence,
                 each.holder,
-                (bank.iban_token, bank.mandate_reference, bank.mandate_date) if bank else None,
+                (bank.iban_token, mandate.mandate_reference, mandate.mandate_date)
+                if bank and mandate
+                else None,
                 [
                     (
                         item.charge.id if item.charge else None,
@@ -924,17 +993,6 @@ def _fingerprint(
             )
         )
     return hashlib.sha256(repr(parts).encode()).hexdigest()
-
-
-def creditor_name(db: Session, account_id: uuid.UUID) -> str:
-    """Names the holder of the account the debits are credited to.
-
-    :param db: Database session.
-    :param account_id: The club.
-    :return: What the settings say, else the name of the club.
-    """
-    club = db.get(RegisterSettings, account_id)
-    return (club.account_holder if club else "") or db.get_one(Account, account_id).name
 
 
 def build(db: Session, settings: Settings, run: RegisterFeeRun) -> Preview:
@@ -963,6 +1021,7 @@ def build(db: Session, settings: Settings, run: RegisterFeeRun) -> Preview:
             execution_options=fresh,
         )
     }
+    mandates = mandates_for(db, run.account_id, run.books_id, fresh=True)
     excluded = set(
         db.scalars(
             select(RegisterFeeRunExclusion.person_id).where(
@@ -982,6 +1041,7 @@ def build(db: Session, settings: Settings, run: RegisterFeeRun) -> Preview:
                     rows,
                     run,
                     banks.get(payer_id),
+                    mandates.get(payer_id),
                     people,
                     payer_id in excluded,
                     statuses.deceased(payer_id, today()),
@@ -1001,7 +1061,7 @@ def build(db: Session, settings: Settings, run: RegisterFeeRun) -> Preview:
         fingerprint=_fingerprint(
             run,
             positions,
-            db.get(RegisterSettings, run.account_id),
-            creditor_name(db, run.account_id),
+            creditor_of(db, run.account_id, run.books_id),
+            creditor_name(db, run.account_id, run.books_id),
         ),
     )

@@ -40,6 +40,7 @@ from tutti.change_sync import (
     purge_records,
 )
 from tutti.models import Account, AccountingExpenseClaim, AccountingSyncDeletion
+from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.events import EXPENSE, SYNC_KINDS
 
 BOOK_NUMBERS = Numbers(Account, Account.accounting_change_seq, Account.accounting_change_floor)
@@ -49,11 +50,11 @@ BOOK_NUMBERS = Numbers(Account, Account.accounting_change_seq, Account.accountin
 class Scope:
     """What a sync delivers.
 
-    :param account_id: The account whose books are read.
+    :param books_id: The books that are read.
     :param user_id: The member who keeps the own expense claims, ``None`` for the whole books.
     """
 
-    account_id: uuid.UUID
+    books_id: uuid.UUID
     user_id: uuid.UUID | None = None
 
     @property
@@ -62,7 +63,7 @@ class Scope:
 
         :return: The ids.
         """
-        return f"{self.account_id}:{self.user_id or ''}"
+        return f"{self.books_id}:{self.user_id or ''}"
 
     @property
     def kinds(self) -> list[str]:
@@ -79,7 +80,7 @@ class Scope:
         :param table: Its model.
         :return: The limited query.
         """
-        query = query.where(table.account_id == self.account_id)
+        query = query.where(table.books_id == self.books_id)
         if self.user_id is not None:
             query = query.where(AccountingExpenseClaim.user_id == self.user_id)
         return query
@@ -90,7 +91,7 @@ class Scope:
         :param query: Query on ``AccountingSyncDeletion``.
         :return: The limited query.
         """
-        query = query.where(AccountingSyncDeletion.account_id == self.account_id)
+        query = query.where(AccountingSyncDeletion.books_id == self.books_id)
         if self.user_id is not None:
             query = query.where(
                 AccountingSyncDeletion.kind == EXPENSE,
@@ -99,12 +100,14 @@ class Scope:
         return query
 
 
-def purge_deleted(db: Session, account_id: uuid.UUID) -> None:
+def purge_deleted(db: Session, books_id: uuid.UUID) -> None:
     """Drops expired deletion records of an account and raises its floor past them.
 
     :param db: Database session, the caller commits.
-    :param account_id: The account.
+    :param books_id: The books.
     """
+    # Counter and floor belong to the account, so the records of all its books go together
+    account_id = account_of(db, books_id)
     purge_records(
         db,
         BOOK_NUMBERS,
@@ -129,7 +132,12 @@ def changes_since(
     :raises CursorExpiredError: When the cursor is damaged, too old or of another scope.
     """
     cursor, current = opened(
-        db, BOOK_NUMBERS, scope.account_id, f"{scope.name}:{view}", cursor_text, scope.kinds
+        db,
+        BOOK_NUMBERS,
+        account_of(db, scope.books_id),
+        f"{scope.name}:{view}",
+        cursor_text,
+        scope.kinds,
     )
     if cursor.mode == FULL:
         queries = {

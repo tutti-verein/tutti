@@ -345,11 +345,11 @@ def _shown(name: str, archived: bool) -> str:
 class _Chooser:
     """Finds out what the accounts and cost centers of the file stand for."""
 
-    def __init__(self, db: Session, account_id: uuid.UUID, report: BooksReport) -> None:
+    def __init__(self, db: Session, books_id: uuid.UUID, report: BooksReport) -> None:
         """Loads the accounts and cost centers of the club.
 
         :param db: Database session.
-        :param account_id: The account.
+        :param books_id: The books.
         :param report: Gets the choices.
         """
         self.report = report
@@ -362,7 +362,7 @@ class _Chooser:
             :return: The rows.
             """
             return list(
-                db.scalars(select(model).where(model.account_id == account_id).order_by(*order))
+                db.scalars(select(model).where(model.books_id == books_id).order_by(*order))
             )
 
         self.money = {
@@ -381,7 +381,7 @@ class _Chooser:
                 AccountingCostCenter, AccountingCostCenter.archived, AccountingCostCenter.name
             )
         }
-        self.length = settings_of(db, account_id).account_number_length
+        self.length = settings_of(db, books_id).account_number_length
 
     def _add(
         self,
@@ -858,25 +858,25 @@ class _Stored:
 
 
 def _stored(
-    db: Session, account_id: uuid.UUID, report: BooksReport, money: Collection[str]
+    db: Session, books_id: uuid.UUID, report: BooksReport, money: Collection[str]
 ) -> _Stored:
     """Reads the balances Tutti has.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param report: The report with its choices.
     :param money: Ids of the money accounts in use.
     :return: The balances.
     """
-    locked = settings_of(db, account_id).locked_until
-    years = list_years(db, account_id)
+    locked = settings_of(db, books_id).locked_until
+    years = list_years(db, books_id)
     chosen = {choice.target for choice in report.of_kind(MONEY)}
     return _Stored(
         openings={
             (row.fiscal_year_id, str(row.money_account_id)): row.amount
             for row in db.scalars(
                 select(AccountingOpeningBalance).where(
-                    AccountingOpeningBalance.account_id == account_id
+                    AccountingOpeningBalance.books_id == books_id
                 )
             )
         },
@@ -992,23 +992,23 @@ def _check_account(
 
 
 def analyze(
-    db: Session, account_id: uuid.UUID, sheets: Sequence[Sheet], options: BooksOptions
+    db: Session, books_id: uuid.UUID, sheets: Sequence[Sheet], options: BooksOptions
 ) -> BooksReport:
     """Compares the workbook with the books and plans what would be written.
 
     :param db: Database session; nothing is written but the default settings of new books.
-    :param account_id: The account.
+    :param books_id: The books.
     :param sheets: The workbook.
     :param options: The choices of the user.
     :return: The report.
     :raises ImportFileError: When a needed sheet or column is missing.
     """
     reading = read_books(sheets)
-    settings = settings_of(db, account_id)
+    settings = settings_of(db, books_id)
     report = BooksReport(tuple(sheets), reading, options, archive=False)
     report.problems += reading.problems
     report.notices += reading.notices
-    chooser = _Chooser(db, account_id, report)
+    chooser = _Chooser(db, books_id, report)
     report.archive = options.archive if options.archive is not None else bool(chooser.taken)
     rows = reading.rows
     chooser.choose_money(
@@ -1021,14 +1021,14 @@ def analyze(
     if reading.problems or not rows:
         # Balances of half a file would only confuse
         return report
-    years = list_years(db, account_id)
+    years = list_years(db, books_id)
     _plan_years(report, years, settings.fiscal_year_start_month, settings.locked_until)
     if not report.spans:
         return report
-    periods = [(period.valid_from, period.status) for period in vat_periods(db, account_id)]
+    periods = [(period.valid_from, period.status) for period in vat_periods(db, books_id)]
     _Planner(report, chooser.ledgers, periods).plan()
     if report.entries:
-        _check_balances(report, _stored(db, account_id, report, chooser.money))
+        _check_balances(report, _stored(db, books_id, report, chooser.money))
     _tell_expired(report)
     return report
 

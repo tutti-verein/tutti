@@ -99,16 +99,16 @@ class RecurringValues:
 # ---- reading -------------------------------------------------------------------------------
 
 
-def _query(account_id: uuid.UUID):  # noqa: ANN202
+def _query(books_id: uuid.UUID):  # noqa: ANN202
     """Builds the query for the templates of a club with everything a view needs.
 
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The query.
     """
     model, line = AccountingRecurringEntry, AccountingRecurringLine
     return (
         select(model)
-        .where(model.account_id == account_id)
+        .where(model.books_id == books_id)
         .options(
             joinedload(model.money_account),
             joinedload(model.transfer_money_account),
@@ -119,32 +119,32 @@ def _query(account_id: uuid.UUID):  # noqa: ANN202
     )
 
 
-def list_recurring(db: Session, account_id: uuid.UUID) -> list[AccountingRecurringEntry]:
+def list_recurring(db: Session, books_id: uuid.UUID) -> list[AccountingRecurringEntry]:
     """Lists the recurring entries of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Templates by their next date, paused and ended ones last.
     """
-    rows = db.scalars(_query(account_id)).all()
+    rows = db.scalars(_query(books_id)).all()
     return sorted(
         rows, key=lambda row: (row.ended, row.paused, row.next_on, row.name.casefold(), row.id)
     )
 
 
 def find_recurring(
-    db: Session, account_id: uuid.UUID, recurring_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, recurring_id: uuid.UUID
 ) -> AccountingRecurringEntry:
     """Loads a recurring entry of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param recurring_id: Its id.
     :return: The template with its lines, freshly read.
     :raises UnknownObjectError: When the club has none with this id.
     """
     row = db.scalar(
-        _query(account_id)
+        _query(books_id)
         .where(AccountingRecurringEntry.id == recurring_id)
         .execution_options(populate_existing=True)
     )
@@ -223,20 +223,20 @@ def obstacle(db: Session, row: AccountingRecurringEntry) -> str:
     :return: The reason for the user, empty when nothing is in the way.
     """
     try:
-        open_year_on(db, row.account_id, row.next_on, lock=False)
-        check_values(db, row.account_id, values_of(row).entry)
+        open_year_on(db, row.books_id, row.next_on, lock=False)
+        check_values(db, row.books_id, values_of(row).entry)
     except AccountingError as error:
         return str(error)
     return ""
 
 
 def obstacles(
-    db: Session, account_id: uuid.UUID, rows: Sequence[AccountingRecurringEntry] | None = None
+    db: Session, books_id: uuid.UUID, rows: Sequence[AccountingRecurringEntry] | None = None
 ) -> dict[uuid.UUID, str]:
     """Lists the templates whose date has come but that cannot get a draft.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param rows: Templates loaded already, ``None`` looks for the due ones.
     :return: Reason by id of the template; between midnight and the nightly run a due one without a
         reason simply waits.
@@ -244,7 +244,7 @@ def obstacles(
     if rows is None:
         model = AccountingRecurringEntry
         rows = db.scalars(
-            _query(account_id).where(_due()).order_by(model.next_on, model.name, model.id)
+            _query(books_id).where(_due()).order_by(model.next_on, model.name, model.id)
         ).all()
     reasons = {row.id: obstacle(db, row) for row in rows if is_due(row)}
     return {row_id: reason for row_id, reason in reasons.items() if reason}
@@ -268,7 +268,7 @@ def _write(db: Session, row: AccountingRecurringEntry, values: RecurringValues) 
     used = [line.ledger_account_id for line in row.lines]
     used += [line.cost_center_id for line in row.lines if line.cost_center_id]
     checked = check_values(
-        db, row.account_id, entry, [row.money_account_id, row.transfer_money_account_id], used
+        db, row.books_id, entry, [row.money_account_id, row.transfer_money_account_id], used
     )
     if entry.booked_on.year > today().year + YEARS_AHEAD:
         raise AccountingError(
@@ -276,7 +276,7 @@ def _write(db: Session, row: AccountingRecurringEntry, values: RecurringValues) 
         )
     if entry.booked_on != row.next_on:
         # A template may wait on a locked date, but nobody chooses one
-        check_unlocked(db, row.account_id, entry.booked_on, "booked_on")
+        check_unlocked(db, row.books_id, entry.booked_on, "booked_on")
         row.due_day = entry.booked_on.day
     with db.no_autoflush:
         row.name = clean_name(values.name, NAME_LENGTH)
@@ -289,7 +289,7 @@ def _write(db: Session, row: AccountingRecurringEntry, values: RecurringValues) 
         row.amount = checked.amount
         row.lines = [
             AccountingRecurringLine(
-                account_id=row.account_id,
+                books_id=row.books_id,
                 position=built.position,
                 ledger_account_id=line.ledger_account_id,
                 cost_center_id=line.cost_center_id,
@@ -314,11 +314,11 @@ def create_recurring(
     :return: The template, flushed, and the number of drafts.
     :raises AccountingError: When a value is not allowed.
     """
-    lock_books(db, group.account_id)
+    lock_books(db, group.books_id)
     if values.ends_on is not None and values.ends_on < values.entry.booked_on:
         raise AccountingError(_("Das Ende liegt vor dem ersten Termin."), field="ends_on")
     row = AccountingRecurringEntry(
-        id=uuid.uuid4(), account_id=group.account_id, created_by_id=user.id if user else None
+        id=uuid.uuid4(), books_id=group.books_id, created_by_id=user.id if user else None
     )
     _write(db, row, values)
     db.add(row)
@@ -344,8 +344,8 @@ def update_recurring(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When a value is not allowed.
     """
-    lock_books(db, group.account_id)
-    row = find_recurring(db, group.account_id, recurring_id)
+    lock_books(db, group.books_id)
+    row = find_recurring(db, group.books_id, recurring_id)
     values = change(values_of(row))
     resumed = (row.paused or row.ended) and row.next_on == values.entry.booked_on
     _write(db, row, values)
@@ -368,8 +368,8 @@ def skip_date(
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it has ended or its next date is another one by now.
     """
-    lock_books(db, group.account_id)
-    row = find_recurring(db, group.account_id, recurring_id)
+    lock_books(db, group.books_id)
+    row = find_recurring(db, group.books_id, recurring_id)
     if row.ended:
         raise AccountingError(_("Diese wiederkehrende Buchung ist beendet."), 409)
     if row.next_on != next_on:
@@ -391,8 +391,8 @@ def delete_recurring(db: Session, group: Group, recurring_id: uuid.UUID) -> None
     :param recurring_id: Id of the template.
     :raises UnknownObjectError: When the club has none with this id.
     """
-    lock_books(db, group.account_id)
-    db.delete(find_recurring(db, group.account_id, recurring_id))
+    lock_books(db, group.books_id)
+    db.delete(find_recurring(db, group.books_id, recurring_id))
     db.flush()
 
 
@@ -460,27 +460,27 @@ def run_due(db: Session) -> int:
             # Nothing is written into the books of a club that is read only or about to be deleted
             Account.state == AccountState.ACTIVE,
             lead.module_key == MODULE_KEY,
-            Group.account_id.in_(select(model.account_id).where(_due())),
+            Group.books_id.in_(select(model.books_id).where(_due())),
         )
     ).all()
     total = 0
     for group in groups:
         if MODULE_KEY not in group.enabled_modules:
             continue
-        account_id = group.account_id
+        books_id = group.books_id
         try:
-            lock_books(db, account_id)
+            lock_books(db, books_id)
             # Read under the lock: another instance may have made them meanwhile
             rows = db.scalars(
-                _query(account_id).where(_due()).execution_options(populate_existing=True)
+                _query(books_id).where(_due()).execution_options(populate_existing=True)
             ).all()
             count = sum(create_drafts(db, group, row) for row in rows)
             db.commit()
         except Exception:
             db.rollback()
-            logger.exception("Could not make the recurring drafts of account %s", account_id)
+            logger.exception("Could not make the recurring drafts of the books %s", books_id)
             continue
         if count:
-            logger.info("Made %s drafts of recurring entries in account %s", count, account_id)
+            logger.info("Made %s drafts of recurring entries in the books %s", count, books_id)
         total += count
     return total

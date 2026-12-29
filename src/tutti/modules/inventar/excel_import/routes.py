@@ -8,7 +8,6 @@ are checked again against the limits and the database at every step. Writing the
 needed for the pages, issuing for the loans of the file.
 """
 
-import json
 from typing import Annotated
 
 from fastapi import APIRouter, File, Request, UploadFile, status
@@ -40,9 +39,11 @@ from tutti.table_import import (
     MAX_SHEETS,
     ImportFileError,
     Sheet,
+    pack_field,
     parse_workbook,
     read_upload,
     sheets_from_json,
+    unpack_field,
 )
 from tutti.templating import templates
 
@@ -104,8 +105,12 @@ def render_review(
     :param plans: Role and columns per sheet.
     :param create_categories: Whether unknown categories are created.
     :param error: Message about the last step.
-    :return: The page.
+    :return: The page, or the upload form when the sheets are too large for the next step.
     """
+    try:
+        sheets_json = pack_field([sheet.to_json() for sheet in sheets])
+    except ImportFileError as problem:
+        return render_upload(request, ctx, str(problem))
     report: InventoryReport = analyze(
         db,
         ctx.group,
@@ -120,7 +125,7 @@ def render_review(
         {
             "ctx": ctx,
             "sheets": sheets,
-            "sheets_json": json.dumps([s.to_json() for s in sheets], ensure_ascii=False),
+            "sheets_json": sheets_json,
             "report": report,
             "preview_rows": PREVIEW_ROWS,
             "roles": role_choices(),
@@ -214,12 +219,7 @@ def read_step(submitted: FormData) -> tuple[tuple[Sheet, ...], list[SheetPlan], 
     :raises ImportFileError: When the sheets field is missing or broken.
     """
     form = text_fields(submitted)
-    try:
-        sheets = sheets_from_json(json.loads(form.get("sheets", "")))
-    except (ValueError, TypeError) as error:
-        raise ImportFileError(
-            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
-        ) from error
+    sheets = sheets_from_json(unpack_field(form.get("sheets", "")))
     return sheets, plan_from_form(form, sheets), form.get("create_categories") == "1"
 
 

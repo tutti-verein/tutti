@@ -16,7 +16,7 @@ from tutti.api.errors import ApiError, refused_field
 from tutti.api.models import RequestModel, ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
-from tutti.modules.buchhaltung.access import ApiBooksImportAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiBooksImportAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.books_import.planning import (
     PROGRAM_LENGTH,
@@ -244,8 +244,8 @@ def _check(
     try:
         sheets = read_file(file.filename or "", read_upload(request, file))
         if writes:
-            lock_books(db, account_scope(ctx))
-        return analyze(db, account_scope(ctx), sheets, options)
+            lock_books(db, books_scope(ctx))
+        return analyze(db, books_scope(ctx), sheets, options)
     except ImportFileError as error:
         raise refused_field("file", str(error)) from error
 

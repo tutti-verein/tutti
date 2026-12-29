@@ -14,8 +14,9 @@ comes back as a red toast and opens its modal again (``modal-retry.js``). The ru
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -65,6 +66,8 @@ BASIS_LABELS = {
     HonourBasis.ACTIVE_YEARS: _l("Aktive Jahre"),
     HonourBasis.MEMBER_YEARS: _l("Mitgliedsjahre"),
     HonourBasis.FUNCTION_YEARS: _l("Funktionsjahre"),
+    HonourBasis.SUPPORTING_YEARS: _l("Fördernde Jahre"),
+    HonourBasis.TOTAL_YEARS: _l("Gesamtmitgliedschaft"),
     HonourBasis.NONE: _l("Ohne Regel"),
 }
 STATE_LABELS = {
@@ -728,34 +731,59 @@ def get_honour(honour_id: uuid.UUID, ctx: RegisterSetupAccess, db: DbSession) ->
 HonourByPath = Annotated[RegisterHonour, Depends(get_honour)]
 
 
-def rule_values(
-    basis: str, years: str, function_value_id: str
-) -> tuple[HonourBasis, int | None, uuid.UUID | None]:
-    """Reads the rule of the modal: the basis, the years and the function.
+def _number(text: str, field: str) -> int | None:
+    """Reads a number of years of the modal.
 
-    :param basis: Value of the basis select.
-    :param years: Years as typed, empty without a rule.
-    :param function_value_id: Id of the function, empty for any.
-    :return: Basis, years and function id.
+    :param text: The number as typed, empty for none.
+    :param field: Name of the field for the message.
+    :return: The number, ``None`` when nothing was entered.
+    :raises RegisterHonourError: 422 for text that is no number.
+    """
+    try:
+        return int(text.strip()) if text.strip() else None
+    except ValueError as error:
+        raise service.RegisterHonourError(_("Die Jahre sind nicht möglich."), 422, field) from error
+
+
+@dataclass(frozen=True)
+class RuleForm:
+    """The rule of an honour as both dialogs send it; empty is what the basis does not need."""
+
+    basis: Annotated[str, Form(max_length=20)] = "none"
+    years: Annotated[str, Form(max_length=10)] = ""
+    function_value_id: Annotated[str, Form(max_length=40)] = ""
+    min_active_years: Annotated[str, Form(max_length=10)] = ""
+    max_years_after_end: Annotated[str, Form(max_length=10)] = ""
+
+
+RuleFields = Annotated[RuleForm, Depends()]
+
+
+def rule_values(form: RuleForm) -> dict[str, Any]:
+    """Reads the rule of the modal.
+
+    :param form: The fields as typed; an empty function means any, an empty minimum none.
+    :return: The parts of the rule by the names ``honours.create_honour`` knows.
     :raises RegisterHonourError: 422 for an unknown basis or text that is no number or id.
     """
     try:
-        wanted = HonourBasis(basis)
+        basis = HonourBasis(form.basis)
     except ValueError as error:
         raise service.RegisterHonourError(_("Unbekannte Grundlage."), 422, "basis") from error
+    wanted = form.function_value_id.strip()
     try:
-        number = int(years.strip()) if years.strip() else None
-    except ValueError as error:
-        raise service.RegisterHonourError(
-            _("Die Jahre sind nicht möglich."), 422, "years"
-        ) from error
-    try:
-        function = uuid.UUID(function_value_id.strip()) if function_value_id.strip() else None
+        function = uuid.UUID(wanted) if wanted else None
     except ValueError as error:
         raise service.RegisterHonourError(
             _("Diese Funktion gibt es nicht."), 422, "function_value_id"
         ) from error
-    return wanted, number, function
+    return {
+        "basis": basis,
+        "years": _number(form.years, "years"),
+        "function_value_id": function,
+        "min_active_years": _number(form.min_active_years, "min_active_years") or 0,
+        "max_years_after_end": _number(form.max_years_after_end, "max_years_after_end"),
+    }
 
 
 @catalogue_router.get("", response_class=HTMLResponse)
@@ -790,22 +818,18 @@ def create_honour_route(
     request: Request,
     ctx: RegisterSetupAccess,
     db: DbSession,
+    rule: RuleFields,
     name: Annotated[str, Form(max_length=2000)] = "",
     issuer: Annotated[str, Form(max_length=20)] = "verein",
-    basis: Annotated[str, Form(max_length=20)] = "none",
-    years: Annotated[str, Form(max_length=10)] = "",
-    function_value_id: Annotated[str, Form(max_length=40)] = "",
 ) -> RedirectResponse:
     """Adds an honour at the end of the catalogue.
 
     :param request: Current request.
     :param ctx: Group context with ``mitglieder.einrichten``.
     :param db: Database session of the request.
+    :param rule: The fields of the rule.
     :param name: Name as entered.
     :param issuer: ``verband``, ``verein`` or ``kreis``.
-    :param basis: Basis of the rule.
-    :param years: Years of the rule.
-    :param function_value_id: Function of a ``function_years`` rule.
     :return: Redirect to the list with a toast.
     """
     target = catalogue_path(ctx)
@@ -816,15 +840,8 @@ def create_honour_route(
             raise service.RegisterHonourError(
                 _("Unbekannter Herausgeber."), 422, "issuer"
             ) from error
-        wanted_basis, number, function = rule_values(basis, years, function_value_id)
         honour = service.create_honour(
-            db,
-            account_scope(ctx),
-            name,
-            issuer=wanted_issuer,
-            basis=wanted_basis,
-            years=number,
-            function_value_id=function,
+            db, account_scope(ctx), name, issuer=wanted_issuer, **rule_values(rule)
         )
     except service.RegisterHonourError as error:
         db.rollback()
@@ -862,11 +879,9 @@ def update_honour_route(
     ctx: RegisterSetupAccess,
     db: DbSession,
     honour: HonourByPath,
+    rule: RuleFields,
     name: Annotated[str, Form(max_length=2000)] = "",
     issuer: Annotated[str, Form(max_length=20)] = "verein",
-    basis: Annotated[str, Form(max_length=20)] = "none",
-    years: Annotated[str, Form(max_length=10)] = "",
-    function_value_id: Annotated[str, Form(max_length=40)] = "",
     archived: Annotated[str, Form(max_length=10)] = "",
 ) -> RedirectResponse:
     """Changes an honour of the catalogue; people who hold it keep it.
@@ -875,11 +890,9 @@ def update_honour_route(
     :param ctx: Group context with ``mitglieder.einrichten``.
     :param db: Database session of the request.
     :param honour: Honour from the path.
+    :param rule: The fields of the rule.
     :param name: New name.
     :param issuer: ``verband``, ``verein`` or ``kreis``.
-    :param basis: Basis of the rule.
-    :param years: Years of the rule.
-    :param function_value_id: Function of a ``function_years`` rule.
     :param archived: Any value archives the honour.
     :return: Redirect to the list with a toast.
     """
@@ -891,17 +904,14 @@ def update_honour_route(
             raise service.RegisterHonourError(
                 _("Unbekannter Herausgeber."), 422, "issuer"
             ) from error
-        wanted_basis, number, function = rule_values(basis, years, function_value_id)
         service.update_honour(
             db,
             honour,
             {
                 "name": name,
                 "issuer": wanted_issuer,
-                "basis": wanted_basis,
-                "years": number,
-                "function_value_id": function,
                 "archived": bool(archived),
+                **rule_values(rule),
             },
         )
     except service.RegisterHonourError as error:

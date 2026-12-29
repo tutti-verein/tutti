@@ -441,7 +441,7 @@ class Members:
 
         :param tables: The database.
         :param today: The day that decides who is a member.
-        :param last_collection: Day of the last direct debit; Commusic does not store it.
+        :param last_collection: Day of the last direct debit, for whom Commusic has none (#1401).
         """
         self.tables, self.today, self.last_collection = tables, today, last_collection
         self.result = Result()
@@ -883,7 +883,11 @@ class Members:
                 self._add("Bankdaten", person, method, "", "", "", "", None, None)
             return
         signed = self._day(person, person.get("Mandat Datum"), "Mandat")
-        used = self.last_collection
+        used = self._day(person, person.get("Mandat letzte Benutzung"), "Mandat letzte Benutzung")
+        if used and used > self.today:
+            self._check(person, "Mandat letzte Benutzung liegt in der Zukunft, bleibt weg.")
+            used = None
+        used = used or self.last_collection
         # Only who pays by direct debit was collected from, and only after signing
         if method != "Lastschrift" or signed is None or (used and used < signed):
             used = None
@@ -1648,8 +1652,9 @@ def main(
         "--letzter-einzug",
         type=_day_argument,
         metavar="JJJJ-MM-TT",
-        help="Tag des letzten Einzugs per Lastschrift. Ohne ihn gelten Mandate, die älter als "
-        "36 Monate sind, in Tutti als verfallen",
+        help="Tag des letzten Einzugs per Lastschrift, für alle, bei denen Commusic keinen "
+        "gespeichert hat. Ohne ihn gelten deren Mandate in Tutti als verfallen, wenn sie älter "
+        "als 36 Monate sind",
     )
     parser.add_argument(
         "--buchungen-ab",

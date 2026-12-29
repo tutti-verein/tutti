@@ -24,6 +24,7 @@ from tutti.models import (
     RegisterConsent,
     RegisterContact,
     RegisterFieldValue,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonQualification,
@@ -54,6 +55,7 @@ ERASED_DATE_FIELDS = ("birth_date", "wedding_date")
 PERSONAL_ROWS = (
     RegisterContact,
     RegisterBankAccount,
+    RegisterMandate,
     RegisterPersonFee,
     RegisterConsent,
     RegisterFieldValue,

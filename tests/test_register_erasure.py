@@ -104,6 +104,7 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
     person = make_person(db_session, group.account, "7", "Gegangen")
     person.street = "Hauptstraße 5"
     person.memo = "Allergie gegen Nüsse"
+    person.no_honours = True
     person.birth_date = date(1980, 5, 5)
     db_session.add(RegisterContact(person_id=person.id, kind="email", value="x@example.org"))
     db_session.flush()
@@ -119,6 +120,7 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
             "fees": ["", "Vollbeitrag"],
             "consent_photo_web": ["", "erteilt"],
             "statuses": ["", "Aktiv seit 2001"],
+            "no_honours": [False, True],
         },
     )
     leave(db_session, group, person, "Ausgetreten", LEFT)
@@ -137,6 +139,8 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
     for gone in ("Alt 1", "Mädchen", "Vollbeitrag", "erteilt"):
         assert gone not in dump
     assert "Aktiv seit 2001" in dump, "the chronicle keeps the periods"
+    # Else the person would be due again in the lists of earlier years (#1410)
+    assert person.no_honours and "'no_honours': [False, True]" in dump
     assert erasure.due_people(db_session, group.account_id, LATER) == []
 
 

@@ -125,6 +125,7 @@ def test_changed_master_data_name_field_old_and_new_value(
         {
             "occupation": "Meisterin <b>",
             "gema_free": True,
+            "no_honours": True,
             "birth_date": "1991-04-15",
             "memo": "Geheime Notiz",
             "contacts": [{"kind": "email", "value": "anna@beispiel.example"}],
@@ -135,13 +136,15 @@ def test_changed_master_data_name_field_old_and_new_value(
         "Beruf: Bäckerin → Meisterin <b>",
         "Notizen: geändert",
         "GEMA-frei: Nein → Ja",
+        "Keine weiteren Ehrungen: Nein → Ja",
         "Kontaktdaten: geändert",
     ]
     assert raw_lines(env, anna)[1] == "Beruf: Bäckerin → Meisterin &lt;b&gt;"
-    assert lines(env, anna, "en")[1:4] == [
+    assert lines(env, anna, "en")[1:5] == [
         "Occupation: Bäckerin → Meisterin <b>",
         "Notes: changed",
         "Exempt from GEMA fee: No → Yes",
+        "No further honours: No → Yes",
     ]
 
 

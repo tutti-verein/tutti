@@ -62,27 +62,27 @@ class BankData:
     remember: bool = False
 
 
-def list_drafts(db: Session, account_id: uuid.UUID, user_id: uuid.UUID) -> Sequence[Draft]:
+def list_drafts(db: Session, books_id: uuid.UUID, user_id: uuid.UUID) -> Sequence[Draft]:
     """Lists the drafts of a member.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param user_id: The member.
     :return: At most ``MAX_DRAFTS``, the last changed first.
     """
     return db.scalars(
         select(Draft)
-        .where(Draft.account_id == account_id, Draft.user_id == user_id)
+        .where(Draft.books_id == books_id, Draft.user_id == user_id)
         .options(joinedload(Draft.cost_center))
         .order_by(Draft.updated_at.desc(), Draft.id)
     ).all()
 
 
-def own_draft(db: Session, account_id: uuid.UUID, draft_id: uuid.UUID, user_id: uuid.UUID) -> Draft:
+def own_draft(db: Session, books_id: uuid.UUID, draft_id: uuid.UUID, user_id: uuid.UUID) -> Draft:
     """Loads a draft of a member.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Its id.
     :param user_id: The member.
     :return: The draft, freshly read.
@@ -90,7 +90,7 @@ def own_draft(db: Session, account_id: uuid.UUID, draft_id: uuid.UUID, user_id: 
     """
     draft = db.scalar(
         select(Draft)
-        .where(Draft.id == draft_id, Draft.account_id == account_id, Draft.user_id == user_id)
+        .where(Draft.id == draft_id, Draft.books_id == books_id, Draft.user_id == user_id)
         .options(joinedload(Draft.cost_center))
         .execution_options(populate_existing=True)
     )
@@ -100,12 +100,12 @@ def own_draft(db: Session, account_id: uuid.UUID, draft_id: uuid.UUID, user_id: 
 
 
 def _lock_draft(
-    db: Session, account_id: uuid.UUID, draft_id: uuid.UUID, member: User, version: int | None
+    db: Session, books_id: uuid.UUID, draft_id: uuid.UUID, member: User, version: int | None
 ) -> Draft:
     """Locks the books and loads a draft for a change.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Its id.
     :param member: Whose draft it is.
     :param version: ``version`` the page showed, ``None`` for none.
@@ -113,8 +113,8 @@ def _lock_draft(
     :raises UnknownObjectError: When the member has none with this id.
     :raises AccountingError: 409 when it was changed meanwhile.
     """
-    lock_books(db, account_id)
-    draft = own_draft(db, account_id, draft_id, member.id)
+    lock_books(db, books_id)
+    draft = own_draft(db, books_id, draft_id, member.id)
     if version is not None and version != draft.version:
         raise AccountingError(
             _("Der Entwurf hat sich inzwischen geändert. Bitte sieh ihn dir noch einmal an."),
@@ -144,7 +144,7 @@ def _write(db: Session, draft: Draft, values: DraftValues, member: User) -> None
     check_days(field_error, draft, spent_on=values.spent_on)
     purpose = expenses.clean_text(values.purpose, expenses.MAX_PURPOSE, "purpose")
     if values.cost_center_id != draft.cost_center_id:
-        expenses.check_center(db, draft.account_id, values.cost_center_id, member)
+        expenses.check_center(db, draft.books_id, values.cost_center_id, member)
     draft.amount, draft.spent_on, draft.purpose = amount, values.spent_on, purpose
     draft.cost_center_id, draft.donate = values.cost_center_id, values.donate
 
@@ -163,7 +163,7 @@ def _set_receipt(db: Session, settings: Settings, draft: Draft, upload: expenses
 def create_draft(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     member: User,
     values: DraftValues,
     upload: expenses.Upload | None = None,
@@ -172,7 +172,7 @@ def create_draft(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param member: Whose draft it is.
     :param values: What is known so far.
     :param upload: The receipt, if it is there already.
@@ -180,11 +180,11 @@ def create_draft(
     :raises AccountingError: For a bad value or file, 409 with ``MAX_DRAFTS`` drafts already.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    lock_books(db, account_id)
+    lock_books(db, books_id)
     count = db.scalar(
         select(func.count())
         .select_from(Draft)
-        .where(Draft.account_id == account_id, Draft.user_id == member.id)
+        .where(Draft.books_id == books_id, Draft.user_id == member.id)
     )
     if (count or 0) >= MAX_DRAFTS:
         raise AccountingError(
@@ -193,7 +193,7 @@ def create_draft(
             409,
             api_code="limit_reached",
         )
-    draft = Draft(account_id=account_id, user_id=member.id, version=1)
+    draft = Draft(books_id=books_id, user_id=member.id, version=1)
     _write(db, draft, values, member)
     if upload is not None:
         _set_receipt(db, settings, draft, upload)
@@ -205,7 +205,7 @@ def create_draft(
 def change_draft(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     draft_id: uuid.UUID,
     member: User,
     values: DraftValues | None,
@@ -217,7 +217,7 @@ def change_draft(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Its id.
     :param member: Whose draft it is.
     :param values: All values, also the unchanged ones; ``None`` keeps them.
@@ -228,7 +228,7 @@ def change_draft(
     :raises AccountingError: For a bad value or file, 409 when it was changed meanwhile.
     :raises QuotaExceededError: When the storage of the account is full.
     """
-    draft = _lock_draft(db, account_id, draft_id, member, version)
+    draft = _lock_draft(db, books_id, draft_id, member, version)
     if values is not None:
         _write(db, draft, values, member)
     if upload is not None:
@@ -242,18 +242,18 @@ def change_draft(
 
 
 def delete_draft(
-    db: Session, settings: Settings, account_id: uuid.UUID, draft_id: uuid.UUID, member: User
+    db: Session, settings: Settings, books_id: uuid.UUID, draft_id: uuid.UUID, member: User
 ) -> None:
     """Deletes a draft with its receipt.
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Its id.
     :param member: Whose draft it is.
     :raises UnknownObjectError: When the member has none with this id.
     """
-    draft = _lock_draft(db, account_id, draft_id, member, None)
+    draft = _lock_draft(db, books_id, draft_id, member, None)
     if draft.storage_key:
         delete_after_commit(db, file_store(settings), [draft.storage_key])
     db.delete(draft)
@@ -276,12 +276,12 @@ def missing(draft: Draft) -> list[str]:
 
 
 def handed_in(
-    db: Session, account_id: uuid.UUID, draft_id: uuid.UUID, member: User
+    db: Session, books_id: uuid.UUID, draft_id: uuid.UUID, member: User
 ) -> AccountingExpenseClaim | None:
     """Looks for the claim a draft became, when it is handed in a second time.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Id of the draft.
     :param member: Whose draft it was.
     :return: The claim, ``None`` while there is none.
@@ -289,7 +289,7 @@ def handed_in(
     claim = AccountingExpenseClaim
     return db.scalar(
         select(claim).where(
-            claim.account_id == account_id,
+            claim.books_id == books_id,
             claim.client_id == draft_id,
             claim.user_id == member.id,
         )
@@ -299,7 +299,7 @@ def handed_in(
 def submit_draft(
     db: Session,
     settings: Settings,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     draft_id: uuid.UUID,
     member: User,
     bank: BankData,
@@ -309,7 +309,7 @@ def submit_draft(
 
     :param db: Database session.
     :param settings: Settings of the app.
-    :param account_id: The account.
+    :param books_id: The books.
     :param draft_id: Its id.
     :param member: Whose draft it is.
     :param bank: Bank data; without an IBAN the one kept for the member counts.
@@ -320,11 +320,11 @@ def submit_draft(
         when it was changed meanwhile.
     :raises DataLockedError: For an IBAN without ``DATA_ENCRYPTION_KEY``.
     """
-    lock_books(db, account_id)
-    before = handed_in(db, account_id, draft_id, member)
+    lock_books(db, books_id)
+    before = handed_in(db, books_id, draft_id, member)
     if before is not None:
         return before
-    draft = _lock_draft(db, account_id, draft_id, member, version)
+    draft = _lock_draft(db, books_id, draft_id, member, version)
     if not draft.storage_key:
         raise AccountingError(
             _("Zum Einreichen fehlt noch der Beleg. Lade ihn hoch, der Entwurf bleibt solange."),
@@ -339,7 +339,7 @@ def submit_draft(
         claim = expenses.submit(
             db,
             settings,
-            account_id,
+            books_id,
             member,
             expenses.ClaimValues(
                 amount=draft.amount,
@@ -369,10 +369,10 @@ def delete_old_drafts(db: Session, settings: Settings) -> int:
     :return: How many went.
     """
     is_old, gone = Draft.updated_at < utc_now() - DELETE_AFTER, 0
-    for account_id in db.scalars(select(Draft.account_id).where(is_old).distinct()).all():
+    for books_id in db.scalars(select(Draft.books_id).where(is_old).distinct()).all():
         # First the books, then the drafts, as everywhere else
-        lock_books(db, account_id)
-        old = db.scalars(select(Draft).where(Draft.account_id == account_id, is_old)).all()
+        lock_books(db, books_id)
+        old = db.scalars(select(Draft).where(Draft.books_id == books_id, is_old)).all()
         delete_after_commit(
             db, file_store(settings), [row.storage_key for row in old if row.storage_key]
         )

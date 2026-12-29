@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Fee kinds and creditor ID in the administration (kinds_page in fee_routes.py, #719). Receives ``kinds``, ``usage``
    (assignments per kind id), ``statuses`` (status values to suggest by), ``status_names``, ``base``, ``rhythm_labels``,
-   ``club`` (RegisterSettings or none: creditor ID and account) and ``bank_available`` (the data encryption key is set). Forms are modals; a kind in use cannot be
+   ``creditors`` (each legal entity with its creditor ID and account or none), ``entity_names`` (legal entities by books,
+   empty for a single one, #1391) and ``bank_available`` (the data encryption key is set). Forms are modals; a kind in use cannot be
    deleted, only archived. #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Beitragsarten") }}{% endblock %}
@@ -9,6 +10,13 @@
 {% macro form_fields(prefix, item) %}
 <label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
 <input class="form-control" id="{{ prefix }}-name" name="name" value="{{ item.name if item else '' }}" maxlength="100" required autofocus>
+{% if entity_names %}
+<label class="form-label mt-3" for="{{ prefix }}-entity">{{ _("Rechtsträger") }}</label>
+<select class="form-select" id="{{ prefix }}-entity" name="books_id">
+  {% for key, name in entity_names.items() %}<option value="{{ key }}"{% if item and item.books_id == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select>
+<div class="form-text">{{ _("An wen das Geld geht. Ändern lässt es sich nur, solange niemand den Beitrag zahlt.") }}</div>
+{% endif %}
 <div class="row g-2 mt-0">
   <div class="col-6">
     <label class="form-label mt-3" for="{{ prefix }}-amount">{{ _("Betrag (€)") }}</label>
@@ -68,7 +76,7 @@
       {% if item.family %}<span class="nw-badge ms-1">{{ _("Familie") }}</span>{% endif %}
       {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
       <small class="d-block nw-muted">
-        {{ item.amount|money }} · {{ rhythm_labels[item.rhythm] }}
+        {% if entity_names %}{{ entity_names[item.books_id] }} · {% endif %}{{ item.amount|money }} · {{ rhythm_labels[item.rhythm] }}
         · {% if usage.get(item.id) %}{{ ngettext("%(num)s Zuordnung", "%(num)s Zuordnungen", usage[item.id]) }}{% else %}{{ _("nicht zugeordnet") }}{% endif %}
         {% if item.suggest_max_age is not none %} · {{ _("bis %(age)s Jahre", age=item.suggest_max_age) }}{% endif %}
         {% if item.suggest_status_id %} · {{ status_names.get(item.suggest_status_id, "") }}{% endif %}
@@ -84,30 +92,51 @@
   {% endfor %}
 </ol>
 
+<section class="nw-section" id="ehrenmitglieder" aria-labelledby="honorary-heading">
+  <h2 id="honorary-heading">{{ _("Ehrenmitglieder") }}</h2>
+  <form method="post" action="{{ base }}/honorary">
+    {% include "_csrf.html" %}
+    {% for entity, club in creditors %}
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="honorary-exempt-{{ entity.id }}" name="exempt" value="{{ entity.id }}"{% if club and club.honorary_exempt %} checked{% endif %} aria-describedby="honorary-hint">
+      <label class="form-check-label" for="honorary-exempt-{{ entity.id }}">{% if entity_names %}{{ _("Ehrenmitglieder zahlen keinen Beitrag an %(name)s", name=entity.name) }}{% else %}{{ _("Ehrenmitglieder zahlen keinen Beitrag") }}{% endif %}</label>
+    </div>
+    {% endfor %}
+    <div class="form-text" id="honorary-hint">{{ _("Gilt für alle Beitragsarten. Es zählt der Status am Tag der Fälligkeit, schon berechnete Beiträge bleiben. Zahlt ein Ehrenmitglied für andere, werden deren Beiträge weiter berechnet.") }}</div>
+    <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  </form>
+</section>
+
 <section class="nw-section" id="glaeubiger" aria-labelledby="creditor-heading">
   <h2 id="creditor-heading">{{ _("Lastschrift") }}</h2>
   {% if not bank_available %}
   <div class="alert alert-warning" role="alert"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Die Bankdaten sind gesperrt: Auf dem Server fehlt der Schlüssel DATA_ENCRYPTION_KEY. Ohne ihn lassen sich keine IBAN speichern oder lesen.") }}</div>
   {% endif %}
-  <form method="post" action="{{ base }}/settings">
+  {% for entity, club in creditors %}
+  {% set prefix = "club" if entity.main else "entity-" ~ entity.id %}
+  {% if entity_names %}<h3 class="fs-6 fw-semibold{% if not loop.first %} mt-5 pt-4 border-top{% endif %}">{{ entity.name }}</h3>{% endif %}
+  <form method="post" action="{{ base }}/settings"{% if entity_names %} aria-label="{{ entity.name }}"{% endif %}>
     {% include "_csrf.html" %}
-    <label class="form-label" for="creditor-id">{{ _("Gläubiger-Identifikationsnummer") }}</label>
-    <input class="form-control" id="creditor-id" name="creditor_id" maxlength="40" value="{{ club.creditor_id if club else '' }}" autocomplete="off" spellcheck="false" placeholder="DE98ZZZ09999999999">
-    <div class="form-text">{{ _("Die Nummer des Vereins für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn der Verein keine Lastschrift nutzt.") }}</div>
-    <label class="form-label mt-3" for="club-iban">{{ _("IBAN des Vereins") }}</label>
-    <input class="form-control" id="club-iban" name="iban" maxlength="42" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="{{ club.iban_hint if club and club.iban_token else 'DE00 0000 0000 0000 0000 00' }}"{% if not bank_available %} disabled{% endif %}>
+    {% if not entity.main %}<input type="hidden" name="books_id" value="{{ entity.id }}">{% endif %}
+    {% set creditor_field = "creditor-id" if entity.main else prefix ~ "-creditor-id" %}
+    <label class="form-label" for="{{ creditor_field }}">{{ _("Gläubiger-Identifikationsnummer") }}</label>
+    <input class="form-control" id="{{ creditor_field }}" name="creditor_id" maxlength="40" value="{{ club.creditor_id if club else '' }}" autocomplete="off" spellcheck="false" placeholder="DE98ZZZ09999999999">
+    <div class="form-text">{% if entity_names %}{{ _("Die eigene Nummer dieses Rechtsträgers für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn er keine Lastschrift nutzt.") }}{% else %}{{ _("Die Nummer des Vereins für SEPA-Lastschriften, von der Bundesbank vergeben. Leer lassen, wenn der Verein keine Lastschrift nutzt.") }}{% endif %}</div>
+    <label class="form-label mt-3" for="{{ prefix }}-iban">{{ _("IBAN") if entity_names else _("IBAN des Vereins") }}</label>
+    <input class="form-control" id="{{ prefix }}-iban" name="iban" maxlength="42" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="{{ club.iban_hint if club and club.iban_token else 'DE00 0000 0000 0000 0000 00' }}"{% if not bank_available %} disabled{% endif %}>
     <div class="form-text">{% if club and club.iban_token %}{{ _("Gespeichert ist %(hint)s. Leer lassen, um die IBAN zu behalten.", hint=club.iban_hint) }}{% else %}{{ _("Auf dieses Konto schreibt die Bank die eingezogenen Beiträge gut. Die IBAN wird verschlüsselt gespeichert.") }}{% endif %}</div>
     {% if club and club.iban_token %}
     <div class="form-check mt-2">
-      <input class="form-check-input" type="checkbox" id="club-clear-iban" name="clear_iban" value="1">
-      <label class="form-check-label" for="club-clear-iban">{{ _("Gespeicherte IBAN entfernen") }}</label>
+      <input class="form-check-input" type="checkbox" id="{{ prefix }}-clear-iban" name="clear_iban" value="1">
+      <label class="form-check-label" for="{{ prefix }}-clear-iban">{{ _("Gespeicherte IBAN entfernen") }}</label>
     </div>
     {% endif %}
-    <label class="form-label mt-3" for="club-holder">{{ _("Kontoinhaber") }}</label>
-    <input class="form-control" id="club-holder" name="account_holder" maxlength="100" value="{{ club.account_holder if club else '' }}" autocomplete="off">
-    <div class="form-text">{{ _("Leer lassen, wenn das Konto auf den Namen des Vereins läuft.") }}</div>
+    <label class="form-label mt-3" for="{{ prefix }}-holder">{{ _("Kontoinhaber") }}</label>
+    <input class="form-control" id="{{ prefix }}-holder" name="account_holder" maxlength="100" value="{{ club.account_holder if club else '' }}" autocomplete="off">
+    <div class="form-text">{% if entity_names %}{{ _("Leer lassen, wenn das Konto auf den Namen dieses Rechtsträgers läuft.") }}{% else %}{{ _("Leer lassen, wenn das Konto auf den Namen des Vereins läuft.") }}{% endif %}</div>
     <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
+  {% endfor %}
 </section>
 
 {# New fee kind #}

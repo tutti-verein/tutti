@@ -162,7 +162,7 @@ def plan(books: Books) -> Callable[..., BooksReport]:
         targets = {("money", "1000"): "new", **options.pop("targets", {})}
         return analyze(
             books.db,
-            books.group.account_id,
+            books.group.books_id,
             read_file("alt.xlsx", workbook(sheets or book())),
             BooksOptions(program="Altprogramm", targets=targets, **options),
         )
@@ -241,7 +241,7 @@ def test_years_come_in_with_numbers_lines_and_balances(
     assert (postage.document_number, postage.lines[0].sphere) == ("5", Sphere.IDEAL)
     assert all(e.status == EntryStatus.BOOKED and e.booked_at for e in entries)
 
-    old, new, current = reversed(list_years(books.db, books.group.account_id))
+    old, new, current = reversed(list_years(books.db, books.group.books_id))
     cash = transfer.transfer_money_account_id
     held = {key: amount for key, (amount, _entered) in start_balances(books.db, new).items()}
     assert (held[books.bank.id], held[cash]) == (Decimal("1045.00"), Decimal("80.00"))
@@ -330,7 +330,7 @@ def test_new_books_get_every_money_account(books: Books, plan: Callable[..., Boo
         books.db.delete(account)
     books.db.flush()
     report = analyze(
-        books.db, books.group.account_id, read_file("alt.xlsx", workbook(book())), BooksOptions()
+        books.db, books.group.books_id, read_file("alt.xlsx", workbook(book())), BooksOptions()
     )
     assert [choice.target for choice in report.of_kind("money")] == ["new", "new"]
     assert report.ready, reasons(report)
@@ -389,7 +389,7 @@ def test_history_audit_log_and_sync_know_the_entries(
         select(AccountingAuditLog.action).order_by(AccountingAuditLog.seq.desc()).limit(6)
     ).all()
     assert log == ["books_imported"] + ["booked"] * 5
-    assert check_books(books.db, books.group.account_id) is None
+    assert check_books(books.db, books.group.books_id) is None
 
 
 def test_the_report_of_an_imported_year_adds_up(
@@ -397,7 +397,7 @@ def test_the_report_of_an_imported_year_adds_up(
 ) -> None:
     """The annual report shows what the other program said, a year can be closed as usual."""
     write(books, plan())
-    old = list_years(books.db, books.group.account_id)[-1]
+    old = list_years(books.db, books.group.books_id)[-1]
     report = annual_report(books.db, old)
     assert {row.closing for row in report.money} == {Decimal("1045.00"), Decimal("80.00"), 0}
     lock_until(books.db, books.settings, books.group, old.ends_on)
@@ -427,7 +427,7 @@ def test_wrong_balances_need_a_yes(books: Books, plan: Callable[..., BooksReport
     accepted = plan(book(Anfangsbestände=balances), accept_differences=True)
     assert accepted.ready
     write(books, accepted)
-    new = list_years(books.db, books.group.account_id)[1]
+    new = list_years(books.db, books.group.books_id)[1]
     assert start_balances(books.db, new)[books.bank.id] == (Decimal("1055.00"), True)
 
 
@@ -466,7 +466,7 @@ def test_gaps_between_the_years_are_filled(books: Books, plan: Callable[..., Boo
     report = plan(book(Anfangsbestände=[], **{"Buchungen 2024": rows, "Buchungen 2025": []}))
     assert "2023, 2024, 2025" in " ".join(report.notices)
     write(books, report)
-    years = list_years(books.db, books.group.account_id)
+    years = list_years(books.db, books.group.books_id)
     assert [year.name for year in years] == ["2026", "2025", "2024", "2023", "2022"]
     assert start_balances(books.db, books.year)[books.bank.id][0] == Decimal("45.00")
 
@@ -498,7 +498,7 @@ def test_a_balance_without_a_fiscal_year_is_named(
 ) -> None:
     """After a change of the first month a calendar year may have no beginning of a year."""
     books.year.starts_on, books.year.ends_on = date(2025, 7, 1), date(2027, 6, 30)
-    settings_of(books.db, books.group.account_id).fiscal_year_start_month = 7
+    settings_of(books.db, books.group.books_id).fiscal_year_start_month = 7
     books.db.flush()
     rows = [HEAD, ["9", "2026-08-01", "1200", 10, "2110", "", "", "", "", "Beitrag", "", ""]]
     balances = [BALANCES[0], [2026, "1200", 0, 10]]
@@ -522,7 +522,7 @@ def test_vat_follows_the_status_of_the_day(books: Books, plan: Callable[..., Boo
     assert (line.tax_key, line.tax_rate, line.tax_amount) == (TaxKey.NO_INPUT_TAX, 0, 0)
     assert "Umsatzsteuerstatus" in " ".join(small.notices)
 
-    set_vat_status(books.db, books.group.account_id, VatStatus.STANDARD, date(2024, 1, 1))
+    set_vat_status(books.db, books.group.books_id, VatStatus.STANDARD, date(2024, 1, 1))
     rows = [*OLD, ["6", "2024-08-01", "1200", 116, "8000", "", "", 16, "", "Fest", "", ""]]
     rows.append(["7", "2024-08-02", "1200", 10, "8000", "", "", "", "", "Fest", "", ""])
     taxed = plan(book(Anfangsbestände=[], **{"Buchungen 2024": rows}))

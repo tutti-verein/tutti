@@ -13,6 +13,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from tests.fee_run_helpers import CLUB_IBAN, TODAY, stop_clock
 from tests.fee_run_helpers import make_club as make_fee_club
 from tests.register_link_helpers import give_area, make_club, make_person
 from tests.test_accounts import exported_archive
+from tests.test_register_fee_entities import NAME, OTHER_IBAN, add_friends
 from tests.transfer_helpers import differences, forget_books, set_value
 from tutti import data_crypto
 from tutti.avatars import prepare_upload
@@ -39,6 +41,7 @@ from tutti.groups.accounts import create_account
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
 from tutti.models import (
     Account,
+    AccountingBooks,
     AccountingDonor,
     ConsentKind,
     ContactKind,
@@ -56,15 +59,18 @@ from tutti.models import (
     RegisterBankAccount,
     RegisterConsent,
     RegisterContact,
+    RegisterCreditor,
     RegisterFeeCharge,
     RegisterFeeDebit,
     RegisterFeeDebitCharge,
+    RegisterFeeKind,
     RegisterFeeRun,
     RegisterField,
     RegisterFieldValue,
     RegisterFunctionPeriod,
     RegisterHonour,
     RegisterInstrument,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonHonour,
     RegisterPersonQualification,
@@ -210,7 +216,9 @@ def club(db_session: Session, settings: Settings) -> Club:
     status = value_of(db, account.id, ValueKind.STATUS)
     db.add_all(
         [
-            RegisterSettings(account_id=account.id, retention_deceased_months=120),
+            RegisterSettings(
+                account_id=account.id, retention_deceased_months=120, honorary_exempt=True
+            ),
             certificate,
             proof,
             RegisterContact(person_id=mother.id, kind=ContactKind.EMAIL, value="erika@example.org"),
@@ -347,8 +355,16 @@ def test_the_card_index_comes_along_with_new_ids(club: Club) -> None:
     after = register_data(club.db, account.id)
 
     assert len(notes) == 1 and "Mitglieder mit einer Anmeldung in der Kartei: 1." in notes[0]
-    old = {row[0] for table in before["tables"].values() for row in table["rows"]} - {""}
-    new = {row[0] for table in after["tables"].values() for row in table["rows"]}
+    old, new = (
+        # The first column is the id, only the settings have none
+        {
+            row[0]
+            for name, table in data["tables"].items()
+            for row in table["rows"]
+            if name != "register_settings"
+        }
+        for data in (before, after)
+    )
     assert old and not old & new
     # Same number of rows everywhere; only ids and the slugs of the groups are others
     changed = differences(before, after)
@@ -366,6 +382,45 @@ def test_the_card_index_comes_along_with_new_ids(club: Club) -> None:
     assert bank.iban_hint.endswith("3000")
     # The original stays as it was
     assert register_data(club.db, club.groups[0].account_id)["tables"] == (before["tables"])
+
+
+def test_the_mandates_and_creditor_data_of_an_association_travel(club: Club) -> None:
+    """A further legal entity keeps its fee kind, account and mandates, in its new books (#1391)."""
+    db, old = club.db, club.groups[0].account
+    books_id = add_friends(db, club.settings, old.id)
+    db.get_one(RegisterCreditor, books_id).honorary_exempt = True
+    db.add_all(
+        [
+            RegisterFeeKind(
+                account_id=old.id,
+                accounting_books_id=books_id,
+                name="Förderbeitrag",
+                amount=Decimal("24.00"),
+            ),
+            RegisterMandate(
+                person_id=club.child.id,
+                books_id=books_id,
+                account_id=old.id,
+                mandate_reference="FV-8",
+                mandate_date=date(2025, 2, 1),
+            ),
+        ]
+    )
+    db.commit()
+
+    account, _notes = moved(club)
+
+    books = only(db, AccountingBooks, account, name=NAME)
+    creditor = only(db, RegisterCreditor, account)
+    mandate = only(db, RegisterMandate, account)
+    assert books.id not in (books_id, account.id)
+    assert creditor.books_id == mandate.books_id == books.id
+    # Honorary members stay free of its fees (#1409)
+    assert creditor.honorary_exempt
+    assert only(db, RegisterFeeKind, account).accounting_books_id == books.id
+    assert data_crypto.decrypt(club.settings, creditor.iban_token) == OTHER_IBAN
+    assert (mandate.mandate_reference, mandate.mandate_date) == ("FV-8", date(2025, 2, 1))
+    assert mandate.person_id == only(db, RegisterPerson, account, member_number="8").id
 
 
 def test_days_nobody_knows_stay_unknown(club: Club) -> None:
@@ -452,7 +507,7 @@ def test_donors_stay_linked_to_their_record(club: Club, whole: bool) -> None:
     """Without the card index a donor keeps name and address in the own row."""
     switch_modules(club.db, club.groups[0], {"mitglieder", "buchhaltung"})
     account_id = club.groups[0].account_id
-    club.db.add(AccountingDonor(account_id=account_id, person_id=club.mother.id, name="Erika"))
+    club.db.add(AccountingDonor(books_id=account_id, person_id=club.mother.id, name="Erika"))
     club.db.commit()
     path = exported(club)
     forget_books(club.db, account_id)
@@ -629,6 +684,7 @@ def test_nothing_leads_into_another_club(club: Club) -> None:
         ("register_people", "first_name", "a\0b"),
         ("register_people", "birth_date", "gestern"),
         ("register_people", "gema_free", "ja"),
+        ("register_people", "no_honours", "ja"),
         ("register_contacts", "person_id", UNKNOWN),
         ("register_contacts", "kind", "erfunden"),
         ("register_fields", "choices", ["S", None]),

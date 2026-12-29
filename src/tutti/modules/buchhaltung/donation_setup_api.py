@@ -19,7 +19,7 @@ from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import DonationReceiptKind, NoticeKind
 from tutti.modules.buchhaltung import donation_receipts, donation_setup
-from tutti.modules.buchhaltung.access import SETUP, ApiAccountingSetupAccess, account_scope
+from tutti.modules.buchhaltung.access import SETUP, ApiAccountingSetupAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.donation_receipt_routes import send_pdf
 from tutti.modules.buchhaltung.donation_setup import TEXT_LIMITS
@@ -80,7 +80,7 @@ def _settings_out(ctx: GroupContext, db: DbSession) -> DonationSettingsOut:
     :param db: Database session.
     :return: The settings.
     """
-    found = donation_setup.read_setup(db, account_scope(ctx))
+    found = donation_setup.read_setup(db, books_scope(ctx))
     row = found.donations
     computed = {"notice_valid_until", "has_signature", "machine_ready", "problems"}
     return DonationSettingsOut(
@@ -131,7 +131,7 @@ def patch_donation_settings(
     if {"machine_reported_on", "signer"} & body.model_fields_set:
         _refuse_signature(ctx)
     with api_change(db):
-        donation_setup.update(db, account_scope(ctx), body.model_dump(exclude_unset=True))
+        donation_setup.update(db, books_scope(ctx), body.model_dump(exclude_unset=True))
     return _settings_out(ctx, db)
 
 
@@ -170,9 +170,7 @@ def put_donation_signature(
     _refuse_signature(ctx)
     enforce(request, "upload", str(ctx.user.id))
     with api_change(db):
-        donation_setup.store_signature(
-            db, request.app.state.settings, account_scope(ctx), file.file
-        )
+        donation_setup.store_signature(db, request.app.state.settings, books_scope(ctx), file.file)
     return _settings_out(ctx, db)
 
 
@@ -190,7 +188,7 @@ def delete_donation_signature(
     """
     _refuse_signature(ctx)
     with api_change(db):
-        donation_setup.remove_signature(db, request.app.state.settings, account_scope(ctx))
+        donation_setup.remove_signature(db, request.app.state.settings, books_scope(ctx))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -214,7 +212,7 @@ def get_donation_sample(
         content = donation_receipts.sample(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             kind,
             with_signature=ctx.can(SETUP),
         )

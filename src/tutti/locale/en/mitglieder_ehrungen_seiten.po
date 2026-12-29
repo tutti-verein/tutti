@@ -128,8 +128,45 @@ msgstr "Basis"
 msgid "Jede Funktion"
 msgstr "Any function"
 
-msgid "Die Jahre gelten nur mit einer Grundlage, die Funktion nur bei „Funktionsjahre“. Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein."
-msgstr "The years apply only with a basis, the function only for “Years in a function”. Without a rule the honour never shows as due, it is entered by hand."
+msgid "Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein."
+msgstr "Without a rule the honour never shows as due, it is entered by hand."
+
+msgid "Fördernde Jahre"
+msgstr "Supporting years"
+
+msgid "Gesamtmitgliedschaft"
+msgstr "Whole membership"
+
+msgid "Jahre als förderndes Mitglied oder Ehrenmitglied. Fällig nur für Mitglieder, die am Jahresende nicht aktiv sind, und nur mit der höchsten erreichten Stufe."
+msgstr "Years as a supporting or honorary member. Due only for members who are not active at the end of the year, and only with the highest step reached."
+
+msgid "Aktive und fördernde Jahre zusammen. Fällig nur für Mitglieder, die am Jahresende nicht aktiv sind, und nur mit der höchsten erreichten Stufe."
+msgstr "Active and supporting years together. Due only for members who are not active at the end of the year, and only with the highest step reached."
+
+msgid "Davon mindestens aktive Jahre"
+msgstr "Active years among them at least"
+
+msgid "Leer lassen für keine Mindestzahl, die aktiven Jahre zählen trotzdem mit."
+msgstr "Leave empty for no minimum, the active years count all the same."
+
+msgid "%(years)s fördernde Jahre"
+msgstr "%(years)s supporting years"
+
+msgid "Frist in Jahren"
+msgstr "Limit in years"
+
+msgid "So lange darf das Ende der gezählten Zeit am Jahresende höchstens zurückliegen. Leer lassen für keine Frist. Sie wirkt bei aktiven Jahren und Funktionsjahren, die übrigen laufen bis zum Jahresende."
+msgstr "How long ago the counted time may have ended at most at the end of the year. Leave empty for no limit. It matters for active years and years in a function, the others run until the end of the year."
+
+msgid "davon mindestens %(num)s aktives Jahr"
+msgid_plural "davon mindestens %(num)s aktive Jahre"
+msgstr[0] "at least %(num)s active year among them"
+msgstr[1] "at least %(num)s active years among them"
+
+msgid "Frist %(num)s Jahr"
+msgid_plural "Frist %(num)s Jahre"
+msgstr[0] "limit %(num)s year"
+msgstr[1] "limit %(num)s years"
 
 msgid "Archiviert (wird nicht mehr angeboten und berechnet)"
 msgstr "Archived (no longer offered or calculated)"

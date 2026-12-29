@@ -89,6 +89,8 @@ Vorlage, je Modul eine Zeile. Zweck, Rechtsgrundlage und Empfänger legt der Ver
 | Buchhaltung | Mitglieder mit Auslagen, Zahlungspartner, Spender, Personen auf Belegen | Buchungen, Belege, Kontoauszüge, Auslagen (Betrag, Zweck, Beleg, IBAN verschlüsselt, #699), Spenden mit Name, Anschrift und E-Mail-Adresse der Spender, Zuwendungsbestätigungen, Bild der Unterschrift (#700) | `buchhaltung.*` nach Recht, eigene Auslagen mit `buchhaltung.auslagen` | Aufbewahrungsfrist der Bücher, IBAN früher (siehe Löschfristen) |
 | Import | Mitglieder, die Noten hochladen | Hochgeladene Dateien, Importaufträge | `import.verwenden` | Dateien nach dem Import je nach Einstellung |
 
+**Mehrere Rechtsträger in einem Konto (#1390).** Verein und Förderverein sind zwei Rechtsträger und damit in der Regel zwei Verantwortliche, auch wenn sie dasselbe Konto nutzen. Ihre Bücher sind getrennt: Zugriff geben nur die Rollen der jeweils führenden Gruppe. Die Mitgliederkartei ist dagegen gemeinsam, wer sie lesen darf, sieht die Personen beider, und wer Beiträge verwaltet, die Mandate für beide (#1391). Zu klären ist deshalb, ob beide gemeinsam verantwortlich sind (Art. 26, Vereinbarung) oder einer die Daten im Auftrag des anderen verarbeitet (Art. 28), und das Verzeichnis nennt die Verarbeitungen bei beiden. Wer keine gemeinsame Kartei will, legt für den zweiten Rechtsträger ein eigenes Konto an.
+
 Die Tabelle ist ein Gerüst. Wer sie übernimmt, ergänzt Zweck, Rechtsgrundlage, Empfänger, Drittlandübermittlung und Löschfrist des Vereins.
 
 ## Löschfristen je Datenart

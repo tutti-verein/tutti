@@ -9,7 +9,7 @@ The import takes an Excel file with a fixed structure, described here. For Commu
 3. Upload the file. Tutti does not change anything yet, it shows what it would write.
 4. Assign what money accounts, ledger accounts, and cost centers stand for, and confirm.
 
-Several clubs, such as the main club and its supporting association, keep separate books. Each needs its own account in Tutti and its own file.
+Several clubs, such as the main club and its supporting association, keep separate books and need a file each. In a shared account you create them under "Separate accounting" (see [Features](funktionen.md)) and import each file in the group that leads these books.
 
 ## What the import does
 

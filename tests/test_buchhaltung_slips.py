@@ -80,9 +80,9 @@ def test_the_vat_status_of_a_locked_period_stays(
 ) -> None:
     """Later periods change, the audit log names old and new status."""
     books = make_lockable_books(db_session, settings, monkeypatch)
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     new_year = date(YEAR, 1, 1)
-    setup.set_vat_status(db_session, account_id, VatStatus.SMALL_BUSINESS, new_year)
+    setup.set_vat_status(db_session, books_id, VatStatus.SMALL_BUSINESS, new_year)
     db_session.commit()
     locking.lock_until(db_session, settings, books.group, date(YEAR, 12, 31))
     db_session.commit()
@@ -91,18 +91,18 @@ def test_the_vat_status_of_a_locked_period_stays(
     ).one()
 
     for change in (
-        lambda: setup.set_vat_status(db_session, account_id, VatStatus.STANDARD, new_year),
-        lambda: setup.set_vat_status(db_session, account_id, VatStatus.STANDARD, DAY),
-        lambda: setup.delete_vat_period(db_session, account_id, period.id),
+        lambda: setup.set_vat_status(db_session, books_id, VatStatus.STANDARD, new_year),
+        lambda: setup.set_vat_status(db_session, books_id, VatStatus.STANDARD, DAY),
+        lambda: setup.delete_vat_period(db_session, books_id, period.id),
     ):
         with pytest.raises(setup.AccountingError) as refused:
             change()
         assert (refused.value.status, refused.value.api_code) == (409, "closed")
     # The same once more changes nothing, nor does writing down what applies anyway
-    setup.set_vat_status(db_session, account_id, VatStatus.SMALL_BUSINESS, new_year)
-    setup.set_vat_status(db_session, account_id, VatStatus.SMALL_BUSINESS, DAY)
-    later = setup.set_vat_status(db_session, account_id, VatStatus.STANDARD, date(YEAR + 1, 1, 1))
-    setup.delete_vat_period(db_session, account_id, later.id)
+    setup.set_vat_status(db_session, books_id, VatStatus.SMALL_BUSINESS, new_year)
+    setup.set_vat_status(db_session, books_id, VatStatus.SMALL_BUSINESS, DAY)
+    later = setup.set_vat_status(db_session, books_id, VatStatus.STANDARD, date(YEAR + 1, 1, 1))
+    setup.delete_vat_period(db_session, books_id, later.id)
     db_session.commit()
 
     logged = db_session.scalars(

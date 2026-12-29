@@ -39,6 +39,107 @@
         "title": "AccessLinkOut",
         "type": "object"
       },
+      "AccountBooksIn": {
+        "additionalProperties": false,
+        "description": "The books of a further legal entity.",
+        "properties": {
+          "group": {
+            "description": "Slug of the group that leads the books from now on",
+            "maxLength": 100,
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the legal entity",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group"
+        ],
+        "title": "AccountBooksIn",
+        "type": "object"
+      },
+      "AccountBooksOut": {
+        "description": "The books of one legal entity of an account.",
+        "properties": {
+          "deletable": {
+            "description": "Nobody has booked anything in them",
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "The leading group has the bookkeeping switched on",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "Groups that book in them",
+            "items": {
+              "$ref": "#/components/schemas/AccountGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "leading_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountGroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The group whose roles decide who sees the books, `null` while there is none"
+          },
+          "main": {
+            "description": "The books of the club itself, neither renamed nor deleted",
+            "title": "Main",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The legal entity; the books of the club are called like it",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "main",
+          "groups",
+          "leading_group",
+          "enabled",
+          "deletable"
+        ],
+        "title": "AccountBooksOut",
+        "type": "object"
+      },
+      "AccountBooksPatch": {
+        "additionalProperties": false,
+        "description": "A new name for the books of a further legal entity.",
+        "properties": {
+          "name": {
+            "description": "Name of the legal entity",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AccountBooksPatch",
+        "type": "object"
+      },
       "AccountCreateIn": {
         "additionalProperties": false,
         "description": "A new account with its first owner (#921).",
@@ -2595,20 +2696,32 @@
       "AccountingInfoOut": {
         "description": "What a client learns about the bookkeeping of a group.",
         "properties": {
+          "legal_entity": {
+            "description": "Whose books these are, e.g. the club or its friends' association",
+            "title": "Legal Entity",
+            "type": "string"
+          },
           "module": {
             "description": "Key of the module, always `buchhaltung`",
             "title": "Module",
             "type": "string"
           },
           "scope": {
-            "description": "Whose books these are: always `account`, the club keeps one set of books and one of its groups leads them",
+            "description": "Always `account`: the books belong to a legal entity of the account and one of its groups leads them",
             "title": "Scope",
             "type": "string"
+          },
+          "several_entities": {
+            "description": "The account keeps books for more than one legal entity; show `legal_entity` above the bookkeeping then",
+            "title": "Several Entities",
+            "type": "boolean"
           }
         },
         "required": [
           "module",
-          "scope"
+          "scope",
+          "legal_entity",
+          "several_entities"
         ],
         "title": "AccountingInfoOut",
         "type": "object"
@@ -3752,6 +3865,183 @@
           "plain_login"
         ],
         "title": "AdminMailOut",
+        "type": "object"
+      },
+      "AdmissionCandidateOut": {
+        "description": "Somebody who has signed in and is not in the group.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "description": "Id of the login, `user_id` of `POST /register/admissions`",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdmissionPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person of the member records the login has already, `null` when one has to be named"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "email",
+          "person"
+        ],
+        "title": "AdmissionCandidateOut",
+        "type": "object"
+      },
+      "AdmissionIn": {
+        "additionalProperties": false,
+        "description": "Whom to take in and as what.",
+        "properties": {
+          "area_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An area of this group that starts today; its first one when left out",
+            "title": "Area Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address the login was found by, when the list needed one",
+            "title": "Email"
+          },
+          "function_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A function that starts today; it brings its role with it",
+            "title": "Function Id"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A new person instead of `person_id`, like `POST /register/people`"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person of the member records this login belongs to; may be left out when the login has one",
+            "title": "Person Id"
+          },
+          "role_ids": {
+            "description": "Roles of the group besides `Mitglied`, needs `gruppe.rollen`",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Role Ids",
+            "type": "array"
+          },
+          "user_id": {
+            "description": "Id of a login from `GET /register/admissions`",
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "AdmissionIn",
+        "type": "object"
+      },
+      "AdmissionOut": {
+        "description": "What the admission made.",
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/MemberOut"
+          },
+          "person": {
+            "$ref": "#/components/schemas/RegisterPersonOut"
+          }
+        },
+        "required": [
+          "person",
+          "member"
+        ],
+        "title": "AdmissionOut",
+        "type": "object"
+      },
+      "AdmissionPersonOut": {
+        "description": "The person of the card index a login is linked to already.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "member_number": {
+            "title": "Member Number",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "member_number",
+          "name"
+        ],
+        "title": "AdmissionPersonOut",
         "type": "object"
       },
       "AnnualReportOut": {
@@ -5269,7 +5559,7 @@
         "description": "A row of the audit log.",
         "properties": {
           "action": {
-            "description": "`booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_deleted`, `audit_closed`, `bank_matched`, `bank_released`, `imported`",
+            "description": "`booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_deleted`, `audit_closed`, `bank_matched`, `bank_released`, `books_renamed`, `books_imported`, `imported`",
             "title": "Action",
             "type": "string"
           },
@@ -6066,7 +6356,15 @@
           },
           "mandate_state": {
             "$ref": "#/components/schemas/MandateState",
-            "description": "`none`, `active`, `expired` (36 months without use) or `iban_changed` (signed for another account; nothing is collected before the reference or the day of the mandate is renewed)"
+            "description": "`none`, `active`, `expired` (36 months without use) or `iban_changed` (signed for another account; nothing is collected before the reference or the day of the mandate is renewed). The `mandate_` fields here are those for the club itself"
+          },
+          "mandates": {
+            "description": "One entry for each further legal entity of the club, also without a mandate; empty when there is none",
+            "items": {
+              "$ref": "#/components/schemas/MandateOut"
+            },
+            "title": "Mandates",
+            "type": "array"
           },
           "payment_method": {
             "$ref": "#/components/schemas/PaymentMethod"
@@ -6085,7 +6383,8 @@
           "mandate_date",
           "mandate_first_used",
           "mandate_last_used",
-          "mandate_state"
+          "mandate_state",
+          "mandates"
         ],
         "title": "BankOut",
         "type": "object"
@@ -7481,6 +7780,23 @@
           "computed"
         ],
         "title": "BooksDifferenceOut",
+        "type": "object"
+      },
+      "BooksGroupIn": {
+        "additionalProperties": false,
+        "description": "The group that some books are assigned.",
+        "properties": {
+          "group": {
+            "description": "Slug of a group of the account",
+            "maxLength": 100,
+            "title": "Group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "title": "BooksGroupIn",
         "type": "object"
       },
       "BooksOptionOut": {
@@ -28345,6 +28661,12 @@
             "title": "Amount",
             "type": "string"
           },
+          "books_id": {
+            "description": "Books of the legal entity the money is owed to, for the club itself the id of the account",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
+          },
           "due_on": {
             "format": "date",
             "title": "Due On",
@@ -28392,6 +28714,11 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "legal_entity": {
+            "description": "Name of that legal entity",
+            "title": "Legal Entity",
             "type": "string"
           },
           "paid_on": {
@@ -28509,6 +28836,8 @@
         "required": [
           "id",
           "fee_run_id",
+          "books_id",
+          "legal_entity",
           "payer_person_id",
           "payer_name",
           "payer_number",
@@ -28890,6 +29219,19 @@
             "title": "Amount",
             "type": "string"
           },
+          "books_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Books of the legal entity the fee goes to (`legal_entities` of the settings); left out: the club itself",
+            "title": "Books Id"
+          },
           "due_day": {
             "default": 1,
             "maximum": 28.0,
@@ -28953,7 +29295,7 @@
         "type": "object"
       },
       "FeeKindOut": {
-        "description": "A fee kind of the club.",
+        "description": "A fee kind of the club or a further legal entity.",
         "properties": {
           "amount": {
             "description": "Euros per payment as decimal text",
@@ -28965,6 +29307,12 @@
           "archived": {
             "title": "Archived",
             "type": "boolean"
+          },
+          "books_id": {
+            "description": "Books of the legal entity the fee goes to, for the club itself the id of the account",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
           },
           "due_day": {
             "description": "Day of that month, 1 to 28",
@@ -28990,6 +29338,11 @@
             "description": "How many fees of people use the kind",
             "title": "In Use",
             "type": "integer"
+          },
+          "legal_entity": {
+            "description": "Name of that legal entity",
+            "title": "Legal Entity",
+            "type": "string"
           },
           "name": {
             "title": "Name",
@@ -29027,6 +29380,8 @@
         "required": [
           "id",
           "name",
+          "books_id",
+          "legal_entity",
           "amount",
           "rhythm",
           "due_month",
@@ -29054,6 +29409,12 @@
             "description": "An archived kind cannot be assigned",
             "title": "Archived",
             "type": "boolean"
+          },
+          "books_id": {
+            "description": "Books of the legal entity the fee goes to; `409` once somebody has the fee or a run used it",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
           },
           "due_day": {
             "maximum": 28.0,
@@ -29353,6 +29714,7 @@
             "type": "string"
           },
           "fee_kind_ids": {
+            "description": "All of the same legal entity",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -29394,6 +29756,12 @@
       "FeeRunOut": {
         "description": "A fee run.",
         "properties": {
+          "books_id": {
+            "description": "Books of the legal entity it collects for, for the club itself the id of the account",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
+          },
           "cancelled_at": {
             "anyOf": [
               {
@@ -29505,6 +29873,11 @@
             "title": "Id",
             "type": "string"
           },
+          "legal_entity": {
+            "description": "Name of that legal entity",
+            "title": "Legal Entity",
+            "type": "string"
+          },
           "reference": {
             "anyOf": [
               {
@@ -29539,6 +29912,8 @@
           "ends_on",
           "collect_on",
           "fee_kind_ids",
+          "books_id",
+          "legal_entity",
           "status",
           "reference",
           "charge_count",
@@ -29740,6 +30115,11 @@
             "title": "Has Iban",
             "type": "boolean"
           },
+          "honorary_exempt": {
+            "description": "Honorary members pay the club no fee",
+            "title": "Honorary Exempt",
+            "type": "boolean"
+          },
           "iban_hint": {
             "anyOf": [
               {
@@ -29751,6 +30131,14 @@
             ],
             "description": "Country and last four digits of it, for example `DE•• •••• 3000`",
             "title": "Iban Hint"
+          },
+          "legal_entities": {
+            "description": "Every legal entity that may charge fees: first the club itself, whose data are also the fields above, then further ones like a friends' association",
+            "items": {
+              "$ref": "#/components/schemas/LegalEntityOut"
+            },
+            "title": "Legal Entities",
+            "type": "array"
           }
         },
         "required": [
@@ -29758,14 +30146,16 @@
           "has_iban",
           "iban_hint",
           "account_holder",
-          "data_encryption_available"
+          "honorary_exempt",
+          "data_encryption_available",
+          "legal_entities"
         ],
         "title": "FeeSettingsOut",
         "type": "object"
       },
       "FeeSettingsPatch": {
         "additionalProperties": false,
-        "description": "Changes of the settings; fields left out stay.",
+        "description": "Changes of the settings of one legal entity; fields left out stay.",
         "properties": {
           "account_holder": {
             "anyOf": [
@@ -29777,8 +30167,21 @@
                 "type": "null"
               }
             ],
-            "description": "Empty for the name of the club",
+            "description": "Empty for the name of the legal entity",
             "title": "Account Holder"
+          },
+          "books_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Books of the legal entity; left out: the club itself",
+            "title": "Books Id"
           },
           "creditor_id": {
             "anyOf": [
@@ -29793,6 +30196,11 @@
             "description": "Empty removes it",
             "title": "Creditor Id"
           },
+          "honorary_exempt": {
+            "description": "Honorary members pay the legal entity no fee: whoever has a status of that meaning on the day a fee falls due; what was charged before stays",
+            "title": "Honorary Exempt",
+            "type": "boolean"
+          },
           "iban": {
             "anyOf": [
               {
@@ -29803,7 +30211,7 @@
                 "type": "null"
               }
             ],
-            "description": "Account of the club the direct debits are credited to, stored encrypted; `null` removes it. `409` while `DATA_ENCRYPTION_KEY` is not set",
+            "description": "Account of the legal entity the direct debits are credited to, stored encrypted; `null` removes it. `409` while `DATA_ENCRYPTION_KEY` is not set",
             "title": "Iban"
           }
         },
@@ -33380,11 +33788,13 @@
         "type": "object"
       },
       "HonourBasis": {
-        "description": "What the years of an honour count (#717); ``none`` is an honour without a rule.",
+        "description": "What the years of an honour count (#717); ``none`` is an honour without a rule.\n\n``supporting_years`` and ``total_years`` are the series for people who support the club and no\nlonger play (#1404).",
         "enum": [
           "active_years",
           "member_years",
           "function_years",
+          "supporting_years",
+          "total_years",
           "none"
         ],
         "title": "HonourBasis",
@@ -33542,6 +33952,28 @@
             "$ref": "#/components/schemas/HonourIssuer",
             "default": "verein"
           },
+          "max_years_after_end": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with a rule: how many years the end of the counted time may lie back, `null` without a limit",
+            "title": "Max Years After End"
+          },
+          "min_active_years": {
+            "default": 0,
+            "description": "Only with `total_years`: active years a person needs, 0 without a minimum",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Active Years",
+            "type": "integer"
+          },
           "name": {
             "maxLength": 120,
             "title": "Name",
@@ -33609,7 +34041,7 @@
           },
           "basis": {
             "$ref": "#/components/schemas/HonourBasis",
-            "description": "What the years count: `active_years`, `member_years`, `function_years` or `none` (no rule, the honour never falls due)"
+            "description": "What the years count: `active_years`, `member_years`, `function_years`, `supporting_years`, `total_years` or `none` (no rule, the honour never falls due)"
           },
           "function_name": {
             "anyOf": [
@@ -33644,6 +34076,23 @@
           "issuer": {
             "$ref": "#/components/schemas/HonourIssuer",
             "description": "`verband`, `verein` or `kreis`"
+          },
+          "max_years_after_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many years before the day of reckoning the counted time may have ended, `null` without a limit",
+            "title": "Max Years After End"
+          },
+          "min_active_years": {
+            "description": "Active years a `total_years` rule asks for, 0 without a minimum",
+            "title": "Min Active Years",
+            "type": "integer"
           },
           "name": {
             "description": "Name, unique in the club (ignoring case)",
@@ -33681,6 +34130,8 @@
           "years",
           "function_value_id",
           "function_name",
+          "min_active_years",
+          "max_years_after_end",
           "position",
           "archived",
           "usage"
@@ -33735,6 +34186,25 @@
           },
           "issuer": {
             "$ref": "#/components/schemas/HonourIssuer"
+          },
+          "max_years_after_end": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Years After End"
+          },
+          "min_active_years": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Active Years",
+            "type": "integer"
           },
           "name": {
             "maxLength": 120,
@@ -34873,7 +35343,7 @@
         "description": "The shared instrument list in score order (#920).",
         "properties": {
           "can_add": {
-            "description": "Whether the caller may add, order and sort instruments: `false` for a group of an installation with several accounts, where only the app admin does",
+            "description": "Whether the caller may add, order and sort instruments: `false` for a group of an installation with several accounts, where only the app admin does, and for who reads the list only for the inventory",
             "title": "Can Add",
             "type": "boolean"
           },
@@ -37969,6 +38439,84 @@
         "title": "LedgerKind",
         "type": "string"
       },
+      "LegalEntityOut": {
+        "description": "What a legal entity of the club collects its fees with.",
+        "properties": {
+          "account_holder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Holder of that account, `null` for the name of the legal entity",
+            "title": "Account Holder"
+          },
+          "books_id": {
+            "description": "Its books, for the club itself the id of the account",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
+          },
+          "creditor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Creditor identifier for direct debits, `null` when unset",
+            "title": "Creditor Id"
+          },
+          "has_iban": {
+            "description": "Whether the account for the credit is stored",
+            "title": "Has Iban",
+            "type": "boolean"
+          },
+          "honorary_exempt": {
+            "description": "Honorary members pay it no fee",
+            "title": "Honorary Exempt",
+            "type": "boolean"
+          },
+          "iban_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Country and last four digits of it",
+            "title": "Iban Hint"
+          },
+          "main": {
+            "description": "It is the club itself",
+            "title": "Main",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "books_id",
+          "name",
+          "main",
+          "creditor_id",
+          "has_iban",
+          "iban_hint",
+          "account_holder",
+          "honorary_exempt"
+        ],
+        "title": "LegalEntityOut",
+        "type": "object"
+      },
       "LibraryOut": {
         "description": "A forScore library in the file.",
         "properties": {
@@ -40119,6 +40667,18 @@
             "title": "Expires On",
             "type": "string"
           },
+          "legal_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who it was given to when that is not the club itself, else `null`",
+            "title": "Legal Entity"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -40132,9 +40692,147 @@
         "required": [
           "person_id",
           "name",
-          "expires_on"
+          "expires_on",
+          "legal_entity"
         ],
         "title": "MandateDueOut",
+        "type": "object"
+      },
+      "MandateFieldsPatch": {
+        "additionalProperties": false,
+        "description": "Changes of a SEPA mandate; fields left out stay.",
+        "properties": {
+          "mandate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Day the mandate was signed. From 1900-01-01 to 100 years from today",
+            "title": "Mandate Date"
+          },
+          "mandate_first_used": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From 1900-01-01 to 100 years from today",
+            "title": "Mandate First Used"
+          },
+          "mandate_last_used": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From 1900-01-01 to 100 years from today",
+            "title": "Mandate Last Used"
+          },
+          "mandate_reference": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty: made from the member number once a day is set",
+            "title": "Mandate Reference"
+          }
+        },
+        "title": "MandateFieldsPatch",
+        "type": "object"
+      },
+      "MandateOut": {
+        "description": "The SEPA mandate of a person for a further legal entity.",
+        "properties": {
+          "books_id": {
+            "description": "Books of the legal entity",
+            "format": "uuid",
+            "title": "Books Id",
+            "type": "string"
+          },
+          "legal_entity": {
+            "title": "Legal Entity",
+            "type": "string"
+          },
+          "mandate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Date"
+          },
+          "mandate_first_used": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate First Used"
+          },
+          "mandate_last_used": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Last Used"
+          },
+          "mandate_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Reference"
+          },
+          "mandate_state": {
+            "$ref": "#/components/schemas/MandateState",
+            "description": "As for the bank data, `none` without a mandate"
+          }
+        },
+        "required": [
+          "books_id",
+          "legal_entity",
+          "mandate_reference",
+          "mandate_date",
+          "mandate_first_used",
+          "mandate_last_used",
+          "mandate_state"
+        ],
+        "title": "MandateOut",
         "type": "object"
       },
       "MandateState": {
@@ -45790,12 +46488,20 @@
                 "type": "null"
               }
             ],
-            "description": "Day the SEPA mandate was signed",
+            "description": "Day the SEPA mandate for the club itself was signed",
             "title": "Mandate Date"
           },
           "mandate_state": {
             "$ref": "#/components/schemas/MandateState",
-            "description": "`none`, `active` or `expired` (36 months without use)"
+            "description": "`none`, `active`, `expired` (36 months without use) or `iban_changed`"
+          },
+          "mandates": {
+            "description": "Mandates for further legal entities, by name; empty when there is none",
+            "items": {
+              "$ref": "#/components/schemas/OwnMandateOut"
+            },
+            "title": "Mandates",
+            "type": "array"
           },
           "payment_method": {
             "$ref": "#/components/schemas/PaymentMethod"
@@ -45806,7 +46512,8 @@
           "iban_hint",
           "holder_name",
           "mandate_date",
-          "mandate_state"
+          "mandate_state",
+          "mandates"
         ],
         "title": "OwnBankOut",
         "type": "object"
@@ -45993,6 +46700,39 @@
           "part"
         ],
         "title": "OwnInstrumentOut",
+        "type": "object"
+      },
+      "OwnMandateOut": {
+        "description": "Your SEPA mandate for a further legal entity, for example a friends' association.",
+        "properties": {
+          "legal_entity": {
+            "title": "Legal Entity",
+            "type": "string"
+          },
+          "mandate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Day it was signed",
+            "title": "Mandate Date"
+          },
+          "mandate_state": {
+            "$ref": "#/components/schemas/MandateState",
+            "description": "As in the bank data"
+          }
+        },
+        "required": [
+          "legal_entity",
+          "mandate_date",
+          "mandate_state"
+        ],
+        "title": "OwnMandateOut",
         "type": "object"
       },
       "OwnPatch": {
@@ -46270,6 +47010,11 @@
             "title": "Member Number",
             "type": "string"
           },
+          "no_honours": {
+            "description": "No further honours, as noted in the card index (#1410); read only",
+            "title": "No Honours",
+            "type": "boolean"
+          },
           "occupation": {
             "anyOf": [
               {
@@ -46381,6 +47126,7 @@
           "country",
           "remark",
           "gema_free",
+          "no_honours",
           "age",
           "main_status",
           "active_years",
@@ -47497,7 +48243,7 @@
         "description": "A fee of a person.",
         "properties": {
           "amount": {
-            "description": "What is charged per payment: 0 when exempt, else the own amount or the one of the kind",
+            "description": "What is charged per payment: 0 when exempt or free as an honorary member, else the own amount or the one of the kind",
             "format": "decimal",
             "pattern": "^-?\\d+(\\.\\d+)?$",
             "title": "Amount",
@@ -47515,6 +48261,11 @@
           "fee_kind_name": {
             "title": "Fee Kind Name",
             "type": "string"
+          },
+          "honorary_exempt": {
+            "description": "Free today because honorary members pay the legal entity no fee (`honorary_exempt` of the settings)",
+            "title": "Honorary Exempt",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -47598,6 +48349,7 @@
           "amount",
           "own_amount",
           "exempt",
+          "honorary_exempt",
           "payer_person_id",
           "payer_name",
           "remark"
@@ -48107,6 +48859,12 @@
               }
             ],
             "title": "Memo"
+          },
+          "no_honours": {
+            "default": false,
+            "description": "No further honours for this person (#1410)",
+            "title": "No Honours",
+            "type": "boolean"
           },
           "occupation": {
             "anyOf": [
@@ -48668,6 +49426,10 @@
               }
             ],
             "title": "Memo"
+          },
+          "no_honours": {
+            "title": "No Honours",
+            "type": "boolean"
           },
           "occupation": {
             "anyOf": [
@@ -54332,6 +55094,11 @@
             "title": "Minor",
             "type": "boolean"
           },
+          "no_honours": {
+            "description": "The person wants no further honours and never falls due for one (#1410)",
+            "title": "No Honours",
+            "type": "boolean"
+          },
           "occupation": {
             "anyOf": [
               {
@@ -54463,6 +55230,7 @@
           "remark",
           "memo",
           "gema_free",
+          "no_honours",
           "user_id",
           "linked_user",
           "access_link",
@@ -70133,6 +70901,283 @@
         ]
       }
     },
+    "/api/v1/accounts/{account_id}/books": {
+      "get": {
+        "description": "Lists the books of the legal entities of an account.",
+        "operationId": "accounts_get_books",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountBooksOut"
+                  },
+                  "title": "Response Get Books Api V1 Accounts  Account Id  Books Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Get Books",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "description": "Creates the books of a further legal entity, e.g. of the friends' association.\n\nErrors: 404 for an unknown group, 409 or 422 with the reason.",
+        "operationId": "accounts_post_books",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountBooksIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountBooksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Post Books",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/accounts/{account_id}/books/{books_id}": {
+      "delete": {
+        "description": "Deletes books nobody has booked in; their groups go to the books of the club.\n\nErrors: 404 for unknown books, 409 with the reason.",
+        "operationId": "accounts_delete_books",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "books_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Books Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Delete Books",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "patch": {
+        "description": "Renames the legal entity of some books.\n\nErrors: 404 for unknown books, 409 or 422 with the reason.",
+        "operationId": "accounts_patch_books",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "books_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Books Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountBooksPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountBooksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Patch Books",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/accounts/{account_id}/books/{books_id}/groups": {
+      "post": {
+        "description": "Assigns a group of the account to some books and takes it out of its former ones.\n\nWhat is booked stays where it is, open proposals come along.\n\nErrors: 404 for unknown books or an unknown group, 409 with the reason.",
+        "operationId": "accounts_post_books_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "books_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Books Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BooksGroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountBooksOut"
+                  },
+                  "title": "Response Post Books Group Api V1 Accounts  Account Id  Books  Books Id  Groups Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Post Books Group",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
     "/api/v1/accounts/{account_id}/exports": {
       "get": {
         "description": "Lists the exports of an account, newest first.",
@@ -71812,7 +72857,7 @@
     },
     "/api/v1/g/{slug}/accounting": {
       "get": {
-        "description": "Tells that the group leads the bookkeeping of the club.",
+        "description": "Tells that the group leads the books of a legal entity, and of which one (#1390).",
         "operationId": "accounting_accounting_info",
         "parameters": [
           {
@@ -114644,6 +115689,117 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/register/admissions": {
+      "get": {
+        "description": "Lists the signed-in users the group may take in, with their person if they have one.\n\nThe same users as `GET /members/candidates`: with more than one account in the installation,\nusers who wait without a group are only listed when `email` names their exact address, or for\nan app admin (#1125).\n\nErrors: 403 for a call through the MCP server.",
+        "operationId": "register_get_admissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only users with exactly this address",
+            "in": "query",
+            "name": "email",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Only users with exactly this address",
+              "maxLength": 254,
+              "title": "Email",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdmissionCandidateOut"
+                  },
+                  "title": "Response Get Admissions Api V1 G  Slug  Register Admissions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Get Admissions",
+        "tags": [
+          "register"
+        ]
+      },
+      "post": {
+        "description": "Takes a signed-in user into the group: person, area, login, function and roles at once.\n\nNothing is saved when one part is refused.\n\nErrors: 403 for a call through the MCP server, for a role or a function with a role the caller may not give and for the own login when the person has bank data the caller may not see, 404 for an unknown user, person, area, function or role or one of another club, 409 for a member already, a person or login that is linked, a taken member number, a possible duplicate or a full member limit, 422 for bad input or an area of another group.",
+        "operationId": "register_post_admission",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdmissionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmissionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Post Admission",
+        "tags": [
+          "register"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/register/bank-log": {
       "get": {
         "description": "Reads a page of the log of access to bank data, newest first.",
@@ -114886,6 +116042,25 @@
               ],
               "description": "Only what this run charged or collected",
               "title": "Fee Run Id"
+            }
+          },
+          {
+            "description": "Only what is owed to the legal entity of these books",
+            "in": "query",
+            "name": "books_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only what is owed to the legal entity of these books",
+              "title": "Books Id"
             }
           },
           {
@@ -116286,7 +117461,7 @@
         ]
       },
       "patch": {
-        "description": "Changes the settings of the fees.\n\nErrors: 403 for an IBAN sent by an assistant, 409 while the bank data are locked, 422 for a creditor identifier or IBAN of the wrong shape.",
+        "description": "Changes the settings of the fees.\n\nErrors: 403 for an IBAN sent by an assistant, 404 for books of another club, 409 while the bank data are locked, 422 for a creditor identifier or IBAN of the wrong shape.",
         "operationId": "register_patch_settings",
         "parameters": [
           {
@@ -116967,7 +118142,7 @@
     },
     "/api/v1/g/{slug}/register/honours/due": {
       "get": {
-        "description": "Lists who reaches an honour in a year and what is planned for it.\n\nA person reaches an honour when the time its basis counts makes the full years of the rule on\n31 December of the year in calendar years (joining on 1 January 2017 makes 10 years at the end\nof 2026). Honours already awarded or planned are not listed again, a lower step is left out\nwhen a higher one of the same series was awarded, and only people who are in the club on that\nday or left in that year appear, never one with the status \"Verstorben\" by then.",
+        "description": "Lists who reaches an honour in a year and what is planned for it.\n\nA person reaches an honour when the time its basis counts makes the full years of the rule on\n31 December of the year in calendar years (joining on 1 January 2017 makes 10 years at the end\nof 2026). Honours already awarded or planned are not listed again, a lower step is left out\nwhen a higher one of the same series was awarded, and only people who are in the club on that\nday or left in that year appear, never one with the status \"Verstorben\" by then.\n\n`supporting_years` and `total_years` are for people who are supporting or honorary members on\nthat day and not active. Of each only the highest step reached is listed, and per issuer only\n`total_years` when a person reaches both. With `max_years_after_end` an honour is left out once\nthe counted time ended longer ago.",
         "operationId": "register_get_due",
         "parameters": [
           {
@@ -119595,6 +120770,79 @@
           }
         },
         "summary": "Patch Bank",
+        "tags": [
+          "register"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/register/people/{person_id}/bank/mandates/{books_id}": {
+      "patch": {
+        "description": "Changes the mandate of a person for a legal entity; fields left out stay (#1391).\n\nErrors: 404 for an unknown person or books of another club, 409 for a taken reference, 422 for a wrong day.",
+        "operationId": "register_patch_mandate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "books_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Books Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MandateFieldsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Failed (status 400 and above); act on `detail.code`"
+          }
+        },
+        "summary": "Patch Mandate",
         "tags": [
           "register"
         ]

@@ -8,7 +8,8 @@ The list belongs to the whole installation. Two sets of routes maintain it with 
   group while the archive is off, ``modules.may_manage_instruments``) reads the list with the
   standard synonyms and those of the own account, adds synonyms of the own account and, while the
   installation has a single account, adds, orders and sorts instruments into registers. With
-  several accounts the list is the business of the app admin (403).
+  several accounts the list is the business of the app admin (403). Whoever writes in the
+  inventory reads the list as well, to choose the instrument of an item (#1398).
 * ``/api/v1/admin/instruments``: the app admin of the installation. The same steps plus renaming
   and deleting; synonyms are the standard ones that count in every account.
 
@@ -31,7 +32,11 @@ from tutti.groups.accounts import accounts_visible
 from tutti.i18n import _
 from tutti.input_limits import MAX_IDS, MAX_NAME_LENGTH
 from tutti.models import Instrument, InstrumentSection, InstrumentSynonym
-from tutti.modules import ApiInstrumentsAccess
+from tutti.modules import (
+    ApiInstrumentsAccess,
+    ApiInstrumentsReadAccess,
+    may_manage_instruments,
+)
 
 # Name or spelling of an instrument; the functions behind the routes check it (#1233)
 Name = Annotated[str, Shown(max_length=MAX_NAME_LENGTH)]
@@ -67,7 +72,8 @@ class InstrumentListOut(ResponseModel):
     instruments: list[InstrumentOut]
     can_add: bool = Field(
         description="Whether the caller may add, order and sort instruments: `false` for a group "
-        "of an installation with several accounts, where only the app admin does"
+        "of an installation with several accounts, where only the app admin does, and for who "
+        "reads the list only for the inventory"
     )
 
 
@@ -199,14 +205,15 @@ def own_synonym_of(
 
 
 @router.get("")
-def get_instruments(ctx: ApiInstrumentsAccess, db: DbSession) -> InstrumentListOut:
+def get_instruments(ctx: ApiInstrumentsReadAccess, db: DbSession) -> InstrumentListOut:
     """Reads the shared instrument list with the synonyms that count for the group.
 
-    :param ctx: Group context of a member who maintains the instruments.
+    :param ctx: Group context of a member who maintains the instruments or writes in the inventory.
     :param db: Database session of the request.
     :return: The instruments in score order.
     """
-    return list_out(db, ctx.group.account_id, not accounts_visible(db))
+    can_add = may_manage_instruments(ctx) and not accounts_visible(db)
+    return list_out(db, ctx.group.account_id, can_add)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

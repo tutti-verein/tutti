@@ -35,9 +35,11 @@ from tutti.models import (
     GroupRole,
     HonourIssuer,
     HonourState,
+    MandateFields,
     RegisterBankAccount,
     RegisterFeeKind,
     RegisterHonour,
+    RegisterMandate,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -46,8 +48,16 @@ from tutti.models import (
     ValueKind,
 )
 from tutti.modules.importer.assignment import load_candidates, normalize
-from tutti.modules.mitglieder import fees, honours, periods, qualifications, relations
+from tutti.modules.mitglieder import (
+    fee_entities,
+    fees,
+    honours,
+    periods,
+    qualifications,
+    relations,
+)
 from tutti.modules.mitglieder.access import FEES, account_scope, can_link_role
+from tutti.modules.mitglieder.fee_entities import Entity
 from tutti.modules.mitglieder.history import PERSON_FIELDS, PERSON_KIND
 from tutti.modules.mitglieder.membership_sync import lock_groups_of_people
 from tutti.modules.mitglieder.people import RegisterPersonError, update_person
@@ -119,6 +129,8 @@ _NOT_CREATED = frozenset({"instrument", "relation"})
 _BY_TEXT = frozenset({"honour", "relation", "fee"})
 _MAX_NAMES = {"honour": honours.MAX_NAME, "fee": fees.MAX_NAME}
 _MAX_VALUE_NAME = 120
+# Bank data that are about the mandate, not about the account
+_MANDATE = ("mandate_reference", "mandate_date", "mandate_last_used")
 _REFUSALS = (
     RegisterPersonError,
     honours.RegisterHonourError,
@@ -584,7 +596,25 @@ class _Planner:
                 select(RegisterBankAccount).where(RegisterBankAccount.account_id == account_id)
             )
         }
-        self.references = {row.mandate_reference: row.person_id for row in self.bank.values()}
+        # Books of the legal entities by name (#1391); the club itself is called like the account
+        self.entities: dict[str, Entity] = {}
+        # Renaming the account may give two of them one name, which then says nothing
+        self.ambiguous: set[str] = set()
+        for entity in fee_entities.entities(db, account_id):
+            if self.entities.setdefault(entity.name.casefold(), entity) is not entity:
+                self.ambiguous.add(entity.name.casefold())
+        self.mandates = {
+            (row.person_id, row.books_id): row
+            for row in db.scalars(
+                select(RegisterMandate).where(RegisterMandate.account_id == account_id)
+            )
+        }
+        # Who has a reference, by the books of the legal entity it was given to
+        self.references = {
+            (row.account_id, row.mandate_reference): row.person_id for row in self.bank.values()
+        } | {(row.books_id, row.mandate_reference): row.person_id for row in self.mandates.values()}
+        # IBAN the workbook brings, by person
+        self.accounts: dict[uuid.UUID, str] = {}
         self.relations = {
             (row.kind_value_id, row.person_a_id, row.person_b_id)
             for row in db.scalars(
@@ -1118,17 +1148,31 @@ class _Planner:
         """Plans the bank data; what is there already is never replaced.
 
         :param person: The person.
-        :param facts: The rows; only the first one counts, a person has one account.
-        :return: The entries.
+        :param facts: The rows; only the first one for each legal entity counts, a person has one
+            account.
+        :return: The entries, those with a mandate for a further legal entity last.
         """
-        entries = []
-        for place, fact in enumerate(facts):
+        entries: list[HistoryEntry] = []
+        further: list[HistoryEntry] = []
+        seen: set[uuid.UUID] = set()
+        own: list[Fact] = []
+        others: list[tuple[Fact, Entity | None]] = []
+        for fact in facts:
+            name = fact.data.get("legal_entity", "")
+            unclear = name.casefold() in self.ambiguous
+            entity = None if unclear else self.entities.get(name.casefold())
+            if not name or (entity is not None and entity.main):
+                own.append(fact)
+            else:
+                others.append((fact, entity))
+        for place, fact in enumerate(own):
             iban = fact.data.get("iban", "")
+            data = {name: value for name, value in fact.data.items() if name != "legal_entity"}
             entry = HistoryEntry(
                 "bank",
                 fact.source,
                 _with(iban_hint(iban) if iban else _("ohne IBAN"), _mandate_text(fact)),
-                data=dict(fact.data),
+                data=data,
             )
             entries.append(entry)
             row = self.bank.get(person.id)
@@ -1146,12 +1190,88 @@ class _Planner:
                 else:
                     given = _bank_facts(fact, row)
                     _name_differences(entry, given, _values(row, given))
-            elif reference and self.references.get(reference, person.id) != person.id:
+            elif self._taken(person.account_id, reference, person):
                 entry.action = "skip"
                 entry.reason = _("Diese Mandatsreferenz hat schon jemand anderes.")
-            elif reference:
-                self.references[reference] = person.id
-        return entries
+            else:
+                self.accounts[person.id] = iban
+        for fact, entity in others:
+            further.append(self._mandate(person, fact, entity, seen))
+        return entries + further
+
+    def _taken(self, books_id: uuid.UUID, reference: str, person: RegisterPerson) -> bool:
+        """Tells whether somebody else has a mandate reference, and keeps it for the person if not.
+
+        :param books_id: Books of the legal entity, every one has references of its own.
+        :param reference: The reference, empty for none.
+        :param person: Who gets it.
+        :return: Whether it is taken.
+        """
+        if not reference:
+            return False
+        return self.references.setdefault((books_id, reference), person.id) != person.id
+
+    def _mandate(
+        self, person: RegisterPerson, fact: Fact, entity: Entity | None, seen: set[uuid.UUID]
+    ) -> HistoryEntry:
+        """Plans a mandate for a further legal entity (#1391).
+
+        It belongs to the one account of the person: the row brings it when Tutti has none yet, and
+        a mandate for another account is left out.
+
+        :param person: The person.
+        :param fact: The row.
+        :param entity: The legal entity, ``None`` for a name the club does not have or has twice.
+        :param seen: Books earlier rows of the person were about.
+        :return: The entry.
+        """
+        name = fact.data["legal_entity"]
+        iban = fact.data.get("iban", "")
+        entry = HistoryEntry("bank", fact.source, _with(name, _mandate_text(fact)))
+
+        def left_out(reason: str) -> HistoryEntry:
+            """Leaves the row out for a reason."""
+            entry.action, entry.reason = "skip", reason
+            return entry
+
+        if name.casefold() in self.ambiguous:
+            return left_out(_("So heißen in Tutti mehrere Rechtsträger."))
+        if entity is None:
+            return left_out(_("Diesen Rechtsträger gibt es in Tutti nicht."))
+        if entity.id in seen:
+            return left_out(_("Für die Person gibt es schon eine Zeile."))
+        seen.add(entity.id)
+        given = {key: fact.data[key] for key in _MANDATE if key in fact.data}
+        if not given:
+            return left_out(_("Die Zeile enthält kein Mandat."))
+        account, planned = self.bank.get(person.id), self.accounts.get(person.id)
+        if iban and not data_crypto.available(self.settings):
+            return left_out(_("Bankdaten sind gesperrt, weil DATA_ENCRYPTION_KEY fehlt."))
+        if account is not None:
+            if iban and not fees.same_iban(self.settings, account, iban):
+                return left_out(_("Das Mandat gilt für ein anderes Konto als das gespeicherte."))
+            has_iban = bool(account.iban_token)
+        elif planned is not None:
+            if iban and iban != planned:
+                return left_out(_("Das Mandat gilt für ein anderes Konto als das gespeicherte."))
+            has_iban = bool(planned)
+        else:
+            has_iban = bool(iban)
+        row = self.mandates.get((person.id, entity.id))
+        if row is not None:
+            there = _bank_facts(replace(fact, data=given), row)
+            entry.action = "same"
+            _name_differences(entry, there, _values(row, there))
+            return entry
+        if not has_iban:
+            return left_out(_("Zum Mandat fehlt die IBAN."))
+        if self._taken(entity.id, "".join(given.get("mandate_reference", "").split()), person):
+            return left_out(_("Diese Mandatsreferenz hat schon jemand anderes."))
+        if account is None and planned is None:
+            self.accounts[person.id] = iban
+            given = {key: value for key, value in fact.data.items() if key != "legal_entity"}
+        entry.data = {"books_id": entity.id, **given}
+        return entry
 
 
 def _target(fact: Fact, entry: HistoryEntry) -> str:
@@ -1227,14 +1347,16 @@ def _merge(entry: HistoryEntry, planned: HistoryEntry, given: Mapping[str, Any])
         )
 
 
-def _bank_facts(fact: Fact, row: RegisterBankAccount) -> dict[str, Any]:
+def _bank_facts(fact: Fact, row: MandateFields) -> dict[str, Any]:
     """Reads the bank data of a row the way they are stored, to compare them.
 
     :param fact: The row.
-    :param row: The bank data of the card index.
-    :return: The fields without the IBAN. A last collection Tutti knows a later one of is none.
+    :param row: The bank data of the card index, or a mandate for a further legal entity.
+    :return: The fields without the IBAN and the legal entity. A last collection Tutti knows a
+        later one of is none.
     """
-    found = {name: value for name, value in fact.data.items() if name != "iban"}
+    left_out = ("iban", "legal_entity")
+    found = {name: value for name, value in fact.data.items() if name not in left_out}
     for name in ("bic", "mandate_reference"):
         if name in found:
             found[name] = "".join(found[name].split())
@@ -1513,7 +1635,12 @@ def _write(
         update_person(db, ctx, person, data)
         return
     if entry.kind == "bank":
-        fees.set_bank(db, settings, ctx, person, data)
+        books_id = data.pop("books_id", None)
+        mandate = {key: data.pop(key) for key in _MANDATE if key in data} if books_id else {}
+        if data:
+            fees.set_bank(db, settings, ctx, person, data)
+        if books_id:
+            fees.set_mandate(db, settings, ctx, person, books_id, mandate)
         return
     assert entry.choice is not None
     target = entry.choice.target

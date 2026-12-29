@@ -12,6 +12,7 @@ from sqlalchemy import Column
 
 from tutti.models import (
     AccountingAudit,
+    AccountingBooks,
     AccountingDocument,
     AccountingDonationReceipt,
     AccountingExpenseClaim,
@@ -29,6 +30,7 @@ IBAN = "iban"
 NOT_EXPORTED = frozenset(
     {
         "account_id",
+        "books_id",
         "change_seq",
         "storage_key",
         "source_storage_key",
@@ -53,11 +55,17 @@ def models() -> tuple[type, ...]:
 
     :return: The models. What an app has to forget means nothing on another installation. The bank
         data somebody keeps for the next claim and drafts belong to a member, who stays behind.
+        The main books come with every account, their content goes into those of the new one.
     """
     # Here, because it imports the export of the account, which imports the module registry
     from tutti.groups.account_deletion import ACCOUNTING_MODELS
 
-    left_out = (AccountingSyncDeletion, AccountingPayoutDetails, AccountingExpenseDraft)
+    left_out = (
+        AccountingBooks,
+        AccountingSyncDeletion,
+        AccountingPayoutDetails,
+        AccountingExpenseDraft,
+    )
     return tuple(model for model in reversed(ACCOUNTING_MODELS) if model not in left_out)
 
 

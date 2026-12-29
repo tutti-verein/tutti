@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 from tutti.clock import now, today
 from tutti.config import Settings
 from tutti.filestore import FileStore
+from tutti.groups.roles import create_standard_roles, set_standard_role, standard_role
+from tutti.loadtest.identities import friends_slug
 from tutti.models import (
     Account,
     AccountingAudit,
@@ -61,9 +63,11 @@ from tutti.models import (
     FiscalYearStatus,
     Group,
     LedgerKind,
+    Membership,
     MoneyAccountKind,
     ProposalStatus,
     RecurringRhythm,
+    Role,
     TaxKey,
     User,
     VatStatus,
@@ -71,6 +75,8 @@ from tutti.models import (
 from tutti.modules.buchhaltung import expenses, sources
 from tutti.modules.buchhaltung.audit import entry_digest
 from tutti.modules.buchhaltung.bank_files import fingerprint
+from tutti.modules.buchhaltung.books import account_of
+from tutti.modules.buchhaltung.books_admin import create_books
 from tutti.modules.buchhaltung.charts import SKR42, chart_accounts, chart_groups
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND
 from tutti.modules.buchhaltung.ledger_groups import SIDES, side_of
@@ -128,9 +134,11 @@ def seed_accounting(
     :param pdf: Content of every receipt.
     :param members: Members of the group, they hand in the expense claims in turn.
     """
-    account_id, base, moment = group.account_id, today(), now()
-    settings_of(db, account_id).chart = SKR42
-    seq = 0
+    books_id, base, moment = group.books_id, today(), now()
+    settings_of(db, books_id).chart = SKR42
+    # The account counts for all its books: those of a second legal entity go on (#1390)
+    account = db.get_one(Account, account_of(db, books_id))
+    seq = account.accounting_change_seq
 
     def row(**values: object) -> dict[str, object]:
         """Completes a row with what every table of the books has.
@@ -140,7 +148,7 @@ def seed_accounting(
         """
         nonlocal seq
         seq += 1
-        return {"id": uuid.uuid4(), "account_id": account_id, "change_seq": seq, **values}
+        return {"id": uuid.uuid4(), "books_id": books_id, "change_seq": seq, **values}
 
     groups = [
         row(name=wanted.name, direction=wanted.direction, position=place)
@@ -234,7 +242,7 @@ def seed_accounting(
             lines.append(
                 {
                     "id": uuid.uuid4(),
-                    "account_id": account_id,
+                    "books_id": books_id,
                     "entry_id": entry["id"],
                     "position": position,
                     "ledger_account_id": ledger["id"],
@@ -248,7 +256,9 @@ def seed_accounting(
                 }
             )
         if index % RECEIPT_EVERY == 0:
-            key_name = accounting_document_key(account_id, day.year, f"{uuid.uuid4()}.pdf")
+            key_name = accounting_document_key(
+                account_of(db, books_id), day.year, f"{uuid.uuid4()}.pdf"
+            )
             store.write_bytes(key_name, pdf)
             document = row(
                 storage_key=key_name,
@@ -266,7 +276,7 @@ def seed_accounting(
                 {
                     "entry_id": entry["id"],
                     "document_id": document["id"],
-                    "account_id": account_id,
+                    "books_id": books_id,
                 }
             )
     db.execute(insert(AccountingFiscalYear), list(years.values()))
@@ -276,7 +286,7 @@ def seed_accounting(
         [
             {
                 "id": uuid.uuid4(),
-                "account_id": account_id,
+                "books_id": books_id,
                 "fiscal_year_id": year["id"],
                 "ledger_group_id": planned["id"],
                 "cost_center_id": center["id"],
@@ -294,7 +304,7 @@ def seed_accounting(
         [
             {
                 "id": uuid.uuid4(),
-                "account_id": account_id,
+                "books_id": books_id,
                 "fiscal_year_id": first["id"],
                 "money_account_id": account["id"],
                 "amount": Decimal("1000.00"),
@@ -304,7 +314,7 @@ def seed_accounting(
     )
     db.add(
         AccountingVatPeriod(
-            account_id=account_id, valid_from=first["starts_on"], status=VatStatus.SMALL_BUSINESS
+            books_id=books_id, valid_from=first["starts_on"], status=VatStatus.SMALL_BUSINESS
         )
     )
     for model, rows in (
@@ -315,7 +325,7 @@ def seed_accounting(
     ):
         if rows:
             db.execute(insert(model), rows)
-    _bank_rows(db, account_id, money[0]["id"], entries, documents)
+    _bank_rows(db, books_id, money[0]["id"], entries, documents)
     paid_back: list[dict[str, object]] = []
     accepted: list[dict[str, object]] = []
     for index, entry in enumerate(entries):
@@ -331,7 +341,9 @@ def seed_accounting(
             amount=entry["amount"],
             spent_on=day - timedelta(days=9),
             purpose=f"Einkauf {index + 1}",
-            storage_key=accounting_document_key(account_id, day.year, f"{uuid.uuid4()}.pdf"),
+            storage_key=accounting_document_key(
+                account_of(db, books_id), day.year, f"{uuid.uuid4()}.pdf"
+            ),
             filename=f"Bon-{index + 1}.pdf",
             content_type="application/pdf",
             size=len(pdf),
@@ -359,13 +371,13 @@ def seed_accounting(
     if paid_back:
         db.execute(insert(AccountingExpenseClaim), paid_back)
         db.execute(insert(AccountingProposal), accepted)
-    _donation_rows(db, account_id, entries, store, pdf, row)
+    _donation_rows(db, books_id, entries, store, pdf, row)
     costs, rhythms = chosen[LedgerKind.EXPENSE], list(RecurringRhythm)
     for index in range(RECURRING):
         day = base + timedelta(days=10 + 7 * index)
         amount = Decimal(20 + index * 15)
         recurring = AccountingRecurringEntry(
-            account_id=account_id,
+            books_id=books_id,
             name=f"Zahlung {index + 1}",
             rhythm=rhythms[index % len(rhythms)],
             next_on=day,
@@ -379,7 +391,7 @@ def seed_accounting(
         ledger = costs[index % len(costs)]
         recurring.lines = [
             AccountingRecurringLine(
-                account_id=account_id,
+                books_id=books_id,
                 position=1,
                 ledger_account_id=ledger["id"],
                 sphere=ledger["sphere"],
@@ -388,7 +400,6 @@ def seed_accounting(
         ]
         db.add(recurring)
     # The rows above fired no events, so the counter follows by hand
-    account = db.scalar(select(Account).where(Account.id == account_id))
     account.accounting_change_seq = seq
     db.flush()
     if count > DRAFTS:
@@ -405,7 +416,7 @@ def seed_accounting(
         claim = expenses.submit(
             db,
             settings,
-            account_id,
+            books_id,
             member,
             expenses.ClaimValues(
                 Decimal(10 + index), base - timedelta(days=index), f"Einkauf {index + 1}"
@@ -415,25 +426,66 @@ def seed_accounting(
         )
         if index % 2:
             ledger_id = by_number["68200"]["id"]
-            expenses.approve(db, account_id, claim.id, ledger_id, None, members[0])
-    _audit_rows(db, account_id)
+            expenses.approve(db, books_id, claim.id, ledger_id, None, members[0])
+    _audit_rows(db, books_id)
 
 
-def _audit_rows(db: Session, account_id: uuid.UUID) -> None:
+def seed_friends(
+    db: Session,
+    settings: Settings,
+    account: Account,
+    number: int,
+    count: int,
+    store: FileStore,
+    pdf: bytes,
+    treasurer: User,
+) -> None:
+    """Adds a friends' association with books of its own to an account (#1390).
+
+    Its group has nothing but the bookkeeping, so the pages of both groups name whose books they
+    show and every query has to tell two sets of books apart.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings of the app.
+    :param account: The account, its club has its books already.
+    :param number: Number of the test group the account belongs to.
+    :param count: Entries to write.
+    :param store: File store for the receipts.
+    :param pdf: Content of every receipt.
+    :param treasurer: Member of the club who keeps these books as well.
+    """
+    group = Group(
+        slug=friends_slug(number), name=f"Lastförderverein {number:03d}", account_id=account.id
+    )
+    # Nothing of the other modules, not even what new groups start with
+    group.enabled_modules = []
+    db.add(group)
+    db.flush()
+    create_standard_roles(db, group)
+    membership = Membership(user_id=treasurer.id, group_id=group.id)
+    set_standard_role(db, membership, Role.MEMBER)
+    membership.roles.append(standard_role(db, group.id, "kassier"))
+    db.add(membership)
+    db.flush()
+    create_books(db, settings, account, f"Förderverein {number:03d}", group)
+    seed_accounting(db, settings, group, count, store, pdf, [treasurer])
+
+
+def _audit_rows(db: Session, books_id: uuid.UUID) -> None:
     """Writes an audit that is going on, of the fiscal year with the most entries (#704).
 
     :param db: Database session, the caller commits.
-    :param account_id: The account.
+    :param books_id: The account.
     """
     year = db.scalars(
         select(AccountingFiscalYear)
-        .where(AccountingFiscalYear.account_id == account_id)
+        .where(AccountingFiscalYear.books_id == books_id)
         .order_by(AccountingFiscalYear.last_number.desc())
     ).first()
     if year is None or not year.last_number:
         return
     audit = AccountingAudit(
-        account_id=account_id,
+        books_id=books_id,
         fiscal_year_id=year.id,
         starts_on=year.starts_on,
         ends_on=min(year.ends_on, today()),
@@ -449,7 +501,7 @@ def _audit_rows(db: Session, account_id: uuid.UUID) -> None:
     ).all()
     db.add(
         AccountingAuditSample(
-            account_id=account_id,
+            books_id=books_id,
             audit_id=audit.id,
             kind=AuditSampleKind.RANDOM,
             seed=1,
@@ -465,7 +517,7 @@ def _audit_rows(db: Session, account_id: uuid.UUID) -> None:
         note = {"kind": state, "at": moment, "by_id": None, "by_name": audit.first_auditor_name}
         db.add(
             AccountingAuditMark(
-                account_id=account_id,
+                books_id=books_id,
                 audit_id=audit.id,
                 entry_id=entry.id,
                 sampled=True,
@@ -479,7 +531,7 @@ def _audit_rows(db: Session, account_id: uuid.UUID) -> None:
 
 def _donation_rows(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     entries: list[dict[str, object]],
     store: FileStore,
     pdf: bytes,
@@ -488,7 +540,7 @@ def _donation_rows(
     """Writes donors, donations and receipts (#700) for some of the income.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The account.
     :param entries: Entries as they were written.
     :param store: File store for the receipts.
     :param pdf: Content of every receipt.
@@ -518,7 +570,7 @@ def _donation_rows(
         numbers[day.year] = numbers.get(day.year, 0) + 1
         receipt = {
             "id": uuid.uuid4(),
-            "account_id": account_id,
+            "books_id": books_id,
             "year": day.year,
             "number": numbers[day.year],
             "kind": DonationReceiptKind.MONEY,
@@ -529,7 +581,9 @@ def _donation_rows(
             "period_start": day,
             "period_end": day,
             "issued_on": day,
-            "storage_key": accounting_document_key(account_id, day.year, f"{uuid.uuid4()}.pdf"),
+            "storage_key": accounting_document_key(
+                account_of(db, books_id), day.year, f"{uuid.uuid4()}.pdf"
+            ),
             "size": len(pdf),
             "sha256": digest,
         }
@@ -537,7 +591,7 @@ def _donation_rows(
         receipts.append(receipt)
         items.append(
             {
-                "account_id": account_id,
+                "books_id": books_id,
                 "receipt_id": receipt["id"],
                 "donation_id": donation["id"],
             }
@@ -554,7 +608,7 @@ def _donation_rows(
 
 def _bank_rows(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     money_id: uuid.UUID,
     entries: list[dict[str, object]],
     documents: list[dict[str, object]],
@@ -562,7 +616,7 @@ def _bank_rows(
     """Writes a statement with a transaction for half of the entries and some nobody has booked.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The account.
     :param money_id: Its bank account.
     :param entries: Rows of the entries, stored already.
     :param documents: Rows of the receipts; the first one stands for the file of the statement.
@@ -576,7 +630,7 @@ def _bank_rows(
     days = [row["booked_on"] for row, _done in chosen]
     turnover = sum(_signed(row) for row, _done in chosen)
     bank_import = AccountingBankImport(
-        account_id=account_id,
+        books_id=books_id,
         money_account_id=money_id,
         document_id=documents[0]["id"],
         file_format=BankFileFormat.CAMT,
@@ -597,7 +651,7 @@ def _bank_rows(
         transactions.append(
             {
                 "id": uuid.uuid4(),
-                "account_id": account_id,
+                "books_id": books_id,
                 "money_account_id": money_id,
                 "import_id": bank_import.id,
                 "position": position,
@@ -614,7 +668,7 @@ def _bank_rows(
                 {
                     "transaction_id": transactions[-1]["id"],
                     "entry_id": entry["id"],
-                    "account_id": account_id,
+                    "books_id": books_id,
                 }
             )
     db.execute(insert(AccountingBankTransaction), transactions)
@@ -622,7 +676,7 @@ def _bank_rows(
     ledger_id = db.scalar(
         select(AccountingLedgerAccount.id)
         .where(
-            AccountingLedgerAccount.account_id == account_id,
+            AccountingLedgerAccount.books_id == books_id,
             AccountingLedgerAccount.kind == LedgerKind.EXPENSE,
         )
         .limit(1)
@@ -630,7 +684,7 @@ def _bank_rows(
     for index in range(RECURRING):
         db.add(
             AccountingBankRule(
-                account_id=account_id,
+                books_id=books_id,
                 direction=EntryDirection.OUT,
                 search_text=f"Partner {index + 1}",
                 ledger_account_id=ledger_id,

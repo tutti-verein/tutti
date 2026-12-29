@@ -159,7 +159,7 @@ def store_file(
     :raises AccountingError: When it is no statement.
     """
     suffix = file_suffix(content)
-    kept = documents.waiting_statement(db, group.account_id, hashlib.sha256(content).hexdigest())
+    kept = documents.waiting_statement(db, group.books_id, hashlib.sha256(content).hexdigest())
     if kept is not None:
         # Uploaded once more because the question about its columns was left
         return kept
@@ -168,19 +168,19 @@ def store_file(
 
 
 def stored_content(
-    db: Session, settings: Settings, account_id: uuid.UUID, document_id: uuid.UUID
+    db: Session, settings: Settings, books_id: uuid.UUID, document_id: uuid.UUID
 ) -> tuple[AccountingDocument, bytes]:
     """Reads a statement that was kept by ``store_file``.
 
     :param db: Database session.
     :param settings: Settings naming the file store.
-    :param account_id: The account.
+    :param books_id: The books.
     :param document_id: Id of the receipt.
     :return: The receipt and its file.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is no statement or its file is gone.
     """
-    document = documents.find_document(db, account_id, document_id).document
+    document = documents.find_document(db, books_id, document_id).document
     if document.content_type not in documents.STATEMENT_TYPES.values():
         raise UnknownObjectError
     store = file_store(settings)
@@ -421,18 +421,18 @@ class ImportRow:
 
 
 def _check_money(
-    db: Session, account_id: uuid.UUID, money_account_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, money_account_id: uuid.UUID
 ) -> AccountingMoneyAccount:
     """Loads the money account a statement is for.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Its id.
     :return: The money account.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: For a cash box or an archived one.
     """
-    money = find_money_account(db, account_id, money_account_id).money
+    money = find_money_account(db, books_id, money_account_id).money
     # Checked a second time once the books are locked, and by then it may have been archived
     read_again(db, money)
     if not importable(money):
@@ -475,11 +475,11 @@ def import_statement(
     :raises AccountingError: When the file cannot be read, belongs to another account or was
         imported already.
     """
-    account_id = group.account_id
+    books_id = group.books_id
     # Before the lock: reading a year of statements takes a moment
-    statement = _read(settings, _check_money(db, account_id, money_account_id), content, None)
-    lock_books(db, account_id)
-    money = _check_money(db, account_id, money_account_id)
+    statement = _read(settings, _check_money(db, books_id, money_account_id), content, None)
+    lock_books(db, books_id)
+    money = _check_money(db, books_id, money_account_id)
     sha256 = hashlib.sha256(content).hexdigest()
     same = and_(
         AccountingBankImport.money_account_id == money.id, AccountingDocument.sha256 == sha256
@@ -515,7 +515,7 @@ def import_statement(
     known = _find_known(db, money, statement)
     row = AccountingBankImport(
         id=uuid.uuid4(),
-        account_id=account_id,
+        books_id=books_id,
         money_account_id=money.id,
         document_id=document.id,
         file_format=statement.file_format,
@@ -542,7 +542,7 @@ def import_statement(
             continue
         added.append(
             AccountingBankTransaction(
-                account_id=account_id,
+                books_id=books_id,
                 money_account_id=money.id,
                 import_id=row.id,
                 position=position,
@@ -591,28 +591,28 @@ def import_stored(
     :raises UnknownObjectError: When the club has no such money account or statement.
     :raises AccountingError: When mapping or file do not work.
     """
-    document, content = stored_content(db, settings, group.account_id, document_id)
-    set_csv_mapping(db, group.account_id, money_account_id, mapping)
+    document, content = stored_content(db, settings, group.books_id, document_id)
+    set_csv_mapping(db, group.books_id, money_account_id, mapping)
     return import_statement(
         db, settings, group, money_account_id, content, user=user, document=document
     )
 
 
 def set_csv_mapping(
-    db: Session, account_id: uuid.UUID, money_account_id: uuid.UUID, mapping: CsvMapping | None
+    db: Session, books_id: uuid.UUID, money_account_id: uuid.UUID, mapping: CsvMapping | None
 ) -> AccountingMoneyAccount:
     """Remembers what the columns of the CSV files of a money account mean.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: The money account.
     :param mapping: The mapping, ``None`` forgets it.
     :return: The money account, flushed.
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When a needed column is missing.
     """
-    lock_books(db, account_id)
-    money = find_money_account(db, account_id, money_account_id).money
+    lock_books(db, books_id)
+    money = find_money_account(db, books_id, money_account_id).money
     money.csv_mapping = check_mapping(mapping).to_json() if mapping else None
     db.flush()
     return money
@@ -676,7 +676,7 @@ def _import_rows(db: Session, imports: Sequence[AccountingBankImport]) -> list[I
 
 def list_imports(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     money_account_id: uuid.UUID | None = None,
     page: int = 1,
     page_size: int = PAGE_SIZE,
@@ -684,14 +684,14 @@ def list_imports(
     """Lists the statements that were imported.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param money_account_id: Only of this money account.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Imports per page.
     :return: The page.
     """
     model = AccountingBankImport
-    conditions = [model.account_id == account_id]
+    conditions = [model.books_id == books_id]
     if money_account_id is not None:
         conditions.append(model.money_account_id == money_account_id)
     total = db.scalar(select(func.count()).select_from(model).where(*conditions)) or 0
@@ -708,17 +708,17 @@ def list_imports(
     return ImportPage(_import_rows(db, rows), total, page, pages)
 
 
-def find_import(db: Session, account_id: uuid.UUID, import_id: uuid.UUID) -> ImportRow:
+def find_import(db: Session, books_id: uuid.UUID, import_id: uuid.UUID) -> ImportRow:
     """Loads an import of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param import_id: Its id.
     :return: The import.
     :raises UnknownObjectError: When the club has none with this id.
     """
     row = db.get(AccountingBankImport, import_id)
-    if row is None or row.account_id != account_id:
+    if row is None or row.books_id != books_id:
         raise UnknownObjectError
     return _import_rows(db, [row])[0]
 
@@ -757,8 +757,8 @@ def delete_import(db: Session, settings: Settings, group: Group, import_id: uuid
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When a transaction is assigned already or a later file relies on it.
     """
-    lock_books(db, group.account_id)
-    found = find_import(db, group.account_id, import_id)
+    lock_books(db, group.books_id)
+    found = find_import(db, group.books_id, import_id)
     row = found.bank_import
     if found.assigned_count:
         raise AccountingError(
@@ -783,11 +783,11 @@ def delete_import(db: Session, settings: Settings, group: Group, import_id: uuid
         documents.delete_document(db, settings, group, document)
 
 
-def count_open(db: Session, account_id: uuid.UUID) -> int:
+def count_open(db: Session, books_id: uuid.UUID) -> int:
     """Counts the transactions that are in no entry yet.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Their number.
     """
     row = AccountingBankTransaction
@@ -795,7 +795,7 @@ def count_open(db: Session, account_id: uuid.UUID) -> int:
         db.scalar(
             select(func.count())
             .select_from(row)
-            .where(row.account_id == account_id, row.status == BankTransactionStatus.OPEN)
+            .where(row.books_id == books_id, row.status == BankTransactionStatus.OPEN)
         )
         or 0
     )

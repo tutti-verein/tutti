@@ -29,7 +29,7 @@ from tutti.modules.buchhaltung.access import (
     AUDIT,
     AccountingWriteAccess,
     AuditorAccess,
-    account_scope,
+    books_scope,
     may_audit,
 )
 from tutti.modules.buchhaltung.answers import page_change
@@ -85,7 +85,7 @@ def _load(db: DbSession, ctx: GroupContext, accounting_audit_id: uuid.UUID) -> A
     :raises HTTPException: 404 for an audit of another club.
     """
     try:
-        return audits.find_audit(db, account_scope(ctx), accounting_audit_id)
+        return audits.find_audit(db, books_scope(ctx), accounting_audit_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -109,20 +109,20 @@ def audits_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespon
     :param db: Database session of the request.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     can_audit = ctx.can(AUDIT)
     # A year that has not begun has nothing to audit
-    years = [year for year in list_years(db, account_id) if year.starts_on <= today()]
+    years = [year for year in list_years(db, books_id) if year.starts_on <= today()]
     finished = next((year for year in years if year.ends_on < today()), None)
     return render(
         request,
         ctx,
         "audits.html",
-        audits=audits.list_audits(db, account_id),
+        audits=audits.list_audits(db, books_id),
         label_of=audits.label_of,
-        questions=audit_view.waiting_marks(db, account_id, AuditMarkState.QUESTION),
+        questions=audit_view.waiting_marks(db, books_id, AuditMarkState.QUESTION),
         # Only for whoever asked: the auditors of that audit go on from here
-        answers=audit_view.waiting_marks(db, account_id, AuditMarkState.ANSWERED, ctx.user.id)
+        answers=audit_view.waiting_marks(db, books_id, AuditMarkState.ANSWERED, ctx.user.id)
         if may_audit(ctx)
         else [],
         notes_of=audits.notes_of,
@@ -360,7 +360,7 @@ def draw_sample(
             values = {"min_amount": read_amount(min_amount, "min_amount")}
         else:
             values = {"size": read_number(size, "size")}
-        audits.draw_sample(db, account_scope(ctx), accounting_audit_id, ctx.user, **values)
+        audits.draw_sample(db, books_scope(ctx), accounting_audit_id, ctx.user, **values)
 
     return page_change(
         request, db, _path(ctx, accounting_audit_id), change, _("Stichprobe gezogen.")
@@ -405,7 +405,7 @@ def mark_entry(
         chosen = read_choice(AuditMarkState, state, "state")
         audits.mark_entry(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_audit_id,
             entry.id,
             ctx.user,
@@ -415,7 +415,7 @@ def mark_entry(
             seen_digest=entry_digest or None,
         )
         if chosen != AuditMarkState.OPEN:
-            row = audits.find_audit(db, account_scope(ctx), accounting_audit_id)
+            row = audits.find_audit(db, books_scope(ctx), accounting_audit_id)
             following = audit_view.next_to_check(db, row, entry)
             target = f"/entries/{following.id}" if following else f"/audit/{accounting_audit_id}"
     if refused:
@@ -482,7 +482,7 @@ def answer_question(
     with refusal_of(db) as refused:
         audits.answer_question(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_audit_id,
             entry.id,
             ctx.user,
@@ -562,7 +562,7 @@ def delete_audit(
 
     def change() -> None:
         """Deletes the audit."""
-        audits.delete_audit(db, account_scope(ctx), accounting_audit_id, ctx.user)
+        audits.delete_audit(db, books_scope(ctx), accounting_audit_id, ctx.user)
         gone.append(True)
 
     answer = page_change(

@@ -3,7 +3,8 @@
    Open ones can be ticked to write a payment down or be waived with a reason (#1225); transactions of the bank
    statement are suggested above the list.
    Receives ``charges``, ``total``, ``amount``, ``debit_payers`` (ids of who pays by direct debit), ``matches``
-   (fee_charges.Match), ``tab``, ``q``, ``run`` (only its charges), ``page``, ``pages``, ``query``, ``kept`` (the filters
+   (fee_charges.Match), ``tab``, ``q``, ``run`` (only its charges), ``entity_names`` (legal entities by books, empty for a
+   single one), ``entity`` (only what is owed to it), ``page``, ``pages``, ``query``, ``kept`` (the filters
    for the tabs), the paths, ``method_labels``, ``period_label``, ``reason_length`` and ``today``. #}
 {% extends "group_base.html" %}
 {% from "mitglieder/_fee_run_macros.html" import dialog, fee_tabs, pager with context %}
@@ -45,6 +46,15 @@
         {% for key, text in (("open", _("Offen")), ("paid", _("Bezahlt")), ("waived", _("Erlassen")), ("all", _("Alle"))) %}<option value="{{ key }}"{% if tab == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
       </select>
     </div>
+    {% if entity_names %}
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="charges-entity">{{ _("Rechtsträger") }}</label>
+      <select class="form-select" id="charges-entity" name="entity">
+        <option value="">{{ _("Alle") }}</option>
+        {% for key, name in entity_names.items() %}<option value="{{ key }}"{% if entity == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
     <div class="col-12 col-md-auto nw-list-filter-buttons">
       <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
         <i class="bi bi-funnel" aria-hidden="true"></i>
@@ -64,7 +74,7 @@
       <div class="nw-grow">
         <strong>{{ match.payment.counterparty or _("ohne Namen") }}</strong>
         <small>{{ match.payment.booked_on|date_de }}{% if match.payment.purpose %} · {{ match.payment.purpose }}{% endif %}</small>
-        <small>{{ _("bezahlt für %(name)s:", name=match.charges[0].payer_name) }} {% for charge in match.charges %}{{ charge.title }} {{ period_label(charge.period_from, charge.period_to) }}{% if not loop.last %}, {% endif %}{% endfor %}</small>
+        <small>{{ _("bezahlt für %(name)s:", name=match.charges[0].payer_name) }} {% for charge in match.charges %}{{ charge.title }} {{ period_label(charge.period_from, charge.period_to) }}{% if not loop.last %}, {% endif %}{% endfor %}{% if entity_names %} · {{ entity_names[match.charges[0].books_id] }}{% endif %}</small>
       </div>
       <span class="nw-num nw-amount">{{ match.payment.amount|money_grouped }}</span>
       <form method="post" action="{{ path }}/payments">
@@ -89,7 +99,7 @@
     {% if payable %}<label class="nw-list-pick-box">{% if open %}<input class="form-check-input" type="checkbox" name="charge_id" value="{{ charge.id }}" form="payment-form" data-pay-amount="{{ charge.amount }}" aria-label="{{ _("%(name)s auswählen", name=charge.payer_name ~ ", " ~ what) }}">{% endif %}</label>{% endif %}
     <div class="nw-grow">
       <strong>{% if charge.payer_person_id %}<a href="{{ people_url }}/{{ charge.payer_person_id }}#beitragskonto">{{ charge.payer_name }}</a>{% else %}{{ charge.payer_name }}{% endif %}</strong>
-      <small>{{ what }}{% if charge.person_name != charge.payer_name %} · {{ _("für %(name)s", name=charge.person_name) }}{% endif %} · {{ _("fällig am %(day)s", day=charge.due_on|date_de) }}</small>
+      <small>{{ what }}{% if charge.person_name != charge.payer_name %} · {{ _("für %(name)s", name=charge.person_name) }}{% endif %} · {{ _("fällig am %(day)s", day=charge.due_on|date_de) }}{% if entity_names %} · {{ entity_names[charge.books_id] }}{% endif %}</small>
       {% if charge.waive_reason %}<small>{{ _("Grund: %(reason)s", reason=charge.waive_reason) }}</small>{% endif %}
       <span class="nw-list-badges nw-list-badges-below">
         {% if waived %}<span class="nw-badge">{{ _("erlassen am %(day)s", day=charge.waived_on|date_de) }}</span>
@@ -121,8 +131,8 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-cash-coin" aria-hidden="true"></i>
-  <strong>{% if q or run %}{{ _("Keine Beiträge gefunden.") }}{% elif tab == "open" %}{{ _("Nichts offen.") }}{% else %}{{ _("Noch keine Beiträge.") }}{% endif %}</strong>
-  <p>{% if q or run %}{{ _("Probiere einen anderen Suchbegriff oder Stand.") }}{% else %}{{ _("Hier steht, was ein abgeschlossener Beitragslauf berechnet hat.") }}{% endif %}</p>
+  <strong>{% if q or run or entity %}{{ _("Keine Beiträge gefunden.") }}{% elif tab == "open" %}{{ _("Nichts offen.") }}{% else %}{{ _("Noch keine Beiträge.") }}{% endif %}</strong>
+  <p>{% if entity %}{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}{% elif q or run %}{{ _("Probiere einen anderen Suchbegriff oder Stand.") }}{% else %}{{ _("Hier steht, was ein abgeschlossener Beitragslauf berechnet hat.") }}{% endif %}</p>
 </div>
 {% endif %}
 {% if payable %}

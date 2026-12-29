@@ -71,9 +71,9 @@ def used(books: Books) -> int:
     :return: Bytes.
     """
     books.db.flush()
-    account_id = books.group.account_id
-    counted = current(books.db, account_id, QuotaMetric.STORAGE)
-    assert counted == storage_total(books.db, file_store(books.settings), account_id)
+    books_id = books.group.books_id
+    counted = current(books.db, books_id, QuotaMetric.STORAGE)
+    assert counted == storage_total(books.db, file_store(books.settings), books_id)
     return counted
 
 
@@ -95,8 +95,8 @@ def source_document(books: Books) -> AccountingDocument:
 def test_a_receipt_is_stored_below_the_account_and_counted(books: Books) -> None:
     """Key, checksum and the storage counter; an unused receipt can be deleted with its file."""
     document = books.document(document_date=date(2026, 5, 4), amount=Decimal("25.00"))
-    account_id = books.group.account_id
-    assert document.storage_key.startswith(f"accounts/{account_id}/accounting/2026/")
+    books_id = books.group.books_id
+    assert document.storage_key.startswith(f"accounts/{books_id}/accounting/2026/")
     assert (document.size, len(document.sha256)) == (len(PDF), 64)
     assert used(books) == len(PDF)
     books.db.commit()
@@ -171,7 +171,7 @@ def test_an_entry_has_only_so_many_receipts(books: Books, monkeypatch: pytest.Mo
 def test_huge_numbers_find_no_receipt(books: Books) -> None:
     """More than the column can hold is no amount, but no error either."""
     books.document()
-    assert list_documents(books.db, books.group.account_id, text="1e200000").rows == []
+    assert list_documents(books.db, books.group.books_id, text="1e200000").rows == []
 
 
 def test_the_receipts_of_a_closed_year_stay_as_they_are(books: Books) -> None:
@@ -374,7 +374,7 @@ def test_a_withdrawn_proposal_goes_unless_it_was_accepted(books: Books) -> None:
     accepted.status = ProposalStatus.ACCEPTED
 
     for source_id in (open_id, accepted_id, uuid.uuid4()):
-        withdraw(books.db, group.account_id, kind, source_id)
+        withdraw(books.db, group.books_id, kind, source_id)
 
     left = books.db.scalars(select(AccountingProposal)).all()
     assert [(row.source_id, row.status) for row in left] == [(accepted_id, ProposalStatus.CHANGED)]
@@ -422,11 +422,20 @@ def test_the_export_holds_every_table_of_the_books(books: Books) -> None:
     exported = {schema.name: {column.key for column in schema.columns} for schema in TABLE_SCHEMAS}
     # Sync numbers, the keys in the file store, the encrypted IBAN and a checksum of other columns,
     # see the head of the module
-    left_out = {"account_id", "change_seq", "storage_key", "source_storage_key", "iban_token"}
+    left_out = {
+        "account_id",
+        "books_id",
+        "change_seq",
+        "storage_key",
+        "source_storage_key",
+        "iban_token",
+    }
     left_out |= {"fingerprint", "signature_key"}
 
     tables = {t.name: t for t in Base.metadata.sorted_tables if t.name.startswith("accounting_")}
     # What the apps have to forget is no data of the club (#706)
+    # The main books of a club are its account, they have nothing of their own (#1388)
+    del tables["accounting_books"]
     del tables["accounting_sync_deletions"]
     # Only its member sees a draft, so it is none of the club's data either (#707)
     del tables["accounting_expense_drafts"]
@@ -488,8 +497,8 @@ def test_deleting_an_account_removes_only_its_books(
         create_account(db_session, "Bleibt", [make_user(db_session, "Bea")]),
     )
     filled(other)
-    account_id, other_id = books.group.account_id, other.group.account_id
-    account = db_session.get_one(type(books.group.account), account_id)
+    books_id, other_id = books.group.books_id, other.group.books_id
+    account = db_session.get_one(type(books.group.account), books_id)
     account.state = AccountState.DELETION
     set_lifted(db_session, account, True, account.name)
     db_session.commit()
@@ -501,7 +510,7 @@ def test_deleting_an_account_removes_only_its_books(
             db_session.scalar(
                 select(func.count()).select_from(model).where(model.account_id == owner)
             )
-            for owner in (account_id, other_id)
+            for owner in (books_id, other_id)
         ]
         assert counts[0] == 0, model
     store = file_store(settings)

@@ -152,12 +152,6 @@ msgstr "The run is closed and can no longer be changed."
 msgid "In diesem Zeitraum ist kein Beitrag offen."
 msgstr "No fee is open in this period."
 
-msgid "Die Gläubiger-ID des Vereins fehlt. Trage sie bei den Beitragsarten ein."
-msgstr "The creditor identifier of the club is missing. Enter it with the fee kinds."
-
-msgid "Das Konto des Vereins für die Gutschrift fehlt. Trage es bei den Beitragsarten ein."
-msgstr "The account of the club for the credit is missing. Enter it with the fee kinds."
-
 msgid "Die Bank braucht die Datei mindestens einen Bankarbeitstag vor dem Einzug. Wähle einen späteren Tag."
 msgstr "The bank needs the file at least one bank working day before the collection. Choose a later day."
 
@@ -412,9 +406,6 @@ msgstr "Preview: nothing is charged or collected yet."
 
 msgid "So lässt sich der Lauf noch nicht abschließen:"
 msgstr "The run cannot be closed yet:"
-
-msgid "Angaben des Vereins für Lastschriften"
-msgstr "Details of the club for direct debits"
 
 msgid "Bis zum Einzug sind es weniger als %(count)s Tage. So lange vorher müssen die Mitglieder davon wissen, wenn ihr keine kürzere Frist vereinbart habt."
 msgstr "The collection is less than %(count)s days away. The members have to know that long before, unless you agreed on a shorter period."

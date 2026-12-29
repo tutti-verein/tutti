@@ -18,7 +18,7 @@ from tutti.config import Settings
 from tutti.db import SETTINGS
 from tutti.groups.account_deletion import ACCOUNTING_MODELS
 from tutti.groups.retention import allow_deletion, forbid_deletion
-from tutti.models import Account
+from tutti.models import Account, AccountingBooks
 from tutti.models.base import Base
 
 
@@ -29,7 +29,8 @@ def forget_books(db: Session, account_id: uuid.UUID) -> None:
     :param account_id: The account.
     """
     allow_deletion(db)
-    for model in ACCOUNTING_MODELS:
+    # The main books come with every account, also on another installation
+    for model in (each for each in ACCOUNTING_MODELS if each is not AccountingBooks):
         db.execute(
             delete(model)
             .where(model.account_id == account_id)

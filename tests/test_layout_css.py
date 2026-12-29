@@ -4,6 +4,7 @@
 import re
 from pathlib import Path
 
+from tutti.models.register import HonourIssuer
 from tutti.palette import ACCENTS
 from tutti.theme import NEUTRAL_DARK, NEUTRAL_LIGHT, accent_tokens, contrast
 
@@ -145,6 +146,21 @@ def test_outline_buttons_and_code_read_with_wcag_aa_contrast_in_both_modes() -> 
             if contrast(color, surface) < 4.5
         }
         assert weak == {}, mode
+
+
+def test_every_issuer_of_an_honour_has_a_readable_badge_of_its_own() -> None:
+    """The badge of each issuer has its own colours with at least 6:1 in both modes (#1412)."""
+    css = LAYOUT_CSS.read_text()
+    for mode in ("light", "dark"):
+        fills = set()
+        for issuer in HonourIssuer:
+            token = f"--nw-issuer-{issuer.value}"
+            rule = f".nw-badge.nw-issuer-{issuer.value} {{ background: var({token}-bg); "
+            assert f"{rule}color: var({token}-fg); }}" in css
+            fill, text = color_token(f"{token}-bg", mode), color_token(f"{token}-fg", mode)
+            assert contrast(text, fill) >= 6, (issuer, mode)
+            fills.add(fill)
+        assert len(fills) == len(HonourIssuer), mode
 
 
 def test_the_message_at_a_field_has_the_colour_of_danger_text() -> None:

@@ -53,6 +53,7 @@ from tutti.models import (
     AccountingBankLink,
     AccountingBankRule,
     AccountingBankTransaction,
+    AccountingBooks,
     AccountingBudgetLine,
     AccountingCostCenter,
     AccountingDocument,
@@ -133,6 +134,7 @@ ACCOUNTING_MODELS = (
     AccountingFiscalYear,
     AccountingVatPeriod,
     AccountingSettings,
+    AccountingBooks,
 )
 
 NOT_MARKED = N_("Nur Konten im Zustand „Zur Löschung“ lassen sich endgültig löschen.")
@@ -300,8 +302,11 @@ def delete_account(
         )
     ]
     allow_deletion(db)
+    books = select(AccountingBooks.id).where(AccountingBooks.account_id == account_id)
     for model in ACCOUNTING_MODELS:
-        db.execute(delete(model).where(model.account_id == account_id))
+        # By the books, the indexes start with them
+        key = AccountingBooks.id if model is AccountingBooks else model.books_id
+        db.execute(delete(model).where(key.in_(books)))
     # Rows whose reference inside the group has no cascade go first, the rest cascades
     db.execute(delete(SetlistEntry).where(SetlistEntry.group_id.in_(group_ids)))
     db.execute(delete(InventoryItem).where(InventoryItem.group_id.in_(group_ids)))

@@ -1,6 +1,6 @@
 # Tabellenexport
 
-Tutti schreibt die Daten einer Gruppe als Tabellen, die sich in Excel, LibreOffice oder einem anderen Tabellenprogramm öffnen lassen. Die Tabellen gehören zum Kontoexport (ZIP auf der Kontoseite, Version 4). Sie sind zum Lesen, Auswerten und Weiterverarbeiten gedacht; wer Gruppen in eine andere Tutti-Installation umziehen will, nimmt den Kontoimport mit `export.json`.
+Tutti schreibt die Daten einer Gruppe als Tabellen, die sich in Excel, LibreOffice oder einem anderen Tabellenprogramm öffnen lassen. Die Tabellen gehören zum Kontoexport (ZIP auf der Kontoseite, Version 5). Sie sind zum Lesen, Auswerten und Weiterverarbeiten gedacht; wer Gruppen in eine andere Tutti-Installation umziehen will, nimmt den Kontoimport mit `export.json`.
 
 ## Aufbau des Archivs
 
@@ -17,6 +17,7 @@ files/<Gruppe>/…                         Dateien (Stimmen, Logos, Fotos, Beleg
 - Das Modul `allgemein` enthält, was zu keinem Modul gehört: Gruppe, Mitglieder, Rollen, Protokoll, Ausleihen, Leihbedingungen, Kurzlinks, Wertelisten, das Rollenprotokoll und frühere Kurznamen. Jedes eingeschaltete Modul hat seine eigene Arbeitsmappe (`## <Modul>` unten).
 - `files/<Gruppe>/` trägt denselben Ordnernamen wie `tables/<Gruppe>/`.
 - Verweise auf Dateien stehen in den Tabellen als vollständiger Pfad der Datei im Archiv, so wie er wirklich ist (`files/<Gruppe>/allgemein/logo.png`).
+- `buchhaltung.json` liegt bei der Gruppe, die die Buchhaltung führt. Führen mehrere Rechtsträger eines Kontos getrennte Bücher, hat jeder seine eigene Datei bei seiner Gruppe.
 - Die älteren Dateien `metadata/*.csv` bleiben vorerst im Archiv.
 
 ## Die Tabellen verbinden
@@ -99,6 +100,8 @@ Die Einstellungen der Gruppe, genau eine Zeile.
 | `name` | Text | Name der Gruppe |
 | `account_id` | ID | ID des Kontos, zu dem die Gruppe gehört |
 | `account_name` | Text | Name des Kontos |
+| `accounting_books_id` | ID | ID der weiteren Buchhaltung im Konto, zu der die Gruppe gehört (z. B. die des Fördervereins), leer bei der Hauptbuchhaltung |
+| `accounting_books_name` | Text | Name des Vereins, der diese weitere Buchhaltung führt, leer bei der Hauptbuchhaltung |
 | `enabled_modules` | Text | Eingeschaltete Module, durch Komma getrennt |
 | `module_order` | Text | Reihenfolge der Module im Menü, durch Komma getrennt |
 | `print_primary_color` | Text | Hauptfarbe der Druckvorlagen (`#rrggbb`) |
@@ -2200,6 +2203,7 @@ Die Stammblätter, je Person eine Zeile.
 | `remark` | Text | Kurze Bemerkung, die in Listen steht |
 | `memo` | Text | Notiz, der lange Text nur für Bearbeiter (im Modulexport nur mit „bearbeiten“) |
 | `gema_free` | ja/nein | Ob die Person von der GEMA-Gebühr des Vereins befreit ist |
+| `no_honours` | ja/nein | Ob die Person keine weiteren Ehrungen möchte (#1410) |
 | `user_id` | ID | ID des Benutzers, wenn die Person sich anmelden kann |
 | `user_name` | Text | Name dieses Benutzers |
 | `has_photo` | ja/nein | Ob ein Foto gespeichert ist |
@@ -2402,10 +2406,12 @@ Der Ehrungskatalog des Vereins (#717), je Ehrung eine Zeile. Der Name ist im Ver
 | `id` | ID | ID der Ehrung |
 | `name` | Text | Name der Ehrung |
 | `issuer` | Text | Wer sie verleiht: `verband`, `verein` oder `kreis` |
-| `basis` | Text | Was die Jahre zählen: `active_years` (aktive Jahre), `member_years` (Mitgliedsjahre), `function_years` (Funktionsjahre) oder `none` (ohne Regel, wird nie fällig) |
+| `basis` | Text | Was die Jahre zählen: `active_years` (aktive Jahre), `member_years` (Mitgliedsjahre), `function_years` (Funktionsjahre), `supporting_years` (fördernde Jahre), `total_years` (Gesamtmitgliedschaft) oder `none` (ohne Regel, wird nie fällig) |
 | `years` | Zahl | Volle Jahre, die erreicht sein müssen, leer ohne Regel |
 | `function_id` | ID | ID der Funktion in `register_values`, nur bei `function_years` (leer: jede Funktion) |
 | `function_name` | Text | Name dieser Funktion |
+| `min_active_years` | Zahl | Aktive Jahre, die `total_years` mindestens verlangt, 0 ohne Mindestzahl |
+| `max_years_after_end` | Zahl | Wie viele Jahre das Ende der gezählten Zeit am Stichtag höchstens zurückliegen darf, leer ohne Frist |
 | `position` | Zahl | Stelle im Katalog, die erste ist 0 |
 | `archived` | Ja/Nein | Ob die Ehrung archiviert ist (wird nicht mehr angeboten und nicht berechnet) |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
@@ -2478,6 +2484,8 @@ Die Beitragsarten des Vereins (#719), eine Zeile je Beitragsart. Die Tabellen zu
 |---|---|---|
 | `id` | ID | ID der Beitragsart |
 | `name` | Text | Name |
+| `books_id` | ID | ID der Bücher des Rechtsträgers, an den der Beitrag geht, für den Verein selbst die ID des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 | `amount` | Text | Betrag in Euro mit zwei Nachkommastellen |
 | `rhythm` | Text | `yearly`, `half_yearly`, `quarterly` oder `monthly` |
 | `due_month` | Zahl | Fällig im Monat (1 bis 12) |
@@ -2511,7 +2519,7 @@ Die Beiträge der Personen (#719), eine Zeile je Zuordnung einer Beitragsart zu 
 
 ### register_bank_accounts
 
-Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Die IBAN steht nie im Export: Sie ist in der Datenbank verschlüsselt, der Export enthält nur die verkürzte Fassung (`DE•• •••• 3000`).
+Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Das Mandat ist das für den Verein selbst, weitere stehen in `register_mandates`. Die IBAN steht nie im Export: Sie ist in der Datenbank verschlüsselt, der Export enthält nur die verkürzte Fassung (`DE•• •••• 3000`).
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
@@ -2534,13 +2542,46 @@ Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Die IBAN 
 
 ### register_settings
 
-Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID oder das Konto des Vereins gesetzt ist.
+Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID oder das Konto des Vereins gesetzt ist oder Ehrenmitglieder beitragsfrei sind. Die weiterer Rechtsträger stehen in `register_creditors`.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
 | `creditor_id` | Text | Gläubiger-Identifikationsnummer des Vereins für SEPA-Lastschriften |
 | `iban_hint` | Text | Land und letzte vier Stellen der IBAN, auf die die Bank eingezogene Beiträge gutschreibt |
 | `account_holder` | Text | Inhaber dieses Kontos, leer für den Namen des Vereins |
+| `honorary_exempt` | Ja/Nein | Ob Ehrenmitglieder dem Verein keinen Beitrag zahlen (#1409) |
+
+### register_mandates
+
+Die SEPA-Mandate für weitere Rechtsträger des Kontos, etwa einen Förderverein (#1391), eine Zeile je Person und Rechtsträger. Das Mandat für den Verein selbst steht in `register_bank_accounts`, ebenso das Konto, für das alle Mandate gelten.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | ID | ID der Person |
+| `person_name` | Text | Name der Person |
+| `books_id` | ID | ID der Bücher des Rechtsträgers |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
+| `mandate_reference` | Text | Mandatsreferenz |
+| `mandate_date` | Datum | Tag der Unterschrift unter das SEPA-Mandat |
+| `mandate_first_used` | Datum | Tag der ersten Lastschrift |
+| `mandate_last_used` | Datum | Tag der letzten Lastschrift |
+| `mandate_outdated` | Ja/Nein | Ob sich die IBAN seit dem Mandat geändert hat |
+| `last_mandate_reference` | Text | Referenz des zuletzt vollständig eingetragenen Mandats |
+| `last_mandate_date` | Datum | Tag der Unterschrift dieses Mandats |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### register_creditors
+
+Womit weitere Rechtsträger des Kontos Beiträge einziehen (#1391), eine Zeile je Rechtsträger mit solchen Angaben. Die des Vereins selbst stehen in `register_settings`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `books_id` | ID | ID der Bücher des Rechtsträgers |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
+| `creditor_id` | Text | Seine Gläubiger-Identifikationsnummer für SEPA-Lastschriften |
+| `iban_hint` | Text | Land und letzte vier Stellen der IBAN, auf die die Bank eingezogene Beiträge gutschreibt |
+| `account_holder` | Text | Inhaber dieses Kontos, leer für den Namen des Rechtsträgers |
+| `honorary_exempt` | Ja/Nein | Ob Ehrenmitglieder ihm keinen Beitrag zahlen (#1409) |
 
 ### register_fee_runs
 
@@ -2550,6 +2591,8 @@ Die Beitragsläufe (#720), eine Zeile je Lauf, auch Entwürfe. Die Datei für di
 |---|---|---|
 | `id` | ID | ID des Laufs |
 | `title` | Text | Name des Laufs |
+| `books_id` | ID | ID der Bücher des Rechtsträgers, für den er einzieht, für den Verein selbst die ID des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 | `group_id` | ID | ID der Gruppe, in der er angelegt wurde |
 | `group_name` | Text | Name dieser Gruppe |
 | `status` | Text | `draft`, `closed` oder `cancelled` (zurückgenommen) |
@@ -2585,6 +2628,8 @@ Was die Mitglieder schulden, bezahlt haben oder nicht mehr zahlen müssen (#720)
 |---|---|---|
 | `id` | ID | ID der Forderung |
 | `run_id` | ID | ID des Laufs, der sie berechnet hat |
+| `books_id` | ID | ID der Bücher des Rechtsträgers, dem das Geld zusteht, für den Verein selbst die ID des Kontos (#1391) |
+| `legal_entity` | Text | Name dieses Rechtsträgers |
 | `payer_person_id` | ID | ID der Person, die zahlt, leer nach deren Löschung |
 | `payer_name` | Text | Name dieser Person beim Berechnen |
 | `payer_number` | Text | Mitgliedsnummer dieser Person |
@@ -2690,7 +2735,7 @@ Was beim Import von Mitgliederlisten zugeordnet wurde (#722), damit der nächste
 
 Arbeitsmappe `buchhaltung.xlsx`.
 
-Alle Tabellen beginnen mit `accounting_`. Die Bücher gehören dem Verein (dem Konto) und stehen deshalb einmal im Export, im Ordner der führenden Gruppe. Die Belege liegen unter `files/<Gruppe>/buchhaltung/documents/`, auch die, deren Datei in einem anderen Modul liegt. Nicht exportiert werden die IBAN der Geldkonten und Mitglieder (nur Land und letzte vier Stellen) und die internen Schlüssel im Dateispeicher.
+Alle Tabellen beginnen mit `accounting_`. Die Bücher gehören dem Verein und stehen deshalb einmal im Export, im Ordner der führenden Gruppe. Führt das Konto weitere Bücher, z. B. die des Fördervereins, stehen diese getrennt davon im Ordner der Gruppe, die sie führt. Die Belege liegen unter `files/<Gruppe>/buchhaltung/documents/`, auch die, deren Datei in einem anderen Modul liegt. Nicht exportiert werden die IBAN der Geldkonten und Mitglieder (nur Land und letzte vier Stellen) und die internen Schlüssel im Dateispeicher.
 
 ### accounting_settings
 
@@ -3417,7 +3462,7 @@ Das Protokoll der Bücher (#695): wer was gebucht, geändert, storniert, festges
 | `occurred_at` | Zeit | Wann |
 | `actor_id` | ID | ID der Person, leer für Tutti selbst |
 | `actor_name` | Text | Name der Person zu diesem Zeitpunkt |
-| `action` | Text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_imported` (Buchungen eines anderen Programms übernommen) oder `imported` (aus einem Kontoexport übernommen) |
+| `action` | Text | `booked`, `updated`, `reversed`, `locked`, `period_locked`, `year_closed`, `year_deleted`, `retention_lifted`, `retention_restored`, `bank_matched`, `bank_released`, `second_approval_changed`, `vat_status_changed`, `donation_setup_changed`, `donation_signature_stored`, `donation_signature_removed`, `receipt_issued`, `receipt_cancelled`, `audit_started`, `audit_closed`, `audit_deleted`, `books_renamed` (Rechtsträger umbenannt), `books_imported` (Buchungen eines anderen Programms übernommen) oder `imported` (aus einem Kontoexport übernommen) |
 | `object_kind` | Text | `buchhaltung.entry` (Buchung), `buchhaltung.document` (Beleg), `buchhaltung.fiscal_year` (Geschäftsjahr), `buchhaltung.donation_receipt` (Zuwendungsbestätigung), `buchhaltung.audit` (Kassenprüfung) oder `buchhaltung.books` (die Bücher) |
 | `object_id` | ID | ID des Objekts, leer bei einem Zeitraum |
 | `label` | Text | Woran man es erkennt, z. B. die Belegnummer |

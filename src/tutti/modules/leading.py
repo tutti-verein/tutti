@@ -1,17 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The leading group of a module whose data belongs to the whole account (#691).
+"""The leading group of a module whose data belongs to a whole club (#691).
 
 A club keeps one set of books, whichever of its groups looks after them. A module with
-``ModuleSpec.single_group`` therefore runs in exactly one group of the account, the leading one,
-and the roles of that group decide who may work in it. The first group that switches the module on
-becomes the leading one (``claim``, called by ``switch_modules``) and stays it, also while the
+``ModuleSpec.single_group`` therefore runs in exactly one of the groups that share their books
+(``Group.books_id``), the leading one, and the roles of that group decide who may work in it. Most
+accounts have one set of books, then it is one group of the account; a friends' association with
+books of its own has a leading group of its own (#1389). The first group that switches the module
+on becomes the leading one (``claim``, called by ``switch_modules``) and stays it, also while the
 module is off, so no other group gets at the data by being quicker. Moving the module to another
 group (``set_leading_group``) is up to an owner of the account or the app admin (decision of
-22.12.2026); the data stays with the account and moves along.
+22.12.2026); the data stays where it is.
 
 The core only knows the flag, not which module uses it. The functions flush but never commit.
 """
 
+import uuid
 from collections.abc import Collection
 
 from sqlalchemy import delete, select
@@ -70,7 +73,7 @@ class LeadingGroupError(ValueError):
 
 
 def single_group_modules() -> tuple[ModuleSpec, ...]:
-    """Lists the modules that run in one group of an account only.
+    """Lists the modules that run in one group per set of books only.
 
     :return: Specs in registry order.
     """
@@ -78,7 +81,7 @@ def single_group_modules() -> tuple[ModuleSpec, ...]:
 
 
 def leading_groups(db: Session, account: Account) -> list[tuple[ModuleSpec, Group | None]]:
-    """Lists the leading group of every module that has one, for the page of the account.
+    """Lists the leading groups of the main books of an account, for its page.
 
     :param db: Database session.
     :param account: The account.
@@ -87,26 +90,35 @@ def leading_groups(db: Session, account: Account) -> list[tuple[ModuleSpec, Grou
     rows = db.execute(
         select(AccountModuleGroup.module_key, Group)
         .join(Group, Group.id == AccountModuleGroup.group_id)
-        .where(AccountModuleGroup.account_id == account.id)
+        .where(AccountModuleGroup.books_id == account.id)
     )
     found = {key: group for key, group in rows}
     return [(module, found.get(module.key)) for module in single_group_modules()]
 
 
 def leading_group(db: Session, group: Group, key: str) -> Group | None:
-    """Finds the group that leads a module in the account of a group.
+    """Finds the group that leads a module for a group.
 
     :param db: Database session.
-    :param group: Any group of the account.
+    :param group: Any group that shares its books.
+    :param key: Key of the module.
+    :return: The leading group, ``None`` while there is none.
+    """
+    return leader_of_books(db, group.books_id, key)
+
+
+def leader_of_books(db: Session, books_id: uuid.UUID, key: str) -> Group | None:
+    """Finds the group that leads a module for a set of books.
+
+    :param db: Database session.
+    :param books_id: The books.
     :param key: Key of the module.
     :return: The leading group, ``None`` while there is none.
     """
     return db.scalar(
         select(Group)
         .join(AccountModuleGroup, AccountModuleGroup.group_id == Group.id)
-        .where(
-            AccountModuleGroup.account_id == group.account_id, AccountModuleGroup.module_key == key
-        )
+        .where(AccountModuleGroup.books_id == books_id, AccountModuleGroup.module_key == key)
     )
 
 
@@ -138,7 +150,7 @@ def led_elsewhere(db: Session, group: Group) -> dict[str, Group]:
         select(AccountModuleGroup.module_key, Group)
         .join(Group, Group.id == AccountModuleGroup.group_id)
         .where(
-            AccountModuleGroup.account_id == group.account_id,
+            AccountModuleGroup.books_id == group.books_id,
             AccountModuleGroup.group_id != group.id,
         )
     )
@@ -163,13 +175,13 @@ def _locked_entry(db: Session, group: Group, key: str) -> AccountModuleGroup:
     for _attempt in range(3):
         db.execute(
             insert(AccountModuleGroup)
-            .values(account_id=group.account_id, module_key=key, group_id=group.id)
+            .values(books_id=group.books_id, module_key=key, group_id=group.id)
             .on_conflict_do_nothing()
         )
         entry = db.scalar(
             select(AccountModuleGroup)
             .where(
-                AccountModuleGroup.account_id == group.account_id,
+                AccountModuleGroup.books_id == group.books_id,
                 AccountModuleGroup.module_key == key,
             )
             .with_for_update()
@@ -189,7 +201,7 @@ def claim(db: Session, group: Group, module: ModuleSpec) -> None:
     :param db: Database session.
     :param group: Group that switches the module on, flushed.
     :param module: A module with ``single_group``.
-    :raises ModuleTakenError: when another group of the account leads the module.
+    :raises ModuleTakenError: when another group with the same books leads the module.
     """
     entry = _locked_entry(db, group, module.key)
     if entry.group_id != group.id:
@@ -220,7 +232,7 @@ def claim_free(db: Session, group: Group, keys: Collection[str]) -> list[str]:
 def set_leading_group(
     db: Session, settings: Settings, account: Account, key: str, group: Group
 ) -> None:
-    """Moves a module to another group of the account: off in the old one, on in the new one.
+    """Moves a module to another group: off in the one that led its books, on in the new one.
 
     :param db: Database session, the caller commits.
     :param settings: Settings of the app, they decide which modules the account includes.
@@ -245,6 +257,8 @@ def set_leading_group(
     stay_in_account(db, account.id)
     if has_moved(db, group, account.id):
         raise coded(LeadingGroupError(_(NOT_IN_ACCOUNT), "group"), "conflict")
+    # Somebody may just have assigned the group to other books, whose entry counts then
+    db.refresh(group, ["accounting_books_id"])
     entry = _locked_entry(db, group, key)
     if entry.group_id != group.id:
         # Both in one go and in the order of their ids, like whoever changes several groups

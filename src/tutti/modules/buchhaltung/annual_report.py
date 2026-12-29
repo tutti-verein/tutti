@@ -206,7 +206,7 @@ def count_drafts(db: Session, year: AccountingFiscalYear) -> int:
             select(func.count())
             .select_from(entry)
             .where(
-                entry.account_id == year.account_id,
+                entry.books_id == year.books_id,
                 entry.status == EntryStatus.DRAFT,
                 entry.booked_on.between(year.starts_on, year.ends_on),
             )
@@ -228,7 +228,7 @@ def _money_rows(db: Session, year: AccountingFiscalYear) -> list[MoneyRow]:
     rows = [
         MoneyRow(row, opening.get(row.id, (ZERO, False))[0], moved.get(row.id, ZERO))
         for row in db.scalars(
-            select(money).where(money.account_id == year.account_id).order_by(money.name, money.id)
+            select(money).where(money.books_id == year.books_id).order_by(money.name, money.id)
         )
     ]
     return [row for row in rows if not row.money.archived or row.opening or row.change]
@@ -346,23 +346,19 @@ def annual_report(db: Session, year: AccountingFiscalYear) -> AnnualReport:
     :param year: The year.
     :return: The report.
     """
-    account_id = year.account_id
-    previous = fiscal_year_on(db, account_id, year.starts_on - timedelta(days=1))
-    now = booked_lines(db, account_id, year.starts_on, year.ends_on)
-    before = (
-        booked_lines(db, account_id, previous.starts_on, previous.ends_on) if previous else None
-    )
+    books_id = year.books_id
+    previous = fiscal_year_on(db, books_id, year.starts_on - timedelta(days=1))
+    now = booked_lines(db, books_id, year.starts_on, year.ends_on)
+    before = booked_lines(db, books_id, previous.starts_on, previous.ends_on) if previous else None
     ledger, group, center = AccountingLedgerAccount, AccountingLedgerGroup, AccountingCostCenter
     used = {ledger_id for _center, ledger_id in (*now, *(before or {}))}
     ledgers = list(
-        db.scalars(select(ledger).where(ledger.account_id == account_id).order_by(ledger.number))
+        db.scalars(select(ledger).where(ledger.books_id == books_id).order_by(ledger.number))
     )
     ledgers = [row for row in ledgers if row.id in used]
-    groups = {
-        row.id: row for row in db.scalars(select(group).where(group.account_id == account_id))
-    }
+    groups = {row.id: row for row in db.scalars(select(group).where(group.books_id == books_id))}
     centers: dict[uuid.UUID | None, AccountingCostCenter | None] = {
-        row.id: row for row in db.scalars(select(center).where(center.account_id == account_id))
+        row.id: row for row in db.scalars(select(center).where(center.books_id == books_id))
     }
     centers[None] = None
     totals = _by_ledger(now)

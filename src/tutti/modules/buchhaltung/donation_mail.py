@@ -25,6 +25,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules.buchhaltung import donation_receipts, donations
+from tutti.modules.buchhaltung.books import report_name
 from tutti.modules.buchhaltung.clubs import active_clubs
 from tutti.modules.buchhaltung.errors import AccountingError
 from tutti.modules.buchhaltung.setup import lock_books
@@ -103,7 +104,7 @@ def _next(db: Session, group: Group, before: datetime) -> AccountingDonationRece
     return db.scalar(
         select(receipt)
         .where(
-            receipt.account_id == group.account_id,
+            receipt.books_id == group.books_id,
             receipt.mail_state == ReceiptMail.QUEUED,
             receipt.cancelled_at.is_(None),
             (receipt.mail_tries == 0) | (receipt.updated_at < before),
@@ -127,12 +128,12 @@ def send_receipt_mails(db: Session, settings: Settings, now: datetime) -> int:
         return 0
     sent = 0
     for group in active_clubs(db):
-        row = db.get(AccountingDonationSettings, group.account_id)
-        club = row.club_name if row and row.club_name else group.name
+        row = db.get(AccountingDonationSettings, group.books_id)
+        club = row.club_name if row and row.club_name else report_name(group)
         while (receipt := _next(db, group, now)) is not None:
             done = _send(db, settings, receipt, club)
             # Not before the mail is out, and after the receipt, see ``_lock_receipt``
-            lock_books(db, group.account_id)
+            lock_books(db, group.books_id)
             receipt.mail_tries += 1
             # Also when the row changed nothing else, ``_next`` must not find it again
             receipt.updated_at = now

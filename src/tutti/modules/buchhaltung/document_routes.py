@@ -28,8 +28,8 @@ from tutti.modules.buchhaltung import documents, labels
 from tutti.modules.buchhaltung.access import (
     WRITE,
     AccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.documents_api import send_file
@@ -69,7 +69,7 @@ def load_document(
     :raises HTTPException: 404 for a receipt of another club.
     """
     try:
-        return documents.find_document(db, account_scope(ctx), accounting_document_id)
+        return documents.find_document(db, books_scope(ctx), accounting_document_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -168,7 +168,7 @@ def documents_page(
     :return: The page.
     """
     chosen = next((each for each in AccountingDocumentKind if each.value == kind), None)
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     filters = {
         "q": q.strip(),
         "kind": chosen.value if chosen else "",
@@ -184,14 +184,14 @@ def documents_page(
             "base": documents_path(ctx),
             "result": documents.list_documents(
                 db,
-                account_id,
+                books_id,
                 text=q,
                 kind=chosen,
                 unlinked=bool(unlinked),
                 damaged=bool(damaged),
                 page=page,
             ),
-            "waiting": documents.count_unlinked(db, account_id),
+            "waiting": documents.count_unlinked(db, books_id),
             "filters": filters,
             "query": urlencode(filters),
             "labels": labels,

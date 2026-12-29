@@ -153,7 +153,7 @@ def test_a_draft_says_what_is_missing(env: Env, club: Club) -> None:
     assert env.db.scalars(select(RegisterFeeRun)).all() == []
     draft = post(env, RUNS, **FORM, fee_kind_id=str(kind.id))
     text = page(env, draft)
-    assert "Gläubiger-ID des Vereins fehlt" in text and "für die Gutschrift fehlt" in text
+    assert "Die Gläubiger-ID fehlt" in text and "für die Gutschrift fehlt" in text
     assert 'name="fingerprint"' not in text
     assert post(env, draft, **FORM | {"title": "Neu"}, fee_kind_id=str(kind.id)) == draft
     assert env.db.scalars(select(RegisterFeeRun.title)).one() == "Neu"

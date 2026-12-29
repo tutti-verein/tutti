@@ -37,6 +37,7 @@ from tutti.groups.module_order import clean_module_order
 from tutti.groups.roles import BOARD_KEY, create_standard_roles
 from tutti.groups.service import slug_is_taken, slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
+from tutti.groups.transfer_rows import BOOKS_KIND
 from tutti.history.service import suspended
 from tutti.i18n import N_, _
 from tutti.links.service import normalise_code
@@ -46,6 +47,7 @@ from tutti.loans.terms import MAX_LENGTH as TERMS_MAX_LENGTH
 from tutti.loans.terms import TermsError, clean_text
 from tutti.models import (
     Account,
+    AccountingBooks,
     Group,
     Loan,
     LoanTerms,
@@ -72,6 +74,7 @@ from tutti.value_lists import (
     set_list,
 )
 
+MAX_BOOKS_NAME = 200
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_FILE_BYTES = 200 * 1024 * 1024
 # Upper bounds for the whole archive, so a crafted ZIP cannot fill disk or memory
@@ -365,11 +368,12 @@ def _import(
     budget = _Budget()
     data = _read_json(archive)
     account = create_account(db, str(data.get("account", {}).get("name") or "Import"), owners)
+    books = _import_books(db, account, data.get("books"))
     known_modules = {module.key for module in MODULES}
     used_slugs: set[str] = set()
     # New ids by kind and id in the export, for the whole account: a group may lend or record
     # history of an item that another group owns
-    objects: Objects = {}
+    objects: Objects = {(BOOKS_KIND, old): new for old, new in books.items()}
     imported: list[tuple[Group, dict[str, Any]]] = []
     # The modules' part of every group, for the step that links groups (grants)
     transfers = [module for module in MODULES if module.account_transfer is not None]
@@ -379,6 +383,7 @@ def _import(
             account_id=account.id,
             slug=_free_slug(db, str(group_data.get("slug", "")), used_slugs),
             name=str(group_data.get("name") or "Gruppe"),
+            accounting_books_id=books.get(str(group_data.get("books"))),
             enabled_modules=[],
             module_order=clean_module_order(group_data.get("module_order")),
         )
@@ -458,6 +463,25 @@ def _import(
     # Receipts pass no row event; the counter is set to what the store really holds
     refresh_storage(db, file_store(settings), account.id)
     return account, notes
+
+
+def _import_books(db: Session, account: Account, rows: Any) -> dict[str, uuid.UUID]:
+    """Creates the books of the further legal entities of an account (#1389).
+
+    :param db: Database session.
+    :param account: The new account; it has its main books already.
+    :param rows: ``books`` of the export, missing in one from before.
+    :return: New id by id in the export.
+    """
+    found: dict[str, uuid.UUID] = {}
+    for row in rows or []:
+        books = AccountingBooks(
+            id=uuid.uuid4(), account_id=account.id, name=str(row["name"])[:MAX_BOOKS_NAME]
+        )
+        db.add(books)
+        found[str(row["id"])] = books.id
+    db.flush()
+    return found
 
 
 def _object_id(objects: dict[tuple[str, str], uuid.UUID], kind: str, old: str) -> uuid.UUID:

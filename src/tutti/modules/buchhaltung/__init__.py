@@ -15,8 +15,9 @@ plan and actual per cost center (#701, ``budget_setup_routes.py``, ``budget_rout
 reports of a year for the assembly and by tax area (#703, ``report_routes.py``) and the audit of
 the books by the auditors of the club (#704, ``audit_routes.py``).
 The books belong to the account, exactly one group of it leads the module
-(``single_group``), see ``access.py``. Only the description lives here; the routes are imported when
-the app asks for them.
+(``single_group``), see ``access.py``; a further legal entity of the account has books and a leading
+group of its own (#1390, ``books_admin.py``). Only the description lives here; the routes are
+imported when the app asks for them.
 """
 
 from collections.abc import Sequence
@@ -29,7 +30,15 @@ from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.groups.retention import RetentionSource
 from tutti.i18n import N_, _l
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
+from tutti.models import Group
+from tutti.modules import (
+    AccountPage,
+    ModuleRole,
+    ModuleSpec,
+    NavEntry,
+    OverviewArea,
+    OverviewTile,
+)
 from tutti.modules.buchhaltung import (  # noqa: F401
     center_events,  # follows groups and projects
     donor_events,  # follows the member register
@@ -46,13 +55,14 @@ from tutti.modules.buchhaltung.access import (
     SETUP,
     WRITE,
 )
+from tutti.modules.buchhaltung.books import entity_note, report_name
 from tutti.modules.buchhaltung.budget_report import project_budget
 from tutti.modules.buchhaltung.cost_centers import project_code, track_project
 from tutti.modules.buchhaltung.disclosure import disclosure
 from tutti.modules.buchhaltung.expense_drafts import delete_old_drafts
 from tutti.modules.buchhaltung.expense_state import EXPENSES_SOURCE
 from tutti.modules.buchhaltung.expenses import forget_bank_data
-from tutti.modules.buchhaltung.expiry import books_retention, nightly, note_retention
+from tutti.modules.buchhaltung.expiry import account_retentions, nightly, note_retention
 from tutti.modules.buchhaltung.history import (
     DOCUMENT_HISTORY_KIND,
     DONATION_HISTORY_KIND,
@@ -62,7 +72,7 @@ from tutti.modules.buchhaltung.history import (
 from tutti.modules.buchhaltung.own_tile import HOME_BLOCKS, OWN_EXPENSES_PATH, personal_tiles
 from tutti.modules.buchhaltung.recurring import run_due
 from tutti.modules.buchhaltung.sources import TARGET
-from tutti.modules.buchhaltung.start import books_set_up, prepare_books
+from tutti.modules.buchhaltung.start import only_group_of_books, prepare_books
 from tutti.modules.buchhaltung.stats import STAT_FIGURES, overview_figures, stat_snapshot
 from tutti.modules.buchhaltung.table_export import TABLE_SCHEMAS, accounting_tables
 from tutti.modules.buchhaltung.transfer import ACCOUNT_TRANSFER
@@ -123,6 +133,31 @@ def _load_routers() -> list[APIRouter]:
         locking_router,
         audits_router,
     ]
+
+
+def _load_public_routers() -> list[APIRouter]:
+    """Imports and returns the routes about all books of an account, outside of a group path.
+
+    :return: routers below ``/accounts/{account_id}/books`` for pages and API, for owners of the
+        account and app admins (#1390)
+    """
+    from tutti.modules.buchhaltung.books_admin_api import router as api_router
+    from tutti.modules.buchhaltung.books_admin_routes import router
+
+    return [router, api_router]
+
+
+def _page_note(db: Session, group: Group, path: str) -> str | None:
+    """Names the legal entity above the pages of the bookkeeping when there are several (#1390).
+
+    :param db: Database session.
+    :param group: Group of the page.
+    :param path: Path below ``/g/{slug}``.
+    :return: The name, ``None`` on other pages and while the account has one set of books only.
+    """
+    if path != "/accounting" and not path.startswith("/accounting/"):
+        return None
+    return entity_note(db, group)
 
 
 def _load_api_routers() -> list[APIRouter]:
@@ -237,6 +272,20 @@ MODULE = ModuleSpec(
     ),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
+    load_public_routers=_load_public_routers,
+    page_note=_page_note,
+    template_globals={"report_name": report_name},
+    account_pages=(
+        AccountPage(
+            _l("Getrennte Buchhaltung"),
+            _l(
+                "Eigene Bücher und eine eigene führende Gruppe für jeden Rechtsträger, "
+                "z. B. für den Förderverein."
+            ),
+            "building",
+            "/books",
+        ),
+    ),
     load_personal_routers=_load_personal_routers,
     load_personal_api_routers=_load_personal_api_routers,
     workers=_workers,
@@ -528,11 +577,11 @@ MODULE = ModuleSpec(
     ),
     template_dir=Path(__file__).parent / "templates",
     on_enable=prepare_books,
-    keeps_account_data=books_set_up,
+    only_group_with_data=only_group_of_books,
     housekeeping=_housekeeping,
     # What the module adds to the information about a person's data (#1067)
     disclosure=disclosure,
-    retention=RetentionSource(find=books_retention, note=note_retention),
+    retention=RetentionSource(find=account_retentions, note=note_retention),
     # Projects of the organisation can be a cost center, whichever group of the club they are in,
     # and show their budget to who may see it in the leading group (#701)
     project_costs=ProjectCosts(

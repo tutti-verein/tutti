@@ -35,7 +35,7 @@ from tutti.models import (
     TaxKey,
 )
 from tutti.modules.buchhaltung import journal, proposal_list, proposals, sources
-from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import DryRun, api_change
 from tutti.modules.buchhaltung.bank_api import SuggestionLevel
 from tutti.modules.buchhaltung.entries_api import EntryDocumentOut
@@ -242,7 +242,7 @@ def get_proposal(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return proposal_list.find_proposal(db, account_scope(ctx), accounting_proposal_id)
+        return proposal_list.find_proposal(db, books_scope(ctx), accounting_proposal_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -324,7 +324,7 @@ def proposals_out(
     :param rows: Proposals with lines, entry and receipt.
     :return: The answers in the same order.
     """
-    paid = proposal_list.payments(db, account_scope(ctx), rows)
+    paid = proposal_list.payments(db, books_scope(ctx), rows)
     names = (
         *("id", "status", "direction", "amount", "occurred_on", "text", "counterparty"),
         *("external_reference", "reason", "decided_at", "created_at", "updated_at"),
@@ -358,7 +358,7 @@ def _saved(db: Session, ctx: GroupContext, proposal_id: uuid.UUID) -> ProposalOu
     :param proposal_id: The proposal.
     :return: The answer.
     """
-    row = proposal_list.find_proposal(db, account_scope(ctx), proposal_id)
+    row = proposal_list.find_proposal(db, books_scope(ctx), proposal_id)
     return proposals_out(db, ctx, [row])[0]
 
 
@@ -381,19 +381,17 @@ def list_proposals_api(
     :return: The page.
     """
     states = proposal_list.TABS[status.value] if status else ()
-    found = proposal_list.list_proposals(
-        db, account_scope(ctx), states, paging.page, paging.per_page
-    )
+    found = proposal_list.list_proposals(db, books_scope(ctx), states, paging.page, paging.per_page)
     return ProposalsOut(
         **paging.of(proposals_out(db, ctx, list(found.rows)), found.total),
     )
 
 
-def _snapshot(db: Session, account_id: uuid.UUID) -> dict[uuid.UUID, tuple[int, CaughtUpOut]]:
+def _snapshot(db: Session, books_id: uuid.UUID) -> dict[uuid.UUID, tuple[int, CaughtUpOut]]:
     """Reads the proposals of the club, to say afterwards what catching up did to them.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Change number and content by id, the oldest purchase first.
     """
     row = AccountingProposal
@@ -402,7 +400,7 @@ def _snapshot(db: Session, account_id: uuid.UUID) -> dict[uuid.UUID, tuple[int, 
         found.id: (found.change_seq, CaughtUpOut(**{name: getattr(found, name) for name in names}))
         for found in db.execute(
             select(row.id, row.change_seq, *(getattr(row, name) for name in names))
-            .where(row.account_id == account_id)
+            .where(row.books_id == books_id)
             .order_by(row.occurred_on, row.id)
         )
     }
@@ -420,14 +418,14 @@ def catch_up_api(
     :param body: The period.
     :return: The new, changed and withdrawn proposals and how many are left.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db, dry_run=body.dry_run, names={"first": "starts_on", "last": "ends_on"}):
-        lock_books(db, account_id)
-        before = _snapshot(db, account_id)
+        lock_books(db, books_id)
+        before = _snapshot(db, books_id)
         done = sources.catch_up(
             db, request.app.state.settings, ctx.group, body.starts_on, body.ends_on
         )
-        after = _snapshot(db, account_id)
+        after = _snapshot(db, books_id)
         answer = CatchUpOut(
             **asdict(done),
             proposals=[now for key, (_seq, now) in after.items() if key not in before],
@@ -478,7 +476,7 @@ def reject_proposal_api(
     :return: The proposal.
     """
     with api_change(db):
-        proposals.reject(db, row.account_id, row.id, body.reason, ctx.user, body.version)
+        proposals.reject(db, row.books_id, row.id, body.reason, ctx.user, body.version)
     return _saved(db, ctx, row.id)
 
 
@@ -494,7 +492,7 @@ def reopen_proposal_api(
     :return: The proposal, open again.
     """
     with api_change(db):
-        proposals.reopen(db, row.account_id, row.id, ctx.user)
+        proposals.reopen(db, row.books_id, row.id, ctx.user)
     return _saved(db, ctx, row.id)
 
 
@@ -535,6 +533,6 @@ def link_proposal_api(
     :return: The proposal.
     """
     with api_change(db):
-        entry = journal.find_entry(db, account_scope(ctx), body.entry_id)
+        entry = journal.find_entry(db, books_scope(ctx), body.entry_id)
         proposals.link(db, ctx.group, row.id, entry, ctx.user, version=body.version)
     return _saved(db, ctx, row.id)

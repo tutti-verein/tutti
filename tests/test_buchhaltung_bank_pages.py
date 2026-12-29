@@ -205,7 +205,7 @@ def test_a_fee_of_the_payment_service_becomes_a_line(treasurer: TestClient, book
     service = create_money_account(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         name="Bezahldienst",
         kind=MoneyAccountKind.PAYPAL,
         ledger_account_id=books.ledger("18100").id,

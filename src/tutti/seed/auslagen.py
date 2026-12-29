@@ -55,7 +55,7 @@ class _Writer:
         :param group: Leading group.
         """
         self.db, self.settings, self.group = db, settings, group
-        self.account_id: uuid.UUID = group.account_id
+        self.books_id: uuid.UUID = group.books_id
         self.members = db.scalars(
             select(User)
             .join(Membership, Membership.user_id == User.id)
@@ -66,7 +66,7 @@ class _Writer:
             row.kind: row.id
             for row in db.scalars(
                 select(AccountingCostCenter).where(
-                    AccountingCostCenter.account_id == self.account_id,
+                    AccountingCostCenter.books_id == self.books_id,
                     AccountingCostCenter.archived.is_(False),
                 )
             )
@@ -110,7 +110,7 @@ class _Writer:
         row = expenses.submit(
             self.db,
             self.settings,
-            self.account_id,
+            self.books_id,
             user,
             expenses.ClaimValues(
                 amount=Decimal(amount),
@@ -140,12 +140,12 @@ class _Writer:
         """
         ledger = self.db.scalars(
             select(AccountingLedgerAccount.id).where(
-                AccountingLedgerAccount.account_id == self.account_id,
+                AccountingLedgerAccount.books_id == self.books_id,
                 AccountingLedgerAccount.number == number,
             )
         ).one()
         expenses.approve(
-            self.db, self.account_id, row.id, ledger, row.cost_center_id, self.members[0]
+            self.db, self.books_id, row.id, ledger, row.cost_center_id, self.members[0]
         )
 
 
@@ -160,10 +160,10 @@ def seed_expenses(db: Session, settings: Settings, group: Group) -> Decimal:
     write = _Writer(db, settings, group)
     if not write.members:
         return Decimal(0)
-    update_settings(db, group.account_id, {"second_approval_from": SECOND_APPROVAL_FROM})
+    update_settings(db, group.books_id, {"second_approval_from": SECOND_APPROVAL_FROM})
     bank = db.scalars(
         select(AccountingMoneyAccount.id).where(
-            AccountingMoneyAccount.account_id == group.account_id,
+            AccountingMoneyAccount.books_id == group.books_id,
             AccountingMoneyAccount.kind == MoneyAccountKind.BANK,
         )
     ).one()
@@ -176,7 +176,7 @@ def seed_expenses(db: Session, settings: Settings, group: Group) -> Decimal:
     rejected = write.claim(4, 30, "64.00", "Stiefel zur Uniform")
     expenses.reject(
         db,
-        group.account_id,
+        group.books_id,
         rejected.id,
         "Schuhe zahlt jeder selbst, das steht in der Kleiderordnung.",
         expenses.OPEN,
@@ -198,13 +198,13 @@ def seed_expenses(db: Session, settings: Settings, group: Group) -> Decimal:
         write.claim(7, 6, "289.00", "Leihgebühr Pauken", shop="Schlagwerk Muster"), "68501"
     )
     asked = write.claim(8, 5, "52.30", "Einkauf", age=120)
-    expenses.ask(db, group.account_id, asked.id, "Wofür war der Einkauf genau?", None)
+    expenses.ask(db, group.books_id, asked.id, "Wofür war der Einkauf genau?", None)
     answered = write.claim(2, 4, "33.60", "Fahrkarten zum Wertungsspiel")
-    expenses.ask(db, group.account_id, answered.id, "Für wie viele Personen?", None)
+    expenses.ask(db, group.books_id, answered.id, "Für wie viele Personen?", None)
     expenses.change(
         db,
         settings,
-        group.account_id,
+        group.books_id,
         answered.id,
         expenses.values_of(answered),
         member=write.members[2 % len(write.members)],
@@ -218,7 +218,7 @@ def seed_expenses(db: Session, settings: Settings, group: Group) -> Decimal:
     expense_drafts.create_draft(
         db,
         settings,
-        group.account_id,
+        group.books_id,
         write.members[2 % len(write.members)],
         expense_drafts.DraftValues(Decimal("14.20"), today() - timedelta(days=1), "Ventilöl"),
     )

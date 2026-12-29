@@ -139,7 +139,7 @@ def test_the_start_page_leads_through_the_setup(
     )
 
     assert db_session.scalars(select(AccountingOpeningBalance.amount)).all() == [Decimal("1250.50")]
-    assert checklist(db_session, group.account_id).complete
+    assert checklist(db_session, group.books_id).complete
     assert "Erste Schritte" not in client.get("/g/beispiel/accounting").text
 
 
@@ -157,7 +157,7 @@ def test_settings_are_saved(client: TestClient, books: Books) -> None:
     )
 
     assert "Gespeichert." in answer.text
-    row = settings_of(books.db, books.group.account_id)
+    row = settings_of(books.db, books.group.books_id)
     books.db.refresh(row)
     assert (row.fiscal_year_start_month, row.nonprofit) == (9, False)
     assert (row.tax_office, row.datev_client_number) == ("Finanzamt Beispielstadt", "42")
@@ -221,7 +221,7 @@ def test_refused_settings_keep_everything_that_was_entered(
         assert '<option value="9" selected>' in answer.text
     # Closed once there are ledger accounts, so the browser never sends it
     assert shown["account_number_length"] == "5"
-    row = settings_of(books.db, books.group.account_id)
+    row = settings_of(books.db, books.group.books_id)
     books.db.refresh(row)
     assert row.tax_office == ""
 
@@ -313,16 +313,16 @@ def test_the_iban_is_never_on_the_page(client: TestClient, books: Books) -> None
 
 def test_vat_status_can_be_set_and_taken_back(client: TestClient, books: Books) -> None:
     """A second status starts on its day; deleting it brings the first one back."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     day = date(2026, 7, 1)
     client.post(f"{BASE}/vat-periods", data={"status": "standard", "valid_from": day.isoformat()})
-    assert vat_status_on(books.db, account_id, day) == VatStatus.STANDARD
+    assert vat_status_on(books.db, books_id, day) == VatStatus.STANDARD
 
     page = client.get(BASE).text
     period = re.findall(rf"{BASE}/vat-periods/([0-9a-f-]+)/delete", page)[0]
     client.post(f"{BASE}/vat-periods/{period}/delete")
     books.db.expire_all()
-    assert vat_status_on(books.db, account_id, day) == VatStatus.SMALL_BUSINESS
+    assert vat_status_on(books.db, books_id, day) == VatStatus.SMALL_BUSINESS
 
 
 def test_a_page_of_the_setup_needs_the_leading_group(
@@ -336,7 +336,7 @@ def test_a_page_of_the_setup_needs_the_leading_group(
     assert client.get("/g/jugend/accounting/setup").status_code == 404
     centers = db_session.scalars(
         select(AccountingCostCenter.name).where(
-            AccountingCostCenter.account_id == books.group.account_id
+            AccountingCostCenter.books_id == books.group.books_id
         )
     ).all()
     assert "Jugendkapelle Beispielstadt" in centers
@@ -377,7 +377,7 @@ def test_forms_refuse_ids_of_another_club(client: TestClient, books: Books) -> N
     assert (count(AccountingMoneyAccount), count(AccountingOpeningBalance)) == before
     own = books.db.scalars(
         select(AccountingProposalAccount.ledger_account_id).where(
-            AccountingProposalAccount.account_id == books.group.account_id
+            AccountingProposalAccount.books_id == books.group.books_id
         )
     )
     assert ledger not in {str(row) for row in own}

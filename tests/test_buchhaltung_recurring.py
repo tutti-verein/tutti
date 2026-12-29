@@ -184,9 +184,9 @@ def test_paused_and_ended_templates_make_nothing(books: Books, clock: Any) -> No
     clock(YEAR, 6, 1)
     assert recurring.run_due(books.db) == 2
     assert dates(books) == [NEXT, date(YEAR, 4, 15)]
-    rows = recurring.list_recurring(books.db, books.group.account_id)
+    rows = recurring.list_recurring(books.db, books.group.books_id)
     assert [(row.name, row.ended) for row in rows] == [("Pausiert", False), ("Endet", True)]
-    assert recurring.obstacles(books.db, books.group.account_id, rows) == {}
+    assert recurring.obstacles(books.db, books.group.books_id, rows) == {}
     with pytest.raises(AccountingError, match="beendet"):
         recurring.skip_date(books.db, books.group, rows[1].id, rows[1].next_on)
 
@@ -218,8 +218,8 @@ def test_a_date_in_a_locked_period_waits_with_a_reason(books: Books, clock: Any)
     lock_until(books.db, books.settings, books.group, date(YEAR, 3, 31))
     books.db.commit()
     assert recurring.run_due(books.db) == 0
-    account_id = books.group.account_id
-    assert "festgeschrieben" in recurring.obstacles(books.db, account_id)[row.id]
+    books_id = books.group.books_id
+    assert "festgeschrieben" in recurring.obstacles(books.db, books_id)[row.id]
     assert row.next_on == NEXT
 
     with pytest.raises(AccountingError, match="inzwischen geändert") as refusal:
@@ -228,7 +228,7 @@ def test_a_date_in_a_locked_period_waits_with_a_reason(books: Books, clock: Any)
     _row, drafts = recurring.skip_date(books.db, books.group, row.id, NEXT)
     books.db.commit()
     assert (drafts, dates(books)) == (1, [date(YEAR, 4, 15)])
-    assert recurring.obstacles(books.db, account_id) == {}
+    assert recurring.obstacles(books.db, books_id) == {}
     with pytest.raises(AccountingError, match="festgeschrieben"):
         recurring.update_recurring(books.db, books.group, row.id, lambda _now: values(books))
     books.db.rollback()
@@ -243,11 +243,11 @@ def test_a_date_without_an_open_year_waits_until_there_is_one(books: Books, cloc
     row = make(books, date(YEAR + 1, 1, 15))
     clock(YEAR + 1, 1, 20)
     assert recurring.run_due(books.db) == 0
-    account_id = books.group.account_id
-    assert "Geschäftsjahr" in recurring.obstacles(books.db, account_id)[row.id]
-    create_fiscal_year(books.db, account_id, YEAR + 1)
+    books_id = books.group.books_id
+    assert "Geschäftsjahr" in recurring.obstacles(books.db, books_id)[row.id]
+    create_fiscal_year(books.db, books_id, YEAR + 1)
     books.db.commit()
-    assert recurring.obstacles(books.db, account_id) == {}
+    assert recurring.obstacles(books.db, books_id) == {}
     assert recurring.run_due(books.db) == 1
 
 
@@ -258,7 +258,7 @@ def test_an_archived_account_is_an_obstacle(books: Books, clock: Any) -> None:
     books.db.commit()
     clock(YEAR, 3, 15)
     assert recurring.run_due(books.db) == 0
-    assert row.id in recurring.obstacles(books.db, books.group.account_id)
+    assert row.id in recurring.obstacles(books.db, books.group.books_id)
     recurring.update_recurring(
         books.db, books.group, row.id, lambda now: replace(now, name="Pacht")
     )
@@ -310,7 +310,7 @@ def test_deleting_a_template_leaves_its_entries(books: Books, clock: Any) -> Non
     books.db.refresh(entry)
     assert (entry.recurring_entry_id, entry.recurring_on) == (None, NEXT)
     with pytest.raises(UnknownObjectError):
-        recurring.find_recurring(books.db, books.group.account_id, row.id)
+        recurring.find_recurring(books.db, books.group.books_id, row.id)
 
 
 def test_what_a_template_uses_cannot_be_deleted(books: Books) -> None:
@@ -325,7 +325,7 @@ def test_what_a_template_uses_cannot_be_deleted(books: Books) -> None:
         (delete_money_account, books.bank),
     ):
         with pytest.raises(AccountingError) as refusal:
-            delete(books.db, books.group.account_id, used.id)
+            delete(books.db, books.group.books_id, used.id)
         assert refusal.value.status == 409
         books.db.rollback()
 
@@ -384,9 +384,9 @@ def test_a_club_that_fails_does_not_stop_the_others(
 
     monkeypatch.setattr(recurring, "create_drafts", broken)
     assert recurring.run_due(books.db) == 1
-    assert str(books.group.account_id) in caplog.text
+    assert str(books.group.books_id) in caplog.text
     draft = books.db.scalars(select(AccountingEntry)).one()
-    assert draft.account_id == other.group.account_id
+    assert draft.books_id == other.group.books_id
 
 
 def test_a_change_works_on_the_current_values(books: Books, clock: Any) -> None:

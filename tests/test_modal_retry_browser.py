@@ -30,6 +30,9 @@ SCRIPTS = {
     "committee-topics.js": JS / "committee-topics.js",
     "setlist-recordings.js": JS / "setlist-recordings.js",
     "inventory-count.js": JS / "inventory-count.js",
+    "register-honour-rule.js": JS / "register-honour-rule.js",
+    "dialog-fill.js": JS / "dialog-fill.js",
+    "register-admission.js": JS / "register-admission.js",
 }
 ORIGIN = "https://tutti.test"
 TASK = {
@@ -68,6 +71,36 @@ RECORDINGS_MODAL = (
     + '</template><button type="button" id="add-line" data-recording-add hidden>Zeile hinzufügen</button>'
     '<p data-recording-limit hidden>Höchstens 4</p></div><div class="modal-footer">'
     '<button type="submit" id="send-recordings">Speichern</button></div></form></div></div></div>'
+)
+# The dialog of an honour (#1404): only the fields the chosen basis uses are there
+HONOUR_MODAL = (
+    '<button id="open-honour" type="button" data-bs-toggle="modal" data-bs-target="#honour-modal">Ehrung</button>'
+    '<div class="modal" id="honour-modal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">'
+    '<form method="post" action="/save/honour"><h2 class="modal-title">Ehrung</h2><div class="modal-body">'
+    '<input type="text" name="name" id="honour-name">'
+    '<select name="basis" id="honour-basis" data-rule-basis><option value="none">Ohne Regel</option>'
+    '<option value="active_years">Aktive Jahre</option><option value="total_years">Gesamt</option></select>'
+    '<div data-rule-for="active_years total_years"><input type="number" name="years" id="honour-years"></div>'
+    '<div data-rule-for="total_years"><input type="number" name="min_active_years" id="honour-least"></div>'
+    '</div><button type="submit" id="send-honour">Speichern</button></form></div></div></div>'
+)
+# The dialog that takes a signed-in user into the group (#1375): filled per row, a new person on request
+ADMISSION_VALUES = {"user_id": "u1", "first_name": "Max", "last_name": "Neu"}
+ADMISSION_MODAL = (
+    "".join(
+        f'<button id="open-{name}" type="button" data-bs-toggle="modal" data-bs-target="#admission-modal" '
+        f"data-action=\"/save/admission\" data-values='{json.dumps(ADMISSION_VALUES)}' "
+        f"data-texts='{json.dumps({'person': 'Erika Muster'})}' data-parts=\"{part}\">Aufnehmen</button>"
+        for name, part in (("newcomer", "choose"), ("known", "linked"))
+    )
+    + '<div class="modal" id="admission-modal" tabindex="-1" data-nw-fill><div class="modal-dialog"><div class="modal-content">'
+    '<form method="post" action="/save/admission"><h2 class="modal-title">Aufnehmen</h2><div class="modal-body">'
+    '<input type="hidden" name="user_id"><p data-part="linked" hidden id="linked-person" data-text="person"></p>'
+    '<div data-part="choose"><select name="person_id" id="admission-person" required><option value="">Bitte wählen</option>'
+    '<option value="new">Neu</option><option value="p1">Erika Muster</option></select>'
+    '<div data-nw-new-person hidden><input name="first_name" id="admission-first"><input name="last_name" id="admission-last">'
+    '<input type="checkbox" name="confirm_duplicate" value="1" id="admission-duplicate"></div></div>'
+    '</div><button type="submit" id="send-admission">Aufnehmen</button></form></div></div></div>'
 )
 
 
@@ -109,6 +142,8 @@ def page_html(toast: dict | None, with_modals: bool = True) -> str:
 <input type="file" name="photos" id="photos"><input type="file" name="files" id="files">
 </div><button type="submit" id="send-kept">Hochladen</button></form></div></div></div>
 {RECORDINGS_MODAL}
+{HONOUR_MODAL}
+{ADMISSION_MODAL}
 <button id="open-task" type="button" data-bs-toggle="modal" data-bs-target="#task-modal" data-return="/page#t" data-task='{json.dumps(TASK)}'>Aufgabe</button>
 <div class="modal" id="task-modal" tabindex="-1" data-work-modal="task"><div class="modal-dialog"><div class="modal-content">
 <form method="post" action="/save/task" data-work-form><h2 class="modal-title" data-title-edit="Aufgabe ändern" data-title-new="Aufgabe hinzufügen">Aufgabe hinzufügen</h2>
@@ -145,7 +180,8 @@ def page_html(toast: dict | None, with_modals: bool = True) -> str:
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <script src="{ORIGIN}/bootstrap.js" defer></script><script src="{ORIGIN}/toasts.js" defer></script><script src="{ORIGIN}/modal-retry.js" defer></script>
 <script src="{ORIGIN}/setlist-recordings.js" defer></script><script src="{ORIGIN}/committee-work.js" defer></script><script src="{ORIGIN}/committee-topics.js" defer></script>
-<script src="{ORIGIN}/inventory-count.js" defer></script>
+<script src="{ORIGIN}/inventory-count.js" defer></script><script src="{ORIGIN}/register-honour-rule.js" defer></script>
+<script src="{ORIGIN}/dialog-fill.js" defer></script><script src="{ORIGIN}/register-admission.js" defer></script>
 </head><body data-nw-file-again="Datei noch einmal.">
 <div class="toast-container nw-toasts" role="region" data-close-label="Meldung schließen">{shown}</div>
 {modals}
@@ -618,3 +654,51 @@ def test_inventory_count_dialog_keeps_its_action_title_values_and_button(page) -
     assert page.inner_text("#send-count") == "Da und speichern"
     assert page.get_attribute("#send-count", "value") == "found"
     assert page.get_attribute("#count-note", "aria-invalid") == "true"
+
+
+def test_the_dialog_of_an_honour_shows_the_fields_of_its_basis(page) -> None:  # noqa: ANN001
+    """A hidden field is switched off, and a refusal brings back the fields of the chosen basis."""
+    page.click("#open-honour")
+    assert not page.is_visible("#honour-years") and page.is_disabled("#honour-years")
+
+    page.select_option("#honour-basis", "total_years")
+    page.fill("#honour-name", "Treuenadel")
+    page.fill("#honour-years", "40")
+    page.fill("#honour-least", "30")
+    submit(page, "#send-honour", toast={"message": "Den Namen gibt es.", "field": "name"})
+    assert is_open(page, "honour-modal")
+    assert page.input_value("#honour-years") == "40"
+    assert page.is_visible("#honour-least") and page.is_enabled("#honour-least")
+    assert page.input_value("#honour-least") == "30"
+
+    page.select_option("#honour-basis", "active_years")
+    assert page.is_enabled("#honour-years")
+    assert not page.is_visible("#honour-least") and page.is_disabled("#honour-least")
+
+
+def test_the_dialog_that_takes_in_shows_the_fields_of_a_new_person(page) -> None:  # noqa: ANN001
+    """The fields follow the choice, and a refusal brings back what was typed for a new person."""
+    page.click("#open-newcomer")
+    assert not page.is_visible("#admission-first") and page.is_disabled("#admission-first")
+    page.select_option("#admission-person", "p1")
+    assert page.is_disabled("#admission-first")
+    page.select_option("#admission-person", "new")
+    assert page.input_value("#admission-first") == "Max"
+    page.fill("#admission-last", "Neumann")
+    refusal = {"message": "In der Kartei gibt es schon: Max.", "field": "confirm_duplicate"}
+    submit(page, "#send-admission", toast=refusal)
+
+    assert is_open(page, "admission-modal")
+    assert page.input_value("#admission-person") == "new"
+    assert page.is_visible("#admission-last") and page.is_enabled("#admission-last")
+    assert page.input_value("#admission-last") == "Neumann"
+    assert page.get_attribute("#admission-duplicate", "aria-invalid") == "true"
+
+
+def test_the_dialog_that_takes_in_asks_nothing_about_a_known_person(page) -> None:  # noqa: ANN001
+    """A login with a person shows that person; the required choice does not block the form."""
+    page.click("#open-known")
+    assert page.inner_text("#linked-person") == "Erika Muster"
+    assert page.is_disabled("#admission-person") and page.is_disabled("#admission-first")
+    submit(page, "#send-admission", toast=None)
+    assert not is_open(page, "admission-modal")

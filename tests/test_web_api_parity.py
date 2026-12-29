@@ -66,6 +66,11 @@ CLAIM_STEP = (
 COVERED: dict[str, str] = {
     "POST /accounts/{account_id}/exports": "POST /accounts/{account_id}/exports",
     "POST /accounts/{account_id}/modules/{key}/group": "PUT /accounts/{account_id}/modules/{key}/group",  # noqa: E501
+    "POST /accounts/{account_id}/books": "POST /accounts/{account_id}/books",
+    "POST /accounts/{account_id}/books/{books_id}": "PATCH /accounts/{account_id}/books/{books_id}",
+    "POST /accounts/{account_id}/books/{books_id}/groups": "POST /accounts/{account_id}/books/{books_id}/groups",  # noqa: E501
+    "POST /accounts/{account_id}/books/{books_id}/leading-group": "PUT /accounts/{account_id}/modules/{key}/group",  # noqa: E501
+    "POST /accounts/{account_id}/books/{books_id}/delete": "DELETE /accounts/{account_id}/books/{books_id}",  # noqa: E501
     "POST /g/{slug}/admin/setlist-types/{setlist_type_id}/move": "PUT /setlist-types/{type_id}",
     "POST /g/{slug}/inventory/{type_path}/{item_id}/leave-set": "PATCH /inventory/items/{item_id}",
     "POST /g/{slug}/loans/{loan_id}/handover": "POST /loans/{loan_id}/handover",
@@ -605,6 +610,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/fields/{field_id}/delete": "DELETE /register/fields/{field_id}",
     "POST /g/{slug}/register/fields/{field_id}/move": "PUT /register/fields/order",
     "POST /g/{slug}/register/fee-kinds": "POST /register/fee-kinds",
+    "POST /g/{slug}/register/fee-kinds/honorary": "PATCH /register/fee-settings",
     "POST /g/{slug}/register/fee-kinds/settings": "PATCH /register/fee-settings",
     "POST /g/{slug}/register/fee-kinds/{fee_kind_id}": "PATCH /register/fee-kinds/{fee_kind_id}",  # noqa: E501
     "POST /g/{slug}/register/fee-kinds/{fee_kind_id}/delete": "DELETE /register/fee-kinds/{fee_kind_id}",  # noqa: E501
@@ -641,6 +647,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/me/people/{person_id}/photo": "POST /register/me/people/{person_id}/photo",  # noqa: E501
     "POST /g/{slug}/register/me/people/{person_id}/photo/delete": "DELETE /register/me/people/{person_id}/photo",  # noqa: E501
     # People of the card index (#960, part 3)
+    "POST /g/{slug}/register/admissions": "POST /register/admissions",
     "POST /g/{slug}/register/people": "POST /register/people",
     "POST /g/{slug}/register/people/{person_id}/edit": "PATCH /register/people/{person_id}",
     "POST /g/{slug}/register/people/{person_id}/contacts": "PATCH /register/people/{person_id}",
@@ -651,6 +658,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/privacy/{person_id}/erase": "POST /register/privacy/{person_id}/erase",  # noqa: E501
     "POST /g/{slug}/register/people/{person_id}/access-link/revoke": "DELETE /register/people/{person_id}/access-link",  # noqa: E501
     "POST /g/{slug}/register/people/{person_id}/bank": "PATCH /register/people/{person_id}/bank",
+    "POST /g/{slug}/register/people/{person_id}/bank/mandates/{books_id}": "PATCH /register/people/{person_id}/bank/mandates/{books_id}",  # noqa: E501
     "POST /g/{slug}/register/people/{person_id}/bank/delete": "DELETE /register/people/{person_id}/bank",  # noqa: E501
     "POST /g/{slug}/register/people/{person_id}/consents": "PUT /register/people/{person_id}/consents",  # noqa: E501
     "POST /g/{slug}/register/people/{person_id}/fees": "POST /register/people/{person_id}/fees",

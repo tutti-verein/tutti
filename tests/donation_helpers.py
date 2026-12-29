@@ -46,12 +46,12 @@ def set_up(books: Books, **changes: Any) -> None:
     :param books: The books.
     :param changes: Other settings than the usual ones.
     """
-    account_id = books.group.account_id
-    row = books.db.get_one(AccountingSettings, account_id)
+    books_id = books.group.books_id
+    row = books.db.get_one(AccountingSettings, books_id)
     row.nonprofit, row.tax_number, row.tax_office = True, "12/345/67890", "Finanzamt Beispielstadt"
     donation_setup.update(
         books.db,
-        account_id,
+        books_id,
         {
             "club_name": "Stadtkapelle Beispielstadt e. V.",
             "street": "Musterweg 1",
@@ -109,7 +109,7 @@ def make_donor(
     :return: The donor.
     """
     entered = donors.DonorValues(name=name, **{**ADDRESS, "email": "erika@example.org", **more})
-    donor = donors.create_donor(books.db, books.group.account_id, entered, user)
+    donor = donors.create_donor(books.db, books.group.books_id, entered, user)
     books.db.commit()
     books.db.refresh(donor)
     return donor
@@ -170,7 +170,7 @@ def confirm(books: Books, donation: AccountingDonation, user: User) -> Accountin
     receipt = donation_receipts.issue(books.db, books.settings, books.group, donation.id, user)
     books.db.commit()
     books.db.refresh(donation)
-    return donation_receipts.find_receipt(books.db, books.group.account_id, receipt.id)
+    return donation_receipts.find_receipt(books.db, books.group.books_id, receipt.id)
 
 
 def signature() -> io.BytesIO:
@@ -189,10 +189,10 @@ def machine_made(books: Books) -> None:
 
     :param books: The books.
     """
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     changes = {"machine_reported_on": date(YEAR - 1, 1, 7), "signer": "Kim Kasse, Kassier"}
-    donation_setup.update(books.db, account_id, changes)
-    donation_setup.store_signature(books.db, books.settings, account_id, signature())
+    donation_setup.update(books.db, books_id, changes)
+    donation_setup.store_signature(books.db, books.settings, books_id, signature())
     books.db.commit()
 
 

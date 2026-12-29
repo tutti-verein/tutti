@@ -99,7 +99,7 @@ def test_a_photographed_receipt_is_booked_with_two_tax_rates(
     """The way of the issue: photo, form, split with 19 % and 7 %, booked in one go."""
     set_vat_status(
         books.db,
-        books.group.account_id,
+        books.group.books_id,
         valid_from=books.year.starts_on,
         status=VatStatus.STANDARD,
     )
@@ -248,10 +248,10 @@ def chosen(page: str, name: str) -> list[str]:
 
 def test_a_form_names_only_what_differs_from_the_usual(client: TestClient, books: Books) -> None:
     """The usual tax key follows another account and another VAT status, a chosen one stays."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     takings: dict[str, Any] = {"direction": EntryDirection.IN}
     before = books.booked("25.00", books.line("42051", "25.00"), **takings)
-    set_vat_status(books.db, account_id, valid_from=date(2026, 6, 1), status=VatStatus.STANDARD)
+    set_vat_status(books.db, books_id, valid_from=date(2026, 6, 1), status=VatStatus.STANDARD)
     takings["booked_on"] = date(2026, 7, 1)
     usual, own = (
         books.booked("25.00", books.line("42051", "25.00", **values), **takings)
@@ -444,5 +444,5 @@ def only_entry_of(books: Books) -> list[Any]:
     :return: Pairs of id and version.
     """
     rows = select(AccountingEntry.id, AccountingEntry.version)
-    found = books.db.execute(rows.where(AccountingEntry.account_id == books.group.account_id))
+    found = books.db.execute(rows.where(AccountingEntry.books_id == books.group.books_id))
     return [tuple(row) for row in found]

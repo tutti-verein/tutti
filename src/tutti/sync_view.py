@@ -39,7 +39,8 @@ def view_of(db: Session, ctx: GroupContext) -> str:
     The members stay in it: somebody who joins or leaves can alter names and lists in an answer,
     the database empties the links to them without numbering the objects again. The roles of others
     decide about nothing in an answer. The numbers count per club, so a group that moved to another
-    one starts again; a module switched on or off changes what an answer names of its objects.
+    one starts again, and so does one that got other books of its club (#1389); a module switched on
+    or off changes what an answer names of its objects.
 
     :param db: Database session.
     :param ctx: Group context of the request, with the rights it is answered with.
@@ -58,7 +59,8 @@ def view_of(db: Session, ctx: GroupContext) -> str:
     group = ctx.group
     return condensed(
         group.id,
-        group.account_id,
+        # The id of the account while the group shares the main books
+        group.books_id,
         sorted(group.enabled_modules),
         ctx.user.id,
         sorted(ctx.permissions),

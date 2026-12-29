@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_user
-from tests.helpers import HTMX, log_in
+from tests.helpers import HTMX, large_csv, log_in
 from tests.test_organisation_shifts import delete_first
 from tutti.clock import today
 from tutti.config import Settings
@@ -712,6 +712,23 @@ def test_import_through_the_pages(
     assert confirmed.status_code == 303
     assert [row.name for row in people(db_session, group)] == ["Ida Import"]
     assert len(project_requests(db_session, group, project)) == 1
+
+
+def test_a_large_list_reaches_the_next_step(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Its text is longer than a form field may be, packed it fits (#1384)."""
+    log_in(client, join(db_session, group, "Ella Orga", Role.EDITOR).user, settings)
+    content = large_csv(["Vorname", "Nachname"], ["Ida", "Import {n}"]).encode("cp1252")
+    review = client.post(f"{ORG}/helpers/import", files={"file": ("helfer.csv", content)})
+    table = review.text.split('name="table" value="', 1)[1].split('"', 1)[0]
+
+    page = client.post(
+        f"{ORG}/helpers/import/check",
+        data={"table": html.unescape(table), "map_first_name": "0", "map_last_name": "1"},
+    )
+
+    assert page.status_code == 200 and "Import 1" in page.text
 
 
 def test_members_and_planners_without_the_right_see_nothing(

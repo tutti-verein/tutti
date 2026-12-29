@@ -19,7 +19,7 @@ from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import AccountingEntry
 from tutti.modules.buchhaltung import audit, expiry, labels, locking
-from tutti.modules.buchhaltung.access import LOCK, AccountingLockAccess, account_scope
+from tutti.modules.buchhaltung.access import LOCK, AccountingLockAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.history import (
     DOCUMENT_HISTORY_KIND,
@@ -62,8 +62,8 @@ def locking_page(
     :param overdue: Not empty to list only the months that should have been locked long ago.
     :return: The page.
     """
-    account_id = account_scope(ctx)
-    months = locking.open_months(db, account_id)
+    books_id = books_scope(ctx)
+    months = locking.open_months(db, books_id)
     return templates.TemplateResponse(
         request,
         "buchhaltung/locking.html",
@@ -71,11 +71,11 @@ def locking_page(
             "ctx": ctx,
             "base": locking_path(ctx),
             "books": f"/g/{ctx.group.slug}/accounting",
-            "state": locking.lock_state(db, account_id),
+            "state": locking.lock_state(db, books_id),
             "months": months,
             "overdue": bool(overdue),
             "suggested": locking.suggested_day(months),
-            "years": locking.year_rows(db, account_id),
+            "years": locking.year_rows(db, books_id),
             "can_lock": ctx.can(LOCK),
             "labels": labels,
         },
@@ -123,7 +123,7 @@ def check_books(
         lambda: locking.check_integrity(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             read_id(fiscal_year_id, "fiscal_year_id") if fiscal_year_id else None,
         ),
         _("Prüfung abgeschlossen."),
@@ -173,7 +173,7 @@ def delete_year(
         db,
         locking_path(ctx),
         lambda: expiry.delete_expired_year(
-            db, request.app.state.settings, account_scope(ctx), fiscal_year_id, confirm_name
+            db, request.app.state.settings, books_scope(ctx), fiscal_year_id, confirm_name
         ),
         _("Geschäftsjahr gelöscht."),
     )
@@ -194,13 +194,13 @@ def log_page(
     :param page: Page from 1.
     :return: The page.
     """
-    log = audit.list_log(db, account_scope(ctx), page=page)
+    log = audit.list_log(db, books_scope(ctx), page=page)
     # Rows outlive the entries of an expired fiscal year, those get no link
     entry_ids = {row.object_id for row in log.rows if row.object_kind == ENTRY_KIND}
     linked = set(
         db.scalars(
             select(AccountingEntry.id).where(
-                AccountingEntry.account_id == account_scope(ctx),
+                AccountingEntry.books_id == books_scope(ctx),
                 AccountingEntry.id.in_(entry_ids),
             )
         )

@@ -2,7 +2,8 @@
 """The books in the account export and import (#706), what the module registry sees of them.
 
 The books belong to the account, so they travel once, with the group that leads them; that also
-holds while the module is switched off there. They are too large for ``export.json`` and get a file
+holds while the module is switched off there. Those of a further legal entity (#1389) travel the
+same way with the group that leads them. They are too large for ``export.json`` and get a file
 of their own, ``transfer_export.py`` writes it and ``transfer_import.py`` reads it. A new account
 has no books yet, the import never mixes two.
 
@@ -10,6 +11,7 @@ Those files load the services of the module, so they are only imported when an e
 runs: the module registry loads this file.
 """
 
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -113,10 +115,19 @@ def import_account(
     :param objects: New ids of what the other modules created; gets the objects of the books.
     :param notes: Collects what could not be taken over.
     """
+    from tutti.modules.buchhaltung.books import legal_name
     from tutti.modules.buchhaltung.transfer_import import import_books
 
-    entry = next((each for each in imported if each.data.get("books")), None)
-    import_books(db, entry, imported, objects, notes)
+    # Main books first, the further legal entities in the order of their groups
+    by_books: dict[uuid.UUID, list[ImportedGroup]] = {}
+    for each in sorted(imported, key=lambda each: each.group.accounting_books_id is not None):
+        by_books.setdefault(each.group.books_id, []).append(each)
+    for books_id, sharing in by_books.items():
+        entry = next((each for each in sharing if each.data.get("books")), None)
+        found: list[str] = []
+        import_books(db, entry, imported, objects, found)
+        further = sharing[0].group.accounting_books_id is not None
+        notes.extend(f"{legal_name(db, books_id)}: {note}" if further else note for note in found)
 
 
 ACCOUNT_TRANSFER = AccountTransfer(

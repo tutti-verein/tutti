@@ -23,7 +23,7 @@ from tutti.api.models import OptionalText, ResponseModel
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import CostCenterKind, EntryDirection, FiscalYearStatus
-from tutti.modules.buchhaltung.access import READ, ApiBudgetAccess, account_scope
+from tutti.modules.buchhaltung.access import READ, ApiBudgetAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.budget_answers import export_answer, visible_report
 from tutti.modules.buchhaltung.budget_figures import BudgetState, Figure, difference
@@ -198,19 +198,19 @@ def _report(
         or cost center, 409 without any year, 422 for a
         period outside the year.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     with api_change(db):
         if fiscal_year_id is not None:
-            year = find_year(db, account_id, fiscal_year_id)
+            year = find_year(db, books_id, fiscal_year_id)
         else:
-            current = current_year(list_years(db, account_id))
+            current = current_year(list_years(db, books_id))
             if current is None:
                 raise ApiError(
                     status.HTTP_409_CONFLICT, "no_year", _("Es gibt noch kein Geschäftsjahr.")
                 )
             year = current
         if cost_center_id is not None and cost_center_id != "none":
-            find_cost_center(db, account_id, cost_center_id)
+            find_cost_center(db, books_id, cost_center_id)
         report = visible_report(db, ctx, year, starts_on, ends_on)
     if cost_center_id is None:
         return report
@@ -260,7 +260,7 @@ def get_budget_report(
                 ends_on=year.ends_on,
                 closed=year.status == FiscalYearStatus.CLOSED,
             )
-            for year in list_years(db, account_scope(ctx))
+            for year in list_years(db, books_scope(ctx))
         ],
     )
 

@@ -373,6 +373,7 @@ COVERED: dict[str, str] = {
     "DELETE /accounting/setup/fiscal-years/{fiscal_year_id}": "delete_accounting_fiscal_year",
     "GET /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances": "get_accounting_opening_balances",  # noqa: E501
     "PUT /accounting/setup/fiscal-years/{fiscal_year_id}/opening-balances": "set_accounting_opening_balance",  # noqa: E501
+    "GET /accounts/{account_id}/books": "list_accounting_books",
     "GET /accounts/{account_id}/exports": "list_account_exports",
     "POST /accounts/{account_id}/exports": "start_account_export",
     "GET /accounts/{account_id}/stats": "get_account_stats",
@@ -733,6 +734,7 @@ COVERED: dict[str, str] = {
     "DELETE /register/people/{person_id}/fees/{fee_id}": "delete_register_person_fee",
     "GET /register/people/{person_id}/bank": "get_register_person_bank",
     "PATCH /register/people/{person_id}/bank": "update_register_person_bank",
+    "PATCH /register/people/{person_id}/bank/mandates/{books_id}": "update_register_person_mandate",
     # Qualifications and teacher data (#718)
     "GET /register/qualifications": "list_register_qualifications",
     "GET /register/people/{person_id}/qualifications": "list_register_person_qualifications",
@@ -887,6 +889,11 @@ EXCEPTIONS: dict[str, str] = {
     "POST /organisation/cash-registers/{cash_register_id}/confirm": ASSISTANT_LOCK,
     "POST /committee/bylaws/{bylaw_id}/versions/{version_id}/status": ASSISTANT_LOCK,
     "PUT /accounts/{account_id}/modules/{key}/group": RIGHTS_LOCK,
+    # Which group keeps whose books decides who sees them (#1390)
+    "POST /accounts/{account_id}/books": RIGHTS_LOCK,
+    "PATCH /accounts/{account_id}/books/{books_id}": RIGHTS_LOCK,
+    "DELETE /accounts/{account_id}/books/{books_id}": RIGHTS_LOCK,
+    "POST /accounts/{account_id}/books/{books_id}/groups": RIGHTS_LOCK,
     "POST /committee/decisions/{decision_id}/adopt-bylaw": ASSISTANT_LOCK,
     "POST /committee/meetings/{meeting_id}/elections/{election_id}/adopt": ASSISTANT_LOCK,
     "POST /committee/meetings/{meeting_id}/import-close": ASSISTANT_LOCK,
@@ -983,6 +990,8 @@ EXCEPTIONS: dict[str, str] = {
     "POST /committee/meetings/import": UPLOAD,
     "GET /members/candidates": MEMBERSHIP_LOCK,
     "POST /members": MEMBERSHIP_LOCK,
+    "GET /register/admissions": MEMBERSHIP_LOCK,
+    "POST /register/admissions": MEMBERSHIP_LOCK,
     "DELETE /members/{membership_id}": MEMBERSHIP_LOCK,
     "PUT /roles/{role_id}/members/{membership_id}": RIGHTS_LOCK,
     "DELETE /roles/{role_id}/members/{membership_id}": RIGHTS_LOCK,

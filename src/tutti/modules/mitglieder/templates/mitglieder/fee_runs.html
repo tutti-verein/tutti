@@ -24,7 +24,7 @@
     <a href="{{ path }}/{{ run.id }}">
       <span class="nw-grow">
         <strong>{{ run.title }}</strong>
-        <small>{{ _("fällig %(first)s bis %(last)s", first=run.due_from|date_de, last=run.due_to|date_de) }} · {{ _("Einzug am %(day)s", day=run.collect_on|date_de) }}</small>
+        <small>{{ _("fällig %(first)s bis %(last)s", first=run.due_from|date_de, last=run.due_to|date_de) }} · {{ _("Einzug am %(day)s", day=run.collect_on|date_de) }}{% if entity_names %} · {{ entity_names[run.books_id] }}{% endif %}</small>
         <span class="nw-list-badges nw-list-badges-below"><span class="nw-badge nw-badge-{{ status_badges[run.status] }}">{{ status_labels[run.status] }}</span></span>
       </span>
       {% if run.status.value != "draft" %}<span class="nw-num nw-amount">{{ run.charge_total|money_grouped }}</span>{% endif %}

@@ -64,6 +64,7 @@ REASONS = {
 # Web route -> the API route that gives the same data
 COVERED: dict[str, str] = {
     "GET /accounts/{account_id}": "GET /accounts",
+    "GET /accounts/{account_id}/books": "GET /accounts/{account_id}/books",
     "GET /accounts/{account_id}/exports/{export_id}/download": "GET /accounts/{account_id}/exports/{export_id}/download",
     "GET /accounts/{account_id}/stats.csv": "GET /accounts/{account_id}/stats",
     "GET /admin/accounts": "GET /admin/accounts",

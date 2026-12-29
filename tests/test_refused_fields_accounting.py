@@ -496,7 +496,7 @@ def test_a_plan_names_account_or_group(api: TestClient, books: Books) -> None:
     path = f"/setup/fiscal-years/{books.year.id}/budget"
     ledger = str(books.ledger("68200").id)
     group = AccountingLedgerGroup(
-        account_id=books.group.account_id,
+        books_id=books.group.books_id,
         name="Sonstiges",
         direction=EntryDirection.OUT,
         position=99,

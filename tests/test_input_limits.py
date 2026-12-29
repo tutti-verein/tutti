@@ -38,6 +38,7 @@ from tutti.date_limits import any_day
 from tutti.filestore import file_store
 from tutti.input_limits import InputLimitError, check_count, check_text, check_texts
 from tutti.models import Group, Role, User
+from tutti.models.accounting import AccountingBooks
 from tutti.models.catalog import Piece
 from tutti.models.import_job import ImportJob, ImportJobStatus
 from tutti.models.inventory import InventoryCategory, InventoryItem
@@ -72,6 +73,7 @@ KEYS = {
 }
 # What a model needs besides its required fields for a request that is right
 ALSO_NEEDS: dict[str, dict[str, Any]] = NEEDS | {
+    "AccountBooksIn": {"group": "{slug}"},
     "AccountCreateIn": {"owner_email": "{email}"},
     "ApplyToTemplateInput": {"template_id": "{template_id}", "title": "Halle fragen"},
     "CategoryInput": {"area": "clothing", "name": "Westen"},
@@ -159,8 +161,10 @@ FILTERS = {
 }
 # Values that are only looked up: one beyond the limit is answered like any other unknown one
 LOOKED_UP = {
+    "AccountBooksIn.group",
     "AccountCreateIn.owner_email",
     "AccountOwnerIn.email",
+    "BooksGroupIn.group",
     "CalendarKindsInput.kinds[]",
     "CalendarLinkInput.kinds[]",
     "CommitteeDecisionInput.replaces_ids",
@@ -479,12 +483,16 @@ def prepare(
         issued_on=date(2026, 1, 1),
     )
     db.add(loan)
+    # A further legal entity, as the club itself carries no name of its own
+    books = AccountingBooks(account_id=group.account_id, name="Förderverein")
+    db.add(books)
     db.commit()
     monkeypatch.setattr(settings, "smtp_host", "mail.example.org")
     monkeypatch.setattr(settings, "smtp_from_address", "tutti@example.org")
     monkeypatch.setattr(settings, "data_encryption_key", SecretStr(data_crypto.new_key()))
     return ids | {
         "account_id": str(group.account_id),
+        "books_id": str(books.id),
         "group_id": str(group.id),
         "clothing_category_id": str(stock.category_id),
         "key": "noten",

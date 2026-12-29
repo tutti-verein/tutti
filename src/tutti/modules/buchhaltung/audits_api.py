@@ -39,7 +39,7 @@ from tutti.modules.buchhaltung.access import (
     AUDIT,
     ApiAccountingWriteAccess,
     ApiAuditorAccess,
-    account_scope,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.audit_routes import receipts_answer
@@ -499,7 +499,7 @@ def _load(db: DbSession, ctx: GroupContext, accounting_audit_id: uuid.UUID) -> A
     :raises HTTPException: 404 for an audit of another club.
     """
     with api_change(db):
-        return audits.find_audit(db, account_scope(ctx), accounting_audit_id)
+        return audits.find_audit(db, books_scope(ctx), accounting_audit_id)
 
 
 # ---- routes --------------------------------------------------------------------------------
@@ -513,9 +513,9 @@ def list_audits_api(ctx: ApiGroupAccess, db: DbSession) -> AccountingAuditsOut:
     :param db: Database session.
     :return: The lists.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     questions = []
-    for mark in audit_view.waiting_marks(db, account_id, AuditMarkState.QUESTION):
+    for mark in audit_view.waiting_marks(db, books_id, AuditMarkState.QUESTION):
         note = audits.notes_of(mark)[-1]
         questions.append(
             AccountingAuditQuestionOut(
@@ -530,7 +530,7 @@ def list_audits_api(ctx: ApiGroupAccess, db: DbSession) -> AccountingAuditsOut:
         )
     able = audits.candidates(db, ctx.group) if ctx.can(AUDIT) else []
     return AccountingAuditsOut(
-        audits=[AccountingAuditOut(**_head(row)) for row in audits.list_audits(db, account_id)],
+        audits=[AccountingAuditOut(**_head(row)) for row in audits.list_audits(db, books_id)],
         questions=questions,
         candidates=[
             AccountingAuditorOut(user_id=user.id, display_name=user.display_name) for user in able
@@ -587,7 +587,7 @@ def delete_audit_api(ctx: ApiAuditorAccess, db: DbSession, accounting_audit_id: 
     """
     refuse_assistant(ctx, _("Das Löschen einer Kassenprüfung"))
     with api_change(db):
-        audits.delete_audit(db, account_scope(ctx), accounting_audit_id, ctx.user)
+        audits.delete_audit(db, books_scope(ctx), accounting_audit_id, ctx.user)
 
 
 @router.post("/{accounting_audit_id}/samples", status_code=status.HTTP_201_CREATED)
@@ -608,7 +608,7 @@ def draw_sample_api(
     with api_change(db):
         sample = audits.draw_sample(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_audit_id,
             ctx.user,
             size=body.size,
@@ -671,7 +671,7 @@ def mark_entry_api(
     with api_change(db):
         mark = audits.mark_entry(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_audit_id,
             accounting_entry_id,
             ctx.user,
@@ -704,7 +704,7 @@ def answer_question_api(
     with api_change(db):
         mark = audits.answer_question(
             db,
-            account_scope(ctx),
+            books_scope(ctx),
             accounting_audit_id,
             accounting_entry_id,
             ctx.user,

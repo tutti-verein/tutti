@@ -534,7 +534,7 @@ def test_manual_adding_is_refused_only_with_the_module_on(db_session: Session) -
     assert membership.source == MembershipSource.MANUAL
 
 
-def test_the_member_page_hides_the_newcomers_and_refuses_taking_in(
+def test_the_plain_way_of_taking_in_stays_refused(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
     (kapelle,) = make_club(db_session, "kapelle")
@@ -547,8 +547,10 @@ def test_the_member_page_hides_the_newcomers_and_refuses_taking_in(
 
     assert page.status_code == 200
     assert "Mitgliederverwaltung" in page.text
-    assert "Neuling Waldmann" not in page.text
-    assert "Angemeldet, aber nicht in der Gruppe" not in page.text
+    # Shown since #1375, but only the dialog of the card index takes them in
+    assert "Neuling Waldmann" in page.text
+    assert 'data-bs-target="#admission-modal"' in page.text
+    assert 'action="/g/kapelle/admin/members"' not in page.text.partition("newcomers-heading")[2]
 
     refused = client.post(
         "/g/kapelle/admin/members", data={"user_id": str(newcomer.id)}, follow_redirects=True

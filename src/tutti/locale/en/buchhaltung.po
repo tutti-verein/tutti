@@ -249,8 +249,8 @@ msgstr "from"
 msgid "Danach gilt wieder der Status davor."
 msgstr "After that the status before it applies again."
 
-msgid "Angaben zum Verein und zum Steuerberater. Sie gelten für den ganzen Verein, nicht nur für diese Gruppe."
-msgstr "Details of the club and for the tax adviser. They apply to the whole club, not just to this group."
+msgid "Angaben zum Verein und zum Steuerberater. Sie gelten für die ganze Buchhaltung, nicht nur für diese Gruppe."
+msgstr "Details of the club and for the tax adviser. They apply to all of the accounting, not just to this group."
 
 msgid "Geschäftsjahr beginnt im"
 msgstr "Fiscal year starts in"
@@ -315,8 +315,8 @@ msgstr "Other modules propose bookings, e.g. for a purchase of sheet music. This
 msgid "Kein Konto"
 msgstr "No account"
 
-msgid "Kostenstellen sagen, wer oder welches Projekt Geld einnimmt oder ausgibt. Jede Gruppe des Vereins hat eine."
-msgstr "Cost centers tell who or which project earns or spends money. Every group of the club has one."
+msgid "Kostenstellen sagen, wer oder welches Projekt Geld einnimmt oder ausgibt. Jede Gruppe, die zu dieser Buchhaltung gehört, hat eine."
+msgstr "Cost centers tell who or which project earns or spends money. Every group that belongs to this accounting has one."
 
 msgid "Kostenstelle anlegen"
 msgstr "Add cost center"

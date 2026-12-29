@@ -23,7 +23,7 @@ from tutti.i18n import _, ngettext
 from tutti.mail import mail_enabled
 from tutti.models import AccountingDonationReceipt
 from tutti.modules.buchhaltung import donation_receipts, donation_setup, donations
-from tutti.modules.buchhaltung.access import AccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.donation_routes import ALL_YEARS, chosen_year
 from tutti.modules.buchhaltung.donations import DonationState
@@ -59,7 +59,7 @@ def load_receipt(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return donation_receipts.find_receipt(db, account_scope(ctx), receipt_id)
+        return donation_receipts.find_receipt(db, books_scope(ctx), receipt_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -105,26 +105,26 @@ def receipts_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id, q = account_scope(ctx), q.strip()
-    wanted = chosen_year(db, account_id, year)
+    books_id, q = books_scope(ctx), q.strip()
+    wanted = chosen_year(db, books_id, year)
     settings = request.app.state.settings
     return render(
         request,
         ctx,
         "donation_receipts.html",
         path=receipts_path(ctx),
-        result=donation_receipts.list_receipts(db, account_id, year=wanted, text=q, page=page),
+        result=donation_receipts.list_receipts(db, books_id, year=wanted, text=q, page=page),
         year=wanted,
-        years=donations.years(db, account_id),
+        years=donations.years(db, books_id),
         q=q,
         query=urlencode({"year": wanted or ALL_YEARS, **({"q": q} if q else {})}),
         to_confirm=donations.list_donations(
-            db, account_id, year=wanted, state=DonationState.OPEN, page_size=1
+            db, books_id, year=wanted, state=DonationState.OPEN, page_size=1
         ),
-        unsent=donation_receipts.count_unsent(db, account_id, wanted)
+        unsent=donation_receipts.count_unsent(db, books_id, wanted)
         if wanted and mail_enabled(settings)
         else 0,
-        problems=donation_setup.problems(donation_setup.read_setup(db, account_id)),
+        problems=donation_setup.problems(donation_setup.read_setup(db, books_id)),
         max_donors=donation_receipts.MAX_DONORS,
     )
 
@@ -211,7 +211,7 @@ def print_receipts(
     """
     with refusal_of(db) as refused:
         content = donation_receipts.merged_pdf(
-            db, request.app.state.settings, account_scope(ctx), year
+            db, request.app.state.settings, books_scope(ctx), year
         )
     if refused or content is None:
         text = str(refused[0]) if refused else _("Für dieses Jahr gibt es keine Bestätigungen.")
@@ -234,7 +234,7 @@ def mail_receipts(
     """
     with refusal_of(db) as refused:
         queued, without = donation_receipts.queue_year(
-            db, request.app.state.settings, account_scope(ctx), read_number(year, "year")
+            db, request.app.state.settings, books_scope(ctx), read_number(year, "year")
         )
     if refused:
         flash(request, str(refused[0]), "danger", refused=False)
@@ -376,7 +376,7 @@ def mail_receipt(
         db,
         receipts_path(ctx, f"/{receipt.id}"),
         lambda: donation_receipts.queue_mail(
-            db, request.app.state.settings, account_scope(ctx), receipt.id, email
+            db, request.app.state.settings, books_scope(ctx), receipt.id, email
         ),
         _("%(receipt)s wird verschickt.") % {"receipt": receipt.label},
     )

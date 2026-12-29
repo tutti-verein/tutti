@@ -29,6 +29,83 @@
     ],
     "type": "object"
    },
+   "AccountBooksIn": {
+    "additionalProperties": false,
+    "properties": {
+     "group": {
+      "maxLength": 100,
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "group"
+    ],
+    "type": "object"
+   },
+   "AccountBooksOut": {
+    "properties": {
+     "deletable": {
+      "type": "boolean"
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "groups": {
+      "items": {
+       "$ref": "#/components/schemas/AccountGroupOut"
+      },
+      "type": "array"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "leading_group": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AccountGroupOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "main": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "main",
+     "groups",
+     "leading_group",
+     "enabled",
+     "deletable"
+    ],
+    "type": "object"
+   },
+   "AccountBooksPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
    "AccountCreateIn": {
     "additionalProperties": false,
     "properties": {
@@ -2139,16 +2216,24 @@
    },
    "AccountingInfoOut": {
     "properties": {
+     "legal_entity": {
+      "type": "string"
+     },
      "module": {
       "type": "string"
      },
      "scope": {
       "type": "string"
+     },
+     "several_entities": {
+      "type": "boolean"
      }
     },
     "required": [
      "module",
-     "scope"
+     "scope",
+     "legal_entity",
+     "several_entities"
     ],
     "type": "object"
    },
@@ -3080,6 +3165,154 @@
      "sender",
      "verify_tls",
      "plain_login"
+    ],
+    "type": "object"
+   },
+   "AdmissionCandidateOut": {
+    "properties": {
+     "display_name": {
+      "type": "string"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AdmissionPersonOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "display_name",
+     "email",
+     "person"
+    ],
+    "type": "object"
+   },
+   "AdmissionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "area_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 254,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "function_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "person": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "person_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "role_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "type": "array"
+     },
+     "user_id": {
+      "format": "uuid",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "type": "object"
+   },
+   "AdmissionOut": {
+    "properties": {
+     "member": {
+      "$ref": "#/components/schemas/MemberOut"
+     },
+     "person": {
+      "$ref": "#/components/schemas/RegisterPersonOut"
+     }
+    },
+    "required": [
+     "person",
+     "member"
+    ],
+    "type": "object"
+   },
+   "AdmissionPersonOut": {
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "member_number": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "member_number",
+     "name"
     ],
     "type": "object"
    },
@@ -4968,6 +5201,12 @@
      "mandate_state": {
       "$ref": "#/components/schemas/MandateState"
      },
+     "mandates": {
+      "items": {
+       "$ref": "#/components/schemas/MandateOut"
+      },
+      "type": "array"
+     },
      "payment_method": {
       "$ref": "#/components/schemas/PaymentMethod"
      }
@@ -4985,7 +5224,8 @@
      "mandate_date",
      "mandate_first_used",
      "mandate_last_used",
-     "mandate_state"
+     "mandate_state",
+     "mandates"
     ],
     "type": "object"
    },
@@ -6162,6 +6402,19 @@
      "balance",
      "expected",
      "computed"
+    ],
+    "type": "object"
+   },
+   "BooksGroupIn": {
+    "additionalProperties": false,
+    "properties": {
+     "group": {
+      "maxLength": 100,
+      "type": "string"
+     }
+    },
+    "required": [
+     "group"
     ],
     "type": "object"
    },
@@ -23369,6 +23622,10 @@
       "pattern": "^-?\\d+(\\.\\d+)?$",
       "type": "string"
      },
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
      "due_on": {
       "format": "date",
       "type": "string"
@@ -23408,6 +23665,9 @@
      },
      "id": {
       "format": "uuid",
+      "type": "string"
+     },
+     "legal_entity": {
       "type": "string"
      },
      "paid_on": {
@@ -23507,6 +23767,8 @@
     "required": [
      "id",
      "fee_run_id",
+     "books_id",
+     "legal_entity",
      "payer_person_id",
      "payer_name",
      "payer_number",
@@ -23822,6 +24084,17 @@
       "pattern": "^-?\\d+(\\.\\d+)?$",
       "type": "string"
      },
+     "books_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "due_day": {
       "default": 1,
       "maximum": 28.0,
@@ -23887,6 +24160,10 @@
      "archived": {
       "type": "boolean"
      },
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
      "due_day": {
       "type": "integer"
      },
@@ -23902,6 +24179,9 @@
      },
      "in_use": {
       "type": "integer"
+     },
+     "legal_entity": {
+      "type": "string"
      },
      "name": {
       "type": "string"
@@ -23934,6 +24214,8 @@
     "required": [
      "id",
      "name",
+     "books_id",
+     "legal_entity",
      "amount",
      "rhythm",
      "due_month",
@@ -23956,6 +24238,10 @@
      },
      "archived": {
       "type": "boolean"
+     },
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
      },
      "due_day": {
       "maximum": 28.0,
@@ -24233,6 +24519,10 @@
    },
    "FeeRunOut": {
     "properties": {
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
      "cancelled_at": {
       "anyOf": [
        {
@@ -24325,6 +24615,9 @@
       "format": "uuid",
       "type": "string"
      },
+     "legal_entity": {
+      "type": "string"
+     },
      "reference": {
       "anyOf": [
        {
@@ -24353,6 +24646,8 @@
      "ends_on",
      "collect_on",
      "fee_kind_ids",
+     "books_id",
+     "legal_entity",
      "status",
      "reference",
      "charge_count",
@@ -24512,6 +24807,9 @@
      "has_iban": {
       "type": "boolean"
      },
+     "honorary_exempt": {
+      "type": "boolean"
+     },
      "iban_hint": {
       "anyOf": [
        {
@@ -24521,6 +24819,12 @@
         "type": "null"
        }
       ]
+     },
+     "legal_entities": {
+      "items": {
+       "$ref": "#/components/schemas/LegalEntityOut"
+      },
+      "type": "array"
      }
     },
     "required": [
@@ -24528,7 +24832,9 @@
      "has_iban",
      "iban_hint",
      "account_holder",
-     "data_encryption_available"
+     "honorary_exempt",
+     "data_encryption_available",
+     "legal_entities"
     ],
     "type": "object"
    },
@@ -24546,6 +24852,17 @@
        }
       ]
      },
+     "books_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "creditor_id": {
       "anyOf": [
        {
@@ -24556,6 +24873,9 @@
         "type": "null"
        }
       ]
+     },
+     "honorary_exempt": {
+      "type": "boolean"
      },
      "iban": {
       "anyOf": [
@@ -27390,6 +27710,8 @@
      "active_years",
      "member_years",
      "function_years",
+     "supporting_years",
+     "total_years",
      "none"
     ],
     "type": "string"
@@ -27517,6 +27839,24 @@
       "$ref": "#/components/schemas/HonourIssuer",
       "default": "verein"
      },
+     "max_years_after_end": {
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "min_active_years": {
+      "default": 0,
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "type": "integer"
+     },
      "name": {
       "maxLength": 120,
       "type": "string"
@@ -27600,6 +27940,19 @@
      "issuer": {
       "$ref": "#/components/schemas/HonourIssuer"
      },
+     "max_years_after_end": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "min_active_years": {
+      "type": "integer"
+     },
      "name": {
       "type": "string"
      },
@@ -27628,6 +27981,8 @@
      "years",
      "function_value_id",
      "function_name",
+     "min_active_years",
+     "max_years_after_end",
      "position",
      "archived",
      "usage"
@@ -27674,6 +28029,23 @@
      },
      "issuer": {
       "$ref": "#/components/schemas/HonourIssuer"
+     },
+     "max_years_after_end": {
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "min_active_years": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "type": "integer"
      },
      "name": {
       "maxLength": 120,
@@ -31182,6 +31554,67 @@
     ],
     "type": "string"
    },
+   "LegalEntityOut": {
+    "properties": {
+     "account_holder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "creditor_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "has_iban": {
+      "type": "boolean"
+     },
+     "honorary_exempt": {
+      "type": "boolean"
+     },
+     "iban_hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "main": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "books_id",
+     "name",
+     "main",
+     "creditor_id",
+     "has_iban",
+     "iban_hint",
+     "account_holder",
+     "honorary_exempt"
+    ],
+    "type": "object"
+   },
    "LibraryOut": {
     "properties": {
      "files": {
@@ -32956,6 +33389,16 @@
       "format": "date",
       "type": "string"
      },
+     "legal_entity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "name": {
       "type": "string"
      },
@@ -32967,7 +33410,125 @@
     "required": [
      "person_id",
      "name",
-     "expires_on"
+     "expires_on",
+     "legal_entity"
+    ],
+    "type": "object"
+   },
+   "MandateFieldsPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "mandate_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_first_used": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_last_used": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_reference": {
+      "anyOf": [
+       {
+        "maxLength": 35,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "MandateOut": {
+    "properties": {
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "legal_entity": {
+      "type": "string"
+     },
+     "mandate_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_first_used": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_last_used": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_reference": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_state": {
+      "$ref": "#/components/schemas/MandateState"
+     }
+    },
+    "required": [
+     "books_id",
+     "legal_entity",
+     "mandate_reference",
+     "mandate_date",
+     "mandate_first_used",
+     "mandate_last_used",
+     "mandate_state"
     ],
     "type": "object"
    },
@@ -37591,6 +38152,12 @@
      "mandate_state": {
       "$ref": "#/components/schemas/MandateState"
      },
+     "mandates": {
+      "items": {
+       "$ref": "#/components/schemas/OwnMandateOut"
+      },
+      "type": "array"
+     },
      "payment_method": {
       "$ref": "#/components/schemas/PaymentMethod"
      }
@@ -37600,7 +38167,8 @@
      "iban_hint",
      "holder_name",
      "mandate_date",
-     "mandate_state"
+     "mandate_state",
+     "mandates"
     ],
     "type": "object"
    },
@@ -37758,6 +38326,33 @@
      "instrument_name",
      "tuning",
      "part"
+    ],
+    "type": "object"
+   },
+   "OwnMandateOut": {
+    "properties": {
+     "legal_entity": {
+      "type": "string"
+     },
+     "mandate_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate_state": {
+      "$ref": "#/components/schemas/MandateState"
+     }
+    },
+    "required": [
+     "legal_entity",
+     "mandate_date",
+     "mandate_state"
     ],
     "type": "object"
    },
@@ -38001,6 +38596,9 @@
      "member_number": {
       "type": "string"
      },
+     "no_honours": {
+      "type": "boolean"
+     },
      "occupation": {
       "anyOf": [
        {
@@ -38102,6 +38700,7 @@
      "country",
      "remark",
      "gema_free",
+     "no_honours",
      "age",
      "main_status",
      "active_years",
@@ -39056,6 +39655,9 @@
      "fee_kind_name": {
       "type": "string"
      },
+     "honorary_exempt": {
+      "type": "boolean"
+     },
      "id": {
       "format": "uuid",
       "type": "string"
@@ -39128,6 +39730,7 @@
      "amount",
      "own_amount",
      "exempt",
+     "honorary_exempt",
      "payer_person_id",
      "payer_name",
      "remark"
@@ -39566,6 +40169,10 @@
         "type": "null"
        }
       ]
+     },
+     "no_honours": {
+      "default": false,
+      "type": "boolean"
      },
      "occupation": {
       "anyOf": [
@@ -40037,6 +40644,9 @@
         "type": "null"
        }
       ]
+     },
+     "no_honours": {
+      "type": "boolean"
      },
      "occupation": {
       "anyOf": [
@@ -44746,6 +45356,9 @@
      "minor": {
       "type": "boolean"
      },
+     "no_honours": {
+      "type": "boolean"
+     },
      "occupation": {
       "anyOf": [
        {
@@ -44863,6 +45476,7 @@
      "remark",
      "memo",
      "gema_free",
+     "no_honours",
      "user_id",
      "linked_user",
      "access_link",
@@ -57820,6 +58434,237 @@
         "schema": {
          "items": {
           "$ref": "#/components/schemas/AccountOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/accounts/{account_id}/books": {
+   "get": {
+    "operationId": "accounts_get_books",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AccountBooksOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "accounts_post_books",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountBooksIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountBooksOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/accounts/{account_id}/books/{books_id}": {
+   "delete": {
+    "operationId": "accounts_delete_books",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "accounts_patch_books",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountBooksPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountBooksOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/accounts/{account_id}/books/{books_id}/groups": {
+   "post": {
+    "operationId": "accounts_post_books_group",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "account_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BooksGroupIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AccountBooksOut"
          },
          "type": "array"
         }
@@ -94776,6 +95621,97 @@
     }
    }
   },
+  "/api/v1/g/{slug}/register/admissions": {
+   "get": {
+    "operationId": "register_get_admissions",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "email",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 254,
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AdmissionCandidateOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "register_post_admission",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdmissionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdmissionOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/g/{slug}/register/bank-log": {
    "get": {
     "operationId": "register_get_bank_log",
@@ -94964,6 +95900,22 @@
      {
       "in": "query",
       "name": "fee_run_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "books_id",
       "required": false,
       "schema": {
        "anyOf": [
@@ -98872,6 +99824,69 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/BankPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BankOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/people/{person_id}/bank/mandates/{books_id}": {
+   "patch": {
+    "operationId": "register_patch_mandate",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "person_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MandateFieldsPatch"
        }
       }
      },

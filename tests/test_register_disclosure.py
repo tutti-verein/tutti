@@ -202,13 +202,13 @@ def give_donation(db: Session, group: Group, person: RegisterPerson) -> None:
     :param person: The person.
     """
     donor = AccountingDonor(
-        account_id=group.account_id, person_id=person.id, name="Erika Muster", city="Musterhausen"
+        books_id=group.books_id, person_id=person.id, name="Erika Muster", city="Musterhausen"
     )
     db.add(donor)
     db.flush()
     db.add(
         AccountingDonation(
-            account_id=group.account_id,
+            books_id=group.books_id,
             donor_id=donor.id,
             kind=DonationKind.MONEY,
             donated_on=date(2026, 5, 4),
@@ -245,9 +245,7 @@ def test_a_right_of_another_group_does_not_open_the_books(db_session: Session) -
     leading, other = make_club(db_session, "beispiel", "jugend")
     person = make_person(db_session, leading.account, "5", "Muster")
     db_session.add(
-        AccountModuleGroup(
-            account_id=leading.account_id, module_key="buchhaltung", group_id=leading.id
-        )
+        AccountModuleGroup(books_id=leading.books_id, module_key="buchhaltung", group_id=leading.id)
     )
     give_donation(db_session, leading, person)
 
@@ -333,7 +331,7 @@ def test_own_expenses_and_change_notices_are_named(db_session: Session) -> None:
     db_session.add_all(
         [
             AccountingExpenseClaim(
-                account_id=group.account_id,
+                books_id=group.books_id,
                 number=1,
                 user_id=user.id,
                 member_name="Erika Muster",
@@ -391,9 +389,9 @@ def test_a_donor_of_another_person_with_the_same_login_stays_out(db_session: Ses
     db_session.add_all(
         [
             AccountingDonor(
-                account_id=group.account_id, person_id=first.id, user_id=user.id, name="Erste"
+                books_id=group.books_id, person_id=first.id, user_id=user.id, name="Erste"
             ),
-            AccountingDonor(account_id=group.account_id, user_id=user.id, name="Nur Login"),
+            AccountingDonor(books_id=group.books_id, user_id=user.id, name="Nur Login"),
         ]
     )
     db_session.commit()

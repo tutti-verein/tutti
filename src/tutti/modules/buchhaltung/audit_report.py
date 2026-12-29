@@ -92,8 +92,8 @@ def close_audit(
         )
     # The counter of the storage is locked before the books, as everywhere
     ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
-    row = audits.lock_audit(db, group.account_id, audit_id, user)
-    audit.check_books(db, group.account_id)
+    row = audits.lock_audit(db, group.books_id, audit_id, user)
+    audit.check_books(db, group.books_id)
     report = collect(db, row, advice, findings)
     if version is not None and version != report.figures.notes:
         raise AccountingError(

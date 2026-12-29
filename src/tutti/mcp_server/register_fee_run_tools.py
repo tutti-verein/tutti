@@ -25,13 +25,25 @@ from tutti.mcp_server.inventory_common import DELETE, done, is_uuid, not_found, 
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.register_common import PEOPLE, find_person_row
-from tutti.mcp_server.register_fee_tools import BASE, KINDS, Amount, PersonArg
+from tutti.mcp_server.register_fee_tools import (
+    BASE,
+    KINDS,
+    Amount,
+    EntityArg,
+    PersonArg,
+    find_books_id,
+)
 
 RUNS = f"{BASE}/fee-runs"
 CHARGES = f"{BASE}/fee-charges"
 RunArg = Annotated[str, Field(description="UUID of the fee run or its title")]
 KindsArg = Annotated[
-    list[str], Field(min_length=1, max_length=50, description="Fee kinds, each by UUID or name")
+    list[str],
+    Field(
+        min_length=1,
+        max_length=50,
+        description="Fee kinds, each by UUID or name, all paid to the same legal entity",
+    ),
 ]
 ChargeArg = Annotated[
     uuid.UUID, Field(description="UUID of the charge, from list_register_fee_charges")
@@ -96,7 +108,8 @@ def register_register_fee_run_tools(server: MCPServer, call: CallApi) -> None:
         ctx: Context, page: PageArg = 1, group: GroupArg = None
     ) -> Any:
         """List the fee runs of the club (needs mitglieder.beitraege), the newest first: days, fee
-        kinds, status (draft, closed, cancelled), number and sum of charges and direct debits."""
+        kinds, legal entity, status (draft, closed, cancelled), number and sum of charges and
+        direct debits."""
         return await call(ctx, group, "GET", RUNS, {"page": page})
 
     @server.tool(annotations=READ)
@@ -266,12 +279,16 @@ def register_register_fee_run_tools(server: MCPServer, call: CallApi) -> None:
         search: Annotated[
             str | None, Field(max_length=100, description="Part of a name or member number")
         ] = None,
+        legal_entity: EntityArg = None,
         page: PageArg = 1,
         group: GroupArg = None,
     ) -> Any:
         """List what members owe the club from closed fee runs, or paid (needs
-        mitglieder.beitraege), with the sum of all matching charges."""
+        mitglieder.beitraege), with the sum of all matching charges. Each names the legal entity
+        it is owed to."""
         params = {"page": page} | given(status=status, q=search)
+        if legal_entity is not None:
+            params["books_id"] = await find_books_id(call, ctx, group, legal_entity)
         return await call(ctx, group, "GET", CHARGES, params)
 
     @server.tool(annotations=READ)

@@ -34,8 +34,8 @@ from tutti.models import AccountingDocument, AccountingDocumentKind, EntryStatus
 from tutti.modules.buchhaltung import documents
 from tutti.modules.buchhaltung.access import (
     ApiAccountingWriteAccess,
-    account_scope,
     book_group_ids,
+    books_scope,
 )
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.errors import UnknownObjectError
@@ -119,7 +119,7 @@ def get_document(
     :raises HTTPException: 404 for a receipt of another club.
     """
     try:
-        return documents.find_document(db, account_scope(ctx), accounting_document_id).document
+        return documents.find_document(db, books_scope(ctx), accounting_document_id).document
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -182,7 +182,7 @@ def list_documents_api(
     """
     found = documents.list_documents(
         db,
-        account_scope(ctx),
+        books_scope(ctx),
         text=q,
         kind=kind,
         unlinked=unlinked,
@@ -254,7 +254,7 @@ def get_document_api(
     :param document: Receipt of the path.
     :return: The receipt.
     """
-    return document_out(documents.find_document(db, account_scope(ctx), document.id))
+    return document_out(documents.find_document(db, books_scope(ctx), document.id))
 
 
 @router.patch("/{accounting_document_id}")
@@ -278,7 +278,7 @@ def patch_document_api(
         documents.update_document(
             db, ctx.group, document, documents.DocumentValues(**{**now, **changes})
         )
-    return document_out(documents.find_document(db, account_scope(ctx), document.id))
+    return document_out(documents.find_document(db, books_scope(ctx), document.id))
 
 
 @router.delete("/{accounting_document_id}", status_code=status.HTTP_204_NO_CONTENT)

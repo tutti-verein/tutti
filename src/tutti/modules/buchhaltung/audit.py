@@ -78,6 +78,7 @@ ACTIONS = {
     "audit_deleted": _l("Kassenprüfung gelöscht"),
     "audit_closed": _l("Kassenprüfung abgeschlossen"),
     "imported": _l("Aus einem Kontoexport übernommen"),
+    "books_renamed": _l("Rechtsträger umbenannt"),
     "books_imported": _l("Buchungen eines anderen Programms übernommen"),
 }
 
@@ -103,11 +104,11 @@ class LogRow:
     data: Mapping[str, Any]
 
 
-def log_rows(db: Session, account_id: uuid.UUID, rows: Sequence[LogRow]) -> None:
+def log_rows(db: Session, books_id: uuid.UUID, rows: Sequence[LogRow]) -> None:
     """Adds rows to the audit log in their order.
 
     :param db: Database session with the books locked, so the chain has one end.
-    :param account_id: The account.
+    :param books_id: The books.
     :param rows: The rows.
     """
     if not rows:
@@ -119,7 +120,7 @@ def log_rows(db: Session, account_id: uuid.UUID, rows: Sequence[LogRow]) -> None
         [
             {
                 "id": uuid.uuid4(),
-                "account_id": account_id,
+                "books_id": books_id,
                 "occurred_at": now,
                 "actor_id": actor_id,
                 "actor_name": actor_name or "",
@@ -136,7 +137,7 @@ def log_rows(db: Session, account_id: uuid.UUID, rows: Sequence[LogRow]) -> None
 
 def log(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     action: str,
     kind: str,
     object_id: uuid.UUID | None,
@@ -146,14 +147,14 @@ def log(
     """Adds one row to the audit log.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param action: Key of ``ACTIONS``.
     :param kind: Kind of the object.
     :param object_id: Its id.
     :param label: What people know it by.
     :param data: Details.
     """
-    log_rows(db, account_id, [LogRow(action, kind, object_id, label, data)])
+    log_rows(db, books_id, [LogRow(action, kind, object_id, label, data)])
 
 
 # Columns of an entry its digest covers: everything the books say, not who worked on it when
@@ -209,14 +210,14 @@ def entry_digest(entry: AccountingEntry) -> str:
 # ---- checking ------------------------------------------------------------------------------
 
 
-def chain_error(db: Session, account_id: uuid.UUID) -> int | None:
+def chain_error(db: Session, books_id: uuid.UUID) -> int | None:
     """Finds the first row of the log that does not fit the one before it or its own hash.
 
     The first row left follows on nothing, or on the rows that went with an expired fiscal year:
     the row about that deletion names the hash it has to follow on.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Number of the row, ``None`` while the chain is whole.
     """
     row = AccountingAuditLog
@@ -224,7 +225,7 @@ def chain_error(db: Session, account_id: uuid.UUID) -> int | None:
     expected = func.accounting_audit_hash(
         row.prev_hash,
         # Rows that came with an import were written in another account (#706)
-        func.coalesce(row.origin_account_id, row.account_id),
+        func.coalesce(row.origin_account_id, row.books_id),
         row.seq,
         row.occurred_at,
         row.actor_id,
@@ -243,11 +244,11 @@ def chain_error(db: Session, account_id: uuid.UUID) -> int | None:
             func.lag(row.seq).over(**order).label("seq_before"),
             func.lag(row.hash).over(**order).label("hash_before"),
         )
-        .where(row.account_id == account_id)
+        .where(row.books_id == books_id)
         .subquery()
     )
     anchors = select(row.data["anchor"].astext).where(
-        row.account_id == account_id,
+        row.books_id == books_id,
         row.action == "year_deleted",
         # A deletion that took no rows names none, and ``NOT IN`` with a NULL is never true
         row.data.has_key("anchor"),
@@ -272,11 +273,11 @@ def chain_error(db: Session, account_id: uuid.UUID) -> int | None:
     )
 
 
-def _locked_entries(db: Session, account_id: uuid.UUID) -> Iterator[AccountingEntry]:
+def _locked_entries(db: Session, books_id: uuid.UUID) -> Iterator[AccountingEntry]:
     """Reads the locked entries of the club in batches.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Entries with lines, receipts and fiscal year, freshly read.
     """
     entry, last = AccountingEntry, None
@@ -284,7 +285,7 @@ def _locked_entries(db: Session, account_id: uuid.UUID) -> Iterator[AccountingEn
         batch = db.scalars(
             select(entry)
             .where(
-                entry.account_id == account_id,
+                entry.books_id == books_id,
                 entry.locked_at.is_not(None),
                 *([entry.id > last] if last else []),
             )
@@ -303,11 +304,11 @@ def _locked_entries(db: Session, account_id: uuid.UUID) -> Iterator[AccountingEn
         last = batch[-1].id
 
 
-def changed_entries(db: Session, account_id: uuid.UUID) -> list[str]:
+def changed_entries(db: Session, books_id: uuid.UUID) -> list[str]:
     """Finds the entries that are not what was locked.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Their numbers in order: changed, locked without a row in the log, or gone although
         their fiscal year was not deleted as expired.
     """
@@ -322,7 +323,7 @@ def changed_entries(db: Session, account_id: uuid.UUID) -> list[str]:
                 row.data["fiscal_year_id"].astext,
             )
             .where(
-                row.account_id == account_id,
+                row.books_id == books_id,
                 row.object_kind == ENTRY_KIND,
                 row.action == "locked",
             )
@@ -330,42 +331,42 @@ def changed_entries(db: Session, account_id: uuid.UUID) -> list[str]:
         )
     }
     found = []
-    for entry in _locked_entries(db, account_id):
+    for entry in _locked_entries(db, books_id):
         _label, digest, _year = logged.pop(entry.id, ("", None, None))
         if digest != entry_digest(entry):
             found.append(entry.display_number)
     expired = {
         str(year_id)
         for year_id in db.scalars(
-            select(row.object_id).where(row.account_id == account_id, row.action == "year_deleted")
+            select(row.object_id).where(row.books_id == books_id, row.action == "year_deleted")
         )
     }
     found += [label for label, _digest, year_id in logged.values() if year_id not in expired]
     return sorted(found)
 
 
-def check_books(db: Session, account_id: uuid.UUID) -> dict[str, Any] | None:
+def check_books(db: Session, books_id: uuid.UUID) -> dict[str, Any] | None:
     """Checks chain and locked entries and remembers the result for the start page.
 
     :param db: Database session, the caller commits.
-    :param account_id: The account; one without settings has no books.
+    :param books_id: The books; without settings nobody ever kept them.
     :return: ``None`` when everything is right, else ``chain`` (number of the first bad row or
         ``None``), ``entries`` (numbers of the first changed entries) and ``count`` (all of them).
     """
     # Nobody locks an entry between reading the log and reading the entries
-    lock_books(db, account_id)
-    settings = db.get(AccountingSettings, account_id)
+    lock_books(db, books_id)
+    settings = db.get(AccountingSettings, books_id)
     if settings is None:
         return None
     # An entry changed in memory only would hide what the database holds
     db.flush()
-    chain, entries = chain_error(db, account_id), changed_entries(db, account_id)
+    chain, entries = chain_error(db, books_id), changed_entries(db, books_id)
     findings = None
     if chain is not None or entries:
         findings = {"chain": chain, "entries": entries[:MAX_NAMED], "count": len(entries)}
         logger.error(
-            "The books of account %s were changed: log row %s, %s locked entries",
-            account_id,
+            "The books %s were changed: log row %s, %s locked entries",
+            books_id,
             chain,
             len(entries),
         )
@@ -396,7 +397,7 @@ class LogPage:
 
 def list_log(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     *,
     object_id: uuid.UUID | None = None,
     page: int = 1,
@@ -405,14 +406,14 @@ def list_log(
     """Lists the audit log of the club.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param object_id: Only rows about this object.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Rows per page.
     :return: The page.
     """
     row = AccountingAuditLog
-    conditions = [row.account_id == account_id]
+    conditions = [row.books_id == books_id]
     if object_id is not None:
         conditions.append(row.object_id == object_id)
     total = db.scalar(select(func.count()).select_from(row).where(*conditions)) or 0

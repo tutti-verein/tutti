@@ -87,7 +87,7 @@ def state_of(books: Books, donation: AccountingDonation) -> DonationState:
     :param donation: The donation.
     :return: The state.
     """
-    return donations.find_donation(books.db, books.group.account_id, donation.id).state
+    return donations.find_donation(books.db, books.group.books_id, donation.id).state
 
 
 # ---- donors --------------------------------------------------------------------------------
@@ -95,14 +95,14 @@ def state_of(books: Books, donation: AccountingDonation) -> DonationState:
 
 def test_a_donor_follows_the_register(books: Books, kim: User) -> None:
     """Name and address come from there and change with it; an erasure leaves the copy alone."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     erika = person(books)
-    assert donors.register_people(db, account_id, kim) == [erika]
+    assert donors.register_people(db, books_id, kim) == [erika]
 
     donor = make_donor(books, kim, "wird ersetzt", person_id=erika.id)
     assert (donor.name, donor.street, donor.city) == ("Erika Muster", "Gasse 3", "Musterhausen")
     assert donor.email == "erika@example.org"
-    assert donors.register_people(db, account_id, kim) == []
+    assert donors.register_people(db, books_id, kim) == []
     before = donor.change_seq
 
     erika.street = "Gasse 4"
@@ -131,7 +131,7 @@ def test_a_donor_follows_the_register(books: Books, kim: User) -> None:
 def test_linking_needs_the_right_to_read_the_register(books: Books, kim: User) -> None:
     """Whoever lacks it gets the answer of an unknown person, as for one of another club."""
     erika, plain = person(books), join(books, "Pia Plan")
-    assert donors.register_people(books.db, books.group.account_id, plain) == []
+    assert donors.register_people(books.db, books.group.books_id, plain) == []
     with pytest.raises(AccountingError) as failed:
         make_donor(books, plain, person_id=erika.id)
     assert failed.value.field == "person_id"
@@ -160,21 +160,21 @@ def test_bad_donors_are_refused(
 
 def test_a_donor_with_donations_stays(books: Books, kim: User) -> None:
     """Without any they can be deleted; the list sums what they gave."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     donor, other = make_donor(books, kim), make_donor(books, kim, "Olga Ohne", email="")
     give(books, donor, "50.00")
     give(books, donor, "20.00", day=date(2026, 5, 5))
-    page = donors.list_donors(db, account_id, text="erika")
+    page = donors.list_donors(db, books_id, text="erika")
     assert [(row.donations, row.total, row.last_on) for row in page.rows] == [
         (2, Decimal("70.00"), date(2026, 5, 5))
     ]
     with pytest.raises(AccountingError, match="Spenden"):
-        donors.delete_donor(db, account_id, donor.id)
+        donors.delete_donor(db, books_id, donor.id)
     with pytest.raises(AccountingError, match="inzwischen geändert"):
-        donors.delete_donor(db, account_id, other.id, other.change_seq - 1)
-    donors.delete_donor(db, account_id, other.id, other.change_seq)
+        donors.delete_donor(db, books_id, other.id, other.change_seq - 1)
+    donors.delete_donor(db, books_id, other.id, other.change_seq)
     db.commit()
-    assert donors.all_donors(db, account_id) == [donor]
+    assert donors.all_donors(db, books_id) == [donor]
 
 
 def test_donors_of_another_club_are_unknown(books: Books, kim: User) -> None:
@@ -196,7 +196,7 @@ def test_money_needs_a_booked_entry(books: Books, kim: User) -> None:
     assert state_of(books, donation) == DonationState.UNBOOKED
 
     entry = income(books, "80.00")
-    assert donations.linkable_entries(db, group.account_id, donation) == [entry]
+    assert donations.linkable_entries(db, group.books_id, donation) == [entry]
     donations.link_entry(db, group, donation.id, entry.id, donation.change_seq)
     db.commit()
     assert state_of(books, donation) == DonationState.OPEN
@@ -205,7 +205,7 @@ def test_money_needs_a_booked_entry(books: Books, kim: User) -> None:
     with pytest.raises(AccountingError, match="nur noch 30,00"):
         give(books, donor, "30.01", entry_id=entry.id)
     give(books, donor, "30.00", entry_id=entry.id)
-    assert donations.linkable_entries(db, group.account_id) == []
+    assert donations.linkable_entries(db, group.books_id) == []
 
     reverse_entry(db, group, entry, date(2026, 5, 20), "zurückgegeben")
     db.commit()
@@ -244,9 +244,9 @@ def test_a_thing_keeps_its_document_and_money_no_details(books: Books, kim: User
     """The document leaves the inbox and cannot be deleted; other kinds drop these fields."""
     db, donor, document = books.db, make_donor(books, kim), books.document()
     db.commit()
-    assert count_unlinked(db, books.group.account_id) == 1
+    assert count_unlinked(db, books.group.books_id) == 1
     give(books, donor, "750.00", IN_KIND, document_id=document.id)
-    assert count_unlinked(db, books.group.account_id) == 0
+    assert count_unlinked(db, books.group.books_id) == 0
     with pytest.raises(AccountingError, match="Sachspende"):
         delete_document(db, books.settings, books.group, document)
     money = give(books, donor, description="Horn", origin=DonationOrigin.PRIVATE)
@@ -293,7 +293,7 @@ def test_changes_are_recorded(books: Books, kim: User) -> None:
 
 def test_the_list_filters_and_sums(books: Books, kim: User) -> None:
     """By year, state, kind and text; the sum covers all matching ones, not only the page."""
-    db, account_id = books.db, books.group.account_id
+    db, books_id = books.db, books.group.books_id
     erika, olga = make_donor(books, kim), make_donor(books, kim, "Olga Beispiel")
     give(books, erika, "50.00")
     give(books, erika, "20.00", WAIVER, date(2025, 12, 31))
@@ -303,7 +303,7 @@ def test_the_list_filters_and_sums(books: Books, kim: User) -> None:
 
     def found(**wanted: Any) -> tuple[int, Decimal]:
         """Reads number and sum of the matching donations."""
-        page = donations.list_donations(db, account_id, page_size=1, **wanted)
+        page = donations.list_donations(db, books_id, page_size=1, **wanted)
         return page.total, page.amount
 
     assert found() == (4, Decimal("825.00"))
@@ -313,9 +313,9 @@ def test_the_list_filters_and_sums(books: Books, kim: User) -> None:
     assert found(state=DonationState.UNBOOKED) == (1, Decimal("5.00"))
     assert found(kind=IN_KIND, text="tenorhorn") == (1, Decimal("750.00"))
     assert found(donor_id=erika.id) == (2, Decimal("70.00"))
-    assert donations.years(db, account_id) == [2026, 2025]
-    row = donations.find_donation(db, account_id, waiting.id)
-    assert row.simplified and not donations.find_donation(db, account_id, horn.id).simplified
+    assert donations.years(db, books_id) == [2026, 2025]
+    row = donations.find_donation(db, books_id, waiting.id)
+    assert row.simplified and not donations.find_donation(db, books_id, horn.id).simplified
 
 
 # ---- from the bank and from expenses -------------------------------------------------------
@@ -329,7 +329,7 @@ def test_a_transaction_becomes_a_booked_donation(books: Books, kim: User) -> Non
     db.commit()
     transaction = db.scalars(select(AccountingBankTransaction)).one()
     donor, ledger = make_donor(books, kim), books.ledger("40450").id
-    assert donations.usual_ledger(db, group.account_id) == ledger
+    assert donations.usual_ledger(db, group.books_id) == ledger
 
     args = (transaction.id, donor.id, "Neue Noten", ledger)
     donation = donations.donate_transaction(db, group, *args, user=kim)
@@ -394,12 +394,12 @@ def test_a_waived_expense_becomes_a_donation(books: Books, kim: User, second: bo
     if second:
         assert donations.by_claims(db, [claim.id]) == {}
         other = join(books, "Zoe Zweite", "kassier")
-        expenses.approve_second(db, books.group.account_id, claim.id, other)
+        expenses.approve_second(db, books.group.books_id, claim.id, other)
         db.commit()
         db.refresh(claim)
     assert claim.status == ExpenseStatus.DONATED
     row = donations.find_donation(
-        db, books.group.account_id, donations.by_claims(db, [claim.id])[claim.id]
+        db, books.group.books_id, donations.by_claims(db, [claim.id])[claim.id]
     )
     assert (row.donation.kind, row.donation.amount) == (WAIVER, Decimal("48.00"))
     assert row.donation.donor.city == "Musterhausen" and row.state == DonationState.OPEN

@@ -29,6 +29,7 @@ from tutti.filestore import FileStore, file_store, purge_local_files
 from tutti.models import (
     Account,
     AccountingAudit,
+    AccountingBooks,
     AccountingDocument,
     AccountingDonationReceipt,
     AccountingExpenseClaim,
@@ -164,31 +165,33 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
             RegisterPersonQualification.account_id == account_id
         )
     )
+    # By the books, the indexes of their tables start with them
+    books = select(AccountingBooks.id).where(AccountingBooks.account_id == account_id)
     # A receipt that refers to a file of another module is counted there
     accounting = db.scalar(
         select(func.coalesce(func.sum(AccountingDocument.size), 0)).where(
-            AccountingDocument.account_id == account_id,
+            AccountingDocument.books_id.in_(books),
             AccountingDocument.storage_key.is_not(None),
         )
     )
     expenses = db.scalar(
         select(func.coalesce(func.sum(AccountingExpenseClaim.size), 0)).where(
-            AccountingExpenseClaim.account_id == account_id
+            AccountingExpenseClaim.books_id.in_(books)
         )
     )
     drafts = db.scalar(
         select(func.coalesce(func.sum(AccountingExpenseDraft.size), 0)).where(
-            AccountingExpenseDraft.account_id == account_id
+            AccountingExpenseDraft.books_id.in_(books)
         )
     )
     donation_receipts = db.scalar(
         select(func.coalesce(func.sum(AccountingDonationReceipt.size), 0)).where(
-            AccountingDonationReceipt.account_id == account_id
+            AccountingDonationReceipt.books_id.in_(books)
         )
     )
     audit_reports = db.scalar(
         select(func.coalesce(func.sum(AccountingAudit.size), 0)).where(
-            AccountingAudit.account_id == account_id
+            AccountingAudit.books_id.in_(books)
         )
     )
     groups = db.scalars(select(Group).where(Group.account_id == account_id)).all()

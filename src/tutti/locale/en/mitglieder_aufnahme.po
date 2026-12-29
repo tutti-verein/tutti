@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of taking a signed-in user into the group together with their person (#1375).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Wähle eine Person der Kartei oder lege eine neue an."
+msgstr "Choose a person from the member records or create a new one."
+
+msgid "Wähle entweder eine Person der Kartei oder lege eine neue an."
+msgstr "Either choose a person from the member records or create a new one."
+
+msgid "Es gibt schon eine Person mit diesem Namen."
+msgstr "There is already a person with this name."
+
+msgid "Für diese Gruppe gibt es noch keinen Bereich in der Kartei."
+msgstr "This group has no area in the member records yet."
+
+msgid "Dieser Bereich gehört nicht zu dieser Gruppe."
+msgstr "This area does not belong to this group."
+
+msgid "In der Kartei: {person}"
+msgstr "In the member records: {person}"
+
+msgid "In der Kartei gibt es schon: {people}. Wähle die Person oben aus oder setze den Haken, wenn es eine andere ist."
+msgstr "The member records already have: {people}. Choose the person above, or tick the box if this is somebody else."
+
+msgid "{name} (Nr. {number})"
+msgstr "{name} (no. {number})"
+
+msgid "In die Gruppe aufnehmen"
+msgstr "Add to the group"
+
+msgid "Angemeldet als"
+msgstr "Signed in as"
+
+msgid "Person in der Kartei"
+msgstr "Person in the member records"
+
+msgid "Diese Anmeldung ist schon verknüpft mit"
+msgstr "This login is already linked to"
+
+msgid "Zu wem gehört die Anmeldung?"
+msgstr "Whose login is this?"
+
+msgid "Personen ohne Anmeldung"
+msgstr "People without a login"
+
+msgid "Prüfe, ob es wirklich dieselbe Person ist: Sie sieht danach ihre Daten aus der Kartei. Wer ausgetreten ist, steht nicht in der Liste."
+msgstr "Check that it really is the same person: they will see their data from the member records afterwards. People who have left are not in the list."
+
+msgid "Auch anlegen, wenn es den Namen in der Kartei schon gibt"
+msgstr "Create even if the member records already have this name"
+
+msgid "Aufgabe in der Gruppe"
+msgstr "Part in the group"
+
+msgid "Der Bereich macht die Person zum Mitglied dieser Gruppe, ab heute."
+msgstr "The area makes the person a member of this group, starting today."
+
+msgid "Für diese Gruppe gibt es noch keinen Bereich in der Kartei. Erst mit einem Bereich lassen sich Mitglieder aufnehmen."
+msgstr "This group has no area in the member records yet. Members can only be added once there is one."
+
+msgid "Zu den Wertelisten"
+msgstr "Go to the value lists"
+
+msgid "Keine Funktion"
+msgstr "No function"
+
+msgid "Rolle %(role)s in %(group)s"
+msgstr "role %(role)s in %(group)s"
+
+msgid "Rolle %(role)s"
+msgstr "role %(role)s"
+
+msgid "Eine Funktion mit Rolle gibt die Rolle, solange sie läuft, und nimmt sie danach wieder weg."
+msgstr "A function with a role gives that role while it runs and takes it away afterwards."
+
+msgid "Weitere Rollen"
+msgstr "Further roles"
+
+msgid "Diese Rollen vergibst du von Hand. Sie bleiben, bis du sie wieder wegnimmst."
+msgstr "You give these roles by hand. They stay until you take them away again."

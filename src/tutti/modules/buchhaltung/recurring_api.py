@@ -27,7 +27,7 @@ from tutti.models import (
     TaxKey,
 )
 from tutti.modules.buchhaltung import entries, recurring
-from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import ApiAccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import api_change
 from tutti.modules.buchhaltung.entries_api import Amount, EntryLineIn, lines_of
 from tutti.modules.buchhaltung.errors import UnknownObjectError
@@ -168,7 +168,7 @@ def get_recurring(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return recurring.find_recurring(db, account_scope(ctx), recurring_entry_id)
+        return recurring.find_recurring(db, books_scope(ctx), recurring_entry_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
@@ -218,8 +218,8 @@ def _saved(db: DbSession, row: AccountingRecurringEntry, drafts: int) -> Recurri
     :param drafts: Drafts made at once.
     :return: The answer.
     """
-    row = recurring.find_recurring(db, row.account_id, row.id)
-    blocked = recurring.obstacles(db, row.account_id, [row])
+    row = recurring.find_recurring(db, row.books_id, row.id)
+    blocked = recurring.obstacles(db, row.books_id, [row])
     return RecurringEntrySavedOut(
         **recurring_out(row, blocked.get(row.id, "")).model_dump(), drafts_created=drafts
     )
@@ -236,8 +236,8 @@ def list_recurring_api(ctx: ApiGroupAccess, db: DbSession) -> list[RecurringEntr
     :param db: Database session.
     :return: Recurring entries by their next date, paused and ended ones last.
     """
-    rows = recurring.list_recurring(db, account_scope(ctx))
-    blocked = recurring.obstacles(db, account_scope(ctx), rows)
+    rows = recurring.list_recurring(db, books_scope(ctx))
+    blocked = recurring.obstacles(db, books_scope(ctx), rows)
     return [recurring_out(row, blocked.get(row.id, "")) for row in rows]
 
 
@@ -273,7 +273,7 @@ def get_recurring_api(db: DbSession, row: RecurringByPath) -> RecurringEntryOut:
     :param row: Recurring entry of the path.
     :return: The recurring entry.
     """
-    return recurring_out(row, recurring.obstacles(db, row.account_id, [row]).get(row.id, ""))
+    return recurring_out(row, recurring.obstacles(db, row.books_id, [row]).get(row.id, ""))
 
 
 @router.patch("/{recurring_entry_id}")

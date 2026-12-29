@@ -132,7 +132,7 @@ def _loaded() -> tuple:
 
 def list_transactions(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     wanted: TransactionFilter,
     page: int = 1,
     page_size: int = PAGE_SIZE,
@@ -140,14 +140,14 @@ def list_transactions(
     """Lists the transactions that match a filter.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param wanted: The filter.
     :param page: Page from 1; beyond the last the last is returned.
     :param page_size: Transactions per page.
     :return: The page.
     """
     row = AccountingBankTransaction
-    conditions = [row.account_id == account_id]
+    conditions = [row.books_id == books_id]
     if text := wanted.text.strip():
         conditions.append(_text_condition(text))
     if wanted.is_open is not None:
@@ -178,12 +178,12 @@ def list_transactions(
 
 
 def find_transaction(
-    db: Session, account_id: uuid.UUID, transaction_id: uuid.UUID
+    db: Session, books_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> AccountingBankTransaction:
     """Loads a transaction of the club, freshly read.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param transaction_id: Its id.
     :return: The transaction with its entries.
     :raises UnknownObjectError: When the club has none with this id.
@@ -191,7 +191,7 @@ def find_transaction(
     row = AccountingBankTransaction
     found = db.scalar(
         select(row)
-        .where(row.id == transaction_id, row.account_id == account_id)
+        .where(row.id == transaction_id, row.books_id == books_id)
         .options(*_loaded(), joinedload(row.bank_import))
         .execution_options(populate_existing=True)
     )
@@ -262,12 +262,12 @@ def _assignable(money_account_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
 
 
 def _open_transactions(
-    db: Session, account_id: uuid.UUID, transaction_ids: Iterable[uuid.UUID]
+    db: Session, books_id: uuid.UUID, transaction_ids: Iterable[uuid.UUID]
 ) -> Sequence[AccountingBankTransaction]:
     """Loads the transactions of an assignment.
 
     :param db: Database session with the books locked.
-    :param account_id: The account.
+    :param books_id: The books.
     :param transaction_ids: Their ids.
     :return: The transactions.
     :raises UnknownObjectError: When the club lacks one of them.
@@ -276,7 +276,7 @@ def _open_transactions(
     wanted, row = set(transaction_ids), AccountingBankTransaction
     found = db.scalars(
         select(row)
-        .where(row.id.in_(wanted), row.account_id == account_id)
+        .where(row.id.in_(wanted), row.books_id == books_id)
         .execution_options(populate_existing=True)
     ).all()
     if not wanted or len(found) != len(wanted):
@@ -313,8 +313,8 @@ def match(
     :raises AccountingError: When one is assigned already, an entry does not fit the money account
         or is reversed, or the two sides do not add up to the same amount.
     """
-    lock_books(db, group.account_id)
-    transactions = _open_transactions(db, group.account_id, transaction_ids)
+    lock_books(db, group.books_id)
+    transactions = _open_transactions(db, group.books_id, transaction_ids)
     money_id, wanted = transactions[0].money_account_id, set(entry_ids)
     if not wanted:
         raise AccountingError(_("Bitte wähle mindestens eine Buchung."), field="entry_id")
@@ -325,7 +325,7 @@ def match(
             field="entry_id" if len(wanted) > MAX_ASSIGNED else "transaction_id",
         )
     entry = AccountingEntry
-    mine = (entry.id.in_(wanted), entry.account_id == group.account_id)
+    mine = (entry.id.in_(wanted), entry.books_id == group.books_id)
     if db.scalar(select(func.count()).select_from(entry).where(*mine)) != len(wanted):
         raise UnknownObjectError
     chosen = db.scalars(
@@ -358,7 +358,7 @@ def match(
                 AccountingBankLink(
                     transaction_id=transaction.id,
                     entry_id=each.id,
-                    account_id=group.account_id,
+                    books_id=group.books_id,
                     created_by_id=user.id if user else None,
                 )
             )
@@ -378,8 +378,8 @@ def release(db: Session, group: Group, transaction_id: uuid.UUID) -> None:
     :raises UnknownObjectError: When the club has none with this id.
     :raises AccountingError: When it is not assigned.
     """
-    lock_books(db, group.account_id)
-    transaction = find_transaction(db, group.account_id, transaction_id)
+    lock_books(db, group.books_id)
+    transaction = find_transaction(db, group.books_id, transaction_id)
     if transaction.status == BankTransactionStatus.OPEN:
         raise AccountingError(_("Dieser Umsatz ist nicht zugeordnet."), 409)
     for entry in bank_links.dissolve(db, transaction):
@@ -415,7 +415,7 @@ def create_entry(
     if transaction_ids:
         match(db, group, transaction_ids, [entry.id], user, BankTransactionStatus.BOOKED)
     if proposal_id is not None:
-        proposals.accept(db, group.account_id, proposal_id, entry, user, proposal_version)
+        proposals.accept(db, group.books_id, proposal_id, entry, user, proposal_version)
     return entry
 
 
@@ -538,12 +538,12 @@ def _rate(
 
 
 def suggest(
-    db: Session, account_id: uuid.UUID, transactions: Sequence[AccountingBankTransaction]
+    db: Session, books_id: uuid.UUID, transactions: Sequence[AccountingBankTransaction]
 ) -> dict[uuid.UUID, list[Suggestion]]:
     """Finds entries and proposals for open transactions, with two queries per money account.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param transactions: Transactions of a page; the ones that are not open are left out.
     :return: Suggestions by id of the transaction, the best first.
     """
@@ -555,7 +555,7 @@ def suggest(
     last = max(each.booked_on for each in waiting) + span
     offered = db.scalars(
         select(AccountingProposal).where(
-            AccountingProposal.account_id == account_id,
+            AccountingProposal.books_id == books_id,
             AccountingProposal.status == ProposalStatus.OPEN,
             AccountingProposal.amount.in_({abs(each.amount) for each in waiting}),
         )
@@ -566,7 +566,7 @@ def suggest(
         rows = db.scalars(
             select(AccountingEntry)
             .where(
-                AccountingEntry.account_id == account_id,
+                AccountingEntry.books_id == books_id,
                 AccountingEntry.booked_on.between(first, last),
                 moved(money_id).in_({each.amount for each in mine}),
                 *_assignable(money_id),
@@ -633,7 +633,7 @@ def candidates(db: Session, transaction: AccountingBankTransaction) -> Candidate
         entries=db.scalars(
             select(entry)
             .where(
-                entry.account_id == transaction.account_id,
+                entry.books_id == transaction.books_id,
                 entry.booked_on.between(*near),
                 *_assignable(transaction.money_account_id),
             )
@@ -719,7 +719,7 @@ def _booked_on(db: Session, money: AccountingMoneyAccount, day: date) -> Decimal
     :param day: The day.
     :return: The balance, ``None`` when no fiscal year has the day.
     """
-    year = fiscal_year_on(db, money.account_id, day)
+    year = fiscal_year_on(db, money.books_id, day)
     if year is None:
         return None
     opening = start_balances(db, year).get(money.id, (ZERO, False))[0]
@@ -744,7 +744,7 @@ def _assigned_rest(db: Session, money: AccountingMoneyAccount, day: date) -> Dec
     )
     booked = db.scalar(
         select(func.sum(moved(money.id))).where(
-            entry.account_id == money.account_id,
+            entry.books_id == money.books_id,
             entry.status == EntryStatus.BOOKED,
             entry.booked_on <= day,
             on_account(money.id),
@@ -798,7 +798,7 @@ def _check(
         select(func.count(), func.sum(moved(money.id)))
         .select_from(entry)
         .where(
-            entry.account_id == money.account_id,
+            entry.books_id == money.books_id,
             entry.status == EntryStatus.BOOKED,
             entry.booked_on.between(first, day),
             *_assignable(money.id),
@@ -818,18 +818,18 @@ def _check(
     )
 
 
-def money_checks(db: Session, account_id: uuid.UUID, until: date | None = None) -> list[MoneyCheck]:
+def money_checks(db: Session, books_id: uuid.UUID, until: date | None = None) -> list[MoneyCheck]:
     """Compares every money account that has statements with the books.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param until: Looks at the books of this day, with the newest statement that had ended by then
         (#704); ``None`` for today.
     :return: Money accounts without cash boxes, by name; for today an archived one only while
         transactions of it are open.
     """
     row, money = AccountingBankTransaction, AccountingMoneyAccount
-    still_open = [row.account_id == account_id, row.status == BankTransactionStatus.OPEN]
+    still_open = [row.books_id == books_id, row.status == BankTransactionStatus.OPEN]
     if until is not None:
         still_open.append(row.booked_on <= until)
     waiting = {
@@ -843,7 +843,7 @@ def money_checks(db: Session, account_id: uuid.UUID, until: date | None = None) 
     return [
         _check(db, each, waiting.get(each.id, (0, ZERO)), until)
         for each in db.scalars(
-            select(money).where(money.account_id == account_id).order_by(money.name, money.id)
+            select(money).where(money.books_id == books_id).order_by(money.name, money.id)
         )
         if importable(each) and (until is not None or not each.archived or each.id in waiting)
     ]

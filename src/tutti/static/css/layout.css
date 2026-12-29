@@ -519,6 +519,8 @@ a.nw-card:hover { background: var(--nw-bg-3); border-color: var(--nw-accent-bord
   text-decoration: none;
 }
 
+/* Whose books the pages of the bookkeeping show, only when an account has several (#1390) */
+.nw-page-note { margin: 0 0 8px; color: var(--nw-text-muted); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .nw-muted { color: var(--nw-text-muted); }
 .nw-count { color: var(--nw-text-muted); font-size: 14px; margin: 16px 0 8px; }
 .nw-section { margin-top: 32px; }
@@ -895,6 +897,23 @@ textarea.form-control { min-height: auto; }
 .nw-badge-warn { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
 .nw-badge-danger { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
 .nw-badge-accent { background: var(--nw-accent-subtle); color: var(--nw-accent-text); }
+
+/* Issuer of an honour (#1412): association, club and district keep their own colors in the due list and the
+   catalogue. They are fixed instead of the accent, which every club chooses and which could equal another one.
+   The label stays in the badge; the pairs reach at least 6:1 in both modes (tests/test_layout_css.py). */
+:root, [data-bs-theme=light] {
+  --nw-issuer-verband-bg: #e9e0fb; --nw-issuer-verband-fg: #55289b;
+  --nw-issuer-verein-bg: #d3f0ec; --nw-issuer-verein-fg: #0b5a52;
+  --nw-issuer-kreis-bg: #fde5d2; --nw-issuer-kreis-fg: #8a3c08;
+}
+[data-bs-theme=dark] {
+  --nw-issuer-verband-bg: #35235c; --nw-issuer-verband-fg: #d0b9fa;
+  --nw-issuer-verein-bg: #123f3a; --nw-issuer-verein-fg: #93e0d5;
+  --nw-issuer-kreis-bg: #4b2a12; --nw-issuer-kreis-fg: #f7c39b;
+}
+.nw-badge.nw-issuer-verband { background: var(--nw-issuer-verband-bg); color: var(--nw-issuer-verband-fg); }
+.nw-badge.nw-issuer-verein { background: var(--nw-issuer-verein-bg); color: var(--nw-issuer-verein-fg); }
+.nw-badge.nw-issuer-kreis { background: var(--nw-issuer-kreis-bg); color: var(--nw-issuer-kreis-fg); }
 
 /* Project status (#645): one class per status on card, page head and badge. The bar is the stripe on the left,
    bg/fg the badge; text always stays in the badge, so color never carries the meaning alone. Badge pairs reach

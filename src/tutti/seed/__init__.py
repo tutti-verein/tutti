@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fills a development or demo database with invented demo data: python -m tutti.seed
 
-Two groups of the default account, Stadtkapelle Beispielstadt (concert band) and Brassband
+Groups of the default account, Stadtkapelle Beispielstadt (concert band) and Brassband
 Musterhausen, each with every module switched on and a little of everything the app can show:
 
 - ``members``: invented members with their instruments (they cannot log in),
@@ -28,6 +28,9 @@ Musterhausen, each with every module switched on and a little of everything the 
   accounts, bank account and cash box, cost centers, entries with invoices, drafts, proposals from
   the purchases of the groups, a closed and a running audit by two members (#704); left out in an
   account with groups besides the demo ones, whose books are real (#1142),
+- ``foerderverein``: the friends' association of the club with books of its own in the same
+  account (#1390), led by a small group that has nothing but the bookkeeping; left out with the
+  books of the club,
 - ``kassen``: the cash registers of an event of the last days and of the next festival (#698),
   counted, split, confirmed and proposed to the books,
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
@@ -57,16 +60,19 @@ from sqlalchemy.orm import Session
 from tutti.accounting_sources import watch  # also registers the proposals from purchases (#697)
 from tutti.config import Settings, get_settings
 from tutti.db import SETTINGS, make_engine
+from tutti.demo.users import FRIENDS_SLUG
 from tutti.filestore import file_store
 from tutti.groups.accounts import default_account
 from tutti.groups.roles import create_standard_roles
 from tutti.models import AccountingCostCenter, Group, Piece, PlanningProject
 from tutti.modules import MODULES
 from tutti.modules.leading import claim_free
+from tutti.modules.mitglieder.register import ensure_default_values
 from tutti.quotas.reconcile import refresh_storage
 from tutti.seed.ausschuss import seed_committee
 from tutti.seed.buchhaltung import seed_accounting
 from tutti.seed.figures import seed_downloads, seed_history
+from tutti.seed.foerderverein import seed_friends, seed_friends_fees
 from tutti.seed.forscore import seed_forscore_sync
 from tutti.seed.importer import seed_import
 from tutti.seed.inventar import (
@@ -138,7 +144,7 @@ def own_groups(db: Session) -> int:
     :param db: Database session.
     :return: How many there are.
     """
-    demo = [slug for slug, _name in GROUPS]
+    demo = [*(slug for slug, _name in GROUPS), FRIENDS_SLUG]
     return (
         db.scalar(
             select(func.count(Group.id)).where(
@@ -245,6 +251,13 @@ def seed_groups(
     for group in created:
         if group.slug in FULL_GROUPS:
             seed_cash_registers(db, settings, group, demo_books)
+    # Last of the books, so the purchases and events of the club are in its own already (#1390)
+    if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
+        friends = seed_friends(db, settings, by_slug[SHARE[0]])
+        if friends is not None and demo.fresh:
+            seed_friends_fees(db, settings, by_slug[SHARE[0]], friends)
+        # Its group is an area of the shared card index, like every group of the account
+        ensure_default_values(db, default_account(db))
     owner, recipient = (by_slug.get(slug) for slug in SHARE)
     if owner in created and recipient is not None:
         seed_share(db, owner, recipient)

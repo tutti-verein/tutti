@@ -39,6 +39,7 @@ from tutti.modules.buchhaltung.audit_texts import (
 )
 from tutti.modules.buchhaltung.audit_view import MarkFigures, MoneyRow, PeriodCheck
 from tutti.modules.buchhaltung.audits import notes_of
+from tutti.modules.buchhaltung.books import report_name
 from tutti.modules.buchhaltung.report_pdf import (
     ROW,
     SMALL,
@@ -274,7 +275,7 @@ def render_audit(settings: Settings, group: Group, report: AuditReport) -> bytes
     title = _("Kassenprüfung {period}").format(period=row.fiscal_year.name)
     sheet = ReportSheet(
         title=title if report.advice else _("{title} (Vorschau)").format(title=title),
-        group_name=group.name,
+        group_name=report_name(group),
         created_on=today(),
         logo=design.logo,
         color=design.color,

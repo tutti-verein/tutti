@@ -34,7 +34,9 @@ from tutti.access import (
     GroupContext,
     RequireAnyApiPermission,
     RequireApiPermission,
+    RequireApiRight,
     RequirePermission,
+    RequireRight,
     may_in_group,
 )
 from tutti.clock import today
@@ -50,7 +52,7 @@ from tutti.models import (
 )
 from tutti.models.group import membership_roles
 from tutti.modules.mitglieder.register import adult_cutoff
-from tutti.permissions import ROLES_ADMIN
+from tutti.permissions import GROUP_ADMIN, ROLES_ADMIN
 
 MODULE_KEY = "mitglieder"
 # Seeing the list and the master sheets, without bank data and notes
@@ -85,6 +87,22 @@ ApiRegisterProtocolAccess = Annotated[GroupContext, Depends(RequireApiPermission
 # Fees and bank data in the web and through the API (#719): only with the fees right
 RegisterFeesAccess = Annotated[GroupContext, Depends(RequirePermission(FEES))]
 ApiRegisterFeesAccess = Annotated[GroupContext, Depends(RequireApiPermission(FEES))]
+
+
+def may_admit(ctx: GroupContext) -> bool:
+    """Tells whether the user takes newcomers into the group (#1375).
+
+    Taking in is the business of the group admin, and it reads and changes people of the card index.
+
+    :param ctx: Group context of the request.
+    :return: ``True`` with all three rights.
+    """
+    return all(ctx.can(right) for right in (GROUP_ADMIN, READ, WRITE))
+
+
+# Taking a signed-in user into the group together with their person (#1375)
+RegisterAdmissionAccess = Annotated[GroupContext, Depends(RequireRight(WRITE, may_admit))]
+ApiRegisterAdmissionAccess = Annotated[GroupContext, Depends(RequireApiRight(WRITE, may_admit))]
 
 
 class RequireImport(RequirePermission):

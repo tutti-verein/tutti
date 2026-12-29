@@ -21,6 +21,7 @@ from sqlalchemy import Connection, event, insert, select, update
 from tutti.change_seq import has_changes
 from tutti.models import (
     Account,
+    AccountingBooks,
     AccountingBudgetLine,
     AccountingCostCenter,
     AccountingDocument,
@@ -96,30 +97,38 @@ EMPTIED = {
 }
 
 
-def next_change(connection: Connection, account_id: uuid.UUID) -> int | None:
-    """Hands out the next change number of the books of an account and locks its row.
+def next_change(connection: Connection, books_id: uuid.UUID) -> int | None:
+    """Hands out the next change number for some books and locks the row of their account.
+
+    All books of an account share its counter: a number is never given twice, and that one of them
+    skips the numbers of the others does no harm to the sync.
 
     :param connection: Connection of the flush.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: The number, ``None`` when the account is gone.
     """
     return connection.execute(
         update(Account)
-        .where(Account.id == account_id)
+        .where(
+            Account.id
+            == select(AccountingBooks.account_id)
+            .where(AccountingBooks.id == books_id)
+            .scalar_subquery()
+        )
         .values(accounting_change_seq=Account.accounting_change_seq + 1)
         .returning(Account.accounting_change_seq)
     ).scalar()
 
 
-def _mark(connection: Connection, model: type, row_id: uuid.UUID, account_id: uuid.UUID) -> None:
+def _mark(connection: Connection, model: type, row_id: uuid.UUID, books_id: uuid.UUID) -> None:
     """Gives a row the next change number; a row that is gone is skipped.
 
     :param connection: Connection of the flush.
     :param model: Class of the row.
     :param row_id: Its id.
-    :param account_id: Its account.
+    :param books_id: Its books.
     """
-    seq = next_change(connection, account_id)
+    seq = next_change(connection, books_id)
     connection.execute(update(model).where(model.id == row_id).values(change_seq=seq))
 
 
@@ -130,7 +139,7 @@ def _inserting(mapper, connection, target) -> None:  # noqa: ANN001
     :param connection: Connection of the flush.
     :param target: The object.
     """
-    target.change_seq = next_change(connection, target.account_id) or 0
+    target.change_seq = next_change(connection, target.books_id) or 0
 
 
 def _updated(mapper, connection, target) -> None:  # noqa: ANN001
@@ -141,7 +150,7 @@ def _updated(mapper, connection, target) -> None:  # noqa: ANN001
     :param target: The object.
     """
     if has_changes(target):
-        _mark(connection, type(target), target.id, target.account_id)
+        _mark(connection, type(target), target.id, target.books_id)
 
 
 def _part_changed(mapper, connection, target) -> None:  # noqa: ANN001
@@ -152,7 +161,7 @@ def _part_changed(mapper, connection, target) -> None:  # noqa: ANN001
     :param target: The new, changed or deleted row.
     """
     model, column = PARTS[type(target)]
-    _mark(connection, model, getattr(target, column), target.account_id)
+    _mark(connection, model, getattr(target, column), target.books_id)
 
 
 def mark_naming(connection: Connection, model: type, column: str, value: uuid.UUID | None) -> None:
@@ -164,10 +173,10 @@ def mark_naming(connection: Connection, model: type, column: str, value: uuid.UU
     :param value: Id of the object.
     """
     rows = connection.execute(
-        select(model.id, model.account_id).where(getattr(model, column) == value).order_by(model.id)
+        select(model.id, model.books_id).where(getattr(model, column) == value).order_by(model.id)
     ).all()
-    for row_id, account_id in rows:
-        _mark(connection, model, row_id, account_id)
+    for row_id, books_id in rows:
+        _mark(connection, model, row_id, books_id)
 
 
 def _emptying(mapper, connection, target) -> None:  # noqa: ANN001
@@ -187,13 +196,13 @@ def _deleted(mapper, connection, target) -> None:  # noqa: ANN001
     :param connection: Connection of the flush.
     :param target: The object.
     """
-    seq = next_change(connection, target.account_id)
+    seq = next_change(connection, target.books_id)
     if seq is None:
         return
     connection.execute(
         insert(AccountingSyncDeletion).values(
             id=uuid.uuid4(),
-            account_id=target.account_id,
+            books_id=target.books_id,
             kind=KIND_OF[type(target)],
             object_id=target.id,
             owner_id=target.user_id if isinstance(target, AccountingExpenseClaim) else None,

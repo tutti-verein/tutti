@@ -119,6 +119,11 @@ Overview:
 | `POST /accounts/{account_id}/exports` | Account owner | Core |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Account owner | Core |
 | `PUT /accounts/{account_id}/modules/{key}/group` | Account owner or app admin | Core |
+| `GET /accounts/{account_id}/books` | Account owner or app admin | `buchhaltung` |
+| `POST /accounts/{account_id}/books` | Account owner or app admin | `buchhaltung` |
+| `PATCH /accounts/{account_id}/books/{books_id}` | Account owner or app admin | `buchhaltung` |
+| `DELETE /accounts/{account_id}/books/{books_id}` | Account owner or app admin | `buchhaltung` |
+| `POST /accounts/{account_id}/books/{books_id}/groups` | Account owner or app admin | `buchhaltung` |
 | `GET /g/{slug}/export` | Member with the setup and read permission of a part | Core |
 | `GET /g/{slug}/export/{module}` | Member with the setup and read permission of the part | Part `{module}` |
 | `POST /g/{slug}/export/{module}` | Member with the setup and read permission of the part | Part `{module}` |
@@ -136,7 +141,7 @@ Overview:
 | `GET /g/{slug}/usage` | Group administrator | Core |
 | `GET /g/{slug}/stats` | Group administrator or member with a write permission in a module | Core |
 | `GET /accounts/{account_id}/stats` | Account owner | Core |
-| `GET /g/{slug}/instruments` | Member with write permission in the score archive | Core |
+| `GET /g/{slug}/instruments` | Member with write permission in the score archive or the inventory | Core |
 | `POST /g/{slug}/instruments` | Member with write permission in the score archive | Core |
 | `PUT /g/{slug}/instruments/order` | Member with write permission in the score archive | Core |
 | `POST /g/{slug}/instruments/{instrument_id}/move` | Member with write permission in the score archive | Core |
@@ -667,7 +672,9 @@ Overview:
 | `GET /g/{slug}/register/users` | as `POST` | mitglieder |
 | `PUT /g/{slug}/register/people/{person_id}/user` | as `POST` | mitglieder |
 | `DELETE /g/{slug}/register/people/{person_id}/user` | as `POST` | mitglieder |
-| `POST /g/{slug}/register/people/bulk-periods` | as `POST` | mitglieder |
+| `GET /g/{slug}/register/admissions` | Member with `gruppe.verwalten` and `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/admissions` | as `GET` | mitglieder |
+| `POST /g/{slug}/register/people/bulk-periods` | Member with `mitglieder.bearbeiten` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/{period_kind}` | as `POST` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/{period_kind}/switch` | as `POST` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/{period_kind}/{period_id}` | as `POST` | mitglieder |
@@ -740,6 +747,7 @@ Overview:
 | `GET /g/{slug}/register/people/{person_id}/bank` | as `GET` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/bank` | as `GET` | mitglieder |
 | `DELETE /g/{slug}/register/people/{person_id}/bank` | as `GET` | mitglieder |
+| `PATCH /g/{slug}/register/people/{person_id}/bank/mandates/{books_id}` | as `GET` | mitglieder |
 | `GET /g/{slug}/register/fee-runs` | member with `mitglieder.beitraege` | mitglieder |
 | `POST /g/{slug}/register/fee-runs` | member with `mitglieder.beitraege` | mitglieder |
 | `GET /g/{slug}/register/fee-runs/{fee_run_id}` | member with `mitglieder.beitraege` | mitglieder |
@@ -1216,7 +1224,7 @@ Adds an instrument to the own profile in this group (#922). It is a step of the 
 
 ### GET /api/v1/g/{slug}/profile/instruments/options
 
-The instruments a member can choose from for their profile, in score order (#922). The shared list `GET /g/{slug}/instruments` requires a write right in the score archive, adding an own instrument does not, hence this separate list.
+The instruments a member can choose from for their profile, in score order (#922). The shared list `GET /g/{slug}/instruments` requires a write right in the score archive or the inventory, adding an own instrument does not, hence this separate list.
 
 - **Role:** Member. **Module:** Core.
 - **Response `200`:** list of [`InstrumentOptionOut`](modelle.md#instrumentoptionout)
@@ -1315,15 +1323,15 @@ Resets the member's layout of the start page "For me" of this group to the defau
 
 The **instrument list** applies to the whole installation and steers part recognition and the lineup (#920). Two sets of endpoints maintain it with the same functions as the web interface: those of the **group** (`/g/{slug}/instruments`) and those of the **app admin** (`/admin/instruments`, outside any group, `403` for everyone else). Errors of the shared functions come as `409` with `already_exists` (name or synonym taken) or `in_use` (instrument still in use) and as `422` (a tuning in the name such as "Klarinette in B", it belongs to the part). An unknown instrument, synonym or `after` is `404`.
 
-The group may read the list, add and delete synonyms of its account and, as long as the installation has a single account, add, order and sort instruments into a register. With several accounts only the app admin maintains the list itself (`403`, `can_add` is `false`). A group sees the standard synonyms and those of its account (`scope` = `standard` or `own`), never those of another account. The app admin sees and maintains only the standard synonyms, they apply in every account.
+Whoever may maintain the list (`noten.schreiben`, the group administrator while the module Noten is off) may, in the group, read the list, add and delete synonyms of its account and, as long as the installation has a single account, add, order and sort instruments into a register. With several accounts only the app admin maintains the list itself (`403`, `can_add` is `false`). A group sees the standard synonyms and those of its account (`scope` = `standard` or `own`), never those of another account. The app admin sees and maintains only the standard synonyms, they apply in every account.
 
 ### GET /api/v1/g/{slug}/instruments
 
-Reads the instrument list in score order with the synonyms that apply to the account of the group.
+Reads the instrument list in score order with the synonyms that apply to the account of the group. Whoever only writes in the inventory chooses the instrument of an item from it (`instrument_id`, #1398), `can_add` is `false` then.
 
 **Breaking change (#1275):** `sort_order` is called `position`.
 
-- **Role:** member with `noten.schreiben`, the group administrator while the module Noten is off. **Module:** Core.
+- **Role:** member with `noten.schreiben`, the group administrator while the module Noten is off, or with `inventar.schreiben` while the module Inventar is on. **Module:** Core.
 - **Response `200`:** [`InstrumentListOut`](modelle.md#instrumentlistout)
 - **Errors:** `403` without the permission, `404` for non-members
 
@@ -1331,7 +1339,7 @@ Reads the instrument list in score order with the synonyms that apply to the acc
 
 Adds an instrument at a place of the list.
 
-- **Role:** like `GET /g/{slug}/instruments`, only with a single account. **Module:** Core.
+- **Role:** member with `noten.schreiben`, the group administrator while the module Noten is off, only with a single account. **Module:** Core.
 - **Body:** [`InstrumentCreateIn`](modelle.md#instrumentcreatein)
 - **Response `201`:** [`InstrumentOut`](modelle.md#instrumentout)
 - **Errors:** `403` with several accounts, `409` (name taken), `422` (name with a tuning), `404` for an unknown `after`
@@ -1367,7 +1375,7 @@ Changes the register of an instrument.
 
 Adds a spelling that applies in the account of the group. If it carries a tuning ("Klarinette in B"), the synonym remembers it.
 
-- **Role:** like `GET /g/{slug}/instruments`, also with several accounts. **Module:** Core.
+- **Role:** member with `noten.schreiben`, the group administrator while the module Noten is off, also with several accounts. **Module:** Core.
 - **Body:** [`SynonymIn`](modelle.md#synonymin)
 - **Response `201`:** [`InstrumentOut`](modelle.md#instrumentout)
 - **Errors:** `409` when an instrument or a synonym that applies there has the spelling already (case ignored), `404`
@@ -1376,7 +1384,7 @@ Adds a spelling that applies in the account of the group. If it carries a tuning
 
 Deletes a synonym of the account of the group. Standard synonyms and synonyms of other accounts stay and answer `404`.
 
-- **Role:** like `GET /g/{slug}/instruments`. **Module:** Core.
+- **Role:** member with `noten.schreiben`, the group administrator while the module Noten is off. **Module:** Core.
 - **Response `204`:** empty
 - **Errors:** `404`
 
@@ -1495,7 +1503,7 @@ Renames an account and/or sets its state (`active`, `read_only`, `deletion`).
 - **Role:** app admin. **Module:** Core.
 - **Body:** [`AccountUpdateIn`](modelle.md#accountupdatein), at least one field
 - **Response `200`:** [`AdminAccountOut`](modelle.md#adminaccountout)
-- **Errors:** `403`, `404`, `422` (invalid name or no field)
+- **Errors:** `403`, `404`, `422` (invalid name, name of a further legal entity of the account or no field)
 
 ### POST /api/v1/admin/accounts/{account_id}/groups
 
@@ -1648,13 +1656,56 @@ Lists the accounts the user owns.
 
 ### PUT /api/v1/accounts/{account_id}/modules/{key}/group
 
-Makes another group of the account the leading group of a module that belongs to the whole club and runs in one group only (#691, so far only `buchhaltung`). The module goes off in the old group and on in the new one, the data stays with the account. From then on the roles of the new group decide who sees it. When no group has the module yet, it is switched on in the named one. When the body names the group that already leads the module, the only change is that it is on there.
+Makes another group of the account the leading group of a module that belongs to the whole club and runs in one group only (#691, so far only `buchhaltung`). The module goes off in the old group and on in the new one, the data stays with the account. From then on the roles of the new group decide who sees it. When no group has the module yet, it is switched on in the named one. When the body names the group that already leads the module, the only change is that it is on there. When several legal entities keep books of their own (#1390), the group leads those it belongs to, the others stay as they are.
 
 - **Role:** account owner or app admin. **Module:** Core.
 - **Parameters:** `key` in the path is the key of the module.
 - **Body:** [`LeadingGroupIn`](modelle.md#leadinggroupin).
 - **Response `200`:** list of [`LeadingGroupOut`](modelle.md#leadinggroupout), the state after the change.
 - **Errors:** `401`, `403` for an assistant on the MCP server, `404` for an account of somebody else, a group outside the account, an unknown key or a module without a leading group, `409` when the account is read only or marked for deletion, its quota profile does not include the module, or the group has just moved to another account.
+
+### GET /api/v1/accounts/{account_id}/books
+
+Lists the books of the legal entities of an account (#1390), e.g. those of the club and those of its friends' association. Those of the club come first, the others by name. Without a further legal entity it is exactly one entry.
+
+- **Role:** account owner or app admin. **Module:** `buchhaltung`, it need not be on in any group.
+- **Response `200`:** list of [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Errors:** `401`, `404` for an account of somebody else.
+
+### POST /api/v1/accounts/{account_id}/books
+
+Creates the books of a further legal entity (#1390). The named group belongs to them from now on and leads them, the accounting is on there. What is already booked for it stays in its former books, open suggestions come along. The group then sets up chart of accounts, money accounts and fiscal year.
+
+- **Role:** account owner or app admin. **Module:** `buchhaltung`.
+- **Body:** [`AccountBooksIn`](modelle.md#accountbooksin).
+- **Response `201`:** [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Errors:** `401`, `403` for an assistant on the MCP server, `404` for an account of somebody else or a group outside the account, `409` when the group leads other books that are already in use (`in_use`), the account is read only or marked for deletion (`closed`), it already has 20 legal entities (`limit_reached`) or its quota profile does not include the accounting, `422` for an empty or too long name or one that is taken.
+
+### PATCH /api/v1/accounts/{account_id}/books/{books_id}
+
+Renames a further legal entity (#1390). The audit log of the books keeps the former name. New reports carry the new name, donation receipts that are already issued do not change. The books of the club are called like the account and cannot be renamed here.
+
+- **Role:** account owner or app admin. **Module:** `buchhaltung`.
+- **Body:** [`AccountBooksPatch`](modelle.md#accountbookspatch).
+- **Response `200`:** [`AccountBooksOut`](modelle.md#accountbooksout).
+- **Errors:** `401`, `403` for an assistant on the MCP server, `404` for an account of somebody else or unknown books, `409` for the books of the club or an account that is not active, `422` for an empty or too long name or one that is taken.
+
+### DELETE /api/v1/accounts/{account_id}/books/{books_id}
+
+Deletes the books of a further legal entity with their setup as long as nobody has worked in them (`deletable`, #1390). Their groups then belong to the books of the club again, open suggestions come along.
+
+- **Role:** account owner or app admin. **Module:** `buchhaltung`.
+- **Response `204`:** no body.
+- **Errors:** `401`, `403` for an assistant on the MCP server, `404` for an account of somebody else or unknown books, `409` for the books of the club, for books with bookings, receipts, expense claims, donations or bank statements (`in_use`) or an account that is not active.
+
+### POST /api/v1/accounts/{account_id}/books/{books_id}/groups
+
+Assigns a group of the account to other books (#1389, #1390). What is booked and submitted expense claims stay in the former ones, open suggestions and new purchases go to the new ones. Which group leads books is changed with `PUT /accounts/{account_id}/modules/buchhaltung/group`: the named group leads the books it belongs to.
+
+- **Role:** account owner or app admin. **Module:** `buchhaltung`.
+- **Body:** [`BooksGroupIn`](modelle.md#booksgroupin).
+- **Response `200`:** list of [`AccountBooksOut`](modelle.md#accountbooksout), all books of the account after the change.
+- **Errors:** `401`, `403` for an assistant on the MCP server, `404` for an account of somebody else, unknown books or a group outside the account, `409` when the group leads its former books and they are already in use (`in_use`, choose another leading group first) or the account is not active.
 
 ### GET /api/v1/accounts/{account_id}/exports
 
@@ -7627,6 +7678,24 @@ Cuts the link. The memberships the member administration created end; the ones m
 - **Response `200`:** [`RegisterPersonOut`](modelle.md#registerpersonout) without a login.
 - **Errors:** `403` without `mitglieder.bearbeiten` and for an AI assistant when a running or future function of the person gives a role, `404` when the module is off or for a foreign or unknown person, `409` when the person has no login.
 
+### GET /api/v1/g/{slug}/register/admissions
+
+Lists who has signed in and is not in the group yet (#1375), by name. These are the same users as in `GET …/members/candidates`, here also with the person of the card index the login is linked to already. If the installation has several accounts (several clubs), somebody who waits without a group only appears for app admins or with their exact address in `email` (#1125).
+
+- **Role:** member with `gruppe.verwalten` and `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Query:** `email` = only the user with exactly this address (at most 254 characters).
+- **Response `200`:** list of [`AdmissionCandidateOut`](modelle.md#admissioncandidateout).
+- **Errors:** `403` without one of the permissions and always for a call through the MCP server (AI assistant), `404` when the module is off.
+
+### POST /api/v1/g/{slug}/register/admissions
+
+Takes a signed-in person into the group in one step (#1375): pick a person of the card index (`person_id`) or create one (`person`), area from today, link the login, on request a function from today and further roles. When one part fails, nothing is saved. The membership follows from the area as always (#713). A function with a role gives that role while it runs, the roles in `role_ids` stay until somebody takes them away. Nobody is ever linked by name or address: when the login is linked to nobody yet, the request has to name the person. When the area or the function runs already, its period stays as it is.
+
+- **Role:** member with `gruppe.verwalten` and `mitglieder.bearbeiten`; `role_ids` and a function with a role need `gruppe.rollen` in the group of the role. **Module:** `mitglieder`.
+- **Body:** [`AdmissionIn`](modelle.md#admissionin).
+- **Response `201`:** [`AdmissionOut`](modelle.md#admissionout).
+- **Errors:** `403` without one of the permissions, always for a call through the MCP server, for a role or a function with a role you may not give, and for your own login when bank data are stored for the person and you hold `mitglieder.beitraege` in no group of the club, `404` when the module is off and for a user, person, area, function or role that does not exist or belongs to another club, `409` with `already_exists` for a member of the group and a login that is linked to another person, `409` for a person with another login or a member number that is taken, `409` with `possible_duplicate` when the card index already has the name and no other birth date speaks against it (`person.confirm_duplicate: true` creates anyway), `409` with `archived` for an archived value, `409` with `limit_reached` at the member limit, `422` without a person, with `person_id` and `person` at once, for wrong input, an area that does not lead into this group and a group without an area. `errors` names the field, for a new person with `person.` in front.
+
 ### POST /api/v1/g/{slug}/register/people/bulk-periods
 
 Gives many people a status or area (`assign`) or ends it for them (`end`) (#712). The result names for each person `ok` or the reason why it was skipped: people of other clubs and unknown ids show up with the same reason ("Person not found"), and so does someone who holds the value on the day already (`assign`) or for whom it does not run on that day or ends already (`end`). For a leaving people who are entered again after it are skipped too (#1049). With `dry_run` the request changes nothing and only shows what would happen. A status with the meaning `left` or `deceased` also ends the running fee assignments of the person and those the person pays for others on the day before, yesterday at the earliest; what was to begin after today and after the leaving is deleted. `ended_fees` names them per person, in the dry run too (#1224). Without `mitglieder.beitraege` the list stays empty, `ended_fee_count` tells the number.
@@ -7907,12 +7976,12 @@ Lists the honour catalogue of the club (#717) in its order, archived honours inc
 
 ### POST /api/v1/g/{slug}/register/honour-catalog
 
-Adds an honour at the end of the catalogue. The rule is the basis (`basis`) and the years (`years`): `active_years` counts the status periods that count for honours, `member_years` all status periods of a member, `function_years` the periods of a function (`function_value_id`, any function when left out), `none` is an honour without a rule that never falls due.
+Adds an honour at the end of the catalogue. The rule is the basis (`basis`) and the years (`years`): `active_years` counts the status periods that count for honours, `member_years` all status periods of a member, `function_years` the periods of a function (`function_value_id`, any function when left out), `supporting_years` the years as a supporting or honorary member, `total_years` active and supporting years together (with at least `min_active_years` active ones), `none` is an honour without a rule that never falls due. `max_years_after_end` sets a limit after the end of the counted time. When an honour falls due is described at [`GET …/honours/due`](#get-apiv1gslugregisterhonoursdue).
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`HonourIn`](modelle.md#honourin).
 - **Response `201`:** [`HonourOut`](modelle.md#honourout).
-- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off, `409` when the name is already used in the club (ignoring case), `422` for an empty or too long name, years without a rule, a rule without years, a function with another basis or a value that is no function of the club, `409` with `limit_reached` when the catalogue is full.
+- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off, `409` when the name is already used in the club (ignoring case), `422` for an empty or too long name, years without a rule, a rule without years, a function or a minimum of active years with another basis, a limit without a rule or a value that is no function of the club, `409` with `limit_reached` when the catalogue is full.
 
 ### POST /api/v1/g/{slug}/register/honour-catalog/defaults
 
@@ -7933,7 +8002,7 @@ Sets the order of the catalogue. The honours named come first in this order, tho
 
 ### PATCH /api/v1/g/{slug}/register/honour-catalog/{honour_id}
 
-Changes an honour of the catalogue, also archives it with `archived`. Fields left out stay. People who hold the honour keep it. Setting the basis to `none` drops the years and the function, with a basis other than `function_years` the function goes.
+Changes an honour of the catalogue, also archives it with `archived`. Fields left out stay. People who hold the honour keep it. With a new basis the parts that do not go with it are dropped: with `none` the years and the limit, with any other than `function_years` the function, with any other than `total_years` the minimum of active years.
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`HonourPatch`](modelle.md#honourpatch).
@@ -8015,6 +8084,8 @@ Removes the certificate of an honour, the honour stays.
 ### GET /api/v1/g/{slug}/register/honours/due
 
 Lists the honours falling due in a year (#717). The day of reckoning is 31 December of the year. A person reaches an honour with a rule when the days its basis counts make full calendar years (at least as many days as from 31 December of the year `X - years` to the day of reckoning, so joining on 1 January 2017 makes 10 years at the end of 2026) of at least the `years` of the honour. Active years count the status periods with `counts_for_honours`, years of membership all status periods of a member (without the meanings `left`, `deceased`, `external`, `helper`, `guest`), function years the periods of the function of the honour (any function when none is set); overlaps count once, gaps not at all. Only people who still have a status that does not mean `left` or `deceased` on that day or who left in that year are named, never people with the status "Verstorben" by that day. An honour the person holds already (awarded or planned, for any year) is not under `due`, neither is a lower step when a higher one of the same series (same issuer, basis and function) was awarded. The honours planned for the year are under `planned`.
+
+Supporting years (`supporting_years`) and the whole membership (`total_years`, #1404) are for people who are a supporting or honorary member and not active on the day of reckoning (on their last day when they left in the year). Supporting years count the periods with the meaning `supporting`, whatever `counts_for_honours` says, and those with `honorary` as far as the person was not active at the same time. The whole membership adds the active years and asks for at least `min_active_years` of them. Of both only the highest step reached is listed, and per issuer only the whole membership when both are reached; an awarded step of the whole membership also covers the supporting steps up to the same number of years. With `max_years_after_end` an honour is left out when its counted time ended more than so many years before the day of reckoning. This matters for active years and function years: with the other bases the time of the people listed still runs on that day or ended in that year. Whoever wants no further honours (`no_honours` in [RegisterPersonOut](modelle.md#registerpersonout), #1410) is never listed as falling due, honours planned for them stay in the answer.
 
 **Breaking change (#1275):** `years_exact` is text instead of a number.
 
@@ -8169,7 +8240,7 @@ Removes the teacher data of a person. A row that carries an hourly rate needs `m
 
 ### GET /api/v1/g/{slug}/register/fee-kinds
 
-Lists the fee kinds of the club (#719), archived ones included, in the order of the list. `in_use` counts the fees of people that use the kind.
+Lists the fee kinds of the club (#719), archived ones included, in the order of the list. `in_use` counts the fees of people that use the kind. `legal_entity` says who the fee is paid to: the club itself or a further legal entity with books of its own (#1391).
 
 - **Role:** member with `mitglieder.beitraege` or `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Response `200`:** list of [`FeeKindOut`](modelle.md#feekindout).
@@ -8177,12 +8248,12 @@ Lists the fee kinds of the club (#719), archived ones included, in the order of 
 
 ### POST /api/v1/g/{slug}/register/fee-kinds
 
-Creates a fee kind at the end of the list. The name is unique in the club.
+Creates a fee kind at the end of the list. The name is unique in the club. With `books_id` the fee goes to a further legal entity (#1391).
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`FeeKindIn`](modelle.md#feekindin).
 - **Response `201`:** [`FeeKindOut`](modelle.md#feekindout).
-- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off, `409` for a taken name, `422` for an empty name, an amount outside 0 to 99999.99, an unknown rhythm or a due date out of range.
+- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off or for books the club does not have, `409` for a taken name, `422` for an empty name, an amount outside 0 to 99999.99, an unknown rhythm or a due date out of range.
 
 ### PATCH /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
 
@@ -8191,7 +8262,7 @@ Changes a fee kind. Fields left out stay, `suggest_max_age: null` and `suggest_s
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`FeeKindPatch`](modelle.md#feekindpatch).
 - **Response `200`:** [`FeeKindOut`](modelle.md#feekindout).
-- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off or for a kind or status of another club, `409` for a taken name, `422` for invalid values.
+- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off or for a kind, a status or books of another club, `409` for a taken name and for another legal entity once somebody has the fee or a run used it, `422` for invalid values.
 
 ### DELETE /api/v1/g/{slug}/register/fee-kinds/{fee_kind_id}
 
@@ -8203,7 +8274,7 @@ Deletes a fee kind that no person uses.
 
 ### GET /api/v1/g/{slug}/register/fee-settings
 
-Reads the settings of the fees (#719, #720): the creditor identifier of the club, the account the direct debits are credited to (only `has_iban`, `iban_hint` and `account_holder`) and whether the bank data are unlocked. `data_encryption_available` is `false` while `DATA_ENCRYPTION_KEY` is not set.
+Reads the settings of the fees (#719, #720): the creditor identifier of the club, the account the direct debits are credited to (only `has_iban`, `iban_hint` and `account_holder`) and whether the bank data are unlocked. `legal_entities` has the same for each legal entity, the club itself included (#1391). `data_encryption_available` is `false` while `DATA_ENCRYPTION_KEY` is not set.
 
 - **Role:** member with `mitglieder.beitraege` or `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Response `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
@@ -8211,16 +8282,16 @@ Reads the settings of the fees (#719, #720): the creditor identifier of the club
 
 ### PATCH /api/v1/g/{slug}/register/fee-settings
 
-Changes the creditor identifier and the account of the club for direct debits. Fields left out stay. In the creditor identifier spaces are removed and letters upper-cased, an empty value removes it. The IBAN is stored encrypted and never returned, `null` removes it.
+Changes the creditor identifier and the account of the club for direct debits. Fields left out stay. In the creditor identifier spaces are removed and letters upper-cased, an empty value removes it. The IBAN is stored encrypted and never returned, `null` removes it. With `books_id` the data of a further legal entity change (#1391). `honorary_exempt` sets that honorary members pay it no fee (#1409).
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`FeeSettingsPatch`](modelle.md#feesettingspatch).
 - **Response `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
-- **Errors:** `403` without `mitglieder.einrichten` and for an AI assistant that sends `iban`, `404` when the module is off, `409` (`data_locked`) for an IBAN without `DATA_ENCRYPTION_KEY`, `422` for a creditor identifier that does not have the shape `DE98ZZZ09999999999` or a wrong IBAN.
+- **Errors:** `403` without `mitglieder.einrichten` and for an AI assistant that sends `iban`, `404` when the module is off or for books the club does not have, `409` (`data_locked`) for an IBAN without `DATA_ENCRYPTION_KEY`, `422` for a creditor identifier that does not have the shape `DE98ZZZ09999999999` or a wrong IBAN.
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/fees
 
-Lists the fees of a person (#719), the running ones first. `amount` is what is charged per payment: 0 when exempt, else the own amount or the one of the kind. Only members with `mitglieder.beitraege` see fees, `mitglieder.lesen` alone is not enough.
+Lists the fees of a person (#719), the running ones first. `amount` is what is charged per payment: 0 when exempt and for honorary members who pay no fee (`honorary_exempt`), else the own amount or the one of the kind. Only members with `mitglieder.beitraege` see fees, `mitglieder.lesen` alone is not enough.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
 - **Response `200`:** list of [`PersonFeeOut`](modelle.md#personfeeout).
@@ -8254,7 +8325,7 @@ Removes a fee of a person.
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Reads the bank data of a person (#719). No route returns the IBAN, only `has_iban` and `iban_hint` (country and last four digits, for example `DE•• •••• 3000`). Without stored data `exists` is `false` and the other fields are empty. `mandate_state` is `expired` when the mandate was not used for 36 months, and `iban_changed` when it belongs to an earlier IBAN. When bank data are stored, the call writes an entry to the access log (#724; the same user and person only once within ten minutes), never with a value.
+Reads the bank data of a person (#719). No route returns the IBAN, only `has_iban` and `iban_hint` (country and last four digits, for example `DE•• •••• 3000`). Without stored data `exists` is `false` and the other fields are empty. `mandate_state` is `expired` when the mandate was not used for 36 months, and `iban_changed` when it belongs to an earlier IBAN. The mandate fields are the mandate for the club itself, `mandates` has those for further legal entities (#1391). When bank data are stored, the call writes an entry to the access log (#724; the same user and person only once within ten minutes), never with a value.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
 - **Response `200`:** [`BankOut`](modelle.md#bankout).
@@ -8262,7 +8333,7 @@ Reads the bank data of a person (#719). No route returns the IBAN, only `has_iba
 
 ### PATCH /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Creates or changes the bank data of a person. Fields left out stay. A new `iban` is checked and stored encrypted, `iban: null` removes it. When `mandate_date` is set and there is no reference, the server makes one from the member number. Another IBAN needs a new mandate: `mandate_state` is `iban_changed` then, and no fee run collects until `mandate_reference` or `mandate_date` gets a new value. Emptying the day and entering the same one again does not renew the mandate. The new mandate counts as unused. The history names the change, never the IBAN. When the request changes nothing, the access log holds it as a look (#1068), because the answer names the bank data.
+Creates or changes the bank data of a person. Fields left out stay. A new `iban` is checked and stored encrypted, `iban: null` removes it. When `mandate_date` is set and there is no reference, the server makes one from the member number. Another IBAN needs a new mandate: `mandate_state` is `iban_changed` then, and no fee run collects until `mandate_reference` or `mandate_date` gets a new value. Emptying the day and entering the same one again does not renew the mandate. The new mandate counts as unused. Another IBAN also ends the mandates for further legal entities, each is renewed on its own (#1391). The history names the change, never the IBAN. When the request changes nothing, the access log holds it as a look (#1068), because the answer names the bank data.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
 - **Body:** [`BankPatch`](modelle.md#bankpatch).
@@ -8271,11 +8342,20 @@ Creates or changes the bank data of a person. Fields left out stay. A new `iban`
 
 ### DELETE /api/v1/g/{slug}/register/people/{person_id}/bank
 
-Removes all bank data of a person, the IBAN included.
+Removes all bank data of a person, the IBAN and the mandates for further legal entities included.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
 - **Response `204`:** no content.
 - **Errors:** `403` without `mitglieder.beitraege` and always for a call through the MCP server (AI assistant, #1078), `404` when the module is off, for a foreign or unknown person and for a person without bank data.
+
+### PATCH /api/v1/g/{slug}/register/people/{person_id}/bank/mandates/{books_id}
+
+Stores the SEPA mandate a person gave to a legal entity of the club, for example the friends' association (#1391). Fields left out stay. `books_id` comes from `mandates` of the bank data, the id of the account means the mandate for the club itself. The mandate is for the account of the person, the route takes no IBAN. A fee run only collects with the mandate for its own legal entity. Reference, expiry and renewal work as for the bank data. When the request changes nothing, the access log holds it as a look.
+
+- **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
+- **Body:** [`MandateFieldsPatch`](modelle.md#mandatefieldspatch).
+- **Response `200`:** [`BankOut`](modelle.md#bankout).
+- **Errors:** `403` without `mitglieder.beitraege`, `404` when the module is off, for a foreign or unknown person or for books the club does not have, `409` for a mandate reference the legal entity has given out already, `422` for an invalid mandate reference or date.
 
 ### GET /api/v1/g/{slug}/register/fee-runs
 
@@ -8290,14 +8370,14 @@ Lists the fee runs of the club (#720), the newest first. A run is a `draft` unti
 
 ### POST /api/v1/g/{slug}/register/fee-runs
 
-Prepares a fee run as a draft: which fee kinds, which due days (`starts_on` to `ends_on`, a year at most) and when the bank debits. Nothing is charged before it is closed.
+Prepares a fee run as a draft: which fee kinds, which due days (`starts_on` to `ends_on`, a year at most) and when the bank debits. Nothing is charged before it is closed. A run collects for one legal entity, with its creditor identifier, account and mandates (#1391).
 
 **Breaking change (#1285):** `due_from` and `due_to` are called `starts_on` and `ends_on`.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
 - **Body:** [`FeeRunIn`](modelle.md#feerunin).
 - **Response `201`:** [`FeeRunOut`](modelle.md#feerunout).
-- **Errors:** `403` without `mitglieder.beitraege`, `404` when the module is off or for a fee kind of another club, `422` for days in the wrong order, more than a year, or a collection before the last due day, before the first possible day, more than 90 days ahead, at a weekend or on a bank holiday.
+- **Errors:** `403` without `mitglieder.beitraege`, `404` when the module is off or for a fee kind of another club, `422` for fee kinds of different legal entities, days in the wrong order, more than a year, or a collection before the last due day, before the first possible day, more than 90 days ahead, at a weekend or on a bank holiday.
 
 ### GET /api/v1/g/{slug}/register/fee-runs/{fee_run_id}
 
@@ -8404,7 +8484,7 @@ Lists what members owe, paid or no longer have to pay, by payer and due day. Cha
 **Breaking change (#1285):** `period_from` and `period_to` are called `starts_on` and `ends_on`.
 
 - **Role:** member with `mitglieder.beitraege`. **Module:** `mitglieder`.
-- **Parameters:** `status` (`open`, `paid` or `waived`), `fee_run_id` (what this run charged or collected), `q` (part of a name or a member number, at most 100 characters).
+- **Parameters:** `status` (`open`, `paid` or `waived`), `fee_run_id` (what this run charged or collected), `q` (part of a name or a member number, at most 100 characters), `books_id` (what is owed to the legal entity with these books, #1391).
 - **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
 - **Response `200`:** [`FeeChargesOut`](modelle.md#feechargesout).
 - **Errors:** `403` without `mitglieder.beitraege`, `404` when the module is off.
@@ -8491,7 +8571,7 @@ Ticks a notice off as done. A notice that is done already stays as it is; a late
 
 ### GET /api/v1/g/{slug}/accounting
 
-Reports that the group leads the accounting and lets clients check whether the module is on and the token may read it. The accounting belongs to the club (the account, `scope` = `account`) and runs in the leading group only. The handover to the tax adviser follows with the milestone "Modul: Buchhaltung" (#691 to #707).
+Reports that the group leads the accounting and lets clients check whether the module is on and the token may read it. The accounting belongs to the club (the account, `scope` = `account`) and runs in the leading group only. When the account keeps books for several legal entities (`several_entities`, #1390), `legal_entity` says whose books these are, apps then show the name above the accounting. The handover to the tax adviser follows with the milestone "Modul: Buchhaltung" (#691 to #707).
 
 - **Role:** member with `buchhaltung.lesen` (standard roles Treasurer, Auditor and Board). **Module:** `buchhaltung`.
 - **Response `200`:** [`AccountingInfoOut`](modelle.md#accountinginfoout).

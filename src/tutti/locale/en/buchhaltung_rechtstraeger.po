@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the books of several legal entities of an account (#1390).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Getrennte Buchhaltung"
+msgstr "Separate accounting"
+
+msgid "Eigene Bücher und eine eigene führende Gruppe für jeden Rechtsträger, z. B. für den Förderverein."
+msgstr "Books and a leading group of its own for every legal entity, e.g. for the friends' association."
+
+msgid "Rechtsträger umbenannt"
+msgstr "Legal entity renamed"
+
+msgid "Der Name des Rechtsträgers fehlt oder ist zu lang."
+msgstr "The name of the legal entity is missing or too long."
+
+msgid "Diesen Rechtsträger gibt es im Konto schon."
+msgstr "The account already has this legal entity."
+
+msgid "Ein Konto führt höchstens %(max)s Rechtsträger."
+msgstr "An account keeps at most %(max)s legal entities."
+
+msgid "Die Buchhaltung des Vereins heißt wie das Konto."
+msgstr "The accounting of the club is called like the account."
+
+msgid "„%(group)s“ führt die Buchhaltung von „%(name)s“. Wähle dort zuerst eine andere führende Gruppe."
+msgstr "“%(group)s” leads the accounting of “%(name)s”. Choose another leading group there first."
+
+msgid "Diese Gruppe gehört zu einem anderen Rechtsträger."
+msgstr "This group belongs to another legal entity."
+
+msgid "Die Buchhaltung des Vereins gehört zum Konto und lässt sich nicht löschen."
+msgstr "The accounting of the club belongs to the account and cannot be deleted."
+
+msgid "In der Buchhaltung von „%(name)s“ wurde schon gearbeitet, sie bleibt erhalten."
+msgstr "Somebody has already worked in the accounting of “%(name)s”, so it stays."
+
+msgid "Das Verwalten der getrennten Buchhaltung"
+msgstr "Managing separate accounting"
+
+msgid "Führende Gruppe geändert."
+msgstr "Leading group changed."
+
+msgid "Buchhaltung gelöscht."
+msgstr "Accounting deleted."
+
+msgid "Buchhaltung angelegt. Richte sie jetzt in der führenden Gruppe ein."
+msgstr "Accounting created. Set it up in the leading group now."
+
+msgid "Name des Rechtsträgers"
+msgstr "Name of the legal entity"
+
+msgid "Was schon gebucht ist, bleibt in den bisherigen Büchern. Offene Vorschläge und neue Käufe der Gruppe kommen in die neuen, die Kostenstellen ihrer Projekte werden in den bisherigen archiviert."
+msgstr "What is already booked stays in the former books. Open suggestions and new purchases of the group go to the new ones, the cost centers of its projects are archived in the former ones."
+
+msgid "Jeder Rechtsträger führt eigene Bücher, z. B. der Verein und sein Förderverein."
+msgstr "Every legal entity keeps books of its own, e.g. the club and its friends' association."
+
+msgid "Rechtsträger anlegen"
+msgstr "Add legal entity"
+
+msgid "Kontenplan, Geldkonten, Geschäftsjahre, Belege und Auswertungen sind getrennt. Die Mitgliederkartei bleibt gemeinsam."
+msgstr "Chart of accounts, money accounts, fiscal years, receipts and reports are separate. The member records stay shared."
+
+msgid "Führende Gruppe"
+msgstr "Leading group"
+
+msgid "Gruppe zuordnen…"
+msgstr "Assign group…"
+
+msgid "Führende Gruppe…"
+msgstr "Leading group…"
+
+msgid "Umbenennen…"
+msgstr "Rename…"
+
+msgid "Löschen…"
+msgstr "Delete…"
+
+msgid "Gruppe zu „%(name)s“ zuordnen"
+msgstr "Assign a group to “%(name)s”"
+
+msgid "Das Konto heißt noch „%(name)s“. So heißen auch die Bücher des Vereins, in Berichten und in Überweisungen."
+msgstr "The account is still called “%(name)s”. So are the books of the club, in reports and in transfers."
+
+msgid "Konto umbenennen"
+msgstr "Rename the account"
+
+msgid "Bitte den App-Admin, dem Konto den Namen des Vereins zu geben."
+msgstr "Ask the app admin to give the account the name of the club."
+
+msgid "Führende Gruppe für „%(name)s“"
+msgstr "Leading group for “%(name)s”"
+
+msgid "Die Rollen der neuen Gruppe entscheiden, wer diese Bücher sieht."
+msgstr "The roles of the new group decide who sees these books."
+
+msgid "In %(group)s wird die Buchhaltung ausgeschaltet, alle Daten bleiben erhalten."
+msgstr "The accounting is switched off in %(group)s, all data is kept."
+
+msgid "Rechtsträger umbenennen"
+msgstr "Rename legal entity"
+
+msgid "„%(name)s“ löschen?"
+msgstr "Delete “%(name)s”?"
+
+msgid "Die Einrichtung dieser Buchhaltung geht verloren, etwa Kontenplan, Geldkonten, Anfangsbestände und Budget. Ihre Gruppen gehören danach wieder zu „%(name)s“."
+msgstr "The setup of this accounting is lost, such as chart of accounts, money accounts, opening balances, and budget. Its groups then belong to “%(name)s” again."
+
+msgid "Ihre Rollen entscheiden, wer die Bücher sieht. Lege vorher eine eigene Gruppe an, z. B. „Vorstand Förderverein“."
+msgstr "Its roles decide who sees the books. Create a group of its own first, e.g. “Board friends' association”."

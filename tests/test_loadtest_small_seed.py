@@ -35,6 +35,7 @@ from tutti.loadtest.seed import (
     seed,
 )
 from tutti.models import (
+    AccountingBooks,
     AccountingDocument,
     AccountingDonationReceipt,
     AccountingEntry,
@@ -122,11 +123,41 @@ def seeded(module_seed: tuple[dict, Path], db_session: Session) -> dict:
     return module_seed[0]
 
 
+def full_groups(db: Session) -> list[Group]:
+    """Loads the test groups with every module, without the friends' associations (#1390).
+
+    :param db: Database session.
+    :return: The groups by slug.
+    """
+    return list(
+        db.scalars(select(Group).where(Group.slug.startswith("lastgruppe-")).order_by(Group.slug))
+    )
+
+
+def test_every_account_has_a_friends_association_with_its_own_books(
+    db_session: Session, seeded: dict
+) -> None:
+    """Locust opens both sets of books; the change numbers of the account go on (#1390)."""
+    [club, _other] = full_groups(db_session)
+    friends = db_session.scalars(select(Group).where(Group.slug == "lastfoerderverein-000")).one()
+    entries = select(func.count()).select_from(AccountingEntry)
+
+    assert seeded["groups"][club.slug]["friends"] == friends.slug
+    assert friends.account_id == club.account_id != friends.books_id
+    assert friends.enabled_modules == ["buchhaltung"]
+    assert db_session.scalar(entries.where(AccountingEntry.books_id == friends.books_id)) == 10
+    numbers = select(AccountingEntry.change_seq).where(
+        AccountingEntry.books_id.in_([club.books_id, friends.books_id])
+    )
+    found = db_session.scalars(numbers).all()
+    assert len(found) == len(set(found)) and max(found) <= club.account.accounting_change_seq
+
+
 def test_seed_fills_a_small_database(db_session: Session, settings: Settings, seeded: dict) -> None:
     """Groups, accounts, members, score sets, files on disk and setlists are all there."""
     data = deepcopy(seeded)
 
-    groups = db_session.scalars(select(Group).order_by(Group.slug)).all()
+    groups = full_groups(db_session)
     assert [group.slug for group in groups] == ["lastgruppe-000", "lastgruppe-001"]
     assert len({group.account_id for group in groups}) == 2
     group = groups[0]
@@ -212,7 +243,7 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
     # ... and the receipts of the books (#692)
     accounting = db_session.scalars(
         select(AccountingDocument.size).where(
-            AccountingDocument.account_id == group.account_id,
+            AccountingDocument.books_id == group.books_id,
             # The receipt of a claim is stored only once, at the claim
             AccountingDocument.source_storage_key.is_(None),
         )
@@ -220,17 +251,35 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
     assert len(accounting) == SMALL.bookings / 8
     # ... and those of the expense claims (#699), paid back and waiting
     claims = db_session.scalars(
-        select(AccountingExpenseClaim).where(AccountingExpenseClaim.account_id == group.account_id)
+        select(AccountingExpenseClaim).where(AccountingExpenseClaim.books_id == group.books_id)
     ).all()
     assert {claim.status.value for claim in claims} == {"reimbursed", "submitted", "approved"}
     assert len({claim.number for claim in claims}) == len(claims) > OPEN_CLAIMS
     # ... and the donation receipts (#700)
     confirmed = db_session.scalars(
         select(AccountingDonationReceipt.size).where(
-            AccountingDonationReceipt.account_id == group.account_id
+            AccountingDonationReceipt.books_id == group.books_id
         )
     ).all()
     assert confirmed
+    # ... and all of that in the books of the friends' association of the account (#1390)
+    [friends] = db_session.scalars(
+        select(AccountingBooks.id).where(
+            AccountingBooks.account_id == group.account_id, AccountingBooks.id != group.account_id
+        )
+    )
+    theirs = [
+        db_session.scalar(select(func.sum(size)).where(table.books_id == friends, *only)) or 0
+        for table, size, only in (
+            (
+                AccountingDocument,
+                AccountingDocument.size,
+                [AccountingDocument.source_storage_key.is_(None)],
+            ),
+            (AccountingExpenseClaim, AccountingExpenseClaim.size, []),
+            (AccountingDonationReceipt, AccountingDonationReceipt.size, []),
+        )
+    ]
     assert current(db_session, group.account_id, QuotaMetric.STORAGE) == (
         sum(row[0].size_bytes for row in files)
         + sum(documents)
@@ -239,6 +288,7 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         + sum(accounting)
         + sum(claim.size for claim in claims)
         + sum(confirmed)
+        + sum(theirs)
     )
 
     assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
@@ -273,7 +323,8 @@ def test_seed_skips_groups_already_there(db_session: Session, settings: Settings
 
     seed(db_session, settings, SMALL)
 
-    assert db_session.scalar(select(func.count()).select_from(Group)) == 2
+    # Each with the friends' association of its account (#1390)
+    assert db_session.scalar(select(func.count()).select_from(Group)) == 4
 
 
 def test_login_of_a_test_user_finds_the_seeded_member(
@@ -436,7 +487,7 @@ def test_forscore_backup_sample_matches_seeded_pieces(
     db_session: Session, settings: Settings
 ) -> None:
     """The backup for Locust finds the seeded pieces, fills fields and drafts its setlist."""
-    group = db_session.scalars(select(Group)).first()
+    group = full_groups(db_session)[0]
     titles = list(
         db_session.scalars(select(Piece.title).join(ScoreSet).where(ScoreSet.group_id == group.id))
     )
@@ -493,7 +544,7 @@ def test_seed_gives_part_of_the_score_sets_links_and_of_the_people_shown_recordi
 ) -> None:
     """Every n-th score set has a recording, every m-th a publisher page, half show them (#530)."""
 
-    for group in db_session.scalars(select(Group)).all():
+    for group in full_groups(db_session):
         score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
         recordings = [s.recording_url for s in score_sets if s.recording_url]
         pages = [s.publisher_url for s in score_sets if s.publisher_url]
@@ -559,7 +610,7 @@ def test_seed_gives_every_group_offices_with_terms_due(db_session: Session, seed
     """Each group has the usual offices, seats with terms and entries for "Wahlen fällig" (#753)."""
     from tutti.modules.ausschuss.offices import elections_due, offices_of
 
-    groups = db_session.scalars(select(Group)).all()
+    groups = full_groups(db_session)
     assert len(groups) == SMALL.groups
     for group in groups:
         assert len(offices_of(db_session, group)) == 8
@@ -576,7 +627,7 @@ def test_seed_signs_the_newest_closed_minutes(db_session: Session, seeded: dict)
     from tutti.models import CommitteeMeeting, CommitteeSignature, MeetingKind, MeetingStatus
     from tutti.modules.ausschuss.snapshot import snapshot_checksum
 
-    for group in db_session.scalars(select(Group)):
+    for group in full_groups(db_session):
         signed = db_session.scalars(
             select(CommitteeMeeting).where(
                 CommitteeMeeting.group_id == group.id,
@@ -610,7 +661,7 @@ def test_seed_gives_every_group_a_committee(db_session: Session, seeded: dict) -
         MeetingStatus,
     )
 
-    groups = db_session.scalars(select(Group)).all()
+    groups = full_groups(db_session)
     assert len(groups) == SMALL.groups
     for group in groups:
         meetings = db_session.scalars(
@@ -664,7 +715,7 @@ def test_seed_links_agenda_items_and_decisions_to_projects(
     """Every meeting links its first items to projects of the group, decisions follow (#772)."""
     from tutti.models import CommitteeDecisionLink, CommitteeItemLink, PlanningProject
 
-    for group in db_session.scalars(select(Group)).all():
+    for group in full_groups(db_session):
         links = db_session.scalars(
             select(CommitteeItemLink).where(CommitteeItemLink.group_id == group.id)
         ).all()
@@ -686,7 +737,7 @@ def test_seed_links_items_to_topics_in_every_status(db_session: Session, seeded:
     """Items deal with topics, so the course of a topic has data; the statuses fit (#598)."""
     from tutti.models import CommitteeItem, CommitteeTopic, TopicStatus
 
-    for group in db_session.scalars(select(Group)).all():
+    for group in full_groups(db_session):
         topics = {
             topic.id: topic
             for topic in db_session.scalars(
@@ -716,7 +767,7 @@ def test_seed_gives_every_group_appointments_and_birthdays(
     )
     from tutti.modules.ausschuss.appointments import SAME_WEEKEND, overlap_hints
 
-    for group in db_session.scalars(select(Group)).all():
+    for group in full_groups(db_session):
         appointments = db_session.scalars(
             select(CommitteeAppointment).where(CommitteeAppointment.group_id == group.id)
         ).all()
@@ -745,7 +796,7 @@ def test_seed_gives_the_minutes_words_to_search_for(db_session: Session, seeded:
     """data.json names words of the minutes that the committee search finds (#600)."""
     from tutti.modules.ausschuss.search import search
 
-    group = db_session.scalars(select(Group)).first()
+    group = full_groups(db_session)[0]
     terms = seeded["committee_terms"]
 
     assert terms
@@ -931,7 +982,7 @@ def test_seed_writes_a_catalogue_of_honours_with_awarded_and_planned_ones(
                 .select_from(RegisterHonour)
                 .where(RegisterHonour.account_id == group.account_id)
             )
-            == 8
+            == 10
         )
         states = set(
             db_session.scalars(
@@ -1027,7 +1078,7 @@ def test_seed_writes_books_whose_lines_and_numbers_add_up(
     """The bulk rows (#692) keep the rules of the services: sums, numbers without gaps, drafts."""
     group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
     entries = db_session.scalars(
-        select(AccountingEntry).where(AccountingEntry.account_id == group.account_id)
+        select(AccountingEntry).where(AccountingEntry.books_id == group.books_id)
     ).all()
     sums = dict(
         db_session.execute(

@@ -157,7 +157,7 @@ def _total(direction: EntryDirection, figures: Sequence[Figure]) -> Figure:
 
 def booked_lines(
     db: Session,
-    account_id: uuid.UUID,
+    books_id: uuid.UUID,
     starts_on: date,
     ends_on: date,
     center_id: uuid.UUID | None = None,
@@ -165,7 +165,7 @@ def booked_lines(
     """Adds up the lines of the booked entries of a period.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param starts_on: First day of the payment.
     :param ends_on: Last day of the payment.
     :param center_id: Only this cost center, ``None`` for all.
@@ -177,7 +177,7 @@ def booked_lines(
         select(line.cost_center_id, line.ledger_account_id, func.sum(signed))
         .join(entry, entry.id == line.entry_id)
         .where(
-            entry.account_id == account_id,
+            entry.books_id == books_id,
             entry.status == EntryStatus.BOOKED,
             entry.booked_on.between(starts_on, ends_on),
         )
@@ -188,13 +188,11 @@ def booked_lines(
     return {(center, ledger): amount for center, ledger, amount in db.execute(query)}
 
 
-def plan_lines(
-    db: Session, account_id: uuid.UUID, year_id: uuid.UUID
-) -> list[AccountingBudgetLine]:
+def plan_lines(db: Session, books_id: uuid.UUID, year_id: uuid.UUID) -> list[AccountingBudgetLine]:
     """Loads the plans of a fiscal year with everything they name.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :param year_id: The year.
     :return: The plans, not sorted.
     """
@@ -202,7 +200,7 @@ def plan_lines(
     return list(
         db.scalars(
             select(line)
-            .where(line.account_id == account_id, line.fiscal_year_id == year_id)
+            .where(line.books_id == books_id, line.fiscal_year_id == year_id)
             .options(
                 joinedload(line.ledger_account),
                 joinedload(line.ledger_group),
@@ -274,25 +272,25 @@ def budget_report(
             _("Der Zeitraum muss im Geschäftsjahr %(name)s liegen.") % {"name": year.name},
             field="starts_on",
         )
-    account_id = year.account_id
-    plans = plan_lines(db, account_id, year.id)
-    booked = booked_lines(db, account_id, first, last)
+    books_id = year.books_id
+    plans = plan_lines(db, books_id, year.id)
+    booked = booked_lines(db, books_id, first, last)
     ledgers = {
         row.id: row
         for row in db.scalars(
-            select(AccountingLedgerAccount).where(AccountingLedgerAccount.account_id == account_id)
+            select(AccountingLedgerAccount).where(AccountingLedgerAccount.books_id == books_id)
         )
     }
     groups = {
         row.id: row
         for row in db.scalars(
-            select(AccountingLedgerGroup).where(AccountingLedgerGroup.account_id == account_id)
+            select(AccountingLedgerGroup).where(AccountingLedgerGroup.books_id == books_id)
         )
     }
     centers: dict[uuid.UUID | None, AccountingCostCenter | None] = {
         row.id: row
         for row in db.scalars(
-            select(AccountingCostCenter).where(AccountingCostCenter.account_id == account_id)
+            select(AccountingCostCenter).where(AccountingCostCenter.books_id == books_id)
         )
     }
     centers[None] = None
@@ -390,11 +388,11 @@ def project_budget(db: Session, project: PlanningProject) -> ProjectBudget | Non
     center = project_center(db, project)
     if center is None or center.archived:
         return None
-    account_id, line = center.account_id, AccountingBudgetLine
+    books_id, line = center.books_id, AccountingBudgetLine
     planned: dict[EntryDirection, Decimal | None] = dict.fromkeys(SIDES)
     for plan in db.scalars(
         select(line)
-        .where(line.account_id == account_id, line.cost_center_id == center.id)
+        .where(line.books_id == books_id, line.cost_center_id == center.id)
         .options(joinedload(line.ledger_account), joinedload(line.ledger_group))
     ):
         side = side_of_line(plan)
@@ -402,13 +400,13 @@ def project_budget(db: Session, project: PlanningProject) -> ProjectBudget | Non
     ledgers = {
         row.id: row
         for row in db.scalars(
-            select(AccountingLedgerAccount).where(AccountingLedgerAccount.account_id == account_id)
+            select(AccountingLedgerAccount).where(AccountingLedgerAccount.books_id == books_id)
         )
     }
     booked: dict[uuid.UUID | None, Decimal] = {
         ledger_id: amount
         for (_center, ledger_id), amount in booked_lines(
-            db, account_id, date.min, date.max, center.id
+            db, books_id, date.min, date.max, center.id
         ).items()
     }
     actual = _by_side(booked, ledgers)
@@ -439,7 +437,7 @@ def _waiting_drafts(db: Session, center: AccountingCostCenter) -> dict[uuid.UUID
         select(line.ledger_account_id, func.sum(signed))
         .join(entry, entry.id == line.entry_id)
         .where(
-            entry.account_id == center.account_id,
+            entry.books_id == center.books_id,
             entry.status == EntryStatus.DRAFT,
             line.cost_center_id == center.id,
         )
@@ -466,7 +464,7 @@ def _waiting_proposals(
         select(line.ledger_account_id, comes_in, func.sum(signed))
         .join(proposal, proposal.id == line.proposal_id)
         .where(
-            proposal.account_id == center.account_id,
+            proposal.books_id == center.books_id,
             proposal.status == ProposalStatus.OPEN,
             proposal.withdrawn.is_(False),
             line.cost_center_id == center.id,

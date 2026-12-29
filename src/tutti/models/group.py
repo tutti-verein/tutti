@@ -9,16 +9,20 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Column,
+    ColumnElement,
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Table,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.account import Account
@@ -72,11 +76,22 @@ class Group(Base):
     """Music group with its own archive, setlists and print design."""
 
     __tablename__ = "groups"
+    __table_args__ = (
+        # Both columns: a group never points to the books of another account
+        ForeignKeyConstraint(
+            ["accounting_books_id", "account_id"],
+            ["accounting_books.id", "accounting_books.account_id"],
+            ondelete="SET NULL (accounting_books_id)",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     slug: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    # Further books of the account the group belongs to (#1389), empty for the main ones; ask
+    # ``books_id`` for the books of a group
+    accounting_books_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     logo_path: Mapped[str | None]
     # What the upload told about the logo (#743): the client file name (cleaned), the time and the
     # uploader; all empty for logos uploaded before and after the logo is removed
@@ -128,6 +143,24 @@ class Group(Base):
     slug_aliases: Mapped[list["GroupSlugAlias"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
+
+    @hybrid_property
+    def books_id(self) -> uuid.UUID:
+        """Books the bookkeeping of the group goes into (``AccountingBooks``, #1388).
+
+        :return: Id of the books: those the group is assigned to, else the main ones of the
+            account, which carry its id.
+        """
+        return self.accounting_books_id or self.account_id
+
+    @books_id.inplace.expression
+    @classmethod
+    def _books_id_expression(cls) -> ColumnElement[uuid.UUID]:
+        """The same for queries.
+
+        :return: The expression.
+        """
+        return func.coalesce(cls.accounting_books_id, cls.account_id)
 
 
 class GroupSlugAlias(Base):

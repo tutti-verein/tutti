@@ -11,7 +11,7 @@ make dev
 
 | Command | Purpose |
 |---|---|
-| `make seed` | Create demo data (for development and demo only): two fictitious groups with members and instruments, score sets with instrumentation and synthetic parts, setlists, loans, purchase data with receipt, inventory with photos, maintenance, stocktaking, a uniform set, club clothing and sharing, one import awaiting review, and eight weeks of statistics |
+| `make seed` | Create demo data (for development and demo only): two fictitious groups (plus the friends' association of the town band with books of its own) with members and instruments, score sets with instrumentation and synthetic parts, setlists, loans, purchase data with receipt, inventory with photos, maintenance, stocktaking, a uniform set, club clothing and sharing, one import awaiting review, and eight weeks of statistics |
 | `make test` | Tests against a dedicated test database (`uv run pytest -n <cpus>` in parallel) |
 | `make lint` | `uv.lock` up to date, ruff, shellcheck (if installed) and license check of all dependencies |
 | `make format` | Format the code |

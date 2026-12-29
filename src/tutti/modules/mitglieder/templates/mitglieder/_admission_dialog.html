@@ -1,0 +1,115 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Dialog "Aufnehmen" of the member page (#1375), filled per signed-in user by dialog-fill.js. The part
+   "linked" names the person the login has already, "choose" lets the keeper pick or create one;
+   register-admission.js shows the fields of a new person. Data: ``admission.context`` of
+   ``admission_routes.py::admission_dialog``. Without an area nobody can be taken in, the note says so. #}
+{% set data = admission.context %}
+{% if not data.areas %}
+<div class="alert alert-warning" role="note"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Für diese Gruppe gibt es noch keinen Bereich in der Kartei. Erst mit einem Bereich lassen sich Mitglieder aufnehmen.") }}{% if ctx.can("mitglieder.einrichten") %} <a href="/g/{{ ctx.group.slug }}/register/values">{{ _("Zu den Wertelisten") }}</a>{% endif %}</div>
+{% elif admission.buttons %}
+<div class="modal fade" id="admission-modal" tabindex="-1" aria-labelledby="admission-title" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ data.action }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="user_id">
+      <input type="hidden" name="query" value="{{ request.url.query }}">
+      {% if email %}<input type="hidden" name="email" value="{{ email }}">{% endif %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="admission-title">{{ _("In die Gruppe aufnehmen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{{ _("Angemeldet als") }} <strong data-text="login"></strong></p>
+
+        <h3 class="fs-6">{{ _("Person in der Kartei") }}</h3>
+        <p data-part="linked" hidden>{{ _("Diese Anmeldung ist schon verknüpft mit") }} <strong data-text="person"></strong>.</p>
+        <div data-part="choose">
+          <label class="form-label" for="admission-person">{{ _("Zu wem gehört die Anmeldung?") }}</label>
+          <select class="form-select" id="admission-person" name="person_id" aria-describedby="admission-person-hint" required>
+            <option value="">{{ _("Bitte wählen") }}</option>
+            <option value="new">{{ _("Neue Person anlegen") }}</option>
+            {% if data.people %}
+            <optgroup label="{{ _("Personen ohne Anmeldung") }}">
+              {% for id, name in data.people %}<option value="{{ id }}">{{ name }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+          </select>
+          <div class="form-text" id="admission-person-hint">{{ _("Prüfe, ob es wirklich dieselbe Person ist: Sie sieht danach ihre Daten aus der Kartei. Wer ausgetreten ist, steht nicht in der Liste.") }}</div>
+          <div class="row g-3 mt-0" data-nw-new-person hidden>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="admission-first">{{ _("Vorname") }}</label>
+              <input class="form-control" id="admission-first" name="first_name" maxlength="120" autocomplete="off">
+            </div>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="admission-last">{{ _("Nachname") }}</label>
+              <input class="form-control" id="admission-last" name="last_name" maxlength="120" autocomplete="off">
+            </div>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="admission-birth">{{ _("Geburtsdatum") }}</label>
+              <input class="form-control" type="date" id="admission-birth" name="birth_date" max="{{ data.today.isoformat() }}">
+            </div>
+            <div class="col-12 col-sm-6">
+              <label class="form-label" for="admission-status">{{ _("Startstatus") }}</label>
+              <select class="form-select" id="admission-status" name="status_id">
+                <option value="">{{ _("Kein Status") }}</option>
+                {% for option in data.statuses %}<option value="{{ option.id }}"{% if option.id == data.default_status %} selected{% endif %}>{{ option.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="admission-duplicate" name="confirm_duplicate" value="1">
+                <label class="form-check-label" for="admission-duplicate">{{ _("Auch anlegen, wenn es den Namen in der Kartei schon gibt") }}</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="fs-6 mt-4">{{ _("Aufgabe in der Gruppe") }}</h3>
+        <div class="row g-3">
+          <div class="col-12 col-lg-6">
+            <label class="form-label" for="admission-area">{{ _("Bereich") }}</label>
+            <select class="form-select" id="admission-area" name="area_id" aria-describedby="admission-area-hint">
+              {% for option in data.areas %}<option value="{{ option.id }}">{{ option.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text" id="admission-area-hint">{{ _("Der Bereich macht die Person zum Mitglied dieser Gruppe, ab heute.") }}</div>
+          </div>
+          {% if data.functions %}
+          <div class="col-12 col-lg-6">
+            <label class="form-label" for="admission-function">{{ _("Funktion") }}</label>
+            <select class="form-select" id="admission-function" name="function_id" aria-describedby="admission-function-hint">
+              <option value="">{{ _("Keine Funktion") }}</option>
+              {% for value, role, other in data.functions %}<option value="{{ value.id }}">{{ value.name }}{% if role and other %} ({{ _("Rolle %(role)s in %(group)s", role=role_label(role), group=other.name) }}){% elif role %} ({{ _("Rolle %(role)s", role=role_label(role)) }}){% endif %}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text" id="admission-function-hint">{{ _("Eine Funktion mit Rolle gibt die Rolle, solange sie läuft, und nimmt sie danach wieder weg.") }}</div>
+          </div>
+          {% endif %}
+        </div>
+        {% if data.roles %}
+        <fieldset class="mt-3">
+          <legend class="form-label fs-6 mb-1">{{ _("Weitere Rollen") }}</legend>
+          <div class="form-text mt-0 mb-2" id="admission-roles-hint">{{ _("Diese Rollen vergibst du von Hand. Sie bleiben, bis du sie wieder wegnimmst.") }}</div>
+          <div class="row g-1">
+            {% for role in data.roles %}
+            <div class="col-12 col-sm-6">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="admission-role-{{ role.id }}" name="role_ids" value="{{ role.id }}" aria-describedby="admission-roles-hint">
+                <label class="form-check-label" for="admission-role-{{ role.id }}">{{ role_label(role) }}</label>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+        {% endif %}
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Aufnehmen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}

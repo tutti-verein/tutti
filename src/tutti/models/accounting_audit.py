@@ -34,6 +34,7 @@ from tutti.models.accounting import (
     AccountingEntry,
     AccountingFiscalYear,
     _account_id,
+    _books_id,
     _created_at,
     _id,
     _text,
@@ -81,7 +82,7 @@ class AccountingAudit(Base):
 
     __tablename__ = "accounting_audits"
     __table_args__ = (
-        Index("ix_accounting_audits_account_id_starts_on", "account_id", "starts_on"),
+        Index("ix_accounting_audits_books_id_starts_on", "books_id", "starts_on"),
         CheckConstraint("ends_on >= starts_on", name="period"),
         CheckConstraint(
             "(closed_at IS NULL) = (storage_key IS NULL) "
@@ -92,6 +93,7 @@ class AccountingAudit(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     fiscal_year_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("accounting_fiscal_years.id"), index=True
@@ -154,7 +156,8 @@ class AccountingAuditSample(Base):
     )
 
     id: Mapped[uuid.UUID] = _id()
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    books_id: Mapped[uuid.UUID] = _books_id(index=True)
+    account_id: Mapped[uuid.UUID] = _account_id()
     audit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_audits.id"), index=True)
     kind: Mapped[AuditSampleKind] = mapped_column(string_enum(AuditSampleKind))
     seed: Mapped[int | None] = mapped_column(Integer)
@@ -177,10 +180,11 @@ class AccountingAuditMark(Base):
     __tablename__ = "accounting_audit_marks"
     __table_args__ = (
         UniqueConstraint("audit_id", "entry_id", name="uq_accounting_audit_marks_entry"),
-        Index("ix_accounting_audit_marks_account_id_state", "account_id", "state"),
+        Index("ix_accounting_audit_marks_books_id_state", "books_id", "state"),
     )
 
     id: Mapped[uuid.UUID] = _id()
+    books_id: Mapped[uuid.UUID] = _books_id()
     account_id: Mapped[uuid.UUID] = _account_id()
     audit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_audits.id"))
     entry_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounting_entries.id"), index=True)

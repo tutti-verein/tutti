@@ -315,3 +315,18 @@ msgstr "no return date"
 
 msgid "Das Löschen von Bankdaten"
 msgstr "Deleting bank data"
+
+msgid "beitragsfrei als Ehrenmitglied"
+msgstr "no fee as an honorary member"
+
+msgid "Ehrenmitglieder zahlen keinen Beitrag an %(name)s"
+msgstr "Honorary members pay no fee to %(name)s"
+
+msgid "Ehrenmitglieder zahlen keinen Beitrag"
+msgstr "Honorary members pay no fee"
+
+msgid "Gilt für alle Beitragsarten. Es zählt der Status am Tag der Fälligkeit, schon berechnete Beiträge bleiben. Zahlt ein Ehrenmitglied für andere, werden deren Beiträge weiter berechnet."
+msgstr "Applies to all fee kinds. The status on the due day counts, fees that were charged before stay. If an honorary member pays for others, their fees are still charged."
+
+msgid "Ehrenmitglieder"
+msgstr "Honorary members"

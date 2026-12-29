@@ -19,6 +19,7 @@ from tutti.groups.account_lock import GROUP_MOVED, has_moved, lock_for_move
 from tutti.i18n import _
 from tutti.models import (
     Account,
+    AccountingBooks,
     AccountModuleGroup,
     AccountState,
     Group,
@@ -39,6 +40,8 @@ from tutti.models import (
 from tutti.pieces import copy_piece
 
 MAX_NAME_LENGTH = 80
+# Name of the account a fresh installation has (migration 0027)
+STANDARD_ACCOUNT = "Standard"
 
 
 class AccountError(Exception):
@@ -121,9 +124,22 @@ def rename_account(db: Session, account: Account, name: str) -> None:
     :param db: Database session, the caller commits.
     :param account: Account to rename.
     :param name: New name.
-    :raises AccountError: for a bad name.
+    :raises AccountError: for a bad name or one that a further legal entity of the account has.
+    :raises sqlalchemy.orm.exc.ObjectDeletedError: when it was deleted meanwhile.
     """
-    account.name = clean_name(name)
+    name = clean_name(name)
+    # The books of the club are called like the account, so the name must tell them from the others
+    # (#1406). The lock keeps a legal entity from getting the same name at the same time.
+    lock_for_move(db, account.id)
+    read_again(db, account)
+    entities = db.scalars(
+        select(AccountingBooks.name).where(
+            AccountingBooks.account_id == account.id, AccountingBooks.id != account.id
+        )
+    )
+    if name.casefold() in {entity.casefold() for entity in entities}:
+        raise AccountError(_("Diesen Rechtsträger gibt es im Konto schon."), "name")
+    account.name = name
     db.flush()
 
 
@@ -180,13 +196,21 @@ def move_group(db: Session, group: Group, account: Account) -> None:
             check_leaving(db, group)
         except ModuleNeededError as error:
             raise coded(AccountError(str(error), "group_id"), error.api_code) from error
-        # Before the group is gone: the books of the old account keep copies of its receipts (#697)
+        # Before the group is gone: the books of the old account keep copies of its receipts (#697).
+        # All of them, what was booked before the group got other books is still in the former ones
         if (books := bookkeeping()) is not None:
-            books[1].leave(db, old_account_id, group.id)
+            for books_id in db.scalars(
+                select(AccountingBooks.id)
+                .where(AccountingBooks.account_id == old_account_id)
+                .order_by(AccountingBooks.id)
+            ).all():
+                books[1].leave(db, books_id, group.id)
         # After the books: the change numbers of the card index lock the account, which comes last
         leave_account(db, group)
         release(db, group)
-        _hand_over_history(db, group, account_history_kinds())
+        hand_over_history(db, group, account_history_kinds())
+        # The books stay, in the new account the group belongs to the main ones
+        group.accounting_books_id = None
     group.account_id = account.id
     copies: dict[uuid.UUID, Piece] = {}
     score_sets = db.scalars(
@@ -210,17 +234,23 @@ def move_group(db: Session, group: Group, account: Account) -> None:
 
 
 def remaining_group(
-    db: Session, account_id: uuid.UUID, leaving_id: uuid.UUID | None, module_key: str = ""
+    db: Session,
+    owner_id: uuid.UUID,
+    leaving_id: uuid.UUID | None,
+    module_key: str = "",
+    *,
+    of_books: bool = False,
 ) -> uuid.UUID | None:
-    """Finds the group of an account that takes over from one that leaves it.
+    """Finds the group of an account or of some books that takes over from one that leaves.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param owner_id: The account, or the books with ``of_books``.
     :param leaving_id: Id of the group that leaves or has left, ``None`` when it is long gone.
     :param module_key: A group that has this module on comes first.
+    :param of_books: Look among the groups that share their books, not in the whole account.
     :return: Id of the group, ``None`` when there is no other.
     """
-    query = select(Group.id).where(Group.account_id == account_id)
+    query = select(Group.id).where((Group.books_id if of_books else Group.account_id) == owner_id)
     if leaving_id is not None:
         query = query.where(Group.id != leaving_id)
     return db.scalar(
@@ -228,11 +258,35 @@ def remaining_group(
     )
 
 
-def _last_group_error() -> AccountError:
-    """Builds the refusal for the last group of an account that keeps data.
+def last_books_group_error(name: str) -> AccountError:
+    """Builds the refusal for the last group of books when the account has further groups.
 
+    :param name: Legal entity of the books.
     :return: The error, naming the way out.
     """
+    return coded(
+        AccountError(
+            _(
+                "Zur Buchhaltung von „%(name)s“ gehört nur diese Gruppe. Ordne ihr zuerst eine "
+                "weitere zu."
+            )
+            % {"name": name},
+            "group_id",
+        ),
+        "in_use",
+    )
+
+
+def _last_group_error(db: Session, group: Group) -> AccountError:
+    """Builds the refusal for the last group that reaches data which stays behind.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: The error, naming the way out.
+    """
+    if remaining_group(db, group.account_id, group.id) is not None:
+        books = db.get_one(AccountingBooks, group.books_id)
+        return last_books_group_error(books.name or group.account.name)
     return coded(
         AccountError(
             _(
@@ -246,25 +300,25 @@ def _last_group_error() -> AccountError:
 
 
 def _keep_reachable(db: Session, group: Group) -> None:
-    """Refuses to leave the data of a module in an account without any group (#1100).
+    """Refuses to leave the data of a module behind without any group (#1100).
 
     Also without a history: books that are set up but still empty, or imported people.
 
     :param db: Database session.
     :param group: The group, still in the old account.
-    :raises AccountError: when it is the only group and a module keeps data in the account.
+    :raises AccountError: when it is the only group that reaches what a module keeps there.
     """
     # Imported here: the module registry imports the groups package
     from tutti.modules import MODULES
 
-    if remaining_group(db, group.account_id, group.id) is None and any(
-        module.keeps_account_data is not None and module.keeps_account_data(db, group.account_id)
+    if any(
+        module.only_group_with_data is not None and module.only_group_with_data(db, group)
         for module in MODULES
     ):
-        raise _last_group_error()
+        raise _last_group_error(db, group)
 
 
-def _hand_over_history(db: Session, group: Group, kinds: Mapping[str, Collection[str]]) -> None:
+def hand_over_history(db: Session, group: Group, kinds: Mapping[str, Collection[str]]) -> None:
     """Hands the history of what belongs to the old account to another group of it (#1041).
 
     The events tell names, addresses and amounts of the old club. Moving along they would be in
@@ -274,15 +328,22 @@ def _hand_over_history(db: Session, group: Group, kinds: Mapping[str, Collection
     :param db: Database session.
     :param group: The group, still in the old account.
     :param kinds: Kinds of objects that belong to the account, by module key.
-    :raises AccountError: when there are such events and the account has no other group.
+    :raises AccountError: when there are such events and no other group takes over.
     """
+    # Imported here: the module registry imports the groups package
+    from tutti.modules.leading import single_group_modules
+
+    # Theirs is the history of the books, which only the groups that share them may read
+    led = {module.key for module in single_group_modules()}
     for key, of_module in kinds.items():
         events = (ObjectEvent.group_id == group.id, ObjectEvent.kind.in_(of_module))
         if db.scalar(select(ObjectEvent.id).where(*events).limit(1)) is None:
             continue
-        heir = remaining_group(db, group.account_id, group.id, key)
+        of_books = key in led
+        owner_id = group.books_id if of_books else group.account_id
+        heir = remaining_group(db, owner_id, group.id, key, of_books=of_books)
         if heir is None:
-            raise _last_group_error()
+            raise _last_group_error(db, group)
         db.execute(update(ObjectEvent).where(*events).values(group_id=heir))
 
 

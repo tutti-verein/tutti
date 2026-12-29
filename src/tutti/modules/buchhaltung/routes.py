@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse
 from tutti.access import GroupAccess
 from tutti.db import DbSession
 from tutti.modules.buchhaltung import journal, labels, search
-from tutti.modules.buchhaltung.access import SETUP, WRITE, account_scope
+from tutti.modules.buchhaltung.access import SETUP, WRITE, books_scope
 from tutti.modules.buchhaltung.amount_search import NEAR_SIGN
 from tutti.modules.buchhaltung.locking import lock_state
 from tutti.modules.buchhaltung.sphere_report import commercial_limit
@@ -40,16 +40,16 @@ def accounting_index(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLR
     :param db: Database session of the request.
     :return: Rendered page with the open steps of the setup and the figures of the books.
     """
-    account_id = account_scope(ctx)
-    books = journal.overview(db, account_id)
+    books_id = books_scope(ctx)
+    books = journal.overview(db, books_id)
     limit = commercial_limit(db, books.year) if books.year else None
     return templates.TemplateResponse(
         request,
         "buchhaltung/index.html",
         {
             "ctx": ctx,
-            "steps": checklist(db, account_id),
-            "lock": lock_state(db, account_id),
+            "steps": checklist(db, books_id),
+            "lock": lock_state(db, books_id),
             "tasks": open_tasks(db, ctx),
             "books": books,
             "figures": figures_of(db, books.year, limit) if books.year else [],
@@ -77,7 +77,7 @@ def accounting_search(
     :param q: What to look for.
     :return: The page with the newest hits of each kind and links to the full lists.
     """
-    found = search.find(db, account_scope(ctx), q)
+    found = search.find(db, books_scope(ctx), q)
     return templates.TemplateResponse(
         request,
         "buchhaltung/search.html",

@@ -56,6 +56,8 @@ from tutti.models import (
     FieldKind,
     FieldVisibility,
     Group,
+    HonourBasis,
+    HonourIssuer,
     HonourState,
     Loan,
     Membership,
@@ -94,7 +96,12 @@ from tutti.models import (
 from tutti.modules.mitglieder.access import FEES, READ
 from tutti.modules.mitglieder.access_links import LINK_VALID_DAYS, hash_token
 from tutti.modules.mitglieder.fields import create_field, set_field_value
-from tutti.modules.mitglieder.honours import DueEntry, create_default_honours, due_entries
+from tutti.modules.mitglieder.honours import (
+    DueEntry,
+    create_default_honours,
+    create_honour,
+    due_entries,
+)
 from tutti.modules.mitglieder.membership_sync import sync_person
 from tutti.modules.mitglieder.photos import store_photo
 from tutti.modules.mitglieder.register import (
@@ -158,6 +165,7 @@ class SeedPerson:
     :param remark: Short remark of the sheet.
     :param memo: Internal note of the board.
     :param gema_free: Whether the person is exempt from GEMA fees (children).
+    :param no_honours: Whether the person wants no further honours (#1410).
     """
 
     first_name: str
@@ -174,6 +182,7 @@ class SeedPerson:
     remark: str = ""
     memo: str = ""
     gema_free: bool = False
+    no_honours: bool = False
     extra: dict = field(default_factory=dict)
 
 
@@ -398,6 +407,7 @@ def _extra(
     memo: str = "",
     remark: str = "",
     gema_free: bool = False,
+    no_honours: bool = False,
 ) -> SeedPerson:
     """Builds one of the additional people with numbers and mail addresses in the fiction range.
 
@@ -414,6 +424,7 @@ def _extra(
     :param memo: Internal note of the board.
     :param remark: Short remark of the sheet.
     :param gema_free: Whether the person is exempt from GEMA fees.
+    :param no_honours: Whether the person wants no further honours.
     :return: The person; the level of passing on of each contact rotates through all three.
     """
     number = next(_PHONE_NUMBERS)
@@ -440,6 +451,7 @@ def _extra(
         memo=memo,
         remark=remark,
         gema_free=gema_free,
+        no_honours=no_honours,
     )
 
 
@@ -539,6 +551,7 @@ EXTRA_PEOPLE = (
         (Period(BS, 40 * YEAR, 8 * YEAR), Period("Förderverein", 8 * YEAR)),
         "Klarinette",
         remark="Ehrenmitglied seit 40 Jahren Mitgliedschaft",
+        no_honours=True,
     ),
     _extra(
         "Jakob",
@@ -1095,6 +1108,7 @@ def _add_person(
         remark=seed_person.remark,
         memo=seed_person.memo,
         gema_free=seed_person.gema_free,
+        no_honours=seed_person.no_honours,
         user_id=user.id if user else None,
     )
     db.add(person)
@@ -1394,8 +1408,9 @@ def seed_register_relations(db: Session, demo: DemoRegister) -> None:
 def seed_register_honours(db: Session, demo: DemoRegister) -> None:
     """Adds the honours of the demo club: the catalogue, awarded and planned honours (#717).
 
-    The default catalogue (steps of an association and of the club under neutral names) is created
-    and computed from the periods of the people: up to three people who reached a step by the end
+    The default catalogue (steps of an association and of the club under neutral names) and one
+    honour each for supporting years and for the whole membership (#1404) are created and computed
+    from the periods of the people: up to three people who reached a step by the end
     of last year got it at last year's concert, up to two who reach one this year are planned for
     it, the others stay on the list of the honours falling due; next year has some more. Left alone
     where the club has a catalogue already or the card index held other people.
@@ -1411,6 +1426,20 @@ def seed_register_honours(db: Session, demo: DemoRegister) -> None:
     ):
         return
     create_default_honours(db, account.id)
+    for name, basis, years, least in (
+        ("Treuenadel für Fördermitglieder", HonourBasis.SUPPORTING_YEARS, 5, 0),
+        ("Treuenadel Gesamtmitgliedschaft", HonourBasis.TOTAL_YEARS, 40, 30),
+    ):
+        create_honour(
+            db,
+            account.id,
+            name,
+            issuer=HonourIssuer.ASSOCIATION,
+            basis=basis,
+            years=years,
+            min_active_years=least,
+            max_years_after_end=5,
+        )
     db.flush()
     year = today().year
 
@@ -1593,7 +1622,11 @@ def _seed_fee_kinds(db: Session, account: Account, people: list[RegisterPerson])
     ]
     db.add_all(kinds)
     db.flush()
-    db.add(RegisterSettings(account_id=account.id, creditor_id="DE98ZZZ09999999999"))
+    db.add(
+        RegisterSettings(
+            account_id=account.id, creditor_id="DE98ZZZ09999999999", honorary_exempt=True
+        )
+    )
     active, youth, supporter, family = kinds
     start = today().replace(month=1, day=1)
     plan = (

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     String,
@@ -110,18 +111,22 @@ class Account(Base):
 
 
 class AccountModuleGroup(Base):
-    """The leading group of a module that runs in one group of an account only (#691).
+    """The leading group of a module that runs in one group per set of books only (#691, #1389).
 
     Written by ``tutti.modules.leading``. The row stays while the module is off, so the group keeps
-    its claim; it goes with the group or the account.
+    its claim; it goes with the group, the books or the account. A trigger takes the account from
+    the books, and the main books for a row that names only the account.
     """
 
     __tablename__ = "account_module_groups"
 
-    account_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    books_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounting_books.id", ondelete="CASCADE"), primary_key=True
     )
     module_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), FetchedValue(), index=True
+    )
     group_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("groups.id", ondelete="CASCADE"), index=True
     )

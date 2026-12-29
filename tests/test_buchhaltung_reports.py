@@ -66,7 +66,7 @@ def year_before(books: Books) -> AccountingFiscalYear:
     :param books: The books.
     :return: The year.
     """
-    year = create_fiscal_year(books.db, books.group.account_id, YEAR - 1)
+    year = create_fiscal_year(books.db, books.group.books_id, YEAR - 1)
     set_opening_balance(books.db, year, books.bank, Decimal("500.00"))
     return year
 
@@ -80,7 +80,7 @@ def make_other_cash(books: Books) -> AccountingMoneyAccount:
     return create_money_account(
         books.db,
         books.settings,
-        books.group.account_id,
+        books.group.books_id,
         name="Festkasse",
         kind=MoneyAccountKind.CASH,
         ledger_account_id=books.ledger("16100").id,
@@ -176,8 +176,8 @@ def test_the_year_before_stands_beside_it(books: Books) -> None:
 
 def test_groups_keep_their_order_and_the_rest_comes_last(books: Books) -> None:
     """An own group stands where it was put, an account without a group below all."""
-    db, account_id = books.db, books.group.account_id
-    own = create_group(db, account_id, name="Jugend", direction=OUT)
+    db, books_id = books.db, books.group.books_id
+    own = create_group(db, books_id, name="Jugend", direction=OUT)
     books.ledger("68210").ledger_group_id = own.id
     books.ledger("68200").ledger_group_id = None
     db.flush()
@@ -357,15 +357,15 @@ def test_a_year_over_the_turn_belongs_to_the_one_it_ends_in(
     """September 2025 to August 2026 has the limit of 2026."""
     books = make_books(db_session, settings)
     db_session.delete(books.year)
-    settings_of(db_session, books.group.account_id).fiscal_year_start_month = 9
+    settings_of(db_session, books.group.books_id).fiscal_year_start_month = 9
     db_session.flush()
-    year = create_fiscal_year(db_session, books.group.account_id, 2025)
+    year = create_fiscal_year(db_session, books.group.books_id, 2025)
     assert commercial_limit(db_session, year).limit == 50000
 
 
 def test_only_a_nonprofit_club_has_the_limit(books: Books) -> None:
     """Without the status there is nothing to compare with."""
-    settings_of(books.db, books.group.account_id).nonprofit = False
+    settings_of(books.db, books.group.books_id).nonprofit = False
     books.db.flush()
     assert commercial_limit(books.db, books.year) is None
     assert sphere_report(books.db, books.year).limit is None
@@ -397,7 +397,7 @@ def test_forty_accounts_fit_on_two_pages(books: Books) -> None:
     year_before(books)
     used = [
         row
-        for row in ledgers.ledger_accounts(books.db, books.group.account_id)
+        for row in ledgers.ledger_accounts(books.db, books.group.books_id)
         if row.kind.value in ("income", "expense")
     ][:40]
     assert len(used) == 40
@@ -462,4 +462,4 @@ def test_another_club_counts_for_nothing(books: Books, settings: Settings) -> No
     assert commercial_limit(books.db, books.year).income == 0
     groups = {part.group.id for part in annual_report(books.db, foreign.year).income.groups}
     owner = books.db.get(AccountingLedgerGroup, groups.pop())
-    assert owner.account_id == foreign.group.account_id
+    assert owner.books_id == foreign.group.books_id

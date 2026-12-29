@@ -34,7 +34,7 @@ from tutti.models import (
     LedgerKind,
 )
 from tutti.modules.buchhaltung import bank_imports, bank_matching, bank_rules
-from tutti.modules.buchhaltung.access import AccountingWriteAccess, account_scope
+from tutti.modules.buchhaltung.access import AccountingWriteAccess, books_scope
 from tutti.modules.buchhaltung.answers import page_change
 from tutti.modules.buchhaltung.bank_csv import (
     CsvMapping,
@@ -77,21 +77,21 @@ def load_transaction(
     :raises HTTPException: 404 for one of another club.
     """
     try:
-        return bank_matching.find_transaction(db, account_scope(ctx), bank_transaction_id)
+        return bank_matching.find_transaction(db, books_scope(ctx), bank_transaction_id)
     except UnknownObjectError as error:
         raise not_found() from error
 
 
-def _statement_accounts(db: Session, account_id: uuid.UUID) -> list[AccountingMoneyAccount]:
+def _statement_accounts(db: Session, books_id: uuid.UUID) -> list[AccountingMoneyAccount]:
     """Lists the money accounts a statement can be imported into.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     :return: Money accounts in use without cash boxes, by name.
     """
     return [
         row.money
-        for row in list_money_accounts(db, account_id)
+        for row in list_money_accounts(db, books_id)
         if bank_imports.importable(row.money) and not row.money.archived
     ]
 
@@ -122,7 +122,7 @@ def bank_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     status = status if status in ("done", "all") else "open"
     wanted = bank_matching.TransactionFilter(
         text=q,
@@ -130,17 +130,17 @@ def bank_page(
         is_open={"open": True, "done": False}.get(status),
         import_id=choice(uuid.UUID, imported),
     )
-    result = bank_matching.list_transactions(db, account_id, wanted, page)
+    result = bank_matching.list_transactions(db, books_id, wanted, page)
     filters = {"q": q.strip(), "money": money, "import": imported}
     filters = {name: value for name, value in filters.items() if value}
     return render(
         request,
         ctx,
         "bank.html",
-        checks=bank_matching.money_checks(db, account_id),
-        money_rows=_statement_accounts(db, account_id),
+        checks=bank_matching.money_checks(db, books_id),
+        money_rows=_statement_accounts(db, books_id),
         result=result,
-        suggested=bank_matching.suggest(db, account_id, result.rows),
+        suggested=bank_matching.suggest(db, books_id, result.rows),
         status=status,
         filters=filters,
         # The tabs keep the filters, the pages the tab as well
@@ -170,7 +170,7 @@ def transaction_page(
         "bank_transaction.html",
         row=row,
         is_open=is_open,
-        suggested=bank_matching.suggest(db, account_scope(ctx), [row]).get(row.id, []),
+        suggested=bank_matching.suggest(db, books_scope(ctx), [row]).get(row.id, []),
         offered=bank_matching.candidates(db, row) if is_open else None,
         others=bank_matching.assigned_with(db, row),
         effect=bank_matching.effect,
@@ -256,13 +256,13 @@ def imports_page(
     :param page: Page from 1.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     return render(
         request,
         ctx,
         "bank_imports.html",
-        result=bank_imports.list_imports(db, account_id, page=page),
-        money_rows=_statement_accounts(db, account_id),
+        result=bank_imports.list_imports(db, books_id, page=page),
+        money_rows=_statement_accounts(db, books_id),
         path=books_path(ctx, "/bank/imports"),
     )
 
@@ -286,7 +286,7 @@ def _imported(
         message += " " + ngettext(
             "%(num)s war schon da.", "%(num)s waren schon da.", row.duplicate_count
         ) % {"num": row.duplicate_count}
-    claims = bank_imports.find_import(db, account_scope(ctx), row.id).expense_count
+    claims = bank_imports.find_import(db, books_scope(ctx), row.id).expense_count
     if claims:
         message += " " + ngettext(
             "%(num)s Auslage ist damit erstattet.", "%(num)s Auslagen sind damit erstattet.", claims
@@ -441,11 +441,11 @@ def _mapping_page(
     :return: The page, with the status of the refusal.
     :raises HTTPException: 404 for an object of another club or a file that is no CSV.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     try:
-        money = find_money_account(db, account_id, money_id).money
+        money = find_money_account(db, books_id, money_id).money
         document, content = bank_imports.stored_content(
-            db, request.app.state.settings, account_id, document_id
+            db, request.app.state.settings, books_id, document_id
         )
         table = read_table(content)
     except AccountingError as caught:
@@ -589,25 +589,21 @@ def rules_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespons
     :param db: Database session of the request.
     :return: The page.
     """
-    account_id = account_scope(ctx)
+    books_id = books_scope(ctx)
     ledgers = [
-        row
-        for row in ledger_accounts(db, account_id)
-        if row.kind in LINE_KINDS and not row.archived
+        row for row in ledger_accounts(db, books_id) if row.kind in LINE_KINDS and not row.archived
     ]
     return render(
         request,
         ctx,
         "bank_rules.html",
-        rows=bank_rules.list_rules(db, account_id),
+        rows=bank_rules.list_rules(db, books_id),
         ledgers={
             kind: rows
             for kind in LedgerKind
             if (rows := [row for row in ledgers if row.kind == kind])
         },
-        centers=[
-            row.center for row in list_cost_centers(db, account_id) if not row.center.archived
-        ],
+        centers=[row.center for row in list_cost_centers(db, books_id) if not row.center.archived],
         bank_available=data_crypto.available(request.app.state.settings),
         max_text=bank_rules.TEXT_LENGTH,
         path=books_path(ctx, RULES_PAGE),
@@ -633,7 +629,7 @@ def add_rule(
         lambda: bank_rules.save_rule(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             bank_rules.RuleValues(**form.changes()),
         ),
     )
@@ -663,7 +659,7 @@ def change_rule(
         lambda: bank_rules.change_rule(
             db,
             request.app.state.settings,
-            account_scope(ctx),
+            books_scope(ctx),
             bank_rule_id,
             {**form.changes(), "clear_iban": bool(form.clear_iban)},
         ),
@@ -686,6 +682,6 @@ def delete_rule(
         request,
         db,
         books_path(ctx, RULES_PAGE),
-        lambda: bank_rules.delete_rule(db, account_scope(ctx), bank_rule_id),
+        lambda: bank_rules.delete_rule(db, books_scope(ctx), bank_rule_id),
         _("Regel gelöscht."),
     )

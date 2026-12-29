@@ -189,7 +189,7 @@ def tell_deciders(db: Session, settings: Settings, group: Group, now: datetime) 
     if local.hour < TELL_FROM_HOUR:
         return 0
     waiting = db.scalars(
-        select(claim).where(claim.account_id == group.account_id, claim.status.in_(WAITING))
+        select(claim).where(claim.books_id == group.books_id, claim.status.in_(WAITING))
     ).all()
     fresh = {row.id for row in waiting if row.told_at is None}
     if not fresh:
@@ -198,7 +198,7 @@ def tell_deciders(db: Session, settings: Settings, group: Group, now: datetime) 
     taken = db.execute(
         update(row)
         .where(
-            row.account_id == group.account_id,
+            row.books_id == group.books_id,
             or_(row.expenses_told_on.is_(None), row.expenses_told_on < local.date()),
         )
         .values(expenses_told_on=local.date())
@@ -307,7 +307,7 @@ def tell_members(db: Session, settings: Settings, group: Group, now: datetime) -
     claim, sent = AccountingExpenseClaim, 0
     rows = db.scalars(
         select(claim)
-        .where(claim.account_id == group.account_id, claim.notice != "")
+        .where(claim.books_id == group.books_id, claim.notice != "")
         .options(joinedload(claim.user))
         .order_by(claim.number)
     ).all()

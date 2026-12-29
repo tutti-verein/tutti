@@ -20,7 +20,7 @@ trigger would number and hash the rows anew (migration 0149).
 import logging
 import traceback
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection
 from decimal import InvalidOperation
 
 from sqlalchemy import delete, func, insert, select, update
@@ -118,21 +118,21 @@ def lead(db: Session, group: Group) -> None:
         logger.warning("The import names two groups that lead the books")
 
 
-def _clear_prepared(db: Session, account_id: uuid.UUID) -> None:
+def _clear_prepared(db: Session, books_id: uuid.UUID) -> None:
     """Removes what switching the module on prepared in the new account.
 
     :param db: Database session.
-    :param account_id: The account.
+    :param books_id: The books.
     """
     db.flush()
     for model in reversed(models()):
         db.execute(
             delete(model)
-            .where(model.account_id == account_id)  # type: ignore[attr-defined]
+            .where(model.books_id == books_id)  # type: ignore[attr-defined]
             .execution_options(synchronize_session=False)
         )
         for row in [each for each in db.identity_map.values() if isinstance(each, model)]:
-            if row.account_id == account_id:  # type: ignore[attr-defined]
+            if row.books_id == books_id:  # type: ignore[attr-defined]
                 db.expunge(row)
 
 
@@ -164,7 +164,7 @@ def _finish(run: BooksImport, model: type) -> None:
     :param model: A model of ``STAGED``.
     """
     names = [*STAGED[model], *(["amount"] if model is AccountingEntry else [])]
-    key = "account_id" if model is AccountingSettings else "id"
+    key = "books_id" if model is AccountingSettings else "id"
     rows = [
         # The time of the last change stays the one of the export
         {name: row[name] for name in (key, *names, "updated_at")}
@@ -220,13 +220,17 @@ def _restore(run: BooksImport) -> None:
 
     :param run: The import.
     """
-    db, account_id = run.db, run.account_id
+    db, books_id = run.db, run.books_id
     order = models()
     for model in order:
         run.rows[model] = run.read(model)
         run.check_new(model)
-    lock_books(db, account_id)
-    _clear_prepared(db, account_id)
+    lock_books(db, books_id)
+    # All books of an account share its counter, further ones go on where the others ended (#1389)
+    run.seq = db.scalars(
+        select(Account.accounting_change_seq).where(Account.id == run.group.account_id)
+    ).one()
+    _clear_prepared(db, books_id)
     for model in order:
         if model in PREPARE:
             run.rows[model] = PREPARE[model](run, run.rows[model])
@@ -238,14 +242,16 @@ def _restore(run: BooksImport) -> None:
     for model in (AccountingAudit, AccountingEntry, AccountingFiscalYear, AccountingSettings):
         _finish(run, model)
     db.execute(
-        update(Account).where(Account.id == account_id).values(accounting_change_seq=run.seq)
+        update(Account)
+        .where(Account.id == run.group.account_id)
+        .values(accounting_change_seq=run.seq)
     )
     _link_registers(run)
     if module_enabled(run.group, MODULE_KEY):
-        ensure_group_centers(db, account_id)
+        ensure_group_centers(db, books_id)
     audit.log(
         db,
-        account_id,
+        books_id,
         "imported",
         audit.BOOKS_KIND,
         None,
@@ -257,27 +263,29 @@ def _restore(run: BooksImport) -> None:
         },
     )
     db.flush()
-    run.intact = audit.check_books(db, account_id) is None
+    run.intact = audit.check_books(db, books_id) is None
 
 
 def _note_purchases(
-    db: Session, imported: Iterable[ImportedGroup], objects: Objects, notes: list[str]
+    db: Session, groups: Collection[Group], objects: Objects, notes: list[str]
 ) -> None:
     """Tells that purchases came without their proposals, because the books did not come.
 
     :param db: Database session.
-    :param imported: All groups of the account.
+    :param groups: The groups that share the books.
     :param objects: New ids of what other modules created.
     :param notes: Gets the note, when there is such a purchase and somebody keeps books here.
     """
-    if not any(module_enabled(each.group, MODULE_KEY) for each in imported):
+    if not any(module_enabled(group, MODULE_KEY) for group in groups):
         return
     # Here, because it reads the module registry
     from tutti.accounting_sources.service import all_sources
 
+    group_ids = {group.id for group in groups}
     for source in all_sources():
         ids = [new for (kind, _old), new in objects.items() if kind == source.kind]
-        if any(facts.amount for facts in source.load(db, ids).values()):
+        found = source.load(db, ids).values()
+        if any(facts.amount and facts.group_id in group_ids for facts in found):
             notes.append(
                 _(
                     "Käufe aus dem Export stehen noch nicht als Vorschlag in der Buchhaltung. "
@@ -304,7 +312,9 @@ def import_books(
     """
     # An account without books had no proposals either, so nothing is missing there
     if entry is not None and not _import_books(db, entry, imported, objects, notes):
-        _note_purchases(db, imported, objects, notes)
+        books_id = entry.group.books_id
+        sharing = [each.group for each in imported if each.group.books_id == books_id]
+        _note_purchases(db, sharing, objects, notes)
 
 
 def _import_books(

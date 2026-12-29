@@ -39,7 +39,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.history.actor import set_actor
 from tutti.i18n import N_, _, _l, ngettext
 from tutti.models import Account, AccountState, Group, QuotaMetric, QuotaProfile
-from tutti.modules import MODULES
+from tutti.modules import MODULES, account_pages
 from tutti.modules.leading import leading_groups
 from tutti.quotas import profiles
 from tutti.quotas.entitlements import PROFILE_FIELDS
@@ -143,6 +143,7 @@ def render_account(
             "other_groups": other_groups,
             "exports": list_exports(db, account),
             "leading": leading_groups(db, account),
+            "account_pages": account_pages(db, request.app.state.settings, account.id),
             "STATES": list(AccountState),
             "STATE_LABELS": STATE_LABELS,
             "export_base": f"/accounts/{account.id}",

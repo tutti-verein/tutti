@@ -243,7 +243,7 @@ def commercial_limit(db: Session, year: AccountingFiscalYear) -> CommercialLimit
     :param year: The fiscal year.
     :return: Both, ``None`` for a club that is not nonprofit.
     """
-    if not settings_of(db, year.account_id).nonprofit:
+    if not settings_of(db, year.books_id).nonprofit:
         return None
     entry, line, ledger = AccountingEntry, AccountingEntryLine, AccountingLedgerAccount
     income = db.scalar(
@@ -252,7 +252,7 @@ def commercial_limit(db: Session, year: AccountingFiscalYear) -> CommercialLimit
         .join(entry, entry.id == line.entry_id)
         .join(ledger, ledger.id == line.ledger_account_id)
         .where(
-            entry.account_id == year.account_id,
+            entry.books_id == year.books_id,
             entry.fiscal_year_id == year.id,
             entry.status == EntryStatus.BOOKED,
             line.sphere == Sphere.COMMERCIAL,
@@ -276,7 +276,7 @@ def _count_reversals(db: Session, year: AccountingFiscalYear) -> int:
             .select_from(entry)
             .join(original, original.id == entry.reversal_of_id)
             .where(
-                entry.account_id == year.account_id,
+                entry.books_id == year.books_id,
                 entry.fiscal_year_id == year.id,
                 entry.status == EntryStatus.BOOKED,
                 entry.direction != EntryDirection.TRANSFER,
@@ -299,7 +299,7 @@ def sphere_report(db: Session, year: AccountingFiscalYear) -> SphereReport:
         select(line.sphere, line.ledger_account_id, func.sum(_signed()).label("amount"))
         .join(entry, entry.id == line.entry_id)
         .where(
-            entry.account_id == year.account_id,
+            entry.books_id == year.books_id,
             entry.fiscal_year_id == year.id,
             entry.status == EntryStatus.BOOKED,
         )
@@ -327,7 +327,7 @@ def sphere_report(db: Session, year: AccountingFiscalYear) -> SphereReport:
         for sphere in order
     ]
     commercial = next(part for part in parts if part.sphere == Sphere.COMMERCIAL)
-    nonprofit = settings_of(db, year.account_id).nonprofit
+    nonprofit = settings_of(db, year.books_id).nonprofit
     return SphereReport(
         year=year,
         parts=parts,

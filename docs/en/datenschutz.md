@@ -89,6 +89,8 @@ A template, one row per module. Purpose, legal basis and recipients are set by t
 | Accounting | members with expense claims, payers and payees, donors, people on receipts | bookings, receipts, bank statements, expense claims (amount, purpose, receipt, IBAN encrypted, #699), donations with name, address and email address of the donors, donation receipts, picture of the signature (#700) | `buchhaltung.*` by permission, own claims with `buchhaltung.auslagen` | retention period of the books, IBAN earlier (see retention periods) |
 | Import | members who upload sheet music | uploaded files, import jobs | `import.verwenden` | files after the import, depending on the setting |
 
+**Several legal entities in one account (#1390).** The club and its friends' association are two legal entities and therefore usually two controllers, even when they use the same account. Their books are separate: only the roles of the group that leads each of them give access. The member records, on the other hand, are shared, whoever may read them sees the people of both, and whoever manages fees sees the mandates for both (#1391). So clarify whether both are joint controllers (Art. 26, arrangement) or one processes the data on behalf of the other (Art. 28), and list the processing in the records of both. Whoever does not want shared member records creates an account of its own for the second legal entity.
+
 The table is a framework. Whoever adopts it adds the club's purpose, legal basis, recipients, transfers to third countries and retention period.
 
 ## Retention periods by kind of data

@@ -81,7 +81,7 @@ def listed(books: Books, **wanted: Any) -> tuple[list[str], str, str]:
     :param wanted: Values of ``EntryFilter``.
     :return: Text or payment partner of each entry, income and expenses.
     """
-    page = journal.list_entries(books.db, books.group.account_id, journal.EntryFilter(**wanted))
+    page = journal.list_entries(books.db, books.group.books_id, journal.EntryFilter(**wanted))
     names = [entry.text or entry.counterparty for entry in page.entries]
     return names, str(page.sums.income), str(page.sums.expenses)
 
@@ -145,7 +145,7 @@ def test_entries_that_do_not_fit_the_vat_status(books: Books) -> None:
     """Once the club charges VAT from the start of the year on, its takings need another key."""
     assert listed(books, tax_misfit=True)[0] == []
     set_vat_status(
-        books.db, books.group.account_id, valid_from=date(2026, 1, 1), status=VatStatus.STANDARD
+        books.db, books.group.books_id, valid_from=date(2026, 1, 1), status=VatStatus.STANDARD
     )
     assert listed(books, tax_misfit=True)[0] == ["Einnahmen am Sommerfest"]
 
@@ -175,14 +175,14 @@ def test_the_ledger_runs_with_every_entry_and_every_change(
 
 def test_the_next_year_starts_with_the_balance_of_the_last(books: Books) -> None:
     """Nobody has to enter an opening balance after the first year."""
-    following = create_fiscal_year(books.db, books.group.account_id, 2027)
+    following = create_fiscal_year(books.db, books.group.books_id, 2027)
     ledger = journal.money_ledger(books.db, books.cash, following)
     assert (str(ledger.opening), ledger.opening_entered, ledger.total) == ("100.00", False, 0)
 
 
 def test_the_overview_adds_up_money_and_year(books: Books) -> None:
     """Balances and sums of the year; what is still to do is in ``todo.py``."""
-    found = journal.overview(books.db, books.group.account_id)
+    found = journal.overview(books.db, books.group.books_id)
 
     assert [(row.money.name, str(row.amount)) for row in found.balances] == [
         ("Barkasse", "100.00"),
@@ -197,11 +197,11 @@ def test_the_balance_of_today_leaves_out_later_days(
 ) -> None:
     """What is booked ahead stands next to the balance, also when it is in the next year."""
     monkeypatch.setattr(journal, "today", lambda: date(2026, 7, 5))
-    following = create_fiscal_year(books.db, books.group.account_id, 2027)
+    following = create_fiscal_year(books.db, books.group.books_id, 2027)
     books.booked("40.00", booked_on=following.starts_on)
     books.db.commit()
 
-    found = journal.overview(books.db, books.group.account_id)
+    found = journal.overview(books.db, books.group.books_id)
 
     # The transfer is of 6 July
     assert [(row.money.name, str(row.amount), str(row.upcoming)) for row in found.balances] == [
@@ -210,7 +210,7 @@ def test_the_balance_of_today_leaves_out_later_days(
     ]
     assert (found.total, found.upcoming) == (Decimal("374.50"), Decimal("-40.00"))
     monkeypatch.setattr(journal, "today", lambda: date(2026, 7, 6))
-    found = journal.overview(books.db, books.group.account_id)
+    found = journal.overview(books.db, books.group.books_id)
     assert [row.upcoming for row in found.balances] == [0, Decimal("-40.00")]
 
 
@@ -221,7 +221,7 @@ def test_an_archived_account_shows_what_is_still_to_come(
     monkeypatch.setattr(journal, "today", lambda: date(2026, 1, 1))
     books.cash.archived = True
     books.db.commit()
-    found = journal.overview(books.db, books.group.account_id)
+    found = journal.overview(books.db, books.group.books_id)
     assert [(row.money.name, row.amount) for row in found.balances] == [
         ("Barkasse", 0),
         ("Vereinskonto", 0),
@@ -233,7 +233,7 @@ def test_money_on_an_archived_account_still_counts(books: Books) -> None:
     """The total would be wrong without it; an empty archived account is left out."""
     books.cash.archived = True
     books.db.commit()
-    assert journal.overview(books.db, books.group.account_id).total == Decimal("374.50")
+    assert journal.overview(books.db, books.group.books_id).total == Decimal("374.50")
     books.cash.archived = False
     books.booked(
         "100.00",
@@ -244,20 +244,20 @@ def test_money_on_an_archived_account_still_counts(books: Books) -> None:
     )
     books.cash.archived = True
     books.db.commit()
-    found = journal.overview(books.db, books.group.account_id)
+    found = journal.overview(books.db, books.group.books_id)
     assert [row.money.name for row in found.balances] == ["Vereinskonto"]
 
 
 def test_reading_the_journal_does_not_ask_more_for_more_entries(books: Books) -> None:
     """The lines, accounts and receipts of a page come with a fixed number of queries."""
-    account_id = books.group.account_id
+    books_id = books.group.books_id
     books.db.expire_all()
     with count_queries(books.db.connection()) as few:
-        journal.list_entries(books.db, account_id, journal.EntryFilter())
+        journal.list_entries(books.db, books_id, journal.EntryFilter())
     for _count in range(5):
         books.booked("5.00", document_ids=[books.document().id], booked_on=DAY)
     books.db.commit()
     books.db.expire_all()
     with count_queries(books.db.connection()) as many:
-        journal.list_entries(books.db, account_id, journal.EntryFilter())
+        journal.list_entries(books.db, books_id, journal.EntryFilter())
     assert len(many) <= len(few) + 1
